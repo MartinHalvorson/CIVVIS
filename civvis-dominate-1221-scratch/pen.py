@@ -1,5 +1,5 @@
 import json,glob,re,subprocess,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 T=collections.Counter(); ex=[]
 for g in('121758Z','T123730Z','142711Z','180605Z','161709Z','194005Z','115503Z','205532Z','144400Z'):
     f=[f for f in sorted(glob.glob(S+'logs/*/events.jsonl')) if f.split('/')[-2].endswith(g)][0]

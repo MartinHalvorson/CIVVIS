@@ -1,6 +1,6 @@
 # does the "+N% from Modifiers" line of Victoria's cities fit 10% a step?
 import json,sys,re,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 st=y.load_states(S+'logs/'+rank['VICTORIA_ALT'][1]); C=collections.Counter(); ex={}
 for t in sorted(st):

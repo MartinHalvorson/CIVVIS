@@ -1,5 +1,5 @@
 import json,glob,collections,sys
-C=collections.Counter; S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+C=collections.Counter; S='/Users/civvis/civvis-dominate-1221-scratch/'
 R=json.load(open(S+'grow.json')); g={(r['run'],r['turn'],r['name']):r for r in R}
 for dr in sys.argv[1:]:
     h=C(); a=C(); am=C(); hs=C()

@@ -1,5 +1,5 @@
 import json,glob,collections,math,re,statistics as st
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 sh=lambda hp:(104-hp)//10
 def shown(v,side):
     m=re.search(r'\](-?\d+)\[ENDCOLOR\] Damaged',json.dumps(v.get(side+'_modifier_text') or {})); return -int(m[1]) if m else 0

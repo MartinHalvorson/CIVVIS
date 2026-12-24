@@ -1,6 +1,6 @@
 import subprocess,glob,json,os
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def one(f):
     r=f.split('/')[-2]; p=subprocess.run(['nice','-n','10',S+'live_divergence',f],capture_output=True,text=True)
     d=json.loads(p.stdout); return r,d['subsystems']

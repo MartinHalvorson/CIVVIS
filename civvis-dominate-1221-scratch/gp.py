@@ -1,6 +1,6 @@
 # how often a person offered to us, or used by us, in the live games is one our rules do not have
 import json,glob,collections,concurrent.futures as cf,os
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 ours=set(json.load(open(os.path.expanduser('~/civvis-england-powers-its-buildings-0684/data/great_people.json'))))
 def one(f):
     off=collections.Counter(); used={}; T=0; blind=0; last=None

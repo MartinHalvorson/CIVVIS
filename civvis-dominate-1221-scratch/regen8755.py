@@ -1,6 +1,6 @@
 # regen8755.py: take main's gene table into the placement branch, note the retired gene on each batch, regenerate, check, commit
 import json,subprocess,re,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; W='/Users/civvis/civvis-leaders-place-districts-by-their-own-rules-fe0b'
+S='/Users/civvis/civvis-dominate-1221-scratch/'; W='/Users/civvis/civvis-leaders-place-districts-by-their-own-rules-fe0b'
 def run(*a,ok=(0,)):
     r=subprocess.run(a,cwd=W,capture_output=True,text=True)
     if r.returncode not in ok: print(' '.join(a),'->',r.returncode,(r.stdout+r.stderr)[-1500:]); sys.exit(1)

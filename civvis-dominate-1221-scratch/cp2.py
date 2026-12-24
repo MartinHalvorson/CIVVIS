@@ -1,6 +1,6 @@
 import subprocess,glob,json,math,collections,statistics as st
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def one(f):
     p=subprocess.run(['nice','-n','10',S+'live_divergence2',f],capture_output=True,text=True); return f.split('/')[-2],json.loads(p.stdout)['subsystems']['combat_damage']['pairs']
 with ThreadPoolExecutor(3) as ex: N=dict(ex.map(one,sorted(glob.glob(S+'logs/*/events.jsonl'))))

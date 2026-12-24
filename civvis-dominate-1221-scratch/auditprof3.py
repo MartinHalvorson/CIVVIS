@@ -8,6 +8,6 @@ t=time.time(); paths,sk=A.scan_candidates(root,list(pats),known,A.SCAN_DEPTH); p
 t=time.time(); hs=[]
 for i in range(0,len(paths),400): hs+=A.git('hash-object','--',*paths[i:i+400],repo=repo).split()
 print('hashed',len(hs),round(time.time()-t,1)); t=time.time()
-have=set(open('/private/tmp/claude-501/s/925671207554/scratchpad/objs.txt').read().split()); miss=[(p,h) for p,h in zip(paths,hs) if h not in have]; print('not local',len(miss),'distinct',len({h for _,h in miss}))
-open('/private/tmp/claude-501/s/925671207554/scratchpad/miss.txt','w').write('\n'.join(sorted({h for _,h in miss}))+'\n')
+have=set(open('/Users/civvis/civvis-dominate-1221-scratch/objs.txt').read().split()); miss=[(p,h) for p,h in zip(paths,hs) if h not in have]; print('not local',len(miss),'distinct',len({h for _,h in miss}))
+open('/Users/civvis/civvis-dominate-1221-scratch/miss.txt','w').write('\n'.join(sorted({h for _,h in miss}))+'\n')
 import collections; print(collections.Counter(p[len(root)+1:].split('/')[0] for p,_ in miss).most_common(8))

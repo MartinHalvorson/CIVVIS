@@ -1,5 +1,5 @@
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; R='civvis-t12-20261222T123730Z-cont1'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; R='civvis-t12-20261222T123730Z-cont1'; C=collections.Counter
 s=json.load(open(S+'logs/'+R+'/summary.json')); print({k:s.get(k) for k in('victory_target','last_turn','outcome')})
 cit={}; last=None
 for l in open(S+'logs/'+R+'/events.jsonl',errors='replace'):

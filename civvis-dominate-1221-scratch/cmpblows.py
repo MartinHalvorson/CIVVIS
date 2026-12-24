@@ -1,5 +1,5 @@
 import json,collections,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 a=json.load(open(S+sys.argv[1]));b=json.load(open(S+sys.argv[2]))
 key=lambda r:(r[0],json.dumps({k:r[2][k] for k in r[2] if k in('attacker_text','defender_text','civs','unit','defender','turn','host','host_base','hp','ground','ranged','formation')},sort_keys=True))
 A=collections.defaultdict(list)

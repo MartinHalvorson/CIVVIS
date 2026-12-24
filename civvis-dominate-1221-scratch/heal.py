@@ -1,6 +1,6 @@
 # how our units heal between turns, by whose land they stand on
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 U=json.load(open('/Users/civvis/CIVVIS/data/units.json')); T=collections.defaultdict(C); ex=0
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     prev=None; own={}; fought=set(); terr={}; pillaged=set()

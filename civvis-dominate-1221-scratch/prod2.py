@@ -1,6 +1,6 @@
 # implied multiplier per item type with a tight interval, per civ, v policies: which items run faster than plain production
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rows=collections.defaultdict(list)
 for f in glob.glob(S+'logs/*/events.jsonl'):
     civ=None; last=None

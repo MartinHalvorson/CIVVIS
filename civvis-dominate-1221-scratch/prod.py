@@ -1,7 +1,7 @@
 # the multiplier each host build quote implies: c cost, pr progress, p turns, city production P
 # p = ceil((c-pr)/(P*m)) -> m in [ (c-pr)/(P*p), (c-pr)/(P*(p-1)) )
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 c=collections.defaultdict(collections.Counter); shown=0; n=0
 civ={}
 for f in glob.glob(S+'logs/*/events.jsonl'):

@@ -1,5 +1,5 @@
 import json,glob,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; R='/Users/civvis/CIVVIS/data/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'; R='/Users/civvis/CIVVIS/data/'
 U=json.load(open(R+'units.json')); B=json.load(open(R+'buildings.json'))
 C=collections.Counter
 rows=[]; seen_keys=None

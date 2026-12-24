@@ -1,4 +1,4 @@
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=~/civvis-leaders-own-combat-strength-402f; cd $W
+S=/Users/civvis/civvis-dominate-1221-scratch; W=~/civvis-leaders-own-combat-strength-402f; cd $W
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo build --profile ci --locked --bin civvis_orders --bin civvis 2>&1 | grep -E "^error|^warning|Finished"
 cp target/ci/civvis_orders $S/orders-combat6; cp target/ci/civvis $S/civvis-combat6

@@ -1,6 +1,6 @@
 # fit.py builds.json [min]: per (civ, class, model multiplier), the one host multiplier that fits most of the missed quotes
 import sys,json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 off,item=json.load(open(S+sys.argv[1])); mn=int(sys.argv[2]) if len(sys.argv)>2 else 150
 g=collections.defaultdict(list)
 for r,l in off:

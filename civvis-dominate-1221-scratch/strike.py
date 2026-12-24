@@ -1,6 +1,6 @@
 # what one nuclear strike does to a city of ours: the state before and after the turn it is ruined
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter; n=0; share=C(); pops=[]; bl=C(); dl=C(); ex=[]; war=C(); dist=C()
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter; n=0; share=C(); pops=[]; bl=C(); dl=C(); ex=[]; war=C(); dist=C()
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     run=f.split('/')[-2][11:]; prev=None
     for l in open(f,errors='replace'):

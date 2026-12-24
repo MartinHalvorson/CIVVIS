@@ -1,5 +1,5 @@
 import json,collections,re,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rows=json.load(open(S+'blows1.json'))
 def val(x,pat):
     m=re.search(r'([+-]?\d+)[^"]*'+pat,json.dumps(x)); return int(m[1]) if m else 0

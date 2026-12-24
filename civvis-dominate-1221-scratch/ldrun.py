@@ -1,6 +1,6 @@
 import subprocess,os,glob,sys,time,json
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; BIN,OUT=sys.argv[1:3]; o=S+OUT+'/'; os.makedirs(o,exist_ok=True)
+S='/Users/civvis/civvis-dominate-1221-scratch/'; BIN,OUT=sys.argv[1:3]; o=S+OUT+'/'; os.makedirs(o,exist_ok=True)
 runs=sorted(glob.glob(S+'logs/*/events.jsonl')); t0=time.time()
 def one(f):
     r=f.split('/')[-2]; dst=o+r+'.json'

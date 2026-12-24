@@ -1,5 +1,5 @@
 import json,os,sys,re,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 R=os.path.expanduser('~/civvis-civ6-runs/control/')
 fit=collections.Counter(); miss=collections.Counter(); show={}
 for name in ('civvis-t12-20261222T123730Z','civvis-t12-20261222T123730Z-cont1'):

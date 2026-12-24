@@ -1,7 +1,7 @@
 # replay logged turns where a ruined city was offered its repair: does the decider order it?
 import json,glob,subprocess,sys,collections
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; BIN=S+sys.argv[1]; per=int(sys.argv[2]) if len(sys.argv)>2 else 3
+S='/Users/civvis/civvis-dominate-1221-scratch/'; BIN=S+sys.argv[1]; per=int(sys.argv[2]) if len(sys.argv)>2 else 3
 force=[t for l in open('/Users/civvis/CIVVIS/deploy/live-force-on.txt') for t in l.split('#')[0].replace(',',' ').split()]
 jobs=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):

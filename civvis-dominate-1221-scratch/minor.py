@@ -1,5 +1,5 @@
 import json,glob,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 src=open(S+'barb.py').read(); exec(src[src.index('def nb'):src.index('c=collections')])
 c={'minor':collections.Counter(),'barb':collections.Counter()}; mem=collections.defaultdict(collections.Counter); shown=0; cnt=collections.Counter()
 for f in glob.glob(S+'logs/*/events.jsonl'):

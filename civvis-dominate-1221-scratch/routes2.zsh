@@ -1,5 +1,5 @@
 # routes2.zsh: leader routes merged with main: build, gap, audited whole games; whole suite and ship only when the audits are clean
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=~/civvis-incoming-trade-routes-and-gitarjas-coast-ad86; cd $W
+S=/Users/civvis/civvis-dominate-1221-scratch; W=~/civvis-incoming-trade-routes-and-gitarjas-coast-ad86; cd $W
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo build --profile ci --locked --bin civvis_orders --bin civvis 2>&1 | tail -1
 cp target/ci/civvis_orders $S/orders-routes2; cp target/ci/civvis $S/civvis-routes2

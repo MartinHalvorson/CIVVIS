@@ -1,6 +1,6 @@
 import sys,json,os,glob,re,collections,concurrent.futures as cf
 sys.path.insert(0,'tools'); import civ6_yield_drift as y
-B='/private/tmp/claude-501/s/925671207554/scratchpad/all/target/ci/civvis_orders'; R=os.path.expanduser('~/civvis-civ6-runs/control/')
+B='/Users/civvis/civvis-dominate-1221-scratch/all/target/ci/civvis_orders'; R=os.path.expanduser('~/civvis-civ6-runs/control/')
 runs=sorted((p for p in glob.glob(R+'*/events.jsonl') if os.path.getsize(p)>6_000_000),key=os.path.getmtime,reverse=True)[:420]
 def leader(p):
     with open(p,errors='replace') as f:
@@ -33,6 +33,6 @@ def one(it):
         return l,os.path.basename(run),out
     except Exception as e: return l,os.path.basename(run),repr(e)[:90]
 with cf.ThreadPoolExecutor(6) as ex: res=list(ex.map(one,by.items()))
-json.dump(res,open('/private/tmp/claude-501/s/925671207554/scratchpad/rank-all.json','w'))
+json.dump(res,open('/Users/civvis/civvis-dominate-1221-scratch/rank-all.json','w'))
 def size(r): return -sum(abs(d)/max(20,h) for _,_,g in r[2] for h,d in g.values()) if isinstance(r[2],list) else 0
 for r in sorted(res,key=size): print(r[0][7:],r[1][7:18],r[2] if isinstance(r[2],str) else ' '.join(f't{t}/{n}c {g}' for t,n,g in r[2]))

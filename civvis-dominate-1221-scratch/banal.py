@@ -1,5 +1,5 @@
 import sys,json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 off,item=json.load(open(S+sys.argv[1]))
 print(len(off),'off; one turn off',sum(abs(l['host_turns']-l['model_turns'])==1 for _,l in off))
 # distance in multiplier to the host's interval

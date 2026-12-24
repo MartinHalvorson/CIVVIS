@@ -1,6 +1,6 @@
 # the game's total defense in a fight with a city, against the strength it reported for that city in the state just before
 import json,glob,re,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 D=C(); parts=collections.defaultdict(C); resid=C(); n=0; dm=collections.defaultdict(C); ex=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     cit={}; seen=set()

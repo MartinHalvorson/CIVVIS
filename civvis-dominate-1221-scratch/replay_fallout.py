@@ -1,7 +1,7 @@
 # Same decider, same logged turns, with and without the fallout the strikes left (radius 1, 10 turns): who ends the turn in it?
 import json,glob,subprocess,sys,os,collections,shutil
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; BIN=S+sys.argv[1]; per=int(sys.argv[2])
+S='/Users/civvis/civvis-dominate-1221-scratch/'; BIN=S+sys.argv[1]; per=int(sys.argv[2])
 force=[t for l in open('/Users/civvis/CIVVIS/deploy/live-force-on.txt') for t in l.split('#')[0].replace(',',' ').split()]
 def nb(x,y,w): 
     o=[(1,0),(-1,0)]+([(0,-1),(1,-1),(0,1),(1,1)] if y&1 else [(-1,-1),(0,-1),(-1,1),(0,1)])

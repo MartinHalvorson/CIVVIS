@@ -1,5 +1,5 @@
 import json,collections,glob,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 rows=json.load(open(S+'cstr.json')); W=['BUILDING_WALLS','BUILDING_CASTLE','BUILDING_STAR_FORT','BUILDING_TSIKHE']
 def res(r):
     n=sum(1 for d in r['ds'] if d['complete'] and not d['pillaged'] and d['type'] not in('DISTRICT_CITY_CENTER','DISTRICT_WONDER'))

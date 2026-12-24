@@ -1,5 +1,5 @@
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/logs/'
+S='/Users/civvis/civvis-dominate-1221-scratch/logs/'
 def dist(a,b,w):
     def cube(x,y): q=x-(y-(y&1))//2; return q,y
     best=99

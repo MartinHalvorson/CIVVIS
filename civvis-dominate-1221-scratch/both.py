@@ -1,5 +1,5 @@
 import json,glob,collections,math
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rows=json.load(open(S+'blowsd1.json')); n=old=new=0
 for r,ld,l in rows:
     if l['defender']=='city' or l['model']!=l['host']: continue

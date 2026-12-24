@@ -1,5 +1,5 @@
 import json,glob,collections,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad'
+S='/Users/civvis/civvis-dominate-1221-scratch'
 rows=[]
 for p in sorted(glob.glob(S+'/logs/*/events.jsonl')):
     run=p.split('/')[-2]; lead=None

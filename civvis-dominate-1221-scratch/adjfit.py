@@ -1,7 +1,7 @@
 # host-paid minus model per district, beside neighbour counts: adjfit.py LEADER...
 import sys,json,os,re
 sys.path.insert(0,'tools'); import civ6_yield_drift as y
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 B=os.path.expanduser('~/civvis-the-board-reads-the-hosts-power-e2df/target/ci/civvis_orders'); R=os.path.expanduser('~/civvis-civ6-runs/control/')
 rank={r[0]:r for r in json.load(open(S+'rank-gp.json'))}
 Y={'campus':'science','seowon':'science','observatory':'science','theater_square':'culture','acropolis':'culture','commercial_hub':'gold','suguba':'gold','harbor':'gold','royal_navy_dockyard':'gold','cothon':'gold','industrial_zone':'production','hansa':'production','holy_site':'faith','lavra':'faith'}

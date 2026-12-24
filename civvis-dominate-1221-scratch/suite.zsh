@@ -1,5 +1,5 @@
 # suite.zsh WORKTREE TAG: decider, whole suite, clippy
-S=/private/tmp/claude-501/s/925671207554/scratchpad; cd $1; T=$2
+S=/Users/civvis/civvis-dominate-1221-scratch; cd $1; T=$2
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo fmt --check > /dev/null 2>&1; echo "fmt exit $?"
 cargo build --profile ci --locked --bin civvis_orders > $S/$T-bin.log 2>&1; echo "bin exit $?"

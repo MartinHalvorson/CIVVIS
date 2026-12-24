@@ -1,6 +1,6 @@
 # host quotes for repairs of centre buildings and the City Center
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; q=collections.Counter()
+S='/Users/civvis/civvis-dominate-1221-scratch/'; q=collections.Counter()
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     seen=-1
     for l in open(f,errors='replace'):

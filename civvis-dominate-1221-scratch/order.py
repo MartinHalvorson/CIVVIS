@@ -1,5 +1,5 @@
 import sys,os,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 c=collections.Counter(); ex=[]
 for d in sorted(os.listdir(S+'logs')):
     try: st=y.load_states(S+'logs/'+d)

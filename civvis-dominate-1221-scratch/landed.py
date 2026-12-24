@@ -1,6 +1,6 @@
 # landed.py BIN OUT.json: real work landed v our multiplier, per class
 import sys,json,glob,subprocess,collections,os,concurrent.futures as cf
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; B,OUT=sys.argv[1:3]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; B,OUT=sys.argv[1:3]
 runs=sorted(os.path.basename(os.path.dirname(p)) for p in glob.glob(S+'logs/*/events.jsonl'))
 info={(x['run'],x['turn'],x['city']):x for x in json.load(open(S+'prog.json'))}
 civ={x['run']:x['civ'] for x in info.values()}

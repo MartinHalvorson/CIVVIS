@@ -1,6 +1,6 @@
 import subprocess,glob,json,sys
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; B,out=sys.argv[1:]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; B,out=sys.argv[1:]
 def one(d):
     p=subprocess.run(['nice','-n','10',B,'--mirror',d,'--audit-previews'],capture_output=True,text=True,timeout=170)
     return d.rstrip('/').split('/')[-1],[json.loads(l) for l in p.stdout.splitlines() if l.startswith('{')],p.stderr[-200:]

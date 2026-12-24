@@ -1,5 +1,5 @@
 import json,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 w,k,a,b=sys.argv[1],sys.argv[2],int(sys.argv[3]),int(sys.argv[4]); run=S+'logs/'+rank[w][1]; st=y.load_states(run); last=None
 for t in sorted(st):

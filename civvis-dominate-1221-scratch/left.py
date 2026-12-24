@@ -1,5 +1,5 @@
 import json,collections,re,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 b=json.load(open(S+sys.argv[1]))
 c=collections.Counter(); seen=collections.Counter(); runs=collections.defaultdict(collections.Counter)
 none=collections.Counter()

@@ -1,5 +1,5 @@
 import json,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 b=json.load(open(S+'blowsg2.json'))
 runs=collections.defaultdict(list)
 for r in b:

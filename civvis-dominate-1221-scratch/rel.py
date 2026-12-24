@@ -1,6 +1,6 @@
 # when a rival under a known card/trait is met, does the host name the bonus? against the facts of religion on both sides
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def maj(st_cities):
     c=collections.Counter(q.get('religion') or q.get('majority_religion') for q in st_cities); return c
 t=collections.Counter(); keys=collections.Counter(); ex=[]

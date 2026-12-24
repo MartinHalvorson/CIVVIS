@@ -1,5 +1,5 @@
 import json,glob,collections,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; Y=sys.argv[1]; lo,hi=float(sys.argv[2]),float(sys.argv[3])
+S='/Users/civvis/civvis-dominate-1221-scratch/'; Y=sys.argv[1]; lo,hi=float(sys.argv[2]),float(sys.argv[3])
 O=[o for o in json.load(open(S+'small.json')) if o[0]==Y and lo<=o[5]<=hi]
 g=collections.Counter()
 for o in O: g[o[1]]+=o[7]

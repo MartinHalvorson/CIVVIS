@@ -1,5 +1,5 @@
 import json,sys,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 CARD=dict(horses='EQUESTRIAN',iron='EQUESTRIAN',niter='DRILL',coal='DRILL',aluminum='RESOURCE_MAN',oil='RESOURCE_MAN')
 s=next(iter(y.load_states(S+'logs/'+rank['VICTORIA_ALT'][1]).values())); print([k for k in s if 'polic' in k or 'gover' in k])

@@ -1,7 +1,7 @@
 # persist.py BIN: gaps between forecast and real city yields that last ten turns or more
 import json,glob,subprocess,sys,statistics as st,collections
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; b=sys.argv[1]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; b=sys.argv[1]
 def one(f):
     p=subprocess.run(['nice','-n','10',S+b,f],capture_output=True,text=True); 
     try: d=json.loads(p.stdout)

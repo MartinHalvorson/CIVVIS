@@ -1,7 +1,7 @@
 # two.py BASE_BIN NEW_BIN LEADER...: total |model-host| per yield over sampled turns of each leader's logged games
 import sys,json,os,collections,concurrent.futures as cf
 sys.path.insert(0,'tools'); import civ6_yield_drift as y
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; R=S+'logs/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'; R=S+'logs/'
 base,new=sys.argv[1:3]; rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 who=sys.argv[3:] or list(rank)
 def one(a):

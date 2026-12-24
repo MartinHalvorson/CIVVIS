@@ -1,5 +1,5 @@
 import json,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter; B=json.load(open(S+'pa_cs.json')); q=C(); byrun=collections.defaultdict(C); noti=C()
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter; B=json.load(open(S+'pa_cs.json')); q=C(); byrun=collections.defaultdict(C); noti=C()
 for r,v in B.items():
     for e in v:
         if 'compared' in e: continue

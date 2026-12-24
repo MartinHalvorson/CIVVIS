@@ -1,6 +1,6 @@
 #!/bin/zsh
 # After #8665 merges: merge main into the Favor branch, re-pin the ruleset, then full suite and soak side by side. Ships nothing.
-export PATH=$HOME/.cargo/bin:$PATH; S=/private/tmp/claude-501/s/925671207554/scratchpad; W=/Users/civvis/civvis-favor-income-follows-the-host-a701
+export PATH=$HOME/.cargo/bin:$PATH; S=/Users/civvis/civvis-dominate-1221-scratch; W=/Users/civvis/civvis-favor-income-follows-the-host-a701
 cd $W || exit 1
 for i in {1..80}; do st=$(gh pr view 8665 --json state --jq .state); [[ $st = MERGED || $st = CLOSED ]] && break; grep -q "^ERROR" $S/ship8665.log && break; sleep 20; done; echo "8665 $st"; [[ $st = MERGED ]] || { tail -6 $S/ship8665.log | cut -c1-400; exit 1; }
 git fetch -q origin main && git merge -q --no-edit origin/main || { echo "merge conflict"; git status -s | head; exit 1; }

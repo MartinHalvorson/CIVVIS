@@ -1,7 +1,7 @@
 # abreplay.py BIN_A BIN_B JOBS.json [N]: same logged boards, two deciders: which orders differ? JOBS rows start [run, turn]
 import json,os,subprocess,sys,shutil,collections,random
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; A,B=S+sys.argv[1],S+sys.argv[2]; J=[tuple(x[:2]) for x in json.load(open(S+sys.argv[3]))]; N=int(sys.argv[4]) if len(sys.argv)>4 else 60
+S='/Users/civvis/civvis-dominate-1221-scratch/'; A,B=S+sys.argv[1],S+sys.argv[2]; J=[tuple(x[:2]) for x in json.load(open(S+sys.argv[3]))]; N=int(sys.argv[4]) if len(sys.argv)>4 else 60
 force=[t for l in open('/Users/civvis/CIVVIS/deploy/live-force-on.txt') for t in l.split('#')[0].replace(',',' ').split()]
 random.seed(1); J=sorted(random.sample(J,min(N,len(J)))); ev={}
 def lines(r):

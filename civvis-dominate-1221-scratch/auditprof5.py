@@ -1,7 +1,7 @@
 import sys,time,subprocess,os
 sys.path.insert(0,'/Users/civvis/CIVVIS/tools'); import civvis_worktree_audit as A
 R='/Users/civvis/CIVVIS'; t=time.time(); remote=A.saved_snapshots(R); print('ls-remote',round(time.time()-t,1),'s',len(remote),'refs')
-local=set(open('/private/tmp/claude-501/s/925671207554/scratchpad/objs.txt').read().split()); print('saved snapshots whose commit is not on this disk',sum(s not in local for s in remote.values()))
+local=set(open('/Users/civvis/civvis-dominate-1221-scratch/objs.txt').read().split()); print('saved snapshots whose commit is not on this disk',sum(s not in local for s in remote.values()))
 trees=[p for p in A.worktrees(R) if os.path.isdir(p)]; dirty=[]
 for p in trees:
     if A.git('status','--porcelain',repo=p).strip(): dirty.append(p)

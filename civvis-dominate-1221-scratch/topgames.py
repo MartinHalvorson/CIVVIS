@@ -1,5 +1,5 @@
 import json,glob,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'+sys.argv[1]+'/'; L='/private/tmp/claude-501/s/925671207554/scratchpad/logs/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'+sys.argv[1]+'/'; L='/Users/civvis/civvis-dominate-1221-scratch/logs/'
 civ={}
 for r in glob.glob(L+'*'):
     try: j=json.load(open(r+'/summary.json')); civ[r.split('/')[-1]]=(j.get('civ') or j.get('leader') or '?')

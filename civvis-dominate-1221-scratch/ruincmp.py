@@ -1,6 +1,6 @@
 # city yield forecast error in cities whose Palace or a Wonder is ruined, build by build
 import json,glob,subprocess,sys,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 R={}
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     s=set()

@@ -1,8 +1,8 @@
 # shiponly.zsh WORKTREE TAG PR: after suiteonly passed, body + push + ship, outside the build queue
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=$1; T=$2; PR=$3; [ -s $S/$T.ok ] || { echo "no $T.ok"; exit 1; }
+S=/Users/civvis/civvis-dominate-1221-scratch; W=$1; T=$2; PR=$3; [ -s $S/$T.ok ] || { echo "no $T.ok"; exit 1; }
 python3 - $(cat $S/$T.ok) $PR <<'PY'
 import sys,re
-p=f'/private/tmp/claude-501/s/925671207554/scratchpad/body{sys.argv[2]}.md'; s=open(p).read().replace('- [ ]','- [x]')
+p=f'/Users/civvis/civvis-dominate-1221-scratch/body{sys.argv[2]}.md'; s=open(p).read().replace('- [ ]','- [x]')
 s=s.replace('or reason it is not applicable\n','or reason it is not applicable (12 games of 6 seats to turn 200 with the cache audits on)\n')
 s=re.sub(r'[\d,]+ passed, 0 failed', f'{int(sys.argv[1]):,} passed, 0 failed', s); open(p,'w').write(s)
 PY

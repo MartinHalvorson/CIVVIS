@@ -1,6 +1,6 @@
 # used4.py: what changed in the host's own city figures the turn after Tesla, Paxton, Aalto or Lovelace retired
 import json,re,glob,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 W=('JOSEPH_PAXTON','ALVAR_AALTO','ADA_LOVELACE')
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     hits=[]

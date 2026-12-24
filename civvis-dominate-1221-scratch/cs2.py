@@ -1,5 +1,5 @@
 import json,glob,re,math,collections,statistics as st
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 L=math.log(1.04); out=[]
 def hurt(hp): return (100-hp)/10
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):

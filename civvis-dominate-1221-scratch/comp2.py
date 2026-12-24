@@ -1,7 +1,7 @@
 import sys,json,os
 sys.path.insert(0,os.path.expanduser('~/civvis-main/tools')); import civ6_yield_drift as y
 B=os.path.expanduser('~/civvis-the-board-reads-the-hosts-power-e2df/target/ci/civvis_orders'); R=os.path.expanduser('~/civvis-civ6-runs/control/')
-rank={r[0]:r for r in json.load(open('/private/tmp/claude-501/s/925671207554/scratchpad/rank-after.json'))}
+rank={r[0]:r for r in json.load(open('/Users/civvis/civvis-dominate-1221-scratch/rank-after.json'))}
 for spec in sys.argv[1:]:
     who,yl,n=spec.split(':'); r=rank['LEADER_'+who]; t=r[2][-1][0]; st=y.load_states(R+r[1]); s=st[t]
     rows=y.city_comparisons(s,y.dump_mirror(B,R+r[1],t))

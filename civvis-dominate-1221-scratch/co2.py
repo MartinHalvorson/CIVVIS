@@ -1,5 +1,5 @@
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 import subprocess
 db=glob.glob('/Users/civvis/Library/Application Support/Sid Meier*/Firaxis Games/*/Cache/DebugGameplay.sqlite')[0]
 def q(s): return [r.split('|') for r in subprocess.run(['sqlite3','-readonly',db,s],capture_output=True,text=True).stdout.split('\n') if r]

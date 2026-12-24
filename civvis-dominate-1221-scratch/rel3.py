@@ -1,6 +1,6 @@
 # rule candidates against all previews; for rivals' card use memory of the last preview (same government)
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 seq=collections.defaultdict(list); T=collections.Counter()
 for f in glob.glob(S+'logs/*/events.jsonl'):
     run=f.split('/')[-2]; st=None; raw=None

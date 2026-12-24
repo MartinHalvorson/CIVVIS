@@ -1,5 +1,5 @@
 import json,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter; B=json.load(open(S+'pa_cs.json')); tot=C(); ms=collections.defaultdict(C); hp=C(); G=collections.defaultdict(set)
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter; B=json.load(open(S+'pa_cs.json')); tot=C(); ms=collections.defaultdict(C); hp=C(); G=collections.defaultdict(set)
 norm=lambda s:re.sub(r'\[[^\]]*\]','',s).strip()
 for r,v in B.items():
     for e in v:

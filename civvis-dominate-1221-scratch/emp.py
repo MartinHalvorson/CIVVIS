@@ -1,5 +1,5 @@
 import json,glob,collections,sys
-C=collections.Counter; S='/private/tmp/claude-501/s/925671207554/scratchpad/'; dr=sys.argv[1]
+C=collections.Counter; S='/Users/civvis/civvis-dominate-1221-scratch/'; dr=sys.argv[1]
 R=json.load(open(S+'grow.json')); by=collections.defaultdict(list)
 for r in R: by[r['run'],r['turn']].append(r)
 rows=[]

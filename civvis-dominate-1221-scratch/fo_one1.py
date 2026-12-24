@@ -1,6 +1,6 @@
 import json,sys,subprocess,os,shutil,glob
 sys.argv=['x','orders-fo1','2']+sys.argv[1:]
-src=open('/private/tmp/claude-501/s/925671207554/scratchpad/replay_fallout.py').read()
+src=open('/Users/civvis/civvis-dominate-1221-scratch/replay_fallout.py').read()
 k,t0=sys.argv[3],int(sys.argv[4])
 g=glob.glob; 
 src=src.replace("glob.glob(S+'logs/*/events.jsonl')","[x for x in glob.glob(S+'logs/*/events.jsonl') if '%s' in x]"%k).split("with ThreadPoolExecutor(3)")[0]

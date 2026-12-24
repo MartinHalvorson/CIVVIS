@@ -1,5 +1,5 @@
 import json,collections
-exec(open('/private/tmp/claude-501/s/925671207554/scratchpad/olig.py').read().split("for run,rs in runs.items():")[0])
+exec(open('/Users/civvis/civvis-dominate-1221-scratch/olig.py').read().split("for run,rs in runs.items():")[0])
 for run,rs in runs.items():
     gov={}
     for line in open(S+'logs/'+run+'/events.jsonl',errors='replace'):

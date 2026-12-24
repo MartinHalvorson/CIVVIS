@@ -1,5 +1,5 @@
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 A,B=(json.load(open(S+f)) for f in('pa_h.json','pa_cs.json'))
 def rows(N): return [(r,e) for r,v in N.items() for e in v if 'compared' not in e]
 for n,N in(('old',A),('new',B)):

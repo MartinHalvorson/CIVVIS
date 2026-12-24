@@ -1,5 +1,5 @@
 import subprocess,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 b=subprocess.run(['gh','pr','view','8917','-R','Civvis-operator/CIVVIS','--json','body','--jq','.body'],capture_output=True,text=True).stdout
 i=b.index('Draft claim; implementation is in progress.')
 b=b.replace('Draft claim; implementation is in progress.','''Housing and Amenities checked against 56 logged real games (5,509 city-turns), and put right where the shipped database and the logs agree we were wrong:

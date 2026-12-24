@@ -1,5 +1,5 @@
 # keep3.zsh: whole games with the menu, Amenity, Loyalty and kept-yield audits on, then the whole suite and clippy (no ship: #8694 moves the fingerprint first)
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=~/civvis-what-a-great-person-leaves-in-one-city-3d7b; cd $W
+S=/Users/civvis/civvis-dominate-1221-scratch; W=~/civvis-what-a-great-person-leaves-in-one-city-3d7b; cd $W
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo build --profile ci --locked --bin civvis --bin gene_screen 2>&1 | tail -1
 cp target/ci/civvis $S/civvis-keep; cp target/ci/gene_screen $S/screen-keep

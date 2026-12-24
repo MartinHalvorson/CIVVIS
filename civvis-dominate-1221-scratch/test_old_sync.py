@@ -8,7 +8,7 @@ import time
 import unittest
 from pathlib import Path
 
-SYNC = Path('/private/tmp/claude-501/s/925671207554/scratchpad/old_sync.sh')
+SYNC = Path('/Users/civvis/civvis-dominate-1221-scratch/old_sync.sh')
 
 
 def git(where, *args):

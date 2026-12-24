@@ -1,5 +1,5 @@
 import sys,re,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def leb(b,i):
     r=s=0
     while True:

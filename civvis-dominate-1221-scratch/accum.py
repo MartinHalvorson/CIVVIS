@@ -1,5 +1,5 @@
 import json,sys,collections,concurrent.futures as cf
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 ST={w:y.load_states(S+'logs/'+rank[w][1]) for w in rank}
 def one(a):

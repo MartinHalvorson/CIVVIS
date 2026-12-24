@@ -1,6 +1,6 @@
 # pillaged City Center buildings outside ruined cities: how common, how long, was the repair offered
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 B=json.load(open('/Users/civvis/CIVVIS/data/buildings.json')); center={'BUILDING_'+k.upper() for k,v in B.items() if v.get('district')=='city_center'}|{'BUILDING_CASTLE','BUILDING_STAR_FORT'}
 turns=C(); games=C(); offered=C(); spells=[]; kinds=C(); ex=[]; ct=0
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):

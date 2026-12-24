@@ -33,6 +33,6 @@ def one(it):
         return l,os.path.basename(run),out
     except Exception as e: return l,os.path.basename(run),repr(e)[:90]
 with cf.ThreadPoolExecutor(6) as ex: res=list(ex.map(one,by.items()))
-json.dump(res,open('/private/tmp/claude-501/s/925671207554/scratchpad/rank.json','w'))
+json.dump(res,open('/Users/civvis/civvis-dominate-1221-scratch/rank.json','w'))
 def size(r): return -sum(abs(d)/max(20,h) for _,_,g in r[2] for h,d in g.values()) if isinstance(r[2],list) else 0
 for r in sorted(res,key=size): print(r[0][7:],r[1][7:18],r[2] if isinstance(r[2],str) else ' '.join(f't{t}/{n}c {g}' for t,n,g in r[2]))

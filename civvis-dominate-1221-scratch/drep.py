@@ -1,6 +1,6 @@
 # district repair quotes other than the City Center, and what came of a repair when one was made
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; q=collections.Counter(); fixed=collections.Counter(); after=[]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; q=collections.Counter(); fixed=collections.Counter(); after=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     seen=-1; was={}
     for l in open(f,errors='replace'):

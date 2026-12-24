@@ -1,6 +1,6 @@
 #!/bin/zsh
 # Tier rule soak: whole games with every kept production menu compared with a fresh one (a mismatch panics)
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=/Users/civvis/civvis-plaza-buildings-wait-for-their-government-d010
+S=/Users/civvis/civvis-dominate-1221-scratch; W=/Users/civvis/civvis-plaza-buildings-wait-for-their-government-d010
 until grep -qE "Finished|^error" $S/tier-build.log; do sleep 3; done
 grep -q "^error" $S/tier-build.log && { grep -A8 "^error" $S/tier-build.log | head -20; exit 1; }
 cd /Users/civvis/civvis-runs/2026-12-22-statue-road; export CIVVIS_COMMIT=$(git -C $W rev-parse HEAD) CIVVIS_PRODUCIBLE_CACHE_AUDIT=1; G=$W/target/release/gene_screen

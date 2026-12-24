@@ -1,5 +1,5 @@
 import json,sys
-rows,mc,hc=json.load(open('/private/tmp/claude-501/s/925671207554/scratchpad/gap.json'))
+rows,mc,hc=json.load(open('/Users/civvis/civvis-dominate-1221-scratch/gap.json'))
 ys=sys.argv[1].split(','); n=int(sys.argv[2])
 for r in rows: print(r['name'][:18].ljust(18),{k:round(v,1) for k,v in r['delta'].items() if abs(v)>=.3},'pop',r['host'].get('population') or r['host'].get('pop'),'am',r['host'].get('amenities'))
 for y in ys:

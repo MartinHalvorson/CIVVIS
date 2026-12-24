@@ -1,6 +1,6 @@
 import json,glob,subprocess,sys,collections,statistics as st
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; b=sys.argv[1]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; b=sys.argv[1]
 def run(f): return f.split('/')[-2][-20:],json.loads(subprocess.run(['nice','-n','10',S+b,f],capture_output=True,text=True).stdout)
 F=sorted(glob.glob(S+'logs/*/events.jsonl'))
 with ThreadPoolExecutor(4) as ex: R=list(ex.map(run,F))

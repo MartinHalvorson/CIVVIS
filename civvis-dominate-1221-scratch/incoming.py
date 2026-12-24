@@ -1,6 +1,6 @@
 # incoming.py: every host city reading with an "Incoming Trade Routes" line, and how far our model misses that yield
 import json,collections,sys,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 L=json.load(open(S+'left.json')); by=collections.defaultdict(list)
 for w,t,n,d in L: by[w].append((t,n,d))

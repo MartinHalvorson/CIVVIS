@@ -1,5 +1,5 @@
 # leanrun.zsh: the commands of the jobs that would check out without the archives, in a copy without them
-S=/private/tmp/claude-501/s/925671207554/scratchpad; cd $S/lean
+S=/Users/civvis/civvis-dominate-1221-scratch; cd $S/lean
 export PATH=$HOME/.cargo/bin:$PATH CARGO_INCREMENTAL=0 CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo check --all-targets --locked > $S/lean-check.log 2>&1; echo "rust-warnings exit $?"
 cargo test --profile ci --locked --lib --no-fail-fast > $S/lean-lib.log 2>&1; echo "unit tests exit $?"; grep "^test result" $S/lean-lib.log

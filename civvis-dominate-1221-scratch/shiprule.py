@@ -1,6 +1,6 @@
 # board turns where the first-ship rule could act only with the era's start known
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 out=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     seen={}

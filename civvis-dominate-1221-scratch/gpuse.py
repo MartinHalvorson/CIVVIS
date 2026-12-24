@@ -1,5 +1,5 @@
 import json,glob,concurrent.futures as cf,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 WANT={'GALILEO_GALILEI','JANAKI_AMMAL','MARGARET_MEAD','ABDUS_SALAM','JAMES_WATT','GIOVANNI_DE_MEDICI','JOHN_SPILSBURY','HELENA_RUBINSTEIN','COLAEUS','FRANCIS_DRAKE','YI_SUN_SIN','ADA_LOVELACE','ALVAR_AALTO','RAJENDRA_CHOLA','SARAH_BREEDLOVE','JOSEPH_PAXTON'}
 def one(f):
     prev=None; pend=[]; out=[]

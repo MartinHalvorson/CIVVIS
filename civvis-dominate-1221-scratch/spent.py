@@ -1,6 +1,6 @@
 # strikes of ours on an Encampment whose walls are already gone: how often, by what, and was it ever taken
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter; tot=C(); by=C(); games=C(); taken=0; g=set(); other=C()
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter; tot=C(); by=C(); games=C(); taken=0; g=set(); other=C()
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     run=f.split('/')[-2]; cc=set(); st={}
     for l in open(f,errors='replace'):

@@ -1,5 +1,5 @@
 import json,sys,re,collections,sqlite3,os
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 db=sqlite3.connect('file:'+os.path.expanduser("~/Library/Application Support/Sid Meier's Civilization VI/Firaxis Games/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite")+'?mode=ro',uri=True)
 ERA={r[0]:r[1] for r in db.execute('select GreatWorkType,EraType from GreatWorks')}
 Y=collections.defaultdict(dict)

@@ -1,5 +1,5 @@
 import json,glob,collections,statistics as st
-import sys; S='/private/tmp/claude-501/s/925671207554/scratchpad/'+sys.argv[1]+'/'
+import sys; S='/Users/civvis/civvis-dominate-1221-scratch/'+sys.argv[1]+'/'
 fs=[f for f in sorted(glob.glob(S+'civvis*.json'))]
 agg=collections.defaultdict(list); worst=collections.defaultdict(list); base=collections.defaultdict(list)
 for f in fs:

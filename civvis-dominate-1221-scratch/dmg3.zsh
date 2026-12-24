@@ -1,4 +1,4 @@
-S=/private/tmp/claude-501/s/925671207554/scratchpad; cd ~/civvis-the-hosts-damage-roll-97d6
+S=/Users/civvis/civvis-dominate-1221-scratch; cd ~/civvis-the-hosts-damage-roll-97d6
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo build --profile ci --locked --bin civvis_orders --bin civvis 2>&1 | grep -E "^error|^warning|Finished"
 cp target/ci/civvis_orders $S/orders-dmg3; cp target/ci/civvis $S/civvis-dmg3

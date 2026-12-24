@@ -1,6 +1,6 @@
 # how much does this matter: our attacks on cities, what we expected and what we got; and cities of ours attacked
 import json,glob,collections,statistics as st
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 tgt=C(); hills=C(); lost=C(); n=0
 for f in sorted(glob.glob(S+'logs/*/summary.json')):
     s=json.load(open(f)); tgt[s.get('victory_target'),(s.get('outcome') or {}).get('won')]+=1

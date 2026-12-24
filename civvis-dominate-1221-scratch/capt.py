@@ -1,5 +1,5 @@
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 B=json.load(open('/Users/civvis/CIVVIS/data/buildings.json')); center={'BUILDING_'+k.upper() for k,v in B.items() if v.get('district')=='city_center'}|{'BUILDING_CASTLE','BUILDING_STAR_FORT','BUILDING_TSIKHE'}
 shown=0; n=0; res=C(); ex=[]; off=C(); 
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):

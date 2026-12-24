@@ -1,5 +1,5 @@
 import json,subprocess,sys,glob
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; k,t,n,b=sys.argv[1:5]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; k,t,n,b=sys.argv[1:5]
 d=[x for x in glob.glob(S+'logs/*') if k in x][0]
 force=[t for l in open('/Users/civvis/CIVVIS/deploy/live-force-on.txt') for t in l.split('#')[0].replace(',',' ').split()]
 v=str(json.load(open(d+'/summary.json')).get('victory_target') or 'science').lower()

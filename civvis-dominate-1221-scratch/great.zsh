@@ -1,4 +1,4 @@
-S=/private/tmp/claude-501/s/925671207554/scratchpad; W=~/civvis-great-people-join-the-roster-e584
+S=/Users/civvis/civvis-dominate-1221-scratch; W=~/civvis-great-people-join-the-roster-e584
 until grep -q "clippy exit" $S/place2.out 2>/dev/null; do sleep 15; done
 zsh $S/suite.zsh $W great1 > $S/great1.out 2>&1; cat $S/great1.out
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256

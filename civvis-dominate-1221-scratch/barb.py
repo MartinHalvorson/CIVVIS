@@ -1,5 +1,5 @@
 import json,glob,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def nb(x,y):
     return [(x-1,y),(x+1,y)]+([(x-1,y-1),(x,y-1),(x-1,y+1),(x,y+1)] if y%2==0 else [(x,y-1),(x+1,y-1),(x,y+1),(x+1,y+1)])
 c=collections.Counter(); byt=collections.defaultdict(collections.Counter); k0=None; mt=collections.Counter()

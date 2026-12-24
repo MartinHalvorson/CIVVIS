@@ -1,6 +1,6 @@
 # defenders Oligarchy could help, rival no longer an Oligarchy: named or not, against the governments seen before
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 b=json.load(open(S+'blowsg2.json')); runs=collections.defaultdict(list)
 units=json.load(open('data/units.json'))
 OK={'melee','anti_cavalry','naval_melee'}

@@ -1,5 +1,5 @@
 import json,glob,collections,math,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rnd=lambda x:int(math.floor(x+.5)); sh=lambda hp:(104-hp)//10
 J=collections.defaultdict(list)
 for r,ld,l in json.load(open(S+'blows5.json')): J[(r,l['turn'],tuple(l['host']),l['unit'])].append(l)

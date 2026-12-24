@@ -1,7 +1,7 @@
 # every forecast quantity, build by build: mean miss, share within 5% and share exact
 import json,glob,subprocess,sys,collections
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; F=sorted(glob.glob(S+'logs/*/events.jsonl')); R={}
+S='/Users/civvis/civvis-dominate-1221-scratch/'; F=sorted(glob.glob(S+'logs/*/events.jsonl')); R={}
 for b in sys.argv[1:]:
     T=collections.defaultdict(list)
     def one(f): return json.loads(subprocess.run(['nice','-n','10',S+b,f],capture_output=True,text=True).stdout)

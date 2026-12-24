@@ -1,6 +1,6 @@
 import json,glob,subprocess,sys,statistics as st,collections
 from concurrent.futures import ThreadPoolExecutor
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; b=sys.argv[1]
+S='/Users/civvis/civvis-dominate-1221-scratch/'; b=sys.argv[1]
 def one(f):
     p=subprocess.run(['nice','-n','10',S+b,f],capture_output=True,text=True); d=json.loads(p.stdout); r=f.split('/')[-2]
     # host's own promised income at the last board of the turn, and the sum of its cities' gold

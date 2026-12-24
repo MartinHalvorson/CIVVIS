@@ -1,5 +1,5 @@
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 U=json.load(open('/Users/civvis/CIVVIS/data/units.json')); W={'BUILDING_WALLS','BUILDING_CASTLE','BUILDING_STAR_FORT','BUILDING_TSIKHE'}
 hyp=collections.defaultdict(C); n=0; ex=[]; fm=collections.defaultdict(C)
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):

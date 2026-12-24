@@ -1,6 +1,6 @@
 # routeres.py: for logged routes between our own cities, the game's yields minus the plain domestic rule
 import json,collections,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 F={'CAMPUS','HOLY_SITE','THEATER','ENTERTAINMENT_COMPLEX','WATER_ENTERTAINMENT_COMPLEX','GOVERNMENT','DIPLOMATIC_QUARTER','ACROPOLIS','LAVRA','SEOWON','STREET_CARNIVAL','WATER_STREET_CARNIVAL','OBSERVATORY','HIPPODROME','THANH'}
 P={'ENCAMPMENT','INDUSTRIAL_ZONE','COMMERCIAL_HUB','HARBOR','GOVERNMENT','DIPLOMATIC_QUARTER','HANSA','ROYAL_NAVY_DOCKYARD','COTHON','SUGUBA','IKANDA','OPPIDUM'}

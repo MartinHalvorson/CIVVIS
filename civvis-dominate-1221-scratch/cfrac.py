@@ -1,5 +1,5 @@
 import json,glob,re,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter; ok=C(); n=0; skip=C(); seen=set(); st=C()
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter; ok=C(); n=0; skip=C(); seen=set(); st=C()
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     for l in open(f,errors='replace'):
         if '"defender_total_strength"' not in l or '"kind": "strike"' in l: continue

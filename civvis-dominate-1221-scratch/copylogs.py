@@ -1,5 +1,5 @@
 import os,subprocess
-S='/private/tmp/claude-501/s/925671207554/scratchpad/logs/'; R=os.path.expanduser('~/civvis-civ6-runs/control/'); n=0
+S='/Users/civvis/civvis-dominate-1221-scratch/logs/'; R=os.path.expanduser('~/civvis-civ6-runs/control/'); n=0
 for d in sorted(os.listdir(R)):
     if not (d.startswith('civvis-') and os.path.isdir(R+d)): continue
     os.makedirs(S+d,exist_ok=True)

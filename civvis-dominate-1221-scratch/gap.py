@@ -6,4 +6,4 @@ st=y.load_states(R+run); s=st[turn]; d=y.dump_mirror(B,R+run,turn)
 print({k:s.get(k) for k in('government','policies','era','age','golden_age','pantheon','religion','beliefs')}); 
 rows=y.city_comparisons(s,d)
 print(type(rows[0]), list(rows[0])[:20] if isinstance(rows[0],dict) else str(rows[0])[:300])
-json.dump([rows,d.get('cities'),s.get('cities')],open('/private/tmp/claude-501/s/925671207554/scratchpad/gap.json','w'))
+json.dump([rows,d.get('cities'),s.get('cities')],open('/Users/civvis/civvis-dominate-1221-scratch/gap.json','w'))

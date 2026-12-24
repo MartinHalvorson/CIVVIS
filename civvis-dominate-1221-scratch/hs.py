@@ -1,5 +1,5 @@
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 g={(r['run'],r['turn'],r['name']):r for r in json.load(open(S+'grow.json'))}
 hs=json.load(open(S+'drift_hs.json')); key=lambda s:s.replace('BUILDING_','').lower()
 allr=[r for r in g.values()]

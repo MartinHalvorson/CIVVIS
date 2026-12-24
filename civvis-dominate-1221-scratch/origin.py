@@ -1,6 +1,6 @@
 # origin.py: per route, what the origin (or destination) city owns, beside what the game paid
 import json,sys,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
+S='/Users/civvis/civvis-dominate-1221-scratch/'; sys.path.insert(0,S+'all/tools'); import civ6_yield_drift as y
 rank={r[0][7:]:r for r in json.load(open(S+'rank-all.json')) if isinstance(r[2],list)}
 w=sys.argv[1]; T={}; seen=set(); keys=collections.Counter()
 for l in open(S+'logs/'+rank[w][1]+'/events.jsonl',errors='replace'):

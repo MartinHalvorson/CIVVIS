@@ -1,5 +1,5 @@
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 b={r[0]:r for r in json.load(open(S+'rank-before.json'))}; a={r[0]:r for r in json.load(open(S+'rank-gp.json'))}
 tb=collections.Counter(); ta=collections.Counter(); worse=[]
 for l in b:

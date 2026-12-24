@@ -1,5 +1,5 @@
 import json,glob,collections,statistics as st
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 q=[]; mk=C(); first=[]; loss=[]; fate=C(); seen=set(); builds=C()
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     run=f.split('/')[-2][11:]; last=None; since={}; off={}

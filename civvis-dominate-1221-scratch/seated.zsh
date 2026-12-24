@@ -1,5 +1,5 @@
 # seated.zsh: once the combined build is free, seat each affected civilization in whole Deity games
-S=/private/tmp/claude-501/s/925671207554/scratchpad; cd $S/all
+S=/Users/civvis/civvis-dominate-1221-scratch; cd $S/all
 export PATH=$HOME/.cargo/bin:$PATH CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_CODEGEN_UNITS=256
 cargo build --profile ci --locked --features developer-tools --bin science_race > $S/seated-build.log 2>&1; echo "build exit $?"
 mkdir -p $S/seated

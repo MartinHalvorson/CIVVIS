@@ -1,5 +1,5 @@
 import json,glob,collections,math,statistics as st
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 R=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     for l in open(f,errors='replace'):

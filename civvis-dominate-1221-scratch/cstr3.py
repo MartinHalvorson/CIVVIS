@@ -1,6 +1,6 @@
 # isolate each term of a city's strength on our own city-turns with nothing else going on
 import json,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; R='/Users/civvis/CIVVIS/data/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'; R='/Users/civvis/CIVVIS/data/'
 U=json.load(open(R+'units.json')); C=collections.Counter; rows=json.load(open(S+'cstr.json'))
 WALL={'BUILDING_WALLS','BUILDING_CASTLE','BUILDING_STAR_FORT','BUILDING_TSIKHE'}
 def nd(r,skip=()): return sum(1 for d in r['ds'] if d['complete'] and not d['pillaged'] and d['type'] not in('DISTRICT_CITY_CENTER','DISTRICT_WONDER') and d['type'] not in skip)

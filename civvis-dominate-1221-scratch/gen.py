@@ -1,5 +1,5 @@
 import json,glob,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 def cube(x,y):
     q=x-((y-(y&1))//2); return q,-q-y,y
 def dist(a,b):

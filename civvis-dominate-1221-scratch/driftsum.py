@@ -1,5 +1,5 @@
 import json,glob,collections,os,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 g={}
 for r in json.load(open(S+'grow.json')): g[r['run'],r['turn'],r['name']]=r
 A=C();H=C();HS=collections.defaultdict(C);T=C();Ty=C();n=0;ex={};hsx=collections.defaultdict(list);am=[]

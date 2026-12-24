@@ -27,4 +27,4 @@ if __name__=='__main__':
     ls=subprocess.run(['git','-C',R,'ls-tree','--name-only','origin/ledger','runs/'],capture_output=True,text=True).stdout.split()
     tags=[x for x in ls if any(f'civvis-t11-202612{d:02d}T' in x for d in range(1,23))]
     with ProcessPoolExecutor(8) as ex: X=[x for x in ex.map(rd,tags,chunksize=2) if x]
-    pickle.dump(X,open('/private/tmp/claude-501/s/925671207554/scratchpad/dq.pkl','wb')); print(len(tags),len(X),collections.Counter((x['lane'],x['diff']) for x in X).most_common(14))
+    pickle.dump(X,open('/Users/civvis/civvis-dominate-1221-scratch/dq.pkl','wb')); print(len(tags),len(X),collections.Counter((x['lane'],x['diff']) for x in X).most_common(14))

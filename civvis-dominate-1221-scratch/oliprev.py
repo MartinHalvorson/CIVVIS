@@ -1,6 +1,6 @@
 # every logged preview on a rival's unit: class, government, embarked, on a city tile -> is Oligarchy named?
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 c=collections.Counter(); seq=collections.defaultdict(list); amb=collections.Counter(); sizes=[]
 for f in glob.glob(S+'logs/*/events.jsonl'):
     run=f.split('/')[-2]; st=None; raw=None

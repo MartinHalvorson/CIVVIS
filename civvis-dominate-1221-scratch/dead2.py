@@ -1,5 +1,5 @@
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; C=collections.Counter
+S='/Users/civvis/civvis-dominate-1221-scratch/'; C=collections.Counter
 f=S+'logs/civvis-t12-20261222T145845Z/events.jsonl'; last=None; kinds=C(); nuke=C()
 for l in open(f,errors='replace'):
     if 'NUCLEAR' in l or 'nuclear' in l or 'WMD' in l:

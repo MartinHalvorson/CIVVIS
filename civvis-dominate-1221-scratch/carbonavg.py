@@ -1,5 +1,5 @@
 import json,glob,re,math,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 sc=collections.Counter(); n=0; per=collections.defaultdict(collections.Counter); bad=[]
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     r=f.split('/')[-2][-22:]; rows={}

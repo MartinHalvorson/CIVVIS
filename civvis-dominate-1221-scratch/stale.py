@@ -1,6 +1,6 @@
 # is a stale row one whose unit already struck this turn? count earlier strike events between the state row and the preview
 import json,glob,collections,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 c=collections.Counter(); kinds=collections.Counter(); ex=[]
 for f in glob.glob(S+'logs/*/events.jsonl'):
     st=None; raw=None; since=[]

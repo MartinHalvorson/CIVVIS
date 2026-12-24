@@ -1,5 +1,5 @@
 import json,subprocess,sys,re
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 g=sys.argv[1]; import glob
 f=[f for f in glob.glob(S+'logs/*/events.jsonl') if g in f][0]; R={}
 for b in('gp','em'):

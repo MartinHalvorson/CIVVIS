@@ -1,6 +1,6 @@
 # real work landed: same item at the head on turns t and t+1, delta progress / city Production at t
 import json,glob,collections
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rows=[]; shown=0
 for f in sorted(glob.glob(S+'logs/*/events.jsonl')):
     run=f.split('/')[-2]; civ=None; prev={}; pt=None

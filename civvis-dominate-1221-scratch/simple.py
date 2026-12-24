@@ -1,6 +1,6 @@
 # simple.py FILE side: blows whose text on that side is explained by few modifiers; residual by civ
 import json,re,collections,sys
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 rows=json.load(open(sys.argv[1])); side=int(sys.argv[2]); name=('attacker','defender')[side]
 diff={}
 for run in {r[0] for r in rows}:

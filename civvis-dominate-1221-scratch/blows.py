@@ -1,6 +1,6 @@
 # blows.py BIN [OUT]: every logged combat preview, host v engine, per leader and per modifier
 import sys,json,glob,subprocess,collections,re,concurrent.futures as cf
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'; B=sys.argv[1]; OUT=sys.argv[2] if len(sys.argv)>2 else S+'blows.json'
+S='/Users/civvis/civvis-dominate-1221-scratch/'; B=sys.argv[1]; OUT=sys.argv[2] if len(sys.argv)>2 else S+'blows.json'
 lead={r[0]:r[1] for r in json.load(open(S+'previews.json'))}
 def one(run):
     o=subprocess.run([B,'--mirror',S+'logs/'+run,'--audit-previews'],capture_output=True,text=True).stdout.splitlines()

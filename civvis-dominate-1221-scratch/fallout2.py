@@ -1,5 +1,5 @@
 import json,glob,collections
-exec(open('/private/tmp/claude-501/s/925671207554/scratchpad/fallout.py').read().split('C=collections')[0])
+exec(open('/Users/civvis/civvis-dominate-1221-scratch/fallout.py').read().split('C=collections')[0])
 gone=collections.Counter(); lostk=collections.Counter(); ex=[]; pergame=collections.Counter(); cost=collections.Counter(); firsthp=collections.Counter()
 for f in sorted(glob.glob(S+'*/events.jsonl')):
     seen=-1; prevc={}; prevu={}; zones=[]; hist={}; lost={}; pend=[]

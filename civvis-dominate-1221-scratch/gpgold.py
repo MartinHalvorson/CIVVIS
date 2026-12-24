@@ -1,5 +1,5 @@
 import json,glob,concurrent.futures as cf,os
-S='/private/tmp/claude-501/s/925671207554/scratchpad/'
+S='/Users/civvis/civvis-dominate-1221-scratch/'
 R=json.load(open(os.path.expanduser('~/civvis-great-people-join-the-roster-e584/data/great_people.json')))
 W={k:v['effects'] for k,v in R.items() if {'gold','wonder_production','envoys'}&set(v.get('effects') or {})}
 def q(s,x,y):
