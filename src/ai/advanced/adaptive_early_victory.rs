@@ -225,11 +225,19 @@ impl AdvancedAi {
     /// On a live Civilization VI board the other seats are the host's own
     /// players and split nothing with us, so take the race that wins most
     /// often for one seat: Religion with up to four civilizations on level
-    /// terms and Culture with more; against a difficulty bonus Diplomacy, then
-    /// Science, and Religion only with three.
+    /// terms and Culture with more; against a difficulty bonus Diplomacy, and
+    /// with it closed Religion, then Culture ([`Self::strangers_at_a_bonus`]).
     fn opening_among_strangers(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
-        use VictoryTarget::{Diplomacy, Religion, Science};
+        use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
+        if Self::strangers_at_a_bonus(g, pid, majors) {
+            if Self::may_found(g, pid, majors) {
+                return Some(Religion);
+            }
+            if rules.culture {
+                return Some(Culture);
+            }
+        }
         let builder = Self::opening_beside_religion(g, majors);
         let crusade = if Self::on_level_terms(g) {
             majors <= CRUSADE_MAJORS || !(rules.culture || rules.diplomatic)
@@ -241,6 +249,17 @@ impl AdvancedAi {
         } else {
             builder
         }
+    }
+
+    /// A live board of four or more civilizations with the host's players on a
+    /// difficulty bonus and Diplomacy closed. The space race is the wrong one
+    /// there: ours lands around turn 205 at every difficulty, and theirs comes
+    /// sooner the higher it is, at a median turn 188 at Deity. See the module.
+    fn strangers_at_a_bonus(g: &Game, pid: usize, majors: usize) -> bool {
+        majors >= CRUSADE_MAJORS
+            && !g.victory_conditions.diplomatic
+            && !Self::on_level_terms(g)
+            && super::battle_planner::mirrored_board(g, pid)
     }
 
     /// Whether this seat can enter the Prophet race.
@@ -256,7 +275,7 @@ impl AdvancedAi {
         // Prophet goes elsewhere. The model has a civilization but no separate
         // leader identity for Kongo, so do not presume its leader can found
         // without evidence of our own Prophet.
-        Self::race_after_religion(g, majors).is_some()
+        Self::race_after_religion(g, pid, majors).is_some()
             && us.civ != "Kongo"
             && !Self::religion_race_lost(g, pid)
     }
@@ -288,16 +307,18 @@ impl AdvancedAi {
     /// Where a seat goes when the Religion it opened on is contested. Culture
     /// before Diplomacy, at any difficulty: in duels above Prince 12 of the 13
     /// games won from a Religion opening were won there.
-    fn race_beside_a_crusade(g: &Game, majors: usize) -> Option<VictoryTarget> {
-        if g.victory_conditions.culture && g.victory_conditions.diplomatic {
+    fn race_beside_a_crusade(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+        if g.victory_conditions.culture
+            && (g.victory_conditions.diplomatic || Self::strangers_at_a_bonus(g, pid, majors))
+        {
             return Some(VictoryTarget::Culture);
         }
         Self::opening_beside_religion(g, majors)
     }
 
     /// The same once no Prophet is left, when any race will do.
-    fn race_after_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
-        Self::race_beside_a_crusade(g, majors).or_else(|| Self::religion_handover_lane(g))
+    fn race_after_religion(g: &Game, pid: usize, majors: usize) -> Option<VictoryTarget> {
+        Self::race_beside_a_crusade(g, pid, majors).or_else(|| Self::religion_handover_lane(g))
     }
 
     /// A lobby can ask for several kinds of victory. Once ours is banked it
@@ -358,7 +379,7 @@ impl AdvancedAi {
                 return;
             }
             match majors {
-                Some(majors) => Self::race_after_religion(g, majors),
+                Some(majors) => Self::race_after_religion(g, pid, majors),
                 None => Self::team_lane_beside_the_founder(g, pid),
             }
         } else {
@@ -367,12 +388,13 @@ impl AdvancedAi {
             let Some(majors) = majors else {
                 return;
             };
-            if !(normal / 5..=2 * normal / 5).contains(&g.turn)
+            if Self::strangers_at_a_bonus(g, pid, majors)
+                || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {
                 return;
             }
-            Self::race_beside_a_crusade(g, majors)
+            Self::race_beside_a_crusade(g, pid, majors)
         };
         let Some(lane) = lane else {
             return;
