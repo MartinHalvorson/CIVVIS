@@ -262,6 +262,13 @@ fn printed_policy_shares_add_up_to_the_printed_net() {
 fn travellers_walk_as_they_did_a_step_at_a_time() {
     let mut together = Session::new(params());
     let mut apart = Session::new(params());
+    // A Settler's first turn can be one hill long: these have a morning's walk
+    // in them, so that a journey is several steps.
+    for session in [&mut together, &mut apart] {
+        for unit in session.game.player_unit_ids(0) {
+            session.game.units.get_mut(&unit).unwrap().moves_left = 6.0;
+        }
+    }
     let saved = |session: &Session| serde_json::to_value(&session.game).unwrap();
     assert_eq!(saved(&together), saved(&apart));
 
