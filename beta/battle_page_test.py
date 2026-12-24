@@ -112,10 +112,12 @@ class SetupPage(unittest.TestCase):
         for label in ("CIVVIS AI fix", "Steam Workshop", "Public beta", "Subscribe", "Single Player",
                       "Create Game", "Computer", "above Prince", "Reports", "Global", "Connected"):
             self.assertIn(label, said(guide))
-        self.assertIn("CIVVIS - Mixed AI Strategies", said(guide))
+        self.assertIn("default CIVVIS - Mixed AI Strategies", said(guide))
         self.assertIn("Choose AI", said(guide))
         self.assertIn("below Game Modes", said(guide))
         self.assertIn("Gathering Storm", said(guide))
+        self.assertIn('href="../charts/unreviewed-gen-ai-charts/#civ-fix"', guide)
+        self.assertIn("See CIVVIS vs. Firaxis results", said(guide))
         self.assertNotIn('class="bt-copy"', top)  # reserved for the two desktop Copy buttons
         self.assertNotIn(RELEASE, guide)
         self.assertIn("Hot Seat", said(top[stop:]))
@@ -125,7 +127,9 @@ class SetupPage(unittest.TestCase):
         card = PAGE.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
         extra = card.split('<details class="bt-ai-help">', 1)[1].split("</details>", 1)[0]
         self.assertIn("<summary>", extra)
-        for label in ("Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
+        for label in ("Advanced Setup", "Choose AI above Game Difficulty", "Standard Rules", "Rise and Fall",
+                      "King, Emperor, Immortal and Deity", "CIVVIS and Firaxis opponents the same difficulty bonuses",
+                      "Firaxis (original AI)", "CIVVIS + Firaxis", "at least two",
                       "Computer", "Additional Content → Mods", "CIVVIS AI fix"):
             self.assertIn(label, said(extra))
         self.assertNotIn(" hidden", card)

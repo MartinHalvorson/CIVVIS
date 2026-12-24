@@ -157,8 +157,7 @@ impl AdvancedAi {
     /// on another team, at peace with us.
     fn disruption_rival(g: &Game, pid: usize, other: usize) -> bool {
         other != pid
-            && !g.players[other].is_minor
-            && !g.players[other].is_barbarian
+            && g.players[other].is_major()
             && g.has_met(pid, other)
             && !g.same_team(pid, other)
             && !g.is_at_war(pid, other)

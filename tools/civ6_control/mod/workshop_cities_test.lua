@@ -617,7 +617,7 @@ local function early(more)
 end
 local strong, weak = {now = "UNIT_WARRIOR", can = {SHOP}, pace = 30}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = 20}
 for _, lane in ipairs({"holy", "tourist", "swing", "siege", "score", "moonshot"}) do
-    race({weak, strong}, early({lane = lane}), {nil, lane ~= "siege" and SHOP or nil})
+    race({weak, strong}, early({lane = lane}), {nil, SHOP})
 end
 race({strong, weak}, early(), {SHOP, nil})
 gets({now = "UNIT_WARRIOR", can = {FACTORY, PLANT}}, early(), FACTORY)
@@ -696,68 +696,22 @@ race({port, {can = {GRANTS}}, {can = {WORKS}}}, {job = "LAUNCH", people = koro},
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})
 assert(all[1] == LIBRARY and all[2] == nil and all[3] == CAMPUS .. " 3")
 
--- Lane-aware specialty production across all six lanes (`moonshot`, `tourist`, `swing`, `holy`, `siege`, `score`).
--- 1. `moonshot`: Industrial Zones + Power Plants, and INDUSTRY stage prioritizes industry ahead of extra Campuses.
-gets({can = {"BUILDING_COAL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_COAL_POWER_PLANT")
-gets({can = {"BUILDING_FOSSIL_FUEL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_FOSSIL_FUEL_POWER_PLANT")
-gets({can = {"BUILDING_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_POWER_PLANT")
-gets({can = {"DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 4, 2}}, {lane = "moonshot"}, "DISTRICT_INDUSTRIAL_ZONE 2")
-gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "moonshot", job = "CAMPUS"}, CAMPUS .. " 1")
-gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "moonshot", job = "INDUSTRY"}, "BUILDING_WORKSHOP")
-gets({can = {"DISTRICT_INDUSTRIAL_ZONE", CAMPUS}, tiles = {1, 2}}, {lane = "moonshot", job = "INDUSTRY"}, "DISTRICT_INDUSTRIAL_ZONE 2")
-gets({can = {LIBRARY, "BUILDING_WORKSHOP"}}, {lane = "moonshot", job = "INDUSTRY"}, LIBRARY)
-
--- 2. `tourist`: TOUR stage promotes Broadcast Center ahead of Campus, and idle cities run Theater Square Festival.
-gets({can = {CAMPUS, "BUILDING_BROADCAST_CENTER"}, tiles = {1}}, {lane = "tourist", job = "STAGE"}, CAMPUS .. " 1")
-gets({can = {CAMPUS, "BUILDING_BROADCAST_CENTER"}, tiles = {1}}, {lane = "tourist", job = "TOUR"}, "BUILDING_BROADCAST_CENTER")
-gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR"}, "PROJECT_ENHANCE_DISTRICT_THEATER")
-gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "STAGE"}, nil)
-gets({now = WALLS, can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR"}, nil)
-gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR", support = "GUARD"}, nil)
-
--- 3. `holy`: builds Holy Site (and unique Lavra) on best Faith tile, even before settled during FOUND, plus Holy Site Prayers.
-gets({can = {"DISTRICT_HOLY_SITE", LIBRARY}, tiles = {1, 2}}, {lane = "holy"}, "DISTRICT_HOLY_SITE 2")
-gets({can = {"DISTRICT_LAVRA", LIBRARY}, tiles = {1, 2}}, {lane = "holy"}, "DISTRICT_LAVRA 2")
-gets({can = {"DISTRICT_HOLY_SITE"}, tiles = {1, 2}}, {lane = "holy", job = "FOUND", count = 1, turn = 15}, "DISTRICT_HOLY_SITE 2")
-gets({can = {CAMPUS}, tiles = {1, 2}}, {lane = "holy", job = "FOUND", count = 1, turn = 15}, nil)
-gets({can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "FOUND"}, "PROJECT_ENHANCE_DISTRICT_HOLY_SITE")
-gets({now = WALLS, can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "FOUND"}, "PROJECT_ENHANCE_DISTRICT_HOLY_SITE")
-gets({can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "SPREAD"}, nil)
-
--- 4. `swing`: Diplomatic Quarter + Consulate + Chancery, proactive Statue of Liberty & Congress competitions even when leading,
---    and Carbon Recapture in idle cities during CONGRESS.
-gets({can = {LIBRARY, "BUILDING_CONSULATE", "BUILDING_CHANCERY"}}, {lane = "swing"}, "BUILDING_CONSULATE")
-gets({can = {LIBRARY, "BUILDING_CHANCERY"}}, {lane = "swing"}, "BUILDING_CHANCERY")
-gets({can = {LIBRARY, "DISTRICT_DIPLOMATIC_QUARTER"}, tiles = {3, 1, 2}}, {lane = "swing"}, "DISTRICT_DIPLOMATIC_QUARTER 1")
--- Leading swing rival (own=14 > points=4) proactively builds Statue of Liberty and enters Congress competitions.
-gets(shore(10), {lane = "swing", job = "CONGRESS", own = 14, points = 4, knows = KNOWS}, LIBERTY .. " 7")
-gets(shore(10), {lane = "swing", job = "STATUE", own = 14, points = 4, knows = KNOWS}, LIBERTY .. " 7")
-gets(shore(10), {lane = "swing", job = "ENVOYS", own = 14, points = 4, knows = KNOWS}, LIBRARY)
-gets(shore(10), {lane = "swing", job = "STATUE", own = 14, points = 4, knows = KNOWS, votes = false}, LIBRARY)
-gets({can = {LIBRARY, AID}}, {lane = "swing", job = "CONGRESS", own = 14, points = 4}, AID)
-gets({can = {LIBRARY, AID}}, {lane = "swing", job = "CONGRESS", own = 14, points = 4, votes = false}, LIBRARY)
-gets({can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "CONGRESS"}, "PROJECT_CARBON_RECAPTURE")
-gets({can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "ENVOYS"}, nil)
-gets({now = WALLS, can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "CONGRESS"}, nil)
-
--- 5. `siege`: military + industrial buildings, AIR stage prioritizes Aerodrome/Hangar/Airport,
---    and canWait never cancels siege's Encampments, military buildings, or troops in peace.
-gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "siege", job = "MUSTER"}, "BUILDING_WORKSHOP")
-gets({can = {"BUILDING_BARRACKS", CAMPUS}, tiles = {1}}, {lane = "siege", job = "SIEGE"}, "BUILDING_BARRACKS")
-gets({can = {"BUILDING_ARMORY", "BUILDING_MILITARY_ACADEMY"}}, {lane = "siege", job = "SIEGE"}, "BUILDING_ARMORY")
-gets({can = {LIBRARY, "BUILDING_AIRPORT", "BUILDING_HANGAR"}}, {lane = "siege", job = "AIR"}, "BUILDING_AIRPORT")
-gets({can = {LIBRARY, "BUILDING_HANGAR"}}, {lane = "siege", job = "AIR"}, "BUILDING_HANGAR")
-gets({can = {LIBRARY, "DISTRICT_AERODROME"}, tiles = {4, 2}}, {lane = "siege", job = "AIR"}, "DISTRICT_AERODROME 2")
-for _, military in ipairs({"DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS", "BUILDING_ARMORY", "UNIT_WARRIOR"}) do
-    gets({now = military, can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, nil)
+-- Schools come first for every opening, since most rivals end up in the space race: a Campus before
+-- an Industrial Zone, a Holy Site or a Diplomatic Quarter, and those are left to Civ VI's own choice.
+for _, lane in ipairs({"moonshot", "tourist", "holy", "swing", "siege", "score"}) do
+    for _, job in ipairs({"FOUND", "INDUSTRY", "SIEGE", "CONGRESS"}) do
+        for _, other in ipairs({"DISTRICT_INDUSTRIAL_ZONE", "DISTRICT_HOLY_SITE", "DISTRICT_DIPLOMATIC_QUARTER"}) do
+            gets({can = {other, CAMPUS}, tiles = {1}}, {lane = lane, job = job}, CAMPUS .. " 1")
+            gets({can = {other}, tiles = {1}}, {lane = lane, job = job}, nil)
+        end
+        -- In peace soldiers and Encampments wait for a school whatever the opening.
+        for _, now in ipairs({"UNIT_WARRIOR", "DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS"}) do
+            gets({now = now, can = {LIBRARY}}, {lane = lane, job = job}, LIBRARY)
+        end
+    end
+    -- Nothing but Settlers and Civ VI's own orders before the fourth city, not even a Holy Site.
+    gets({can = {"DISTRICT_HOLY_SITE", CAMPUS}, tiles = {1}}, {lane = lane, job = "FOUND", count = 1, turn = 15}, nil)
 end
-gets({now = WALLS, can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, LIBRARY)
-gets({now = "BUILDING_ORACLE", can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, LIBRARY)
-
--- 6. `score`: balanced Campus + Theater + Industry plan.
-gets({can = {"BUILDING_AMPHITHEATER", "BUILDING_WORKSHOP"}}, {lane = "score"}, "BUILDING_AMPHITHEATER")
-gets({can = {"DISTRICT_THEATER", "BUILDING_WORKSHOP"}, tiles = {1, 2}}, {lane = "score"}, "DISTRICT_THEATER 2")
-gets({can = {LIBRARY, "BUILDING_AMPHITHEATER"}}, {lane = "score"}, LIBRARY)
 
 -- 7. Government Plaza (`DISTRICT_GOVERNMENT`) + Tier 1-3 Plaza buildings.
 local PLAZA = "DISTRICT_GOVERNMENT"
@@ -810,8 +764,8 @@ gets({now = "BUILDING_ORACLE", can = {PLAZA}, tiles = {1}}, nil, PLAZA .. " 1")
 gets({now = "UNIT_SETTLER", can = {PLAZA}, tiles = {1}}, nil, nil)
 gets({now = "BUILDING_GRANARY", can = {PLAZA}, tiles = {1}}, nil, nil)
 gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {war = 2}, nil)
-gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, nil)
-gets({now = "DISTRICT_ENCAMPMENT", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, nil)
+gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, PLAZA .. " 1")
+gets({now = "DISTRICT_ENCAMPMENT", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, PLAZA .. " 1")
 race({{can = {PORT, PLAZA}, tiles = {1}, pace = 30}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 15}},
     {job = "PORT"}, {PORT .. " 1", PLAZA .. " 2"})
 gets({has = {PORT, PLAZA}, site = 2, can = {BARRIER, WIDE}}, {job = "RESEARCH", low = coast.low}, BARRIER)
