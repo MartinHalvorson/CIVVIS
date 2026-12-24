@@ -6,7 +6,7 @@ local setup = assert(file:read("*a"):match("^(.-)\nlocal h = world%(%)"),
     "expected the Workshop game fixture before its first match")
 file:close()
 local report = assert(loadstring(setup .. "\nreturn report"))()
-local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%(id%).-\nend\n)"))
+local text = assert(report:match("(local cardDistricts, cardBuildings.-local function chooseCards%b().-\nend\n)"))
 assert(report:find("ExposedMembers.CivvisRivalsCards = chooseCards", 1, true))
 
 local function constant(value) return function() return value end end
@@ -30,10 +30,15 @@ end
 for _, name in ipairs({"RAJ", "COLLECTIVE_ACTIVISM", "INTERNATIONAL_SPACE_AGENCY", "WISSELBANKEN"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_DIPLOMATIC"}
 end
-for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE"}) do
+for _, name in ipairs({"CONSCRIPTION", "LEVEE_EN_MASSE", "AGOGE", "INTEGRATED_SPACE_CELL"}) do
     policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_MILITARY"}
 end
+for _, name in ipairs({"HERITAGE_TOURISM", "SATELLITE_BROADCASTS"}) do
+    policies[#policies+1] = {PolicyType = "POLICY_" .. name, GovernmentSlotType = "SLOT_ECONOMIC"}
+end
+policies[#policies+1] = {PolicyType = "POLICY_FUTURE_VICTORY_SCIENCE", GovernmentSlotType = "SLOT_WILDCARD"}
 local info = {
+    Projects = {PROJECT_LAUNCH_MARS_BASE = {Index = 44}},
     Policies = named("PolicyType", policies),
     GovernmentSlots = {},
     Districts = named("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
@@ -87,6 +92,12 @@ local function choose(slots, cities, options)
     local cityList = {}
     for i, spec in ipairs(cities) do cityList[i] = city(spec) end
     local player = {GetCulture = constant(culture), GetCities = constant({Members = function() return ipairs(cityList) end})}
+    if options.mars then
+        player.GetStats = constant({GetNumProjectsAdvanced = function(_, index)
+            assert(index == 44, "use the index of the Mars Colony project")
+            return options.mars
+        end})
+    end
     if options.treasury then
         local t = options.treasury
         player.GetTreasury = constant({GetGoldBalance = constant(t.gold), GetGoldYield = constant(t.income),
@@ -143,7 +154,7 @@ local function choose(slots, cities, options)
         end}, {__index = _G})
     local run = assert(loadstring(text .. "return chooseCards"))
     setfenv(run, env)
-    run()(1)
+    run()(1, options.job)
     assert(asks <= 1, "one request covers every slot")
     if not asked then assert(asks == 0) return nil end
     -- The government screen clears every slot and names what goes in each.
@@ -372,4 +383,42 @@ assert(not choose({{WILD, lateUpkeep}}, campus, broke))
 same(choose({{WILD, early}}, campus, broke), {"NATURAL_PHILOSOPHY"})
 broke.treasury.gold = 17
 same(choose({{WILD, lateUpkeep}}, campus, broke), {"NATURAL_PHILOSOPHY"})
+-- Aerospace Contractors is a wildcard. Tourism only gives way in the space race.
+do
+    local supply, art, music = "FUTURE_VICTORY_SCIENCE", "HERITAGE_TOURISM", "SATELLITE_BROADCASTS"
+    local wild = {{WILD, art}}
+    local racing = {job = "LASER", mars = 1, known = {supply}}
+    for _, job in ipairs({"RESEARCH", "LAUNCH", "LASER"}) do
+        same(choose(wild, {}, {job = job, mars = 1, known = {supply}}), {supply})
+    end
+    same(choose({{WILD, music}, {WILD}}, {}, racing), {music, supply})
+    same(choose({{ECO, art}, {WILD, "LIBERALISM"}}, {}, racing), {"LIBERALISM", supply})
+    same(choose({{WILD, "CIVIL_PRESTIGE"}, {ECO, music}}, {}, racing), {supply, "CIVIL_PRESTIGE"})
+    assert(not choose({{ECO, art}}, {}, racing))
+    assert(not choose({{ECO, art}, {WILD, "INTEGRATED_SPACE_CELL"}}, {}, racing))
+    assert(not choose({{WILD, "LIBERALISM"}, {WILD, "LEVEE_EN_MASSE"}}, {}, racing))
+    assert(not choose({{WILD, supply}, {WILD, music}}, {}, racing))
+    assert(not choose({{WILD, art}, {MIL}}, {}, racing), "never send a partial change")
+    for _, change in ipairs({{job = "TOUR"}, {job = "PORT"}, {mars = 0}, {mars = false}, {known = {}},
+            {eligible = false}, {changed = true}, {cost = 8}, {banned = supply}, {unfit = supply}, {obsolete = supply}}) do
+        assert(not choose(wild, {}, setmetatable(change, {__index = racing})))
+    end
+    local mars = info.Projects.PROJECT_LAUNCH_MARS_BASE
+    info.Projects.PROJECT_LAUNCH_MARS_BASE = nil
+    assert(not choose(wild, {}, racing))
+    info.Projects.PROJECT_LAUNCH_MARS_BASE = mars
+    -- Keep the aluminum even while a high-value science card competes for a wildcard.
+    local science = {job = "LASER", mars = 1, known = {supply, "NATURAL_PHILOSOPHY"}}
+    -- Real free changes had both Tourism cards. We used to spend both
+    -- on yields before checking whether the expedition needed Aluminum.
+    same(choose(wild, campus, science), {supply})
+    same(choose({{ECO, art}, {WILD, music}}, campus, science), {"NATURAL_PHILOSOPHY", supply})
+    same(choose({{ECO}, {WILD, art}}, {}, racing), {art, supply})
+    assert(not choose({{WILD, supply}}, campus, science))
+    same(choose({{WILD, supply}, {ECO, music}}, campus, science), {supply, "NATURAL_PHILOSOPHY"})
+    local saving = deficit({job = "LAUNCH", mars = 1, known = {supply, early}})
+    same(choose({{WILD}}, quiet, saving), {early})
+    same(choose({{WILD}, {WILD, music}}, quiet, saving), {early, supply})
+    same(choose({{MIL, "LIMES"}, {WILD, art}}, quiet, saving), {early, supply})
+end
 print("ok: policy cards")
