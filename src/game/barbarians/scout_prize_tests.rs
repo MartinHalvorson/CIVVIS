@@ -52,3 +52,36 @@ fn a_barbarian_scout_on_foot_still_takes_the_builder() {
     let (_, _, kept) = scout_beside_a_builder("scout");
     assert!(!kept, "the Builder is taken");
 }
+
+/// How far a camp's Scout gets in one turn on its way to a city eight tiles
+/// off, over open land or over hills.
+fn scout_day(hills: bool) -> i32 {
+    let mut game = Game::new_full(1, 44, 30, 88_111, 100, 0, true);
+    let barbarian = game.barb_pid.expect("barbarian-enabled fixture");
+    let home = *game.barb_camps.keys().next().expect("opening camp");
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = Name::new("plains");
+        tile.feature = None;
+        tile.hills = hills;
+        tile.river_edges = Default::default();
+    }
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    let start = (12, 14);
+    let scout = game.spawn_unit("scout", barbarian, start);
+    game.barb_scout_homes.insert(scout, home);
+    game.barb_scout_targets.clear();
+    game.barbarian_scout_walks(scout, (24, 14), 1);
+    game.wdist(game.units[&scout].pos, start)
+}
+
+#[test]
+fn a_scout_spends_its_whole_movement() {
+    assert_eq!(scout_day(false), 3, "three open tiles");
+    assert_eq!(
+        scout_day(true),
+        1,
+        "two for a hill leave one, which is short"
+    );
+}

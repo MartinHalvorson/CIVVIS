@@ -14,6 +14,7 @@ use super::*;
 
 mod camp_recruits;
 mod raids;
+use camp_recruits::CampRecruit;
 pub use raids::BarbRaidStage;
 
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
@@ -432,9 +433,7 @@ impl Game {
                     self.barb_scout_targets.remove(&unit);
                     continue;
                 }
-                if let Some(step) = self.route_step(unit, home, 1) {
-                    self.relocate(unit, step);
-                }
+                self.barbarian_scout_walks(unit, home, 1);
                 continue;
             }
 
@@ -450,9 +449,27 @@ impl Game {
                 })
                 .min_by_key(|city| (self.wdist(position, city.pos), city.id))
                 .map(|city| city.pos);
-            if let Some(step) = nearest.and_then(|target| self.route_step(unit, target, sight)) {
-                self.relocate(unit, step);
+            if let Some(target) = nearest {
+                self.barbarian_scout_walks(unit, target, sight);
             }
+        }
+    }
+
+    /// A Scout walks toward `to` for its whole turn, not one tile of it: live
+    /// Scouts cover two or three tiles on 39% of the turns they are watched.
+    fn barbarian_scout_walks(&mut self, scout: u32, to: Pos, stop_range: i32) {
+        let mut left = self.unit_max_moves(scout);
+        let mut first = true;
+        while let Some(step) = self.route_step(scout, to, stop_range) {
+            let cost = self.unit_step_cost(scout, self.units[&scout].pos, step);
+            // The first step is always allowed, as for any unit with its full
+            // movement. One that costs nothing would never end the turn.
+            if !first && (cost > left || cost <= 0.0) {
+                return;
+            }
+            self.relocate(scout, step);
+            left -= cost;
+            first = false;
         }
     }
 
@@ -831,7 +848,6 @@ impl Game {
         // earned for this target, then let the successful camp continue adding
         // units after the party was already complete.
         let force_size = self.barbarian_raid_force_size();
-        let ranged_size = self.barbarian_raid_ranged_size();
         let spawn_scale = self.barbarian_spec().barb_spawn_scale;
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
         self.replace_barbarian_scouts(bpid, &camps);
@@ -839,36 +855,25 @@ impl Game {
             if self.turn < nxt || !self.barbarian_raid_gathers(pos) {
                 continue;
             }
-            let party: Vec<u32> = self
-                .barb_raider_homes
-                .iter()
-                .filter_map(|(unit, home)| (*home == pos).then_some(*unit))
-                .collect();
-            if party.len() >= force_size {
+            if self.barbarian_party(pos).len() >= force_size {
                 continue;
             }
-            let ranged = party
-                .iter()
-                .filter(|unit| {
-                    self.units
-                        .get(unit)
-                        .is_some_and(|raider| self.rules.units[raider.kind].has_ranged_attack())
-                })
-                .count();
-            let melee = party.len().saturating_sub(ranged);
-            let want_ranged = ranged < ranged_size && melee >= force_size - ranged_size;
+            let want_ranged = self.barbarian_party_wants_ranged(pos);
             let tribe = self.barbarian_camp_tribe(pos);
             let Some(utype) = self.choose_barbarian_raid_unit(tribe, want_ranged) else {
                 continue;
             };
-            if let Some(unit) = self.place_new_unit(utype.as_str(), bpid, pos) {
-                self.barb_raider_homes.insert(unit, pos);
-                // BarbarianAttackForces.SpawnRate is 2 up to Emperor and 1
-                // from Immortal, so the top band assembles forces twice as
-                // often as well as fielding bigger ones.
-                let wait = (2.0 * spawn_scale).round().max(1.0) as u32;
-                self.barb_camps.insert(pos, self.turn + wait);
-            }
+            // BarbarianAttackForces.SpawnRate is 2 up to Emperor and 1
+            // from Immortal, so the top band assembles forces twice as
+            // often as well as fielding bigger ones. A camp that made room
+            // needs the turn its plot stands open besides.
+            let rate = (2.0 * spawn_scale).round().max(1.0) as u32;
+            let wait = match self.raise_barbarian(pos, utype.as_str(), bpid) {
+                CampRecruit::MadeRoom => rate + 1,
+                CampRecruit::Landed | CampRecruit::Launched => rate,
+                CampRecruit::Blocked => continue,
+            };
+            self.barb_camps.insert(pos, self.turn + wait);
         }
     }
 

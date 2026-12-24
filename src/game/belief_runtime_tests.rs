@@ -588,12 +588,18 @@ fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
         .map(|(unit, _)| game.units[unit].kind.as_str())
         .collect();
     assert_eq!(party.len(), 5, "{party:?}");
+    // The first to walk out is the camp's own guard.
+    assert_eq!(
+        party.iter().filter(|kind| **kind == "spearman").count(),
+        1,
+        "{party:?}"
+    );
     assert_eq!(
         party
             .iter()
             .filter(|kind| **kind == "barbarian_horseman")
             .count(),
-        3,
+        2,
         "{party:?}"
     );
     assert_eq!(

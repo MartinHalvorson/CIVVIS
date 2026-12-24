@@ -77,6 +77,18 @@ fn the_party_waits_until_it_is_whole_and_sets_out_together() {
     assert_eq!(game.barbarian_raid_objective(home), Some(target));
 }
 
+/// The last to join walks off the camp's own plot, and the party sets out
+/// before anybody stands there again.
+#[test]
+fn a_camp_is_held_again_after_its_party_has_left() {
+    let (mut game, home, _) = marching_board();
+    let force = game.barbarian_raid_force_size();
+    a_turn(&mut game);
+    let guard = game.barb_camp_guards[&home];
+    assert_eq!(game.units[&guard].pos, home);
+    assert_eq!(game.barbarian_party(home).len(), force);
+}
+
 #[test]
 fn a_raider_lost_on_the_way_is_not_replaced() {
     let (mut game, home, _) = marching_board();
