@@ -312,7 +312,12 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| g.cities[*cid].queue.first() == Some(&walls))
             .count();
-        let mut wall_picks: Vec<((bool, i32, i32, u32), bool, u32)> = Vec::new();
+        struct WallPick {
+            order: (bool, i32, i32, u32),
+            invested: bool,
+            cid: u32,
+        }
+        let mut wall_picks: Vec<WallPick> = Vec::new();
         let max_wall_turns = g.standard_duration(POST_PEACE_MAX_WALL_STANDARD_TURNS) as f64;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
@@ -343,10 +348,14 @@ impl AdvancedAi {
                 .map(|pos| g.wdist(city.pos, *pos))
                 .min()
                 .unwrap_or(i32::MAX);
-            wall_picks.push(((!city.is_capital, nearest, -city.pop, cid), invested, cid));
+            wall_picks.push(WallPick {
+                order: (!city.is_capital, nearest, -city.pop, cid),
+                invested,
+                cid,
+            });
         }
-        wall_picks.sort_by_key_shared(|pick| pick.0);
-        for (_, invested, cid) in wall_picks {
+        wall_picks.sort_by_key_shared(|pick| pick.order);
+        for WallPick { invested, cid, .. } in wall_picks {
             if !invested && wall_builds >= POST_PEACE_WALLS_AT_ONCE {
                 continue;
             }
