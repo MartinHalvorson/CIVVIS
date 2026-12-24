@@ -429,6 +429,8 @@ def main(argv: list[str] | None = None) -> int:
                        help="play the build through whole games of each ruleset outside the game (needs lupa)")
     check.add_argument("--after", type=Path, metavar="BUILD",
                        help="with --play: continue games that were saved with this older build")
+    check.add_argument("--same", type=Path, metavar="BUILD",
+                       help="play every game with this build too, and stop at an order they do not share (needs lupa)")
     live = sub.add_parser("check-subscription", help="verify the AI fix item Civ VI loaded from Steam")
     live.add_argument("--logs", type=Path, help="Civ VI Logs folder (default: this game's Logs folder)")
     live.add_argument("--item", help="require this Workshop item ID")
@@ -448,7 +450,7 @@ def main(argv: list[str] | None = None) -> int:
         if args.after and not args.play:
             ap.error("verify --after needs --play")
         print(json.dumps(verify(args.content, args.cache, args.logs, expect_ai=args.expect_ai, play=args.play,
-                                after=args.after), indent=2))
+                                after=args.after, same=args.same), indent=2))
     elif args.cmd == "check-subscription":
         from civ6_control.rivals.verify import subscription
         try:

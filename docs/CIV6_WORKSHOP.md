@@ -254,6 +254,11 @@ published build's `content` folder to save each of those games with that build
 and continue it with OUT. Step 3 below names the revision that builds it: check that
 out in a worktree of its own and run `workshop.py build BUILD` there.
 
+`verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
+merge. It plays every one of those games with both builds and stops at the first order they
+do not share: which technology, civic, government, cards, war, city focus or production, and
+on which tile. It reads the scripts only. `not_compared` names the other files that differ.
+
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
 2. Subscribe with no local copy or desktop controller.
