@@ -1818,6 +1818,21 @@ class Drawn(InChrome):
             self.assertAlmostEqual(drawn[0], low / top, delta=0.01)
             self.assertAlmostEqual(drawn[1], high / top, delta=0.01)
 
+    def test_science_is_told_apart_for_the_games_aiming_for_it(self):
+        # One line of every game read 20% where the games aiming for Science
+        # made 41% of the best rival's and the rest 18%, and it moved with how
+        # many of each a week had. The same figures a seat, and another mix.
+        self.panels(1440)
+        source = PAGE[PAGE.index("    const weekly = () => {"):PAGE.index("    // The 95% range (Wilson's) of a share of games")]
+        said = self.dev.evaluate("(() => { const [LEVEL, WON, DAY, VICTORY, SCIENCE] = [0, 1, 2, 3, 4], [CITIES, RIVAL, INVADED, CAPPED, SHORT] = [-1, -1, -1, -1, -1], SCIENCE_SEAT = 1;"
+                                 " const pick = { games: 8 }, allowed = () => true, average = () => null, winning = () => ({});"
+                                 " const middle = (xs) => (xs.length ? [[...xs].sort((a, b) => a - b)[xs.length >> 1], xs.length] : null);"
+                                 " const weekByWeek = (rows, made) => [0, 1].map((week) => made(rows.filter((r) => r[DAY] === week)));"
+                                 " const games = (n, week, aim, science) => Array.from({ length: n }, () => [8, 0, week, aim, science]);"
+                                 " const GAMES = { rows: [...games(12, 0, 1, 40), ...games(3, 0, 4, 20), ...games(3, 1, 1, 40), ...games(12, 1, 4, 20)] };"
+                                 + source + " return weekly().map((w) => [w.science, w.others]); })()")
+        self.assertEqual(said, [[[40, 12], [20, 3]], [[40, 3], [20, 12]]])
+
     def test_a_line_says_its_first_point_and_its_last(self):
         # The third week's four games are counted with the second's.
         panels = self.panels(1440)
@@ -2117,8 +2132,8 @@ class Answered(InChrome):
         for width in (1440, 320):
             seen = self.said(8, width)
             self.assertEqual(seen["says"], {
-                "gap": "In cities, closing: 1.0 behind at turn 50, from 2.0. In science, no clear change: 30% of the best rival\u2019s at turn 100.",
-                "statue": "CIVVIS won 10 of 100 games with a Diplomatic victory, a rival 1. It built the Statue of Liberty in 6.",
+                "gap": "In cities, closing: 1.0 behind at turn 50, from 2.0. In science, no clear change: at turn 100 games aiming for it made 30% of the best rival\u2019s; the rest 30%.",
+                "statue": "CIVVIS won 10 of 100 games with a Diplomatic victory. It built the Statue of Liberty in 6.",
                 "faith": "CIVVIS has a religion by turn 35 in 100% of its newest games, from 50%. With one it won 75%, without 0%.",
                 "makeup": "70 science a turn at turn 100, from 50: 6 cities, 50% with a Campus, 6.0 citizens each.",
                 "research": "CIVVIS is behind: 26 technologies at turn 100 to the best met rival\u2019s 40, and 42 to 60 at turn 150.",
@@ -2129,7 +2144,7 @@ class Answered(InChrome):
             }, width)
             self.assertLessEqual(seen["over"], 0, width)
         # The figures are the ones the charts under them are labelled with.
-        self.assertEqual(seen["lines"]["Science at turn 100, share of the best rival\u2019s"], ["30% \u2192 30% is-luck"])
+        self.assertEqual(seen["lines"]["Science at turn 100, share of the best rival\u2019s"], ["30% \u2192 30% is-luck", "30% \u2192 30% is-luck"])
         self.assertEqual(seen["lines"]["Invaded in turns 50 to 99"], ["0% \u2192 50%"])
         self.assertEqual(self.dev.console, [])
 
@@ -2825,7 +2840,7 @@ class WhatTheOldLogsSay(InChrome):
         self.assertEqual(deity["faith"]["bars"], ["5%", "60%"])
         self.assertIn("100 to 149 Faith a turn at turn 100, over 20 games", deity["faith"]["tip"][1])
         self.assertEqual(deity["space"]["bars"], ["10%", "50%"])
-        self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory, a rival 3."
+        self.assertEqual(deity["says"][0], "CIVVIS won 9 of 72 games with a Diplomatic victory."
                                            " Of games that reached turn 150, it won 75% with the Statue of Liberty built and 7% without.")
         self.assertTrue(deity["says"][1].endswith("With 100 Faith a turn or more at turn 100 it won 60%, with less 5%."), deity["says"][1])
 
@@ -2932,6 +2947,44 @@ class WhatGoesWithWinning(InChrome):
         self.assertEqual(self.drawn(7)["says"], "No lead here clearly goes with more wins.")
         phone = self.drawn(8, 390)
         self.assertEqual(phone["wide"][0], phone["wide"][1])
+
+
+class TheDiplomaticRace(InChrome):
+    """The lines of the Diplomatic race follow the games aiming for Science.
+    With every game in them they told which victories were aimed for: in
+    December 2026 the points a loss stood short read 3, then 13, and the
+    Science seat's had stayed at 3.5."""
+
+    @classmethod
+    def record(cls) -> dict:
+        fields = ["level", "diplo", "won", "day", "victory", "statue_offered", "statue_started", "statue_built", "dvp_short", "dvp150", "rival_dvp150", "favor150", "ended"]
+        rows = []
+
+        def games(count: int, week: int, aim: int, won: int, short: int, points: int) -> None:
+            for i in range(count):
+                ours = i < won
+                rows.append([8, 1, int(ours), 7 * week + i % 7, aim, 120 if aim == 1 else 0, 0, 0, -1 if ours else short, points, 9, 5, 3 if ours else 1])
+
+        games(20, 0, 1, 1, 15, 3)
+        games(4, 0, 2, 0, 15, 3)
+        games(20, 1, 1, 8, 2, 13)
+        games(40, 1, 2, 0, 14, 3)
+        return {"games": {"fields": fields, "first": "2026-11-02", "names": [], "screens": [], "rows": rows, "finished": {"8": len(rows)},
+                          "level": 8, "targets": ["Science", "Culture", "Diplomatic", "Religious", "Domination", "Score"]}, "self_play": None}
+
+    def test_its_lines_are_of_one_seat_and_its_answer_counts_the_near_misses(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        pages_draw_test.opened(self.dev, self.address, 1280)
+        seen = self.dev.evaluate("""({ says: document.getElementById("civ-statue-says").textContent,
+          lines: Object.fromEntries([...document.querySelectorAll("#civ-statue-grid .civ-gap-panel")].map((panel) => [panel.querySelector(".civ-gap-name").textContent, panel.querySelector(".civ-gap-key").textContent])),
+          weeks: [...document.querySelectorAll("#civ-statue-figures table")[0].querySelectorAll("tbody tr")].map((row) => [row.children[1].textContent, row.lastChild.textContent]) })""")
+        # Twelve of the losses stood two points short, what a session gives.
+        self.assertTrue(seen["says"].startswith("CIVVIS won 9 of 84 games with a Diplomatic victory and lost 12 one World Congress session short of it. "), seen["says"])
+        self.assertIn("15.0 \u2192 2.0", seen["lines"]["Our losses: Diplomatic points short of twenty"])
+        self.assertIn("3.0 \u2192 13.0", seen["lines"]["Diplomatic points at turn 150"])
+        self.assertIn("100% \u2192 100%", seen["lines"]["The Statue of Liberty by the game\u2019s end"])
+        self.assertEqual(seen["weeks"], [["20", "2.0"], ["20", "15.0"]])
 
 
 if __name__ == "__main__":

@@ -288,7 +288,7 @@ impl Game {
         )
     }
 
-    /// Natural wonder tiles on and around the best tile this player has seen.
+    /// Natural Wonder tiles on and around the best tile this player has seen.
     fn best_natural_wonder_view(&self, pid: usize) -> usize {
         self.best_site(pid, |tile| self.tile_is_natural_wonder(tile), true)
     }

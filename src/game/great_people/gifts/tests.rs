@@ -227,7 +227,7 @@ fn science_from_the_ground_counts_the_best_tile_seen() {
     for (id, terrain, feature, each) in [
         ("galileo_galilei", Some("mountain"), None, 250.0),
         ("janaki_ammal", None, Some("jungle"), 400.0),
-        ("charles_darwin", None, Some("yosemite"), 500.0),
+        ("charles_darwin", None, Some("mount_everest"), 500.0),
     ] {
         let (mut game, city) = offer(id, &[]);
         let all: Vec<Pos> = game.map.tiles.values().map(|tile| tile.pos).collect();

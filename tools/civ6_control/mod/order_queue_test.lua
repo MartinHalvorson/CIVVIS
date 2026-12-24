@@ -1099,6 +1099,48 @@ host.arrive(13)
 queue.drain(player, PID, 7)
 check("found retried on arrival", ops(13), "UNITOPERATION_MOVE_TO,UNITOPERATION_FOUND_CITY")
 
+-- 5a. The same when the walk is not the settler's first order. A settler that
+-- leaves its escort sends EXIT_FORMATION first, so its walk waits in the queue;
+-- the found was then dropped without a word (single-20261224T122015Z p1 t34, t38).
+do
+	local canStart = UnitManager.CanStartCommand
+	local exits = true
+	UnitManager.CanStartCommand = function(unit, hash)
+		if hash == "UNITCOMMAND_EXIT_FORMATION" then return exits end
+		return canStart(unit, hash)
+	end
+	local function leaveWalkFound()
+		reset()
+		host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 3, y = 3, moves = 2 }
+		applyOrders(player, PID, 7, {
+			row(13, "EXIT_FORMATION"), row(13, "MOVE_TO", 4, 3), row(13, "FOUND_CITY", 4, 3) })
+	end
+	leaveWalkFound()
+	check("found behind a queued walk: the escort is left first", host.commands[1] and host.commands[1].command, "UNITCOMMAND_EXIT_FORMATION")
+	check("found behind a queued walk: walk and found both wait", queue.pendingCount(), 2)
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: the walk goes out alone", ops(13), "UNITOPERATION_MOVE_TO")
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: no found before it arrives", ops(13), "UNITOPERATION_MOVE_TO")
+	host.arrive(13)
+	queue.drain(player, PID, 7)
+	check("found behind a queued walk: it founds on arrival", ops(13), "UNITOPERATION_MOVE_TO,UNITOPERATION_FOUND_CITY")
+	check("found behind a queued walk: nothing is left", queue.pendingCount(), 0)
+	-- An escort the host will not let go refuses the walk, and the found with it.
+	exits = false
+	leaveWalkFound()
+	check("found behind a refused first order: nothing waits", queue.pendingCount(), 0)
+	check("found behind a refused first order: nothing is sent", ops(13), "")
+	-- A found refused where the settler already stands has no walk to wait for.
+	exits = true
+	reset()
+	host.units[13] = { id = 13, kind = "UNIT_SETTLER", x = 4, y = 3, moves = 2 }
+	host.refuse[13] = { UNITOPERATION_FOUND_CITY = true }
+	applyOrders(player, PID, 7, { row(13, "EXIT_FORMATION"), row(13, "FOUND_CITY", 4, 3) })
+	check("found refused in place is not asked again", queue.pendingCount(), 0)
+	UnitManager.CanStartCommand = canStart
+end
+
 -- 5b. A target-specific ranged refusal is named with the host's probe and
 -- the unit state read at the same instant. A generic RANGE_ATTACK counter
 -- cannot distinguish a stale target/LOS decision from an actuation mismatch.

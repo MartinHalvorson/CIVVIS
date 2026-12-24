@@ -1621,7 +1621,10 @@
     flex: 0 0 100%; color: #f0d99c; font-size: var(--type-caption); font-weight: 900;
     letter-spacing: .05em; line-height: 1; text-align: center; text-transform: uppercase; white-space: nowrap;
   }
-  .victory-meter { overflow: hidden; background: #020706b3; box-shadow: inset 0 1px 2px #000b; }
+  /* No inner shadow under a meter: black on a ground of #030405 cannot be
+     seen, and a blurred inset is painted off the screen in several passes,
+     for each of fourteen meters, every time a number beside them changes. */
+  .victory-meter { overflow: hidden; background: #020706b3; }
   .victory-meter b { display: block; height: 100%; border-radius: inherit; background: currentColor; }
   /* Two of the races are really two races at once — the technology tree and
      the launches that follow it, the culture a civilization keeps and the
@@ -1630,11 +1633,11 @@
      tail takes the right third and the run-up keeps the rest. */
   .victory-meter.split {
     display: grid; grid-template-columns: 2fr 1fr; align-items: center; gap: 4px;
-    height: 4px; overflow: visible; background: none; box-shadow: none;
+    height: 4px; overflow: visible; background: none;
   }
   .victory-half {
     height: 3px; overflow: hidden; border-radius: 3px;
-    background: #020706b3; box-shadow: inset 0 1px 2px #000b;
+    background: #020706b3;
   }
   /* Four dots at a fixed 4px are wider than the third they are given, and a
      grid column never shrinks below its content, so a rigid dot would quietly
@@ -1832,15 +1835,15 @@
   .diplomacy-expected { flex: 0 0 auto; color: #8fd6a4; font-weight: 850; }
   /* Start, trend and Now are three columns of their own; the shared classes
      below keep the opening estimate dimmed against the current one. */
-  .diplomacy-expected .odds-start { opacity: .62; }
   .diplomacy-expected .odds-start, .diplomacy-expected .odds-now {
     min-width: 0; overflow: hidden; text-overflow: clip; text-align: right;
   }
   .diplomacy-expected .odds-move {
-    padding: 0; color: #93aca1; opacity: .78; font-weight: 800; text-align: center;
+    padding: 0; color: #93aca1c7; font-weight: 800; text-align: center; text-shadow: 0 1px 3px #000000c7;
   }
-  .diplomacy-expected .odds-move.up { color: #8fd6a4; opacity: 1; }
-  .diplomacy-expected .odds-move.down { color: #f2a09b; opacity: 1; }
+  .diplomacy-expected .odds-move:is(.up, .down) { text-shadow: 0 1px 3px #000; }
+  .diplomacy-expected .odds-move.up { color: #8fd6a4; }
+  .diplomacy-expected .odds-move.down { color: #f2a09b; }
   .diplomacy-player { flex: 1 1 auto; color: #d9e1dc; font-weight: 750; }
   /* The mark leads the CIV cell from a gutter of its own. It is emitted on
      every row, empty where there is no stance to report, so that the rank
@@ -5003,7 +5006,7 @@
   #playerhud .hud-city-blank { min-width: 0; }
   #playerhud .hud-city-stat { cursor: default; }
   #playerhud .hud-city-stat:hover { background: none; }
-  #playerhud .hud-city-stat b { font-weight: 700; opacity: .9; }
+  #playerhud .hud-city-stat b { font-weight: 700; color: color-mix(in srgb, var(--stat-color) 90%, transparent); }
   #playerhud .hud-city-note-text {
     grid-column: 1 / -1; min-width: 0; padding-inline: 10px 4px; overflow: hidden;
     color: var(--muted); font-size: var(--type-label); font-style: italic;
@@ -5012,8 +5015,8 @@
   #playerhud .hud-city-toggle[aria-expanded="true"] { background: #ffffff10; }
   #playerhud .hud-city-caret {
     position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
-    color: var(--stat-color); font-size: var(--type-caption); line-height: 1; opacity: .8;
-    text-shadow: 0 1px 2px #000;
+    color: color-mix(in srgb, var(--stat-color) 80%, transparent); font-size: var(--type-caption); line-height: 1;
+    text-shadow: 0 1px 2px #000c;
   }
   /* The final standings' red cross, for a civilization whose capital stands
      under somebody else. The cell is as narrow as 28px, so the cross takes the
@@ -5038,8 +5041,12 @@
      horizontal position on each row. */
   #playerhud .diplomacy-identity {
     position: relative; min-width: 0; display: grid;
-    align-items: stretch; gap: 0; overflow: hidden; padding-block: 0;
+    align-items: stretch; gap: 0; overflow: hidden; padding-block: 0; border-radius: 0;
   }
+  /* The app's buttons round their corners at 9px. A name cell at rest has
+     no ground to round, and its text, cut to a rounded shape, cost a pass of
+     its own a row; it takes the corners with the ground, under the pointer. */
+  #playerhud .diplomacy-identity:hover, #playerhud .diplomacy-identity:focus-visible { border-radius: 9px; }
   #playerhud .diplomacy-identity-field {
     min-width: 0; display: flex; align-items: center; gap: 3px;
     overflow: hidden; padding-inline: 3px; border-left: 1px solid #ffffff0b;
@@ -5156,8 +5163,22 @@
   }
   /* The opening estimate is dimmed against the current one, and a dimmed
      figure has less to give up on a coloured ground than on the old black
-     one: at 62% it fell to 3.6:1 on the lightest washes. */
-  #playerhud .jersey-row .diplomacy-expected .odds-start { opacity: .84; }
+     one: at 62% it fell to 3.6:1 on the lightest washes.
+     What the table dims in every row it dims in the colour, not with
+     `opacity`: text under an opacity is painted on a sheet of its own and
+     laid over the row, and the graphics process did that for every row's
+     estimate and city mark each turn. The jersey's ink is dimmed with them
+     where a viewer has stood one of these columns on the plate. */
+  #playerhud .jersey-row .diplomacy-expected .odds-start {
+    color: color-mix(in srgb, currentColor 84%, transparent); text-shadow: 0 1px 3px #000000d6;
+  }
+  #playerhud .jersey-row [data-hud-jersey] .odds-start { text-shadow: none; }
+  #playerhud .jersey-row [data-hud-jersey] .odds-move.flat {
+    color: color-mix(in srgb, var(--civ-ink, #fcfbf6) 78%, transparent);
+  }
+  #playerhud .jersey-row [data-hud-jersey] .hud-city-caret {
+    color: color-mix(in srgb, var(--civ-ink, #fcfbf6) 80%, transparent);
+  }
   /* A civilization with no capital to fly to fades its name everywhere else;
      on a bright jersey a 38% name stops being legible, so it fades less. */
   #playerhud [data-hud-jersey].diplomacy-civ-link:disabled { opacity: .72; }
@@ -5311,6 +5332,10 @@
      rail, rather than shortening the tracker to however many rows are
      present. "Under" is the masthead's own bottom: a masthead the viewer
      moved publishes its top as --player-hud-top beside its height. */
+  /* Neither the panel nor the tracker's section in it cuts what it holds: the
+     rail in them does, and nothing in them reaches their round corners. One
+     rounded cut inside another cannot be done as the text is painted, so every
+     change in the tracker was painted on extra sheets. */
   #victoryhud {
     position: absolute; z-index: 7; right: 0; left: auto;
     right: var(--panel-edge);
@@ -5320,7 +5345,7 @@
     display: grid; grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 2fr) var(--sim-stats-height, minmax(0, 1fr));
     align-items: stretch; gap: 5px; min-width: 0; padding: 5px;
-    overflow: hidden; border: 1px solid #526a618f; border-radius: 12px;
+    border: 1px solid #526a618f; border-radius: 12px;
     background: linear-gradient(195deg, #091411ed, #0d1a17e6 54%, #0a1512ed);
     box-shadow: 0 14px 38px #000a, inset 0 1px #ffffff0a;
     backdrop-filter: blur(16px) saturate(130%); pointer-events: auto;
@@ -5459,7 +5484,7 @@
      empty column gives its width to the paths. */
   #victoryhud > .victory-region {
     display: grid; grid-template-columns: auto minmax(0, 1fr);
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-rows: auto auto minmax(0, 1fr); overflow: visible;
     container: victory-region / inline-size;
   }
   #victoryhud > .victory-region > .hud-region-bar { grid-area: 1 / 1 / 2 / -1; }

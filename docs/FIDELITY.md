@@ -702,13 +702,12 @@ the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
 
-### Darwin, and the four Merchants with a luxury of their own
+### Four Merchants with a luxury of their own
 
 Read against the game's loaded database on 2026-12-24 (#9249):
 
 | Individual | Shipped rows | Before |
 | --- | --- | --- |
-| Charles Darwin | `GREATPERSON_ADJACENT_NATURALWONDER_SCIENCE`: 500 Science for each natural wonder tile on or beside his own, by game speed | a free University and +2 Science from every University for good, which are Newton's rows |
 | John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
 | Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
 | Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
@@ -717,9 +716,7 @@ Read against the game's loaded database on 2026-12-24 (#9249):
 `EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
 they are `CityKeepsakes`: they go with the city, can be traded, and serve the
 empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
-Cinnamon and Cloves, and 4 for the other three. As for Galileo's mountains,
-the engine has no Great Person on the map and pays Darwin for the best tile
-the player has seen.
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -895,6 +892,43 @@ are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
 her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
 slots, and the district slot of Bi Sheng and Ada Lovelace.
 
+### What a Great Person costs ahead of the era (2026-12-24)
+
+The live seat exports each class's offer with its price, so the price can be
+read on the turn a new person replaces the last one. In 240 live Online games
+without the `rhai-5` mod (2026-12-11 to 2026-12-24), counting an offer only when
+no era turned between the two frames:
+
+| The person against the world era | Offers | Price |
+|---|---|---|
+| own era or older | 9,164 | the era's `GreatPersonBaseCost`, halved Online |
+| ahead, world in the Ancient era | 31 | the same bare price |
+| ahead, any later world era | 906 | × (1 + 0.3 n)^n for n eras ahead, then down to a multiple of 5 |
+| a Prophet, ahead or not | 221 | the bare price |
+
+No offer disagrees. The opening offers fit the second row: in all 213 games
+whose first turns are logged the nine of them stood at the bare price, the
+Medieval Engineer at 60 and the Industrial Musician at 210.
+
+The engine differed in three ways, all since the market was first written:
+
+- It charged the surcharge in the Ancient era. A game opened with its Engineer
+  at 153 points Online instead of 60, and its Scientist, General, Admiral and
+  Merchant at 39 instead of 30.
+- Writers, Artists and Musicians never paid it. All 107 live offers of theirs
+  ahead of a later world era did.
+- It kept the price whole instead of rounding down to a multiple of 5 (78 for 75).
+
+The rounding comes after the speed: a Medieval person in a Classical world asks
+75 Online, half of 156 rounded down, and not half of 155. Every log is Online, so
+that other speeds round to 5 as well is taken, not measured.
+
+An offer keeps its price while the eras turn, as here. The one thing that moved
+a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
+person, which the game's text says costs points that "apply as a discount" for
+everyone else. **Not modelled:** passing; a simulated player who does not want a
+person leaves the offer standing.
+
 ### The 31 remaining individuals
 
 Grouped by the one thing each would need.
@@ -914,8 +948,14 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
-from a natural wonder).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
+
+Charles Darwin was on that list until 2026-12-24, paid a free University and +2
+Science on every University. He now pays the shipped 500 Science for each
+Natural Wonder tile on or beside the best tile his owner has seen, the reading
+Galileo and Janaki Ammal already use. A live board no longer credits the
+Universities of a seat that has used him.
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -947,7 +987,7 @@ forgotten what they gave. Nubia used Einstein on turn 109 of
 `civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
 each city with a Research Lab, before that city's percentages. Of the 65
 longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
-and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+and Omar Khayyam (Libraries), Newton (Universities), Einstein,
 Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
 and Trade Routes).
 
@@ -5485,6 +5525,31 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
+## What an age asks (2026-12-24)
+
+The live seat exports the era score that ends the era in a Normal Age and the
+score that ends it in a Golden one, with the score the era opened at. Over 312
+live Online games followed from their first turns, all 2,024 era changes fit
+
+    Normal = 10 + cities + 5 × past Golden Ages − 5 × past Dark Ages
+    Golden = Normal + 11
+
+counted from the score at the change, with the age just entered among the past
+ones, and every one of 313 games opens at 8 and 19: one city and the Ancient
+era's −3. It holds from Prince to Deity, with and without each of the mods those
+games ran, and no threshold moved inside an era.
+
+The shipped bases are 14 and 28, which the engine used at every speed. The game
+asks three quarters of them Online and leaves the shifts whole. The engine opened
+every game at 12 and 26, so the first Golden Age asked 26 points for what a live
+game gives at 19, and every later one 7 too many.
+
+**Not measured:** the other speeds, which keep the shipped bases. No table holds
+the three quarters. Players' reports disagree on whether it is the speed's: a
+Standard game of Rise and Fall opened at that expansion's whole base, while a
+Marathon game of March 2019 is described with the same 11 between Normal and
+Golden as here ([thread](https://forums.civfanatics.com/threads/the-golden-age-threshold-for-the-ancient-era-is-too-low.643450/)).
+
 ## Golden Ages that paid too little (2026-12-24)
 
 Four Dedications were missing rows of their Golden half. A Heroic Age pays them
@@ -5953,6 +6018,73 @@ city's Sikhism, and seven cities without a religion got none.
 
 The fort rows are read from the database and the in-game text; no logged game
 shows a unit on one.
+
+## Spy missions: one roll of three dice, and what follows it
+
+Read on 2026-12-24 from the `spy_mission_result` events of 342 live games, all
+at Online speed. Of 2,920 offensive missions by our own Spies, 2,917 were
+matched to the odds the mission menu quoted when they began.
+
+**The outcome.** The undetected threshold is `UnitOperations.BaseProbability`
+less the Spy's effective level. One roll of three six-sided dice against it gives
+all six results of `EspionageResultTypes`:
+
+| Roll, against the threshold | Result |
+|---|---|
+| at or above | success, undetected |
+| 1 to 2 below | success, must escape |
+| 3 below | failure, undetected |
+| 4 to 5 below | failure, must escape |
+| 6 to 7 below | captured |
+| lower | killed |
+
+The menu quotes success and failure separately, and both quotes equal these
+bands to 1/256 at every threshold from 9 to 18. The last two rows are fitted to
+outcomes. However good the Spy, a 7 must still escape, a 6 or a 5 fails, a 4 is
+captured and a 3 is killed.
+
+| Threshold | Missions | Seen (in table order) | Expected |
+|---|---|---|---|
+| 13 | 155 | 52, 33, 21, 29, 10, 10 | 40, 37, 19, 33, 18, 7 |
+| 12 | 289 | 104, 74, 28, 44, 31, 8 | 108, 72, 33, 48, 21, 5 |
+| 11 | 768 | 375, 169, 81, 97, 38, 8 | 384, 185, 75, 89, 32, 4 |
+| 10 | 585 | 352, 119, 52, 41, 18, 3 | 366, 125, 41, 43, 8, 3 |
+
+The engine rolled success alone, then 25% or 70% for being detected, and never
+captured or killed a Spy without an escape first.
+
+**The escape.** A second roll must exceed `ESPIONAGE_ESCAPE_BASE_CHANCE` (10),
+less one for each level gained and four for Ace Driver. The two rolls just short
+of it are captured and the rest killed. Failed missions of both sides, by level:
+
+| Level | Spies | Escaped | Expected |
+|---|---|---|---|
+| 1 | 294 | 50% | 50% |
+| 2 | 114 | 56% | 63% |
+| 3 | 59 | 71% | 74% |
+| 4 | 102 | 87% | 84% |
+
+The parameters also name a Counterspy and a police guess. Neither showed in
+these games, so neither is modelled. An escaped Spy is home after the four turns
+of the City Center's `Districts.TravelTime` (426 of 510), the way out our seat
+always picks. Game speed does not shorten it.
+
+**Travel.** Distance does not matter: the destination's best way in does, by
+`Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
+shortened by game speed, plus a turn to settle in abroad. Over 1,246 trips the
+usual time was 3 turns to a city with none of the three (213 of 295), 2 with a
+Commercial Hub (167 of 209) or a Harbor (132 of 174), and 1 with an Aerodrome
+(326 of 417). Only Online speed was seen.
+
+**Siphon Funds** takes the city's whole Gold a turn for each turn the mission
+took, up to what its owner has: 506 of 511 hauls divide by those turns. The
+engine took eight turns at every speed. A mission whose reductions leave no turns
+still takes one, and brought nothing all 15 times.
+
+**Grievances.** 25, only when the Spy is captured or killed, and only in peace.
+With no grievances standing, the target gained them after 147 of 198 Spies lost
+in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
+below the 5% seen after undetected missions). The engine charged every detection, in war as well.
 
 ## The card a government leaves behind (2026-12-24)
 

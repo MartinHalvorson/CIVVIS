@@ -509,11 +509,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
     // names, and Finest Hour loses the air Production Gathering Storm deletes;
     // the rule is in `game/government_legacies.rs`.
-    // 2026-12-24: Darwin is paid for natural wonders, not with Newton's kit, and
-    // four Merchants leave their luxury in a city, two of them new to the roster.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
+    // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
+    // of them new to the roster.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:369562fa9eeefc95"
+        "fnv1a64:b3c327b7273e8fe7"
     );
 }
 
