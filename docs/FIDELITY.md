@@ -802,6 +802,7 @@ reading below adds it.
 | Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
 | Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
 | Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+| Hildegard of Bingen | her Holy Site pays its Faith adjacency in Science too | the city with the best Holy Site |
 
 Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
 had made an Armada. No shipped row does either.
@@ -888,9 +889,8 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
-her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
-slots, and the district slot of Bi Sheng and Ada Lovelace.
+are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
+Tourism and the Medici Bank's Great Work slots.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1331,6 +1331,35 @@ against 2, and the Knight and the Cuirassier none. The others follow the rows.
 
 "Home" for the Inquisitor is its owner's land. Whether the host counts an ally's
 is not known.
+
+## Movement from where a turn starts (2026-12-24)
+
+`live_divergence` pairs the full Movement the game reports for each of our units
+that has not moved with `Game::unit_turn_moves_model`. On 24 Online games
+(56,016 unit-turns) they agree for 98.6%.
+
+| Rule | Shipped row | Live turns that had it |
+|---|---|---|
+| Vietnam's land units in Woods, Rainforest and Marsh, own land: 2 | `TRIEU_FRIENDLY_MOVEMENT` | 2,239 of 2,284 |
+| The same elsewhere: 1 | `TRIEU_UNFRIENDLY_MOVEMENT` | 482 of 483 |
+| Longship on the coast: 1 | `LONGSHIP_FASTER_COAST` | 110 of 110 |
+| Phoenicia's Settlers embarked: 2 | `MEDITERRANEAN_COLONIES_EXTRA_MOVEMENT` | 26 of 26 |
+| Berserker on an enemy's land: 2 | `BERSERKER_FASTER_ENEMY_TERRITORY` | 11 of 14; the other 3 are one unit under which the tile changed hands |
+| Logistics in the land of a city-state we lead: 1 | `LOGISTICS_FRIENDLYTERRITORYMOVEMENTBONUS` | 1,157 of 1,323 |
+| Heavy Chariot, Tank and Modern Armor in a city on Hills: 1 | `HEAVYCHARIOT_FASTER_CLEAR_TERRAIN` | 691 of 691 |
+
+A Supply Convoy's 1 is for land units, embarked ones too
+(`SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`): 11 of 110 ships beside one had it. The
+row leaves out aircraft as well, but 9 of 9 beside one had it, so they keep it.
+
+The class `CLASS_ALL_COMBAT_UNITS` has no unit in `TypeTags`, and the game gives
+its abilities to every combat unit all the same: Menelik's Hills bonus is one.
+Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
+is for soldiers too.
+
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
+the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
+declaring a surprise, territorial or liberation war.
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -5822,10 +5851,30 @@ from what the host's world total grew by between two boards
 our own emissions read off the
 host, the charge is exact on 57% of 843 turns that way against 18% with clean
 rivals, and within 1 Favor on 74% against 41%. The world's total also holds
-emissions that are no living civilization's, which is most of the rest.
+emissions that are no living civilization's: the surcharge below.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+**The surcharge for lost forest (2026-12-24).** The host lifts the world's
+total, and nobody's own, by -20% to +50% for the Woods, Rainforest and Marsh
+the world has lost (`DeforestationEffects`). Its own event log
+(`Game_RandomEvents.csv`) shows it: over turns 80 to 93 of one game buildings
+and units emitted 1,709 points and the total grew by 2,562, with the surcharge
+column at 50. In two of the 60 games nobody but us burned fuel for a while, and
+the total grew by 1.5 times our own emissions; in a third by exactly ours.
+
+We took the whole growth less our own for the rivals' smoke. On the 38 turns
+where nobody else can have emitted, the charge read that way is exact on 18, and
+on 30 with the surcharge taken off. Over all 853 turns we emitted, the best
+single surcharge for each game is exact on 686 against 593 with none, which
+flatters it, since it is picked after the fact. The bridge now exports the
+host's own figure (`GetCO2FootprintModifier`), so nothing has to be guessed.
+
+Still open: how the host averages forest lost into a surcharge. A game with 29%
+of the forest in our sight gone paid 0% and one with 20% gone paid 50%. The
+bridge also exports `GetDeforestationType` each turn, to settle it. Until then a
+simulated world pays no surcharge, so its climate warms too slowly.
 
 ## How often Influence earns Envoys (2026-12-24)
 
@@ -6301,3 +6350,53 @@ any other Hills (32% v 47%). The engine had it the other way round: a Harbor
 opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
+
+## City yields read on the same turn (2026-12-24)
+
+`live_divergence` had compared a city's yields one turn on, with growth and moved
+Citizens in every error. Its `board_*` rows compare the game's figure with ours
+on the same board, no turn played. Over 40 Online games, 29,786 city-turns, the
+share that matched to 0.05:
+
+| Yield | before | after |
+|---|---:|---:|
+| Food | 99.5% | 99.5% |
+| Culture | 99.1% | 99.1% |
+| Gold | 99.1% | 99.1% |
+| Faith | 98.2% | 99.1% |
+| Science | 97.7% | 98.0% |
+| Production | 95.3% | 97.6% |
+
+What changed in between:
+
+- **A Governor governs a city once established**, not on arrival.
+  `REQUIREMENT_CITY_HAS_GOVERNOR` asks for it unless its row says
+  `Established` 0, and only Praetorium's does. Theocracy's Faith per Citizen was
+  paid on 0 of 51 arrivals and on 52 of 52 turns of establishment, Communism's
+  Production on 0 of 28 and 27 of 27. The Audience Chamber and the Casa de
+  Contratación read the same requirement. The 8 Loyalty does come on arrival
+  (415 of 415).
+- **Civil Prestige wants two titles.** Its Housing came with 19 of 19 Governors of
+  two titles or more and with 0 of 12 of one title. Its Amenity followed the same
+  line, 25 paid and 12 not.
+- **James Watt's 2 Production stay in the Factory's own city.** A city takes the
+  better of its own Factory with them and the best other one in reach without
+  them. We had added them after that choice.
+- **Johannesburg** counts improved, unpillaged resource types. The one under the
+  City Center is not improved: left out on 158 of 158 city-turns.
+- **Hildegard of Bingen's Holy Site** pays its Faith adjacency in Science too, with
+  Scripture's doubling: equal on 78 of 78 turns.
+- **The live board's first turn** dropped cards. It trimmed the deck to the
+  government's slots before any city stood, so the slot of a Potala Palace, an
+  Alhambra, a Big Ben or a Forbidden City counted as none.
+
+What is left is mostly in the reading:
+
+- A log that resumes a game (`-cont`) does not hold the people retired before it,
+  such as Isaac Newton with 2 Science on each University.
+- Kilwa Kisiwani's 15% toward the item in production is inside the game's
+  Production figure. We apply it to the item.
+- **Not modelled: overflow in a district project.** The game pays a project's rate
+  on all the Production banked that turn, what the last item left over included,
+  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
+  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.

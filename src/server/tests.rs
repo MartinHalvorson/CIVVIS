@@ -14894,44 +14894,51 @@ fn browser_stops_asking_for_turns_after_any_terminal_result() {
         EMBEDDED_INDEX.contains("class=\"primary winner-again\" onclick=\"startNewSimulation()\"")
     );
     assert!(EMBEDDED_INDEX.contains("id=\"respawn\" role=\"timer\""));
-    // A simulation victory has its count and Pause over the table and its
-    // plain answers, Charts and One more turn, in one row under it, while a
-    // person at the keyboard retains the fuller three-way continuation. A
-    // draw has no victor/result to play on past and offers the next battle.
+    // A simulation victory has its count over the table and its menu in one
+    // row under it (operator 2026-12-24: "one more turn, charts, new game,
+    // pause, between game countdown dropdown"), while a person at the
+    // keyboard retains the fuller three-way continuation. A draw has no
+    // victor/result to play on past and offers the next battle.
     assert!(EMBEDDED_INDEX.contains("const winnerActions = SPEC"));
     assert!(EMBEDDED_INDEX.contains("winner-actions-sim"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-one-more-turn\""));
     // One more turn says under itself that the game goes on (operator
     // 2026-12-23), and the title that it does to its last civilization.
     assert!(EMBEDDED_INDEX.contains(
-        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n            title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>"
+        "onclick=\"playOnPastVictory('last_civ_standing', false)\"\n      title=\"Keep this world playing until only one civilization remains.\">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>"
     ));
     assert!(!EMBEDDED_INDEX.contains("winner-again-note"));
     assert!(!EMBEDDED_INDEX.contains("(play until only one Civ remains)"));
     // A result that already left one civilization has nothing to play on to.
     assert!(EMBEDDED_INDEX.contains("const oneMoreTurn = st.last_civ_standing === null"));
     // Pause is the simulation's own pause, which already holds a result and
-    // its countdown. It is the card's gold button and stands with the count
-    // (operator 2026-12-23: "we can drop "new game" and have pause / unpause
-    // be the gold box").
+    // its countdown. It is always gold (operator 2026-12-24: "pause can always
+    // be gold as that is always an option for us"), beside whichever of New
+    // game and One more turn comes next if nobody chooses.
     assert!(EMBEDDED_INDEX.contains(
-        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. The next game waits until you unpause.\">Pause</button>"
+        "class=\"primary winner-again\" id=\"finale-pause\" onclick=\"toggleSpecPause()\"\n      title=\"Keep this result on screen. Nothing happens next until you unpause.\">Pause</button>"
     ));
-    assert!(EMBEDDED_INDEX.contains("? `${gameStatsButton(st)}${oneMoreTurn}`"));
+    assert!(
+        EMBEDDED_INDEX.contains("? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)")
+    );
+    assert!(EMBEDDED_INDEX.contains(
+        "<button class=\"winner-again${playsOnByItself(st) ? \"\" : \" primary\"}\" id=\"finale-new-game\" onclick=\"startNewSimulation()\""
+    ));
     // The button reads Unpause while the hold is on, from the one place
     // every pause control is labelled.
     assert!(EMBEDDED_INDEX
         .contains("if (held) held.textContent = specPaused ? \"Unpause\" : \"Pause\";"));
-    // The row takes as many answers as are on offer, one or two.
+    // The row takes as many answers as are on offer, and wraps.
     assert!(EMBEDDED_INDEX.contains(
-        "grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px);"
+        "display: flex; flex-wrap: wrap; align-items: stretch; justify-content: center;"
     ));
-    // The mirror beside a live Civilization VI game has its own pause.
+    // The mirror beside a live Civilization VI game has its own pause and its
+    // own new game.
     assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-pause,"));
+    assert!(EMBEDDED_INDEX.contains("body.live-pause-available #finale-new-game,"));
     // A hold on a result is not a wish for the next world to open
     // stopped: a restart from a paused result starts a game that plays.
     assert!(EMBEDDED_INDEX.contains("const wasPaused = specPaused && !gameFinished(state);"));
-    assert!(!EMBEDDED_INDEX.contains("finale-new-game"));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-look-around\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-next-victory\""));
     assert!(EMBEDDED_INDEX.contains("id=\"play-on-indefinite\""));
