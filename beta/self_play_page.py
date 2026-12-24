@@ -123,6 +123,9 @@ VICTORIES = ("science", "culture", "diplomatic", "religious", "domination", "sco
 #: table lists them; `civvis` is the unassigned seat that picks its own.
 LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "civvis")
 
+#: How many of the newest batches the lanes' win rates are counted over.
+LANE_BATCHES = 6
+
 DAY = re.compile(r"^(\d{4}-\d{2}-\d{2})-(.*)$")
 #: A continuous batch's id, the moment it began: `20261204T233309Z-96c6`.
 BATCH = re.compile(r"-(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})Z-[0-9a-z]+$")
@@ -366,6 +369,48 @@ def lane_masks(report: dict) -> dict:
     return {mask: found for mask, rows in sorted(by_mask.items()) if (found := lanes(rows))}
 
 
+def _added(rows: list) -> dict:
+    """Censuses of one kind, lane by lane: seats, wins and the victories the
+    wins came by, added up."""
+    out: dict = {}
+    for row in rows:
+        for lane, found in (row.items() if isinstance(row, dict) else ()):
+            if not isinstance(found, dict) or not isinstance(found.get("seats"), int) or not isinstance(found.get("wins"), int):
+                continue
+            into = out.setdefault(lane, {"seats": 0, "wins": 0, "won_by": {}})
+            into["seats"] += found["seats"]
+            into["wins"] += found["wins"]
+            for kind, wins in (found["won_by"].items() if isinstance(found.get("won_by"), dict) else ()):
+                if isinstance(wins, int):
+                    into["won_by"][kind] = into["won_by"].get(kind, 0) + wins
+    return out
+
+
+def newest_lanes(pairs: list[tuple[dict, dict]]) -> dict | None:
+    """Who wins, by the lane a seat was dealt, over the newest `LANE_BATCHES`
+    batches of one kind, or `None` with no batch that counts them.
+
+    WHY SEVERAL (2026-12-24): a cell of one batch is some 2,900 seats, 1.4
+    points either way, so a lane's mark came and went with the batch: seats
+    choosing for themselves won 15.8% to 21.0% in ten batches of one day.
+    Six are 0.6 points either way and still the last day's play."""
+    counted = [(row, report) for row, report in pairs if row["lanes"]]
+    if not counted:
+        return None
+    last = counted[-1][0]
+
+    def kind(row: dict) -> tuple:
+        return (row["design"], row["scope"], row["map"], row["players"], row["turns"], row["level"], tuple(sorted(row["lane_masks"])))
+
+    used = [(row, report) for row, report in counted if kind(row) == kind(last)][-LANE_BATCHES:]
+    census = [report["endings"] for _, report in used]
+    masks = {mask: found for mask in sorted(last["lane_masks"])
+             if (found := lanes(_added([(one.get("by_mask_target") or {}).get(mask) for one in census])))}
+    return {"title": last["title"], "file": last["file"], "started": last["started"], "since": used[0][0]["started"],
+            "batches": len(used), "games": sum(row["games"] for row, _ in used),
+            "all": lanes(_added([one.get("by_target") for one in census])), "masks": masks}
+
+
 def tournament(name: str, report: dict) -> dict:
     """One tournament's line of the record, off its own report."""
     profile = report["profile"]
@@ -511,7 +556,6 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
     if isinstance(shipped, list) and before is not None:
         now = {"on": len(shipped), **changes(before, set(shipped))}
     newest = next((row for row in reversed(listed) if row["genome"]), None)
-    dealt = next((row for row in reversed(listed) if row["lanes"]), None)
     return {
         "totals": {
             "tournaments": len(listed),
@@ -523,8 +567,7 @@ def record(found: list[tuple[str, dict]], ledger: dict, champion: dict | None = 
             "genes": newest["genes"] if newest else None,
         },
         "now": now,
-        "lanes": ({"title": dealt["title"], "file": dealt["file"], "started": dealt["started"], "games": dealt["games"],
-                   "all": dealt["lanes"], "masks": dealt["lane_masks"]} if dealt else None),
+        "lanes": newest_lanes(pairs),
         "milestones": milestones(pairs, ledger, champion or {}),
         "tournaments": listed,
     }
