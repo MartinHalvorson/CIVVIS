@@ -744,7 +744,7 @@ pub(super) fn wonders_still_open(
         })
         .filter_map(|(row, ours)| {
             let name = Name::new(&civvis_node_name(&rules.wonders, &row.t, "BUILDING_")?);
-            let pays_points = rules.wonders.get(&name).is_some_and(|spec| {
+            let pays_points = rules.wonders.get(name).is_some_and(|spec| {
                 spec.effects
                     .get("diplomatic_victory_points")
                     .is_some_and(|points| *points > 0.0)
