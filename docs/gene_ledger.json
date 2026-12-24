@@ -88,6 +88,7 @@
       "capture-go-or-stand-down",
       "chain-payback-window-2",
       "chase-every-boost-2",
+      "city-campaign-2",
       "city-campaign-3",
       "city-state-harvest",
       "city-strike-takes-the-gun",
@@ -1718,11 +1719,6 @@
         -8,
         1,
         -10
-      ],
-      "culture-lane-hands-over-to-a-near-rival": [
-        -26,
-        -14,
-        -20
       ],
       "culture-reads-the-engine-clock": [
         15,
@@ -5135,7 +5131,6 @@
       "culture-keeps-every-border-open-2": "off",
       "culture-keeps-its-aesthetics": "off",
       "culture-keeps-pingala-home": "off",
-      "culture-lane-hands-over-to-a-near-rival": "remove",
       "culture-reads-the-engine-clock": "on",
       "culture-road-builds-its-triggers": "off",
       "culture-road-earns-its-inspirations": "off",
@@ -6938,7 +6933,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261224T040214Z-7dd9 continuous result was built from clean 19163b662a14c9e062d28df630e90dae06de07fe. #9152 removed culture-lane-hands-over-to-a-near-rival, which it prices: no deploy list ever armed it, its last three batches read -26, -14 and -20, and the batch rule marked it for removal. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-24-standard-continuous-60000-total-seats-20261223T232259Z-7dc0.json",
@@ -6985,7 +6981,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261223T232259Z-7dc0 continuous result was built from clean 9889acce2f24919c65e3daf11951cc1c97295a5b. #9152 removed culture-lane-hands-over-to-a-near-rival, which it prices: no deploy list ever armed it, its last three batches read -26, -14 and -20, and the batch rule marked it for removal. Its row is history."
     },
     {
       "path": "docs/gene_screens/2026-12-24-standard-continuous-60000-total-seats-20261224T013547Z-bf41.json",
@@ -7032,7 +7029,8 @@
         "target_seats": 60000,
         "complete_seats": 60000,
         "partial": false
-      }
+      },
+      "unverified": "The immutable 20261224T013547Z-bf41 continuous result was built from clean 0c298244c5a5e2a0f7f9dcc6fc8ce990181657b9. #9152 removed culture-lane-hands-over-to-a-near-rival, which it prices: no deploy list ever armed it, its last three batches read -26, -14 and -20, and the batch rule marked it for removal. Its row is history."
     }
   ],
   "counts": {
