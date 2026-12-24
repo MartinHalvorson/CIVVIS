@@ -5763,7 +5763,7 @@ impl Game {
             hash ^= hash >> 29;
         };
         for player in self.players.iter() {
-            if player.is_minor && !player.is_barbarian {
+            if player.is_city_state() {
                 mix(player.id as u64);
                 mix(self
                     .suzerain_of(player.id)
@@ -7466,7 +7466,7 @@ impl Game {
         let suz = self
             .players
             .iter()
-            .filter(|m| m.is_minor && !m.is_barbarian && m.alive)
+            .filter(|m| m.is_city_state() && m.alive)
             .filter(|m| self.suzerain_of(m.id) == Some(owner))
             .count() as f64;
         ys.culture *= 1.0 + 0.05 * suz; // Surrounded by Glory
@@ -7817,9 +7817,7 @@ impl Game {
         let suzerains = self
             .players
             .iter()
-            .filter(|minor| {
-                minor.is_minor && !minor.is_barbarian && self.suzerain_of(minor.id) == Some(owner)
-            })
+            .filter(|minor| minor.is_city_state() && self.suzerain_of(minor.id) == Some(owner))
             .count() as f64;
         pct.science += suzerains * science_pct_per_suzerain;
         pct.culture += suzerains * culture_pct_per_suzerain;
@@ -8478,7 +8476,7 @@ impl Game {
             || (self
                 .players
                 .get(territory_owner)
-                .is_some_and(|owner| owner.is_minor && !owner.is_barbarian)
+                .is_some_and(|owner| owner.is_city_state())
                 && self.suzerain_of(territory_owner) == Some(pid))
     }
 
@@ -9817,7 +9815,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         let mcid = game.cities.ids_for_owner(minor)[0];
@@ -9893,7 +9891,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         game.players[minor].civ = "Mexico City".to_string();

@@ -107,9 +107,11 @@ impl Game {
         city_state: usize,
         declarers: &[usize],
     ) {
-        if !self.players.get(city_state).is_some_and(|player| {
-            player.alive && player.is_minor && !player.is_barbarian && !player.is_free_city
-        }) {
+        if !self
+            .players
+            .get(city_state)
+            .is_some_and(|player| player.alive && player.is_city_state())
+        {
             return;
         }
         let suzerain = self.suzerain_of(city_state);
@@ -287,8 +289,7 @@ impl Game {
                     && waited
                     && self.players.iter().any(|city_state| {
                         city_state.alive
-                            && city_state.is_minor
-                            && !city_state.is_barbarian
+                            && city_state.is_city_state()
                             && self.suzerain_of(city_state.id) == Some(pid)
                             && self.is_at_war(other, city_state.id)
                     })
@@ -1072,7 +1073,7 @@ impl Game {
         if !self
             .players
             .get(city_state)
-            .is_some_and(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+            .is_some_and(|player| player.is_city_state())
         {
             return;
         }
@@ -1374,7 +1375,7 @@ impl Game {
         let suzerains = self
             .players
             .iter()
-            .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
+            .filter(|minor| minor.is_city_state() && minor.alive)
             .filter(|minor| self.suzerain_of(minor.id) == Some(pid))
             .count() as f64;
         let alliance_favor = self.players[pid]
