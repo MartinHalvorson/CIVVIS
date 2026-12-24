@@ -26,18 +26,37 @@ from __future__ import annotations
 
 import argparse
 import dataclasses
+import datetime
 import json
 import math
 import os
 import re
 import shlex
+import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import Any, Iterable
 
 #: Default live scoreboard snapshot path (read-only).
 DEFAULT_SCOREBOARD = Path.home() / ".civvis-scoreboard-live.json"
+#: Default maximum allowed scoreboard snapshot age (seconds) before
+#: `--apply-policy` fails closed (24 hours; `0` disables).
+DEFAULT_MAX_SCOREBOARD_AGE_S = 86400
+#: Default timeout (seconds) for an optional `--refresh-cmd` hook.
+DEFAULT_REFRESH_TIMEOUT_S = 120
+#: Distinct non-zero exit code when a scoreboard snapshot fails freshness checks.
+EXIT_STALE_SCOREBOARD = 3
+#: Top-level snapshot timestamp keys inspected before falling back to `columns[].to`.
+_SNAPSHOT_TIMESTAMP_KEYS: tuple[str, ...] = (
+    "generated_utc",
+    "updated_utc",
+    "snapshot_utc",
+    "refreshed_utc",
+    "timestamp",
+    "to",
+)
 
 #: Logistic Elo slope matching `beta/elo_page.py` (`LN = ln(10) / 400`).
 LN = math.log(10.0) / 400.0
@@ -1154,10 +1173,226 @@ def format_report(cells: list[ScheduledCell], *, top: int = 15) -> str:
     return "\n".join(lines)
 
 
+class StaleScoreboardError(RuntimeError):
+    """Raised when a scoreboard snapshot fails the configured freshness guard."""
+
+    def __init__(self, message: str, freshness: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.freshness = freshness
+
+
+def _format_utc(epoch: float) -> str:
+    return datetime.datetime.fromtimestamp(epoch, datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_utc_timestamp(value: Any) -> float | None:
+    """Parse an ISO-8601 UTC string or numeric Unix epoch into UTC seconds."""
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        ts = float(value)
+        return ts if math.isfinite(ts) and ts > 0.0 else None
+    if not isinstance(value, str):
+        return None
+    text = value.strip()
+    if not text:
+        return None
+    if text.endswith(("Z", "z")):
+        text = text[:-1] + "+00:00"
+    try:
+        parsed = datetime.datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=datetime.timezone.utc)
+    return parsed.timestamp()
+
+
+def extract_scoreboard_timestamp(data: dict[str, Any]) -> tuple[float | None, str | None]:
+    """Extract the snapshot's embedded UTC epoch timestamp and source field.
+
+    Checks explicit top-level snapshot generation timestamps first, then falls
+    back to the newest `columns[].to` watermark produced by `beta/elo_page.py`.
+    """
+    if not isinstance(data, dict):
+        return None, None
+    for key in _SNAPSHOT_TIMESTAMP_KEYS:
+        ts = _parse_utc_timestamp(data.get(key))
+        if ts is not None:
+            return ts, key
+    col_timestamps: list[float] = []
+    for col in data.get("columns") or ():
+        if isinstance(col, dict):
+            ts = _parse_utc_timestamp(col.get("to"))
+            if ts is not None:
+                col_timestamps.append(ts)
+    if col_timestamps:
+        return max(col_timestamps), "columns[].to"
+    return None, None
+
+
+def inspect_scoreboard_freshness(
+    path_str: str,
+    data: dict[str, Any],
+    *,
+    max_age_s: float | None = None,
+    now: float | None = None,
+) -> dict[str, Any]:
+    """Evaluate scoreboard snapshot freshness from both file mtime and embedded timestamp.
+
+    When `max_age_s > 0`, this check fails closed: the snapshot is rejected if
+    either its file mtime or its embedded timestamp exceeds `max_age_s`, or if
+    neither timestamp is available to prove freshness (e.g. unstamped stdin).
+    """
+    if max_age_s is not None and (not math.isfinite(max_age_s) or max_age_s < 0.0):
+        raise ValueError("--max-scoreboard-age-s must be a non-negative finite number")
+    now_epoch = time.time() if now is None else float(now)
+
+    mtime_epoch: float | None = None
+    mtime_age_s: float | None = None
+    if path_str != "-":
+        stat_result = Path(path_str).expanduser().stat()
+        mtime_epoch = float(stat_result.st_mtime)
+        mtime_age_s = max(0.0, now_epoch - mtime_epoch)
+
+    embedded_epoch, embedded_source = extract_scoreboard_timestamp(data)
+    embedded_age_s = max(0.0, now_epoch - embedded_epoch) if embedded_epoch is not None else None
+
+    observed_ages = [age for age in (mtime_age_s, embedded_age_s) if age is not None]
+    effective_age_s = max(observed_ages) if observed_ages else None
+
+    enforced = max_age_s is not None and max_age_s > 0.0
+    reasons: list[str] = []
+    if enforced:
+        limit = float(max_age_s)
+        if not observed_ages:
+            reasons.append("no file mtime or embedded timestamp is available to prove freshness")
+        else:
+            if mtime_age_s is not None and mtime_age_s > limit:
+                reasons.append(
+                    f"file mtime is {mtime_age_s:.0f}s old ({_format_utc(mtime_epoch)}, limit {limit:.0f}s)"
+                )
+            if embedded_age_s is not None and embedded_age_s > limit:
+                reasons.append(
+                    f"embedded {embedded_source} is {embedded_age_s:.0f}s old "
+                    f"({_format_utc(embedded_epoch)}, limit {limit:.0f}s)"
+                )
+
+    return {
+        "fresh": not reasons,
+        "enforced": enforced,
+        "max_age_s": None if max_age_s is None else float(max_age_s),
+        "age_s": None if effective_age_s is None else round(effective_age_s, 1),
+        "mtime_age_s": None if mtime_age_s is None else round(mtime_age_s, 1),
+        "mtime_utc": _format_utc(mtime_epoch) if mtime_epoch is not None else None,
+        "embedded_age_s": None if embedded_age_s is None else round(embedded_age_s, 1),
+        "embedded_utc": _format_utc(embedded_epoch) if embedded_epoch is not None else None,
+        "embedded_source": embedded_source,
+        "reasons": reasons,
+    }
+
+
+def run_refresh_command(
+    refresh_cmd: str,
+    scoreboard_path: Path,
+    *,
+    timeout_s: float = DEFAULT_REFRESH_TIMEOUT_S,
+) -> None:
+    """Invoke an explicit opt-in refresh command to regenerate a missing/stale scoreboard."""
+    if not refresh_cmd or not refresh_cmd.strip():
+        raise ValueError("--refresh-cmd must be a non-empty command")
+    if not math.isfinite(timeout_s) or timeout_s <= 0.0:
+        raise ValueError("--refresh-timeout-s must be a positive finite number")
+    argv = [
+        token.replace("{scoreboard}", str(scoreboard_path))
+        for token in shlex.split(refresh_cmd)
+    ]
+    if not argv:
+        raise ValueError("--refresh-cmd parsed to empty argv")
+    env = {**os.environ, "CIVVIS_SCOREBOARD_PATH": str(scoreboard_path)}
+    try:
+        completed = subprocess.run(
+            argv,
+            capture_output=True,
+            text=True,
+            timeout=timeout_s,
+            check=False,
+            env=env,
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise RuntimeError(f"refresh command timed out after {timeout_s:.0f}s") from exc
+    except OSError as exc:
+        raise RuntimeError(f"refresh command could not start: {exc}") from exc
+    if completed.returncode != 0:
+        detail = (completed.stderr or completed.stdout or "").strip().splitlines()
+        tail = f": {detail[-1]}" if detail else ""
+        raise RuntimeError(f"refresh command exited {completed.returncode}{tail}")
+
+
 def load_scoreboard(path_str: str) -> dict[str, Any]:
     if path_str == "-":
         return json.loads(sys.stdin.read())
     return json.loads(Path(path_str).expanduser().read_text(encoding="utf-8"))
+
+
+def load_fresh_scoreboard(
+    path_str: str,
+    *,
+    max_age_s: float | None = None,
+    refresh_cmd: str | None = None,
+    refresh_timeout_s: float = DEFAULT_REFRESH_TIMEOUT_S,
+    now: float | None = None,
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Load the scoreboard snapshot, optionally running `--refresh-cmd` once if
+    missing or stale, and fail closed with `StaleScoreboardError` if still stale."""
+    if max_age_s is not None and (not math.isfinite(max_age_s) or max_age_s < 0.0):
+        raise ValueError("--max-scoreboard-age-s must be a non-negative finite number")
+    if refresh_cmd and path_str == "-":
+        raise ValueError("--refresh-cmd cannot be used with --scoreboard - (stdin)")
+
+    refreshed = False
+    scoreboard_path = Path(path_str).expanduser() if path_str != "-" else None
+
+    try:
+        data = load_scoreboard(path_str)
+    except (OSError, ValueError) as first_error:
+        if not refresh_cmd or scoreboard_path is None:
+            raise
+        try:
+            run_refresh_command(refresh_cmd, scoreboard_path, timeout_s=refresh_timeout_s)
+        except RuntimeError as refresh_error:
+            raise RuntimeError(
+                f"scoreboard snapshot unreadable ({first_error}) and refresh failed ({refresh_error})"
+            ) from refresh_error
+        refreshed = True
+        data = load_scoreboard(path_str)
+
+    freshness = inspect_scoreboard_freshness(path_str, data, max_age_s=max_age_s, now=now)
+    if not freshness["fresh"] and refresh_cmd and not refreshed and scoreboard_path is not None:
+        try:
+            run_refresh_command(refresh_cmd, scoreboard_path, timeout_s=refresh_timeout_s)
+        except RuntimeError as refresh_error:
+            reason_text = "; ".join(freshness["reasons"])
+            raise StaleScoreboardError(
+                f"scoreboard snapshot {path_str} is stale ({reason_text}) and refresh failed ({refresh_error})",
+                freshness,
+            ) from refresh_error
+        refreshed = True
+        data = load_scoreboard(path_str)
+        freshness = inspect_scoreboard_freshness(
+            path_str, data, max_age_s=max_age_s, now=None if now is None else now
+        )
+
+    freshness["refreshed"] = refreshed
+    if not freshness["fresh"]:
+        reason_text = "; ".join(freshness["reasons"])
+        suffix = " even after --refresh-cmd succeeded" if refreshed else ""
+        raise StaleScoreboardError(
+            f"scoreboard snapshot {path_str} is stale{suffix}: {reason_text}; "
+            "refusing to apply stale policy (refresh snapshot or pass --max-scoreboard-age-s 0 to disable)",
+            freshness,
+        )
+    return data, freshness
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1166,6 +1401,32 @@ def main(argv: list[str] | None = None) -> int:
         "--scoreboard",
         default=str(DEFAULT_SCOREBOARD),
         help="path to scoreboard JSON (default: ~/.civvis-scoreboard-live.json, or '-' for stdin)",
+    )
+    parser.add_argument(
+        "--max-scoreboard-age-s",
+        type=float,
+        default=None,
+        metavar="SECONDS",
+        help=(
+            f"maximum allowed scoreboard age in seconds checked against file mtime and embedded timestamp "
+            f"(default: {DEFAULT_MAX_SCOREBOARD_AGE_S} for --apply-policy; 0 disables)"
+        ),
+    )
+    parser.add_argument(
+        "--refresh-cmd",
+        default=None,
+        metavar="CMD",
+        help=(
+            "optional command invoked once if the scoreboard snapshot is missing or stale "
+            "(receives CIVVIS_SCOREBOARD_PATH in env and optional {scoreboard} token)"
+        ),
+    )
+    parser.add_argument(
+        "--refresh-timeout-s",
+        type=float,
+        default=DEFAULT_REFRESH_TIMEOUT_S,
+        metavar="SECONDS",
+        help=f"timeout in seconds for --refresh-cmd (default: {DEFAULT_REFRESH_TIMEOUT_S})",
     )
     parser.add_argument("--report", action="store_true", help="print ranked table of top-N highest-value cells")
     parser.add_argument("--next-policy", action="store_true", help="emit ready-to-apply CIVVIS_SEAT_* policy block")
@@ -1224,11 +1485,30 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--games must be a positive integer")
     if args.budget_hours is not None and (not math.isfinite(args.budget_hours) or args.budget_hours <= 0.0):
         parser.error("--budget-hours must be a positive number")
+    if args.max_scoreboard_age_s is not None and (
+        not math.isfinite(args.max_scoreboard_age_s) or args.max_scoreboard_age_s < 0.0
+    ):
+        parser.error("--max-scoreboard-age-s must be a non-negative number")
+    if not math.isfinite(args.refresh_timeout_s) or args.refresh_timeout_s <= 0.0:
+        parser.error("--refresh-timeout-s must be a positive number")
+    if args.refresh_cmd and args.scoreboard == "-":
+        parser.error("--refresh-cmd cannot be combined with --scoreboard -")
     if args.apply_policy and args.hotseat_batch:
         parser.error("--apply-policy cannot be combined with --hotseat-batch")
 
+    effective_max_age_s = (
+        args.max_scoreboard_age_s
+        if args.max_scoreboard_age_s is not None
+        else (float(DEFAULT_MAX_SCOREBOARD_AGE_S) if args.apply_policy else 0.0)
+    )
+
     try:
-        data = load_scoreboard(args.scoreboard)
+        data, freshness = load_fresh_scoreboard(
+            args.scoreboard,
+            max_age_s=effective_max_age_s,
+            refresh_cmd=args.refresh_cmd,
+            refresh_timeout_s=args.refresh_timeout_s,
+        )
         if args.hotseat_batch:
             steps = plan_hotseat_batch(
                 data,
@@ -1251,6 +1531,7 @@ def main(argv: list[str] | None = None) -> int:
                     "estimated_hours": round(total_minutes / 60.0, 2),
                     "total_eig_bits": round(sum(step.eig_bits for step in steps), 4),
                     "total_expected_margin_drop": round(sum(step.expected_margin_drop for step in steps), 2),
+                    "scoreboard_freshness": freshness,
                     "schedule": [step.to_dict() for step in steps],
                 }
                 print(json.dumps(payload, indent=2, sort_keys=True))
@@ -1267,7 +1548,10 @@ def main(argv: list[str] | None = None) -> int:
             max_cheat=args.max_cheat,
             min_cheat=args.min_cheat,
         )
-    except (OSError, ValueError) as error:
+    except StaleScoreboardError as error:
+        print(f"scoreboard_scheduler: {error}", file=sys.stderr)
+        return EXIT_STALE_SCOREBOARD
+    except (OSError, ValueError, RuntimeError) as error:
         print(f"scoreboard_scheduler: {error}", file=sys.stderr)
         return 2
 
@@ -1287,6 +1571,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.json:
         payload = {
             "total_cells": len(ranked),
+            "scoreboard_freshness": freshness,
             "top": [cell.to_dict() for cell in ranked[: args.top]],
             "next_policy": chosen_policy,
         }

@@ -14898,13 +14898,15 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         ..StateSnapshot::default()
     };
     let new_deal = Name::new("new_deal");
+    let five_year_plan = Name::new("five_year_plan");
     let legacy = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
-    assert!(legacy.game.available_policies(0).contains(&new_deal));
+    assert!(legacy.game.available_policies(0).contains(&five_year_plan));
     state.available_policies = Some(vec![
         "POLICY_COLLECTIVIZATION".into(),
         "POLICY_HOST_ONLY_UNKNOWN".into(),
     ]);
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(!mirror.game.available_policies(0).contains(&five_year_plan));
     assert!(!mirror.game.available_policies(0).contains(&new_deal));
     assert!(mirror
         .game
@@ -14916,7 +14918,7 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         .is_err());
     mirror.game.players[1].civics = mirror.game.players[0].civics.clone();
     assert!(
-        mirror.game.available_policies(1).contains(&new_deal),
+        mirror.game.available_policies(1).contains(&five_year_plan),
         "native slate belongs only to the mirrored seat"
     );
 
