@@ -116,6 +116,7 @@ stderr, and never the publish.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import os
 import pathlib
@@ -130,13 +131,14 @@ import cities_rules
 import elo_page
 import getting_stronger
 import home_rankings as ranks
+import page_slot
 import race_clock
 import research_page
 import rival_attacks
 import science_rules
 import self_play_hours
 
-SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("civ-data")
 #: What a page that draws the charts of techs and policy cards carries.
 CARDS_AND_TECHS = 'id="civ-cards"'
 
@@ -2563,11 +2565,8 @@ def split(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
     return {**data, "policy_tech": {**whole, "tables": {opens: table}, "rest": REST}}, whole
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
