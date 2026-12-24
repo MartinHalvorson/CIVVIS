@@ -10034,6 +10034,32 @@ impl LiveMirror {
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
+                    // Newly appearing units (mid-turn recruited Great People,
+                    // purchased or trained units) often spawn with `moves == 0`
+                    // on the host. Sync their observed state and movement
+                    // budget identically to existing units so the decider does
+                    // not immediately emit `MOVE_TO` -> `move_unit_spent`.
+                    let progress =
+                        observed_unit_progress(&self.game.rules, unit, &mut self.unmapped);
+                    let allowance = mirror_unit_moves_for(
+                        &self.game,
+                        uid,
+                        Some(unit),
+                        state.seat.moves_at_turn_start,
+                    );
+                    let siege_moved = siege_unit_has_moved(&self.game, uid, allowance);
+                    if let Some(live) = self.game.units.get_mut(&uid) {
+                        apply_unit_observation(live, unit, progress);
+                        live.moves_left = allowance;
+                        live.acted = false;
+                        live.attacks_left = if state.seat.moves_at_turn_start {
+                            unit.attacks_remaining.unwrap_or(1).max(0)
+                        } else {
+                            1
+                        };
+                        live.moved = siege_moved;
+                        live.zoc_stopped = false;
+                    }
                 }
             }
         }
@@ -10728,3 +10754,83 @@ mod mongolia_combat_tests;
 
 #[cfg(test)]
 mod ranged_handicap_tests;
+
+#[cfg(test)]
+mod live_sync_new_unit_tests {
+    use super::*;
+
+    #[test]
+    fn sync_newly_appearing_unit_respects_zero_moves_and_observed_state() {
+        let plots = serde_json::json!({
+            "kind": "tiles",
+            "turn": 10,
+            "width": 20,
+            "height": 20,
+            "plots": [
+                {"x": 4, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true},
+                {"x": 5, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true}
+            ]
+        });
+        let chunk: TilesChunk = serde_json::from_value(plots).unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let seat = Seat {
+            local_player: 0,
+            players: 2,
+            moves_at_turn_start: true,
+            ..Seat::default()
+        };
+        let mut frame0 = StateSnapshot {
+            turn: 10,
+            frame: 0,
+            seat: seat.clone(),
+            cities: vec![StateCity {
+                id: 65536,
+                name: "Capital".into(),
+                x: 4,
+                y: 4,
+                pop: 3,
+                capital: true,
+                ..StateCity::default()
+            }],
+            units: vec![StateUnit {
+                id: 131072,
+                kind: "UNIT_WARRIOR".into(),
+                x: 4,
+                y: 4,
+                hp: 100.0,
+                moves: 2.0,
+                max_moves: Some(2.0),
+                attacks_remaining: Some(1),
+                ..StateUnit::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut live = LiveMirror::new(&snapshot, &frame0, 2, 1, 200, 0);
+
+        // Frame 1: a newly purchased/trained Builder appears mid-turn with moves == 0.
+        frame0.frame = 1;
+        frame0.units.push(StateUnit {
+            id: 999001,
+            kind: "UNIT_BUILDER".into(),
+            x: 5,
+            y: 4,
+            hp: 100.0,
+            moves: 0.0,
+            max_moves: Some(2.0),
+            build_charges: Some(3),
+            attacks_remaining: Some(0),
+            ..StateUnit::default()
+        });
+        live.sync(&snapshot, &frame0, 0);
+
+        let uid = live
+            .uid_of
+            .get(&999001)
+            .copied()
+            .expect("new Builder should be tracked by LiveMirror::sync");
+        let synced = &live.game.units[&uid];
+        assert_eq!(synced.moves_left, 0.0);
+        assert_eq!(synced.attacks_left, 0);
+        assert_eq!(synced.charges, 3);
+    }
+}
