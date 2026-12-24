@@ -3033,7 +3033,24 @@ The engine before this change measures **17,568 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v82 (2026-12-24) — experience rounds up twice and stops at the promotion
+## v82 (2026-12-24) — a village teaches the earliest era first
+
+Four rules corrections, three of them in what a tribal village gives
+(`src/game/goody_huts.rs`). Its free Eurekas and Inspirations come from the
+earliest era that still has a boost to give, not from the whole tree. Its free
+unit no longer stands on the finder's tile when that layer is full. A reward's
+opening turn shrinks with the game speed. The fourth drops the policy card of a
+slot lost with a Wonder's city (`src/game/city_capture.rs`) and keeps the cards
+that still fit (`src/game/congress.rs`). The anchor's scouts enter the same
+villages as everyone's.
+
+The engine before this change measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The corrected engine measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v83 (2026-12-24) — experience rounds up twice and stops at the promotion
 
 An award of experience rounds up before and after its bonuses, a kill doubles it
 for the attacker only, and nothing is kept past the next promotion
@@ -3041,8 +3058,8 @@ for the attacker only, and nothing is kept past the next promotion
 wonder, Scripture strengthens spread by pressure, and Alfred Nobel pays Great
 Person points. Every seat plays by them, the anchor's included.
 
-The engine before this change measures **16,249 decisions /
-`0x0e4f_36f4_e753_47b2`**. The corrected engine measures **16,212 decisions /
+The engine before this change measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The corrected engine measures **16,212 decisions /
 `0xf9f7_4105_e057_dca2`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

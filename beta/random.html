@@ -763,6 +763,29 @@
   .rnd-civs .who-dot:hover::after, .rnd-civs .who-dot:focus-visible::after { box-shadow: 0 0 0 2px var(--text); }
   .rnd-civs .who-name { left: 0; top: 0; color: var(--text); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 3px var(--panel); }
   @media (max-width: 520px) { .rnd-civs .who-plot { height: 380px; margin-left: 32px; } .rnd-civs .who-name { font-size: 11.5px; } }
+  /* Which civs beat us: a bar a leader, in the colors of the victories it won by. */
+  .rnd-civs .beat-key { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12.5px; }
+  .rnd-civs .beat-key li { display: inline-flex; align-items: center; gap: 6px; }
+  .rnd-civs .beat-key i { width: 10px; height: 10px; border-radius: 2px; background: var(--ink); }
+  .rnd-civs .beat-key b { color: var(--muted); font-weight: 500; }
+  .rnd-civs .beat-lot { margin: 14px 0 4px; color: var(--muted); font-size: 12px; font-weight: 600; }
+  .rnd-civs .beat-row { display: grid; grid-template-columns: 200px 1fr 92px; gap: 0 12px; align-items: center; min-height: 26px; font-size: 13px; }
+  .rnd-civs .beat-row > b { color: var(--text); font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .rnd-civs .beat-row > b small { color: var(--muted); font-size: 11.5px; font-weight: 500; }
+  .rnd-civs .beat-track { position: relative; display: flex; height: 26px; outline: none; }
+  .rnd-civs .beat-track > * { position: absolute; }
+  .rnd-civs .beat-track i { left: var(--from); width: var(--wide); top: 6px; height: 14px; background: var(--ink); box-shadow: inset -1px 0 0 var(--panel); }
+  .rnd-civs .beat-track .beat-end { border-radius: 0 3px 3px 0; box-shadow: none; }
+  .rnd-civs .beat-track .beat-range { left: var(--from); width: var(--wide); top: 12px; height: 2px; background: var(--text); opacity: 0.55; box-shadow: none; }
+  .rnd-civs .beat-track .beat-all { left: var(--from); top: 0; bottom: 0; border-left: 1px dashed var(--gold); opacity: 0.7; }
+  .rnd-civs .beat-track:hover, .rnd-civs .beat-track:focus-visible { background: rgba(255, 255, 255, 0.05); }
+  @media (max-width: 620px) {
+    .rnd-civs .beat-row { grid-template-columns: 1fr auto; padding-bottom: 4px; }
+    .rnd-civs .beat-row > b { grid-area: 1 / 2; }
+    .rnd-civs .beat-track { grid-area: 2 / 1 / auto / span 2; height: 18px; }
+    .rnd-civs .beat-track i { top: 2px; }
+    .rnd-civs .beat-track .beat-range { top: 8px; }
+  }
   .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
@@ -1370,6 +1393,24 @@
               Canada&#8217;s own ability allows it no surprise war.
             </p>
             <div class="civ-gap-wide" id="civ-leaders-figures"></div>
+          </details>
+        </section>
+        <!-- Which leaders win the games we lose. An agent added it on
+             2026-12-24: rivals won 1,313 of the 1,505 Deity games that ended
+             in a victory, and nothing said which rivals
+             (`rival_attacks.winners`). -->
+        <section class="res-section" id="civ-beat" aria-labelledby="civ-beat-title" hidden>
+          <h3 class="rank-title" id="civ-beat-title">Which civs beat us?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-beat-says"></b> Lv 8 Deity. Line: 95% range. Dashed: the average<span id="civ-beat-all"></span>.</p>
+          <ul class="beat-key" id="civ-beat-key" aria-label="How rivals won"></ul>
+          <div id="civ-beat-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <span id="civ-beat-over"></span> A leader counts in every game it sat in, whether or not CIVVIS met it early. Games CIVVIS was eliminated from are left out: they went on without a record of who won.
+              The range is of one leader alone. The table marks with a star those clear of the average with every leader compared at once; the order of the others may be luck. Leaders who won often before November 21, 2026 did so after it too.
+            </p>
+            <div class="civ-gap-wide" id="civ-beat-figures"></div>
           </details>
         </section>
         <!-- What makes a modder's AI hard to beat. An agent added it on
@@ -3602,6 +3643,67 @@
       place();
       if (typeof ResizeObserver === "function") new ResizeObserver(place).observe(plot);
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
+    }
+
+    // Which leaders win: the ten that win most and the five that win least,
+    // each bar the share of its games it won, in the colors of the victories
+    // it won them by. The table in the note has them all.
+    const beat = data.rival_winners;
+    if (beat) {
+      const HOW = [["Science", "science"], ["Culture", "culture"], ["Diplomatic", "diplomatic"], ["Religious", "religious"], ["Domination", "domination"], ["Score", "score"]];
+      const lost = beat.kinds.reduce((a, b) => a + b, 0), share = (v) => (v > 0 && v < 9.95 ? v.toFixed(1) : Math.round(v)) + "%";
+      const rows = beat.rows, top = rows.slice(0, 10), least = rows.slice(Math.max(10, rows.length - 5));
+      const reach = Math.max(1, ...[...top, ...least].map((r) => r[3][2]));
+      const span = (node, from, wide) => { node.style.setProperty("--from", (100 * from / reach).toFixed(2) + "%"); node.style.setProperty("--wide", (100 * wide / reach).toFixed(2) + "%"); return node; };
+      const drawn = ([name, full, games, [rate, low, high], how]) => {
+        const row = el("div", "beat-row"), track = el("span", "beat-track"), value = el("b", "", share(rate));
+        let from = 0;
+        const parts = how.map((won, i) => {
+          if (!won) return null;
+          const part = span(el("i"), from, 100 * won / games);
+          part.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+          from += 100 * won / games;
+          return part;
+        }).filter(Boolean);
+        if (parts.length) parts[parts.length - 1].className = "beat-end";
+        track.append(...parts, span(el("i", "beat-range"), low, high - low), span(el("span", "beat-all"), beat.all, 0));
+        tipped(track, full, "won " + share(rate) + " (" + share(low) + " to " + share(high) + ") of " + plural(games, "game", "games")
+          + (parts.length ? ": " + how.map((won, i) => won && fmt(won) + " by " + HOW[i][0]).filter(Boolean).join(", ") : "") + ".");
+        value.append(el("small", "", " of " + fmt(games)));
+        row.append(el("span", "", name), track, value);
+        return row;
+      };
+      const says = document.getElementById("civ-beat-says");
+      if (rows.length) {
+        const best = rows[0], last = rows[rows.length - 1], most = beat.kinds.indexOf(Math.max(...beat.kinds));
+        says.textContent = best[0] + " won " + share(best[3][0]) + " of its games" + (rows.length > 1 ? ", " + last[0] + " " + (last[3][0] ? share(last[3][0]) : "none") : "") + "."
+          + (lost ? " Rivals win " + (beat.kinds[most] > lost / 2 ? "mostly" : "most often") + " by " + HOW[most][0] + "." : "");
+        document.getElementById("civ-beat-rows").replaceChildren(el("p", "beat-lot", least.length ? "Win most" : "Every leader"), ...top.map(drawn),
+          ...(least.length ? [el("p", "beat-lot", "Win least"), ...least.map(drawn)] : []));
+        document.getElementById("civ-beat-key").replaceChildren(...beat.kinds.map((won, i) => {
+          if (!won) return null;
+          const item = el("li"), swatch = el("i");
+          swatch.style.setProperty("--ink", "var(--v-" + HOW[i][1] + ")");
+          item.append(swatch, HOW[i][0], el("b", "", share(100 * won / lost)));
+          return item;
+        }).filter(Boolean));
+        const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody"), used = HOW.map((_, i) => i).filter((i) => beat.kinds[i]);
+        for (const name of ["Leader", "Games", "Won", "95% range", ...used.map((i) => HOW[i][0])]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+        thead.append(head);
+        for (const [, full, games, [rate, low, high], how, clear] of rows) {
+          const tr = el("tr");
+          for (const text of [full + (clear ? " \u2605" : ""), fmt(games), share(rate), share(low) + "\u2013" + share(high), ...used.map((i) => fmt(how[i]))]) tr.append(el("td", "", text));
+          body.append(tr);
+        }
+        table.append(thead, body);
+        document.getElementById("civ-beat-figures").replaceChildren(table);
+      } else {
+        says.textContent = "No leader has sat in " + beat.fewest + " games yet.";
+      }
+      document.getElementById("civ-beat-all").textContent = ", " + share(beat.all);
+      document.getElementById("civ-beat-over").textContent = "Over " + plural(beat.games, "Deity game", "Deity games") + " that ended in a victory, ours or a rival\u2019s, against Civilization VI\u2019s own AI and AI mods. A leader is told from "
+        + beat.fewest + " games.";
+      document.getElementById("civ-beat").hidden = false;
     }
 
     // ---- The Culture race at turn 150: a row a level of the games that
