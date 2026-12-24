@@ -3662,6 +3662,7 @@ impl Game {
                         acts.push(Action::ProposeDeal {
                             player: o.id,
                             give_gold: 0.0,
+                            give_gpt: 0.0,
                             request_gold: 0.0,
                             open_borders: false,
                             friendship: true,
@@ -3677,6 +3678,7 @@ impl Game {
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,
+                                give_gpt: 0.0,
                                 request_gold: 0.0,
                                 open_borders: self.tree_effect(pid, "open_borders") > 0.0,
                                 friendship: true,

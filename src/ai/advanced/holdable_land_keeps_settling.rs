@@ -153,6 +153,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         if !self.holdable_land_window(g)
+            || self.post_peace_holds_extra_settlers(g, pid)
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -500,7 +501,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.holdable_land_window(g) || self.base.minor || self.base.barb {
+        if !self.holdable_land_window(g)
+            || self.base.minor
+            || self.base.barb
+            || self.post_peace_holds_extra_settlers(g, pid)
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);
