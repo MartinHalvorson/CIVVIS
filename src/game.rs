@@ -543,6 +543,8 @@ mod battle_board;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree
 /// completion. See `game/boosts.rs`.
 mod boosts;
+/// What a city's next tile costs in Culture. See `game/border_price.rs`.
+mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
@@ -552,6 +554,10 @@ mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
+mod fuel_shortage;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
 /// One step of a board cache key's fold. See `game/key_mix.rs`.
 mod key_mix;
 pub(crate) use city_states::CachedCityStateTypes;
@@ -658,6 +664,9 @@ pub use religion::ObservedCityFaith;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+/// What a city's religion presses on its neighbours each turn. See
+/// `game/passive_pressure.rs`.
+mod passive_pressure;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
@@ -7582,6 +7591,11 @@ pub struct City {
     #[serde(default)]
     pub strategic_resource_commitments: BTreeMap<String, f64>,
     pub border_culture: f64,
+    /// Tiles this city's own Culture has taken, which set the price of the
+    /// next one. Tiles bought, bombed or founded with do not count. See
+    /// `game/border_price.rs`.
+    #[serde(default)]
+    pub border_tiles_grown: u32,
     pub hp: i32,
     pub buildings: Vec<Name>,
     /// Economic Great Works housed in Stock Exchange/Seaport Product slots.
@@ -9515,8 +9529,8 @@ pub struct Player {
     /// based and are intentionally not represented here.
     #[serde(default)]
     pub strategic_resources: BTreeMap<Name, f64>,
-    /// Unpaid per-turn fuel demand by resource, capped at Civ VI's -20
-    /// combat-strength shortage penalty.
+    /// Combat Strength each unit burning the resource loses to the last fuel
+    /// bill, 20 when none of it was paid. See `game/fuel_shortage.rs`.
     #[serde(default)]
     pub strategic_resource_shortages: CowMap<Name, i32>,
     /// Power actually allocated to each owned city at the start of this
@@ -16732,26 +16746,7 @@ impl Game {
             .values()
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
-                    // `RELIGION_SPREAD_HOLY_SITE_PRESSURE_MULTIPLIER` 2 and
-                    // `RELIGION_SPREAD_HOLY_CITY_PRESSURE_MULTIPLIER` 4. Jerusalem's
-                    // Suzerain has every city with a Holy Site count as a Holy
-                    // City (`TREAT_HOLY_SITES_AS_HOLY_CITIES`).
-                    let mut boost = 1.0;
-                    let holy_site =
-                        self.city_has_active_district_family(c, crate::name!("holy_site"));
-                    if holy_site {
-                        boost *= 2.0;
-                    }
-                    let holy_city = self
-                        .religion_founder(r)
-                        .and_then(|founder| self.players[founder].holy_city)
-                        == Some(c.id);
-                    if holy_city
-                        || (holy_site && self.grants_city_state_unique_bonus(c.owner, "Jerusalem"))
-                    {
-                        boost *= 4.0;
-                    }
-                    let strength = boost
+                    let strength = self.passive_pressure_base(c, r)
                         * (1.0
                             + self
                                 .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
