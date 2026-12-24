@@ -6375,6 +6375,9 @@ local function blockerName(id)
 		CivvisK.guard(function()
 			for k, v in pairs(EndTurnBlockingTypes) do blockerNames[v] = k; end
 		end);
+		-- Civ raises this one without listing it in `EndTurnBlockingTypes`; the
+		-- number is the hash of its name.
+		blockerNames[-138271579] = "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS";
 	end
 	return blockerNames[id] or tostring(id);
 end
@@ -7281,6 +7284,57 @@ local function dismissBlocker(pid, blocker)
 		NotificationManager.Dismiss(notification:GetPlayerID(), notification:GetID());
 		return true;
 	end, false);
+end
+
+-- ★ ONE UNREAD NOTICE HID EVERY PROMPT BEHIND IT. After a World Congress, Civ
+-- waits for the player to look at the results, and names only the FIRST prompt
+-- in the way of End Turn. In every Single Player game of 2026-12-24 that got
+-- that far (21), this notice stood first on seat 1 from turn 52 or 53 on: on
+-- 259 of 275 turns in four long games, where seats 3 and 5 never had it. It
+-- stood first on all seven turns on which seat 1's Apostles chose a belief
+-- that was then never sent.
+--
+-- `WorldCongressPopup.lua` reports the results as looked at when a person
+-- closes them ("so turn blocker can be deactivated"). This does the same and
+-- returns the prompt that stands first afterwards.
+-- ⚠ Bare globals: see the 200-slot note on `CivvisResidualBucket`.
+CivvisSeeCongressResults = function(pid, turn, blocker)
+	if blockerName(blocker) ~= "ENDTURN_BLOCKING_WORLD_CONGRESS_RESULTS" then return blocker; end
+	local seen = CivvisSeeCongressResults_seen;
+	if seen == nil or seen.turn ~= turn then
+		seen = { turn = turn, tries = 0 };
+		CivvisSeeCongressResults_seen = seen;
+	end
+	-- A notice that stays up after three tries keeps the old path this turn.
+	if seen.tries >= 3 then return blocker; end
+	seen.tries = seen.tries + 1;
+	local told = CivvisK.attempt(function()
+		UI.RequestPlayerOperation(pid, PlayerOperations.WORLD_CONGRESS_LOOKED_AT_AVAILABLE, {});
+	end);
+	local dropped = dismissBlocker(pid, blocker);
+	local first = currentBlocker(pid);
+	if seen.tries == 1 then
+		emit("congress_results_seen", { turn = turn, told = told, dismissed = dropped,
+		                                next = blockerName(first) });
+	end
+	return first;
+end
+
+-- Whether a prompt is open, wherever it stands in line.
+CivvisPromptStands = function(pid, name)
+	return try(function()
+		return NotificationManager.FindEndTurnBlocking(EndTurnBlockingTypes[name], pid) ~= nil;
+	end, false);
+end
+
+-- The belief an Apostle's order chose goes out as soon as its prompt is open.
+-- Waiting until it is the first prompt loses it: ready units stand in front,
+-- and their answer ends the turn in the same pass.
+CivvisSendChosenBelief = function(player, pid, turn)
+	local held = pendingReligionChoice;
+	if held == nil or held.mode ~= "evangelize" or held.add_requested then return nil; end
+	if not CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then return nil; end
+	return answerBlocker(player, pid, EndTurnBlockingTypes.ENDTURN_BLOCKING_BELIEF, turn);
 end
 
 local turnsPlayed = 0;
@@ -24010,7 +24064,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			-- `civvis-t12-20261211T230945Z-cont1` (Immortal) lost t112-198 the same
 			-- way. The prompt is asking for a belief, so this choice answers it:
 			-- the pending record below lets `answerBlocker` supply ADD_BELIEF.
-			if not started and blockerName(currentBlocker(pid)) == "ENDTURN_BLOCKING_BELIEF" then
+			if not started and CivvisPromptStands(pid, "ENDTURN_BLOCKING_BELIEF") then
 				emit("evangelize_standing_prompt", {
 					turn = turn, unit = subject, belief = resolved,
 				});
@@ -29755,7 +29809,7 @@ CivvisBoard = { stats = { capped = 0, no_reach = 0, escort_cap_synced = 0,
 	                         escort_cap_unresolved = 0, escort_shadow_injected = 0,
 	                         escort_shadow_applied = 0, escort_shadow_refused = 0,
 	                         escort_shadow_held = 0,
-	                         settler_founding_shelter_allowed = 0,
+	                         settler_founding_shelter_allowed = 0, settler_guarded_leg_allowed = 0,
 	                         settler_scout_capture_held = 0,
 	                         settler_scout_guard_held = 0,
 	                         settler_barbarian_combat_capture_held = 0,
@@ -29773,7 +29827,7 @@ CivvisBoard.reset = function()
 	                     escort_cap_unresolved = 0, escort_shadow_injected = 0,
 	                     escort_shadow_applied = 0, escort_shadow_refused = 0,
 	                     escort_shadow_held = 0,
-	                     settler_founding_shelter_allowed = 0,
+	                     settler_founding_shelter_allowed = 0, settler_guarded_leg_allowed = 0,
 	                     settler_scout_capture_held = 0,
 	                     settler_scout_guard_held = 0,
 	                     settler_barbarian_combat_capture_held = 0,
@@ -30645,6 +30699,76 @@ CivvisBoard.allowImmediateFoundingShelterLegs = function(pid, turn, rows)
 	end
 end;
 
+-- The combat unit on the Settler's tile that the host has proved can share this
+-- exact leg, or nil.  `syncCappedSettlerEscorts` runs before both capture
+-- floors and inserts or rewrites a guard row only with that proof.  Recheck it
+-- here for explicit rows too, rather than treating an intended guard route as
+-- cover.
+CivvisBoard.legGuard = function(player, rows, settlerId, fromX, fromY, sentX, sentY)
+	local guard = nil;
+	eachUnit(player, function(candidate)
+		if guard ~= nil or not CivvisBoard.isCombatEscort(candidate) then return; end
+		local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
+		local guardX = tonumber(try(function() return candidate:GetX(); end, nil));
+		local guardY = tonumber(try(function() return candidate:GetY(); end, nil));
+		if guardId == nil or guardId == settlerId or guardX ~= fromX or guardY ~= fromY then return; end
+		for _, row in ipairs(rows) do
+			if tostring(row.kind or "") == "unit" and tonumber(row.subject) == guardId
+					and tostring(row.verb or "") == "MOVE_TO"
+					and tonumber(row.x) == sentX and tonumber(row.y) == sentY then
+				if CivvisBoard.reachesThisTurn(candidate, sentX, sentY) then guard = candidate; end
+				return;
+			end
+		end
+	end);
+	return guard;
+end;
+
+-- Health left, and Combat less what the wounds take (a tenth of the damage).
+-- Nothing when the host does not say.
+CivvisBoard.fightingShape = function(unit)
+	local definition = try(function() return GameInfo.Units[unit:GetUnitType()]; end, nil);
+	local damage = tonumber(try(function() return unit:GetDamage(); end, nil));
+	local most = tonumber(try(function() return unit:GetMaxDamage(); end, nil));
+	if definition == nil or damage == nil or most == nil or damage < 0 or damage >= most then
+		return nil;
+	end
+	return definition, most - damage, damage / 10;
+end;
+
+-- Whether this guard keeps a quarter of its health through the barbarians' turn
+-- even if every one in sight that can reach (x, y) strikes it, each with the
+-- hardest blow a fight allows: 30 * 1.04^(strength difference), and a quarter
+-- more for luck.
+--
+-- Read in 193 recorded games, 12-20 to 12-24.  Settler and guard ended 349 turns
+-- on one tile, within a barbarian's movement, where this holds: 24 guards were
+-- struck, none died, no Settler was taken.  Of 186 where the worst case kills
+-- the guard, nine guards died and five Settlers were taken.  No turn did more
+-- damage than the worst case says.  Anything the host does not say is a no.
+CivvisBoard.guardOutlasts = function(raiders, guard, x, y)
+	local plot = try(function() return Map.GetPlot(x, y); end, nil);
+	if plot == nil or try(function() return plot:IsWater(); end, nil) ~= false then return false; end
+	local own, health, wounds = CivvisBoard.fightingShape(guard);
+	if own == nil then return false; end
+	local defence = (tonumber(own.Combat) or 0) - wounds;
+	local worst, strikes = 0, 0;
+	for _, raider in ipairs(raiders) do
+		local distance = tonumber(try(function()
+			return Map.GetPlotDistance(x, y, raider.x, raider.y);
+		end, nil));
+		local spec, _, hurt = CivvisBoard.fightingShape(raider.unit);
+		if distance == nil or spec == nil then return false; end
+		local melee, ranged = tonumber(spec.Combat) or 0, tonumber(spec.RangedCombat) or 0;
+		local range = ranged > 0 and math.max(1, tonumber(spec.Range) or 2) or 1;
+		if distance <= (tonumber(spec.BaseMoves) or 2) + range then
+			strikes = strikes + 1;
+			worst = worst + 37.5 * 1.04 ^ (math.max(melee, ranged) - hurt - defence);
+		end
+	end
+	return worst <= health * 0.75, worst, health, strikes;
+end;
+
 -- A live host observed the new Rome settler leave its city for a tile beside a
 -- visible barbarian scout, then disappear before the next state export
 -- (civvis-20260826T153014Z, turn 10).  Do not turn that one observation into a
@@ -30692,34 +30816,6 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 	end);
 	if #scouts == 0 then return; end
 
-	-- `syncCappedSettlerEscorts` runs immediately before this floor.  It has
-	-- already inserted or rewritten a guard row only when the host can prove
-	-- that guard reaches the setter's exact leg.  Recheck that proof here for
-	-- explicit rows too, rather than treating an intended guard route as cover.
-	local function guardedLeg(settlerId, fromX, fromY, sentX, sentY)
-		local guarded = false;
-		eachUnit(player, function(candidate)
-			if guarded or not CivvisBoard.isCombatEscort(candidate) then return; end
-			local guardId = tonumber(try(function() return candidate:GetID(); end, nil));
-			local guardX = tonumber(try(function() return candidate:GetX(); end, nil));
-			local guardY = tonumber(try(function() return candidate:GetY(); end, nil));
-			if guardId == nil or guardId == settlerId or guardX ~= fromX or guardY ~= fromY then return; end
-			local ordered = false;
-			for _, row in ipairs(rows) do
-				if tostring(row.kind or "") == "unit" and tonumber(row.subject) == guardId
-						and tostring(row.verb or "") == "MOVE_TO"
-						and tonumber(row.x) == sentX and tonumber(row.y) == sentY then
-					ordered = true;
-					break;
-				end
-			end
-			if ordered and CivvisBoard.reachesThisTurn(candidate, sentX, sentY) then
-				guarded = true;
-			end
-		end);
-		return guarded;
-	end
-
 	local held = {};
 	for _, row in ipairs(rows) do
 		local settlerId = tonumber(row.subject);
@@ -30738,7 +30834,7 @@ CivvisBoard.holdVisibleScoutCaptureLegs = function(pid, turn, rows)
 						if type(capped) == "table" then sentX, sentY = capped.x, capped.y; end
 						if CivvisBoard.reachesThisTurn(settler, sentX, sentY)
 								and not CivvisBoard.ownCityShelters(pid, sentX, sentY)
-								and not guardedLeg(settlerId, fromX, fromY, sentX, sentY) then
+								and CivvisBoard.legGuard(player, rows, settlerId, fromX, fromY, sentX, sentY) == nil then
 							for _, scout in ipairs(scouts) do
 								local distance = tonumber(try(function()
 									return Map.GetPlotDistance(sentX, sentY, scout.x, scout.y);
@@ -30894,7 +30990,7 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 	local visible = function(x, y)
 		return try(function() return PlayersVisibility[pid]:IsVisible(x, y); end, false) == true;
 	end
-	local threats = {};
+	local threats, raiders = {}, {};
 	CivvisK.guard(function()
 		for _, otherId in ipairs(PlayerManager.GetAliveIDs() or {}) do
 			if otherId ~= pid then
@@ -30904,15 +31000,17 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 				if barbarian then
 					eachUnit(other, function(unit)
 						local name = unitTypeName(unit);
-						if name == "UNIT_SCOUT" or not CivvisBoard.isCombatEscort(unit) then return; end
+						if not CivvisBoard.isCombatEscort(unit) then return; end
 						local x = tonumber(try(function() return unit:GetX(); end, nil));
 						local y = tonumber(try(function() return unit:GetY(); end, nil));
 						if x ~= nil and y ~= nil and visible(x, y) then
-							threats[#threats + 1] = {
+							local raider = {
 								id = tonumber(try(function() return unit:GetID(); end, nil)),
 								unit = unit,
 								name = name, x = x, y = y,
 							};
+							raiders[#raiders + 1] = raider;
+							if name ~= "UNIT_SCOUT" then threats[#threats + 1] = raider; end
 						end
 					end);
 				end
@@ -31005,6 +31103,29 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 		end
 	end);
 
+	-- A guard that shares the leg and outlasts every barbarian in reach carries
+	-- the Settler past them.  The two hostiles named above fail that test against
+	-- a Warrior in full health: 148 from the Musketman, 100 from the Man-at-Arms.
+	local function guardCarries(settlerId, fromX, fromY, sentX, sentY, threat)
+		if cfg.GuardedSettlerLegs == false then return false; end
+		local guard = CivvisBoard.legGuard(player, rows, settlerId, fromX, fromY, sentX, sentY);
+		if guard == nil then return false; end
+		local outlasts, worst, health, strikes =
+			CivvisBoard.guardOutlasts(raiders, guard, sentX, sentY);
+		if not outlasts then return false; end
+		CivvisBoard.stats.settler_guarded_leg_allowed =
+			CivvisBoard.stats.settler_guarded_leg_allowed + 1;
+		emit("settler_guarded_leg_allowed", {
+			turn = turn, settler = settlerId,
+			guard = tonumber(try(function() return guard:GetID(); end, nil)),
+			guard_type = unitTypeName(guard),
+			from = { fromX, fromY }, sent = { sentX, sentY },
+			hostile = threat.id, hostile_type = threat.name, hostile_pos = { threat.x, threat.y },
+			raiders = strikes, worst_damage = math.floor(worst + 0.5), guard_health = health,
+		});
+		return true;
+	end
+
 	local held = {};
 	for _, row in ipairs(rows) do
 		local settlerId = tonumber(row.subject);
@@ -31026,13 +31147,15 @@ CivvisBoard.holdVisibleBarbarianCombatCaptureLegs = function(pid, turn, rows)
 						for _, threat in ipairs(threats) do
 							local reaches, reachKind = threatReaches(threat, sentX, sentY);
 							if reaches then
-								held[settlerId] = {
-									settler = settlerId, fromX = fromX, fromY = fromY,
-									wantX = wantX, wantY = wantY,
-									sentX = sentX, sentY = sentY, threat = threat,
-									reachKind = reachKind,
-									row = row,
-								};
+								if not guardCarries(settlerId, fromX, fromY, sentX, sentY, threat) then
+									held[settlerId] = {
+										settler = settlerId, fromX = fromX, fromY = fromY,
+										wantX = wantX, wantY = wantY,
+										sentX = sentX, sentY = sentY, threat = threat,
+										reachKind = reachKind,
+										row = row,
+									};
+								end
 								break;
 							end
 						end
@@ -33009,6 +33132,7 @@ local function applyOrders(player, pid, turn, rows)
 		-- native movement to put the city in place before the hostile turn.
 		settler_founding_shelter_allowed =
 			CivvisBoard.stats.settler_founding_shelter_allowed,
+		settler_guarded_leg_allowed = CivvisBoard.stats.settler_guarded_leg_allowed,
 		-- Settler legs held because their actual host destination was adjacent
 		-- to a visible barbarian scout and no proven guard could share it.
 		settler_scout_capture_held = CivvisBoard.stats.settler_scout_capture_held,
@@ -36294,6 +36418,8 @@ local function tick()
 		-- turn until the run times out. Answering and then ending loses at most
 		-- the value of one decision; waiting loses the whole game.
 		local blocker = currentBlocker(pid);
+		blocker = CivvisSeeCongressResults(pid, turn, blocker);
+		CivvisSendChosenBelief(player, pid, turn);
 		local none = try(function() return EndTurnBlockingTypes.NO_ENDTURN_BLOCKING; end, 0);
 		local same_pass_forced = false;
 		local congressBallotPending = false;

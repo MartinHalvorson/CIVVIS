@@ -79,11 +79,8 @@ impl Game {
                 self.rules
                     .improvements
                     .get_interned(improvement)
-                    .and_then(|spec| {
-                        spec.effects
-                            .get_name(crate::name!("maori_heal_after_action"))
-                    })
-                    .is_some_and(|heals| heals > 0.0)
+                    .and_then(|spec| spec.effects.get("maori_heal_after_action"))
+                    .is_some_and(|heals| *heals > 0.0)
             })
             && self.owns_civ_unique(owner, "Maori")
     }
@@ -291,6 +288,9 @@ impl Game {
         {
             return 100;
         }
+        if self.dead_sea_heals(unit, pos) {
+            return 100;
+        }
         if spec.class == "religious" {
             let mut best: f64 = 0.0;
             if tile.is_some_and(|tile| tile.improvement == Some(names.monastery) && !tile.pillaged)
@@ -378,7 +378,7 @@ impl Game {
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| self.heals_as_at_home(owner, city.owner));
             if friendly {
-                20 + emergency_heal + support_heal + holy_site_heal
+                20 + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and
@@ -405,10 +405,15 @@ impl Game {
                 } else {
                     0
                 };
-                promoted + knarr + emergency_heal + support_heal + holy_site_heal
+                promoted
+                    + knarr
+                    + emergency_heal
+                    + support_heal
+                    + holy_site_heal
+                    + unit.water_of_life()
             }
         } else {
-            location.rate() + emergency_heal + support_heal + holy_site_heal
+            location.rate() + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
         }
     }
 }

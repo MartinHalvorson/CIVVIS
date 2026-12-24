@@ -465,8 +465,8 @@ impl Game {
                     self.rules
                         .improvements
                         .get_interned(improvement)
-                        .and_then(|spec| spec.effects.get_name(crate::name!("defense")))
-                        .is_some_and(|defense| defense > 0.0)
+                        .and_then(|spec| spec.effects.get("defense"))
+                        .is_some_and(|defense| *defense > 0.0)
                 }))
     }
 
@@ -476,6 +476,7 @@ impl Game {
         self.leader_unit_strength(u)
             + self.commander_strength(u)
             + self.ability_strength(u)
+            + self.wonder_strength(u)
             + if !u.promotions.is_empty()
                 && (self.city_at(u.pos).is_some()
                     || self

@@ -220,6 +220,7 @@ local function checkPicker()
     local row = world("split",true,true)
     local p = row.players
     p[1].IsHuman = constant(true)
+    row.env.ExposedMembers.CivvisSoloSeats = {[1]=true} -- No leftover Single Player mark counts in Hot Seat.
     row.env.PlayerManager.GetWasEverAliveMajors = constant({p[4],p[0],p[2],p[1],p[5]})
     row.env.PlayerManager.GetAliveMajors = row.env.PlayerManager.GetWasEverAliveMajors
     for _, id in ipairs({1,2,4,5}) do row:start(id) end
@@ -243,6 +244,78 @@ local function checkPicker()
     assert(next(p[4].properties)==nil)
 end
 checkPicker()
+
+-- A game saved inside an app turn can load without the app. A query
+-- before the interface removes the mark must not lock in the wrong lineup.
+for _, mode in ipairs({"mixed", "split"}) do
+    local row, fresh = world(mode), world(mode)
+    row.players[1].IsHuman = constant(true)
+    for id=1,5 do assert(not row:active(id, "WORKS")) end
+    row.players[1].IsHuman = constant(false)
+    row.env.ExposedMembers.CivvisSoloSeats = {}
+    for id=1,5 do
+        row:start(id)
+        fresh:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1 == fresh.players[id].properties.CivvisRivalsMemory1)
+    end
+end
+
+-- If only some rivals have an agent, a rival left to the mod can ask
+-- for a strategy first. Save each agent's place in the opening rotation.
+for _, mode in ipairs({"mixed", "split"}) do
+    local row, fresh = world(mode), world(mode)
+    local shared = row.env.ExposedMembers
+    shared.CivvisSoloSeats = {[1]=true, [3]=true}
+    if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
+    shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
+    row.players[1].IsHuman = constant(true)
+    for id=1,5 do
+        row:start(id)
+        if shared.CivvisSoloSeats[id] then
+            assert(next(row.players[id].properties)==nil)
+        else
+            fresh:start(id)
+        end
+    end
+    row.players[1].IsHuman = constant(false)
+    shared.CivvisAiFixRest = nil
+    row.turn, fresh.turn = 2, 2
+    for id=1,5 do
+        row:start(id)
+        fresh:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1 == fresh.players[id].properties.CivvisRivalsMemory1)
+    end
+end
+
+-- The app marks a computer as human for its turn. Ask the first strategy
+-- question while the mark is on, then continue without the app.
+for _, marked in ipairs({1,3,5}) do
+    local row = world("split")
+    local shared = row.env.ExposedMembers
+    row.players[marked].IsHuman = constant(true)
+    if marked==3 then
+        -- An early query on load can precede the app's seat list.
+        assert(not row:active(2,"WORKS"))
+    end
+    shared.CivvisSoloSeats = {[1]=true, [3]=true, [5]=true}
+    shared.CivvisAiFixRest = ",2,4,"
+    for id=1,5 do
+        assert(not row:active(id,"WORKS"), "neither the app's turn nor a Firaxis turn belongs to the mod")
+    end
+    row.players[marked].IsHuman = constant(false)
+    row.turn = row.turn+1
+    for id=1,5 do
+        row:start(id)
+        assert(next(row.players[id].properties)==nil)
+    end
+    shared.CivvisAiFixRest = nil
+    row.turn = row.turn+1
+    for id=0,6 do
+        row:start(id)
+        local expected = id==1 or id==3 or id==5
+        assert((row.players[id].properties.CivvisRivalsMemory1~=nil)==expected, "split changed on fallback")
+    end
+end
 
 -- A leader who cannot earn a Prophet should not turn five different
 -- specialties into two copies of one opening and no religion opponent.

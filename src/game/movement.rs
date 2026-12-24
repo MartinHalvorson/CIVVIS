@@ -591,7 +591,7 @@ impl MovementTables {
                 .improvements
                 .iter()
                 .filter_map(|(&name, spec)| {
-                    let change = spec.effects.get_name(crate::name!("movement_change"))?;
+                    let change = *spec.effects.get("movement_change")?;
                     Some((name, change))
                 })
                 .collect(),
@@ -2733,6 +2733,7 @@ impl Game {
         };
         moves += terms.promotion_movement + u.bonus_moves;
         moves += terms.civilization_movement;
+        moves += self.leader_war_movement(u.owner);
         // Ships and embarked land units have separate unlocks. Mathematics is
         // a ship's only (`MATHEMATICS_ADJUST_SEA_MOVEMENT`): in 600 live games
         // embarked units with it moved 2, then 3 at Square Rigging, 5 at Steam
