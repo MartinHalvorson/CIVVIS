@@ -17626,8 +17626,8 @@ impl Game {
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
             // against GDRs use their dedicated Anti-Air Strength instead.
-            if u.kind == dnames.gdr {
-                s += self.tree_effect(u.owner, dnames.gdr_armor);
+            if u.kind == dnames.gdr && self.unit_modifier_grants_promotion(u, "gdr_armor_upgrade") {
+                s += self.tree_effect(u.owner, dnames.gdr_armor).max(10.0);
             }
             s += self.ground_strength(u, u.pos);
             // `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: Montezuma's is for attacks.

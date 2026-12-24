@@ -44,6 +44,8 @@ const MOV_U16_CLEAR_START: u16 = 1 << 9;
 const MOV_U16_CLEAR_CHARIOT: u16 = 1 << 10;
 /// The unit type itself may move after attacking.
 const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
+/// The unit type itself ignores shore embark/disembark movement cost (`ADJUST_UNIT_IGNORE_SHORES`).
+const MOV_U16_IGNORE_SHORES: u16 = 1 << 12;
 
 #[inline]
 fn civ_prefix8(bytes: &[u8]) -> u64 {
@@ -157,6 +159,7 @@ pub(crate) struct MovementTables {
     promo_woods_move_cost: Vec<f64>,
     promo_hills_move_cost: Vec<f64>,
     promo_amphibious: Vec<f64>,
+    promo_ignore_shores: Vec<f64>,
     promo_move_after_attack: Vec<f64>,
     promo_scale_cliffs: Vec<f64>,
     /// `effects["adjacent_movement"]` for `spec.class == "support"` units, indexed by `Name::id()`.
@@ -339,7 +342,14 @@ impl MovementTables {
             if spec.class == "civilian" {
                 flags |= u16::from(MOV_U_CIVILIAN);
             }
-            if spec.ignores_terrain_movement_cost {
+            if spec.ignores_terrain_movement_cost
+                || spec
+                    .effects
+                    .get("ignore_terrain_cost")
+                    .copied()
+                    .unwrap_or(0.0)
+                    > 0.0
+            {
                 flags |= u16::from(MOV_U_IGNORES_TERRAIN);
             }
             if spec.ignores_river_movement_cost {
@@ -364,6 +374,9 @@ impl MovementTables {
                 > 0.0
             {
                 flags |= MOV_U16_MOVES_AFTER_ATTACK;
+            }
+            if spec.effects.get("ignore_shores").copied().unwrap_or(0.0) > 0.0 {
+                flags |= MOV_U16_IGNORE_SHORES;
             }
             unit_class_flags[id] = flags;
             let cid = if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str())
@@ -407,6 +420,7 @@ impl MovementTables {
         let mut promo_woods_move_cost = Vec::new();
         let mut promo_hills_move_cost = Vec::new();
         let mut promo_amphibious = Vec::new();
+        let mut promo_ignore_shores = Vec::new();
         let mut promo_move_after_attack = Vec::new();
         let mut promo_scale_cliffs = Vec::new();
         for (&name, spec) in &rules.promotions {
@@ -416,6 +430,7 @@ impl MovementTables {
                 promo_woods_move_cost.resize(id + 1, 0.0);
                 promo_hills_move_cost.resize(id + 1, 0.0);
                 promo_amphibious.resize(id + 1, 0.0);
+                promo_ignore_shores.resize(id + 1, 0.0);
                 promo_move_after_attack.resize(id + 1, 0.0);
                 promo_scale_cliffs.resize(id + 1, 0.0);
             }
@@ -430,6 +445,8 @@ impl MovementTables {
                 promo_hills_move_cost[id] =
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
                 promo_amphibious[id] = spec.effects.get_name(names.amphibious).unwrap_or(0.0);
+                promo_ignore_shores[id] =
+                    spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
                 promo_move_after_attack[id] = spec
                     .effects
                     .get_name(names.move_after_attack)
@@ -581,6 +598,7 @@ impl MovementTables {
             promo_woods_move_cost,
             promo_hills_move_cost,
             promo_amphibious,
+            promo_ignore_shores,
             promo_move_after_attack,
             promo_scale_cliffs,
             unit_support_adj_movement,
@@ -1619,21 +1637,29 @@ impl Game {
             }
         };
         let names = movement_names();
-        let uflags = tables.unit_flags(unit.kind);
+        let uflags16 = tables.unit_flags_u16(unit.kind);
+        let uflags = uflags16 as u8;
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
                 && unit.religion.as_deref().is_some_and(|religion| {
                     self.religion_belief_effect(religion, names.religious_flat_movement) > 0.0
                 }),
-            ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0,
+            ignores_terrain_movement_cost: (uflags & MOV_U_IGNORES_TERRAIN) != 0
+                || self.unit_ignores_terrain_from_modifiers(unit),
             ignores_river_movement_cost: (uflags & MOV_U_IGNORES_RIVER) != 0,
             woods_move_cost: tables.unit_woods_move_cost(unit.kind)
-                + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions),
+                + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions)
+                + self.unit_woods_move_cost_from_modifiers(unit),
             hills_move_cost: tables.unit_hills_move_cost(unit.kind)
-                + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions),
+                + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions)
+                + self.unit_hills_move_cost_from_modifiers(unit),
             amphibious: MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions),
             has_knarr: ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && self.player_has_knarr(unit.owner, tables),
+                && ((uflags16 & MOV_U16_IGNORE_SHORES) != 0
+                    || MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions)
+                        > 0.0
+                    || self.unit_ignores_shores_from_modifiers(unit)
+                    || self.player_has_knarr(unit.owner, tables)),
         };
         if memo_active {
             if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
@@ -2579,13 +2605,17 @@ impl Game {
         if terms.guru_adjacent {
             moves += self.eval_movement_wonder_effect(u.owner, &tables.guru_adj_wonders);
         }
-        if (uflags16 & MOV_U16_GDR) != 0 {
+        if (uflags16 & MOV_U16_GDR) != 0
+            && self.unit_modifier_grants_promotion(u, "gdr_bonus_movement")
+        {
             let names = movement_names();
-            moves += self.eval_movement_tree_effect(
-                u.owner,
-                tables.gdr_move_tree.as_ref(),
-                names.gdr_movement,
-            );
+            moves += self
+                .eval_movement_tree_effect(
+                    u.owner,
+                    tables.gdr_move_tree.as_ref(),
+                    names.gdr_movement,
+                )
+                .max(3.0);
         }
         if (uflags16 & MOV_U16_CLEAR_START) != 0 {
             let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
@@ -2750,10 +2780,14 @@ impl Game {
     #[inline]
     pub(super) fn unit_ignores_embark_disembark_cost(&self, unit: &Unit) -> bool {
         let tables = movement_tables(&self.rules);
-        let uflags = tables.unit_flags(unit.kind);
+        let uflags16 = tables.unit_flags_u16(unit.kind);
+        let uflags = uflags16 as u8;
         MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions) > 0.0
+            || MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
             || (((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && self.player_has_knarr(unit.owner, tables))
+                && ((uflags16 & MOV_U16_IGNORE_SHORES) != 0
+                    || self.unit_ignores_shores_from_modifiers(unit)
+                    || self.player_has_knarr(unit.owner, tables)))
     }
 
     #[inline]
@@ -3071,10 +3105,13 @@ impl Game {
         origin: &Tile,
         tile: &Tile,
     ) -> f64 {
-        let uflags = tables.unit_flags(unit.kind);
+        let uflags16 = tables.unit_flags_u16(unit.kind);
+        let uflags = uflags16 as u8;
         let source_is_water = tables.is_water(origin);
         let dest_is_water = tables.is_water(tile);
-        let mut cost = if (uflags & MOV_U_IGNORES_TERRAIN) != 0 {
+        let mut cost = if (uflags & MOV_U_IGNORES_TERRAIN) != 0
+            || self.unit_ignores_terrain_from_modifiers(unit)
+        {
             1.0
         } else {
             tables.move_cost(&self.rules, tile)
@@ -3124,7 +3161,8 @@ impl Game {
             let names = movement_names();
             if (f == names.forest || f == names.jungle)
                 && (tables.unit_woods_move_cost(unit.kind)
-                    + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions))
+                    + MovementTables::promo_sum(&tables.promo_woods_move_cost, &unit.promotions)
+                    + self.unit_woods_move_cost_from_modifiers(unit))
                     > 0.0
             {
                 cost = 1.0;
@@ -3132,7 +3170,8 @@ impl Game {
         }
         if tile.hills
             && (tables.unit_hills_move_cost(unit.kind)
-                + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions))
+                + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions)
+                + self.unit_hills_move_cost_from_modifiers(unit))
                 > 0.0
         {
             cost = 1.0;
@@ -3143,6 +3182,9 @@ impl Game {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
             if amph <= 0.0
+                && (uflags16 & MOV_U16_IGNORE_SHORES) == 0
+                && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
+                && !self.unit_ignores_shores_from_modifiers(unit)
                 && !self.has_ability(unit.owner, "knarr")
                 && !self.embarkation_facility_at(origin.pos)
                 && !(source_embarked && self.embarkation_facility_at(tile.pos))

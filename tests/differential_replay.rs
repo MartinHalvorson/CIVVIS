@@ -1,7 +1,8 @@
-//! Headless deterministic replay -> `tools/civ6_differential.py` integration test.
+//! Headless deterministic replay and live-mirror sync -> `tools/civ6_differential.py`
+//! integration tests.
 //!
-//! Proves the live Rust engine and the Python differential comparator stay locked
-//! on one transition contract:
+//! Proves the live Rust engine, `LiveMirror::sync`, and the Python differential
+//! comparator stay locked on one transition contract:
 //! 1. Two independent headless runs from the same seed emit byte-equivalent
 //!    canonical multi-turn transition traces (`state`, `orders`, `turn`) across
 //!    different transport envelopes and reversed set-field orderings.
@@ -10,11 +11,20 @@
 //!    or toggling Portugal's `porta_do_cerco_extra_sight`) is caught by
 //!    `tools/civ6_differential.py` with exit code 1 at the exact turn, phase,
 //!    and RFC 6901 JSON pointer.
+//! 3. Feeding a sanitized multi-turn Civ VI bridge `events.jsonl` stream
+//!    (`tests/fixtures/differential/live_mirror_events.jsonl`, turns 1–5)
+//!    through `LiveMirror::new` + `LiveMirror::sync` matches the checked-in
+//!    golden mirror trace (`live_mirror_golden.jsonl`) across all 15 frames,
+//!    preserves host-to-mirror parity, and localizes deliberate mirror-sync
+//!    drift faults (`/gold`, `/units/0/x`, `/cities/0/pop`) to their exact
+//!    turn, phase, and RFC 6901 JSON pointer.
 
 use civvis::game::{Action, Game};
+use civvis::mirror::{snapshot_from_events_at, state_from_events, LiveMirror, Snapshot};
 use civvis::name;
 use serde_json::{json, Value};
-use std::path::PathBuf;
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 #[derive(Clone, Copy)]
@@ -312,5 +322,363 @@ fn headless_deterministic_replay_matches_and_localizes_injected_modifier_drift()
     assert_eq!(report["first_divergence"]["frame"]["phase"], json!("setup"));
     assert_eq!(report["first_divergence"]["path"], json!("/units/0/sight"));
     assert_eq!(report["first_divergence"]["oracle_value"], json!(2));
+    assert_eq!(report["first_divergence"]["candidate_value"], json!(3));
+}
+
+#[derive(Clone, Copy)]
+enum MirrorFault {
+    None,
+    TreasuryDriftAtTurn3,
+    UnitCoordDriftAtTurn4,
+    CityPopDriftAtTurn2,
+}
+
+fn mirror_state_payload(live: &LiveMirror, snapshot: &Snapshot, reverse_sets: bool) -> Value {
+    let game = &live.game;
+    let player = &game.players[0];
+    let mut techs: Vec<&str> = player.techs.iter().map(|n| n.as_str()).collect();
+    let mut civics: Vec<&str> = player.civics.iter().map(|n| n.as_str()).collect();
+    let mut policies: Vec<&str> = player.policies.iter().map(|n| n.as_str()).collect();
+    if reverse_sets {
+        techs.reverse();
+        civics.reverse();
+        policies.reverse();
+    }
+
+    let mut city_ids: Vec<u32> = game.player_city_ids(0);
+    city_ids.sort_unstable();
+    let cities: Vec<Value> = city_ids
+        .into_iter()
+        .map(|cid| {
+            let city = &game.cities[&cid];
+            let (ox, oy) = civvis::hex::axial_to_offset(city.pos.0, city.pos.1);
+            let mut buildings: Vec<&str> = city.buildings.iter().map(|b| b.as_str()).collect();
+            buildings.sort_unstable();
+            let yields = game.city_yields(cid);
+            json!({
+                "id": cid,
+                "pop": city.pop,
+                "x": ox,
+                "y": oy,
+                "buildings": buildings,
+                "yields": {
+                    "food": (yields.food * 100.0).round() as i64,
+                    "production": (yields.production * 100.0).round() as i64,
+                    "gold": (yields.gold * 100.0).round() as i64,
+                    "science": (yields.science * 100.0).round() as i64,
+                    "culture": (yields.culture * 100.0).round() as i64,
+                    "faith": (yields.faith * 100.0).round() as i64,
+                },
+            })
+        })
+        .collect();
+
+    let mut unit_ids = game.player_unit_ids(0);
+    unit_ids.sort_unstable();
+    let units: Vec<Value> = unit_ids
+        .into_iter()
+        .map(|uid| {
+            let unit = &game.units[&uid];
+            let (ox, oy) = civvis::hex::axial_to_offset(unit.pos.0, unit.pos.1);
+            json!({
+                "id": uid,
+                "host_id": live.civ6_of.get(&uid).copied(),
+                "kind": unit.kind.as_str(),
+                "x": ox,
+                "y": oy,
+                "hp": unit.hp,
+                "moves_left": (unit.moves_left * 100.0).round() as i64,
+                "embarked": game.is_embarked(unit),
+                "sight": game.unit_sight(uid),
+            })
+        })
+        .collect();
+
+    let wars: Vec<usize> = (0..game.players.len())
+        .filter(|&other| other != 0 && game.is_at_war(0, other))
+        .collect();
+
+    json!({
+        "civ": player.civ,
+        "turn": game.turn,
+        "score": game.score(0),
+        "gold": (player.gold * 100.0).round() as i64,
+        "faith": (player.faith * 100.0).round() as i64,
+        "spy_capacity": game.spy_capacity(0),
+        "governor_titles": game.governor_titles(0),
+        "revealed_plots": snapshot.revealed_count(),
+        "unmapped_count": live.unmapped.len(),
+        "techs": techs,
+        "civics": civics,
+        "policies": policies,
+        "founded_religions": Vec::<String>::new(),
+        "religion_beliefs": Vec::<String>::new(),
+        "taken_religion_beliefs": Vec::<String>::new(),
+        "cities": cities,
+        "units": units,
+        "diplomacy": {
+            "wars": wars,
+        },
+    })
+}
+
+fn bridge_orders_by_turn(events_path: &Path) -> BTreeMap<u32, Value> {
+    let raw = std::fs::read_to_string(events_path).expect("read sanitized bridge events.jsonl");
+    let mut by_turn: BTreeMap<u32, Vec<Value>> = BTreeMap::new();
+    for line in raw.lines().filter(|line| !line.trim().is_empty()) {
+        let rec: Value = serde_json::from_str(line).expect("parse bridge event record");
+        if rec.get("kind").and_then(Value::as_str) != Some("orders") {
+            continue;
+        }
+        let Some(turn) = rec.get("turn").and_then(Value::as_u64).map(|t| t as u32) else {
+            continue;
+        };
+        by_turn.entry(turn).or_default().push(json!({
+            "frame": rec.get("frame").and_then(Value::as_u64).unwrap_or(0),
+            "applied": rec.get("applied").and_then(Value::as_u64).unwrap_or(0),
+            "queued": rec.get("queued").and_then(Value::as_u64).unwrap_or(0),
+            "seen": rec.get("seen").and_then(Value::as_u64).unwrap_or(0),
+            "refused": rec.get("refused").and_then(Value::as_u64).unwrap_or(0),
+            "missed": rec.get("missed").and_then(Value::as_u64).unwrap_or(0),
+            "by": rec.get("by").cloned().unwrap_or_else(|| json!({})),
+        }));
+    }
+    by_turn
+        .into_iter()
+        .map(|(turn, frames)| {
+            let applied: u64 = frames
+                .iter()
+                .filter_map(|f| f.get("applied").and_then(Value::as_u64))
+                .sum();
+            let refused: u64 = frames
+                .iter()
+                .filter_map(|f| f.get("refused").and_then(Value::as_u64))
+                .sum();
+            (
+                turn,
+                json!({
+                    "frames": frames,
+                    "applied": applied,
+                    "refused": refused,
+                }),
+            )
+        })
+        .collect()
+}
+
+fn record_live_mirror_trace(
+    events_path: &Path,
+    run_tag: &str,
+    reverse_sets: bool,
+    fault: MirrorFault,
+) -> String {
+    let orders_by_turn = bridge_orders_by_turn(events_path);
+    let mut lines = Vec::new();
+    let mut revision = if reverse_sets { 2000u64 } else { 1u64 };
+    let mut mirror: Option<LiveMirror> = None;
+    let mut previous_revealed = 0usize;
+
+    for turn in 1..=5u32 {
+        let snapshot = snapshot_from_events_at(events_path, Some(turn))
+            .unwrap_or_else(|err| panic!("snapshot at turn {turn}: {err}"));
+        let state = state_from_events(events_path, Some(turn))
+            .unwrap_or_else(|| panic!("state at turn {turn} missing"));
+        let players = state.seat.players.max(2);
+        let max_turns = if state.seat.max_turns > 0 {
+            state.seat.max_turns as u32
+        } else {
+            250
+        };
+
+        let live = match mirror.as_mut() {
+            None => {
+                mirror = Some(LiveMirror::new(&snapshot, &state, players, 1, max_turns, 0));
+                mirror.as_mut().unwrap()
+            }
+            Some(existing) => {
+                existing.sync(&snapshot, &state, 0);
+                existing
+            }
+        };
+
+        // Verify live mirror tracks the bridge host snapshot before any fault injection.
+        assert_eq!(live.game.turn, state.turn, "mirror turn parity at t{turn}");
+        assert_eq!(live.game.players[0].civ, "Rome", "mirror civ parity at t{turn}");
+        assert_eq!(
+            live.game.players[0].gold.round() as i64,
+            state.gold,
+            "mirror gold parity at t{turn}"
+        );
+        assert_eq!(
+            live.game.player_city_ids(0).len(),
+            state.cities.len(),
+            "mirror city count parity at t{turn}"
+        );
+        assert_eq!(
+            live.game.player_unit_ids(0).len(),
+            state.units.len(),
+            "mirror unit count parity at t{turn}"
+        );
+        assert!(
+            snapshot.revealed_count() >= previous_revealed,
+            "revealed plot count must not shrink across bridge turns"
+        );
+        previous_revealed = snapshot.revealed_count();
+
+        if turn == 2 && matches!(fault, MirrorFault::CityPopDriftAtTurn2) {
+            let cid = live.game.player_city_ids(0)[0];
+            live.game.cities.get_mut(&cid).unwrap().pop += 2;
+        }
+        if turn == 3 && matches!(fault, MirrorFault::TreasuryDriftAtTurn3) {
+            live.game.players[0].gold += 7.0;
+        }
+        if turn == 4 && matches!(fault, MirrorFault::UnitCoordDriftAtTurn4) {
+            let mut unit_ids = live.game.player_unit_ids(0);
+            unit_ids.sort_unstable();
+            let uid = unit_ids[0];
+            live.game.units.get_mut(&uid).unwrap().pos.0 += 1;
+        }
+
+        lines.push(
+            json!({
+                "kind": "state",
+                "event": "state",
+                "turn": turn,
+                "phase": "setup",
+                "run": run_tag,
+                "ctx": if reverse_sets { "candidate" } else { "oracle" },
+                "revision": revision,
+                "timestamp": format!("2026-12-24T01:00:{turn:02}Z"),
+                "state": mirror_state_payload(live, &snapshot, reverse_sets),
+            })
+            .to_string(),
+        );
+        revision += 1;
+
+        let turn_orders = orders_by_turn
+            .get(&turn)
+            .cloned()
+            .unwrap_or_else(|| json!({"frames": [], "applied": 0, "refused": 0}));
+        lines.push(
+            json!({
+                "kind": "orders",
+                "event": "orders",
+                "turn": turn,
+                "phase": "orders",
+                "run": run_tag,
+                "ctx": if reverse_sets { "candidate" } else { "oracle" },
+                "revision": revision,
+                "timestamp": format!("2026-12-24T01:01:{turn:02}Z"),
+                "source": "civvis_mirror",
+                "orders": turn_orders["frames"],
+                "applied": turn_orders["applied"],
+                "refused": turn_orders["refused"],
+            })
+            .to_string(),
+        );
+        revision += 1;
+
+        lines.push(
+            json!({
+                "kind": "turn",
+                "event": "turn",
+                "turn": turn,
+                "phase": "end",
+                "run": run_tag,
+                "ctx": if reverse_sets { "candidate" } else { "oracle" },
+                "revision": revision,
+                "timestamp": format!("2026-12-24T01:02:{turn:02}Z"),
+                "score": live.game.score(0),
+                "cities": live.game.player_city_ids(0).len(),
+                "units": live.game.player_unit_ids(0).len(),
+                "turns_synced": live.turns_synced,
+                "revealed_plots": snapshot.revealed_count(),
+            })
+            .to_string(),
+        );
+        revision += 1;
+    }
+
+    lines.join("\n") + "\n"
+}
+
+#[test]
+fn live_mirror_sync_replay_matches_golden_and_localizes_injected_sync_drift() {
+    let fixture_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("differential");
+    let events_path = fixture_dir.join("live_mirror_events.jsonl");
+    let golden_path = fixture_dir.join("live_mirror_golden.jsonl");
+
+    let live_trace =
+        record_live_mirror_trace(&events_path, "live-mirror-replay", true, MirrorFault::None);
+    let golden = std::fs::read_to_string(&golden_path)
+        .expect("read checked-in tests/fixtures/differential/live_mirror_golden.jsonl");
+
+    // 1. Real multi-turn LiveMirror::new + LiveMirror::sync replay matches the
+    //    checked-in golden trace across all 15 frames (turns 1-5).
+    let (code, report) = run_differential_cli(&golden, &live_trace, "live-mirror-equal", &[]);
+    assert_eq!(
+        code, 0,
+        "live mirror sync replay must match checked-in golden trace: {report}"
+    );
+    assert_eq!(report["equal"], Value::Bool(true));
+    assert_eq!(report["matched_records"], json!(15));
+    assert_eq!(report["oracle_turns"], json!([1, 2, 3, 4, 5]));
+    assert!(report["first_divergence"].is_null());
+
+    // 2. Deliberate mirror-sync treasury drift at turn 3 (+7 gold -> +700 hundredths)
+    //    is caught at (turn=3, phase="setup", path="/gold").
+    let gold_drift = record_live_mirror_trace(
+        &events_path,
+        "live-mirror-gold-fault",
+        true,
+        MirrorFault::TreasuryDriftAtTurn3,
+    );
+    let (code, report) = run_differential_cli(&golden, &gold_drift, "live-mirror-gold-fault", &[]);
+    assert_eq!(code, 1, "treasury sync drift must exit 1: {report}");
+    assert_eq!(report["equal"], Value::Bool(false));
+    assert_eq!(report["first_divergence"]["frame"]["turn"], json!(3));
+    assert_eq!(report["first_divergence"]["frame"]["phase"], json!("setup"));
+    assert_eq!(report["first_divergence"]["path"], json!("/gold"));
+    assert_eq!(report["first_divergence"]["oracle_value"], json!(1000));
+    assert_eq!(report["first_divergence"]["candidate_value"], json!(1700));
+
+    // 3. Deliberate mirror-sync unit coordinate drift at turn 4 is caught at
+    //    (turn=4, phase="setup", path="/units/0/x").
+    let unit_drift = record_live_mirror_trace(
+        &events_path,
+        "live-mirror-unit-fault",
+        true,
+        MirrorFault::UnitCoordDriftAtTurn4,
+    );
+    let (code, report) = run_differential_cli(&golden, &unit_drift, "live-mirror-unit-fault", &[]);
+    assert_eq!(code, 1, "unit coordinate sync drift must exit 1: {report}");
+    assert_eq!(report["equal"], Value::Bool(false));
+    assert_eq!(report["first_divergence"]["frame"]["turn"], json!(4));
+    assert_eq!(report["first_divergence"]["frame"]["phase"], json!("setup"));
+    assert_eq!(report["first_divergence"]["path"], json!("/units/0/x"));
+
+    // 4. Deliberate mirror-sync city population drift on turn 2 (capital founding)
+    //    is caught at (turn=2, phase="setup", path="/cities/0/pop").
+    let city_drift = record_live_mirror_trace(
+        &events_path,
+        "live-mirror-city-fault",
+        true,
+        MirrorFault::CityPopDriftAtTurn2,
+    );
+    let (code, report) = run_differential_cli(
+        &golden,
+        &city_drift,
+        "live-mirror-city-fault",
+        &["--ignore", "/score", "--ignore", "/cities/0/yields/**"],
+    );
+    assert_eq!(code, 1, "city pop sync drift must exit 1: {report}");
+    assert_eq!(report["equal"], Value::Bool(false));
+    assert_eq!(report["first_divergence"]["frame"]["turn"], json!(2));
+    assert_eq!(report["first_divergence"]["frame"]["phase"], json!("setup"));
+    assert_eq!(report["first_divergence"]["path"], json!("/cities/0/pop"));
+    assert_eq!(report["first_divergence"]["oracle_value"], json!(1));
     assert_eq!(report["first_divergence"]["candidate_value"], json!(3));
 }

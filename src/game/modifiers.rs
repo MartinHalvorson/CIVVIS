@@ -121,6 +121,7 @@ impl Game {
             unit_embarked: None,
             unit_wounded: None,
             unit_kind: None,
+            unit_class: None,
             unit_tag: None,
             unit_promotion_class: None,
             unit_domain: None,
@@ -138,23 +139,31 @@ impl Game {
             "spy" => Some("class_spy"),
             "rock_band" => Some("class_rock_band"),
             "giant_death_robot" => Some("class_giant_death_robot"),
-            _ => spec.and_then(|s| match s.promotion_class.as_str() {
-                "recon" => Some("class_recon"),
-                "melee" => Some("class_melee"),
-                "ranged" => Some("class_ranged"),
-                "anti_cavalry" => Some("class_anti_cavalry"),
-                "light_cavalry" => Some("class_light_cavalry"),
-                "heavy_cavalry" => Some("class_heavy_cavalry"),
-                "siege" => Some("class_siege"),
-                "naval_melee" => Some("class_naval_melee"),
-                "naval_ranged" => Some("class_naval_ranged"),
-                "naval_raider" => Some("class_naval_raider"),
-                "naval_carrier" => Some("class_naval_carrier"),
-                "air_fighter" => Some("class_aircombat"),
-                "air_bomber" => Some("class_aircombat"),
-                "religious_apostle" => Some("class_religious_all"),
-                "warrior_monk" => Some("class_warrior_monk"),
-                _ => None,
+            _ => spec.and_then(|s| {
+                if s.class == "religious" {
+                    return Some("class_religious_all");
+                }
+                if s.class == "support" {
+                    return Some("class_support");
+                }
+                match s.promotion_class.as_str() {
+                    "recon" => Some("class_recon"),
+                    "melee" => Some("class_melee"),
+                    "ranged" => Some("class_ranged"),
+                    "anti_cavalry" => Some("class_anti_cavalry"),
+                    "light_cavalry" => Some("class_light_cavalry"),
+                    "heavy_cavalry" => Some("class_heavy_cavalry"),
+                    "siege" => Some("class_siege"),
+                    "naval_melee" => Some("class_naval_melee"),
+                    "naval_ranged" => Some("class_naval_ranged"),
+                    "naval_raider" => Some("class_naval_raider"),
+                    "naval_carrier" => Some("class_naval_carrier"),
+                    "air_fighter" => Some("class_aircombat"),
+                    "air_bomber" => Some("class_aircombat"),
+                    "religious_apostle" => Some("class_religious_all"),
+                    "warrior_monk" => Some("class_warrior_monk"),
+                    _ => None,
+                }
             }),
         }
     }
@@ -165,6 +174,7 @@ impl Game {
             unit_embarked: Some(self.is_embarked(unit)),
             unit_wounded: Some(unit.hp < 100),
             unit_kind: Some(unit.kind.as_str()),
+            unit_class: spec.map(|s| s.class.as_str()),
             unit_tag: Self::unit_modifier_tag(unit, spec),
             unit_promotion_class: spec
                 .map(|s| s.promotion_class.as_str())
@@ -177,6 +187,9 @@ impl Game {
     /// Sum a contextual `ModifierCollection::Player` modifier attached to a
     /// civilization (e.g. France's Castles-gated Flying Squadron Spy slot).
     pub(super) fn civ_contextual_modifier_effect(&self, pid: usize, effect: &str) -> f64 {
+        if !self.uses_civ6_content(pid) {
+            return 0.0;
+        }
         let Some(civ) = self
             .players
             .get(pid)
@@ -198,23 +211,33 @@ impl Game {
     }
 
     /// Whether `pid` carries any runtime or civilization-level contextual
-    /// modifier that can alter a unit's sight range.
+    /// modifier that can alter a unit's `effect` value.
     #[inline]
-    pub(super) fn player_has_unit_sight_modifiers(&self, pid: usize) -> bool {
+    pub(super) fn player_has_unit_effect_modifiers(&self, pid: usize, effect: &str) -> bool {
         let Some(player) = self.players.get(pid) else {
             return false;
         };
         if !player.attached_modifiers.is_empty() {
             return true;
         }
+        if !self.uses_civ6_content(pid) {
+            return false;
+        }
         self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
             civ.contextual_modifiers.iter().any(|name| {
                 self.rules.modifiers.get(name).is_some_and(|spec| {
                     spec.collection == ModifierCollection::PlayerUnits
-                        && spec.effects.contains_key("sight")
+                        && spec.effects.contains_key(effect)
                 })
             })
         })
+    }
+
+    /// Whether `pid` carries any runtime or civilization-level contextual
+    /// modifier that can alter a unit's sight range.
+    #[inline]
+    pub(super) fn player_has_unit_sight_modifiers(&self, pid: usize) -> bool {
+        self.player_has_unit_effect_modifiers(pid, "sight")
     }
 
     /// Sum a numeric `ModifierCollection::PlayerUnits` effect evaluated against
@@ -224,11 +247,14 @@ impl Game {
         let Some(player) = self.players.get(unit.owner) else {
             return 0.0;
         };
-        let civ_mods = self
-            .rules
-            .civs
-            .get(player.civ.as_str())
-            .map_or(&[][..], |civ| civ.contextual_modifiers.as_slice());
+        let civ_mods = if self.uses_civ6_content(unit.owner) {
+            self.rules
+                .civs
+                .get(player.civ.as_str())
+                .map_or(&[][..], |civ| civ.contextual_modifiers.as_slice())
+        } else {
+            &[][..]
+        };
         if civ_mods.is_empty() && player.attached_modifiers.is_empty() {
             return 0.0;
         }
@@ -249,6 +275,197 @@ impl Game {
             return 0;
         }
         self.unit_modifier_effect(unit, "sight") as i32
+    }
+
+    #[inline]
+    pub(super) fn unit_ignores_shores_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_shores") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_shores") > 0.0
+    }
+
+    #[inline]
+    pub(super) fn unit_ignores_terrain_from_modifiers(&self, unit: &Unit) -> bool {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "ignore_terrain_cost") {
+            return false;
+        }
+        self.unit_modifier_effect(unit, "ignore_terrain_cost") > 0.0
+    }
+
+    #[inline]
+    pub(super) fn unit_hills_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "hills_move_cost") {
+            return 0.0;
+        }
+        self.unit_modifier_effect(unit, "hills_move_cost")
+    }
+
+    #[inline]
+    pub(super) fn unit_woods_move_cost_from_modifiers(&self, unit: &Unit) -> f64 {
+        if !self.player_has_unit_effect_modifiers(unit.owner, "woods_move_cost") {
+            return 0.0;
+        }
+        self.unit_modifier_effect(unit, "woods_move_cost")
+    }
+
+    /// Whether a wonder spec carries a `GRANT_PROMOTION` contextual modifier
+    /// naming `promotion` (e.g. Mont St. Michel granting `martyr`).
+    pub(crate) fn wonder_grants_promotion(
+        &self,
+        spec: &crate::rules::WonderSpec,
+        promotion: &str,
+    ) -> bool {
+        if spec.contextual_modifiers.is_empty() {
+            return false;
+        }
+        let key = crate::rules::grant_promotion_effect_key(promotion);
+        spec.contextual_modifiers.iter().any(|name| {
+            self.rules.modifiers.get(name).is_some_and(|bundle| {
+                bundle.collection == ModifierCollection::PlayerUnits
+                    && bundle.effects.get(&key).copied().unwrap_or(0.0) > 0.0
+            })
+        })
+    }
+
+    /// Whether any active `GRANT_PROMOTION` contextual modifier (from a
+    /// researched technology, completed wonder, civilization trait, or runtime
+    /// player attachment) grants `promotion` to `unit`.
+    ///
+    /// Matches Civ VI's `EFFECT_GRANT_PROMOTION`: when `promotion` belongs to
+    /// a promotion class in `data/promotions.json` (such as `martyr` on
+    /// `religious_apostle`), units outside that promotion class do not receive
+    /// it even when the modifier carries no explicit `RequirementSetId`.
+    pub(super) fn unit_modifier_grants_promotion(&self, unit: &Unit, promotion: &str) -> bool {
+        let Some(player) = self.players.get(unit.owner) else {
+            return false;
+        };
+        if let Some(promo_spec) = self.rules.promotions.get(promotion) {
+            if !promo_spec.class.is_empty() {
+                let unit_class = self
+                    .rules
+                    .units
+                    .get(unit.kind)
+                    .map_or("", |spec| spec.promotion_class.as_str());
+                if unit_class != promo_spec.class {
+                    return false;
+                }
+            }
+        }
+        let key = crate::rules::grant_promotion_effect_key(promotion);
+        let context = self.unit_modifier_context(unit);
+        let bundle_matches = |name: &str| {
+            self.rules.modifiers.get(name).is_some_and(|spec| {
+                spec.collection == ModifierCollection::PlayerUnits
+                    && spec.effects.get(&key).copied().unwrap_or(0.0) > 0.0
+                    && spec.requirements.matches(&context)
+            })
+        };
+        if player
+            .attached_modifiers
+            .iter()
+            .any(|name| bundle_matches(name))
+        {
+            return true;
+        }
+        if player.techs.iter().any(|tech| {
+            self.rules
+                .techs
+                .get_interned(*tech)
+                .is_some_and(|spec| {
+                    spec.contextual_modifiers
+                        .iter()
+                        .any(|name| bundle_matches(name))
+                })
+        }) {
+            return true;
+        }
+        if self.uses_civ6_content(unit.owner)
+            && self.rules.civs.get(player.civ.as_str()).is_some_and(|civ| {
+                civ.contextual_modifiers
+                    .iter()
+                    .any(|name| bundle_matches(name))
+            })
+        {
+            return true;
+        }
+        if self.cities.player_has_any_wonder(unit.owner) {
+            let mut granted = false;
+            self.cities.with_ids_for_owner(unit.owner, |cids| {
+                for &cid in cids {
+                    if let Some(city) = self.cities.get(&cid) {
+                        for &wonder in city.wonders.keys() {
+                            if self
+                                .rules
+                                .wonders
+                                .get_interned(wonder)
+                                .is_some_and(|spec| {
+                                    spec.contextual_modifiers
+                                        .iter()
+                                        .any(|name| bundle_matches(name))
+                                })
+                            {
+                                granted = true;
+                                return;
+                            }
+                        }
+                    }
+                }
+            });
+            if granted {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Apply any `GRANT_PROMOTION` contextual modifiers on a newly completed
+    /// wonder (such as Mont St. Michel's `mont_st_michel_grant_martyr`) to
+    /// matching units already on the map.
+    pub(super) fn apply_wonder_granted_promotions(
+        &mut self,
+        pid: usize,
+        spec: &crate::rules::WonderSpec,
+    ) {
+        if spec.contextual_modifiers.is_empty() {
+            return;
+        }
+        const PREFIX: &str = "grant_promotion:";
+        let mut promotions: Vec<String> = Vec::new();
+        for name in &spec.contextual_modifiers {
+            if let Some(bundle) = self.rules.modifiers.get(name) {
+                if bundle.collection == ModifierCollection::PlayerUnits {
+                    for (key, value) in &bundle.effects {
+                        if *value > 0.0 {
+                            if let Some(promo) = key.strip_prefix(PREFIX) {
+                                if !promotions.iter().any(|existing| existing == promo) {
+                                    promotions.push(promo.to_string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if promotions.is_empty() {
+            return;
+        }
+        let unit_ids = self.player_unit_ids(pid);
+        for uid in unit_ids {
+            let to_grant: Vec<Name> = {
+                let unit = &self.units[&uid];
+                promotions
+                    .iter()
+                    .filter(|promo| self.unit_modifier_grants_promotion(unit, promo))
+                    .map(|promo| Name::new(promo))
+                    .collect()
+            };
+            if !to_grant.is_empty() {
+                if let Some(unit) = self.units.get_mut(&uid) {
+                    unit.promotions.extend(to_grant);
+                }
+            }
+        }
     }
 
     pub fn player_modifier_effect(&self, pid: usize, effect: &str) -> f64 {
