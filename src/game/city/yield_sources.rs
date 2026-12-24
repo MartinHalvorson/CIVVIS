@@ -1378,10 +1378,7 @@ impl Game {
                 if has_hunza {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
-                if !domestic
-                    && self.players[dc.owner].is_minor
-                    && !self.players[dc.owner].is_barbarian
-                {
+                if !domestic && self.players[dc.owner].is_city_state() {
                     let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
                         city.districts
                             .iter()

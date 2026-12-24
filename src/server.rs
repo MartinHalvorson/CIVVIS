@@ -914,7 +914,7 @@ impl ChronicleSnapshot {
             suzerains: game
                 .players
                 .iter()
-                .filter(|player| player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_city_state())
                 .map(|player| (player.id, game.suzerain_of(player.id)))
                 .collect(),
             tech_eras: game
@@ -2441,7 +2441,7 @@ impl Session {
         params.num_city_states = game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count();
         params.map_topology = MapTopology::of_world(&game.map);
         // The zones of a Portals world stand apart on a sheet bigger than the
