@@ -3693,7 +3693,10 @@ impl Game {
             if through_units {
                 return true;
             }
-            if has_great_person_plots && self.foreign_great_person_blocks(pos, u.owner) {
+            if has_great_person_plots
+                && !unit_is_religious
+                && self.foreign_great_person_blocks(pos, u.owner)
+            {
                 return false;
             }
             if let Some(mask) = war_mask {
@@ -4120,8 +4123,11 @@ impl Game {
         // and the arrival is not.
         let mut stacked = false;
         // A Great Person the host has on this plot but CIVVIS has no unit for,
-        // read from the plot map. A foreign one blocks every unit, at war or
-        // not: Firaxis captures no Great Person. Live King
+        // read from the plot map. A foreign one blocks every unit but a
+        // religious one, at war or not: Firaxis captures no Great Person, and
+        // religious units hold a layer of their own (28 live Deity games,
+        // December 23 and 24: Missionaries, Apostles and Gurus entered a
+        // rival Great Person's plot 84 times in 18 of them). Live King
         // civvis-20261004T160213Z (game 65) ordered a helicopter MOVE_TO
         // (44,20), a Babylonian Great Scientist's plot beside Kar-Shamash, on
         // turns 193-195 at war with Babylon: the host left it where it stood
@@ -4130,7 +4136,9 @@ impl Game {
         if !self.great_person_plots.is_empty() {
             if let Some(owner) = self.great_person_plots.get(&pos) {
                 if *owner != u.owner {
-                    return Entry::Blocked;
+                    if !u_religious {
+                        return Entry::Blocked;
+                    }
                 } else if (uflags & MOV_U_CIVILIAN) != 0 {
                     stacked = true;
                 }
