@@ -231,6 +231,16 @@ impl AdvancedAi {
         if self.improvement_upgrades_count && owner.is_some() {
             yields.add(tree_yields);
         }
+        // A unique improvement's neighbours, river, civics and Appeal, which
+        // its printed yields leave out: a Terrace Farm is 1 Food there and 5
+        // beside four Mountains.
+        if spec.unique_to.is_some() {
+            yields.add(g.unique_improvement_clauses(
+                owner.unwrap_or(pid),
+                pos,
+                Name::new(improvement),
+            ));
+        }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
         // See `advanced/korea_mines_beside_the_seowon.rs`.

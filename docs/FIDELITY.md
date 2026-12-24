@@ -4945,6 +4945,30 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## A unique improvement is priced at what its tile will pay (2026-12-23)
+
+A plot with a unique improvement has always been paid in full here. A Builder
+choosing the job saw only the printed yields: 1 Food for a Terrace Farm that
+pays 4 Food and 1 Production beside three Mountains and a river, nothing at all
+for an Ice Hockey Rink. `Game::unique_improvement_clauses` asks the rules that
+pay the plot, so the price and the pay cannot drift apart, and a test compares
+the two for every unique improvement in the ruleset.
+
+The live games of 2026-12-22 show the cost. Leaders who own one built few or
+none:
+
+| Leader | Turns | Built |
+|---|---|---|
+| Pachacuti (three games) | 372 | 1 Terrace Farm |
+| Laurier (two games) | 323 | 0 Ice Hockey Rinks |
+| Menelik | 213 | 0 Rock-Hewn Churches |
+| Gitarja | 106 | 1 Kampung |
+
+SIMRESULT
+
+The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
+Culture is the city's and not the plot's.
+
 ## Ludwig's Wonders and Choral Music (2026-12-23)
 
 **Swan King.** `LUDWIG_WONDER_ADJACENCY` pays 2 Culture from a Wonder for each
