@@ -1282,6 +1282,43 @@ did better there.
 
 The split is for tables of our own players. On a live Civilization VI board the
 other seats are the host's, so a live seat with no assigned victory keeps the
-order from before: at Deity with four or more civilizations Diplomacy where it
-is open, and Science otherwise. For its first hours the split reached that seat
-too and opened it on Culture.
+order from before: above Prince with four or more civilizations Diplomacy where
+it is open. For its first hours the split reached that seat too and opened it on
+Culture. With Diplomacy closed that order said Science until the next section.
+
+### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
+
+Our space race ends around turn 205 whatever the difficulty. In real six-player
+games with Diplomacy closed, seats assigned Science won at a median turn 206 at
+Prince (18 of 18), King (14 of 18) and Emperor (7 of 17), and won 8 of 127 at
+Deity, where the opponents launch at a median turn 188.
+
+The same maps with our seat assigned each victory, against rivals held to real
+ones' yields and Tourism (`docs/GENE_SCREEN.md`, "Rivals on the real economy"):
+
+| Our seat plays | Prince | King | Emperor | Deity |
+|---|---:|---:|---:|---:|
+| Science | 77 of 84 | 68 of 84 | 31 of 60 | 4 of 60 |
+| Culture | 83 of 84 | 80 of 84 | 42 of 59 | 13 of 60 |
+| **Religion** | 83 of 84 | **81 of 84** | **46 of 59** | **26 of 60** |
+
+Median wins are at turns 206, 207, 205 and 197 for Science and 158, 165, 165 and
+164 for Religion. Real games read 206 and 206 at Prince and King for Science, 158
+and 164 for Religion. At Prince a free seat still opens on Culture, which wins as
+often there.
+
+Then the seat that has to choose, with no assignment and no lane's extra rules,
+on 108 other Deity maps:
+
+| It opens on | Won | Against Science, map by map |
+|---|---:|---:|
+| Science, as before | 15 of 108 | |
+| **Religion, and keeps it** | **39 of 108** | won 31 it lost, lost 7 it won (z +3.9) |
+| Religion, left once a rival holds to its own | 12 of 108 | 10 and 13 |
+| Culture | 17 of 107 | 13 and 11 |
+
+Leaving a contested race is right at a table of our own players and wrong here:
+nearly every Deity rival that founds holds its faith at turn 50, and we convert
+them later. So a live seat stays until no religion can be founded, and then
+plays for Culture. Against RHAI v5 none of this is measured; in real games with
+it, Religion has no lead.
