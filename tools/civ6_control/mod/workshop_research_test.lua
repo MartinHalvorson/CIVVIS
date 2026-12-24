@@ -691,7 +691,7 @@ assert(scoreSpent == 19595 + COST[ID.BRONZE_WORKING] + COST[ID.THE_WHEEL],
     "score GS cost expected 19755 (19595 closure + seeded Bronze/Wheel), got " .. scoreSpent)
 
 -- 2g. The mixed lineup, dealt one lane a seat: every rival takes the way to the
--- first launch, with the Research Lab on it, but the one that lives by war.
+-- first launch, with the Research Lab on it, the one that lives by war as well.
 local scholar = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY})
 local function mixed(now, has, options)
     local got = {}
@@ -704,16 +704,20 @@ local function mixed(now, has, options)
     return got
 end
 local onPath = closure({ID.ROCKETRY})
-for lineup, least in pairs({mixed = 4, strong = 4, split = 1}) do -- half of a split table is Firaxis' own
+for lineup, least in pairs({mixed = 5, strong = 5, split = 2}) do -- half of a split table is Firaxis' own
     local on = 0
     for name, count in pairs(mixed(ID.PRINTING, scholar, {mode = lineup})) do
         if onPath[ID[name]] then on = on + count end
     end
     assert(on >= least, lineup .. ": " .. on .. " rivals on the way to Rocketry")
 end
--- That one keeps the game's own choice.
+-- Nobody stays on a technology off that way, not even the one that lives by war.
 local learned = mixed(ID.PRINTING, closure({ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY}))
-assert(learned.PRINTING == 1, "one rival lives by war")
+assert(not learned.PRINTING, "a rival kept Printing")
+-- Only a lineup picked for conquest goes for its guns first.
+local ready = closure({ID.ASTROLOGY, ID.SHIPBUILDING, ID.EDUCATION, ID.MACHINERY, ID.CHEMISTRY})
+assert(mixed(ID.TELECOMMUNICATIONS, ready, {mode = "siege"}).BALLISTICS == 5, "conquest keeps its own list")
+for name in pairs(mixed(ID.TELECOMMUNICATIONS, ready)) do assert(onPath[ID[name]], "off the way to Rocketry: " .. name) end
 -- Without a Science Victory each lane keeps its own list.
 local alone = mixed(ID.TELECOMMUNICATIONS, scholar, {off = "VICTORY_TECHNOLOGY"})
 assert(alone.PRINTING and alone.PRINTING >= 1, "the cultural rival still wants Printing")
