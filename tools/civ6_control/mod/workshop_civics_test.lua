@@ -114,6 +114,7 @@ local function each(list) return function() local i = 0 return function() i = i 
 local function turn(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    if options.dvp then h.players[options.seat or 1].stats.GetDiplomaticVictoryPoints = constant(options.dvp) end
     for _, key in ipairs(options.off or {}) do h.off[key] = true end
     local get = h.env.GameConfiguration.GetValue
     h.env.GameConfiguration.GetValue = function(key)
@@ -177,6 +178,24 @@ local function takes(now, has, want, options)
     local got, orders = turn(now, has, options)
     assert(got == want, tostring(got) .. " instead of " .. tostring(want))
     assert(orders == (want == now and 0 or 1), "one order, and none to go on")
+end
+
+-- One point from a diplomatic win, the live chooser can offer Global Warming
+-- Mitigation ahead of another government. Future Era prerequisites vary.
+do
+    local ready = known("SMART_POWER_DOCTRINE", "NEAR_FUTURE_GOVERNANCE", "CLASS_STRUGGLE", "SYNTHETIC_TECHNOCRACY")
+    local last = "GLOBAL_WARMING_MITIGATION"
+    local other = "CULTURAL_HEGEMONY"
+    takes(other, ready, last, {mode = "mixed", dvp = 19})
+    takes(last, ready, last, {mode = "swing", dvp = 19})
+    for _, options in ipairs({{dvp = 18}, {dvp = 20}, {off = {"VICTORY_DIPLOMATIC"}}, {mode = "moonshot"},
+        {mode = "firaxis"}, {mode = "split", seat = 2}, {shuffled = 1}, {missing = "report"},
+        {closed = {[last] = true}}, {without = {[last] = true}}}) do
+        options.mode, options.dvp = options.mode or "mixed", options.dvp or 19
+        takes(other, ready, other, options)
+    end
+    ready[ID[last]] = true
+    takes(other, ready, other, {mode = "mixed", dvp = 19})
 end
 
 -- Up to Ideology the game's own order stands, whatever the rival is after.

@@ -255,14 +255,37 @@ if command -v wasm-opt >/dev/null; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
-    python3 "$repo_root/tools/site_wasm_symbols.py" \
-      "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
   else
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
   cp "$raw_wasm" "$out/civvis.wasm"
+fi
+
+# Which of its branches a game hardly ever takes, for the browser's own
+# compiler: 5 to 6% less engine time in Chrome and Safari, the same games
+# (tools/engine_hints.mjs). They are places in the finished file, so nothing
+# may rewrite the module after this. An engine without them is as good a one,
+# only slower, and is published.
+# --- the rare branches: tools/test_engine_hints.py runs from here ---
+if [ "${CIVVIS_ENGINE_HINTS:-1}" = 0 ]; then
+  echo "   CIVVIS_ENGINE_HINTS=0: the engine does not say which branches are rare"
+elif ! command -v node >/dev/null; then
+  echo "   node is not installed; the engine does not say which branches are rare"
+else
+  echo "==> counting which branches a game hardly ever takes"
+  if node "$repo_root/tools/engine_hints.mjs" "$out/civvis.wasm" "$scratch/hinted.wasm"; then
+    mv "$scratch/hinted.wasm" "$out/civvis.wasm"
+  else
+    echo "::warning::the engine's rare branches could not be counted; it is published without them and takes a browser some 5% longer (tools/engine_hints.mjs)"
+  fi
+fi
+# --- to here ---
+if [ -n "$symbols_out" ]; then
+  # Of the module as it is published: what it records is its sha256.
+  python3 "$repo_root/tools/site_wasm_symbols.py" \
+    "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
 fi
 
 # The engine's largest functions, named when the function map was kept. A

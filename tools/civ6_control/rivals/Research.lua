@@ -215,9 +215,14 @@ local function nextGoal(id, techs)
     return {}, expensiveTech
 end
 
-local function researchOrder(id, techs)
-    local needed, floor = nextGoal(id, techs)
+local function researchOrder(id, techs, lastPoint)
     local now = techs:GetResearchingTech()
+    local point = lastPoint and GameInfo.Technologies.TECH_SEASTEADS
+    if point and not techs:HasTech(point.Index) then
+        if now == point.Index then return nil end
+        if techs:CanResearch(point.Index) then return point.Index end
+    end
+    local needed, floor = nextGoal(id, techs)
     local current = now and now >= 0 and GameInfo.Technologies[now]
     if current and (needed[now] or current.Cost < floor) then return nil end
     local best
@@ -253,6 +258,6 @@ local function directResearch(player, choice, enabled, mode)
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
     if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode] then return end
     activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
-    local order = researchOrder(player:GetID(), techs)
+    local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
     if order then techs:SetResearchingTech(order) end
 end

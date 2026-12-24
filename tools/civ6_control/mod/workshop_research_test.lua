@@ -175,6 +175,7 @@ end
 local function turnGS(now, has, options)
     options = options or {}
     local h = world(options.mode or "moonshot")
+    h.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED = options.goal
     if type(options.off) == "string" then
         h.off[options.off] = true
     elseif type(options.off) == "table" then
@@ -733,6 +734,33 @@ for seat = 1, 5 do
         or closure({ID.STEALTH_TECHNOLOGY})[t.now], "seat " .. seat .. " on " .. NAME[t.now]) end
 end
 assert(voter == 1, "one seat finishes its diplomatic victory, not " .. voter)
+
+-- With one point to go, take Seasteads even if the space program or the
+-- ordinary diplomatic path would have picked a different technology.
+do
+    local ready = closure({ID.ROCKETRY, ID.ADVANCED_FLIGHT, ID.NUCLEAR_FUSION})
+    local function pick(options, now, has)
+        options.mode, options.dvp = options.mode or "mixed", options.dvp or 19
+        options.futurePrereqs = {[ID.SEASTEADS] = {ID.NUCLEAR_FUSION}}
+        return turnGS(now or ID.SATELLITES, has or ready, options)
+    end
+    for _, mode in ipairs({"mixed", "split", "strong", "jack", "swing"}) do
+        local t = pick({mode = mode})
+        assert(t.now == ID.SEASTEADS and t.orders == 1, mode .. " can finish with Seasteads")
+    end
+    local active = pick({}, ID.SEASTEADS)
+    assert(active.now == ID.SEASTEADS and active.orders == 0, "keep working toward the last point")
+    assert(pick({goal = "16", dvp = 15}).now == ID.SEASTEADS, "use this game's target")
+    for _, options in ipairs({{dvp = 18}, {dvp = 20}, {goal = "21"}, {off = "VICTORY_DIPLOMATIC"},
+        {mode = "moonshot"}, {mode = "split", seat = 2}, {mode = "firaxis"}, {shuffled = 1},
+        {baseOnly = true}, {blocked = {[ID.SEASTEADS] = true}}}) do
+        assert(pick(options).now ~= ID.SEASTEADS, "no last point available to this rival")
+    end
+    assert(pick({}, nil, closure({ID.ROCKETRY, ID.ADVANCED_FLIGHT})).now ~= ID.SEASTEADS,
+        "wait for this game's missing prerequisite")
+    ready[ID.SEASTEADS] = true
+    assert(pick({}).now ~= ID.SEASTEADS, "already researched")
+end
 
 -- =========================================================================
 -- Part 3: Safety, tie-breaking, Base/XP1 ruleset & missing-API resilience
