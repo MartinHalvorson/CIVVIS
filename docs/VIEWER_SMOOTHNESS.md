@@ -1433,7 +1433,9 @@ constant; every other term of the inline cost is an option.
 `beta/publish.sh` now multiplies each of those terms by
 `CIVVIS_WASM_INLINE_SCALE` (12) for the engine's wasm build only, so the
 ordinary decisions are unchanged and the bonus covers a twelfth of the
-code. The native binary is built as before.
+code. The native binary is built as before. (Since 2026-12-24 a build
+guided by a record of games also opens up fewer calls: "Cold code kept out of
+hot functions", below.)
 
 Measured on one GitHub runner, the arms built from one revision and run in
 turn (four interleaved rounds, play to turn 120 of the bench world in
@@ -1518,6 +1520,46 @@ Tried and left out:
   step that rewrites the module.
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
+
+## Cold code kept out of hot functions (2026-12-24)
+
+A browser compiles a hot function again, optimised, and whole: the parts that never
+run too. A game to turn 160 had 2,200 functions compiled so, 6.5 MB of WebAssembly
+and a third of all the processor time the engine used. On a computer with cores to
+spare that work is done beside the game. On a small one it is done instead of it.
+
+**The change.** The record of games (above) says which blocks hardly ever run.
+LLVM now moves those into functions of their own (`-hot-cold-split`, in `GUIDED`,
+`tools/engine_profile.py`), and opens up fewer calls (`inline_limits`,
+`beta/publish.sh`): the hot ones are chosen by the record, and the rest only made
+functions larger. Without a record the build is as it was.
+
+One source, built by CI, both engines at once, a game a pair, to turn 160 in Node;
+none of the games is one the record was made of, and each pair played the same game:
+
+| six pairs, middle difference | the engine's thread | to turn 40 | all processor time | peak memory | module, brotli |
+|---|---|---|---|---|---|
+| splitting alone, up to 4 values handed over (LLVM's) | -0.4% | -1.4% | -2.1% | -7% | +0.2% |
+| up to 12 | -1.2% | -3.4% | -4.9% | -11% | +1.4% |
+| fewer calls opened up (75), no splitting | -0.3% | -4.3% | -7.4% | -10% | -8.2% |
+| both, 12 values, 75 | -1.2% | -6.8% | -10.8% | -12% | -6.1% |
+| 12 values, 30 | -0.9% | -7.1% | -13.3% | -15% | -10.5% |
+| **24 values, 30 (kept)** | **-1.7%** | **-7.8%** | **-14.5%** | **-15%** | **-10.0%** |
+| 12 values, 5 | -0.5% | -6.2% | -14.0% | -16% | -14.1% |
+| 12 values, 30, inline cost scale 24 | +5.9% | +0.8% | -10.9% | -20% | -14.9% |
+
+(The number after the values is `inline-threshold`; the other limits went down with
+it. The first two rows are of a source one commit newer, against its own baseline and
+with a quicker brotli.)
+
+| the kept one | the engine's thread | to turn 40 | all processor time |
+|---|---|---|---|
+| one thread for everything (4 pairs, to turn 120) | -10.4% | -10.2% | -22% |
+| this computer's slow cores (3 pairs, to turn 80) | -3.4% | -7.9% | -24% |
+
+On the page at full speed, from opening it: Chrome reaches turn 40 4% sooner (10 of 12
+pairs) and WebKit 5% (4 of 4); turn 110 comes 1.6% and 2.5% sooner. The first turn is
+6 to 14% sooner in WebKit and within the noise in Chrome. Firefox was not measured.
 
 ## The engine says which branches are rare (2026-12-23)
 
