@@ -1194,7 +1194,8 @@ class LikeWithLike(VictoriesRead):
             document.querySelectorAll("#civ-gap-grid .civ-gap-panel").length, document.querySelectorAll("#civ-space-grid .civ-gap-panel").length];
           addEventListener("DOMContentLoaded", () => { window.shown = look();
             if (location.search === "?press") { document.querySelector("#rnd-civ-f-diplo [data-value=on]").click(); window.pressed = look(); }
-            if (location.search === "?broken") document.getElementById("civ-gap").remove(); });"""})
+            if (location.search.startsWith("?broken")) document.getElementById("civ-gap").remove();
+            new MutationObserver((_, watch) => { if (!look()[0]) { performance.mark("drawn"); watch.disconnect(); } }).observe(document.documentElement, { attributeFilter: ["class"] }); });"""})
         address = page.as_uri()
 
         def seen(at: str) -> tuple:
@@ -1221,6 +1222,16 @@ class LikeWithLike(VictoriesRead):
         self.assertEqual((shown, dev.evaluate("window.pressed"), last), ([True, True, 0, 0], after, after))
         # One that cannot be drawn does not stop the others.
         self.assertEqual(seen(address + "?broken")[1], [False, True, 0, after[3]])
+        # A tab nobody looks at has timers about once a second: a section to
+        # each took 14 seconds. Another tab over this one hides it.
+        dev.call("Target.createTarget", {"url": "about:blank", "browserContextId": dev.call("Target.getTargetInfo")["targetInfo"]["browserContextId"]})
+        until = time.time() + 10
+        while time.time() < until and not dev.evaluate("document.hidden"):
+            time.sleep(0.02)
+        self.assertTrue(dev.evaluate("document.hidden"))
+        self.assertEqual(seen(address + "?broken&hidden")[1][0], False)
+        self.assertEqual(seen(address + "?hidden")[1], after)
+        self.assertLess(dev.evaluate("""(() => { const drawn = performance.getEntriesByName("drawn")[0]; return drawn ? drawn.startTime - performance.timing.domContentLoadedEventEnd + performance.timeOrigin : 1e9; })()"""), 5000)
 
     def test_the_clock_says_by_which_turn_a_win_comes_in_time(self):
         # Rivals win from turn 170 to 200, by Science but for every fourth.
