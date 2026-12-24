@@ -38223,9 +38223,9 @@ function advanceToNextUnit(force = false) {
 // `move_to` cannot express that: `path_to` seeds its search with the unit's
 // remaining movement, so anything further comes back "unreachable". The
 // engine's long-range router — the one the AI has always used — does express
-// it, and `/route` hands back the next step of it. So a travel order is a
-// standing order the client re-issues each turn: ask for the step, move onto
-// it, stop when there is no step left.
+// it. So a travel order is a standing order the client re-issues each turn:
+// `/travel` (src/routes.rs) steps the unit along its route while the turn lets
+// it, and is asked again next turn until there is no journey left.
 function unitTravelOrder(unit) {
   const held = unitOrders.get(unit.id);
   return held && held.order === "goto" ? held : null;
@@ -38233,68 +38233,63 @@ function unitTravelOrder(unit) {
 async function orderTravel(unitId, to) {
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  return resumeTravel(unitId);
+  return walkTravellers([unitId]);
 }
 // How many turns of no progress end a journey. A refused step is usually not
 // a dead end: a unit with one movement point left cannot enter a two-cost
 // forest, and next turn it can. Giving up on the first refusal stranded units
 // one tile short of where they were sent.
 const TRAVEL_PATIENCE = 3;
-// One turn's worth of travel: take steps while the router still offers one
-// and the unit still has movement. The order ends when the router has nothing
-// left to offer — arrival, or no route at all — or when several turns pass
-// with the unit no further along than it started.
-async function resumeTravel(unitId) {
-  const held = unitOrders.get(unitId);
-  if (!held || held.order !== "goto" || SPEC || window.civvisSeatHandsOff) return false;
-  const origin = state.units.find(candidate => candidate.id === unitId);
-  if (!origin) { unitOrders.delete(unitId); return false; }
-  const startedAt = origin.pos;
-  for (let step = 0; step < 12; step++) {
-    const unit = state.units.find(candidate => candidate.id === unitId);
-    if (!unit) { unitOrders.delete(unitId); return false; }
-    if (key(unit.pos) === key(held.to)) { unitOrders.delete(unitId); return false; }
-    if (unit.moves_left <= 0) break;
-    let next;
-    try {
-      next = await fetchJSON("/route", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({unit: unitId, to: held.to}),
-      });
-    } catch (error) { unitOrders.delete(unitId); return false; }
-    // No step at all means no route — that one is a dead end, not a delay.
-    if (!next || !Array.isArray(next.step)) { unitOrders.delete(unitId); return false; }
-    const before = unit.pos;
-    render(await orderAnswer("/action", {action: {type: "move_to", unit: unitId, to: next.step}}));
-    const after = state.units.find(candidate => candidate.id === unitId);
-    if (!after) { unitOrders.delete(unitId); return false; }
-    if (key(after.pos) === key(before)) break; // too little movement for that step
-  }
-  const finished = state.units.find(candidate => candidate.id === unitId);
-  if (!finished) { unitOrders.delete(unitId); return false; }
-  if (key(finished.pos) === key(held.to)) { unitOrders.delete(unitId); return false; }
-  held.stalled = key(finished.pos) === key(startedAt) ? (held.stalled || 0) + 1 : 0;
-  if (held.stalled >= TRAVEL_PATIENCE) { unitOrders.delete(unitId); return false; }
-  return true;
+// Whether a walk was its journey's last: the unit is gone or has arrived, the
+// router had nothing left to offer (a dead end, not a delay), or several turns
+// have passed with the unit no further along than it started.
+function journeyEnds(held, from, answer) {
+  const unit = answer.units.find(candidate => candidate.id === from.id);
+  if (!unit || key(unit.pos) === key(held.to)) return true;
+  if (answer.walks?.some(walk => walk.unit === from.id && walk.no_route)) return true;
+  held.stalled = key(unit.pos) === key(from.pos) ? (held.stalled || 0) + 1 : 0;
+  return held.stalled >= TRAVEL_PATIENCE;
 }
-// At the top of a turn every traveller takes its step, in id order so the
+// One turn's walk of every unit here under a travel order, in one request and
+// one picture. It was two requests and a picture for every tile of every walk:
+// with eight units on the road a turn took two or three seconds more to open
+// on a slow laptop (2026-12-23, docs/VIEWER_SMOOTHNESS.md).
+async function walkTravellers(unitIds) {
+  if (!state || SPEC || window.civvisSeatHandsOff) return;
+  const setOut = [];
+  for (const id of unitIds) {
+    const held = unitOrders.get(id);
+    if (!held || held.order !== "goto") continue;
+    const unit = state.units.find(candidate => candidate.id === id);
+    if (!unit || key(unit.pos) === key(held.to)) unitOrders.delete(id);
+    else setOut.push({held, unit});
+  }
+  if (!setOut.length) return;
+  let answer;
+  try {
+    answer = await orderAnswer("/travel",
+      {orders: setOut.map(({held, unit}) => ({unit: unit.id, to: held.to}))});
+  } catch (error) { return; } // nobody walked: they are asked again next turn
+  // Settled before the picture, which counts the units that wait for an order.
+  // An order given while the answer was on its way is the player's last word.
+  for (const {held, unit} of setOut)
+    if (unitOrders.get(unit.id) === held && journeyEnds(held, unit, answer))
+      unitOrders.delete(unit.id);
+  render(answer);
+}
+// At the top of a turn every traveller takes its walk, in id order so the
 // same position always produces the same sequence.
 async function resumeAllTravel() {
   if (!state || SPEC) return;
-  const travelling = [...unitOrders.entries()]
-    .filter(([, held]) => held.order === "goto")
+  const under = order => [...unitOrders.entries()]
+    .filter(([, held]) => held.order === order)
     .map(([id]) => id)
     .sort((first, second) => first - second);
-  for (const id of travelling) await resumeTravel(id);
-  // Explorers re-aim before they walk, so they take their step after the
-  // travellers rather than sharing the loop: this turn's frontier is only
+  await walkTravellers(under("goto"));
+  // Explorers re-aim before they walk, so they take their walk after the
+  // travellers rather than sharing the request: this turn's frontier is only
   // known once the units already under orders have finished revealing it.
-  const exploring = [...unitOrders.entries()]
-    .filter(([, held]) => held.order === "explore")
-    .map(([id]) => id)
-    .sort((first, second) => first - second);
-  for (const id of exploring) await resumeExplore(id);
+  for (const id of under("explore")) await resumeExplore(id);
   drawTurnLoop();
 }
 
@@ -38987,22 +38982,24 @@ function exploreFrontier(from) {
 }
 async function resumeExplore(unitId) {
   const held = unitOrders.get(unitId);
-  if (!held || held.order !== "explore" || SPEC) return false;
+  if (!held || held.order !== "explore" || SPEC || window.civvisSeatHandsOff) return;
   const unit = state.units.find(candidate => candidate.id === unitId);
-  if (!unit) { unitOrders.delete(unitId); return false; }
-  const target = exploreFrontier(unit.pos);
-  if (!target) { unitOrders.delete(unitId); return false; }
-  // Borrow the travel order for one leg, then restore the standing explore
-  // order so the next turn re-aims rather than walking to a stale frontier.
-  unitOrders.set(unitId, {order: "goto", to: target, turn: state.turn});
-  const alive = await resumeTravel(unitId);
-  const after = state.units.find(candidate => candidate.id === unitId);
-  if (!after) { unitOrders.delete(unitId); return false; }
-  // A journey that ends with no ground gained is a unit that has run out of
-  // world it can reach; anything else keeps exploring next turn.
-  if (!alive && key(after.pos) === key(unit.pos)) { unitOrders.delete(unitId); return false; }
-  unitOrders.set(unitId, {order: "explore", turn: state.turn, hp: after.hp});
-  return true;
+  const target = unit && exploreFrontier(unit.pos);
+  if (!target) { unitOrders.delete(unitId); return; }
+  // One leg at a time: the order stays, so the next turn re-aims rather than
+  // walking to a stale frontier.
+  let answer;
+  try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
+  catch (error) { return; }
+  if (unitOrders.get(unitId) === held) {
+    const after = answer.units.find(candidate => candidate.id === unitId);
+    // A journey that ends with no ground gained is a unit that has run out of
+    // world it can reach; anything else keeps exploring next turn.
+    if (!after || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
+      unitOrders.delete(unitId);
+    else unitOrders.set(unitId, {order: "explore", turn: answer.turn, hp: after.hp});
+  }
+  render(answer);
 }
 function exploreHere() {
   if (!sel || SPEC || !state) return;

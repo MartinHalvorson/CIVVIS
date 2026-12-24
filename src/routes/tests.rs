@@ -255,3 +255,107 @@ fn printed_policy_shares_add_up_to_the_printed_net() {
         "{answer}"
     );
 }
+
+/// Units under standing orders, walked by one `/travel`, stand where the page
+/// put them when it asked for every step of every walk on its own.
+#[test]
+fn travellers_walk_as_they_did_a_step_at_a_time() {
+    let mut together = Session::new(params());
+    let mut apart = Session::new(params());
+    let saved = |session: &Session| serde_json::to_value(&session.game).unwrap();
+    assert_eq!(saved(&together), saved(&apart));
+
+    let mut orders = Vec::new();
+    for unit in together.game.player_unit_ids(0) {
+        let start = together.game.units[&unit].pos;
+        let far = together
+            .game
+            .map
+            .tiles
+            .keys()
+            .copied()
+            .filter(|pos| together.game.route_step(unit, *pos, 0).is_some())
+            .max_by_key(|pos| (together.game.wdist(start, *pos), *pos))
+            .expect("a unit has somewhere to go");
+        orders.push((unit, start, far));
+    }
+    assert!(orders.len() > 1, "more than one unit is on the road");
+
+    // The page as it was: a route asked for and a move given for every tile.
+    let mut steps = 0;
+    for (unit, _, far) in &orders {
+        let ask = json!({"unit": unit, "to": [far.0, far.1]});
+        while apart.game.units[unit].moves_left > 0.0 {
+            let before = apart.game.units[unit].pos;
+            let step = route_step(&apart, &ask)["step"].clone();
+            let order = json!({"action": {"type": "move_to", "unit": unit, "to": step}});
+            let outcome = action(&mut apart, &order, Session::state);
+            if outcome.out["error"].is_string() || apart.game.units[unit].pos == before {
+                break;
+            }
+            steps += 1;
+        }
+    }
+    assert!(steps > orders.len(), "somebody takes more than one step");
+
+    let asked = json!({"orders": orders
+        .iter()
+        .map(|(unit, _, far)| json!({"unit": unit, "to": [far.0, far.1]}))
+        .collect::<Vec<_>>()});
+    let read = std::cell::Cell::new(0);
+    let out = travel(&mut together, &asked, |session| {
+        read.set(read.get() + 1);
+        session.state()
+    });
+    assert_eq!(read.get(), 1, "the world is read once, when all of them stand");
+    assert_eq!(saved(&together), saved(&apart));
+    assert_eq!(out["units"], apart.state()["units"]);
+    for (unit, start, _) in &orders {
+        let stands = together.game.units[unit].pos;
+        assert_ne!(stands, *start);
+        // The path drawn is the whole walk, each tile of it once.
+        let path = out["movement_paths"][unit.to_string()].as_array().unwrap();
+        assert_eq!(path.first(), Some(&json!([start.0, start.1])));
+        assert_eq!(path.last(), Some(&json!([stands.0, stands.1])));
+        assert!(path.windows(2).all(|pair| pair[0] != pair[1]));
+    }
+    assert!(out["walks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|walk| walk["no_route"] == json!(false)));
+}
+
+/// What `/travel` will not do: walk another seat's unit, a unit that is there
+/// already, or one that has no way, which is the one it says so of.
+#[test]
+fn a_travel_order_that_cannot_be_walked_leaves_the_world_as_it_was() {
+    let mut session = Session::new(params());
+    let before = serde_json::to_value(&session.game).unwrap();
+    let mine = session.game.player_unit_ids(0)[0];
+    let theirs = session.game.player_unit_ids(1)[0];
+    let stands = session.game.units[&mine].pos;
+    let off_the_map = [-40, -40];
+    assert!(session
+        .game
+        .route_step(mine, (off_the_map[0], off_the_map[1]), 0)
+        .is_none());
+    let asked = json!({"orders": [
+        {"unit": theirs, "to": [stands.0, stands.1]},
+        {"unit": mine, "to": [stands.0, stands.1]},
+        {"unit": mine, "to": off_the_map},
+        {"to": [stands.0, stands.1]},
+    ]});
+    let out = travel(&mut session, &asked, Session::state);
+    assert_eq!(serde_json::to_value(&session.game).unwrap(), before);
+    assert!(out["movement_paths"].is_null());
+    assert!(out["error"].is_null());
+    assert_eq!(
+        out["walks"],
+        json!([
+            {"unit": theirs, "no_route": false},
+            {"unit": mine, "no_route": false},
+            {"unit": mine, "no_route": true},
+        ])
+    );
+}
