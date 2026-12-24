@@ -17,7 +17,7 @@ local function fire(list, ...) for _, f in ipairs(list) do f(...) end end
 -- Six majors, seat 0 the person, seats 1 and 3 ours. `refuse` counts presses the
 -- game turns down before it ends a turn; `set` is a person's own game, where nothing
 -- acts without the CIVVIS program (`set.age`: its last beat, nil for none).
-local function game(refuse, set)
+local function game(refuse, set, X0)
 	local g = { slot = {}, human = {}, active = nil, localPlayer = 0, refuse = refuse or 0,
 		sent = {}, closed = {}, sessions = {}, finished = 0, log = {}, talks = {}, deals = {}, acts = {}, tables = {}, purse = 1000 }
 	function g.table(a, b)
@@ -39,7 +39,7 @@ local function game(refuse, set)
 		end
 	end
 	g.hooks = hooks
-	local X = {}
+	local X = X0 or {}
 	g.X = X
 	local Players = {}
 	for id = 0, 5 do
@@ -72,8 +72,10 @@ local function game(refuse, set)
 		SlotStatus = { SS_TAKEN = 3, SS_COMPUTER = 1 },
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
-			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end }
+			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
+				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
+		ReportingStatusTypes = { DEFAULT = 1 },
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
 		WarTypes = { SURPRISE_WAR = "surprise", GOLDEN_AGE_WAR = "golden", WAR_OF_RETRIBUTION = "retribution" },
 		Network = { BroadcastPlayerInfo = function(id) g.told = id end },
@@ -162,7 +164,8 @@ local function game(refuse, set)
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
-			DiplomacyStatement = event(hooks.said) },
+			DiplomacyStatement = event(hooks.said),
+			StatusMessage = function(text) g.notice = text; g.notices = (g.notices or 0) + 1 end },
 		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
@@ -271,6 +274,12 @@ g.frame(0.2); assert(#g.sent == 1)
 frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 3, "refused, but the turn may still pass: it stays marked")
 g.refuse = 9; g.sessions["1>2"] = 12; frames(g, 60)
 assert(g.over == true and #g.closed == 1 and g.slot[2] == 3, "a session that came up since is closed")
+assert(g.notice == nil)
+-- A turn the game refuses to end for a minute: the person is told what helps, once.
+g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); while #g.sent < 119 do g.frame(0.1) end
+assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
+assert(g.notices == 1 and g.notice:find("the turn of Civ 1 does not end", 1, true))
 -- One Civ VI opened for it is closed only once the seat after it is marked, for that
 -- ends the turn (solo-20261224T082256Z t25: three seats opened as computers').
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
@@ -511,11 +520,11 @@ g = game(0, { age = 1, lineup = "mixed" }); g.slot[4] = 3
 fire(g.hooks.loaded)
 assert(g.slot[4] == 1, "a mark left in a save comes off")
 assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloSeats[0])
-assert(g.X.CivvisAiFixOnly == ",")
+assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
 g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
-assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixOnly == ",2,4,")
+assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")
 g = game(0, { age = 1, lineup = "firaxis" }); fire(g.hooks.loaded); g.open(0); g.close(0)
 assert(g.slot[1] == 1, "the original AI's game is left alone")
 
@@ -524,13 +533,29 @@ assert(g.slot[1] == 1, "the original AI's game is left alone")
 for _, age in ipairs({ false, 90 }) do
 	local set = { age = age or nil, lineup = "mixed" }
 	g = game(0, set); fire(g.hooks.loaded); g.open(0); g.close(0)
-	assert(g.slot[1] == 1 and g.X.CivvisAiFixOnly == nil and #g.log == 0)
+	assert(g.slot[1] == 1 and g.X.CivvisAiFixRest == nil and #g.log == 0)
 	set.age, g.now = 1, 100
 	g.open(0); g.close(0); assert(g.slot[1] == 1, "its agents were never loaded")
 end
 local set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); set.age, g.now = 60, 100
-g.open(0); g.close(0); assert(g.slot[1] == 1 and g.X.CivvisAiFixOnly == nil, "the program stopped")
+g.open(0); g.close(0); assert(g.slot[1] == 1 and g.X.CivvisAiFixRest == nil, "the program stopped")
+
+-- A test game lists the mod's own seats itself, "none" as an empty list, and the lock
+-- on Civ VI keeps the program away from it: its list stands and no seat is taken.
+for _, only in ipairs({ ",1,3,5,", ",," }) do
+	g = game(0, { lineup = "mixed" }, { CivvisAiFixOnly = only })
+	fire(g.hooks.loaded); g.open(0); g.close(0)
+	assert(g.X.CivvisAiFixOnly == only and g.X.CivvisAiFixRest == nil and g.slot[1] == 1 and #g.log == 0)
+end
+
+-- A save loaded in the middle of a rival's turn: that turn is over, and the rival
+-- after the person is ready when they end theirs at once.
+set = { age = 1, lineup = "mixed" }
+g = game(0, set); fire(g.hooks.loaded); g.toFirst()
+g = game(0, set, g.X); fire(g.hooks.loaded); g.frame(0.1); g.close(0)
+assert(g.X.CivvisSoloOpen == nil and g.slot[1] == 3)
+
 -- An agent copy is loaded for a full player's seat only, and for any seat of a game
 -- that cannot say.
 local seats = { [1] = { true, 1 }, [6] = { false, 1 }, [7] = { true, 2 } }

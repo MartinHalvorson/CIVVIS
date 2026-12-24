@@ -41,6 +41,12 @@ class Command(unittest.TestCase):
         self.assertEqual(armed[len(command):], ["--civvis-with", "a-rule", "--civvis-with", "b-rule"],
                          "it plays by the rivals' own rules")
 
+    def test_a_persons_own_game_names_no_seats_of_ai_fix(self) -> None:
+        # AI fix plays no seat such a list leaves out (rivals/Observe.lua), and an empty one
+        # would keep it from going on when the program stops.
+        ours = solo.persons_own({"AiFixSeats": "", "AiFixTrial": True, "Difficulty": "DIFFICULTY_DEITY", "PollMs": 20})
+        self.assertEqual({key for key, value in ours.items() if value is not None}, {"PollMs", "VictoriesOff"})
+
     def test_further_arguments_go_to_the_game(self) -> None:
         self.assertEqual(self.command("--seats", "1", "--", "--speed", "x")[-2:], ["--speed", "x"])
 

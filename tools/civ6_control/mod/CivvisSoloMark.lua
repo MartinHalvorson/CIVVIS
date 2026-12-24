@@ -13,7 +13,7 @@ end
 local rest = nil;
 local function standIn()
 	if rest == nil then return; end
-	if CivvisSoloLive() then X.CivvisAiFixOnly = rest; else X.CivvisAiFixOnly = nil; end
+	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
 end
 X.CivvisSoloMark = function(pid, human)
 	standIn();
@@ -297,6 +297,14 @@ local function finish(open, dt)
 	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
 	X.CivvisSoloPress();
 	open.ending = -0.35;
+	-- Nothing we know of ends a turn for certain, so a person is told, once a minute.
+	if (open.presses or 0) > 0 and open.presses % 120 == 0 then
+		pcall(function()
+			local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
+			Events.StatusMessage("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.",
+				20, ReportingStatusTypes.DEFAULT);
+		end);
+	end
 end
 
 -- A leader's screen that opens in the middle of a rival's turn (it met the person, or
@@ -420,7 +428,9 @@ local function show()
 	ContextPtr:SetHide(false);
 	if cfg.RequireHarness ~= true or shown then return; end
 	shown = true;
-	X.CivvisSoloSeats, X.CivvisAiFixOnly = {}, nil;
+	-- An earlier game may have been left in the middle of a rival's turn.
+	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
+	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
 	if GameConfiguration.IsAnyMultiplayer() then return; end
 	local found, list, others, lineup = rivals();
 	-- The seats' agents load only beside the program (CivvisSoloAgent{seat}.lua). It

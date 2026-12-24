@@ -238,6 +238,15 @@ class Table:
             self.brains = None
 
 
+def persons_own(settings: dict) -> dict:
+    """The seats' settings without what a person's own setup decides. The lists of seats
+    AI fix may play belong to our test games: an empty one would keep it from going on
+    when this program stops."""
+    return {**settings, "VictoriesOff": [], **{key: None for key in (
+        "MaxTurns", "Difficulty", "PlayerDifficulty", "GameSpeed", "MapScript", "MapSize", "Leader",
+        "HumanPlayers", "AiFixSeats", "AiFixTrial", "AiFixRest", "AiFixLevers")}}
+
+
 def person(args: argparse.Namespace) -> int:
     """`--person`: be there for the Single Player games a person starts."""
     tag = args.tag or f"single-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
@@ -263,10 +272,7 @@ def person(args: argparse.Namespace) -> int:
     try:
         binary = hotseat.freeze_binary(engine(args.bin), run_dir)
         settings, genes, lanes = seat_settings(args, tag, orders_db, binary, run_dir, log)
-        # What the person's own setup decides, never this program.
-        settings.update({key: None for key in (
-            "MaxTurns", "Difficulty", "PlayerDifficulty", "GameSpeed", "MapScript", "MapSize",
-            "Leader", "HumanPlayers")}, VictoriesOff=[])
+        settings = persons_own(settings)
         import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
         civ6_brain.connect(orders_db).close()
         beat.beat()
