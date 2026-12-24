@@ -121,8 +121,7 @@ impl AdvancedAi {
                 let player = &g.players[rival];
                 rival != pid
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && !g.same_team(pid, rival)
                     && g.has_met(pid, rival)
             })
@@ -140,8 +139,7 @@ impl AdvancedAi {
                 let player = &g.players[rival];
                 rival != pid
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && g.has_met(pid, rival)
                     && g.enforces_borders(rival)
                     && !player.civics.contains(&early_empire)
@@ -174,8 +172,7 @@ impl AdvancedAi {
         let other = &g.players[partner];
         if partner == pid
             || !other.alive
-            || other.is_minor
-            || other.is_barbarian
+            || !other.is_major()
             || !g.has_met(pid, partner)
             || g.is_at_war(pid, partner)
             || g.has_open_borders(pid, partner)

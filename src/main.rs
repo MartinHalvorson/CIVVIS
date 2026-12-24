@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xd79c_3145_3b66_2181;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x90cf_3362_1ddf_9607;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 15_907;
+const ANCHOR_DECISIONS: usize = 17_041;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -715,7 +715,7 @@ fn standings(g: &Game) {
     let minors: Vec<&str> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.civ.as_str())
         .collect();
     if !minors.is_empty() {
@@ -1010,7 +1010,7 @@ fn site_bench_command(args: Vec<String>) {
         .enumerate()
         .filter(|(seat, _)| {
             let player = &report.session.game.players[*seat];
-            !player.is_minor && !player.is_barbarian
+            player.is_major()
         })
         .map(|(seat, seconds)| format!("{seat}={seconds:.3}"))
         .collect::<Vec<_>>()
@@ -1227,11 +1227,7 @@ fn soak_command(args: Vec<String>) {
         match result {
             Ok((g, census, simultaneous)) => {
                 let majors: Vec<_> = g.players.iter().filter(|p| !p.is_minor).collect();
-                let minors: Vec<_> = g
-                    .players
-                    .iter()
-                    .filter(|p| p.is_minor && !p.is_barbarian)
-                    .collect();
+                let minors: Vec<_> = g.players.iter().filter(|p| p.is_city_state()).collect();
                 // A soak line describes a terminal result. Tactics
                 // draws carry no winner but are finished battles.
                 let w = g.winner.map(|winner| &g.players[winner]);

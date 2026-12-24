@@ -22,7 +22,7 @@ fn visible_land_threat(g: &Game, pid: usize, enemy: &Unit) -> bool {
     enemy.owner != pid
         && player.alive
         && !player.is_free_city
-        && (g.barb_pid == Some(enemy.owner) || (!player.is_minor && !player.is_barbarian))
+        && (g.barb_pid == Some(enemy.owner) || (player.is_major()))
         && g.is_at_war(pid, enemy.owner)
         && g.host_observed.contains(&enemy.pos)
         && kind.class == "military"

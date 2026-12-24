@@ -23,7 +23,7 @@ impl Game {
     #[inline]
     pub(super) fn gains_every_follower_belief(&self, pid: usize) -> bool {
         let player = &self.players[pid];
-        player.civ == "India" && !player.is_minor && !player.is_barbarian
+        player.civ == "India" && player.is_major()
     }
 
     /// The religions with at least one follower in `city`.

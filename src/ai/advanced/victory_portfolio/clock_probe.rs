@@ -42,10 +42,7 @@ impl AdvancedAi {
             .cities
             .values()
             .filter(|city| {
-                city.is_capital
-                    && city.owner == pid
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
+                city.is_capital && city.owner == pid && g.players[city.original_owner].is_major()
             })
             .count();
         let faith = FaithTally::read(g, pid, &rivals(g, pid));
@@ -93,7 +90,7 @@ impl AdvancedAi {
         let leading_score = g
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| g.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);

@@ -63,8 +63,7 @@ fn met_majors(g: &Game, pid: usize) -> Vec<usize> {
         .filter(|other| {
             other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && g.players[pid].met.contains(&other.id)
         })
         .map(|other| other.id)

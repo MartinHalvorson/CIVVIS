@@ -23,6 +23,12 @@ computer control benchmark's reading holds (`beta/control_times.py`), of one
 run each. A game is one voice: the figures are the mean over games of each
 game's own mean, for the whole game and for every `STRETCH` turns of it.
 
+`rivals` is the same three parts for each AI the other seats were played by:
+Civilization VI's own, and each AI mod the ELO Rankings rate. A mod's games are
+dealt over Lv 4 to Lv 8 and ours against the game's own AI were mostly Lv 8, so
+each is read on the newest `RIVAL_GAMES` games of every level, the levels
+counting alike, over turns 1 to `RIVAL_TURNS`, which most games reach.
+
 A recording is about 8 MB and git keeps every one it fetches. Give `--ledger`
 a clone made for it, and delete it after:
 
@@ -62,6 +68,10 @@ STRETCH = 25
 #: A game counts in a stretch it played at least half of, and a stretch is
 #: written down when this many games do: later ones are the long games alone.
 MIN_GAMES = 20
+
+#: The newest games of a level that speak for a rival, the fewest of them, and
+#: the turns they are read over: a game counts that played four fifths of them.
+RIVAL_GAMES, RIVAL_LEAST, RIVAL_TURNS = 10, 5, 150
 
 #: The rows a turn is read from.
 KINDS = ("end_turn_wait", "moves_restored", "state", "orders")
@@ -164,30 +174,73 @@ def split(games: list[dict[int, tuple[float, float, float]]]) -> dict:
     }
 
 
-def chosen(source: pathlib.Path) -> list[tuple[str, str]]:
-    """The benchmark's reading as it stands: the tag and the day of each of
-    its games that is one run by the harness's clock."""
+def timed_games(source: pathlib.Path) -> list[dict]:
+    """Every game with a time, oldest first, as `control_times.game_times` reads
+    it, with the `tags` of its runs and the AI `mod` it was against (`""` for
+    Civilization VI's own)."""
     import control_times
-    import home_rankings
 
     results = control_times.results(source) or []
-    modded = home_rankings._modded_run_tags(source, sorted({str(row["tag"]) for row in results if isinstance(row.get("tag"), str)}))
+    modded, against = control_times.rivals(source, results)
     busy = control_times.busy_games(source)
     runs: dict[str, list[dict]] = collections.defaultdict(list)
     for row in results:
-        name = row.get("game") or row.get("tag")
-        if isinstance(name, str) and row.get("utc"):
-            runs[re.sub(r"-cont\d+$", "", name)].append(row)
+        key = control_times.game_key(row)
+        if key and row.get("utc"):
+            runs[key].append(row)
     games = []
-    for held in runs.values():
-        timed, _ = control_times.game_times(held, modded_tags=modded, busy=busy)
+    for key, held in runs.items():
+        mod = against.get(key, "")
+        timed, _ = control_times.game_times(held, modded_tags=modded, busy=busy, against=against if mod else None)
         if timed and not timed[0]["busy"]:
-            games.append({**timed[0], "tags": [row["tag"] for row in held]})
-    if not games:
-        return []
-    games.sort(key=lambda game: (game["day"], game["tags"]))
-    return [(game["tags"][0], game["day"]) for game in control_times.reading(games, games[-1]["day"])
-            if game["clocked"] and len(game["tags"]) == 1]
+            games.append({**timed[0], "tags": [row["tag"] for row in held], "mod": mod})
+    return sorted(games, key=lambda game: (game["day"], game["tags"]))
+
+
+def chosen(games: list[dict]) -> list[tuple[str, str]]:
+    """The benchmark's reading as it stands: the tag and the day of each of
+    its games that is one run by the harness's clock."""
+    import control_times
+
+    own = [game for game in games if not game["mod"]]
+    return [(game["tags"][0], game["day"]) for game in control_times.reading(own, own[-1]["day"])
+            if game["clocked"] and len(game["tags"]) == 1] if own else []
+
+
+def faced(games: list[dict]) -> dict[str, dict[int, list[tuple[str, str]]]]:
+    """The games each rival is read on, by its level: the newest `RIVAL_GAMES`
+    of one run, by tag and day. `""` is Civilization VI's own AI."""
+    held: dict[str, dict[int, list[tuple[str, str]]]] = collections.defaultdict(lambda: collections.defaultdict(list))
+    for game in reversed(games):
+        if game["clocked"] and len(game["tags"]) == 1 and game["level"] and (game["turns"] or 0) >= RIVAL_TURNS:
+            of = held[game["mod"]][game["level"]]
+            if len(of) < RIVAL_GAMES:
+                of.append((game["tags"][0], game["day"]))
+    return {mod: dict(levels) for mod, levels in held.items()}
+
+
+def by_rival(levels: dict[str, dict[int, list[tuple[str, str]]]], read: dict[str, dict[int, tuple[float, float, float]]]) -> list[dict]:
+    """Where a turn goes against each rival of `faced`, off each game's `turns`
+    (`read`, by tag), the least time a turn first. The levels are those every
+    rival read has `RIVAL_LEAST` games at; one without any is left out."""
+    said: dict[str, dict[int, list[tuple[str, list[float]]]]] = {}
+    for mod, of in levels.items():
+        said[mod] = {}
+        for level, games in of.items():
+            held = [(day, [turn for number, turn in read.get(tag, {}).items() if number <= RIVAL_TURNS]) for tag, day in games]
+            held = [(day, [mean([turn[i] for turn in game]) for i in range(len(PARTS))]) for day, game in held if 5 * len(game) >= 4 * RIVAL_TURNS]
+            if len(held) >= RIVAL_LEAST:
+                said[mod][level] = held
+    said = {mod: of for mod, of in said.items() if len(of) > 1}
+    shared = sorted(set.intersection(*map(set, said.values()))) if said else []
+    out = []
+    for mod, of in said.items() if shared else ():
+        games = [game for level in shared for game in of[level]]
+        out.append({
+            "mod": mod, "games": len(games), "levels": shared, "from": min(day for day, _ in games), "to": max(day for day, _ in games),
+            "a_turn": [round(mean([mean([parts[i] for _, parts in of[level]]) for level in shared]), 3) for i in range(len(PARTS))],
+        })
+    return sorted(out, key=lambda row: sum(row["a_turn"]))
 
 
 def recorded(ledger: pathlib.Path, commit: str, tag: str) -> dict[int, tuple[float, float, float]]:
@@ -208,14 +261,18 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     commit = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "refs/remotes/origin/ledger"],
                             stdout=subprocess.PIPE, text=True, check=True).stdout.strip()
-    games = chosen(ROOT)
+    timed = timed_games(ROOT)
+    games, rivals = chosen(timed), faced(timed)
+    tags = sorted({tag for tag, _ in games} | {tag for levels in rivals.values() for of in levels.values() for tag, _ in of})
     with concurrent.futures.ProcessPoolExecutor(args.jobs) as pool:
-        read = list(pool.map(recorded, [args.ledger] * len(games), [commit] * len(games), [tag for tag, _ in games]))
+        found = dict(zip(tags, pool.map(recorded, [args.ledger] * len(tags), [commit] * len(tags), tags)))
+    read = [found[tag] for tag, _ in games]
     days = sorted(day for (_, day), game in zip(games, read) if game)
     if not days:
         print("turn_split: no recording could be read", file=sys.stderr)
         return 1
-    reading = {"taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "from": days[0], "to": days[-1], **split(read)}
+    reading = {"taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(), "from": days[0], "to": days[-1], **split(read),
+               "rivals": by_rival(rivals, found), "rival_turns": RIVAL_TURNS}
     text = json.dumps(reading, indent=1) + "\n"
     if args.record:
         (ROOT / OUT).write_text(text, encoding="utf-8")

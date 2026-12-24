@@ -82,8 +82,7 @@ impl BasicAi {
             };
             let player = &g.players[host];
             if host == pid
-                || player.is_minor
-                || player.is_barbarian
+                || !player.is_major()
                 || !player.alive
                 || !g.players[pid].explored.contains(pos)
                 || g.is_at_war(pid, host)

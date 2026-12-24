@@ -86,6 +86,7 @@ from pathlib import Path
 from typing import Any, Iterable
 
 import self_play_hold
+from _common import sha256_file
 from civ6_env import pid_alive as process_is_alive
 from continuous_screen_status import IncrementalSummary, LedgerError, summarize, validate_analysis
 
@@ -1501,14 +1502,6 @@ class ProgressLog:
         return " ".join(parts)
 
 
-def sha256(path: Path) -> str:
-    digest = hashlib.sha256()
-    with path.open("rb") as source:
-        for block in iter(lambda: source.read(1024 * 1024), b""):
-            digest.update(block)
-    return digest.hexdigest()
-
-
 def new_batch(seed_floor: int, goal_games: int, *, ident: str | None = None) -> dict[str, Any]:
     """Make an unstarted batch whose only progress currency is completed games."""
     positive_int(seed_floor, name="seed floor")
@@ -2059,7 +2052,7 @@ def prepare_source(state_root: Path, repo: Path, *, build_jobs: int | None = Non
         "commit": commit,
         "worktree": str(source_dir),
         "binary": str(binary),
-        "binary_sha256": sha256(binary),
+        "binary_sha256": sha256_file(binary),
         "build": built,
     }
 
@@ -2082,7 +2075,7 @@ def ensure_source(state_root: Path, state: dict[str, Any], repo: Path, *,
         if not all(isinstance(source.get(key), str) and source[key] for key in required):
             raise SchedulerError("stored batch source is incomplete")
         binary = Path(source["binary"])
-        if not binary.is_file() or sha256(binary) != source["binary_sha256"]:
+        if not binary.is_file() or sha256_file(binary) != source["binary_sha256"]:
             raise SchedulerError(
                 "the pinned batch binary is missing or changed; do not silently rebuild a live batch")
         return {key: str(source[key]) for key in required}
@@ -2307,7 +2300,7 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
         if age > PREBUILT_MAX_AGE_SECONDS:
             raise SchedulerError(f"prepared {age / 3600:.1f} h ago")
         binary = Path(str(record.get("binary", "")))
-        if not binary.is_file() or sha256(binary) != record.get("binary_sha256"):
+        if not binary.is_file() or sha256_file(binary) != record.get("binary_sha256"):
             raise SchedulerError("its binary is missing or changed")
         worktree = Path(str(record.get("worktree", "")))
         if git_output(worktree, "rev-parse", "HEAD") != record.get("commit"):
@@ -2323,7 +2316,7 @@ def adopt_prebuilt_source(state_root: Path, *, wait_seconds: float | None = None
                         cwd=worktree, description="move the prebuilt source onto main")
             if git_output(worktree, "rev-parse", "HEAD") != main \
                     or git_output(worktree, "status", "--porcelain") \
-                    or sha256(binary) != record.get("binary_sha256"):
+                    or sha256_file(binary) != record.get("binary_sha256"):
                 raise SchedulerError(f"{worktree} did not move cleanly onto {main[:12]}")
             record["commit"] = main
     except SchedulerError as error:
@@ -3200,7 +3193,7 @@ def seal_deadline_cutoff(state_root: Path, state_pathname: Path, state: dict[str
             "original_goal_completed_games": original_goal,
             "actual_completed_games": complete_games,
             "raw_rows": raw_relative,
-            "raw_rows_sha256": sha256(raw_rows),
+            "raw_rows_sha256": sha256_file(raw_rows),
             "frozen_rows": frozen_relative,
             "dropped_trailing_records": dropped_records,
         })
@@ -3567,7 +3560,7 @@ def publication_validation_fingerprint(worktree: Path, report: str) -> str:
     head = git_output(worktree, "rev-parse", "HEAD")
     diff = git_output(worktree, "diff", "--binary", "HEAD", "--")
     # A newly created report is untracked and therefore absent from git diff.
-    report_hash = sha256(worktree / report)
+    report_hash = sha256_file(worktree / report)
     return hashlib.sha256(f"{head}\n{diff}\n{report_hash}".encode()).hexdigest()
 
 
