@@ -16,7 +16,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from civ6_control import install, rivals, workshop  # noqa: E402
+from civ6_control import install, rivals, solo, workshop  # noqa: E402
 from civ6_control.rivals import priorities, verify  # noqa: E402
 
 try:
@@ -50,10 +50,15 @@ class RivalsBuild(unittest.TestCase):
         listed = {p.text for p in mod.findall("Files/File")}
         self.assertEqual(listed, {p.name for p in self.content.iterdir()} - {manifest.name})
         actions = mod.findall("./FrontEndActions/*/File") + mod.findall("./InGameActions/*/File")
-        self.assertEqual({f.text for f in actions} | {"CivvisReport.lua"}, listed)
+        contexts = {f"{Path(f.text).stem}.lua" for f in actions if f.text.endswith(".xml")}
+        self.assertEqual({f.text for f in actions} | contexts, listed)
+        engine = solo.payload()
+        self.assertLess(engine.keys(), listed)
         for path in self.content.iterdir():
             self.assertIn(path.suffix, {".xml", ".lua", ".modinfo", ".sql"})
             text = path.read_text(encoding="utf-8")
+            if path.name in engine:
+                continue  # `test_the_engines_seats_sleep_without_the_app`
             self.assertNotRegex(text, r"(?i)github|ATTACH DATABASE|RequireHarness|OrdersDb|\.sqlite|https?://")
             if path.suffix == ".lua":
                 self.assertLess(path.stat().st_size, install.LUA_SIZE_KNOWN_GOOD)
@@ -381,6 +386,26 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "differs"):
             verify.subscription(self.stage)
 
+    def test_the_engines_seats_sleep_without_the_app(self):
+        payload = rivals.files()
+        engine = {name: payload[name] for name in solo.payload()}
+        self.assertEqual(engine, solo.payload(), "the item carries exactly what the app's own mod does")
+        for name, text in engine.items():
+            with self.subTest(file=name):
+                # Nothing but the database the app leaves at its one place on each system.
+                self.assertEqual(set(re.findall(r'"([^"]*\.sqlite)"', text)) - set(solo.SETTINGS.values()), set())
+                self.assertNotRegex(text, r"(?i)github|https?://|\bio\.|loadfile\(|dofile\(")
+                if name.endswith(".lua"):
+                    self.assertLessEqual(len(text.encode("utf-8")), install.LUA_SIZE_KNOWN_GOOD)
+        for seat in solo.SEATS:
+            # The agent is not even read unless the app is alive as the game loads.
+            text = engine[f"{install.SOLO_AGENT.format(seat=seat)}.lua"]
+            self.assertLess(text.index("CivvisSoloLive() then"), text.index(f'include("{solo.BODY}")'))
+            self.assertEqual(text.count("include("), 1)
+        trial = rivals.trial_files()
+        self.assertFalse([name for name in trial if "Solo" in name])
+        self.assertNotIn("Solo", "".join(trial.values()), "two mods would each open every turn")
+
     def test_in_place_upgrade_needs_a_new_subscriber_session(self):
         self.log_fixture()
         logs = (self.modding, self.core, self.ai)
@@ -491,7 +516,9 @@ class RivalsBuild(unittest.TestCase):
         rt.execute(rivals.trial_names((install.MOD_SOURCE / "workshop_rivals_test.lua").read_text(encoding="utf-8")))
 
     def test_a_trial_build_is_the_same_mod_and_shares_no_name(self):
-        published, trial = rivals.files(), rivals.trial_files()
+        engine = solo.payload()  # not in a trial, and its agent knows both builds' names
+        published = {name: text for name, text in rivals.files().items() if name not in engine}
+        trial = rivals.trial_files()
         self.assertNotIn(rivals.MOD_ID, "".join(trial.values()))
         self.assertFalse(published.keys() & trial.keys())
         quoted = re.compile(r"""["'](C(?:IVVIS|ivvis|IVTRY)[A-Za-z0-9_]*)["']|ExposedMembers\.(\w+)|GameEvents\.(Civvis\w+)""")

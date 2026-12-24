@@ -1,4 +1,7 @@
-"""Build the standalone CIVVIS AI fix item. Only Civ VI data and scripts ship."""
+"""Build the CIVVIS AI fix item. Only Civ VI data and scripts ship.
+
+It needs no app. With the CIVVIS app running beside a Single Player game, the engine-seat
+scripts it also carries (`civ6_control/solo.py`) let the full engine play the same seats."""
 
 from __future__ import annotations
 
@@ -11,7 +14,7 @@ import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
-from civ6_control import install
+from civ6_control import install, solo
 from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
@@ -121,6 +124,13 @@ def files() -> dict[str, str]:
     # Hashed before the line is added: a file cannot hold its own digest.
     stamp = build_id(payload)
     payload["CivvisRivals.lua"] = f'local build = "{stamp}"\n' + payload["CivvisRivals.lua"]
+    # The full engine's half (`civ6_control/solo.py`): asleep unless the CIVVIS app runs
+    # beside the game, and then this item's own AI leaves the engine's seats alone. After
+    # the stamp, which names the AI that needs no app.
+    payload.update(solo.payload())
+    payload[MANIFEST] = payload[MANIFEST].replace(
+        "  </InGameActions>\n", solo.actions() + "  </InGameActions>\n").replace(
+        "  </Files>\n", solo.listed() + "  </Files>\n")
     info = ET.fromstring(payload[MANIFEST])
     if info.get("id") != MOD_ID or {f.text for f in info.iter("File")} != payload.keys() - {MANIFEST}:
         raise ValueError("AI fix manifest and payload disagree")
@@ -151,9 +161,12 @@ def trial_files() -> dict[str, str]:
     build and the published build are one build in the report. It has no setup
     screen of its own.
     """
+    engine = solo.payload()
     payload = {trial_names(name): trial_names(text) for name, text in files().items()
-               if name != "CivvisSetup.sql"}
+               if name != "CivvisSetup.sql" and name not in engine}
     manifest = trial_names(MANIFEST)
+    # The engine's seats are one mod's alone: two copies would each open every turn.
+    payload[manifest] = payload[manifest].replace(solo.actions(), "").replace(solo.listed(), "")
     info = payload[manifest].replace(MOD_ID, TRIAL_ID).replace(
         f"<Name>{NAME}</Name>", f"<Name>{NAME} (trial build)</Name>")
     info = re.sub(r"  <FrontEndActions>.*?</FrontEndActions>\n", "", info, flags=re.S)
