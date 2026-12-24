@@ -23,7 +23,13 @@
 //!
 //! A **live Civilization VI board** has nobody to split with either: its other
 //! seats are the host's players. That seat keeps the order the split replaced
-//! ([`AdvancedAi::opening_among_strangers`]).
+//! ([`AdvancedAi::opening_among_strangers`]). Above Prince with Diplomacy
+//! closed and four or more civilizations it opens on Religion, or on Culture
+//! where it cannot found one, and keeps that Religion while a rival holds to
+//! another: rivals that are not after it seldom take it back. It opened on
+//! Science until 2026-12-24. On the same maps against rivals held to real ones'
+//! yields (`docs/GENE_SCREEN.md`), a seat assigned Religion, Culture or Science
+//! won 26, 13 and 4 of 60 games at Deity and 46, 42 and 31 of 60 at Emperor.
 //!
 //! In a **duel** there is nobody to split with. Religion opens it, the race won
 //! 20 to 50 turns before any other, and Diplomacy from an Industrial start on.
@@ -260,6 +266,13 @@ impl AdvancedAi {
             && !g.victory_conditions.diplomatic
             && !Self::on_level_terms(g)
             && super::battle_planner::mirrored_board(g, pid)
+    }
+
+    /// [`Self::strangers_at_a_bonus`] for a caller that has not counted the
+    /// lobby. A team plays its own order.
+    pub(super) fn races_the_hosts_bonus(g: &Game, pid: usize) -> bool {
+        Self::rivals_without_teams(g, pid)
+            .is_some_and(|rivals| Self::strangers_at_a_bonus(g, pid, rivals + 1))
     }
 
     /// Whether this seat can enter the Prophet race.
