@@ -473,6 +473,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
     // 2026-12-24: what a running project does and what starting one takes.
     // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
     // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
@@ -481,7 +483,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:60cb09629aff3d16"
+        "fnv1a64:27ee89a919317168"
     );
 }
 
