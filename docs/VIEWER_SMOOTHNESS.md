@@ -3793,7 +3793,9 @@ browser A/B benchmarked on `/test`):
   `drawPlanetStrategicRoads`, `drawPlanetCoastlines`, `drawPlanetFrontiers`,
   `drawPlanetStrategicCliffs`, `drawPlanetStrategicRivers`, `drawPlanetFallout`)
   and face/patch geometry helper runs purely over explicit `(ctx, entries, env)`
-  without mutating global `cx` or reading implicit globals.
+  without mutating global `cx` or reading implicit globals. The page fetches it
+  only when it was asked for the worker: for its first hours `index.html` named
+  it, and every visit downloaded 7.4 KB, one of its 14 scripts, that it never ran.
 - **Dedicated worker (`web/assets/ground_bake_worker.js`):** Receives cell
   topology once per world (`initWorld`) and incremental 8-field slim tile deltas
   plus dirty patch rects per turn (`bakePatches`), paints onto one reusable

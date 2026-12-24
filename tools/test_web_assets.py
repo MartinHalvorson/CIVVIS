@@ -63,12 +63,13 @@ def page_scripts() -> list[str]:
 
 
 def worker_scripts() -> list[str]:
-    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts."""
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts,
+    and the `*_shared.js` one a page fetches when it is asked to use the worker."""
     found: set[str] = set()
     for name in page_scripts():
         path = ASSETS / name
         if path.is_file():
-            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_worker\.js)"',
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_(?:worker|shared)\.js)"',
                                     path.read_text(encoding="utf-8")))
     return sorted(found)
 
