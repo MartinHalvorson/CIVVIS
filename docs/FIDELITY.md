@@ -869,7 +869,7 @@ Eleven people already here gave a stand-in and now give what they ship:
 | Melitta Bentz | a Trade Route | and 25% more Tourism over Trade Routes |
 | Joan of Arc | a promotion | a Relic |
 | John Monash | an Army | a promotion |
-| Dwight Eisenhower | an Army | 5% Production toward military units |
+| Dwight Eisenhower | an Army | 5% Production toward military units, in the cities the empire has at that moment |
 | Douglas MacArthur | 1 Oil a turn | and a Tank |
 | Ahmad Shah Massoud | an Army | a Modern AT |
 | Chester Nimitz | an Armada | a Submarine, 1 Oil a turn, 20% toward naval raiders |
@@ -942,7 +942,7 @@ the table's database says, and what we do:
 
 | individual | what the action does |
 |---|---|
-| Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food in every happy city, +4% in every ecstatic one. The host's own band went from 10% to 12% the turn after he was used (`civvis-20261223T060358Z`, turn 83) |
+| Ibn Khaldun (sci) | 2 Housing and 1 Amenity for good in a city with a Campus; +2% of the five yields other than Food while a city is happy, +4% in ecstasy, in the cities the empire has at that moment (`RunOnce`). The host's own band was 10% before he was used and 12% after (`civvis-20261223T060358Z`, turn 83), and stayed at 10% and 20% in Phanom Rung, founded on turn 88 |
 | Shah Jahan (eng) | buys what a Wonder still needs at 2 Gold a point, as far as the treasury goes |
 | Mimar Sinan (eng) | every Industrial Zone finished later claims the tiles around it |
 | Kenzo Tange (eng) | one city's districts pay their adjacency in Tourism too, Gold and Faith at half |

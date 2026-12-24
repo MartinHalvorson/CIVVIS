@@ -3491,7 +3491,6 @@ impl Game {
                 (0x1006, "great_person:strategic_destination_trade_gold"),
                 (0x1007, "emergency_city_state_route_gold"),
                 (0x1008, "great_person:factory_production"),
-                (0x1009, "great_person:happiness_yield_pct"),
             ] {
                 if let Some(&v) = player.counters.get(key) {
                     h.u64(tag);

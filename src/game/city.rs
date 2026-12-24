@@ -8299,10 +8299,11 @@ impl Game {
         // Ibn Khaldun, `EFFECT_ADJUST_CITY_HAPPINESS_YIELD` on five yields and
         // not on Food: 2% where a city is happy and 4% where it is ecstatic.
         // The host's own band went from 10% to 12% the turn after Mahendraparvata
-        // used him (civvis-20261223T060358Z, turn 83).
-        if player.counters.has_happiness_rules() {
-            let khaldun = self.great_person_bonus(city.owner, "great_person:happiness_yield_pct")
-                * self.happiness_scale(city);
+        // used him (civvis-20261223T060358Z, turn 83). Phanom Rung, founded on
+        // turn 88, stayed at 10% and 20%.
+        if city.keepsakes.happiness_yield_pct != 0 {
+            let khaldun =
+                f64::from(city.keepsakes.happiness_yield_pct) * self.happiness_scale(city);
             pct.science += khaldun;
             pct.culture += khaldun;
             pct.faith += khaldun;

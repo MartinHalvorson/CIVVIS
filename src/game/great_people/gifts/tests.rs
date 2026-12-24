@@ -656,9 +656,12 @@ fn ibn_khaldun_helps_one_city_and_every_happy_one() {
         stored.keepsakes.amenities += (surplus - content) as i16;
         let with = game.city_yields(city);
         let mut plain = game.clone();
-        plain.players[0]
-            .counters
-            .remove("great_person:happiness_yield_pct");
+        plain
+            .cities
+            .get_mut(&city)
+            .unwrap()
+            .keepsakes
+            .happiness_yield_pct = 0;
         let without = plain.city_yields(city);
         let band = 100.0 * Game::amenity_yield_mult_for(surplus);
         for (paid, base) in [
@@ -850,6 +853,42 @@ fn what_generals_and_admirals_teach_a_whole_army() {
     assert_eq!(state(&game), (true, false, before.2 + 1, before.3));
 }
 
+/// `RunOnce`: Phanom Rung, founded five turns after Khmer used Ibn Khaldun, had
+/// 10% while it was happy and 20% in ecstasy, where Indrapura had 12%.
+#[test]
+fn a_city_founded_later_has_no_part_in_what_every_city_got() {
+    for (id, district) in [
+        ("ibn_khaldun", "campus"),
+        ("dwight_eisenhower", "encampment"),
+    ] {
+        let (mut game, first) = offer(id, &[district]);
+        let found = |game: &mut Game, steps: i32| {
+            let at = game
+                .map
+                .tiles
+                .values()
+                .filter(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                .map(|tile| tile.pos)
+                .find(|&at| {
+                    game.cities
+                        .values()
+                        .all(|city| game.wdist(at, city.pos) >= steps)
+                })
+                .expect("room for another city");
+            game.found_city_for(0, at, None)
+        };
+        let second = found(&mut game, 4);
+        retire(&mut game, id);
+        let third = found(&mut game, 4);
+        let kept = |city: u32| {
+            let kept = &game.cities[&city].keepsakes;
+            kept.happiness_yield_pct + kept.military_unit_production_pct
+        };
+        let gift = if id == "ibn_khaldun" { 2 } else { 5 };
+        assert_eq!([first, second, third].map(kept), [gift, gift, 0], "{id}");
+    }
+}
+
 #[test]
 fn a_live_board_is_told_what_the_new_people_left() {
     let (mut game, city) = offer("homer", &[]);
@@ -871,12 +910,12 @@ fn a_live_board_is_told_what_the_new_people_left() {
                 ("ibn_khaldun".into(), at),
                 ("marina_raskova".into(), at),
                 ("stamford_raffles".into(), at),
+                ("dwight_eisenhower".into(), at),
             ],
         );
     }
     let counters = &game.players[0].counters;
     for (key, amount) in [
-        ("happiness_yield_pct", 2),
         ("naval_sight", 1),
         ("naval_ocean_access", 1),
         ("naval_combat_strength", 3),
@@ -888,5 +927,9 @@ fn a_live_board_is_told_what_the_new_people_left() {
     assert_eq!(
         (kept.housing, kept.amenities, kept.air_slots, kept.loyalty),
         (2, 1, 1, 10)
+    );
+    assert_eq!(
+        (kept.happiness_yield_pct, kept.military_unit_production_pct),
+        (2, 5)
     );
 }

@@ -538,10 +538,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
-    // happiness yields among them. Only Gran Colombia's ten are left out.
+    // happiness yields among them. Only Gran Colombia's ten are left out. What
+    // Khaldun and Eisenhower give goes to the cities of that moment.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1d46e8573449127d"
+        "fnv1a64:46c75983b51852a2"
     );
 }
 

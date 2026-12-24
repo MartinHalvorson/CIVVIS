@@ -87,6 +87,12 @@ impl Game {
                 self.leave_keepsakes(city, gifts);
             }
         }
+        if !gifts.every_city.is_empty() {
+            for city in self.player_city_ids(pid) {
+                let city = self.cities.get_mut(&city).unwrap();
+                city.keepsakes.add(&gifts.every_city);
+            }
+        }
         let unit = gifts
             .unit
             .or_else(|| self.newest_unit_of_class(pid, gifts.unit_class.as_deref()?));
@@ -233,19 +239,25 @@ impl Game {
     }
 
     /// Give a live seat's cities what the people used in them left there. Set,
-    /// not added: a board is told about everybody again on every turn.
+    /// not added: a board is told about everybody again on every turn. It is
+    /// not told which cities we had when somebody gave to all of them, so the
+    /// ones we got since have it here too.
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {
         let mut kept: BTreeMap<u32, CityKeepsakes> = BTreeMap::new();
+        let mut everywhere = CityKeepsakes::default();
         for (name, position) in used {
             let Some(gifts) = self
                 .rules
                 .great_people
                 .get(name.as_str())
                 .and_then(|person| person.gifts.as_deref())
-                .filter(|gifts| !gifts.keeps.is_empty())
             else {
                 continue;
             };
+            everywhere.add(&gifts.every_city);
+            if gifts.keeps.is_empty() {
+                continue;
+            }
             let city = self
                 .map
                 .get(*position)
@@ -256,7 +268,8 @@ impl Game {
             }
         }
         for city in self.player_city_ids(pid) {
-            let keeps = kept.get(&city).copied().unwrap_or_default();
+            let mut keeps = kept.get(&city).copied().unwrap_or_default();
+            keeps.add(&everywhere);
             if self.cities[&city].keepsakes != keeps {
                 self.cities.get_mut(&city).unwrap().keepsakes = keeps;
             }
