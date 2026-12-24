@@ -971,19 +971,30 @@ impl AdvancedAi {
             return false;
         }
         let max_price = g.game_speed.scale(PASS_BUYOUT_MAX_BASE_COST);
-        // (is_war, pass, Reverse(rival_dist), Reverse(cost_centis), Reverse(cid), Reverse(pos), cid, pos, cost, ring)
-        let mut best: Option<(
-            bool,
-            f64,
-            std::cmp::Reverse<i32>,
-            std::cmp::Reverse<i64>,
-            std::cmp::Reverse<u32>,
-            std::cmp::Reverse<Pos>,
-            u32,
-            Pos,
-            f64,
-            i32,
-        )> = None;
+        struct PassBuyoutPick {
+            is_war: bool,
+            pass: f64,
+            rival_dist: std::cmp::Reverse<i32>,
+            cost_centis: std::cmp::Reverse<i64>,
+            cid_key: std::cmp::Reverse<u32>,
+            pos_key: std::cmp::Reverse<Pos>,
+            cid: u32,
+            pos: Pos,
+            cost: f64,
+            ring: i32,
+        }
+        impl PassBuyoutPick {
+            fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
+                self.is_war
+                    .cmp(&other.is_war)
+                    .then_with(|| self.pass.total_cmp(&other.pass))
+                    .then_with(|| self.rival_dist.cmp(&other.rival_dist))
+                    .then_with(|| self.cost_centis.cmp(&other.cost_centis))
+                    .then_with(|| self.cid_key.cmp(&other.cid_key))
+                    .then_with(|| self.pos_key.cmp(&other.pos_key))
+            }
+        }
+        let mut best: Option<PassBuyoutPick> = None;
         for cid in city_ids {
             let Some(city) = g.cities.get(&cid) else {
                 continue;
@@ -1049,8 +1060,9 @@ impl AdvancedAi {
                     return false;
                 }
                 let war_ok = at_war && Self::a_war_major_can_use(g, pid, pos);
-                let prewar_ok =
-                    !is_capital && has_prewar && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
+                let prewar_ok = !is_capital
+                    && has_prewar
+                    && Self::prewar_major_threat_for_pass(g, pid, pos).is_some();
                 war_ok || prewar_ok
             });
             if already_owns_pass {
@@ -1106,33 +1118,33 @@ impl AdvancedAi {
                     continue;
                 }
                 let cost_centis = (cost * 100.0).round() as i64;
-                let cand = (
+                let cand = PassBuyoutPick {
                     is_war,
                     pass,
-                    std::cmp::Reverse(rival_dist),
-                    std::cmp::Reverse(cost_centis),
-                    std::cmp::Reverse(cid),
-                    std::cmp::Reverse(pos),
+                    rival_dist: std::cmp::Reverse(rival_dist),
+                    cost_centis: std::cmp::Reverse(cost_centis),
+                    cid_key: std::cmp::Reverse(cid),
+                    pos_key: std::cmp::Reverse(pos),
                     cid,
                     pos,
                     cost,
                     ring,
-                );
-                if best.as_ref().is_none_or(|old| {
-                    cand.0
-                        .cmp(&old.0)
-                        .then_with(|| cand.1.total_cmp(&old.1))
-                        .then_with(|| cand.2.cmp(&old.2))
-                        .then_with(|| cand.3.cmp(&old.3))
-                        .then_with(|| cand.4.cmp(&old.4))
-                        .then_with(|| cand.5.cmp(&old.5))
-                        .is_gt()
-                }) {
+                };
+                if best.as_ref().is_none_or(|old| cand.score_cmp(old).is_gt()) {
                     best = Some(cand);
                 }
             }
         }
-        let Some((is_war, pass, _, _, _, _, cid, pos, cost, ring)) = best else {
+        let Some(PassBuyoutPick {
+            is_war,
+            pass,
+            cid,
+            pos,
+            cost,
+            ring,
+            ..
+        }) = best
+        else {
             return false;
         };
         if g.apply(

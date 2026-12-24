@@ -1895,19 +1895,35 @@ impl AdvancedAi {
                 }
             }
             if blocked == 0 {
-                let mut best_blocker: Option<(
-                    usize,
-                    i64,
-                    usize,
-                    std::cmp::Reverse<u8>,
-                    i64,
-                    std::cmp::Reverse<i64>,
-                    std::cmp::Reverse<i32>,
-                    std::cmp::Reverse<Pos>,
-                    std::cmp::Reverse<u32>,
-                    u32,
-                    Pos,
-                )> = None;
+                #[derive(Clone, Copy)]
+                struct BreachBlockerPick {
+                    direct_entry_blocked: usize,
+                    tile_def_tenths: i64,
+                    blocked_count: usize,
+                    rank: std::cmp::Reverse<u8>,
+                    eff_def: i64,
+                    death_bps: std::cmp::Reverse<i64>,
+                    step_dist: std::cmp::Reverse<i32>,
+                    tile_key: std::cmp::Reverse<Pos>,
+                    uid_key: std::cmp::Reverse<u32>,
+                    uid: u32,
+                    tile: Pos,
+                }
+                impl BreachBlockerPick {
+                    fn score_cmp(&self, other: &Self) -> std::cmp::Ordering {
+                        self.direct_entry_blocked
+                            .cmp(&other.direct_entry_blocked)
+                            .then_with(|| self.tile_def_tenths.cmp(&other.tile_def_tenths))
+                            .then_with(|| self.blocked_count.cmp(&other.blocked_count))
+                            .then_with(|| self.rank.cmp(&other.rank))
+                            .then_with(|| self.eff_def.cmp(&other.eff_def))
+                            .then_with(|| self.death_bps.cmp(&other.death_bps))
+                            .then_with(|| self.step_dist.cmp(&other.step_dist))
+                            .then_with(|| self.tile_key.cmp(&other.tile_key))
+                            .then_with(|| self.uid_key.cmp(&other.uid_key))
+                    }
+                }
+                let mut best_blocker: Option<BreachBlockerPick> = None;
                 for &tile in &approach_tiles {
                     let direct_entry_blocked = melee_capturers
                         .iter()
@@ -1924,8 +1940,7 @@ impl AdvancedAi {
                         .iter()
                         .min_by_key(|threat| (g.wdist(tile, threat.pos), threat.pos))
                     {
-                        if g.wdist(tile, facing.pos) == 1
-                            && g.map.has_river_edge(tile, facing.pos)
+                        if g.wdist(tile, facing.pos) == 1 && g.map.has_river_edge(tile, facing.pos)
                         {
                             tile_def += super::napoleon_maxims::RIVER_CROSSING_DEFENCE;
                         }
@@ -1955,28 +1970,31 @@ impl AdvancedAi {
                         ) * 100.0)
                             .round() as i64;
                         let death_bps = (death * 10_000.0).round() as i64;
-                        let key = (
+                        let cand = BreachBlockerPick {
                             direct_entry_blocked,
                             tile_def_tenths,
                             blocked_count,
-                            std::cmp::Reverse(rank),
+                            rank: std::cmp::Reverse(rank),
                             eff_def,
-                            std::cmp::Reverse(death_bps),
-                            std::cmp::Reverse(g.wdist(unit.pos, tile)),
-                            std::cmp::Reverse(tile),
-                            std::cmp::Reverse(uid),
-                        );
-                        if best_blocker.as_ref().is_none_or(|old| {
-                            key > (old.0, old.1, old.2, old.3, old.4, old.5, old.6, old.7, old.8)
-                        }) {
-                            best_blocker = Some((
-                                key.0, key.1, key.2, key.3, key.4, key.5, key.6, key.7, key.8, uid,
-                                tile,
-                            ));
+                            death_bps: std::cmp::Reverse(death_bps),
+                            step_dist: std::cmp::Reverse(g.wdist(unit.pos, tile)),
+                            tile_key: std::cmp::Reverse(tile),
+                            uid_key: std::cmp::Reverse(uid),
+                            uid,
+                            tile,
+                        };
+                        if best_blocker
+                            .as_ref()
+                            .is_none_or(|old| cand.score_cmp(old).is_gt())
+                        {
+                            best_blocker = Some(cand);
                         }
                     }
                 }
-                if let Some((_, _, _, _, _, _, _, _, _, pick, tile)) = best_blocker {
+                if let Some(BreachBlockerPick {
+                    uid: pick, tile, ..
+                }) = best_blocker
+                {
                     let arrived = g.units[&pick].pos == tile
                         || (g
                             .apply(
