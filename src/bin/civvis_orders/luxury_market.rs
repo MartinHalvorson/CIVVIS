@@ -513,7 +513,7 @@ mod tests {
     }
 
     #[test]
-    fn a_luxury_goes_first_and_never_on_the_second_market_turn() {
+    fn a_luxury_goes_first_and_a_strategic_lot_first_on_the_second_turn() {
         let mut state = armoury();
         state.luxury_counts = Some([("RESOURCE_SILK".into(), 2.0)].into());
         state.rivals[1]
