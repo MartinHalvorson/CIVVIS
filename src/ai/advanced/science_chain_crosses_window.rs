@@ -67,8 +67,7 @@ impl AdvancedAi {
         if g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && Self::science_denial_stages(g, rival.id) > 0
         }) {
             return true;
@@ -77,9 +76,7 @@ impl AdvancedAi {
         g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.shares_the_win(pid, rival.id)
                 && g.has_met(pid, rival.id)
                 && (Self::science_denial_pad(g, pid, rival.id).is_some()

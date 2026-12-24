@@ -75,7 +75,7 @@ class ReplayStorageTests(unittest.TestCase):
         os.mkfifo(self.events)
         self.reads.write_bytes(self.payload)
         with mock.patch.object(replay.sys, "platform", "darwin"), mock.patch.object(
-                replay, "_file_sha", wraps=replay._file_sha) as hashed:
+                replay, "sha256_file", wraps=replay.sha256_file) as hashed:
             self.share()
         self.assertNotIn(mock.call(self.events), hashed.call_args_list)
         self.assertTrue(stat.S_ISFIFO(self.events.stat().st_mode))

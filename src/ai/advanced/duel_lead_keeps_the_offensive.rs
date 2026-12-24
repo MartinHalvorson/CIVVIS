@@ -69,7 +69,7 @@ pub(super) const DUEL_LEAD_POWER_RATIO: f64 = 1.25;
 /// Whether `pid` plays in a two-civilization world: the roster holds exactly
 /// two majors, alive or not, and `pid` is one of them.
 pub(super) fn two_major_world(g: &Game, pid: usize) -> bool {
-    let majors = |p: &crate::game::Player| !p.is_minor && !p.is_barbarian && !p.is_free_city;
+    let majors = |p: &crate::game::Player| p.is_major();
     g.players.get(pid).is_some_and(majors) && g.players.iter().filter(|p| majors(p)).count() == 2
 }
 

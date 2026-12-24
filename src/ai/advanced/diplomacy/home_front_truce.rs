@@ -25,15 +25,9 @@ impl AdvancedAi {
             || !g
                 .players
                 .get(rival)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                .is_some_and(|p| p.alive && p.is_major())
             || !g.players.iter().any(|p| {
-                p.id != pid
-                    && p.id != rival
-                    && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
-                    && !p.is_free_city
-                    && g.is_at_war(pid, p.id)
+                p.id != pid && p.id != rival && p.alive && p.is_major() && g.is_at_war(pid, p.id)
             })
             || self.home_front_truce_bars_peace(g, pid, rival)
             || self

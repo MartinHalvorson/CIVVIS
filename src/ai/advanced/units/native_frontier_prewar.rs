@@ -74,9 +74,10 @@ impl AdvancedAi {
         if capital.hp < CITY_MAX_HP
             || Self::capital_watch_seen(g, pid, capital.pos, 2)
                 .any(|u| frontier_soldier(g, u, true) && g.host_observed.contains(&u.pos))
-            || g.players.iter().enumerate().any(|(rival, p)| {
-                !p.is_minor && !p.is_barbarian && !p.is_free_city && g.is_at_war(pid, rival)
-            })
+            || g.players
+                .iter()
+                .enumerate()
+                .any(|(rival, p)| p.is_major() && g.is_at_war(pid, rival))
         {
             return None;
         }

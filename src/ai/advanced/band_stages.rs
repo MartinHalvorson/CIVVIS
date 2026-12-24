@@ -33,8 +33,7 @@ pub(super) fn band_stages(g: &Game, pid: usize) -> BTreeSet<Pos> {
             let owner = &g.players[city.owner];
             city.owner != pid
                 && owner.alive
-                && !owner.is_minor
-                && !owner.is_barbarian
+                && owner.is_major()
                 && g.has_met(pid, city.owner)
                 && g.players[pid].explored.contains(pos)
                 && !g.is_at_war(pid, city.owner)

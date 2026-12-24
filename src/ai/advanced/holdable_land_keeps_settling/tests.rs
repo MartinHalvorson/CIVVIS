@@ -334,7 +334,7 @@ fn a_district_under_half_built_gives_way_and_one_past_half_keeps_its_queue() {
         "a quarter built gives way"
     );
     assert!(
-        !AdvancedAi::early_settler_may_displace(&game, 0, capital),
+        !AdvancedAi::queue_head_may_give_way(&game, 0, capital),
         "the early floor keeps any invested district"
     );
     game.cities.get_mut(&capital).unwrap().production = 0.75 * cost;

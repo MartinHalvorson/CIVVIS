@@ -227,9 +227,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && !confirmed.contains(&rival.id)

@@ -332,7 +332,7 @@ impl AdvancedAi {
     fn score_take_leader(g: &Game, pid: usize) -> Option<usize> {
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.alive && p.is_major())
             .max_by_key(|p| (g.score(p.id), std::cmp::Reverse(p.id)))
             .map(|p| p.id)
     }
