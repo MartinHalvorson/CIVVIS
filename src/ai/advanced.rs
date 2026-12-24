@@ -15707,6 +15707,12 @@ impl AdvancedAi {
                 if purchased_units >= unit_purchase_limit && matches!(&item, Item::Unit { .. }) {
                     continue;
                 }
+                if let Item::Building { building } = &item {
+                    let dig_wanted = self.dig_museum_bonus(g, pid, *building) > 0.0;
+                    if self.base.buys_the_wrong_museum(g, pid, city, *building, dig_wanted) {
+                        continue;
+                    }
+                }
                 purchase_options.push((action, city, item));
             }
             let score_context = PurchaseScoreContext {
