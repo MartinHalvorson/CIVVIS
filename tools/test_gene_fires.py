@@ -277,8 +277,8 @@ class CapturedActionPairs(unittest.TestCase):
         self.assertEqual(flat, [])
 
     def test_an_archive_the_checkout_left_out_is_brought_and_a_missing_one_is_not(self):
-        """`collaboration-policy` and `repository-ratchets` check out without
-        the archives (`tools/checkout_reports.py`)."""
+        """`repository-ratchets` checks out without the archives
+        (`tools/checkout_reports.py`)."""
         held = {}
 
         def take_away(artifact):
