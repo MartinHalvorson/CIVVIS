@@ -79,8 +79,7 @@ fn a_rolled_wonder_keeps_every_rule_of_the_script() {
                     assert_eq!(tile.terrain == "lake", spec.lake, "{at}: {}", tile.terrain);
                     for beside in wm.neighbors(*position) {
                         let other = &wm.tiles[&beside];
-                        if other.feature == Some(*name) || other.feature.as_deref() == Some("ice")
-                        {
+                        if other.feature == Some(*name) || other.feature.as_deref() == Some("ice") {
                             continue;
                         }
                         assert!(
@@ -92,7 +91,9 @@ fn a_rolled_wonder_keeps_every_rule_of_the_script() {
                 }
                 for (other, theirs) in &found {
                     if other != name {
-                        for (a, b) in tiles.iter().flat_map(|a| theirs.iter().map(move |b| (a, b)))
+                        for (a, b) in tiles
+                            .iter()
+                            .flat_map(|a| theirs.iter().map(move |b| (a, b)))
                         {
                             let gap = wm.distance(*a, *b);
                             assert!(gap >= 8, "{name} and {other} are {gap} apart, seed {seed}");
@@ -271,7 +272,11 @@ fn four_wonders_and_no_salt_lake_water_the_land_beside_them() {
     let mut tile = Tile::new((0, 0));
     tile.terrain = crate::name!("lake");
     assert!(rules.is_fresh_water_source(&tile));
-    for (name, waters) in [("crater_lake", true), ("dead_sea", false), ("lake_retba", false)] {
+    for (name, waters) in [
+        ("crater_lake", true),
+        ("dead_sea", false),
+        ("lake_retba", false),
+    ] {
         assert!(rules.features[name].lake);
         tile.feature = Some(name.into());
         assert_eq!(rules.is_fresh_water_source(&tile), waters, "{name}");

@@ -253,9 +253,7 @@ fn earth_footprint(
                 .is_none_or(|feature| !feature.natural_wonder)
     };
     let is_open = |tile: &Tile| {
-        is_sea(tile) == wants_water
-            && unclaimed(tile)
-            && !(placement.no_river && tile.has_river())
+        is_sea(tile) == wants_water && unclaimed(tile) && !(placement.no_river && tile.has_river())
     };
     let toward = earth_direction(longitude, latitude);
     let home = nearest_tile(wm, longitude, latitude);
@@ -582,16 +580,12 @@ fn headings(wm: &WorldMap, shape: WonderShape, anchor: Pos) -> Vec<usize> {
         // With the hex clockwise from it, south-west.
         WonderShape::PointingUp => vec![SOUTH_EAST],
         WonderShape::Shore => vec![SOUTH_EAST, EAST, NORTH_EAST],
-        WonderShape::Causeway => vec![
-            SOUTH_WEST, SOUTH_EAST, WEST, EAST, NORTH_WEST, NORTH_EAST,
-        ],
+        WonderShape::Causeway => vec![SOUTH_WEST, SOUTH_EAST, WEST, EAST, NORTH_WEST, NORTH_EAST],
         // Each with the hex clockwise from it.
-        WonderShape::CoastalTriangle => vec![
-            SOUTH_EAST, EAST, SOUTH_WEST, WEST, NORTH_EAST, NORTH_WEST,
-        ],
-        _ => vec![
-            NORTH_EAST, EAST, SOUTH_EAST, SOUTH_WEST, WEST, NORTH_WEST,
-        ],
+        WonderShape::CoastalTriangle => {
+            vec![SOUTH_EAST, EAST, SOUTH_WEST, WEST, NORTH_EAST, NORTH_WEST]
+        }
+        _ => vec![NORTH_EAST, EAST, SOUTH_EAST, SOUTH_WEST, WEST, NORTH_WEST],
     }
 }
 

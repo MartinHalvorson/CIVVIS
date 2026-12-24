@@ -537,9 +537,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
+    // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
+    // gives fresh water give it here, and the ones its script lays out in a
+    // shape of their own name that shape.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:89b08982893fe45d"
+        "fnv1a64:9091c505f64e67a0"
     );
 }
 
