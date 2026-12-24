@@ -3016,3 +3016,20 @@ The engine before this change measures **17,538 decisions /
 `0x4d81_d5bb_e9f8_d478`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v81 (2026-12-24) — a village teaches the earliest era first
+
+Four rules corrections, three of them in what a tribal village gives
+(`src/game/goody_huts.rs`). Its free Eurekas and Inspirations come from the
+earliest era that still has a boost to give, not from the whole tree. Its free
+unit no longer stands on the finder's tile when that layer is full. A reward's
+opening turn shrinks with the game speed. The fourth drops the policy card of a
+slot lost with a Wonder's city (`src/game/city_capture.rs`) and keeps the cards
+that still fit (`src/game/congress.rs`). The anchor's scouts enter the same
+villages as everyone's.
+
+The engine before this change measures **17,568 decisions /
+`0x4d81_d5bb_e9f8_d478`**. The corrected engine measures **17,581 decisions /
+`0xa630_8d84_a076_d4c8`**, with or without the game-speed rule. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
