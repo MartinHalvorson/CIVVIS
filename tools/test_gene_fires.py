@@ -242,7 +242,7 @@ class CapturedActionPairs(unittest.TestCase):
         return {"complete": True, "reads": [{"complete": True, "bytes": 123,
                 "sha256": "a" * 64, "arms": [off, on]}]}
 
-    def evidence(self, record, artifact_change=None, corrupt=False, then=()):
+    def evidence(self, record, artifact_change=None, corrupt=False, then=(), before_reading=None):
         """What the screens say of `record`, and of the records `then` that
         the same screen names after it."""
         with TemporaryDirectory() as tmp:
@@ -267,12 +267,34 @@ class CapturedActionPairs(unittest.TestCase):
             if corrupt:
                 archive.write_bytes(archive.read_bytes() + b"changed")
             with mock.patch.object(gene_fires, "ROOT", root), mock.patch.object(gene_fires, "SCREENS", screens):
+                if before_reading:
+                    before_reading(artifact)
                 return gene_fires.firing_evidence()
 
     def test_raw_changed_order_proves_recorded_activation(self):
         fired, flat = self.evidence(self.record())
         self.assertIn("new", fired)
         self.assertEqual(flat, [])
+
+    def test_an_archive_the_checkout_left_out_is_brought_and_a_missing_one_is_not(self):
+        """`collaboration-policy` and `repository-ratchets` check out without
+        the archives (`tools/checkout_reports.py`)."""
+        held = {}
+
+        def take_away(artifact):
+            path = gene_fires.ROOT / artifact["archive"]["path"]
+            held[path.name] = path.read_bytes()
+            path.unlink()
+
+        def evidence(left_out):
+            with mock.patch.object(gene_fires.checkout_reports, "left_out", side_effect=lambda root, *folders: left_out if folders else []), \
+                    mock.patch.object(gene_fires.checkout_reports, "bring",
+                                      side_effect=lambda root, paths: [(root / path).write_bytes(held[path]) for path in paths]):
+                return self.evidence(self.record(), before_reading=take_away)
+
+        self.assertIn("new", evidence(["raw.tar.xz"])[0])
+        with self.assertRaises(SystemExit):
+            evidence([])
 
     def test_identical_orders_or_only_journal_changes_do_not_prove_activation(self):
         record = self.record()

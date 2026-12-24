@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Bring the self-play reports a job reads into a checkout that left them out.
+"""Bring the evidence a job reads into a checkout that left it out.
 
 A batch of self-play publishes a report every 50 minutes. On 2026-12-24 there
 were 231 of them under `docs/gene_screens/`, 1.1 GB of the 2 GB a checkout
-wrote, growing by 100 MB a day, and the tooling opens 23. So
-`collaboration-policy` and `repository-ratchets` leave out
-`docs/gene_screens/*-standard-continuous-*.json` and then run this, which
-checks out the ones they need:
+wrote, growing by 100 MB a day, and the tooling opens 23. The compressed
+archives of `docs/eval/` were another 557 MB, and on a pull request it opens
+none. So `collaboration-policy` and `repository-ratchets` leave both out
+(`LEFT_OUT`) and then run this, which checks out the ones they need:
 
 * those `docs/gene_ledger.json` names, which `genes.py` holds the ledger to;
 * the newest that hold the evidence rule's games (`tools/evidence_floor.py`)
@@ -16,14 +16,14 @@ checks out the ones they need:
   passes a file it could not see.
 
 The list is a saving and not a promise: the two readers that go back through
-the reports as far as they need, the fires gate and the evidence rule, bring
-the rest themselves before they give an answer that an absent report could
+the evidence as far as they need, the fires gate and the evidence rule, bring
+what else they come to before they give an answer that an absent file could
 change. On a checkout with everything in it this does nothing. A file deleted
 by hand is not one the checkout left out, and is never brought back.
 
 Usage:
     python3 tools/checkout_reports.py          # what the jobs read
-    python3 tools/checkout_reports.py --all    # every one
+    python3 tools/checkout_reports.py --all    # everything left out
 """
 
 from __future__ import annotations
@@ -42,8 +42,9 @@ sys.path.insert(0, str(ROOT / "tools"))
 import evidence_floor  # noqa: E402
 
 FOLDER = "docs/gene_screens"
+ARCHIVES = "docs/eval"
 #: What the two jobs' `sparse-checkout` leaves out.
-LEFT_OUT = f"/{FOLDER}/*-standard-continuous-*.json"
+LEFT_OUT = (f"/{FOLDER}/*-standard-continuous-*.json", f"/{ARCHIVES}/**/*.xz", f"/{ARCHIVES}/**/*.gz")
 #: Seats a game has, for the games a report's name gives in seats.
 SEATS = 6
 _SEATS = re.compile(r"-(\d+)-total-seats-")
@@ -53,11 +54,12 @@ def _git(root: Path, *args: str, **kwargs) -> bytes:
     return subprocess.run(["git", "-C", str(root), *args], check=True, stdout=subprocess.PIPE, **kwargs).stdout
 
 
-def left_out(root: Path = ROOT) -> list[str]:
-    """The files under `docs/gene_screens/` this checkout was told to leave out
-    (git's `S`, skip-worktree); none outside a git checkout."""
+def left_out(root: Path = ROOT, *folders: str) -> list[str]:
+    """The files under `folders`, or else `docs/gene_screens/`, this checkout
+    was told to leave out (git's `S`, skip-worktree); none outside a git
+    checkout."""
     try:
-        told = _git(root, "ls-files", "-t", "-z", "--", FOLDER, stderr=subprocess.DEVNULL)
+        told = _git(root, "ls-files", "-t", "-z", "--", *(folders or (FOLDER,)), stderr=subprocess.DEVNULL)
     except (OSError, subprocess.CalledProcessError):
         return []
     return sorted(entry[2:] for entry in told.decode().split("\0") if entry.startswith("S "))
@@ -98,19 +100,19 @@ def bring(root: Path, paths: list[str]) -> None:
     _git(root, "config", "core.sparseCheckoutCone", "false")
     _git(root, "sparse-checkout", "add", "--stdin",
          input="".join(f"/{path}\n" for path in paths).encode())
-    still = set(paths) & set(left_out(root))
+    still = set(paths) & set(left_out(root, FOLDER, ARCHIVES))
     if still:
-        raise SystemExit(f"git left out {len(still)} report(s) it was asked for, the first {min(still)}")
+        raise SystemExit(f"git left out {len(still)} file(s) it was asked for, the first {min(still)}")
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--all", action="store_true", help="every report this checkout left out")
+    parser.add_argument("--all", action="store_true", help="everything this checkout left out")
     args = parser.parse_args()
-    absent = left_out()
+    absent = left_out(ROOT, FOLDER, ARCHIVES)
     paths = absent if args.all else needed(absent)
     bring(ROOT, paths)
-    print(f"{len(paths)} of the {len(absent)} reports this checkout left out are here now")
+    print(f"{len(paths)} of the {len(absent)} files this checkout left out are here now")
     return 0
 
 

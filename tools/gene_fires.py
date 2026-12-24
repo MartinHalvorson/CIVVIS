@@ -166,6 +166,8 @@ def captured_action_pair_fired(artifact: dict[str, Any]) -> bool:
         require(not relative.is_absolute() and ".." not in relative.parts)
         path = (ROOT / relative).resolve()
         require(path.is_relative_to(ROOT.resolve()))
+        if not path.exists() and spec["path"] in checkout_reports.left_out(ROOT, checkout_reports.ARCHIVES):
+            checkout_reports.bring(ROOT, [spec["path"]])
         raw = path.read_bytes()
         require(hashlib.sha256(raw).hexdigest() == spec["sha256"])
         names = artifact["members"]

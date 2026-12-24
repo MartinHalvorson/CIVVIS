@@ -6,9 +6,9 @@ On 2026-12-23 they were 1,765 MB of the tree's 1,920 MB, and grew by some
 to 98 s a job, 15% of all the runner time of the hour measured. A job that
 compiles Rust, checks the Lua or reads the history opens none of it.
 
-`repository-ratchets` and `collaboration-policy` read `docs/eval` and a few of
-the self-play reports (`genes.py check`, `eval_manifest.py`), so they leave out
-the reports alone and bring back the ones they read
+`repository-ratchets` and `collaboration-policy` read the notes of `docs/eval`
+and a few of the self-play reports (`eval_manifest.py`, `genes.py check`), so
+they leave out the archives and the reports and bring back the ones they read
 (`tools/checkout_reports.py`). `published-build` makes the site's pages from
 the archives and takes the whole tree.
 
@@ -51,7 +51,7 @@ LEAN = {
 }
 PATTERNS = ["/*", *(f"!/{directory}/" for directory in ARCHIVES),
             *(f"/{path}" for path in KEPT)]
-#: The jobs that leave out the self-play reports and bring back what they read.
+#: The jobs that leave out the reports and archives and bring back what they read.
 READS_SOME = (("tests.yml", "repository-ratchets"), ("collaboration-policy.yml", "collaboration-policy"))
 READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|[\"'](?:eval|gene_screens)[\"']")
 
@@ -88,7 +88,7 @@ class LeanCheckoutTests(unittest.TestCase):
         for workflow, name in READS_SOME:
             with self.subTest(workflow=workflow, job=name):
                 job = workflow_jobs(WORKFLOWS / workflow)[name]
-                self.assertEqual(sparse_patterns(job), ["/*", f"!{checkout_reports.LEFT_OUT}"])
+                self.assertEqual(sparse_patterns(job), ["/*", *(f"!{pattern}" for pattern in checkout_reports.LEFT_OUT)])
                 self.assertIn("          sparse-checkout-cone-mode: false\n", job)
                 ran = re.findall(r"python3 ((?:tools|beta)/\w+\.py)", re.sub(r"(?m)^ *#.*$", "", job))
                 self.assertEqual(ran[0], "tools/checkout_reports.py")

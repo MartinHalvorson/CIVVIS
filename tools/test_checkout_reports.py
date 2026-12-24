@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Which self-play reports a job's checkout goes back for."""
+"""Which reports and archives a job's checkout goes back for."""
 
 from __future__ import annotations
 
@@ -31,7 +31,8 @@ class Checkout(unittest.TestCase):
         self.git(origin.parent, "init", "-q", "-b", "main", str(origin))
         files = {batch(day): json.dumps({"games": 10_000, "day": day}) for day in range(1, 31)}
         files |= {"docs/gene_ledger.json": json.dumps({"sources": [{"path": batch(2)}], "reporting_batches": [{"path": batch(30)}]}),
-                  "docs/gene_screens/probe.json": "{}",
+                  "docs/gene_screens/probe.json": "{}", "docs/eval/note.md": "read", "docs/eval/evidence.json": "{}",
+                  "docs/eval/a.tar.xz": "a", "docs/eval/b.json.gz": "b", "docs/eval/deeper/c.tar.xz": "c",
                   "tools/test_old.py": f'NAME = "{batch(4).rsplit("/", 1)[-1]}"\n'}
         for name, text in files.items():
             (origin / name).parent.mkdir(parents=True, exist_ok=True)
@@ -43,7 +44,7 @@ class Checkout(unittest.TestCase):
         self.git(self.root, "config", "core.sparseCheckout", "true")
         rules = self.root / ".git" / "info" / "sparse-checkout"
         rules.parent.mkdir(exist_ok=True)
-        rules.write_text(f"/*\n!{checkout_reports.LEFT_OUT}\n", encoding="utf-8")
+        rules.write_text("/*\n" + "".join(f"!{pattern}\n" for pattern in checkout_reports.LEFT_OUT), encoding="utf-8")
         self.git(self.root, "checkout", "-q", "main")
 
     @staticmethod
@@ -53,9 +54,22 @@ class Checkout(unittest.TestCase):
     def here(self) -> set[int]:
         return {day for day in range(1, 31) if (self.root / batch(day)).exists()}
 
-    def test_the_reports_alone_are_left_out(self):
+    def test_the_batch_reports_and_the_archives_alone_are_left_out(self):
         self.assertEqual(checkout_reports.left_out(self.root), [batch(day) for day in range(1, 31)])
-        self.assertTrue((self.root / "docs/gene_screens/probe.json").exists())
+        archives = ["docs/eval/a.tar.xz", "docs/eval/b.json.gz", "docs/eval/deeper/c.tar.xz"]
+        self.assertEqual(checkout_reports.left_out(self.root, checkout_reports.ARCHIVES), archives)
+        for kept in ("docs/gene_screens/probe.json", "docs/eval/note.md", "docs/eval/evidence.json"):
+            self.assertTrue((self.root / kept).exists(), kept)
+
+    def test_an_archive_comes_back_when_the_pull_request_changes_it(self):
+        changed = self.root / "changed"
+        changed.write_text("docs/eval/b.json.gz\0", encoding="utf-8")
+        absent = checkout_reports.left_out(self.root, checkout_reports.FOLDER, checkout_reports.ARCHIVES)
+        wanted = checkout_reports.needed(absent, self.root, str(changed))
+        self.assertEqual([path for path in wanted if "eval" in path], ["docs/eval/b.json.gz"])
+        checkout_reports.bring(self.root, wanted)
+        self.assertEqual((self.root / "docs/eval/b.json.gz").read_text(encoding="utf-8"), "b")
+        self.assertFalse((self.root / "docs/eval/a.tar.xz").exists())
 
     def test_what_the_checks_read_comes_back_and_the_rest_stays_out(self):
         changed = self.root / "changed"
@@ -91,7 +105,8 @@ class Checkout(unittest.TestCase):
 
 class ThisCheckout(unittest.TestCase):
     def test_the_personal_information_check_has_every_file_it_answers_for(self):
-        self.assertEqual(set(checkout_reports.left_out()) & set(personal.answered_for()), set())
+        absent = checkout_reports.left_out(checkout_reports.ROOT, checkout_reports.FOLDER, checkout_reports.ARCHIVES)
+        self.assertEqual(set(absent) & set(personal.answered_for()), set())
 
 
 if __name__ == "__main__":

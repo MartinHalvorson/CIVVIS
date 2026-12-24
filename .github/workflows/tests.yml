@@ -442,12 +442,14 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          # Without the self-play reports: `tools/checkout_reports.py` says why.
+          # Without the evidence nobody opens: `tools/checkout_reports.py` says which.
           sparse-checkout-cone-mode: false
           sparse-checkout: |
             /*
             !/docs/gene_screens/*-standard-continuous-*.json
-      - name: Bring the self-play reports the checks read
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+      - name: Bring the evidence the checks read
         run: python3 tools/checkout_reports.py
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.

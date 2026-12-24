@@ -73,9 +73,15 @@ START_FIRST = (
 NO_TESTS_RAN = 5
 
 
-def files_at_a_time(cores: int | None) -> int:
+#: On a computer that is not a hosted runner: what one job may take of it
+#: (`heavy.sh` on the fleet's Macs gives no job more).
+SHARED_AT_MOST = 6
+
+
+def files_at_a_time(cores: int | None, hosted: bool = True) -> int:
     """How many test files to run side by side on `cores` cores: three to
-    every two.
+    every two on a hosted runner, and at most `SHARED_AT_MOST` on a computer
+    that is doing something else too.
 
     ★ ONE FILE TO A CORE LEFT MORE THAN A CORE IDLE. Some of the longest files
     wait on child processes and timers (`test_ops_win_clips.py` takes 31 s on
@@ -95,9 +101,21 @@ def files_at_a_time(cores: int | None) -> int:
     and at sixteen `test_spectator_supervisor.py` failed beside the others on
     every runner. It passes by itself, so those runs stayed green and paid
     for the file twice. No file failed that way at six or at eight.
+
+    ★ A FLEET MAC HAS THE LIVE GAME AND THE SELF-PLAY BATCH ON IT. There the
+    same rule was 27 files on 18 cores. Two such runs on 2026-12-24 took the
+    load to 38 and 40: rival turns of the live game hang above about 16, and
+    the batch's governor stopped every one of its games. Six at a time does the
+    same work in 187 s where the 27 took 104 and 139. `--jobs` is for whoever
+    has the computer to themselves.
     """
     cores = max(1, cores or 1)
-    return cores + cores // 2
+    files = cores + cores // 2
+    return files if hosted else min(files, SHARED_AT_MOST)
+
+
+def on_a_hosted_runner() -> bool:
+    return os.environ.get("GITHUB_ACTIONS") == "true"
 
 RAN = re.compile(r"^Ran (\d+) tests? in ", re.MULTILINE)
 SKIPPED = re.compile(r"^(?:OK|FAILED) \(.*?\bskipped=(\d+)", re.MULTILINE)
@@ -280,8 +298,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("files", nargs="*", metavar="FILE",
                         help="test file names or globs; default: every one")
-    parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count()),
-                        help="how many files to run at once (default: three to every two cores)")
+    parser.add_argument("--jobs", type=int, default=files_at_a_time(os.cpu_count(), on_a_hosted_runner()),
+                        help="how many files to run at once (default: three to every two cores on a "
+                             f"hosted runner, at most {SHARED_AT_MOST} anywhere else)")
     parser.add_argument("--list", action="store_true",
                         help="print the files that would run, and stop")
     args = parser.parse_args(argv)
