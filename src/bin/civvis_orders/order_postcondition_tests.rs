@@ -4,6 +4,34 @@ use civvis::mirror::{
     StateTradeRoute, StateUnit, TilesChunk,
 };
 
+/// The source of everything that writes an order: `civvis_orders.rs` and the
+/// modules beside it, so that an order moved into a module of its own is still
+/// seen. Left out are the tests, and `verification.rs`, whose `kind`s are
+/// verdicts.
+fn order_writers() -> String {
+    let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+    let mut source = include_str!("../civvis_orders.rs").to_string();
+    let mut folders = vec![bin.join("civvis_orders")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("the bridge's modules are readable") {
+            let path = entry.expect("a readable folder entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".rs")
+                && !name.ends_with("tests.rs")
+                && name != "verification.rs"
+            {
+                source.push('\n');
+                source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
+            }
+        }
+    }
+    source
+}
+
 fn order(
     kind: &str,
     subject: Option<i64>,
@@ -1873,7 +1901,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     // above one. Both are read. Comments are stripped first — they quote
     // verbs, and they quote ordinary shouted words too ("ZERO captures"),
     // which a bare literal scan cannot tell apart.
-    let source = include_str!("../civvis_orders.rs");
+    let source = order_writers();
     let code: String = source
         .lines()
         .map(|line| match line.find("//") {
@@ -2522,8 +2550,8 @@ fn native_war_type_permissions_reopen_only_the_exact_refused_type() {
 
 #[test]
 fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
-    // Discover, never list: every `kind: "..."` literal this file can emit.
-    let source = include_str!("../civvis_orders.rs");
+    // Discover, never list: every `kind: "..."` literal the bridge can emit.
+    let source = order_writers();
     let mut kinds: std::collections::BTreeSet<&str> = Default::default();
     // An `Order` literal is `kind: <expr>, subject: ...`; the expression is
     // a string literal or an `if` choosing between literals (`purchase` /
@@ -2531,7 +2559,8 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     // comparison operand (`== "faith"`) names a kind.
     for (index, _) in source.match_indices("kind: ") {
         let rest = &source[index + 6..];
-        let Some(end) = rest.find("subject:") else {
+        // Up to the next field, `subject: …` or the shorthand `subject,`.
+        let Some(end) = rest.find("subject") else {
             continue;
         };
         let expr = &rest[..end];
