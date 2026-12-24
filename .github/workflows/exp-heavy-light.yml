@@ -1,8 +1,9 @@
 name: exp-heavy-light
-# An experiment, not for merge. The gate builds two equal halves of the unit
-# tests at opt-level 1. How long does each test take at 1 and at 0, and how long
-# does the build? If a few tests hold most of the time, one share could be those
-# few, optimised, and the other all the rest, not optimised. One runner.
+# An experiment, not for merge. A pull request's half of the unit tests takes
+# about 290 s to build at opt-level 1, and all of them take 92 s at 0: two
+# thirds of the build is LLVM's optimiser. What does a shorter list of its
+# passes save, and what does it cost the tests as they run? One runner, the
+# gate's own command, today's settings first and last, a build folder each.
 on:
   pull_request:
     paths: [.github/workflows/exp-heavy-light.yml]
@@ -27,30 +28,32 @@ jobs:
             !/docs/gene_screens/
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       - uses: ./.github/actions/rust-gate-toolchain
-      - name: Build and time each level
+      - name: Build and run half the unit tests with each list
         run: |
-          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"; cp -r tools "$T/tools"; mkdir -p "$T/times"
+          rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"; cp -r tools "$T/tools"
           cargo fetch --locked
-          wrap() { printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features= %s\n' "$2" > "$T/$1"; chmod +x "$T/$1"; }
-          wrap plain ""; wrap noub "-Zub-checks=no"; wrap inline "-Zub-checks=no -Zinline-mir=yes"
-          fast=(--config 'profile.ci.package."*".opt-level=3' --config 'profile.ci.package.civvis-rules.opt-level=3' --config 'profile.ci.package.civvis-foundation.opt-level=3')
-          arm() {  # name, level of our crate, wrapper, then cargo's settings
-            name="$1"; export CARGO_PROFILE_CI_OPT_LEVEL="$2" RUSTC_WORKSPACE_WRAPPER="$T/$3"; shift 3; f="$T/peak.json"; rm -rf "$f" target
+          export CARGO_PROFILE_CI_OPT_LEVEL=1
+          arm() {  # name, codegen units, then the compiler's extra arguments
+            name="$1"; export CARGO_PROFILE_CI_CODEGEN_UNITS="$2" RUSTC_WORKSPACE_WRAPPER="$T/wrap-$1" CARGO_TARGET_DIR="$T/build-$1"; shift 2; f="$T/peak-$name.json"
+            python3 "$T/tools/ci_wrap.py" "$RUSTC_WORKSPACE_WRAPPER" "$@"
             python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
-            start=$(date +%s); cargo test --profile ci --locked --lib --no-run "$@" > "$T/log" 2>&1 || { tail -20 "$T/log"; kill $w; return 0; }
-            built=$(( $(date +%s) - start )); start=$(date +%s); code=0
-            bin=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$T/log" | sed -n 's/.*Executable unittests src.lib.rs (\(.*\))/\1/p'); test -x "$bin" || { echo "no test program found"; tail -5 "$T/log"; exit 1; }
-            RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR="$PWD" timeout 900 "$bin" -Zunstable-options --report-time > "$T/times/$name.txt" 2>&1 || code=$?
-            ran=$(( $(date +%s) - start )); kill $w || true
-            echo "ARM $name: built in $built s, ran in $ran s, exit $code; $(grep '^test result' "$T/times/$name.txt"); $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
-            grep -E "FAILED|overflowed|SIGABRT|SIGSEGV" "$T/times/$name.txt" | head -12 | sed 's/^/ARM    /' || true
+            code=0; python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast > "$T/log" 2>&1 || code=$?
+            kill $w || true; sed -i "s/$(printf '\033')\[[0-9;]*m//g" "$T/log"
+            echo "ARM $name: $(grep -m1 'Finished' "$T/log" | sed 's/.* in /built in /'), $(grep -m1 '^test result' "$T/log"), exit $code; $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c40-110)"
+            grep -E "^test .* FAILED|overflowed|SIGABRT|SIGSEGV|^error|LLVM ERROR" "$T/log" | cut -c1-300 | head -12 | sed 's/^/ARM    /' || true
+            df -h "$T" | tail -1
           }
-          arm opt0-fastdeps 0 plain "${fast[@]}"
-          arm opt0-fastdeps-noub 0 noub "${fast[@]}"
-          arm opt0-fastdeps-noub-inline 0 inline "${fast[@]}"
-          arm opt1-now 1 plain
-      - uses: actions/upload-artifact@v4
-        if: always()
-        with:
-          name: times
-          path: ${{ runner.temp }}/times
+          cat > "$T/tools/ci_wrap.py" <<'PY'
+          import os, shlex, sys
+          path, *extra = sys.argv[1:]
+          with open(path, "w") as out:
+              out.write('#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features= ' + shlex.join(extra) + "\n")
+          os.chmod(path, 0o755)
+          PY
+          clean='sroa,early-cse,simplifycfg,instcombine<no-verify-fixpoint>'
+          arm now 16
+          arm inline-and-clean 16 -Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function($clean))),globaldce"
+          arm inline-and-sroa 16 -Cno-prepopulate-passes "-Cpasses=cgscc(devirt<1>(inline,function(sroa,early-cse,simplifycfg))),globaldce"
+          arm clean-only 16 -Cno-prepopulate-passes "-Cpasses=always-inline,function($clean),globaldce"
+          arm units-64 64
+          arm now-again 16
