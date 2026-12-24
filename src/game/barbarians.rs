@@ -246,8 +246,7 @@ impl Game {
             let drawn = (0..draws)
                 .map(|_| tiles[self.rng.below(tile_count)].pos)
                 .find(|pos| {
-                    cands.contains(pos)
-                        && Self::barbarian_camp_can_stand_on(&self.map.tiles[pos])
+                    cands.contains(pos) && Self::barbarian_camp_can_stand_on(&self.map.tiles[pos])
                 });
             let Some(drawn) = drawn else {
                 return;

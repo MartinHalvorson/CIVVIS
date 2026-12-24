@@ -14659,7 +14659,11 @@ impl Game {
                 if gap <= 6 {
                     let role = if self.barb_scout_homes.contains_key(&unit.id) {
                         's'
-                    } else if self.barb_camp_guards.values().any(|guard| *guard == unit.id) {
+                    } else if self
+                        .barb_camp_guards
+                        .values()
+                        .any(|guard| *guard == unit.id)
+                    {
                         'g'
                     } else {
                         'r'
@@ -14684,7 +14688,8 @@ impl Game {
                     near5 += usize::from(gap <= 5);
                 }
             } else if unit.owner == pid {
-                soldiers += usize::from(spec.class == "military" && spec.promotion_class != "recon");
+                soldiers +=
+                    usize::from(spec.class == "military" && spec.promotion_class != "recon");
                 settlers += usize::from(unit.kind == "settler");
                 builders += usize::from(unit.kind == "builder");
             }
@@ -14734,9 +14739,79 @@ impl Game {
         );
     }
 
+    /// Temporary: what our citizens work and where our Production comes from.
+    fn print_work_watch(&self, pid: usize) {
+        let mut kinds: BTreeMap<String, (usize, f64, f64)> = BTreeMap::new();
+        let (mut pop, mut made, mut worked, mut housed, mut owned) = (0, 0.0, 0.0, 0.0, 0);
+        let mut held: BTreeMap<String, usize> = BTreeMap::new();
+        for cid in self.player_city_ids(pid) {
+            let city = &self.cities[&cid];
+            pop += city.pop;
+            made += self.city_yields(cid).production;
+            owned += city.owned_tiles.len();
+            for building in &city.buildings {
+                housed += self.rules.buildings[building].yields.production;
+                *held.entry(building.to_string()).or_default() += 1;
+            }
+            for (district, _) in city.districts.iter() {
+                *held.entry(format!("d:{district}")).or_default() += 1;
+            }
+            for spot in &city.owned_tiles {
+                if let Some(improvement) = self.map.tiles[spot].improvement {
+                    *held.entry(format!("i:{improvement}")).or_default() += 1;
+                }
+            }
+            let plan = self.city_citizen_plan(cid);
+            for spot in std::iter::once(&city.pos).chain(plan.worked_tiles.iter()) {
+                let tile = &self.map.tiles[spot];
+                let kind = if *spot == city.pos {
+                    "centre".to_string()
+                } else if let Some(improvement) = tile.improvement {
+                    improvement.to_string()
+                } else if self.rules.is_water(tile) {
+                    "water".to_string()
+                } else {
+                    format!(
+                        "{} {}{}",
+                        if tile.hills { "hills" } else { "flat" },
+                        tile.feature.map_or("open".to_string(), |f| f.to_string()),
+                        if tile.resource.is_some() { " res" } else { "" }
+                    )
+                };
+                let yields = self.workable_tile_yields(*spot);
+                worked += yields.production;
+                let entry = kinds.entry(kind).or_default();
+                entry.0 += 1;
+                entry.1 += yields.production;
+                entry.2 += yields.food;
+            }
+        }
+        let kinds: Vec<String> = kinds
+            .iter()
+            .map(|(kind, (n, prod, food))| format!("\"{kind}\":[{n},{prod:.1},{food:.1}]"))
+            .collect();
+        let held: Vec<String> = held.iter().map(|(k, n)| format!("\"{k}\":{n}")).collect();
+        let seat = &self.players[pid];
+        eprintln!(
+            "WORKWATCH {{\"t\":{},\"civ\":\"{}\",\"cities\":{},\"pop\":{pop},\"prod\":{made:.1},\"worked\":{worked:.1},\"housed\":{housed:.1},\"owned\":{owned},\"kinds\":{{{}}},\"held\":{{{}}},\"policies\":{:?},\"pantheon\":\"{}\",\"techs\":{},\"civics\":{}}}",
+            self.turn,
+            seat.civ,
+            self.player_city_ids(pid).len(),
+            kinds.join(","),
+            held.join(","),
+            seat.policies.iter().map(|p| p.as_str()).collect::<Vec<_>>(),
+            seat.pantheon.as_deref().unwrap_or(""),
+            seat.techs.len(),
+            seat.civics.len(),
+        );
+    }
+
     pub(crate) fn gift_builders(&mut self, pid: usize) {
-        if self.is_handicap_exempt(pid) && seat_gift().is_some() && (5..=80).contains(&self.turn) {
-            self.print_barbarian_watch(pid);
+        if self.is_handicap_exempt(pid)
+            && seat_gift().is_some()
+            && [30, 40, 50].contains(&self.turn)
+        {
+            self.print_work_watch(pid);
         }
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
             if gift.ships > 0 && self.turn == gift.ships {
