@@ -131,6 +131,7 @@ use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
 use sha256::sha256_hex;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -3944,8 +3945,8 @@ fn play_game_with_target(
                                 war_peaces[seat].push([start, g.turn]);
                             }
                         }
-                    } else if !at_war_with[seat].contains_key(&other) {
-                        at_war_with[seat].insert(other, g.turn);
+                    } else if let Entry::Vacant(war) = at_war_with[seat].entry(other) {
+                        war.insert(g.turn);
                         war_starts[seat].push(g.turn);
                     }
                 }

@@ -122,6 +122,7 @@ fn recipe(score: bool, journal_base: &str, seed: u64) -> Profile {
         rival_live_yields: false,
         rival_space_floor: None,
         rival_war_pace: None,
+        rival_peace_rate: None,
         rival_walls: None,
         rival_host_tactics: true,
         rival_mod: None,

@@ -50,6 +50,7 @@ fn lane_profile(host: bool) -> Profile {
         rival_live_yields: false,
         rival_space_floor: None,
         rival_war_pace: None,
+        rival_peace_rate: None,
         rival_walls: None,
         rival_host_tactics: host,
         rival_mod: None,

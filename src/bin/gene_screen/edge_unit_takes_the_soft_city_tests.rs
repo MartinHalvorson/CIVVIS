@@ -119,6 +119,7 @@ fn profile(turns: u32, seed: u64, walls: Option<u32>, journal_base: String) -> P
         rival_live_yields: false,
         rival_space_floor: None,
         rival_war_pace: Some(100),
+        rival_peace_rate: None,
         rival_walls: walls,
         rival_host_tactics: true,
         rival_mod: None,
