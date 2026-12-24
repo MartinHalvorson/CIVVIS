@@ -229,6 +229,23 @@ struct CachedWalkFlood {
     radius: i32,
     city_stamp: u64,
     slots: Arc<[u16]>,
+    /// The tiles it was asked for, when it stopped at the last of them. One of
+    /// these without a cost is one the walk cannot enter.
+    asked: Option<Arc<[Pos]>>,
+}
+
+impl CachedWalkFlood {
+    fn answers(&self, g: &Game, wanted: Option<&[Pos]>) -> bool {
+        let Some(asked) = &self.asked else {
+            return true;
+        };
+        wanted.is_some_and(|wanted| {
+            wanted.iter().all(|pos| {
+                let slot = g.map.tiles.index_of(*pos);
+                slot.is_some_and(|slot| self.slots[slot] != u16::MAX) || asked.contains(pos)
+            })
+        })
+    }
 }
 
 /// Per-board natural-wonder and adjacent-yield proximity bitsets, derived once
@@ -3054,6 +3071,28 @@ impl AdvancedAi {
     /// up: the costs stay on the tile grid, read by position, and no ordered
     /// map is built.
     pub(super) fn settle_sooner_walk_flood(g: &Game, uid: u32, radius: i32) -> WalkCosts {
+        Self::walk_flood(g, uid, radius, None)
+    }
+
+    /// What [`Self::settle_sooner_walk_flood`] says of each of `targets`, in
+    /// their order. The flood stops once it has priced them all: a Builder's
+    /// jobs lie around its city, well inside the ground it may search.
+    pub(super) fn walk_costs_to(
+        g: &Game,
+        uid: u32,
+        radius: i32,
+        targets: &[Pos],
+    ) -> Vec<Option<f64>> {
+        if targets.is_empty() {
+            return Vec::new();
+        }
+        let flood = Self::walk_flood(g, uid, radius, Some(targets));
+        targets.iter().map(|pos| flood.get(g, *pos)).collect()
+    }
+
+    /// With `wanted`, only those tiles are sure to be priced: another may be
+    /// absent though the walk reaches it.
+    fn walk_flood(g: &Game, uid: u32, radius: i32, wanted: Option<&[Pos]>) -> WalkCosts {
         let Some(unit) = g.units.get(&uid) else {
             return WalkCosts::new_float(g);
         };
@@ -3089,8 +3128,9 @@ impl AdvancedAi {
                         (entry.start == start
                             && entry.class == class
                             && entry.radius == effective_radius
-                            && entry.city_stamp == city_stamp)
-                            .then(|| Arc::clone(&entry.slots))
+                            && entry.city_stamp == city_stamp
+                            && entry.answers(g, wanted))
+                        .then(|| Arc::clone(&entry.slots))
                     }) {
                         return WalkFloodLookup::Hit(slots);
                     }
@@ -3168,6 +3208,8 @@ impl AdvancedAi {
                     dist: Vec<u16>,
                     buckets: [Vec<u32>; 16],
                     rejected: Vec<u32>,
+                    /// The tiles still to price, stamped like `rejected`.
+                    wanted: Vec<u32>,
                     gen: u32,
                 }
                 thread_local! {
@@ -3182,16 +3224,17 @@ impl AdvancedAi {
                                     Vec::new(), Vec::new(), Vec::new(), Vec::new(),
                                 ],
                                 rejected: Vec::new(),
+                                wanted: Vec::new(),
                                 gen: 0,
                             })
                         };
                 }
-                let result: Option<Arc<[u16]>> = step_table_opt.and_then(|step_table| {
+                let result: Option<(Arc<[u16]>, bool)> = step_table_opt.and_then(|step_table| {
                     let step_slice = step_table.as_slice();
                     let river_slice = river_mask.as_slice();
                     let coords_slice = coords_opt.as_deref();
                     DIAL_FLOOD_SCRATCH.with(|scell| {
-                        let mut scratch = scell.borrow_mut();
+                        let scratch = &mut *scell.borrow_mut();
                         if scratch.dist.len() != n {
                             scratch.dist.resize(n, u16::MAX);
                         }
@@ -3202,12 +3245,31 @@ impl AdvancedAi {
                         scratch.gen = scratch.gen.wrapping_add(1);
                         if scratch.gen == 0 {
                             scratch.rejected.fill(0);
+                            scratch.wanted.fill(0);
                             scratch.gen = 1;
                         }
                         if scratch.rejected.len() < n {
                             scratch.rejected.resize(n, 0);
+                            scratch.wanted.resize(n, 0);
                         }
                         let gen = scratch.gen;
+                        // Tiles left to price. One the walk can never enter
+                        // is not waited for.
+                        let mut left = 0usize;
+                        for &pos in wanted.unwrap_or_default() {
+                            let Some(idx) = g.map.tiles.index_of(pos) else {
+                                continue;
+                            };
+                            let open = idx == start_idx
+                                || (step_slice[idx] != u8::MAX
+                                    && (unbounded_radius
+                                        || flat_dist.dist(g, start, pos) <= radius));
+                            if open && scratch.wanted[idx] != gen {
+                                scratch.wanted[idx] = gen;
+                                left += 1;
+                            }
+                        }
+                        let mut complete = true;
                         scratch.dist[start_idx] = 0;
                         scratch.buckets[0].push(start_idx as u32);
                         let mut non_empty_mask: u16 = 1;
@@ -3224,6 +3286,14 @@ impl AdvancedAi {
                                 let cur_idx = cur_idx_u32 as usize;
                                 if scratch.dist[cur_idx] < cur_d {
                                     continue;
+                                }
+                                // Its cost is final now.
+                                if left > 0 && scratch.wanted[cur_idx] == gen {
+                                    left -= 1;
+                                    if left == 0 {
+                                        complete = false;
+                                        break 'dial;
+                                    }
                                 }
                                 let cur_river = river_slice[cur_idx];
                                 let fallback_nbs;
@@ -3282,13 +3352,21 @@ impl AdvancedAi {
                             }
                         }
                         if overflow {
-                            None
-                        } else {
-                            Some(Arc::<[u16]>::from(scratch.dist.as_slice()))
+                            return None;
                         }
+                        if !complete {
+                            // What still waits in a bucket may yet get cheaper.
+                            for &idx in scratch.buckets.iter().flatten() {
+                                let cost = &mut scratch.dist[idx as usize];
+                                if *cost > cur_d {
+                                    *cost = u16::MAX;
+                                }
+                            }
+                        }
+                        Some((Arc::<[u16]>::from(scratch.dist.as_slice()), complete))
                     })
                 });
-                if let Some(slots) = result {
+                if let Some((slots, complete)) = result {
                     BoardSettlingCache::with_board(g, |entry| {
                         if entry.walk_floods.len() >= 32 {
                             entry.walk_floods.remove(0);
@@ -3299,6 +3377,7 @@ impl AdvancedAi {
                             radius: effective_radius,
                             city_stamp,
                             slots: Arc::clone(&slots),
+                            asked: wanted.filter(|_| !complete).map(Arc::from),
                         });
                     });
                     return WalkCosts::from_int(slots);

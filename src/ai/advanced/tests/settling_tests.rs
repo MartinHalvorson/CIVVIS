@@ -2438,6 +2438,41 @@ fn settler_walk_flood_reads_every_tile_as_the_ordered_map_does() {
     }
 }
 
+/// A walk priced only as far as it is asked gives each tile the cost the whole
+/// flood gives it: near and far, out of the radius, off the map, one it cannot
+/// enter, asked twice, and out of an answer kept from an earlier question.
+#[test]
+fn a_walk_priced_to_its_targets_costs_what_the_whole_flood_says() {
+    let (mut game, home) = camp_bounty_board(93_303);
+    let builder = game.spawn_test_unit("builder", 0, home);
+    let mut tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
+    tiles.sort_unstable();
+    for radius in [0, 3, 12, game.map.width + game.map.height] {
+        // Before the whole flood is asked for, or that would answer them all.
+        let mut asked: Vec<Vec<Pos>> = (0..tiles.len())
+            .step_by(7)
+            .map(|at| vec![tiles[at], tiles[(at * 5 + 3) % tiles.len()], tiles[at]])
+            .collect();
+        asked.push(vec![(-1000, -1000), home]);
+        asked.push(game.nbrs(home));
+        let priced: Vec<_> = asked
+            .iter()
+            .map(|targets| AdvancedAi::walk_costs_to(&game, builder, radius, targets))
+            .collect();
+        let again: Vec<_> = asked
+            .iter()
+            .map(|targets| AdvancedAi::walk_costs_to(&game, builder, radius, targets))
+            .collect();
+        assert_eq!(again, priced, "radius {radius}");
+        let whole = AdvancedAi::settle_sooner_walk_flood(&game, builder, radius);
+        for (targets, costs) in asked.iter().zip(&priced) {
+            let expected: Vec<_> = targets.iter().map(|pos| whole.get(&game, *pos)).collect();
+            assert_eq!(costs, &expected, "radius {radius}, {targets:?}");
+        }
+    }
+    assert!(AdvancedAi::walk_costs_to(&game, builder, 12, &[]).is_empty());
+}
+
 #[test]
 fn settle_sooner_never_picks_a_farther_site_and_sometimes_a_nearer_one() {
     let mut nearer = 0;
