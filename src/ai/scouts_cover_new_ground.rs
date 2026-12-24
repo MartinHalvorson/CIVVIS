@@ -24,10 +24,14 @@ use super::*;
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
 
+/// What an unseen tile a goal would uncover is worth.
+pub(super) const TILE_POINTS: i32 = 4;
 /// What a tile of distance from home adds to a goal, a tile uncovered being 4.
 const OUTWARD_POINTS: f64 = 1.0;
 /// How much better a new goal must be before the held one is dropped.
 const BETTER_BY: f64 = 1.3;
+/// What a step onto ground seen this turn, terrain not yet reported, costs.
+const UNKNOWN_STEP: f64 = 1.5;
 /// The longest walk considered, in turns.
 const LONGEST_WALK: f64 = 14.0;
 
@@ -62,29 +66,52 @@ impl BasicAi {
             return None;
         }
         let outward = Self::scout_trial(g, pid, "CIVVIS_OUTWARD", OUTWARD_POINTS);
+        let prior = super::scout_inference::RivalFrontierContext::new(g, pid, uid, home, None);
+        let held = self.explore_goal.borrow().get(&uid).map(|(goal, _)| *goal);
+        Self::best_new_ground(g, pid, uid, held, false, barred, &|fog, uncovers| {
+            f64::from(uncovers as i32 * TILE_POINTS + prior.prior(g, pid, fog))
+                + outward * home.map_or(0.0, |home| f64::from(g.wdist(home, fog)))
+        })
+    }
+
+    /// The fog tile beside charted ground with the best rate of `points` over
+    /// the turns `uid` needs to walk there, plus one. `points` is handed the
+    /// tile and how many unseen tiles it would uncover. `afloat` lets the
+    /// walk cross charted water. A religious unit crosses closed borders.
+    pub(super) fn best_new_ground(
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        held: Option<Pos>,
+        afloat: bool,
+        barred: &dyn Fn(Pos) -> bool,
+        points: &dyn Fn(Pos, usize) -> f64,
+    ) -> Option<Pos> {
+        let unit = g.units.get(&uid)?;
+        let pious = g.rules.units[unit.kind].class == "religious";
         let class = g.unit_traversal(uid)?;
         let tables = g.movement_tables();
         let tiles = g.map.tiles.values().as_slice();
         let start = g.map.tiles.index_of(unit.pos)?;
-        if tables.is_unknown(&tiles[start]) || tables.is_water(&tiles[start]) {
+        if !afloat && !tables.is_unknown(&tiles[start]) && tables.is_water(&tiles[start]) {
             return None;
         }
         let explored = &g.players[pid].explored;
         let open = |pos: Pos, tile: &crate::world::Tile| {
-            let ours_to_cross =
-                |held: usize| held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held);
-            !g.closed_borders.contains(&pos)
-                && g.city_at(pos)
-                    .is_none_or(|cid| g.cities.get(&cid).is_some_and(|city| city.owner == pid))
-                && tile
-                    .owner_city
-                    .and_then(|cid| g.cities.get(&cid))
-                    .is_none_or(|city| ours_to_cross(city.owner))
+            let ours_to_cross = |held: usize| {
+                held == pid || g.is_at_war(pid, held) || g.has_open_borders(pid, held)
+            };
+            g.city_at(pos)
+                .is_none_or(|cid| g.cities.get(&cid).is_some_and(|city| city.owner == pid))
+                && (pious
+                    || !g.closed_borders.contains(&pos)
+                        && tile
+                            .owner_city
+                            .and_then(|cid| g.cities.get(&cid))
+                            .is_none_or(|city| ours_to_cross(city.owner)))
         };
         let pace = g.unit_max_moves(uid).max(1.0);
         let sight = g.unit_sight(uid);
-        let prior = super::scout_inference::RivalFrontierContext::new(g, pid, uid, home, None);
-        let held = self.explore_goal.borrow().get(&uid).map(|(goal, _)| *goal);
         let mut walk = vec![f64::INFINITY; tiles.len()];
         let mut queue = BinaryHeap::new();
         walk[start] = 0.0;
@@ -93,7 +120,7 @@ impl BasicAi {
         let mut kept = None;
         while let Some((Reverse(at), index)) = queue.pop() {
             let spent = f64::from(at) / 100.0;
-            if spent > walk[index] + 1e-6 {
+            if spent > walk[index] + 0.01 {
                 continue;
             }
             let here = tiles[index].pos;
@@ -103,9 +130,7 @@ impl BasicAi {
                     continue;
                 }
                 let uncovers = Self::frontier_reveal_value_with_sight(g, pid, sight, here);
-                let points = f64::from(uncovers as i32 * 4 + prior.prior(g, pid, here))
-                    + outward * home.map_or(0.0, |home| f64::from(g.wdist(home, here)));
-                let rate = points.max(1.0) / (spent / pace + 1.0);
+                let rate = points(here, uncovers).max(1.0) / (spent / pace + 1.0);
                 if held == Some(here) {
                     kept = Some(rate);
                 }
@@ -117,20 +142,25 @@ impl BasicAi {
             for &next in g.map.neighbor_indices(index).as_slice() {
                 let next = next as usize;
                 let tile = &tiles[next];
+                let charted = explored.contains(&tile.pos);
+                let unknown = tables.is_unknown(tile);
                 if !g.class_can_enter_index(tables, class, next, tile)
-                    || (explored.contains(&tile.pos)
-                        && (tables.is_unknown(tile) || tables.is_water(tile)))
+                    || (!afloat && charted && !unknown && tables.is_water(tile))
                     || !open(tile.pos, tile)
                 {
                     continue;
                 }
-                let step = if explored.contains(&tile.pos) {
-                    g.step_cost_for(uid, here, tile.pos).clamp(1.0, pace)
-                } else {
-                    1.0
+                // On a live board the ground a step brings into sight is
+                // charted with its terrain still unknown until the next
+                // report. It is where the unit is going, so it is walked
+                // on, at the price of rough ground.
+                let step = match (charted, unknown) {
+                    (true, false) => g.step_cost_for(uid, here, tile.pos).clamp(1.0, pace),
+                    (true, true) => UNKNOWN_STEP,
+                    _ => 1.0,
                 };
                 let total = spent + step;
-                if total + 1e-6 < walk[next] && total <= LONGEST_WALK * pace {
+                if total + 0.01 < walk[next] && total <= LONGEST_WALK * pace {
                     walk[next] = total;
                     queue.push((Reverse((total * 100.0).round() as u32), next));
                 }

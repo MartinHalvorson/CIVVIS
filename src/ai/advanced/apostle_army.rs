@@ -677,6 +677,10 @@ impl AdvancedAi {
                 .filter(|goal| !explored.contains(goal) && g.route_step(uid, *goal, 0).is_some());
             let resting = entry.turns == SCOUT_FOUND_NOTHING
                 && turn < entry.last_turn.saturating_add(SCOUT_SEARCH_REST);
+            // See `corps_covers_new_ground.rs`.
+            let held = self
+                .corps_new_ground(g, pid, uid, entry.goal, &threats)
+                .or(held);
             let goal = held.or_else(|| {
                 if resting {
                     None
