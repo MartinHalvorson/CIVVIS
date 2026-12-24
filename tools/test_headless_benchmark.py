@@ -17,6 +17,7 @@ import headless_benchmark as bench  # noqa: E402
 REPO = Path(__file__).resolve().parent.parent
 SETUP_RS = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
 GENE_SCREEN = (REPO / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
+OPTIONS = (REPO / "src" / "bin" / "gene_screen" / "options.rs").read_text(encoding="utf-8")
 
 #: Stands in for `gene_screen` playing one game: it takes a moment, writes a
 #: header and the game's rows, and exits. `--turn-structure` is said back in
@@ -106,9 +107,9 @@ class TheGames(unittest.TestCase):
     def test_the_two_ways_of_taking_a_turn_are_the_programs(self):
         self.assertEqual(bench.MODES["sequential"], [])
         self.assertEqual(bench.MODES["simultaneous"], ["--turn-structure", "simultaneous"])
-        self.assertIn('Some("simultaneous") =>', GENE_SCREEN)
+        self.assertIn('Some("simultaneous") =>', OPTIONS)
         # One planner thread a seat, the program's own default.
-        self.assertIn('number(&args, "--planners", players as i64)', GENE_SCREEN)
+        self.assertIn('number(args, "--planners", self.players as i64)', OPTIONS)
         duel = bench.setup_named("duel")
         self.assertEqual((bench.threads(duel, "sequential"), bench.threads(duel, "simultaneous")), (1, 2))
 
