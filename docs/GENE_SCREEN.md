@@ -1389,8 +1389,18 @@ Every one is absent from a row written before it, and `None` when read, so a
 reader tells "not recorded" from "lost none". `--trace` writes the first five
 at each mark. `--analyze` prints a **unit ledger** table — the on−off Δ of
 `cities_taken`, `cities_lost`, `units_killed` and `units_lost`, then
-`units_lost_to_majors`, `units_lost_to_barbarians` and `civilians_lost` — and
-the `--json` summary carries the same seven under each gene's `unit_ledger`.
+`units_lost_to_majors`, `units_lost_to_barbarians` and `civilians_lost`, then
+the cities held at two marks — and the `--json` summary carries them all under
+each gene's `unit_ledger`.
+
+**The cities held** (2026-12-23). `cities_60` and `cities_150` are the seat's
+cities at the start of the turns equivalent to Standard turns 60 and 150:
+**Online turns 39 and 99**, the marks `cities_60` and `techs_150` are read at;
+a game that ended before a mark records its final count. Nine cities by turn
+100 is the lead that goes with the most wins at Deity, and the reports carried
+no gene's effect on cities, so whether adding them wins could not be asked.
+Over 134,484 seats of 2026-12-11, 27 genes moved `cities_60` by more than four
+standard errors and 39 the final count.
 
 `last_orders` comes from the agent (`src/ai/advanced/last_orders.rs`): a
 pre-pass of the unit pass is followed by one line that credits the orders it

@@ -984,6 +984,7 @@ local function checkRunaway()
     local feared=row.p.opinions
     local wary,wars=follow(1,2)
     assert(not wary and wars==0 and #feared==0,"a religion at home only threatens nobody")
+    row.p.met[3],row.p.met[4]=nil,nil -- far away, and counted all the same
     wary,wars=follow(1,2,3)
     assert(wary and wars==0 and #feared==1 and feared[1]=="CIVVIS_FEARS_L2","two of six: no friendship, no war yet")
     allowed=nil
@@ -991,14 +992,13 @@ local function checkRunaway()
     assert(wary and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
     assert(#feared==1,"one opinion lasts")
     allowed="SURPRISE_WAR"
-    row.p.stats.GetMilitaryStrength=constant(49)
-    assert(select(2,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
-    row.p.stats.GetMilitaryStrength=constant(60)
     row.p.atWar[5]=true
     assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
     row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
     assert(select(2,follow(1,1,3))==0 and asked==1,"a founder that has lost its own cities is one short")
-    -- Losing its own cities to it counts like anybody else's.
+    -- Losing its own cities to it counts like anybody else's. A weak rival goes too:
+    -- at peace nothing stops the Missionaries.
+    row.p.stats.GetMilitaryStrength=constant(1)
     assert(select(2,follow(1,1,2,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
     assert(select(2,follow(1,1,2,3))==1,"one declaration is enough")
     assert(#feared==2,"a win that is near is feared again after ten turns")
@@ -1059,6 +1059,24 @@ local function checkRunaway()
     s.atWar,s.outmatched=nil,nil
     s.strength,s.rivals[3],s.rivals[2]=100,190,80
     assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
+    -- A religion that leads in half of the civilizations: strength no longer counts.
+    s.tourId,s.rivalTour,s.enabled.holy=nil,nil,true
+    s.faithId,s.faithWon,s.majors,s.strength=3,2,6,1
+    assert(h.plan(s,old).fears==3 and not h.plan(s,old).attacks,"a third is a warning")
+    s.faithWon=3
+    assert(h.plan(s,old).attacks==3,"half is war for the weakest")
+    s.cities=2
+    assert(not h.plan(s,old).attacks,"not with two cities")
+    s.cities,s.bankrupt=4,true
+    assert(not h.plan(s,old).attacks,"nor without Gold")
+    s.bankrupt,s.launched=nil,true
+    assert(not h.plan(s,old).attacks,"nor with its own ship on the way")
+    s.launched,s.atWar,s.outmatched=nil,true,true
+    assert(not h.plan(s,old).attacks,"nor beside a war it is losing")
+    s.atWar,s.outmatched,s.launchedId=nil,nil,2
+    assert(not h.plan(s,old).attacks,"against a ship strength still counts")
+    s.launchedId,s.faithWon=3,2
+    assert(h.plan(s,old).urgent and not h.plan(s,old).attacks,"also when a religion follows from far behind")
 end
 checkRunaway()
 
@@ -1104,7 +1122,8 @@ local function checkRocketry()
     stays("swing","dvp",13,14)
     s.majors=nil
     assert(h.choose(s,{lane="holy",opening="holy",since=200})=="moonshot","no count of followers, no exception")
-    -- Its own standings, met civilizations only.
+    -- Its own standings: the ranking counts the followers of a religion everywhere,
+    -- the rest is of met civilizations only.
     local function faith(id,which) row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(which),
         GetReligionTypeCreated=constant(-1)}) end
     for id=1,5 do faith(id,id<=3 and 1 or 2) end
@@ -1115,8 +1134,17 @@ local function checkRocketry()
     assert(seen.tourOwn==0.6,"against the most who stay at home: "..tostring(seen.tourOwn))
     row.p.met[3]=nil
     seen=h.observe(1,1)
-    assert(seen.faithOwn==2 and seen.tourOwn>0.6,"nothing about a civilization it has not met")
+    assert(seen.faithOwn==3 and seen.tourOwn>0.6,"no other number of a civilization it has not met")
     assert(not h.observe(1,nil).faithOwn,"no religion of its own")
+    -- A rival's religion is counted the same way, once its founder is known.
+    row.faiths={{Religion=2,Founder=4}}
+    for id=2,5 do row.p.met[id]=nil end
+    assert(not h.observe(1,1).faithId,"nobody knows whose religion it is")
+    row.p.met[4]=true
+    seen=h.observe(1,1)
+    assert(seen.faithId==4 and seen.faithWon==2,"its founder and one it has never met")
+    row.p.met[4],row.p.met[5]=nil,true
+    assert(not h.observe(1,1).faithId,"a follower is not the founder")
 end
 checkRocketry()
 

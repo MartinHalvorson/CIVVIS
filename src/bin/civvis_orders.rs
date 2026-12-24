@@ -9744,17 +9744,6 @@ fn our_denounce_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> O
         .map(|r| r.our_denounce_turn)
 }
 
-/// The turn the host records our declared friendship with `player`
-/// (`GetDeclaredFriendshipTurn`, `<= 0` for none), shaped like
-/// [`our_denounce_turn_of`].
-fn friendship_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> Option<Option<i64>> {
-    state
-        .rivals
-        .iter()
-        .find(|r| r.player as i64 == player)
-        .map(|r| r.friendship_turn)
-}
-
 /// Whether this Great Person's own Great Works grew between the frames.
 ///
 /// A Writer, Artist or Musician holds two or three works and no action
