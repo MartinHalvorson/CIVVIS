@@ -38,6 +38,8 @@ local function closeSessions(open)
 	end
 	return closed;
 end
+-- Sessions the game has closed so far.
+local closings = 0;
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
 -- open seat's turn for good: closing or withdrawing it only files it again. Turned
@@ -137,14 +139,22 @@ end
 -- offer goes before it, for Civ VI would answer that for the other seat, and its answer
 -- is left waiting and holds that seat's turn (eleven ways tried in
 -- solo-20261224T075119Z; this one moved the exact Gold and left nothing behind).
+--
+-- Civ VI takes these in turn behind whatever it is busy with, a rival's army on the move
+-- among them. Unmarked by a clock before the session was really closed, the seat lost the
+-- rest of its turn (solo-20261224T082256Z t55, t58), so each step waits for the game to
+-- say the one before is done, and goes on without that after `LATE` seconds.
+local LATE = 5;
 local deal = nil;
 local made = nil;
 pcall(function()
 	Events.DiplomacyDealEnacted.Add(function(from, to) made = tostring(from) .. ":" .. tostring(to); end);
+	Events.DiplomacySessionClosed.Add(function() closings = closings + 1; end);
 end);
 local function shut()
 	local session = DiplomacyManager.FindOpenSessionID(deal.seat, deal.to);
 	if session ~= nil then DiplomacyManager.CloseSession(session); end
+	return session ~= nil;
 end
 -- True while one is under way.
 local function trade(open, dt)
@@ -163,10 +173,12 @@ local function trade(open, dt)
 		deal.sent = deal.wait <= 0.5 and lay(deal.seat, deal.to, deal.items);
 		if deal.sent then DealManager.SendWorkingDeal(DealProposalAction.ACCEPTED, deal.seat, deal.to); end
 		deal.step, deal.wait = 2, 0;
-	elseif deal.step == 2 and deal.wait >= 0.15 then
-		shut();
-		deal.step, deal.wait = 3, 0;
-	elseif deal.step == 3 and deal.wait >= 0.1 then
+	elseif deal.step == 2 and deal.wait >= 0.05 and (made ~= nil or not deal.sent or deal.wait >= LATE) then
+		deal.closings = closings;
+		deal.step, deal.wait = shut() and 3 or 4, 0;
+	elseif deal.step == 3 and (closings ~= deal.closings or deal.wait >= LATE) then
+		deal.step, deal.wait = 4, 0;
+	elseif deal.step == 4 and deal.wait >= 0.1 then
 		X.CivvisSoloMark(open.seat, false);
 		pcall(function()
 			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
@@ -262,10 +274,12 @@ local function hold(open, dt)
 		and DiplomacyManager.FindOpenSessionID(open.seat, Game.GetLocalPlayer()) ~= nil;
 	if talks then
 		if open.held == nil then X.CivvisSoloMark(open.seat, true); end
-		open.held = 0;
+		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
 	elseif open.held ~= nil then
 		open.held = open.held + dt;
-		if open.held >= 0.2 then
+		if open.gone == nil and (closings ~= open.closings or open.held >= LATE) then open.gone = open.held; end
+		if open.gone ~= nil and open.held - open.gone >= 0.2 then
+			open.closings = nil;
 			open.held = nil;
 			X.CivvisSoloMark(open.seat, false);
 		end

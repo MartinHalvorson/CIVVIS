@@ -25,7 +25,19 @@ local function game(refuse, set)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, loaded = {}, enacted = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, loaded = {}, enacted = {}, shut = {} }
+	-- What the interface asks waits while the game is busy (`busy`, in seconds).
+	local queue = {}
+	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
+	function g.work(dt)
+		if not g.busy then return end
+		g.busy = g.busy - dt
+		if g.busy <= 0 then
+			g.busy = nil
+			for _, f in ipairs(queue) do f() end
+			queue = {}
+		end
+	end
 	g.hooks = hooks
 	local X = {}
 	g.X = X
@@ -75,7 +87,10 @@ local function game(refuse, set)
 					if v == id then
 						g.sessions[k] = nil
 						-- It ends the turn of a seat that is not marked, at once.
-						if g.active and g.active ~= 0 and g.slot[g.active] ~= 3 then g.over = true end
+						core(function()
+							if g.active and g.active ~= 0 and g.slot[g.active] ~= 3 then g.over = true end
+							fire(hooks.shut, id)
+						end)
 					end
 				end
 			end,
@@ -91,7 +106,7 @@ local function game(refuse, set)
 			g.deals[#g.deals + 1] = a .. ">" .. b .. " " .. action .. " " .. table.concat(on, "+") .. (g.slot[a] == 3 and " marked" or "")
 			-- What waits is gone only when turned down in a session the other side asked for.
 			if action == "rejected" and g.pending and g.sessions[b .. ">" .. a] then g.pending = nil end
-			if action == "accepted" then fire(hooks.enacted, a, b) end
+			if action == "accepted" then core(function() fire(hooks.enacted, a, b) end) end
 		end, HasPendingDeal = function(a, b) return g.pending == a .. ">" .. b end,
 		ClearWorkingDeal = function(_, a, b) g.tables[a .. ">" .. b] = nil end,
 		GetWorkingDeal = function(_, a, b)
@@ -132,7 +147,7 @@ local function game(refuse, set)
 			OnCombatOccurred = event(hooks.fought) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
-			DiplomacyDealEnacted = event(hooks.enacted) },
+			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut) },
 		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
@@ -141,7 +156,7 @@ local function game(refuse, set)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
 	run("CivvisSolo.lua", context())
-	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = f end, SetHide = function() end } }), "CivvisSoloLive.lua")
+	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function() end } }), "CivvisSoloLive.lua")
 	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
 	-- The engine of another seat, to answer it.
@@ -247,9 +262,10 @@ assert(g.over == true and g.closed[1] == 13 and #g.sent == 0 and g.slot[2] == 3)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 1)
 g.sessions["1>0"] = 3; g.frame(0.01); assert(g.slot[1] == 3)
 g.agent.UI.RequestAction("end"); frames(g, 100); assert(#g.sent == 0 and #g.closed == 0 and g.slot[1] == 3)
-g.sessions = {}; g.frame(0.01); assert(g.slot[1] == 3)
-g.frame(0.1); assert(g.slot[1] == 3, "until the game is done with it")
-g.frame(0.2); assert(g.slot[1] == 1); frames(g, 10); assert(g.over == true)
+g.busy = 1; g.agent.CivvisSolo.shipped.DiplomacyManager.CloseSession(3); frames(g, 9)
+assert(g.slot[1] == 3 and not g.over, "until the game is done with it")
+g.frame(0.2); g.frame(0.1); assert(g.slot[1] == 3); g.frame(0.25); assert(g.slot[1] == 1)
+frames(g, 10); assert(g.over == true and #g.sent > 0)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
 assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
@@ -307,6 +323,24 @@ two.UI.RequestAction("end"); frames(g, 4); assert(#g.sent == 0, "End Turn waits 
 frames(g, 10)
 assert(g.talks[1] == "2>1 MAKE_DEAL" and table.concat(g.deals, ",") == "2>1 accepted 1x50 marked", table.concat(g.deals, ","))
 assert(#g.closed == 1 and g.slot[2] == 1 and #g.sent >= 1 and table.concat(g.log):find("sent=true made=2:1", 1, true))
+-- The game is still moving its army: the seat stays marked until the deal is made and
+-- its session closed, or the rest of its turn is lost (solo-20261224T082256Z t55, t58).
+for _, busy in ipairs({ 0.3, 2, 30 }) do
+	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
+	put(g, g.agent, 1, 2, "accepted", 50); g.busy = busy
+	for _ = 1, 400 do
+		g.frame(0.05); assert(not g.over)
+		assert(busy ~= 2 or not g.busy or #g.closed == 0, "closed only once the deal is made")
+	end
+	assert(#g.deals == 1 and #g.closed == 1 and g.slot[1] == 1 and #g.log > 0, "made, and the seat is a computer player's again")
+	assert(busy > 2 or table.concat(g.log):find("made=1:2", 1, true))
+end
+-- Or it gets busy between the two.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }; put(g, g.agent, 1, 2, "accepted", 50)
+g.hooks.enacted[#g.hooks.enacted + 1] = function() g.busy = 2 end
+frames(g, 60, 0.05); assert(#g.closed == 1 and g.slot[1] == 1 and not g.over)
 -- It refuses, or answers with terms of its own.
 for _, answer in ipairs({ "rejected", "never", "adjusted" }) do
 	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
