@@ -123,6 +123,71 @@ fn pingala_stays_home_only_on_a_culture_seat_with_the_gene() {
     assert_eq!(science.culture_pingala_stays_home(&game), None);
 }
 
+fn first_titles_seat(target: VictoryTarget) -> AdvancedAi {
+    let mut ai = AdvancedAi::targeting(target);
+    ai.enable_pingala_takes_the_first_titles();
+    ai
+}
+
+#[test]
+fn pingala_takes_the_first_titles_is_reversible_and_off_in_both_controllers() {
+    crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
+        "pingala-takes-the-first-titles",
+        |ai| ai.pingala_takes_the_first_titles,
+    );
+}
+
+#[test]
+fn a_science_or_religion_seat_opens_on_pingala_and_connoisseur() {
+    for (target, strategy, without) in [
+        (VictoryTarget::Science, GrandStrategy::Expansion, "magnus"),
+        (VictoryTarget::Religion, GrandStrategy::Expansion, "magnus"),
+        (VictoryTarget::Religion, GrandStrategy::Religion, "moksha"),
+    ] {
+        // Early Empire and State Workforce: an appointment and one promotion.
+        let mut game = board(9_107);
+        game.players[0].civics.insert(crate::name!("early_empire"));
+        let mut off = game.clone();
+        let opening = plan(&game, strategy);
+        first_titles_seat(target).strategic_governors(&mut game, 0, &opening);
+        assert_eq!(roster(&game), ["pingala"], "{target:?}");
+        let pingala = &game.players[0].governor_roster["pingala"];
+        assert!(pingala.promotions.contains("connoisseur"), "{target:?}");
+        AdvancedAi::targeting(target).strategic_governors(&mut off, 0, &opening);
+        assert_eq!(roster(&off), [without], "{target:?}");
+    }
+}
+
+#[test]
+fn the_plans_own_governor_is_second_after_the_first_titles() {
+    let mut game = board(9_108);
+    game.players[0].civics.insert(crate::name!("early_empire"));
+    let crusade = plan(&game, GrandStrategy::Religion);
+    let ai = first_titles_seat(VictoryTarget::Religion);
+    // An appointment and two promotions, then the title of a later turn.
+    for granted in [1, 2] {
+        game.players[0]
+            .counters
+            .insert("district_governor_titles".to_string(), granted);
+        ai.strategic_governors(&mut game, 0, &crusade);
+    }
+    let titles = &game.players[0].governor_roster;
+    assert_eq!(titles["pingala"].promotions.len(), 2);
+    assert_eq!(roster(&game), ["moksha", "pingala"]);
+}
+
+#[test]
+fn the_first_titles_leave_other_seats_and_a_recovery_alone() {
+    let mut game = board(9_109);
+    let opening = plan(&game, GrandStrategy::Expansion);
+    first_titles_seat(VictoryTarget::Culture).strategic_governors(&mut game, 0, &opening);
+    assert_eq!(roster(&game), ["magnus"]);
+    let mut game = board(9_109);
+    let recovery = plan(&game, GrandStrategy::Recovery);
+    first_titles_seat(VictoryTarget::Science).strategic_governors(&mut game, 0, &recovery);
+    assert_eq!(roster(&game), ["victor"]);
+}
+
 /// `pingala-runway-reads-the-rate`: our capital with Pingala seated at 100
 /// Loyalty and a new city at `loyalty` changing by `rate` a turn (the host's
 /// measured figure), on a Culture seat keeping her home.

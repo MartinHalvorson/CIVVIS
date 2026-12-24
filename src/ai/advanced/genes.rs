@@ -4701,6 +4701,10 @@ pub const GENES: &[Gene] = &[
     // see `advanced/outgunned_seat_opens_armed.rs`.
     Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
     // ---- append: p-r ------------------------------------------------
+    // Live six-player games of 2026-12-12..24: Science seats gave their first
+    // three titles to Magnus in 20 of 22 games, Religion seats to Magnus or
+    // Moksha in 72 of 77. Opt-in; see `advanced/culture_pingala_first.rs`.
+    Gene { tag: "pingala-takes-the-first-titles", field: "pingala_takes_the_first_titles", kind: Kind::OptIn, enable: AdvancedAi::enable_pingala_takes_the_first_titles, disable: AdvancedAi::disable_pingala_takes_the_first_titles },
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
     // `ContributeProject` for Space Race launches and Laser Stations, and

@@ -53,6 +53,27 @@
 //! `BasicAi::pingala_loyalty_runway`, set at the top of each turn, because
 //! the Loyalty pass runs twice: from `AdvancedAi`'s governor block and from
 //! the base ancillary pass after the titles.
+//!
+//! ## `pingala-takes-the-first-titles`
+//!
+//! The same opening for a seat aiming at Science or at Religion. Neither had
+//! it: in the live six-player games of 2026-12-12..24, 20 of 22 Science seats
+//! gave their first three titles (turns 28, 36 and 46) to Magnus, and 72 of 77
+//! Religion seats to Magnus or Moksha. Pingala came at a median turn 52 and 62.
+//!
+//! With the gene on, every plan but a Recovery orders its titles as Culture
+//! does until Pingala holds both tier-one promotions, Connoisseur first; then
+//! the plan's own roster returns, so Magnus or Moksha is the second Governor.
+//! A seated Pingala stays home as under `culture-keeps-pingala-home`.
+//!
+//! Paired simulated games, six players, with against without:
+//!
+//! | Seat | Maps | Science t100 | Techs t100 | Culture t150 | Cities t100 |
+//! |---|---:|---:|---:|---:|---:|
+//! | Religion, Deity | 47 | +27% (z 5.7) | +9% (z 4.9) | +22% (z 4.1) | -2% |
+//! | Religion, King against RHAI v5 | 49 | +28% (z 6.5) | +10% (z 7.4) | +22% (z 3.0) | +4% |
+//! | Science, Deity | 40 | 0% | +4% (z 2.3) | +6% (z 1.6) | +3% |
+//! | Science, King against RHAI v5 | 41 | +10% (z 2.1) | +9% (z 4.4) | +4% | +6% |
 
 use super::{AdvancedAi, GrandStrategy, VictoryTarget};
 use crate::game::Game;
@@ -69,6 +90,16 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
     }
 
+    /// `pingala-takes-the-first-titles`: the gene is on and the seat aims at
+    /// Science or at Religion.
+    fn pingala_takes_the_first_titles_on(&self, g: &Game) -> bool {
+        self.pingala_takes_the_first_titles
+            && matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Religion)
+            )
+    }
+
     /// `culture-keeps-pingala-home`: the Governor the Loyalty pass spares and
     /// the runway inside which it still goes. `None` with the gene off or for
     /// another target.
@@ -77,7 +108,8 @@ impl AdvancedAi {
         // the same way. See `advanced/domination_governors.rs`.
         ((self.culture_keeps_pingala_home
             && self.active_victory_target(g) == Some(VictoryTarget::Culture))
-            || self.domination_seat_titles_pingala_first(g))
+            || self.domination_seat_titles_pingala_first(g)
+            || self.pingala_takes_the_first_titles_on(g))
         .then(|| {
             (
                 "pingala",
@@ -95,6 +127,14 @@ impl AdvancedAi {
     ) -> GrandStrategy {
         if strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g) {
             GrandStrategy::Culture
+        } else if strategy != GrandStrategy::Recovery
+            && self.pingala_takes_the_first_titles_on(g)
+            && g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_none_or(|state| state.promotions.len() < 2)
+        {
+            GrandStrategy::Culture
         } else if self.domination_titles_follow_science(g, pid, strategy) {
             // `domination-seat-appoints-pingala-first`: see
             // `advanced/domination_governors.rs`.
@@ -105,14 +145,18 @@ impl AdvancedAi {
     }
 
     /// The plan that orders one governor's promotions: Pingala always takes
-    /// the Culture order on a Culture seat.
+    /// the Culture order on a Culture seat, and on a Science or Religion seat
+    /// with `pingala-takes-the-first-titles`.
     pub(super) fn pingala_title_strategy(
         &self,
         g: &Game,
         strategy: GrandStrategy,
         governor: &str,
     ) -> GrandStrategy {
-        if governor == "pingala" && self.culture_seat_titles_pingala_first(g) {
+        if governor == "pingala"
+            && (self.culture_seat_titles_pingala_first(g)
+                || self.pingala_takes_the_first_titles_on(g))
+        {
             GrandStrategy::Culture
         } else if governor == "pingala"
             && strategy == GrandStrategy::Culture

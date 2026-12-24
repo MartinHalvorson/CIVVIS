@@ -747,6 +747,9 @@ impl AdvancedAi {
         /// `advanced/outgunned_seat_opens_armed.rs`.
         outgunned_seat_opens_armed => enable_outgunned_seat_opens_armed, disable_outgunned_seat_opens_armed;
         // ---- append: p-r --------------------------------------------
+        /// `pingala-takes-the-first-titles`: see
+        /// `advanced/culture_pingala_first.rs`.
+        pingala_takes_the_first_titles => enable_pingala_takes_the_first_titles, disable_pingala_takes_the_first_titles;
         /// Opt-in gene `royal-society-feeds-the-launch`; see
         /// `advanced/royal_society_feeds_the_launch.rs`.
         royal_society_feeds_the_launch => enable_royal_society_feeds_the_launch, disable_royal_society_feeds_the_launch;
