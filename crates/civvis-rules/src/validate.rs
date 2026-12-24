@@ -845,6 +845,15 @@ fn people(check: &mut Check) {
                     check.error(&subject, format!("gives {name:?}, which no rule defines"));
                 }
             }
+            use crate::rules::GreatPersonErrand as Errand;
+            let lacks = match gifts.errand {
+                Some(Errand::OwnDistrict) if gifts.district.is_none() => Some("a district"),
+                Some(Errand::EnemyDistricts) if gifts.unit.is_none() => Some("a unit"),
+                _ => None,
+            };
+            if let Some(what) = lacks {
+                check.error(&subject, format!("has an errand that needs {what}"));
+            }
             for &building in &gifts.buildings {
                 if !rules.buildings.contains_key(building) {
                     check.error(&subject, format!("gives an unknown building {building:?}"));

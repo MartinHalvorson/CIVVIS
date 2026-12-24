@@ -4401,6 +4401,8 @@ impl Game {
                             && !tile.pillaged
                         {
                             capacity += self.rules.districts[district].air_slots;
+                            // Marina Raskova.
+                            capacity += i32::from(city.keepsakes.air_slots);
                             capacity += city
                                 .buildings
                                 .iter()
