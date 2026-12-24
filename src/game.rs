@@ -559,24 +559,24 @@ mod combat_forecast;
 /// The generals and admirals of a live board. See `game/great_commanders.rs`.
 mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
-/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
-/// building. See `game/leader_learning.rs`.
-mod leader_learning;
 /// What Australia and Brazil get out of Appeal, and Pedro's Great Person
 /// refund. See `game/leader_appeal.rs`.
 mod leader_appeal;
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
-/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
-/// other civilizations' cities. See `game/leader_reach.rs`.
-mod leader_reach;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
+/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
+/// building. See `game/leader_learning.rs`.
+mod leader_learning;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
 /// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
 /// new continents. See `game/leader_spoils.rs`.
 mod leader_spoils;
