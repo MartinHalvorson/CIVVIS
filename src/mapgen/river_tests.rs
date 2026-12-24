@@ -139,9 +139,9 @@ const PLATFORM_WORLD_CASES: [(u64, MapTopology, MapScript, u64); 43] = [
     (1013, GLOBE, MapScript::Tetrahedron, 0x315c_27a8_a67d_0b01),
     (31337, GLOBE, MapScript::Tetrahedron, 0x3654_3121_26f3_0c8e),
     // A strip whatever shape is asked for, like the mirror worlds above.
-    // Closed east to west since 2026-12-06, drawn the script's own way round.
-    (1013, FLAT, MapScript::MobiusStrip, 0x8e38_976c_34d6_2f55),
-    (31337, GLOBE, MapScript::MobiusStrip, 0x09f5_c6ff_2c5a_3b44),
+    // Both faces of the band end to end since 2026-12-23.
+    (1013, FLAT, MapScript::MobiusStrip, 0xe8a1_c48d_52f1_0dd5),
+    (31337, GLOBE, MapScript::MobiusStrip, 0x737d_e148_4874_aadd),
     (1013, FLAT, MapScript::Portals, 0x821a_e9cb_79f6_e604),
 ];
 

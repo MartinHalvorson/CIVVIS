@@ -2267,6 +2267,15 @@ pub struct AdvancedAi {
     portfolio: victory_portfolio::PortfolioState,
     census: StrategyCensus,
     settler_targets: BTreeMap<u32, Pos>,
+    /// Optional schema-validated fog-honest city-site ranker (`ai/decision_ranker.rs`).
+    /// `None` by default so stock play is unchanged unless promoted or explicitly attached.
+    city_site_ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `city_site_ranker` is attached.
+    city_site_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Optional counterfactual target pin `(settler_uid, target_pos)` used by
+    /// `decision_corpus` rollouts; `None` in ordinary play.
+    forced_settler_target: Option<(u32, Pos)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -8774,6 +8783,10 @@ pub struct AdvancedAi {
     /// `advanced/spies_mass_on_the_leading_racer.rs`. Opt-in.
     spies_mass_on_the_leading_racer: bool,
     // ---- append: t-z ------------------------------------------------
+    /// A Builder prices a unique improvement at what its plot will pay
+    /// (`Game::unique_improvement_clauses`). On in every current controller and
+    /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
+    unique_improvements_at_their_pay: bool,
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
     /// campaign to a city of the same owner they can. See
@@ -11085,6 +11098,33 @@ impl AdvancedAi {
         self.settler_targets.get(&uid).copied()
     }
 
+    /// Attach or clear an optional schema-validated fog-honest city-site ranker
+    /// (`ai::decision_ranker::CitySiteRanker`). Resets the decision/override
+    /// diagnostic counters.
+    pub fn set_city_site_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    ) {
+        self.city_site_ranker = ranker;
+        self.city_site_ranker_stats.set((0, 0));
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::CitySiteRanker`] is attached.
+    pub fn city_site_ranker_stats(&self) -> (u64, u64) {
+        self.city_site_ranker_stats.get()
+    }
+
+    /// Pin one Settler (`(uid, target)`) to a specific candidate city site for
+    /// matched counterfactual evaluation (`decision_corpus`). `None` restores
+    /// ordinary planning.
+    pub fn set_forced_settler_target(&mut self, target: Option<(u32, Pos)>) {
+        self.forced_settler_target = target;
+        if let Some((uid, pos)) = target {
+            self.settler_targets.insert(uid, pos);
+        }
+    }
+
     /// The durable objective/threat/retreat state for one individual unit.
     /// This is the Advanced controller's observer-facing view of the shared
     /// BasicAI unit ledger, including memory carried across mirror rebuilds.
@@ -11381,8 +11421,14 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // Nor does it ask whether a city can train the Settler it is due
+        // (2026-12-24): the same gate, off on the anchor.
+        ai.base.settler_due_asks_the_city = false;
         ai.battlefront_observation = false;
         ai.settlement_safety = false;
+        // The Builder's price for a unique improvement (2026-12-23): the same
+        // gate, off on the anchor.
+        ai.unique_improvements_at_their_pay = false;
         ai
     }
 
@@ -11449,6 +11495,7 @@ impl AdvancedAi {
             governor_in_recovery: true,
             deny_leaders: true,
             volley_chain: true,
+            unique_improvements_at_their_pay: true,
             // These markers and the `false` lines beside them only keep open gene
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
@@ -11725,6 +11772,11 @@ impl AdvancedAi {
         self.base.barbarian_heretic_hunt
     }
 
+    #[cfg(test)]
+    pub(in crate::ai) fn settler_due_asks_the_city(&self) -> bool {
+        self.base.settler_due_asks_the_city
+    }
+
     /// Whether a raider is priced below a major. See `BasicAi::barbarian_bargain`.
     pub fn barbarian_bargain(&self) -> bool {
         self.base.barbarian_bargain
@@ -11758,6 +11810,29 @@ impl AdvancedAi {
     /// Builder, in 57. The chairs asked for it second or third.
     pub fn set_rival_leaves_fertility_rites(&mut self) {
         self.base.fertility_rites_last = true;
+    }
+
+    /// `gene_screen`'s rival chairs open with a Scout and replace a lost one,
+    /// as live rivals do: in 543 live six-player games of 2026-12-12..23 a
+    /// Scout of theirs was in our sight for 40% (stock AI, Prince and King) to
+    /// 74% (Real Strategy AI v5) of the rivals met by turn 30. The chairs
+    /// opened with our Slinger and held 0.03 Scouts at turn 20, so nobody
+    /// looked for anybody and a simulated seat met its rivals late.
+    ///
+    /// Median turn of first contact by the distance between the two capitals,
+    /// live, then simulated before and after (110 and 48 games a level):
+    ///
+    /// | tiles | live | Deity | King |
+    /// |---|---|---|---|
+    /// | 10 to 13 | 26 | 40, 20 | 50, 30 |
+    /// | 14 to 17 | 36 | 50, 30 | 60, 50 |
+    /// | 18 to 23 | 51 | 90, 70 | 90, 90 |
+    /// | 24 to 29 | 87 | 125, 80 | 125, 150 |
+    /// | 30 and up | 115 | 150, 125 | 150, 150 |
+    pub fn set_rival_scouts(&mut self) {
+        self.disable_opening_ranged_support();
+        self.enable_scout_first_opening();
+        self.base.recon_replacement = true;
     }
 
     /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair
@@ -18608,6 +18683,7 @@ impl AdvancedAi {
                         })
                         .collect::<Vec<_>>();
                 self.seowon_protection_expand_menu(g, pid, cid, &mut items);
+                self.encampment_pass_expand_menu(g, pid, cid, &mut items);
                 // See `district_planning`: the plan's sites join the menu
                 // and a reserved plot is withdrawn from a rival district —
                 // the argmax below is untouched, it only sees better.
@@ -19026,6 +19102,7 @@ impl AdvancedAi {
         let claims_and_writers =
             self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
+            preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
@@ -22283,7 +22360,23 @@ impl AdvancedAi {
     fn promotion_value(&self, g: &Game, name: &str, strategy: GrandStrategy) -> f64 {
         let promotion = &g.rules.promotions[name];
         let mut value = promotion.tier as f64 * 4.0;
+        let mut rock_selector_level = 0.0_f64;
+        let mut rock_selector_venue = false;
         for (effect, amount) in &promotion.effects {
+            if effect.starts_with(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX)
+                || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX)
+            {
+                rock_selector_level = rock_selector_level.max(*amount);
+                continue;
+            }
+            if effect.starts_with(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX)
+                || effect.starts_with(crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX)
+            {
+                if *amount > 0.0 {
+                    rock_selector_venue = true;
+                }
+                continue;
+            }
             let weight = match effect.as_str() {
                 "extra_attacks" => 70.0,
                 "range" => 55.0,
@@ -22297,8 +22390,8 @@ impl AdvancedAi {
                 "sight" | "see_through_woods" => 15.0,
                 "pillage_cost" | "scale_cliffs" | "amphibious" => 14.0,
                 "woods_move_cost" | "hills_move_cost" => 12.0,
-                name if name.starts_with("rock_") && name.ends_with("_levels") => 110.0,
-                "rock_nature_venue" | "rock_space_venue" | "rock_surf_venue" => 150.0,
+                "rock_nature_levels" => 110.0,
+                "rock_nature_venue" => 150.0,
                 "rock_nearby_tourism_pct" => 6.0,
                 "rock_gold_pct" => 2.5,
                 "rock_loyalty_loss" => 1.5,
@@ -22316,6 +22409,10 @@ impl AdvancedAi {
                 _ => 2.0,
             };
             value += weight * amount;
+        }
+        value += 110.0 * rock_selector_level;
+        if rock_selector_venue {
+            value += 150.0;
         }
         match strategy {
             GrandStrategy::Conquest => value * 1.18,
@@ -24414,6 +24511,7 @@ impl AdvancedAi {
             // The idle-queue claims, in their fixed order. Moved verbatim into
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`).
+            self.claim_encampment_seals_the_pass(g, pid);
             self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills

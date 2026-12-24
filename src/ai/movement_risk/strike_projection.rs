@@ -1,212 +1,16 @@
 //! Evaluate a next-turn strike only when a candidate could need it.
 
 use super::*;
+use crate::ai::attack_envelopes::{
+    board_min_road_step_cost, envelope_unit_flags, EnvelopeUnitFlags as ProjectionUnitFlags,
+    ENV_U_AIR as PROJ_U_AIR, ENV_U_COMBAT as PROJ_U_COMBAT, ENV_U_MELEE as PROJ_U_MELEE,
+    ENV_U_RANGED as PROJ_U_RANGED, ENV_U_SEA as PROJ_U_SEA, ENV_U_SIEGE as PROJ_U_SIEGE,
+};
 use crate::ai::IncomingDamage;
 use std::cell::{OnceCell, RefCell};
 use std::rc::Rc;
-use std::sync::Weak;
-
-const PROJ_U_COMBAT: u8 = 1;
-const PROJ_U_RAIDER: u8 = 2;
-const PROJ_U_AIR: u8 = 4;
-const PROJ_U_MELEE: u8 = 8;
-const PROJ_U_RANGED: u8 = 16;
-const PROJ_U_SIEGE: u8 = 32;
-const PROJ_U_SEA: u8 = 64;
-
-struct ProjectionUnitFlags {
-    rules: Weak<crate::rules::Rules>,
-    flags: Vec<u8>,
-    promo_camouflage: Vec<bool>,
-    strictly_positive_moves_and_costs: bool,
-    min_non_road_step_cost: f64,
-    min_road_step_cost: f64,
-}
-
-impl ProjectionUnitFlags {
-    fn for_rules(rules: &Arc<crate::rules::Rules>) -> Self {
-        let mut strictly_positive_moves_and_costs = true;
-        let mut min_terrain_cost = f64::INFINITY;
-        for spec in rules.terrains.values() {
-            if spec.move_cost <= 0.0 || spec.move_cost.is_nan() {
-                strictly_positive_moves_and_costs = false;
-            } else if spec.move_cost < min_terrain_cost {
-                min_terrain_cost = spec.move_cost;
-            }
-        }
-        if strictly_positive_moves_and_costs {
-            for spec in rules.features.values() {
-                if spec.move_cost < 0.0 {
-                    strictly_positive_moves_and_costs = false;
-                    break;
-                }
-            }
-        }
-        if strictly_positive_moves_and_costs {
-            let naval_movement = crate::name!("naval_movement");
-            let guru_adj = crate::name!("guru_adjacent_religious_movement");
-            for spec in rules.wonders.values() {
-                if spec.effects.get_name(naval_movement).unwrap_or(0.0) < 0.0
-                    || spec.effects.get_name(guru_adj).unwrap_or(0.0) < 0.0
-                {
-                    strictly_positive_moves_and_costs = false;
-                    break;
-                }
-            }
-        }
-        let mut max_id = 0usize;
-        for (name, _) in &rules.units {
-            max_id = max_id.max(name.id() as usize);
-        }
-        let mut flags = vec![0u8; max_id + 1];
-        for (name, spec) in &rules.units {
-            let mut f = 0u8;
-            let is_melee = spec.is_melee_capable();
-            let has_ranged = spec.has_ranged_attack();
-            if spec.class == "military" && (is_melee || has_ranged) {
-                f |= PROJ_U_COMBAT;
-            }
-            if spec.promotion_class == "naval_raider" {
-                f |= PROJ_U_RAIDER;
-            }
-            if is_melee {
-                f |= PROJ_U_MELEE;
-            }
-            if has_ranged {
-                f |= PROJ_U_RANGED;
-            }
-            if spec.siege {
-                f |= PROJ_U_SIEGE;
-            }
-            match spec.domain.as_deref() {
-                Some("air") => f |= PROJ_U_AIR,
-                Some("sea") => f |= PROJ_U_SEA,
-                _ => {}
-            }
-            flags[name.id() as usize] = f;
-            if strictly_positive_moves_and_costs
-                && (spec.clear_terrain_start_movement < 0.0
-                    || (!spec.effects.is_empty()
-                        && spec
-                            .effects
-                            .get("adjacent_movement")
-                            .copied()
-                            .unwrap_or(0.0)
-                            < 0.0))
-            {
-                strictly_positive_moves_and_costs = false;
-            }
-        }
-        let mut max_promo = 0usize;
-        for (name, _) in &rules.promotions {
-            max_promo = max_promo.max(name.id() as usize);
-        }
-        let mut promo_camouflage = vec![false; max_promo + 1];
-        let camo = crate::name!("camouflage");
-        let movement_name = crate::name!("movement");
-        for (name, spec) in &rules.promotions {
-            if !spec.effects.is_empty() {
-                if spec.effects.get_name(camo).unwrap_or(0.0) > 0.0 {
-                    promo_camouflage[name.id() as usize] = true;
-                }
-                if strictly_positive_moves_and_costs
-                    && spec.effects.get_name(movement_name).unwrap_or(0.0) < 0.0
-                {
-                    strictly_positive_moves_and_costs = false;
-                }
-            }
-        }
-        if strictly_positive_moves_and_costs {
-            let unit_movement = crate::name!("unit_movement");
-            let levied_unit_movement = crate::name!("levied_unit_movement");
-            for civ in rules.civs.values() {
-                if !civ.effects.is_empty()
-                    && (civ.effects.get_name(unit_movement).unwrap_or(0.0) < 0.0
-                        || civ.effects.get_name(levied_unit_movement).unwrap_or(0.0) < 0.0)
-                {
-                    strictly_positive_moves_and_costs = false;
-                    break;
-                }
-            }
-        }
-        if strictly_positive_moves_and_costs {
-            for spec in rules.techs.values().chain(rules.civics.values()) {
-                if spec.effects.get("naval_movement").copied().unwrap_or(0.0) < 0.0
-                    || spec
-                        .effects
-                        .get("embarked_movement")
-                        .copied()
-                        .unwrap_or(0.0)
-                        < 0.0
-                    || spec.effects.get("gdr_movement").copied().unwrap_or(0.0) < 0.0
-                {
-                    strictly_positive_moves_and_costs = false;
-                    break;
-                }
-            }
-        }
-        let (min_non_road_step_cost, min_road_step_cost) =
-            if strictly_positive_moves_and_costs && min_terrain_cost.is_finite() {
-                let non_road = min_terrain_cost.min(1.0);
-                (non_road, non_road.min(0.25))
-            } else {
-                (0.0, 0.0)
-            };
-        Self {
-            rules: Arc::downgrade(rules),
-            flags,
-            promo_camouflage,
-            strictly_positive_moves_and_costs,
-            min_non_road_step_cost,
-            min_road_step_cost,
-        }
-    }
-
-    #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0 && std::ptr::eq(self.rules.as_ptr(), Arc::as_ptr(rules))
-    }
-
-    #[inline]
-    fn is_stealthy(&self, flags: u8, unit: &crate::game::Unit) -> bool {
-        (flags & PROJ_U_RAIDER) != 0
-            || (!unit.promotions.is_empty()
-                && unit.promotions.iter().any(|p| {
-                    self.promo_camouflage
-                        .get(p.id() as usize)
-                        .copied()
-                        .unwrap_or(false)
-                }))
-    }
-}
-
-struct BoardMinRoadCostEntry {
-    grid: crate::world::TileGridWeak,
-    max_road: u8,
-    max_road_pos: Option<Pos>,
-    has_ggb: bool,
-    ggb_pos: Option<Pos>,
-    min_road_cost: f64,
-}
-
-#[inline]
-fn min_road_cost_from_state(has_ggb: bool, max_road: u8) -> f64 {
-    if has_ggb || max_road >= 5 {
-        0.25
-    } else if max_road == 4 {
-        0.5
-    } else if max_road == 3 {
-        0.75
-    } else {
-        1.0
-    }
-}
 
 thread_local! {
-    static PROJECTION_UNIT_FLAGS: RefCell<[Option<ProjectionUnitFlags>; 2]> =
-        const { RefCell::new([None, None]) };
-    static PROJ_BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
     static PROJ_HOSTILE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
         const { RefCell::new(Vec::new()) };
     static PROJ_DISK_CANDS_SCRATCH: RefCell<Vec<crate::ai::attack_envelopes::HostileDiskCandidate>> =
@@ -214,142 +18,11 @@ thread_local! {
 }
 
 #[inline]
-fn board_min_road_step_cost(g: &Game, table: &ProjectionUnitFlags) -> f64 {
-    let raw = PROJ_BOARD_MIN_ROAD_COST.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(idx) = slots
-            .iter()
-            .position(|slot| slot.as_ref().is_some_and(|e| e.grid.matches(&g.map.tiles)))
-        {
-            if idx != 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            return slots[0].as_ref().unwrap().min_road_cost;
-        }
-        let ggb = crate::name!("golden_gate_bridge");
-        // Incremental reconciliation via TileGrid's single-tile write log
-        // avoids rescanning all ~3,400 map tiles after every routine tile
-        // write (border expansion, farm, mine, visibility patch).
-        let mut reconciled: Option<BoardMinRoadCostEntry> = None;
-        for slot in slots.iter() {
-            let Some(e) = slot.as_ref() else {
-                continue;
-            };
-            if !e.grid.same_shape(&g.map.tiles) {
-                continue;
-            }
-            let Some(writes) = g.map.tiles.single_writes_since_state(e.grid.state_id()) else {
-                continue;
-            };
-            if writes.len() > 64 {
-                continue;
-            }
-            let mut max_road = e.max_road;
-            let mut max_road_pos = e.max_road_pos;
-            let mut has_ggb = e.has_ggb;
-            let mut ggb_pos = e.ggb_pos;
-            let mut exact = true;
-            for &(_, _, pos_opt) in writes {
-                let Some(pos) = pos_opt else {
-                    exact = false;
-                    break;
-                };
-                let Some(tile) = g.map.get(pos) else {
-                    exact = false;
-                    break;
-                };
-                if ggb_pos == Some(pos) && tile.wonder != Some(ggb) {
-                    exact = false;
-                    break;
-                }
-                if max_road_pos == Some(pos) && tile.road < max_road {
-                    exact = false;
-                    break;
-                }
-                if tile.wonder == Some(ggb) {
-                    has_ggb = true;
-                    ggb_pos = Some(pos);
-                }
-                if tile.road > max_road {
-                    max_road = tile.road;
-                    max_road_pos = Some(pos);
-                }
-            }
-            if exact {
-                reconciled = Some(BoardMinRoadCostEntry {
-                    grid: g.map.tiles.weak_token(),
-                    max_road,
-                    max_road_pos,
-                    has_ggb,
-                    ggb_pos,
-                    min_road_cost: min_road_cost_from_state(has_ggb, max_road),
-                });
-                break;
-            }
-        }
-        if let Some(entry) = reconciled {
-            let cost = entry.min_road_cost;
-            slots.rotate_right(1);
-            slots[0] = Some(entry);
-            return cost;
-        }
-        let mut max_road = 0u8;
-        let mut max_road_pos = None;
-        let mut has_ggb = false;
-        let mut ggb_pos = None;
-        for tile in g.map.tiles.values().as_slice() {
-            if tile.road > max_road {
-                max_road = tile.road;
-                max_road_pos = Some(tile.pos);
-                if max_road >= 5 {
-                    break;
-                }
-            }
-            if tile.wonder == Some(ggb) {
-                has_ggb = true;
-                ggb_pos = Some(tile.pos);
-                break;
-            }
-        }
-        let cost = min_road_cost_from_state(has_ggb, max_road);
-        slots.rotate_right(1);
-        slots[0] = Some(BoardMinRoadCostEntry {
-            grid: g.map.tiles.weak_token(),
-            max_road,
-            max_road_pos,
-            has_ggb,
-            ggb_pos,
-            min_road_cost: cost,
-        });
-        cost
-    });
-    raw.min(table.min_non_road_step_cost)
-        .max(table.min_road_step_cost)
-}
-
-#[inline]
 fn with_projection_unit_flags<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&ProjectionUnitFlags) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        let fresh = ProjectionUnitFlags::for_rules(rules);
-        return f(&fresh);
-    }
-    PROJECTION_UNIT_FLAGS.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if slots[0].as_ref().is_some_and(|t| t.matches(rules)) {
-            return f(slots[0].as_ref().unwrap());
-        }
-        if slots[1].as_ref().is_some_and(|t| t.matches(rules)) {
-            slots.swap(0, 1);
-            return f(slots[0].as_ref().unwrap());
-        }
-        let built = ProjectionUnitFlags::for_rules(rules);
-        slots[1] = slots[0].take();
-        slots[0] = Some(built);
-        f(slots[0].as_ref().unwrap())
-    })
+    f(envelope_unit_flags(rules))
 }
 
 // The thread-local table and each open frame share these projections. A
@@ -579,7 +252,9 @@ impl MovementReachCache {
                             if (f & PROJ_U_COMBAT) == 0 {
                                 continue;
                             }
-                            if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                            if uflags.is_stealthy_with_flags(f, unit)
+                                && !g.unit_detected_by(unit, pid)
+                            {
                                 continue;
                             }
                             push_hostile(uid, unit, f);
@@ -610,7 +285,8 @@ impl MovementReachCache {
                         let Some(unit) = g.units.get(&uid) else {
                             continue;
                         };
-                        if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                        if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid)
+                        {
                             continue;
                         }
                         push_hostile(uid, unit, f);
@@ -632,7 +308,7 @@ impl MovementReachCache {
                     if (f & PROJ_U_COMBAT) == 0 {
                         continue;
                     }
-                    if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                    if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
                         continue;
                     }
                     push_hostile(unit.id, unit, f);
@@ -696,7 +372,7 @@ impl MovementReachCache {
                 if (f & PROJ_U_COMBAT) == 0 {
                     continue;
                 }
-                if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
                     continue;
                 }
                 // `radius = -1` rejects every `covers_with_width` tile without
@@ -766,7 +442,7 @@ impl MovementReachCache {
                 if (f & PROJ_U_COMBAT) == 0 {
                     continue;
                 }
-                if uflags.is_stealthy(f, unit) && !g.unit_detected_by(unit, pid) {
+                if uflags.is_stealthy_with_flags(f, unit) && !g.unit_detected_by(unit, pid) {
                     continue;
                 }
                 while raw.peek().is_some_and(|(other, _)| *other < id) {
@@ -843,10 +519,7 @@ impl MovementReachCache {
         {
             return Some(cached);
         }
-        if g.map.sphere().is_some()
-            || g.map.topology != crate::world::Topology::Cylinder
-            || g.map.turns_over()
-        {
+        if g.map.sphere().is_some() || g.map.topology != crate::world::Topology::Cylinder {
             return None;
         }
         let width = g.map.width;

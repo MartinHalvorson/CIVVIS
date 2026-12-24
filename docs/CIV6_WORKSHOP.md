@@ -264,7 +264,9 @@ some computer seats and the stock AI in the others, so both kinds share one
 map. The report compares the two sides inside each game (score, cities,
 science, culture and so on at turns 50, 100, 150 and the end, and who won) and
 counts only games where the mod planned for exactly the seats it was dealt.
-Builds are never pooled.
+Builds are never pooled. The website draws each finished series against the
+stock AI on Unreviewed Gen AI Charts: add its line to `SIDE_BY_SIDE` in
+`beta/ai_mods.py`.
 
 ```sh
 python3 tools/civ6_ai_fix_bench.py run --games 20     # Mixed and Strongest, two games each in turn
@@ -334,6 +336,28 @@ updates. In a separate six-game test with the version 6 subscription,
 CIVVIS opponents won all six games by science. That test used different
 maps and 15 computer starts per side. These samples cannot tell us which
 build is stronger.
+
+### Version 7 comparison
+
+We set the sample at six games before testing the Steam subscription
+(`4c0ddfffedc8`) on 2026-12-24 UTC. Each game used a fresh Small Continents
+map, Gathering Storm, Deity, Online speed and all victory types. Slot 0
+ran on autoplay and could win. Slots 1 through 5 used **CIVVIS - Mixed
+AI Strategies** or the original Firaxis AI. We swapped the two sides in
+each pair of games. Each side had 15 starts, three in each slot.
+
+| Game | CIVVIS slots | Winning slot | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | ---: |
+| 1 | 1, 3, 4 | 1 | Religion | Science | 166 |
+| 2 | 2, 5 | 5 | Culture | Diplomatic | 161 |
+| 3 | 1, 2, 4 | 1 | Religion | Science | 156 |
+| 4 | 3, 5 | 3 | Religion | Science | 143 |
+| 5 | 1, 2, 5 | 2 | Science | Science | 149 |
+| 6 | 3, 4 | 4 | Culture | Science | 163 |
+
+CIVVIS opponents won all six games. Only one of the five science winners
+opened with science. These games tested three of the five openings.
+The maps differed from the version 6 tests, and no human played.
 
 ### Single Player check for version 6
 

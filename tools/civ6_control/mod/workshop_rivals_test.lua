@@ -1345,7 +1345,8 @@ local function screen()
     row.off={}
     buttons.Previous()
     assert(controls.Title.text=="SiegeTheDay")
-    assert(controls.Caption.text:find("Create Game → Choose AI"))
+    -- The Mac report font draws a box for a right arrow. Use its existing divider.
+    assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
     buttons.Close()
     row.open=true
     buttons.RivalsButton()

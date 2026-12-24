@@ -29,7 +29,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import shared_sort_lint as lint  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-RUST = (REPO / "src" / "shared_sort.rs").read_text(encoding="utf-8")
+RUST = (
+    REPO / "crates" / "civvis-foundation" / "src" / "shared_sort.rs"
+).read_text(encoding="utf-8")
 
 
 def rust_string(literal: str) -> str:
@@ -90,7 +92,7 @@ class TheTwoCopiesAreOneRule(unittest.TestCase):
             lint.STD_COMPARATOR_SORTS)
 
     def test_the_rust_rule_is_the_one_this_was_copied_from(self):
-        """⚠ If this fails, the rule in `src/shared_sort.rs` changed.
+        """⚠ If this fails, the rule in `crates/civvis-foundation/src/shared_sort.rs` changed.
 
         Make the same change in `tools/shared_sort_lint.py` (each function
         there follows its namesake step for step), add a case for it below,
@@ -98,7 +100,7 @@ class TheTwoCopiesAreOneRule(unittest.TestCase):
         """
         self.assertEqual(
             hashlib.sha256(rule_text().encode()).hexdigest(),
-            "c0f60391b661208dbbaaf32636be2bb8364da21510342b668dc9f830cf287844")
+            "a971a6f42b80a8c121cae1768e278b4cd60e7d201ce31ab03943085706070482")
 
     def test_the_files_the_rule_reads_are_the_rust_tests_files(self):
         for path, shipping in (
@@ -238,7 +240,7 @@ class TheTreeIsHeldToIt(unittest.TestCase):
     def test_no_shipping_code_calls_a_std_comparator_sort(self):
         """The early word on `shared_sort::tests::shipping_code_sorts_
         through_the_shared_instantiation`."""
-        found = lint.offenders(REPO / "src")
+        found = lint.workspace_offenders(REPO)
         self.assertEqual(found, [], f"{lint.ADVICE}\n" + "\n".join(found))
 
     def test_the_walk_reads_the_crate_and_passes_over_real_sorts(self):
@@ -287,6 +289,19 @@ class TheTreeIsHeldToIt(unittest.TestCase):
             with contextlib.redirect_stdout(out), contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(lint.main(["--repo", folder]), 0)
             self.assertIn("no std comparator sort", out.getvalue())
+
+            # Workspace member crate shipping code is checked too.
+            ws_src = Path(folder) / "crates" / "civvis-foundation" / "src"
+            ws_src.mkdir(parents=True)
+            (ws_src / "geo.rs").write_text("fn g() { v.sort_by(f) }\n")
+            (ws_src / "shared_sort.rs").write_text("fn s() { v.sort_by(f) }\n")
+            ws_err = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(ws_err):
+                self.assertEqual(lint.main(["--repo", folder]), 1)
+            self.assertEqual(
+                ws_err.getvalue().splitlines()[-1],
+                "crates/civvis-foundation/src/geo.rs:1",
+            )
 
 
 if __name__ == "__main__":

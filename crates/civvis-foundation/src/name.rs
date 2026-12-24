@@ -162,6 +162,7 @@ impl Name {
     /// ruleset, reading a save, parsing a command line. Hot code should carry
     /// a `Name` it was given, or use [`name!`](macro@crate::name) for a literal,
     /// which interns once and then costs an atomic load.
+    #[inline]
     pub fn new(text: &str) -> Name {
         let hash = crate::specmap::hash_bytes(0, text.as_bytes());
         let idx = (hash as usize) & TLS_CACHE_MASK;
@@ -243,7 +244,7 @@ impl Name {
 
     /// One-based index for tables that leave index zero unused.
     #[inline]
-    pub(crate) fn slot(self) -> usize {
+    pub fn slot(self) -> usize {
         usize::from(self.0.get())
     }
 

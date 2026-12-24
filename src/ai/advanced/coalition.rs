@@ -245,20 +245,13 @@ impl AdvancedAi {
                 .and_then(|c| c.alliance_asked.get(&partner))
                 .is_some_and(|asked| turn < asked + COALITION_REASK_TURNS)
         };
-        let kind_taken = |who: usize, kind: &str| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == kind)
-        };
+        let kind_taken = |who: usize, kind: &str| g.alliance_kind_taken(pid, who, kind);
         let free_kind = |partner: usize| {
             COALITION_ALLIANCE_KINDS.iter().copied().find(|kind| {
                 (!self.coalition_before_war_2 || *kind == "military")
                     && !kind_taken(pid, kind)
                     && !kind_taken(partner, kind)
-                    && (*kind != "research"
-                        || (g.tree_effect(pid, "research_agreements") > 0.0
-                            && g.tree_effect(partner, "research_agreements") > 0.0))
+                    && (*kind != "research" || g.can_ally_in_research(pid, partner))
             })
         };
         let grievance = |holder: usize, against: usize| {
@@ -291,9 +284,7 @@ impl AdvancedAi {
             .filter(|partner| {
                 g.has_met(pid, *partner)
                     && !g.is_at_war(pid, *partner)
-                    && g.players[*partner]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, *partner)
                     && g.alliance_with(pid, *partner).is_none()
                     && !pending_with(*partner)
                     && !asked_recently(*partner)

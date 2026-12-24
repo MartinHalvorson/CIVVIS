@@ -231,9 +231,22 @@ impl AdvancedAi {
         if self.improvement_upgrades_count && owner.is_some() {
             yields.add(tree_yields);
         }
+        // A unique improvement's neighbours, river, civics and Appeal, which
+        // its printed yields leave out: a Terrace Farm is 1 Food there and 5
+        // beside four Mountains.
+        if self.unique_improvements_at_their_pay && spec.unique_to.is_some() {
+            yields.add(g.unique_improvement_clauses(
+                owner.unwrap_or(pid),
+                pos,
+                Name::new(improvement),
+            ));
+        }
         // Canada's 2 more on Tundra and Snow, as the tile will pay it.
         if let Some(owner) = owner {
             yields.add(g.last_best_west_yields(owner, tile.terrain, Name::new(improvement)));
+            // Nubia's Mines, the Khmer's and the Maya's Farms, and what a Maori
+            // wood stops paying once it is improved.
+            yields.add(g.leader_land_job_yields(owner, pos, Name::new(improvement)));
         }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.

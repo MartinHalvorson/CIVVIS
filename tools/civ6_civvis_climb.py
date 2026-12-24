@@ -2692,6 +2692,23 @@ def play_firaxis_self_play(args, logs: Path, request: dict) -> int | None:
     return status
 
 
+def attempt_decider_arm(
+    args, tag: str, binary: Path,
+) -> tuple[tuple[str, ...], tuple[str, ...], str | None, str | None]:
+    """Exact `(with_, without, victory, strategy)` arm the player command passes."""
+    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
+
+    def values(flag: str) -> tuple[str, ...]:
+        return tuple(command[i + 1] for i, word in enumerate(command) if word == flag)
+
+    return (
+        values("--civvis-with"),
+        values("--civvis-without"),
+        args.victory,
+        args.strategy,
+    )
+
+
 def check_attempt_decider(args, tag: str, binary: Path) -> bool:
     """Probe the frozen executable with the arm this attempt will actually play.
 
@@ -2702,15 +2719,11 @@ def check_attempt_decider(args, tag: str, binary: Path) -> bool:
     """
     import civ6_preflight
 
-    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
-
-    def values(flag):
-        return [command[i + 1] for i, word in enumerate(command) if word == flag]
-
+    with_, without, victory, strategy = attempt_decider_arm(args, tag, binary)
     report = civ6_preflight.Report()
     civ6_preflight.check_decider(
-        report, str(binary), with_=values("--civvis-with"),
-        without=values("--civvis-without"), victory=args.victory, strategy=args.strategy)
+        report, str(binary), with_=list(with_),
+        without=list(without), victory=victory, strategy=strategy)
     return not report.failures
 
 
@@ -4289,8 +4302,13 @@ def _main(resources: ExitStack) -> int:
     # `--cache-seal`: every live game is a one-attempt batch, so this runs at
     # every game boundary, and the codesign of Civ6.app was most of it. A valid
     # verdict is reused while the bundle's own files are unchanged.
+    # `--skip-decider`: `check_attempt_decider` below probes the exact frozen
+    # attempt binary with the actual victory lane and `--with`/`--without` arm
+    # (including live-screen dealt genes) via `civ6_preflight.check_decider`.
+    # Running the generic un-armed `--orders-bin` probe here spawned a duplicate
+    # `civvis_orders --serve` (~1.5-2 s) on every live game launch.
     preflight = run([sys.executable, str(HERE / "civ6_preflight.py"), "--skip-engine",
-                     "--cache-seal", "--orders-bin", str(orders_bin)], timeout=300.0)
+                     "--cache-seal", "--skip-decider"], timeout=300.0)
     print(preflight.rstrip(), flush=True)
     if "PREFLIGHT FAILED" in preflight:
         print("refusing to start a batch on a broken bridge; fix the failures above",
@@ -4334,6 +4352,7 @@ def _main(resources: ExitStack) -> int:
     started = 0         # iterations, for the log line only
     blocked_streak = 0
     batch_decider_sha = None
+    verified_decider_arms: set[tuple] = set()
 
     while played < args.attempts:
         # Respect any reserved self-play benchmark hour strictly between games
@@ -4428,10 +4447,19 @@ def _main(resources: ExitStack) -> int:
         # The bridge checkout and a supplied binary may be different trees.
         # Report the exact copied image that will drive every continuation.
         print(decider_provenance_line(attempt_bin, digest=attempt_sha), flush=True)
-        if not check_attempt_decider(args, tag, attempt_bin):
-            print("refusing to launch: the frozen decider rejected this attempt's arm",
-                  flush=True)
-            return 4
+        # Probe each `(binary_sha256, with_, without, victory, strategy)` tuple
+        # once per batch: single-attempt live runs probe the exact frozen binary
+        # and arm once (eliminating the duplicate preflight spawn), while
+        # multi-attempt batches skip redundant re-probes when the binary and arm
+        # are unchanged and still re-probe whenever a live-screen flip changes
+        # the dealt arm.
+        decider_arm_key = (attempt_sha, *attempt_decider_arm(args, tag, attempt_bin))
+        if decider_arm_key not in verified_decider_arms:
+            if not check_attempt_decider(args, tag, attempt_bin):
+                print("refusing to launch: the frozen decider rejected this attempt's arm",
+                      flush=True)
+                return 4
+            verified_decider_arms.add(decider_arm_key)
         print(f"\n=== attempt {attempt}/{args.attempts}  {tag}  code={code_rev} ===",
               flush=True)
         # The database path is as much part of a run as its event log.  SQLite

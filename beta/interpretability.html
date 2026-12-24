@@ -661,6 +661,7 @@
   }
   .int-on { display: inline-block; padding: 0 6px; border-radius: 3px; background: var(--action-bg); color: #fff; font-size: 11.5px; font-weight: 700; }
   .int-off { color: var(--faint); font-size: 11.5px; }
+  .int-rules td small.int-turned { color: #e9c46a; }
   .int-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin: 8px 0 6px; }
   .int-search {
     min-width: 180px; max-width: 260px; padding: 5px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
@@ -927,6 +928,9 @@
       <section class="res-section" id="int-genes" aria-labelledby="int-genes-title" hidden>
         <h2 class="rank-title" id="int-genes-title">Bottom up: one rule at a time</h2>
         <p class="rank-sub">A gene switches one rule, such as <q>a Settler always has somewhere to go</q>. Its price, in Prince self-play with no Firaxis AI: the win rate with it on, less with it off.</p>
+        <div class="res-control" id="int-genes-control" role="group" aria-label="Victories allowed in the games counted" hidden>
+          <span>Victories allowed</span>
+        </div>
         <div class="res-kind" id="int-subjects-box" hidden>
           <h3 class="res-kind-title">What kind of rule wins games</h3>
           <p class="int-genes-say" id="int-subjects-say"></p>
@@ -981,7 +985,7 @@
           <summary>How it is counted</summary>
           <p class="rank-note">
             The difference is in percentage points of win rate, over the newest 200,000 games, and ± is its 95% range,
-            wider where batches disagree. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
+            wider where batches disagree. For one set of victories it is over the last week&#8217;s batches, weighed by their errors. <span id="int-genes-bar"></span> The rules that are on were chosen by some of
             these same games, so one that only just stands clear is
             likely worth less than it reads. A subject&#8217;s worth is the plain average of its rules, on and off alike; a rule
             is under one subject, by what it changes, and a rule taken out of the code is not counted. The last three batches
@@ -1540,13 +1544,22 @@
         // the change that did it and without. Where the batch before is from
         // before that change, what each kind of seat gained or lost since is
         // its doing too, and the rings show it.
-        const why = plans.votes && plans.votes.still && state.rule === "none" && top === "diplomatic" ? plans.votes : null;
-        const did = why && big && past.began < why.since;
-        const cause = !why ? "" : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
+        const held = plans.votes && plans.votes.still && state.rule === "none" ? plans.votes : null;
+        // From 2026-12-24 the votes stay put again, and the step is down.
+        const why = held && (held.until ? big : top === "diplomatic") ? held : null;
+        const did = why && big && (why.until || past.began < why.since);
+        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every seat moved them to the winning side, from " + why.since + ", "
+          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
           + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
+        // With Diplomatic off a Diplomatic seat's wins are mostly Culture: a
+        // seat with no victory to play for opens on it.
+        const loose = plans.culture_since && state.rule !== "none" ? aims.filter((a) => a === "civvis" || state.rule.split("+").includes(a)) : [];
+        const won = Object.fromEntries(VICTORIES.map((v) => [v, loose.reduce((sum, a) => sum + (Number((now[a].won_by || {})[v]) || 0), 0)]));
+        const turnedTo = VICTORIES.every((v) => won[v] <= won.culture) && won.culture
+          ? "Since " + plans.culture_since + " a seat with no victory to play for opens on Culture, not Science, and " + pct(won.culture / games(won), 0) + " of its wins are by Culture. " : "";
         answer("int-aims-say", games(ends) > 0 && pct(ends[top] / games(ends), 0) + " of these games end in a " + VICTORY[top] + " victory"
           + (big ? ", " + (turned > 0 ? "up" : "down") + " from " + pct(then.ends[top] / games(then.ends), 0) + " in the batch of " + past.began : "") + ".",
-        cause + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
+        cause + turnedTo + beats.join(" ") + (!then || did ? "" : " Since " + (big ? "then" : past.began) + ", " + (moved.length
           ? "by aim: " + listed(moved.map(([a, z]) => aimed(a) + (z > 0 ? " rose from " : " fell from ") + pct(was(a)) + " to " + pct(rate(now[a])))) + "."
           : "no kind of seat has changed by more than chance.")));
       };
@@ -1701,35 +1714,82 @@
     // ---- One rule at a time.
     let drawGenes = () => {};
     if (genes) {
-      const rows = genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])).sort((a, b) => b[2] - a[2]);
+      const byWorth = (list) => list.sort((a, b) => b[2] - a[2]);
+      const pooled = byWorth(genes.rows.filter((r) => Array.isArray(r) && Number.isFinite(r[2]) && Number.isFinite(r[3])));
+      // What each rule is worth under each set of victories dealt, `[worth,
+      // error]` a set: held by its row where the sets stand apart
+      // (`depending`), and in `apart.each` at the row's place where not.
+      const split = genes.apart;
+      const each = split && Array.isArray(split.each) ? split.each : [];
+      const prices = new Map(genes.rows.map((r, i) => [r[0], r[7] || each[i]]).filter(([, p]) => Array.isArray(p)));
+      const MASKS = { none: ["Every victory", "every victory allowed", "with every victory"], diplomatic: ["Diplomatic off", "Diplomatic off", "Diplomatic off"],
+        "diplomatic+religious": ["Diplomatic and Religious off", "Diplomatic and Religious off", "both off"] };
+      const SETS = split && Array.isArray(split.masks) ? split.masks.map((mask, at) => ({ at, name: (MASKS[mask] || [mask])[0], words: (MASKS[mask] || [0, mask])[1], short: (MASKS[mask] || [0, 0, mask])[2], games: Number(split.games[at]) || 0 })) : [];
+      // The share of a normal curve under `z` (Abramowitz and Stegun 7.1.26,
+      // good to 1.5e-7; the page says it to a tenth of a point in a hundred).
+      const under = (z) => {
+        const x = Math.abs(z) / Math.SQRT2, t = 1 / (1 + 0.3275911 * x);
+        const tail = ((((1.061405429 * t - 1.453152027) * t + 1.421413741) * t - 0.284496736) * t + 0.254829592) * t * Math.exp(-x * x);
+        return z < 0 ? tail / 2 : 1 - tail / 2;
+      };
+      // The rules as every chart and table under this heading reads them:
+      // worth, sureness and error over all the games (-1), or over the games
+      // of one set of victories (operator 2026-12-24, asked how the rules
+      // should be ranked: "Let the reader pick").
+      const rowsOf = (at) => (at < 0 ? pooled : byWorth(pooled.filter((r) => prices.has(r[0])).map((r) => {
+        const p = prices.get(r[0]), worth = p[2 * at], se = p[2 * at + 1], out = r.slice();
+        out[2] = worth; out[3] = 100 * under(worth / se); out[5] = se;
+        return out;
+      })));
+      let rows = pooled, helps = 0, hurt = 0, hurtOn = 0, spread = [];
       const gcol = (r) => (r[1] ? "var(--g-on)" : "var(--g-off)");
-      const on = rows.filter((r) => r[1]).length;
       const gState = { status: "all", query: "", sort: "pos", showAll: false, subject: -1 };
       // A rule is clear of chance when it stands further from nought than any
       // of this many rules would be likely to, were none to do anything.
       const BAR = Number(genes.bar) || 4;
       const clear = (r) => r[5] > 0 && Math.abs(r[2]) > BAR * r[5];
-      const helps = rows.filter((r) => clear(r) && r[2] > 0).length, hurt = rows.filter((r) => clear(r) && r[2] < 0).length;
-      const hurtOn = rows.filter((r) => clear(r) && r[2] < 0 && r[1]).length;
-      const spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
       const margin = (se) => "±" + (1.96 * se).toFixed(2);
       const certain = (p) => (p >= 99.95 ? ">99.9%" : p < 0.05 ? "<0.1%" : p.toFixed(1) + "%");
       const counted = (n) => fmt(n) + (n === 1 ? " rule" : " rules");
-      if (genes.games) $("int-genes-games").textContent = "The newest " + fmt(genes.games) + " games, which decide the best genome.";
+      const sure = (worth, se) => Math.abs(worth) > ((split && Number(split.bar)) || BAR) * se;
+      const turns = (p) => {
+        let pos = false, neg = false;
+        for (let i = 0; p && i < p.length; i += 2) {
+          if (p[i] > 0 && sure(p[i], p[i + 1])) pos = true;
+          if (p[i] < 0 && sure(p[i], p[i + 1])) neg = true;
+        }
+        return pos && neg;
+      };
+      const turned = (r) => (SETS.length > 1 && turns(prices.get(r[0]))
+        ? "Changes sign: " + SETS.map((set) => points(prices.get(r[0])[2 * set.at]) + " " + set.short).join(" \u00b7 ") : "");
+      const tell = (at) => {
+        rows = rowsOf(at);
+        helps = rows.filter((r) => clear(r) && r[2] > 0).length;
+        hurt = rows.filter((r) => clear(r) && r[2] < 0).length;
+        hurtOn = rows.filter((r) => clear(r) && r[2] < 0 && r[1]).length;
+        spread = rows.map((r) => r[5]).filter((s) => s > 0).sort((x, y) => x - y);
+        const on = rows.filter((r) => r[1]).length;
+        $("int-genes-games").textContent = at >= 0 ? "The " + fmt(SETS[at].games) + " games with " + SETS[at].words + ", " + split.from + " to " + split.to + "."
+          : genes.games ? "The newest " + fmt(genes.games) + " games, which decide the best genome." : "";
+        $("int-genes-key").replaceChildren();
+        if (spread.length) {
+          $("int-genes-say").replaceChildren(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? ", all but one of them switched off." : ", all of them switched off.") : ".")),
+            " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
+        }
+        for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
+          const item = el("li");
+          item.append(key("dotkey", colour), text);
+          $("int-genes-key").append(item);
+        }
+        if (spread.length) {
+          const item = el("li");
+          item.append(el("i", "int-hill-key"), "Where " + fmt(rows.length) + " rules that do nothing would land");
+          $("int-genes-key").append(item);
+        }
+      };
+      tell(-1);
       if (spread.length) {
-        $("int-genes-say").append(el("b", "", counted(helps) + " clearly " + (helps === 1 ? "adds" : "add") + " wins and " + fmt(hurt) + " clearly " + (hurt === 1 ? "costs" : "cost") + " them" + (hurt > 1 && hurtOn < 2 ? (hurtOn ? ", all but one of them switched off." : ", all of them switched off.") : ".")),
-          " The other " + fmt(rows.length - helps - hurt) + " are too near zero to tell, one by one, from rules that do nothing. Each is known to about " + margin(spread[Math.floor(spread.length / 2)]) + " points.");
         $("int-genes-bar").textContent = "A rule is clear of chance past " + BAR.toFixed(1) + " standard errors: were all " + fmt(rows.length) + " to do nothing, even one that far out would be a 1 in 20 chance.";
-      }
-      for (const [colour, text] of [["var(--g-on)", "On in the best genome (" + fmt(on) + ")"], ["var(--g-off)", "Off (" + fmt(rows.length - on) + ")"]]) {
-        const item = el("li");
-        item.append(key("dotkey", colour), text);
-        $("int-genes-key").append(item);
-      }
-      if (spread.length) {
-        const item = el("li");
-        item.append(el("i", "int-hill-key"), "Where " + fmt(rows.length) + " rules that do nothing would land");
-        $("int-genes-key").append(item);
       }
       const matchesRow = (r) => (gState.status === "all" || (gState.status === "on" ? r[1] === 1 : r[1] === 0))
         && (gState.subject < 0 || r[6] === gState.subject)
@@ -1741,6 +1801,7 @@
           const tr = el("tr"), name = el("td");
           name.append(el("code", "", r[0]));
           if (r[4]) name.append(el("small", "", r[4]));
+          if (turned(r)) name.append(el("small", "int-turned", turned(r)));
           const kept = el("td");
           kept.append(el("span", r[1] ? "int-on" : "int-off", r[1] ? "on" : "off"));
           const worth = el("td", "", points(r[2]));
@@ -1830,63 +1891,65 @@
         return known.length ? { n: known.length, worth: known.reduce((sum, r) => sum + r[2], 0) / known.length, se: Math.sqrt(known.reduce((sum, r) => sum + r[5] * r[5], 0)) / known.length } : null;
       };
       const names = Array.isArray(genes.subjects) ? genes.subjects : [];
-      const kinds = names.map((name, at) => {
-        const list = rows.filter((r) => r[6] === at);
-        return { name, at, sure: list.filter(clear).length, ...average(list) };
-      }).filter((k) => k.n).sort((a, b) => b.worth - a.worth);
-      if (kinds.length > 1) {
-        const about = (...wanted) => average(rows.filter((r) => wanted.includes(names[r[6]])));
-        const grow = about("Builders and land", "Settling", "What cities build", "Research, policies and Gold"), fight = about("War and army", "Taking cities");
-        const worth = (k) => points(k.worth) + " " + margin(k.se);
-        if (grow && fight) {
-          $("int-subjects-say").append(el("b", "", "A rule about growing the empire is worth " + worth(grow) + " win-rate points on average; one about war or taking cities, " + worth(fight) + "."));
+      const drawSubjects = () => {
+        const kinds = names.map((name, at) => {
+          const list = rows.filter((r) => r[6] === at);
+          return { name, at, sure: list.filter(clear).length, ...average(list) };
+        }).filter((k) => k.n).sort((a, b) => b.worth - a.worth);
+        if (kinds.length > 1) {
+          const about = (...wanted) => average(rows.filter((r) => wanted.includes(names[r[6]])));
+          const grow = about("Builders and land", "Settling", "What cities build", "Research, policies and Gold"), fight = about("War and army", "Taking cities");
+          const worth = (k) => points(k.worth) + " " + margin(k.se);
+          if (grow && fight) {
+            $("int-subjects-say").replaceChildren(el("b", "", "A rule about growing the empire is worth " + worth(grow) + " win-rate points on average; one about war or taking cities, " + worth(fight) + "."));
+          }
+          const lo = Math.min(0, ...kinds.map((k) => k.worth - 1.96 * k.se)), hi = Math.max(0, ...kinds.map((k) => k.worth + 1.96 * k.se));
+          const step = [0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) || 10;
+          const from = Math.floor(lo / step) * step, to = Math.ceil(hi / step) * step;
+          const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
+          const box = $("int-subjects");
+          box.replaceChildren();
+          for (const k of kinds) {
+            const row = el("button", "int-subject" + (Math.abs(k.worth) > 1.96 * k.se ? "" : " is-unclear"));
+            row.type = "button";
+            row.setAttribute("aria-pressed", String(gState.subject === k.at));
+            const name = el("span", "int-subject-name", k.name), track = el("span", "int-subject-track");
+            name.append(el("small", "", counted(k.n)));
+            const zero = el("i", "int-subject-zero"), range = el("i", "int-subject-range"), dot = el("i", "int-subject-dot");
+            zero.style.left = dot.style.left = at(0);
+            range.style.left = at(k.worth - 1.96 * k.se);
+            range.style.right = (100 - parseFloat(at(k.worth + 1.96 * k.se))).toFixed(2) + "%";
+            dot.style.left = at(k.worth);
+            track.append(zero, range, dot);
+            const figure = el("b", "", points(k.worth));
+            figure.append(el("span", "int-margin", margin(k.se)));
+            row.append(name, track, figure, el("small", "", k.sure ? fmt(k.sure) + " clear of chance" : ""));
+            row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.sure) + " of them clear of chance");
+            row.addEventListener("click", () => {
+              gState.subject = gState.subject === k.at ? -1 : k.at;
+              gState.showAll = false;
+              for (const other of box.children) if (other.type === "button") other.setAttribute("aria-pressed", String(other === row && gState.subject === k.at));
+              updateGeneFilter();
+            });
+            box.append(row);
+          }
+          const scale = el("div", "int-subject-scale"), marks = el("span");
+          for (let i = 0; i <= Math.round((to - from) / step); i++) {
+            const v = from + i * step, mark = el("i", "", Math.abs(v) < step / 2 ? "0" : points(v));
+            mark.style.left = at(v);
+            marks.append(mark);
+          }
+          scale.append(el("span"), marks, el("span"), el("span"));
+          scale.setAttribute("aria-hidden", "true");
+          box.append(scale);
+          $("int-subjects-box").hidden = false;
         }
-        const lo = Math.min(0, ...kinds.map((k) => k.worth - 1.96 * k.se)), hi = Math.max(0, ...kinds.map((k) => k.worth + 1.96 * k.se));
-        const step = [0.05, 0.1, 0.2, 0.5, 1, 2, 5].find((s) => (hi - lo) / s <= 5) || 10;
-        const from = Math.floor(lo / step) * step, to = Math.ceil(hi / step) * step;
-        const at = (v) => (100 * (v - from) / (to - from)).toFixed(2) + "%";
-        const box = $("int-subjects");
-        for (const k of kinds) {
-          const row = el("button", "int-subject" + (Math.abs(k.worth) > 1.96 * k.se ? "" : " is-unclear"));
-          row.type = "button";
-          row.setAttribute("aria-pressed", "false");
-          const name = el("span", "int-subject-name", k.name), track = el("span", "int-subject-track");
-          name.append(el("small", "", counted(k.n)));
-          const zero = el("i", "int-subject-zero"), range = el("i", "int-subject-range"), dot = el("i", "int-subject-dot");
-          zero.style.left = dot.style.left = at(0);
-          range.style.left = at(k.worth - 1.96 * k.se);
-          range.style.right = (100 - parseFloat(at(k.worth + 1.96 * k.se))).toFixed(2) + "%";
-          dot.style.left = at(k.worth);
-          track.append(zero, range, dot);
-          const figure = el("b", "", points(k.worth));
-          figure.append(el("span", "int-margin", margin(k.se)));
-          row.append(name, track, figure, el("small", "", k.sure ? fmt(k.sure) + " clear of chance" : ""));
-          row.setAttribute("aria-label", k.name + ": " + fmt(k.n) + " rules, " + points(k.worth) + " points a rule, 95% range " + margin(k.se) + ", " + fmt(k.sure) + " of them clear of chance");
-          row.addEventListener("click", () => {
-            gState.subject = gState.subject === k.at ? -1 : k.at;
-            gState.showAll = false;
-            for (const other of box.children) if (other.type === "button") other.setAttribute("aria-pressed", String(other === row && gState.subject === k.at));
-            updateGeneFilter();
-          });
-          box.append(row);
-        }
-        const scale = el("div", "int-subject-scale"), marks = el("span");
-        for (let i = 0; i <= Math.round((to - from) / step); i++) {
-          const v = from + i * step, mark = el("i", "", Math.abs(v) < step / 2 ? "0" : points(v));
-          mark.style.left = at(v);
-          marks.append(mark);
-        }
-        scale.append(el("span"), marks, el("span"), el("span"));
-        scale.setAttribute("aria-hidden", "true");
-        box.append(scale);
-        $("int-subjects-box").hidden = false;
-      }
+      };
+      drawSubjects();
       // The rules worth something else across the sets of victories dealt,
       // the widest apart first. A row carries its per-mask prices only when
       // at least one pair stands further apart than any of this many would by
       // luck (`depending`), a bar of its own: three pairs a rule, not one.
-      const split = genes.apart;
-      const sure = (worth, se) => Math.abs(worth) > ((split && Number(split.bar)) || BAR) * se;
       const maskWorths = (p) => {
         const out = [];
         for (let i = 0; i < p.length; i += 2) out.push(p[i]);
@@ -1896,19 +1959,11 @@
         const ws = maskWorths(p);
         return Math.max(...ws) - Math.min(...ws);
       };
-      const depend = (split ? rows.filter((r) => Array.isArray(r[7]) && r[7].length >= 4) : [])
+      const depend = (split ? pooled.filter((r) => Array.isArray(r[7]) && r[7].length >= 4) : [])
         .sort(([, , , , , , , p], [, , , , , , , q]) => maskSpan(q) - maskSpan(p));
       if (depend.length) {
         const three = Array.isArray(split.games) && split.games.length === 3 && depend.every((r) => r[7].length >= 6);
-        const both = depend.filter((r) => {
-          const p = r[7];
-          let pos = false, neg = false;
-          for (let i = 0; i < p.length; i += 2) {
-            if (p[i] > 0 && sure(p[i], p[i + 1])) pos = true;
-            if (p[i] < 0 && sure(p[i], p[i + 1])) neg = true;
-          }
-          return pos && neg;
-        }).length;
+        const both = depend.filter((r) => turns(r[7])).length;
         if (three) {
           $("int-apart-title").textContent = "The rules that depend on which victories are on";
           $("int-apart-say").append(el("b", "", "What " + fmt(depend.length) + " of " + counted(split.priced) + " " + (depend.length === 1 ? "is" : "are") + " worth depends on which victories are allowed."),
@@ -2149,7 +2204,7 @@
             { colour: gcol(best.r), shape: "dotkey", value: points(best.r[2]), name: "points of win rate, on less off" },
             ...(best.r[5] > 0 ? [{ value: margin(best.r[5]), name: clear(best.r) ? "95% range: clear of chance" : "95% range: not clear of chance" }] : []),
             { value: certain(hurts ? 100 - best.r[3] : best.r[3]), name: hurts ? "sure it hurts" : "sure it helps" },
-          ], (best.r[4] ? best.r[4] + " " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
+          ], (best.r[4] ? best.r[4] + " " : "") + (turned(best.r) ? turned(best.r) + ". " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
         };
         root.addEventListener("pointermove", (event) => {
           const box = root.getBoundingClientRect(), px = event.clientX - box.left, py = event.clientY - box.top;
@@ -2180,11 +2235,34 @@
         root.addEventListener("blur", () => { keyIdx = -1; lastHover = null; ring.setAttribute("visibility", "hidden"); hideTip(); });
         plot.append(root);
       };
-      const best = rows.slice(0, 8), worst = rows.slice(-8).reverse();
-      const standing = (list) => { const n = list.filter(clear).length; return (n === list.length ? "All " + n + " are" : n ? n + " of " + list.length + (n === 1 ? " is" : " are") : "None is") + " clear of chance."; };
-      if (spread.length) { $("int-genes-best-say").textContent = standing(best); $("int-genes-worst-say").textContent = standing(worst); }
-      table("int-genes-best", best, false);
-      table("int-genes-worst", worst, true);
+      const drawLists = () => {
+        const best = rows.slice(0, 8), worst = rows.slice(-8).reverse();
+        const standing = (list) => { const n = list.filter(clear).length; return (n === list.length ? "All " + n + " are" : n ? n + " of " + list.length + (n === 1 ? " is" : " are") : "None is") + " clear of chance."; };
+        if (spread.length) { $("int-genes-best-say").textContent = standing(best); $("int-genes-worst-say").textContent = standing(worst); }
+        table("int-genes-best", best, false);
+        table("int-genes-worst", worst, true);
+      };
+      drawLists();
+      if (SETS.length > 1 && prices.size) {
+        const control = $("int-genes-control"), seg = el("div", "res-seg");
+        for (const set of [{ at: -1, name: "All games" }, ...SETS]) {
+          const b = el("button", "", set.name);
+          b.type = "button";
+          b.setAttribute("aria-pressed", String(set.at < 0));
+          b.addEventListener("click", () => {
+            if (b.getAttribute("aria-pressed") === "true") return;
+            for (const other of seg.children) other.setAttribute("aria-pressed", String(other === b));
+            hideTip();
+            tell(set.at);
+            drawSubjects();
+            drawGenes();
+            drawLists();
+          });
+          seg.append(b);
+        }
+        control.append(seg);
+        control.hidden = false;
+      }
       $("int-genes").hidden = false;
     }
 

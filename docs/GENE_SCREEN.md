@@ -107,6 +107,16 @@ draws from, and `native_competitions` whether the World Congress
 competitions play natively. None of them puts a Firaxis-level rival at the
 table.
 
+Every seat votes in the World Congress. From 2026-12-15 to 12-24 every seat
+also moved its votes onto the winning side once the others' were cast, as the
+live host does for our one seat (`Game::congress_host_joiners`). Since
+2026-12-24 only a measured seat facing rival chairs does (`host_joiners`; the
+operator's decision): six seats that all move end on the winning side of every
+resolution and are all paid for it. Of the same 160 deals with every victory
+on, 140 ended by Diplomacy with it and 53 without
+(`data/interpretability/congress_votes.json`). Screens of the two spells price
+Diplomacy differently.
+
 **What the Elo table's `civ6:<level>` rows are.** `strategy_elo` seats the
 `stock` agent (`CIV6_REFERENCE`, `AdvancedAi::new()`: the production genes,
 every opt-in off) with the level's AI handicap at a four-seat table. The

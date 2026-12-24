@@ -196,6 +196,7 @@ impl Game {
                         .players
                         .get(city.original_owner)
                         .is_some_and(|founder| !founder.is_barbarian)
+                    && !self.stays_out(city.original_owner)
                 {
                     actions.push(Action::LiberateCity { city: city.id });
                 }
@@ -1847,6 +1848,12 @@ impl Game {
         } else {
             Vec::new()
         };
+        let was_embarked = self.is_embarked(&self.units[&uid]);
+        let peer_was_embarked = linked.map(|peer| self.is_embarked(&self.units[&peer]));
+        let old_unit_sight = (pid == super::MIRRORED_SEAT
+            && self.observed_by == Some(pid)
+            && !self.host_observed.is_empty())
+        .then(|| self.unit_visible_tiles(uid));
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
@@ -1865,11 +1872,19 @@ impl Game {
             } else {
                 self.unit_step_cost(peer, from, to)
             };
-            let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
-            let peer_moves = if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
-                peer_rem.min(self.unit_max_moves(peer))
+            let peer_now_embarked = self.is_embarked(&self.units[&peer]);
+            let peer_preclamp = peer_was_embarked.is_some_and(|was| was != peer_now_embarked)
+                && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
+            let peer_moves = if peer_preclamp {
+                let dest_max = self.unit_max_moves(peer);
+                (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
             } else {
-                0.0
+                let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
+                if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
+                    peer_rem.min(self.unit_max_moves(peer))
+                } else {
+                    0.0
+                }
             };
             self.units.update_in_place(&peer, |passenger| {
                 passenger.moves_left = peer_moves;
@@ -1877,11 +1892,70 @@ impl Game {
                 passenger.moved = true;
             });
         }
-        let rem = (self.units[&uid].moves_left - cost).max(0.0);
-        let new_moves = if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
-            rem.min(self.unit_max_moves(uid))
+        if let Some(old_sight) = old_unit_sight {
+            // `host_observed` holds the frame-opening `IsVisible` union. Once a
+            // unit sails or marches away from ground only it was spotting (e.g.
+            // a Battleship moving from dist 1 to dist 3 with BaseSightRange=2,
+            // `Base/Assets/Gameplay/Data/Units.xml`), those tiles fall back into
+            // fog of war and cannot remain valid ranged targets in this frame.
+            let new_sight = self.unit_visible_tiles(uid);
+            let candidates: Vec<Pos> = old_sight
+                .into_iter()
+                .filter(|pos| !new_sight.contains(pos) && self.host_observed.contains(pos))
+                .collect();
+            if !candidates.is_empty() {
+                let derived = self.with_tls_height_field(None, |heights| {
+                    self.with_visibility_viewers(pid, |viewers| {
+                        let mut iter = viewers.iter().copied();
+                        let Some(first) = iter.next() else {
+                            return TileBits::with_capacity(self.map.tiles.len());
+                        };
+                        let mut vis = self.base_player_visibility(heights, first);
+                        for viewer in iter {
+                            self.union_base_player_visibility(&mut vis, heights, viewer);
+                        }
+                        vis
+                    })
+                });
+                let lost: Vec<Pos> = candidates
+                    .into_iter()
+                    .filter(|pos| {
+                        self.map
+                            .tiles
+                            .index_of(*pos)
+                            .is_none_or(|idx| !derived.contains(idx))
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let observed = Arc::make_mut(&mut self.host_observed);
+                    // Keep the unit's current tile in `host_observed` so live-board
+                    // checks (`!g.host_observed.is_empty()`) never flip to false.
+                    observed.insert(to);
+                    for pos in lost {
+                        if pos != to {
+                            observed.remove(&pos);
+                        }
+                    }
+                }
+            }
+        }
+        let now_embarked = self.is_embarked(&self.units[&uid]);
+        let preclamp_embark = was_embarked != now_embarked
+            && !self.unit_ignores_embark_disembark_cost(&self.units[&uid]);
+        let new_moves = if preclamp_embark {
+            // Civ VI clamps a unit's remaining movement to the destination
+            // domain's max allowance before deducting embark/disembark cost
+            // (measured 327/327 embarks, 274/278 disembarks across 5 live games;
+            // `GlobalParameters.xml:402` `MOVEMENT_EMBARK_COST = 2`).
+            let dest_max = self.unit_max_moves(uid);
+            (self.units[&uid].moves_left.min(dest_max) - cost).max(0.0)
         } else {
-            0.0
+            let rem = (self.units[&uid].moves_left - cost).max(0.0);
+            if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
+                rem.min(self.unit_max_moves(uid))
+            } else {
+                0.0
+            }
         };
         self.units.update_in_place(&uid, |mu| {
             mu.moves_left = new_moves;
@@ -2685,6 +2759,8 @@ impl Game {
                     .tech
                     .as_deref()
                     .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
+                    // Mana: `TRAIT_MAORI_PREVENT_HARVEST`.
+                    && !self.has_ability(pid, "mana")
                 {
                     operations.push("harvest_resource".to_string());
                 }
@@ -2968,6 +3044,12 @@ impl Game {
         mu.moves_left = 0.0;
         mu.acted = true;
         bump(&mut self.players[pid], "improvements");
+        if self.leader_claims_land_around(pid, imp) {
+            let city = self.map.tiles[&improvement_position].owner_city;
+            if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
+                self.culture_bomb(cid, improvement_position);
+            }
+        }
         if first_mahavihara {
             let technologies = self.rules.improvements[imp]
                 .effects
@@ -3397,7 +3479,7 @@ impl Game {
         {
             return None;
         }
-        let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -3405,7 +3487,11 @@ impl Game {
         // skips both the heap allocation and the B-tree lookup on ~95% of
         // scanned foreign tiles.
         let venue = if tile.wonder.is_some() {
-            (1_000.0, effect("rock_wonder_levels") as i32, city.id)
+            (
+                1_000.0,
+                effect(&crate::rules::rock_band_level_district_effect_key("wonder")) as i32,
+                city.id,
+            )
         } else {
             let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
                 self.rules
@@ -3413,15 +3499,27 @@ impl Game {
                     .get(feature)
                     .is_some_and(|spec| spec.natural_wonder)
             });
+            let imp_venue = tile
+                .improvement
+                .filter(|_| !tile.pillaged)
+                .and_then(|improvement| {
+                    let imp_bomb = effect(&crate::rules::tourism_bomb_improvement_effect_key(
+                        improvement.as_str(),
+                    ));
+                    (imp_bomb > 0.0).then(|| {
+                        let imp_levels =
+                            effect(&crate::rules::rock_band_level_improvement_effect_key(
+                                improvement.as_str(),
+                            )) as i32;
+                        (imp_bomb, imp_levels, city.id)
+                    })
+                });
             if (natural_wonder || tile.improvement.as_deref() == Some("national_park"))
                 && effect("rock_nature_venue") > 0.0
             {
                 (1_000.0, effect("rock_nature_levels") as i32, city.id)
-            } else if !tile.pillaged
-                && tile.improvement.as_deref() == Some("seaside_resort")
-                && effect("rock_surf_venue") > 0.0
-            {
-                (500.0, effect("rock_surf_levels") as i32, city.id)
+            } else if let Some(venue) = imp_venue {
+                venue
             } else {
                 let district = tile.district?;
                 if tile.pillaged {
@@ -3453,30 +3551,35 @@ impl Game {
                 } else {
                     building_tourism
                 };
-                let (base, level_bonus) = match family.as_str() {
-                    "entertainment_complex" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_entertainment_levels"))
+                // Civ VI emits one row per concrete district and replacement
+                // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
+                // read the exact district first and fall back to its family
+                // only when the exact key is absent.
+                let district_bonus = |key_fn: fn(&str) -> String| {
+                    let exact = effect(&key_fn(district.as_str()));
+                    if exact != 0.0 || district == family {
+                        exact
+                    } else {
+                        effect(&key_fn(family.as_str()))
                     }
-                    "theater_square" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_theater_levels"))
+                };
+                let bomb_bonus = district_bonus(crate::rules::tourism_bomb_district_effect_key);
+                let level_bonus = district_bonus(crate::rules::rock_band_level_district_effect_key);
+                let (base, level_bonus) = if bomb_bonus > 0.0 {
+                    (bomb_bonus + building_tourism, level_bonus)
+                } else {
+                    match family.as_str() {
+                        "entertainment_complex" | "theater_square" | "water_park"
+                            if building_tourism > 0.0 =>
+                        {
+                            (building_tourism, level_bonus)
+                        }
+                        // Building_TourismBombs_XP2 gives Universities (and replacements)
+                        // and Shipyards a concert of their own. Only the district bonus
+                        // and extra performance level above require Space or Surf Rock.
+                        "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
+                        _ => return None,
                     }
-                    "water_park" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_water_park_levels"))
-                    }
-                    "campus" if effect("rock_space_venue") > 0.0 => {
-                        (500.0 + building_tourism, effect("rock_space_levels"))
-                    }
-                    "spaceport" if effect("rock_space_venue") > 0.0 => {
-                        (500.0, effect("rock_space_levels"))
-                    }
-                    "harbor" if effect("rock_surf_venue") > 0.0 => {
-                        (500.0 + building_tourism, effect("rock_surf_levels"))
-                    }
-                    // Building_TourismBombs_XP2 gives Universities (and replacements)
-                    // and Shipyards a concert of their own. Only the district bonus
-                    // and extra performance level above require Space or Surf Rock.
-                    "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
-                    _ => return None,
                 };
                 (base, level_bonus as i32, city.id)
             }
@@ -3740,19 +3843,19 @@ impl Game {
             .and_then(|facts| facts.rock_band_level)
             .unwrap_or(unit.level)
             .clamp(1, 4) as usize;
-        let bonus = [
-            "rock_wonder_levels",
-            "rock_entertainment_levels",
-            "rock_theater_levels",
-            "rock_water_park_levels",
-            "rock_nature_levels",
-            "rock_space_levels",
-            "rock_surf_levels",
-        ]
-        .into_iter()
-        .map(|effect| self.promotion_effect(unit, effect))
-        .fold(0.0_f64, f64::max)
-        .clamp(0.0, 3.0) as usize;
+        let bonus = unit
+            .promotions
+            .iter()
+            .filter_map(|held| self.rules.promotions.get_interned(*held))
+            .flat_map(|spec| spec.effects.iter())
+            .filter(|(effect, _)| {
+                effect.as_str() == "rock_nature_levels"
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX)
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX)
+            })
+            .map(|(_, &amount)| amount)
+            .fold(0.0_f64, f64::max)
+            .clamp(0.0, 3.0) as usize;
         let (lifetime, concerts) = Self::rock_band_stage_multiple(level, bonus);
         (lifetime + unit.album_sales as f64 / 100.0 * concerts) * ROCK_BAND_STAGE_FUTURE_BASE
     }
@@ -5808,6 +5911,7 @@ impl Game {
             return Err("a wounded unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
+        self.on_unit_lost(pid);
         Ok(())
     }
 
@@ -8092,6 +8196,9 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> (f64, f64) {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            return quoted;
+        }
         (
             self.receive_items_value(from, to, request) - self.give_items_cost(from, to, offer),
             self.receive_items_value(to, from, offer) - self.give_items_cost(to, from, request),
@@ -8167,6 +8274,15 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            // The view cannot check the rival's side of the exchange; the
+            // board that quoted it has.
+            return if quoted.0 > 0.25 && quoted.1 > 0.25 {
+                Ok(quoted)
+            } else {
+                Err("both civilizations must benefit from the trade".into())
+            };
+        }
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
@@ -8443,6 +8559,7 @@ impl Game {
         if from == MIRRORED_SEAT && !self.host_observed.is_empty() {
             return Ok(());
         }
+        self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
         self.transfer_gold(to, from, request.gold + request.gold_per_turn);

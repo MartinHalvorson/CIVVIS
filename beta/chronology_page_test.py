@@ -350,6 +350,18 @@ class TheRecord(unittest.TestCase):
         performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4]}
         self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16"))
         self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22"))
+        # When Diplomatic-off 30d data and worker counts are present, both are disclosed.
+        off_windows = [{"days": 30, "games": 100, "wins": 15}]
+        home_rankings.benchmark = lambda tree: {
+            "to": "2026-12-16 12:24Z",
+            "tables": {
+                "on": {"levels": [{"level": 8, "windows": windows}]},
+                "off": {"levels": [{"level": 8, "windows": off_windows}]},
+            },
+        }
+        performance_page.newest_hour = lambda tree: {"taken": "2026-12-22", "games": 11105, "p": [3.8, 5.0, 6.4], "workers": 16}
+        self.assertEqual(chronology_page.deity(ROOT), ("27%", "84 of 312 in the 30 days to 12-16 (15% Diplo off)"))
+        self.assertEqual(chronology_page.self_play(ROOT), ("5.0 s", "an hour's 11,105 on 12-22, 16 workers"))
         # A handful of games is no rate, and no hour is no reading.
         windows[1].update(games=12, wins=6)
         performance_page.newest_hour = lambda tree: None

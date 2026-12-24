@@ -171,23 +171,30 @@ for the machine and without interrupting a game in play:
    waits cleanly without triggering stall escalation. If the holder crashes or
    its TTL expires, `hold-status` fails open (exits 1) so verification can never
    be wedged permanently.
-2. **Wait for in-flight games and governor cooldown.** Before starting the
+2. **Wait for in-flight games and lift governor ceiling.** Before starting the
    benchmark stopwatch, `--reserved` polls until Civilization VI exits (up to
    `--wait-civ6-minutes`, default 90 min, aborting cleanly if exceeded) and
    then waits for `continuous_batch_scheduler.py`'s Civ VI `--beside-linger`
-   foreground throttle to clear (`--wait-governor-minutes`, default 6 min),
-   lifting the scheduler's Civ VI ceiling automatically.
+   foreground throttle to clear (`--wait-governor-minutes`, default 6 min).
+   `continuous_batch_scheduler.py`'s `CpuGovernor` watches the same
+   `~/.civvis-self-play-reserved.json` file (verifying schema, unexpired TTL,
+   and live PID): while Civilization VI is still finishing its in-flight game,
+   the Civ VI `--beside` cap still protects it; as soon as Civilization VI
+   exits, the governor clears the stale Civ VI linger immediately, raises its
+   CPU ceiling to `--reserved-cpu-ceiling` (default `95%`) and lifts its base
+   `--machine-load-ceiling` (or applies `--reserved-load-ceiling`), and drops
+   cleanly back to the normal background ceiling as soon as the reservation
+   expires or clears (use `--no-reserved-boost` to opt out).
 3. **Always release and record.** The hold is released in `finally:` (verifying
    PID ownership so a concurrent holder is never clobbered), and the reading is
    recorded with `"reserved": true`.
 
 What remains an operator decision on the continuous batch service plist itself:
 
-- **Launchd scheduling class and base ceiling.** While the Civ VI `--beside`
-  throttle lifts automatically once Civilization VI is idle and lingers out,
-  the tournament service's own base `--machine-cpu-ceiling`,
-  `--machine-load-ceiling` and launchd `ProcessType` (`Standard` vs
-  `Interactive`, [measured](CONTINUOUS_BATCH_OPERATIONS.md)) are still fixed
-  when that service starts. Dedicated peak-throughput hosts use
+- **Launchd scheduling class.** The tournament service's launchd `ProcessType`
+  (`Standard` vs `Interactive`, [measured](CONTINUOUS_BATCH_OPERATIONS.md)) is
+  fixed when that service starts. Dedicated peak-throughput hosts use
   `ProcessType Interactive`; shared live-game hosts opt into scheduled reserved
-  hours via `self_play_hour.py install --reserved`.
+  hours via `self_play_hour.py install --reserved`, while
+  `continuous_batch_scheduler.py` dynamically lifts and restores its CPU/load
+  ceiling across each reserved window automatically.

@@ -41,7 +41,8 @@ class TheSiteInTheFastLane(unittest.TestCase):
         is not listed could be changed with no test that reads it run."""
         root = Path(__file__).resolve().parent.parent
         sources = [root / "build.rs"] + [
-            source for folder in ("src", "tests", "benches", "examples")
+            source for folder in ("src", "crates", "tests", "benches", "examples")
+            if (root / folder).is_dir()
             for source in sorted((root / folder).rglob("*.rs"))]
         found: dict[str, set[str]] = {}
         for source in sources:
@@ -77,7 +78,12 @@ class TheSiteInTheFastLane(unittest.TestCase):
         told = {name for record in records for name in (Path(record).name, record[len("data/"):-len(".json")])}
         told |= {folder.rstrip("/") for folder in ci_scope.SITE_DATA}
         named = re.compile(rb'"[^"\\\n]*(?:' + b"|".join(re.escape(name.encode()) for name in sorted(told) if "/" in name or "." in name) + rb')[^"\\\n]*"')
-        for source in [root / "build.rs", *sorted((root / "src").rglob("*.rs")), *sorted((root / "tests").rglob("*.rs"))]:
+        for source in [
+            root / "build.rs",
+            *sorted((root / "src").rglob("*.rs")),
+            *(sorted((root / "crates").rglob("*.rs")) if (root / "crates").is_dir() else []),
+            *sorted((root / "tests").rglob("*.rs")),
+        ]:
             text = source.read_bytes()
             self.assertIsNone(named.search(text), source.relative_to(root))
             if source.name == "build.rs":

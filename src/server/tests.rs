@@ -1187,6 +1187,7 @@ fn a_mid_turn_victory_wakes_the_waiting_state_request_immediately() {
         session: Mutex::new(session),
         pace_ms: AtomicU64::new(0),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(false),
@@ -2666,7 +2667,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
-        "      // world: islands on a sheet whose east side is its west side upside down\n",
+        "      // world: islands on both sides of a band with a half twist in it\n",
         "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
         "      // continents / islands type map where players sail around\").\n",
         "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
@@ -3333,6 +3334,80 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
             Instant::now() < deadline,
             "the zero-second setting left the finished game on screen"
         );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// One more turn left "Always on" (operator, 2026-12-24: "default off but can
+/// be turned on"): the count under a result ends in the same world, playing on
+/// to its last civilization, and no new world is started.
+#[test]
+fn a_result_plays_on_by_itself_when_one_more_turn_is_always_on() {
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .expect("a free port")
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut params = current();
+    params.spectate = true;
+    params.num_players = 2;
+    params.num_city_states = 1;
+    params.width = 24;
+    params.height = 16;
+    params.seed = 20_261_224;
+    // Long enough for both civilizations to have founded: one with only its
+    // Settler is out the moment a world is played to its last civilization,
+    // and that would end this one again at once.
+    params.max_turns = 8;
+    std::thread::spawn(move || serve_at_two_turns_a_second(port, params));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while http_get(port, "/status").is_none() {
+        assert!(Instant::now() < deadline, "spectator server never came up");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let post = |body: &str| -> Value {
+        serde_json::from_str(&http_post(port, "/pace", body).expect("an answer")).expect("JSON")
+    };
+    // Off until somebody asks. Asked together with no hold at all, so the
+    // game cannot end between the two.
+    let opened = post("{}");
+    assert_eq!(opened["always_play_on"], json!(false));
+    let asked = post("{\"between_game_countdown_ms\":0,\"always_play_on\":true}");
+    assert_eq!(asked["always_play_on"], json!(true));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let live = loop {
+        let state: Value =
+            serde_json::from_str(&http_get(port, "/state").expect("a state")).expect("JSON");
+        assert_eq!(
+            state["seed"], opened["seed"],
+            "a new world replaced this one"
+        );
+        if !state["decided"].is_null() {
+            break state;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the result was never played past"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert_eq!(live["decided"]["mode"], json!("last_civ_standing"));
+    assert!(live["winner"].is_null(), "the world is live again");
+    assert!(live["restart_in"].is_null(), "nothing is counting down");
+    assert_eq!(live["always_play_on"], json!(true));
+    // And it is being played, not merely left on the table.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let state: Value =
+            serde_json::from_str(&http_get(port, "/state").expect("a state")).expect("JSON");
+        assert_eq!(
+            state["seed"], opened["seed"],
+            "a new world replaced this one"
+        );
+        if state["turn"].as_u64() > live["turn"].as_u64() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the played-on world never moved");
         std::thread::sleep(Duration::from_millis(25));
     }
 }
@@ -4772,10 +4847,10 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
-/// as one: the flat map a little wider and shorter, with an odd number of
-/// rows. The shape is
-/// one any other world type can be asked for on, and a flat world asked for
-/// next is the size's own rectangle again.
+/// as one: both its sides end to end, wider and shorter than the flat map,
+/// with an odd number of rows. The shape is one any other world type can be
+/// asked for on, and a flat world asked for next is the size's own rectangle
+/// again.
 #[test]
 fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     let size = MapSize::for_players(4);
@@ -12987,6 +13062,7 @@ fn shared_for(mut session: Session) -> Arc<Shared> {
         session: Mutex::new(session),
         pace_ms: AtomicU64::new(0),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(false),
@@ -14654,8 +14730,8 @@ fn browser_has_a_city_screen_that_can_spend() {
 /// be built on `move_to`: `path_to` seeds its search with the unit's
 /// remaining movement, so anything further is `"unreachable"`. `/route`
 /// exposes the long-range router the AI already uses, one step at a time,
-/// and the client still sends a normal Move for that step — so the engine
-/// stays the authority on whether the move is legal now.
+/// and `/travel` gives each step as a normal Move — so the engine stays the
+/// authority on whether the move is legal now.
 #[test]
 fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     let session = Session::new(current());
@@ -14697,11 +14773,12 @@ fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     // first draft dropped the order on the first refusal and stranded
     // units one tile short of where they were sent.
     assert!(EMBEDDED_INDEX.contains("const TRAVEL_PATIENCE = 3;"));
-    assert!(EMBEDDED_INDEX.contains("break; // too little movement for that step"));
+    assert!(EMBEDDED_INDEX.contains("return held.stalled >= TRAVEL_PATIENCE;"));
 
     // The browser has the order and re-issues it each turn.
     for piece in [
-        "async function resumeTravel(unitId)",
+        "async function walkTravellers(unitIds)",
+        "orderAnswer(\"/travel\"",
         "async function resumeAllTravel()",
         "async function orderTravel(unitId, to)",
         "fetchJSON(\"/route\"",
@@ -16799,6 +16876,11 @@ fn every_decorated_state_field_reaches_the_browser_build_or_says_why_not() {
         (
             "restart_hold",
             "beta/shim.js re-arms and counts its own holds",
+        ),
+        (
+            "always_play_on",
+            "beta/shim.js ends the count, so it keeps the choice and puts it \
+             on every state (`withAlwaysPlayOn`)",
         ),
         (
             "turn_ms",

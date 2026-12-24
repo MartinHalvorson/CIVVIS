@@ -2965,3 +2965,36 @@ The engine before this change measures **17,484 decisions /
 `0x7b58_7c2e_b135_4c18`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v78 (2026-12-24) — mixed-road movement pricing and embark/disembark pre-clamp
+
+A rules correction in unit movement (`src/game/movement.rs`,
+`src/game/actions.rs`, `src/game/pathfinding.rs`, `src/game/combat.rs`),
+grounded in `Routes.xml`, `GlobalParameters.xml`, `Districts.xml`, and
+single-step telemetry across five captured live games. Mixed-road steps now pay
+the slower connected route (`origin.road.min(tile.road)`), shore transitions
+pre-clamp remaining movement to the destination domain's max movement before
+subtracting step cost, and `FreeEmbark` waives the embark surcharge only when
+embarking from a facility. Every seat moves by these rules, the anchor's
+included.
+
+The engine before this change measures **17,534 decisions /
+`0x7b58_7c2e_b135_4c18`**. The corrected engine measures **17,536 decisions /
+`0xc1a4_b88a_1945_ada9`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v79 (2026-12-24) — a Missionary stopped by a rival faith has no Movement left
+
+A rules correction in zone of control (`src/game/zone_of_control.rs`:
+`stop_unit_by_zoc`), measured on 28 live games (`docs/MECHANICS.md`, "Combat and
+zone of control"). A Missionary or Guru that steps beside a rival faith's
+spreader now loses its remaining Movement, as civilians do; an Apostle or
+Inquisitor, which can start theological combat, keeps it. Every seat's
+spreaders move by it, the anchor's included.
+
+The engine before this change measures **17,536 decisions /
+`0xc1a4_b88a_1945_ada9`**. The corrected engine measures **17,538 decisions /
+`0x5551_a860_50f1_512d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

@@ -76,7 +76,7 @@
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
-//!               [--rival-statue PCT:FROM-TO]
+//!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -203,12 +203,30 @@ static VIEW_YIELDS: std::sync::OnceLock<ViewYields> = std::sync::OnceLock::new()
 static HOST_ONLY_KEEP: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
 
 /// ⭐ `--no-host-join` (2026-12-15): the probe escape from the live host's
-/// World Congress join (`Game::congress_host_joiners`). Without the flag
-/// every seat our strategies play has its ballots moved onto the side the
-/// other cast votes carry, as the live host does; with it no seat does, which
-/// is how a probe prices the join. A process-wide switch like
-/// [`VIEW_YIELDS`]: a screen runs without it.
+/// World Congress join (`Game::congress_host_joiners`). Without the flag the
+/// measured seats of a game with rival chairs join as [`host_joiners`] says;
+/// with it no seat does, which is how a probe prices the join. A process-wide
+/// switch like [`VIEW_YIELDS`]: a screen runs without it.
 static HOST_JOIN_OFF: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+
+/// The seats whose World Congress ballots move onto the side the other cast
+/// votes carry, as the live host moves ours: the measured seats of a table
+/// with rival chairs, and nobody where all of them are ours.
+///
+/// ⭐ From 2026-12-15 to 12-24 all six seats of a self-play game moved. Live,
+/// one seat of six can: the rivals vote first and cannot answer it. With six
+/// moving, every ballot ended on the winning side and paid its Diplomatic
+/// Victory point: of the same 160 deals with every victory on, 140 ended by
+/// Diplomacy with it and 53 without (`data/interpretability/congress_votes.json`),
+/// so the screen priced every rule in a race no seat of Civilization VI plays (operator
+/// 2026-12-24, asked whether self-play should stop moving votes after seeing
+/// the others': "yes").
+fn host_joiners(players: usize, rival_chair: impl Fn(usize) -> bool) -> BTreeSet<usize> {
+    if HOST_JOIN_OFF.get().is_some() || !(0..players).any(&rival_chair) {
+        return BTreeSet::new();
+    }
+    (0..players).filter(|&index| !rival_chair(index)).collect()
+}
 
 /// Switch off the host-only genes one measured seat withholds under
 /// `--host-only-p` and return their tags. The draw is the seat's own, from the
@@ -1270,6 +1288,9 @@ fn rival_seat_on(
     // ...and leaves the Fertility Rites pantheon, with its free Builder, to
     // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
     ai.set_rival_leaves_fertility_rites();
+    // ...and sends out Scouts, which is how most live contacts happen. See
+    // `AdvancedAi::set_rival_scouts`.
+    ai.set_rival_scouts();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -2813,6 +2834,11 @@ struct Header {
     /// ([`rival_statue`]), or empty for never, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_statue: String,
+    /// ⭐ `--rival-contests-diplomacy` (2026-12-23): the rival chairs contest the
+    /// leader of the Diplomatic race as the live CIVVIS opponents do
+    /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3278,6 +3304,8 @@ struct Profile {
     /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
     /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
     rival_statue: Option<rival_statue::RivalStatue>,
+    /// ⭐ `--rival-contests-diplomacy`: see the header field.
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3667,6 +3695,7 @@ fn play_game_with_target(
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
+        ai_contests_diplomacy: profile.rival_contests_diplomacy,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -3683,15 +3712,10 @@ fn play_game_with_target(
     // instrument that could price it.
     world.native_competitions = profile.native_competitions;
     // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
-    // live, every seat our strategies play has its ballots moved onto the
-    // side the rivals' cast votes carry (`CivvisWcJoinCast`, `DvJoinCast`).
-    // The seats here that are ours are the majors outside the rival chairs.
-    // `--no-host-join` leaves it empty.
-    if HOST_JOIN_OFF.get().is_none() {
-        world.congress_host_joiners = (0..profile.players)
-            .filter(|&index| rival_chair(index).is_none())
-            .collect();
-    }
+    // live, our seat's ballots are moved onto the side the rivals' cast votes
+    // carry (`CivvisWcJoinCast`, `DvJoinCast`). See `host_joiners`.
+    world.congress_host_joiners =
+        host_joiners(profile.players, |index| rival_chair(index).is_some());
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
     // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
@@ -7135,6 +7159,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
+                                || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7242,6 +7267,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
+        && !header.rival_contests_diplomacy
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8241,6 +8267,9 @@ fn calibration_read(header: &Header) -> String {
             ", the chairs may build the Statue of Liberty at {}",
             header.rival_statue
         ));
+    }
+    if header.rival_contests_diplomacy {
+        line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9461,6 +9490,18 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // ⭐ `--rival-contests-diplomacy`: see `Game::contests_the_leader`.
+    let rival_contests_diplomacy = present(&args, "--rival-contests-diplomacy");
+    if rival_contests_diplomacy
+        && (!rivals_leave_the_statue(faithful, oldguard)
+            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+    {
+        eprintln!(
+            "--rival-contests-diplomacy acts on the calibrated chairs, so it needs --rivals \
+             {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -9961,6 +10002,7 @@ fn main() {
             .as_ref()
             .map(rival_statue::RivalStatue::id)
             .unwrap_or_default(),
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10045,6 +10087,7 @@ fn main() {
         rival_mod,
         rival_lanes,
         rival_statue,
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10381,6 +10424,7 @@ mod tests {
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
+            rival_contests_diplomacy: false,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
@@ -12966,6 +13010,23 @@ mod tests {
         }
         assert_eq!(lanes["diplomatic"], 32 * 5);
         assert_eq!(lanes["domination"], 5);
+    }
+
+    /// Live, one seat's votes move after the others are cast. A table of our
+    /// own seats has no such seat, and one with rivals moves only ours.
+    #[test]
+    fn only_a_seat_facing_rival_chairs_moves_its_votes_after_theirs() {
+        assert!(host_joiners(6, |_| false).is_empty());
+        for game in 0..12 {
+            let chair = |index: usize| rival_offset(6, game, 5, index).is_some();
+            let ours: BTreeSet<usize> = (0..6).filter(|&index| !chair(index)).collect();
+            assert_eq!(ours.len(), 1);
+            assert_eq!(host_joiners(6, chair), ours, "game {game}");
+        }
+        assert_eq!(
+            host_joiners(4, |index| index % 2 == 0),
+            BTreeSet::from([1, 3])
+        );
     }
 
     /// ⭐ `--handicap rivals` and `--rival-chairs` need the mix, the chairs

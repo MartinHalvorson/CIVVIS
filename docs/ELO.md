@@ -446,11 +446,13 @@ Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
 **The seat must vote.** An agent with a victory of its own that is not
 Diplomacy sits out every World Congress session unless
 `AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
-`--one-seat` does since 2026-12-23. The tables rated above it do not: there
-HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay never vote, where
-Civilization VI makes every player vote on every proposal. The first count of
-this table was made with such a seat, and gave Deity 4% with every victory
-allowed.
+since 2026-12-24 `strategies::build_named` does for every agent of the roster
+but the scripted and frozen ones, so rated tables and the website seat agents
+that vote (operator: "yes"). In every table rated before that, HolyRoller,
+MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+makes every player vote on every proposal: a rating from before and one from
+after are of different games. The first count of this table was made with a
+seat that did not vote, and gave Deity 4% with every victory allowed.
 
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the
@@ -1104,7 +1106,9 @@ on our stand-in for Civilization VI's AI, not on that AI.
 - **ELO Rankings** on the site (Charts/, `beta/elo.html`) shows the Elo table
   Home shows (above, "One table on every page") and under it the Elo over time
   of the agents Civilization VI can test and of Lv 4 to Lv 8, with the
-  Diplomatic victory on and with it off.
+  Diplomatic victory on and with it off. The agents and the levels have a
+  scale each: a level is placed by its games at our agents' self-play ratings
+  of the day, so a line of one over a line of the other is no lead.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 

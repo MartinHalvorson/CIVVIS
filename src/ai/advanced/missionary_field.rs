@@ -499,7 +499,6 @@ impl AdvancedAi {
         let slots = g.map.tiles.slot_slice();
         let dense_cylinder_disk = g.map.topology.wraps_east_west()
             && g.map.sphere().is_none()
-            && !g.map.turns_over()
             && g.map.tiles.is_complete_dense()
             && sight >= 0
             && width > 2 * sight
