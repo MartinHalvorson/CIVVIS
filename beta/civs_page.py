@@ -2240,7 +2240,8 @@ def culture_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
         if tags[0] not in said or any(run[0] for run in runs):
             continue
         mark = next((run[2] for run in runs if run[2]), {})
-        out.append({"level": level, "day": day, "won": bool(won), "lost": not won and ended.get(key) == culture,
+        out.append({"level": level, "day": day, "won": bool(won), "won_culture": bool(won) and ended.get(key) == culture,
+                    "lost": not won and ended.get(key) == culture,
                     "aimed": next((run[1] for run in runs if run[1]), None) == "culture",
                     "ours": mark.get("percent"), "theirs": mark.get("rival_percent")})
     return out
