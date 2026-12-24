@@ -529,6 +529,33 @@ class FromALedgerTree(unittest.TestCase):
         self.assertNotIn("IDLE", live_status.text(state({"screen_gene": "a-rule", "screen_arm": "on"})))
         self.assertNotIn("live_screen", live_status.status(ROWS, since=None, genes_section=None))
 
+    def test_games_that_did_not_play_main_are_called_out(self):
+        """2026-12-23: for a day the only computer playing ran private builds,
+        and a merged fix was taken as tested. Said before the win rates."""
+        on = dt.datetime(2026, 12, 1, tzinfo=dt.timezone.utc)
+        commits = {"a" * 40: on, "b" * 40: on - dt.timedelta(hours=live_status.STALE_BUILD_HOURS + 1)}
+
+        def state(*builds, known=commits):
+            tags = [f"civvis-20261201T0{n}0000Z" for n in range(len(builds))]
+            made = [dict(ROWS[1], tag=tag, game=tag, utc=f"2026-12-01T0{n}:30:00Z") for n, tag in enumerate(tags)]
+            by_key = {tag: {"decider_revisions": [build] if build else None} for tag, build in zip(tags, builds)}
+            found = live_status.status(made, since=None, genes_section=None, commits=known,
+                                       read_opponents=lambda at: {"by_key": by_key})
+            found["source"] = "test"
+            return found
+        found = state("a" * 40, "b" * 40, "c" * 40, "c" * 40, None)
+        self.assertEqual(found["live_builds"], {
+            "games": 4, "not_on_main": 2, "private": {"cccccccccc": 2}, "stale": 1})
+        said = live_status.text(found)
+        self.assertLess(said.index("LIVE GAMES NOT PLAYED BY MAIN: 2 of the newest 4 games"),
+                        said.index("Win rate by level"))
+        self.assertIn("cccccccccc x2", said)
+        self.assertIn("LIVE GAMES PLAYED BY AN OLD BUILD: 1 of the newest 4 games", said)
+        self.assertNotIn("LIVE GAMES", live_status.text(state("a" * 40)))
+        # A clone without `main` cannot tell, and says nothing.
+        self.assertIsNone(state("c" * 40, known={})["live_builds"])
+        self.assertNotIn("LIVE GAMES", live_status.text(state("c" * 40, known={})))
+
     def test_a_run_of_games_against_one_ai_is_called_out(self):
         """2026-12-20: the win rate by day fell at every level because the
         opponent had changed. Said only when an older game had another one."""
