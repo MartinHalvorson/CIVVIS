@@ -73,6 +73,24 @@ class NothingIsSkippedOnAGuess(unittest.TestCase):
         self.assertFalse(touches("beta/chess.html.bak", ("beta/chess.html",)))
         self.assertFalse(touches("beta/chessboard/a.js", ("beta/chess/",)))
 
+    def test_a_push_is_known_only_to_a_test_that_asks_about_pushes(self):
+        pushed = {changed_paths.ON_A_PUSH: self.listed("docs/a.md")[changed_paths.ENV]}
+        self.assertIsNone(changed(pushed))
+        self.assertFalse(untouched("beta/chess/", environ=pushed))
+        self.assertTrue(untouched("beta/chess/", on_a_push_too=True, environ=pushed))
+        self.assertFalse(untouched("docs/a.md", on_a_push_too=True, environ=pushed))
+        # Nothing said, on a push as anywhere, is nothing known.
+        self.assertFalse(untouched("beta/chess/", on_a_push_too=True, environ={}))
+        # A pull request's list is read first, whatever the other says.
+        both = {**pushed, **self.listed("beta/chess/game.js")}
+        self.assertFalse(untouched("beta/chess/", on_a_push_too=True, environ=both))
+
+    def test_only_the_two_played_pages_ask_about_pushes(self):
+        asking = sorted(path.name for path in BETA.glob("*.py")
+                        if "on_a_push_too=True" in path.read_text(encoding="utf-8")
+                        and not path.name.startswith("changed_paths"))
+        self.assertEqual(asking, ["debugger_test.py", "wizard_chess_test.py"])
+
     def test_an_empty_list_is_a_known_answer(self):
         self.assertEqual(changed(self.listed()), [])
         self.assertTrue(untouched("beta/chess/", environ=self.listed()))
@@ -111,11 +129,57 @@ def script(name: str) -> str:
     return "\n".join(lines)
 
 
+class TheGateSaysWhatAPushChanges(unittest.TestCase):
+    NAME = "Note what this push changes"
+
+    def test_one_push_in_sixteen_has_no_list(self):
+        noted = step(self.NAME)
+        self.assertIn("        if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')\n", noted)
+        self.assertIn("BEFORE_SHA: ${{ github.event.before }}", noted)
+        self.assertEqual(WORKFLOW.count(f'"{changed_paths.ON_A_PUSH}='), 1)
+        job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
+        self.assertLess(job.index(f"- name: {self.NAME}\n"), job.index("- name: The publish pipeline's own tests\n"))
+
+    def test_the_steps_own_commands_write_the_list(self):
+        """Played in a clone one commit deep, as the job checks out."""
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+
+            def git(cwd, *args):
+                return subprocess.run(["git", *args], cwd=cwd, check=True, text=True, capture_output=True).stdout.strip()
+
+            full = root / "full"
+            full.mkdir()
+            git(full, "init", "-b", "main")
+            git(full, "config", "user.name", "Fixture")
+            git(full, "config", "user.email", "fixture@example.invalid")
+            commits = []
+            for name in ("before.md", "first.md", "second.md"):
+                (full / name).write_text("x\n")
+                git(full, "add", "--all")
+                git(full, "commit", "-m", name)
+                commits.append(git(full, "rev-parse", "HEAD"))
+            git(root, "clone", "--bare", str(full), str(root / "remote.git"))
+            git(root, "clone", "--depth=1", "--no-tags", (root / "remote.git").as_uri(), str(root / "limited"))
+            env_file = root / "github-env"
+            for before, listed in ((commits[0], ["first.md", "second.md"]), ("0" * 40, None),
+                                   ("", None), ("main", None), ("1" * 40, None)):
+                with self.subTest(before=before):
+                    env_file.write_text("")
+                    ran = subprocess.run(
+                        ["bash", "-e", "-c", script(self.NAME)], cwd=root / "limited", text=True, capture_output=True,
+                        env=dict(os.environ, BEFORE_SHA=before, RUNNER_TEMP=str(root), GITHUB_ENV=str(env_file)))
+                    self.assertEqual(ran.returncode, 0, ran.stderr)
+                    said = dict(line.split("=", 1) for line in env_file.read_text().splitlines())
+                    self.assertEqual(changed(said, changed_paths.ON_A_PUSH), listed)
+                    self.assertIsNone(changed(said))
+
+
 class TheGateSaysWhatThePullRequestChanges(unittest.TestCase):
     NAME = "Note what this pull request changes"
 
-    def test_only_a_pull_request_is_scoped(self):
-        """A push to `main` plays everything: the list is never written there."""
+    def test_a_push_never_gets_the_list_of_a_pull_request(self):
+        """Tests that promise `main` answers on every push read this name."""
         noted = step(self.NAME)
         self.assertIn("        if: github.event_name == 'pull_request'\n", noted)
         self.assertEqual(WORKFLOW.count(changed_paths.ENV), 1)
@@ -261,13 +325,13 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
             body = CHESS.split(f"\nclass {always}(unittest.TestCase):\n", 1)[1].split("\nclass ", 1)[0]
             self.assertNotIn("untouched", body, always)
             self.assertNotIn("UNCHANGED", body, always)
-        self.assertEqual(CHESS.count("if untouched(*INPUTS):"), 1)
+        self.assertEqual(CHESS.count("if untouched(*INPUTS, on_a_push_too=True):"), 1)
         played = CHESS.split("\nclass Played(unittest.TestCase):\n", 1)[1]
         # Before the server and the browser are started, not after, and as a
         # skip the run reports rather than a silent pass.
         set_up = played.split("def setUpClass(cls):\n", 1)[1]
-        self.assertLess(set_up.index("if untouched(*INPUTS):"), set_up.index("socketserver.TCPServer"))
-        self.assertIn("if untouched(*INPUTS):\n            raise unittest.SkipTest(UNCHANGED)\n", set_up)
+        self.assertLess(set_up.index("if untouched(*INPUTS, on_a_push_too=True):"), set_up.index("socketserver.TCPServer"))
+        self.assertIn("if untouched(*INPUTS, on_a_push_too=True):\n            raise unittest.SkipTest(UNCHANGED)\n", set_up)
 
     def test_the_file_run_as_the_gate_runs_it_skips_and_plays_by_the_list(self):
         """The script itself, with the list the gate would hand it."""
@@ -278,7 +342,7 @@ class ThePlayedGameNamesEverythingItRunsOn(unittest.TestCase):
                 [sys.executable, str(BETA / "wizard_chess_test.py"), "-v"], text=True, capture_output=True, timeout=120,
                 env=dict(os.environ, **{changed_paths.ENV: str(listed)}))
             self.assertEqual(ran.returncode, 0, ran.stderr[-2000:])
-            self.assertRegex(ran.stderr, r"setUpClass \(__main__\.Played\) \.\.\. skipped 'this pull request changes nothing")
+            self.assertRegex(ran.stderr, r"setUpClass \(__main__\.Played\) \.\.\. skipped 'this change touches nothing")
             # The page and the rules were still read (the rules need node).
             self.assertRegex(ran.stderr, r"Page\.test_it_is_set_aside_and_publish_leaves_it_here\) \.\.\. ok")
             self.assertRegex(ran.stderr, r"Rules\.test_the_rules_and_the_commands_hold\) \.\.\. (ok|skipped 'no node)")

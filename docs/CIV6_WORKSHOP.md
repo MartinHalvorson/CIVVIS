@@ -213,10 +213,16 @@ unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
 
 `verify OUT --play` needs the game installed and `pip install lupa`. In about
-20 seconds it plays OUT through some 600 whole games outside Civ VI. It covers
+25 seconds it plays OUT through some 850 whole games outside Civ VI. It covers
 every civilization in the three rulesets, with and without the civilization
-packs. A script error, a name a ruleset lacks or an order its rules refuse
-stops the release. The pace is invented, so it says nothing about strength.
+packs, and each of the eight game modes alone and together. Half of the games
+are saved and loaded again on the way. A script error, a name a ruleset lacks,
+an order its rules refuse or a rival that forgets its opening stops the release.
+The pace is invented, so it says nothing about strength.
+
+Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
+published build's `content` folder to save each of those games with that build
+and continue it with OUT.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.

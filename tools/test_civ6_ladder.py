@@ -5117,6 +5117,40 @@ class TheSummaryCarriesTheFirstInvasion(unittest.TestCase):
         monk["attacker"]["kind"] = "UNIT_WARRIOR_MONK"
         self.assertEqual(self._read(self._board(1), monk, self._board(90))["turn"], 89)
 
+    def _met(self, turn, *rivals, **more):
+        """A board with our cities at (5, 5) and (6, 5) and each rival as
+        `(player, state, its army, where its cities are)`."""
+        return {"kind": "state", "turn": turn, "military": 100, "cities": [{"x": 5, "y": 5}, {"x": 6, "y": 5}], "rivals": [
+            {"player": player, "diplomatic_state": "DIPLO_STATE_" + state, "at_war": state == "WAR", "military": army, "cities": [{"x": x, "y": y} for x, y in cities]}
+            for player, state, army, cities in rivals], **more}
+
+    def test_each_rival_is_read_every_twenty_turns_with_the_attack_that_followed(self):
+        war = lambda turn, who, verb="DECLARE_SURPRISE_WAR", kind="war": {"kind": "order_verified", "turn": turn, "order_kind": kind, "verb": verb, "subject": who}  # noqa: E731
+        reading = civ6_ladder.rival_turns_reading([
+            self._seat(), self._land(1, self.LAND), {"kind": "tiles_done", "turn": 1, "width": 40},
+            self._board(1), self._met(19, (self.CHINA, "NEUTRAL", 1, [])),
+            # The turn's first board is the reading. The map is 40 tiles round,
+            # so a city at 38 is seven from ours at 5, not 32.
+            self._met(20, (self.CHINA, "UNFRIENDLY", 250.4, [(38, 5), (20, 5)]), (2, "DECLARED_FRIEND", 90, [])), self._met(20, (self.CHINA, "FRIENDLY", 1, [])),
+            # Off our land, then on it, and on it again: the first that counts.
+            self._attack(25, self.CHINA, (9, 9)), self._attack(29, self.CHINA, (5, 5)), self._attack(33, self.CHINA, (5, 5)),
+            self._attack(34, self.BARBARIANS, (5, 5)), war(30, 2), war(31, self.CHINA, "DECLARE_FRIEND", "friendship"),
+            # On the last turn of a span it is that span's.
+            self._attack(40, 2, (5, 5)), self._met(40, (self.CHINA, "WAR", 260, [(38, 5)]), (2, "DENOUNCED", 95, [(8, 5)])), self._attack(41, 2, (6, 5)),
+            self._met(130), self._attack(131, self.CHINA, (5, 5))])
+        self.assertEqual(reading, {"from": 1, "through": 130, "rivals": [
+            [20, self.CHINA, "unfriendly", 100, 250, 7, 29, 0], [20, 2, "declared_friend", 100, 90, None, 40, 30],
+            [40, self.CHINA, "war", 100, 260, 7, 0, 0], [40, 2, "denounced", 100, 95, 2, 41, 0]]})
+        self.assertIsNone(civ6_ladder.rival_turns_reading([self._board(20)]))
+        self.assertIsNone(civ6_ladder.rival_turns_reading([self._seat(), {"kind": "state", "turn": 20}]))
+
+    def test_what_the_rivals_were_rides_the_summary(self):
+        with TemporaryDirectory() as tmp:
+            log = Path(tmp) / "events.jsonl"
+            log.write_text("".join(json.dumps(event) + "\n" for event in (self._seat(), self._met(20, (self.CHINA, "NEUTRAL", 50, [])))))
+            self.assertEqual(civ6_ladder.progress_marks(log)["rival_turns"], {
+                "from": 20, "through": 20, "rivals": [[20, self.CHINA, "neutral", 100, 50, None, 0, 0]]})
+
     def test_a_fight_past_our_borders_is_not_until_it_crosses_them(self):
         reading = self._read(
             self._board(1),

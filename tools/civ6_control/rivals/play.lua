@@ -120,6 +120,7 @@ local function newPlayer(id, seat)
     function me:SetProperty(key, value)
         assert(seat and (type(value) == "string" or type(value) == "number"), "a property of the wrong kind: " .. key)
         self.kept[key] = value
+        if key:find("Memory") then self.memory = value end
     end
     function me:AttachModifierByID(name) assert(tables.Modifiers.names[name], "no modifier " .. tostring(name)) end
 
@@ -299,6 +300,19 @@ local function newCity(me)
     city.GetReligion = constant({GetMajorityReligion = function() return now.faith end})
     function city:GetPopulation() return self.people end
     function city:GetYield(index) byIndex("Yields", index, "GetYield") return 8 + 2 * self.people end
+    -- The yield buttons of the city panel. One pressed for nothing is a mistake too.
+    local favored = {}
+    city.GetCitizens = constant({
+        IsYieldFavored = function(_, index)
+            return favored[byIndex("Yields", index, "IsYieldFavored").YieldType] == true
+        end,
+        SetFavoredYield = function(_, index, on)
+            local name = byIndex("Yields", index, "SetFavoredYield").YieldType
+            assert(type(on) == "boolean" and on ~= (favored[name] == true), "a yield button pressed for nothing")
+            favored[name] = on
+            count("focus")
+        end})
+    function city.torn() return favored.YIELD_GOLD and favored.YIELD_PRODUCTION end
 
     local queue = {GetSize = function() return city.making ~= 0 and 1 or 0 end, HasBeenPlaced = constant(false),
         GetCurrentProductionTypeHash = function() return city.making end}
@@ -394,7 +408,7 @@ local function event()
 end
 
 local shared = {}
-local events = {CivvisRivalsActive = event(), PlayerTurnStartComplete = event(), BuildingConstructed = event()}
+local events = {}
 local sight = {IsVisible = constant(true), IsUnitVisible = constant(true)}
 local game = setmetatable({
     GameInfo = tables, ExposedMembers = shared, GameEvents = events, Players = {[0] = players[0], players[1], players[2]},
@@ -411,7 +425,8 @@ local game = setmetatable({
     GameConfiguration = {IsAnyMultiplayer = constant(false), IsHotseat = constant(false), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
-            return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed or 0
+            return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
+                or options.modes[key] or 0
         end},
     Game = {GetCurrentGameTurn = function() return turn end, GetLocalPlayer = constant(0), SetProperty = constant(nil),
         GetProperty = constant(nil), IsAllowStrategicCommands = constant(true),
@@ -464,6 +479,9 @@ local game = setmetatable({
     CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
     MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
     DefenseTypes = {DISTRICT_GARRISON = 0, DISTRICT_OUTER = 1},
+    YieldTypes = setmetatable({}, {__index = function(_, name)
+        return (tables.Yields.names["YIELD_" .. name] or error("no yield " .. tostring(name), 0)).Index
+    end}),
     WarTypes = {SURPRISE_WAR = 1, FORMAL_WAR = 2, HOLY_WAR = 3, GOLDEN_AGE_WAR = 4, WAR_OF_RETRIBUTION = 5,
         IDEOLOGICAL_WAR = 6, TERRITORIAL_WAR = 7},
     TerrainManager = options.ruleset == "RULESET_EXPANSION_2"
@@ -483,11 +501,16 @@ local game = setmetatable({
         problem("said: " .. table.concat(words, " "))
     end,
 }, {__index = _G})
-for name, text in pairs({CivvisRivals = options.gameplay, CivvisReport = options.report}) do
-    local script = assert(loadstring(text, "=" .. name))
-    setfenv(script, setmetatable({}, {__index = game}))()
+-- Loading a saved game starts the scripts afresh. Only properties are kept.
+local function start(scripts)
+    for name in pairs(shared) do shared[name] = nil end
+    for _, name in ipairs({"CivvisRivalsActive", "PlayerTurnStartComplete", "BuildingConstructed"}) do events[name] = event() end
+    for _, name in ipairs({"CivvisRivals", not options.blind and "CivvisReport" or nil}) do
+        setfenv(assert(loadstring(scripts[name], "=" .. name)), setmetatable({}, {__index = game}))()
+    end
 end
-if options.blind then shared.CivvisRivalsObserve = nil end
+local function opening(me) return tostring(me.memory):match("^%a+|") or "nothing" end
+start(options.before or options.scripts)
 
 -- The game's own AI takes the cheapest thing when nobody chose.
 local function cheapest(kind, may)
@@ -500,6 +523,12 @@ end
 for current = 1, options.turns do
     turn = current
     if turn % 7 == 0 then change() end
+    local opened = {}
+    if turn == options.reload then
+        for i = 1, #options.seats do opened[i] = opening(players[i]) end
+        start(options.scripts)
+        count("reload")
+    end
     for i = 1, #options.seats do
         local me = players[i]
         local techs, culture = me:GetTechs(), me:GetCulture()
@@ -521,6 +550,10 @@ for current = 1, options.turns do
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
         for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
         events.PlayerTurnStartComplete(i)
+        for _, city in ipairs(me.cities) do
+            if city.torn() then problem("a city is left to favor two yields") end
+        end
+        if opened[i] and opening(me) ~= opened[i] then problem("a reload changed the opening of a rival") end
         for key, reason in pairs(me.kept) do
             if key:find("Fault") then problem("kept: " .. tostring(reason):gsub("^%d+: ", "")) end
         end

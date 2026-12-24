@@ -353,17 +353,21 @@ def median(turns: dict[int, int]) -> int | None:
     return None
 
 
-def window(groups: list[dict], days: int | None) -> dict | None:
+def window(groups: list[dict], days: int | None, until: str | None = None) -> dict | None:
     """One window of one kind, from its groups (a batch or a day each, with a
     `day`, a `games` count and per victory a turn -> count map in `turns`,
-    and CIVVIS wins the same way in `won`)."""
+    and CIVVIS wins the same way in `won`). It counts back from the newest of
+    them, or from the day `until` where they are a part of a whole: `None`
+    when the part then has no games."""
     if not groups:
         return None
     newest = max(g["day"] for g in groups)
     since = None
     if days is not None:
-        since = (datetime.date.fromisoformat(newest) - datetime.timedelta(days=days - 1)).isoformat()
+        since = (datetime.date.fromisoformat(until or newest) - datetime.timedelta(days=days - 1)).isoformat()
     kept = [g for g in groups if since is None or g["day"] >= since]
+    if not kept:
+        return None
     games = sum(g["games"] for g in kept)
     victories = {}
     for victory in VICTORIES:
@@ -457,6 +461,7 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "reach_marks",
     "raid_marks",
     "production_spent",
+    "rival_turns",
     "forced",
     "finished_utc",
 ))
@@ -1800,7 +1805,13 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     """Split full-length single-seat Civ 6 victory games by victory-ruleset mask
     (`"none"`, `"diplomatic"`, `"diplomatic+religious"`) and collect full-length
     non-victory losses (`defeat` / `abandoned`) per level so Win Analytics can
-    filter the AI histograms by ruleset and disclose non-victory losses inline."""
+    filter the AI histograms by ruleset and say how many games they leave out.
+
+    ⭐ A rule set's window counts back from the level's newest victory, as the
+    one with every game does, not from the set's own (2026-12-24):
+    the last 30 days with Diplomatic and Religious off ended on Dec 16 here
+    and on Dec 22 in the table, and had 318 games to its 229. The tables hold
+    the tournaments' games alone, so the two may still differ."""
     games: dict[str, list[dict]] = {}
     modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     for row in rows:
@@ -1828,6 +1839,7 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     )
     by_level_mask: dict[int, dict[str, dict[str, dict]]] = {}
     losses_by_level: dict[int, list[tuple[str, str | None]]] = {}
+    newest: dict[int, str] = {}  # each level's newest victory, whatever it allowed
     for key, ending in finished_rows.items():
         info = meta.get(ending.get("tag") or key)
         if not info or not full_length((info[0], info[1])):
@@ -1846,6 +1858,7 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
         victory = LEDGER.get(ending.get("victory"))
         turn = ending.get("turns")
         if ending["outcome"] in ("win", "rival_victory") and victory and isinstance(turn, int) and 1 <= turn <= TURNS:
+            newest[lv] = max(day, newest.get(lv, day))
             if mask:
                 days = by_level_mask.setdefault(lv, {}).setdefault(mask, {})
                 group = days.setdefault(day, {"day": day, "games": 0, "turns": {}, "won": {}})
@@ -1865,7 +1878,7 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
             if not days:
                 continue
             groups = sorted(days.values(), key=lambda g: g["day"])
-            built = {label: window(groups, span) for label, span in WINDOWS}
+            built = {label: window(groups, span, newest[lv]) for label, span in WINDOWS}
             if any(built.values()):
                 lv_allowed[mask] = built
         if lv_allowed:
@@ -1873,9 +1886,11 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     return allowed_out, losses_by_level
 
 
-def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str, str | None]], mask: str | None = None) -> None:
+def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str, str | None]], mask: str | None = None,
+                         until: str | None = None) -> None:
     """Attach `other_losses` (eliminations and early concessions in the same
-    window and ruleset) to each populated window dict."""
+    window and ruleset) to each populated window dict. The window counts back
+    from the day `until`, or from its own newest."""
     if not losses:
         return
     scoped = [day for day, m in losses if mask is None or m == mask]
@@ -1885,7 +1900,7 @@ def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str
         win = windows.get(label)
         if not win or not win.get("to"):
             continue
-        newest = win["to"]
+        newest = until or win["to"]
         since = None if span is None else (datetime.date.fromisoformat(newest) - datetime.timedelta(days=span - 1)).isoformat()
         count = sum(1 for day in scoped if day <= newest and (since is None or day >= since))
         if count > 0:
@@ -1942,7 +1957,7 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
                 _attach_other_losses(games["windows"], ai_losses.get(level) or [])
                 if level in ai_allowed:
                     for mask, m_windows in ai_allowed[level].items():
-                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask)
+                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask, games["windows"]["all"]["to"])
                     games["allowed"] = ai_allowed[level]
                 out["levels"][str(level)] = games
     except (ValueError, KeyError, TypeError, AttributeError) as error:
@@ -2314,6 +2329,9 @@ def for_page(page: str, data: dict | None) -> dict | None:
     # Self-play's sets apart go only to a page that offers them.
     if "allowed" in (data.get("self_play") or {}) and 'id="res-allowed-self_play"' not in page:
         data = {**data, "self_play": {key: value for key, value in data["self_play"].items() if key != "allowed"}}
+    # And the benchmark's: 200 KB that Unreviewed was sent and never read.
+    if any("allowed" in level for level in (data.get("levels") or {}).values()) and 'id="res-allowed-ai"' not in page:
+        data = {**data, "levels": {name: {key: value for key, value in level.items() if key != "allowed"} for name, level in data["levels"].items()}}
     if LEVELS_BESIDE not in page and "simulated_levels" in data:
         data = {key: value for key, value in data.items() if key != "simulated_levels"}
     if LEVEL_PICKER in page:

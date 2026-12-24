@@ -1054,8 +1054,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         last = body[body.rindex("      - name: Every other job of this gate passed"):]
         self.assertIn("python3 tools/ci_gate.py", last)
         self.assertIn("GH_TOKEN: ${{ github.token }}", last)
-        # A conditional or tolerated verdict step is a gate that can be skipped.
-        self.assertNotIn("if:", last)
+        # A conditional or tolerated verdict step is a gate that can be
+        # skipped. The one condition is the event: on a push no check name is
+        # waited for, and the run's own verdict is every job's.
+        self.assertEqual(re.findall(r"(?m)^\s+if: .*$", last), ["        if: github.event_name == 'pull_request'"])
         self.assertNotIn("continue-on-error", last)
         self.assertNotIn("|| true", last)
         # Listing a run's jobs needs this, and the job sets its own
@@ -1076,10 +1078,11 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(site, ["published-build"])
         self.assertEqual(advisory, ["control-mod"])
         # The jobs that ask whether the change needs Rust are the compile
-        # jobs the verdict names, and `cargo-test`.
+        # jobs the verdict names, `cargo-test`, and the site's, which
+        # compiles the library for the browser.
         asking = sorted(name for name, body in jobs.items()
                         if "uses: ./.github/actions/rust-gate-scope\n" in body)
-        self.assertEqual(asking, sorted([*lane, "cargo-test"]))
+        self.assertEqual(asking, sorted([*lane, *site, "cargo-test"]))
         # Whatever is left is discovered at run time and has to pass.
         self.assertEqual(
             sorted(set(jobs) - set(lane) - set(advisory) - set(site)),
@@ -1097,6 +1100,18 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for name in (*lane, "repository-ratchets", "scope"):
             with self.subTest(folded=name):
                 self.assertEqual(collab.FOLDED_CHECKS.get(name), "cargo-test")
+
+    def test_the_site_check_compiles_rust_only_where_rust_can_have_changed(self):
+        """Its own tests run always; the compiler, its cache and the check it
+        is there for do not, and nothing else depends on the answer."""
+        steps = re.split(r"\n      - ", workflow_jobs()["published-build"])
+        asked = [step.split("\n", 1)[0] for step in steps
+                 if "\n        if: steps.scope.outputs.rust_gate == 'true'\n" in step]
+        self.assertEqual(asked, ["uses: dtolnay/rust-toolchain@stable", "uses: actions/cache@v4",
+                                 "name: The library still compiles for the browser"])
+        tests = next(step for step in steps if "python3 beta/run_tests.py" in step)
+        self.assertNotIn("        if:", tests)
+        self.assertEqual(sum("rust_gate" in step for step in steps), 3)
 
     def test_the_site_check_is_held_on_a_pull_request_and_never_on_a_push(self):
         step = workflow_jobs()["cargo-test"]
@@ -1152,7 +1167,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertIn("      CLAIM_ONLY: ${{ github.event.action == 'opened' && "
                       "github.event.pull_request.changed_files == 0 }}\n", policy)
         steps = policy.split("      - ")[2:]
-        self.assertEqual(len(steps), 5)
+        self.assertEqual(len(steps), 6)
         for step in steps:
             with self.subTest(step=step.splitlines()[0]):
                 self.assertEqual("env.CLAIM_ONLY != 'true'" in step, "check-pr" not in step)
@@ -1447,7 +1462,10 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         sharing = [name for name, body in jobs.items() if self.builds_a_share(body)]
         self.assertIn("cargo-test", sharing)
         uncommented = "\n".join(jobs.values())
-        self.assertEqual(uncommented.count("endsWith(github.sha"), 2 * len(sharing))
+        # The one other sample of the workflow is the site's: the push that
+        # plays every page (`beta/changed_paths_test.py`), the same one.
+        self.assertEqual(uncommented.count("endsWith(github.sha"), 2 * len(sharing) + 1)
+        self.assertIn(f"!{sampled}", jobs["published-build"])
         for name in sharing:
             with self.subTest(job=name):
                 self.assertEqual(jobs[name].count(steps[again][0]), 2)

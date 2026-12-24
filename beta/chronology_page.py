@@ -63,7 +63,9 @@ DATA = pathlib.Path("data/chronology.json")
 REPO = "https://civvis.ai/github"
 #: The kinds of source a milestone may name, and what each `ref` must be.
 KINDS = ("pr", "commit", "ledger", "data", "video", "release")
-COMMIT = re.compile(r"^[0-9a-f]{7,40}$")
+#: A commit is named whole: `67c2dd9`, the project's first, came to be the start
+#: of a second one, and GitHub opens no page for a name two commits share.
+COMMIT = re.compile(r"^[0-9a-f]{40}$")
 VIDEO = re.compile(r"^https://www\.youtube\.com/watch\?v=[\w-]{11}$")
 #: What stands in a span between the days before and the days now.
 THEN = ", then "
@@ -112,7 +114,7 @@ def source_problems(entry, where: str) -> list[str]:
     elif not isinstance(ref, str):
         out.append(f"{where}: a {kind} source's `ref` is text")
     elif kind == "commit" and not COMMIT.match(ref):
-        out.append(f"{where}: a commit is seven or more hex digits")
+        out.append(f"{where}: a commit is its whole name, 40 hex digits")
     elif kind == "video" and not VIDEO.match(ref):
         out.append(f"{where}: a video is a YouTube watch address")
     elif kind == "video" and not says:

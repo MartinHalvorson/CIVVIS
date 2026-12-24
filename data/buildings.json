@@ -689,6 +689,7 @@
     },
     "effects": {
       "melee_anti_cavalry_ranged_xp_pct": 25,
+      "hetairoi_siege_xp_pct": 25,
       "science_per_unit_cost_pct": 25,
       "strategic_stockpile": 10
     }
