@@ -35,6 +35,7 @@ SETUP = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
 SHARED_PATH = ASSETS / "ground_bake_shared.js"
 WORKER_PATH = ASSETS / "ground_bake_worker.js"
 SERVER_RS = (ROOT / "src" / "server.rs").read_text(encoding="utf-8")
+SERVER_FILES_RS = (ROOT / "src" / "server" / "files.rs").read_text(encoding="utf-8")
 INDEX_HTML = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 
 NODE = shutil.which("node")
@@ -1920,8 +1921,8 @@ class WorkerBakeAssetWiringTests(unittest.TestCase):
                          "neither script may be named by the page: a visit without use for them would download them")
         self.assertIn('include_str!("../web/assets/ground_bake_shared.js")', SERVER_RS)
         self.assertIn('include_str!("../web/assets/ground_bake_worker.js")', SERVER_RS)
-        self.assertIn('("GET", "/assets/ground_bake_shared.js")', SERVER_RS)
-        self.assertIn('("GET", "/assets/ground_bake_worker.js")', SERVER_RS)
+        self.assertIn('"/assets/ground_bake_shared.js"', SERVER_FILES_RS)
+        self.assertIn('"/assets/ground_bake_worker.js"', SERVER_FILES_RS)
 
         # Verify cache_bust.py + held_versions.py produce zero strangers with the new worker/shared refs!
         sys.path.insert(0, str(ROOT / "beta"))
