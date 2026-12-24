@@ -3015,8 +3015,8 @@ The same loop is now also written with vector instructions (tools/globe_fill.rs,
 placed at once, and a pixel's four channels are blended at once. It reads only
 its own memory, so the painted faces are kept there from the start
 (`planetSoftRoom`), which grows for a large window and moves to a smaller one
-when three quarters of it are empty (138 MB back to 26 in the test below). The
-loop in JavaScript stays for a browser without these instructions, or with no
+when three quarters of it are empty (138 MB in a window of 2560x1440, and 26 once
+that was made 1366x768 again). The loop in JavaScript stays for a browser without these instructions, or with no
 more memory to give, and the test holds the two to one picture. On the live
 page's own frames at most 102 of 503,736 pixels were apart.
 
