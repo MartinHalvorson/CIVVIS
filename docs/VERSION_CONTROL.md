@@ -759,6 +759,13 @@ is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
 
+On a pull request without Rust, `cargo-test` runs the site's tests itself and
+`published-build` ends as soon as it knows that. (`cargo-test` had nothing to
+do there but wait for it: a mean 310 s of a second runner on each of 49 such
+pull requests on 2026-12-24.) Both jobs run them through
+`.github/actions/site-checks`, and what follows holds wherever they ran; a
+failure is read in `cargo-test`'s log then.
+
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
 step waits for it and holds it to a pass, with one way out: a failure that
