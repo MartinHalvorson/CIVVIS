@@ -128,6 +128,76 @@ per damage taken: 0.80, 0.93, 1.15.
 survivors 4-5. At t50 they made 14 Production to the survivors' 27-31 (the summary's `rival_production`: ~105) and had 9 population to 14-16. The second city came at
 t18 in both groups: the eliminated stall after it.
 
+### Against RHAI v5: what starts the war, and what saves the seat (2026-12-24)
+
+38 live six-player Deity games against RHAI v5.222, 2026-12-20 to 12-24: 3 won,
+23 ended in our elimination. The figures below read their event logs (the wars and
+the sieges from 37 of them), except the last table, which is simulated.
+
+**What starts a war.** 72 wars opened on us in turns 10 to 100, over 4,206 turns
+of a met rival at peace with us. One logit on the 3,927 of them without a declared
+friendship, errors grouped by game, odds of a war next turn for one standard
+deviation more:
+
+| | odds | z |
+|---|---:|---:|
+| its soldiers within 6 tiles of our cities | x1.53 | +4.2 |
+| distance from our nearest city to its nearest | x0.58 | -3.6 |
+| its army over ours | x0.95 | -0.2 |
+| its opinion of us | x0.90 | -0.7 |
+| it has denounced us | x1.08 | +0.6 |
+
+- **A bigger army does not put RHAI off.** Within 12 tiles it opened 2.5 wars per
+  100 turns with under twice our army, 3.7 with three to five times and 1.8 with
+  over eight times. Train soldiers for the war, not to prevent it.
+- **Its soldiers near our cities are the warning:** 0.9 wars per 100 turns with
+  none within 6 tiles, 6.0 with five or more.
+- **A declared friend never attacked** in 279 turns, where about 5 wars would be
+  expected. Only 8 of 37 games ever had one.
+
+**It comes back when the treaty ends.** 26 of 49 peaces were followed by another
+war with the same rival: none in the first 8 turns, 16 in turns 9 to 18, 10 later.
+
+**What decides a siege.** 115 sieges of our walled cities to turn 110; 58 of the
+cities fell within 30 turns. Odds of falling, for one standard deviation more:
+
+| | odds | z |
+|---|---:|---:|
+| enemy soldiers near the city | x3.69 | +4.3 |
+| their best Combat Strength over ours | x1.84 | +2.2 |
+| our soldiers near it | x1.41 | +0.7 |
+| our shooters near it | x0.94 | -0.1 |
+| a garrison on the centre | x0.73 | -1.2 |
+
+In the cities that fell their best soldier had a median 55 Combat Strength, ours
+30.
+
+**What would save the seat.** Eight free gifts on the `rhai-5-live` field (war
+rate 525 with RHAI's friendships, live rule list of 12-24), each in half of 480
+games on 240 maps, seeds 951000000+, balanced so that each is read apart from the
+others. The rule was fixed before the games: with eight gifts, |z| of 2.7 counts.
+
+| Gift | Alive at turn 100 | z | Cities at turn 80 | z |
+|---|---:|---:|---:|---:|
+| No war on us before turn 60 | +13.8 points | **+4.0** | +1.18 | **+7.9** |
+| +20% Production all game | +12.9 | **+3.7** | +0.59 | **+4.0** |
+| A Settler at turn 10 | +10.4 | **+3.0** | +0.61 | **+4.1** |
+| +4 Combat Strength all game | +7.1 | +2.0 | +0.29 | +2.0 |
+| Walls in every city from turn 30 | +4.6 | +1.3 | +0.13 | +0.8 |
+| 250 Gold at turn 25 | +4.6 | +1.3 | +0.16 | +1.1 |
+| Archery, Masonry and Bronze Working at turn 15 | +4.6 | +1.3 | +0.11 | +0.7 |
+| Two Archers at turn 25 | +2.1 | +0.6 | +0.38 | +2.5 |
+
+None moved cities lost by turn 100 past the bar. The gifts that keep the seat alive
+are peace and growth; early arms on top of what the live list already builds add
+little. A gift is free, so this says where a better rule could pay, not that a rule
+which buys the same thing will: `no-city-limit` buys 0.29 more cities at turn 80 on
+this field and leaves survival level (#9333).
+
+Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
+12 maps), the half-price upgrade card, and twenty live rules off as one group (300
+paired maps, alive at turn 100 50.0% with them and 49.3% without).
+
 ## 2. Each heuristic against the code
 
 "Live" is read from what the seat played: `genome_treatments.treatments` in
@@ -260,7 +330,8 @@ supervisor reads `CIVVIS_WITH_FILE`, else a non-empty
    third city first) works this.
 3. **Peace with a 3x neighbour is a ten-turn rebuild window.** 7 of 21 capital
    wars were a second war by the same major; the ten turns between were spent
-   on Settlers, Shrines and Builders (Mali 050225Z t45-57).
+   on Settlers, Shrines and Builders (Mali 050225Z t45-57). Against RHAI the
+   danger is turns 9 to 18 after the peace, not the first eight (section 1).
 4. **Shots in the field.** 48% of field shooters with a target fired; the
    reasons (line of sight, a retreat to heal, the doomed-blow veto) are not
    separated here.

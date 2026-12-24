@@ -7196,7 +7196,9 @@ impl Game {
             let Some(resource) = tile.resource else {
                 continue;
             };
-            if !self.tile_connects_resource(tile, resource, position == city.pos) {
+            // Only an improvement counts, not the City Center standing on a
+            // resource: 158 of 158 live city-turns, 2026-12-24.
+            if !self.tile_connects_resource(tile, resource, false) {
                 continue;
             }
             if seen[..seen_len].contains(&resource)
@@ -7706,7 +7708,9 @@ impl Game {
         foreign_continent: &mut Option<bool>,
         pct: &mut Yields,
     ) {
-        if !player.governor_roster.is_empty() && self.city_governor_active(city.owner, city.id) {
+        if !player.governor_roster.is_empty()
+            && self.city_has_established_governor(city.owner, city.id)
+        {
             let abroad =
                 self.empire_wonder_effect(city.owner, names.governor_foreign_continent_yields_pct);
             if abroad != 0.0
@@ -8135,22 +8139,15 @@ impl Game {
         let eff = self.gov_effects(city.owner);
         ys.production += eff.production_per_pop * city.pop as f64;
         ys.faith += eff.faith_per_pop * city.pop as f64;
-        let governor_active = if !player.governor_roster.is_empty()
-            && (eff.governor_production_per_pop != 0.0 || eff.governor_faith_per_pop != 0.0)
-        {
-            self.city_governor_active(city.owner, city.id)
-        } else {
-            false
-        };
-        if governor_active {
-            ys.production += eff.governor_production_per_pop * city.pop as f64;
-            ys.faith += eff.governor_faith_per_pop * city.pop as f64;
-        }
         if eff.culture_per_district != 0.0 {
             ys.culture +=
                 eff.culture_per_district * self.city_specialty_district_count(city) as f64;
         }
         if let Some(gov) = est_gov {
+            // Theocracy and Communism pay for a Governor once established,
+            // not from arrival: 79 of 79 live postings, 2026-12-24.
+            ys.production += eff.governor_production_per_pop * city.pop as f64;
+            ys.faith += eff.governor_faith_per_pop * city.pop as f64;
             ys.science += gov.science_per_pop * city.pop as f64;
             ys.culture += gov.culture_per_pop * city.pop as f64;
             ys.gold += gov.gold_per_pop * city.pop as f64;
@@ -8160,6 +8157,10 @@ impl Game {
             {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);
             }
+        }
+        if city.keepsakes.holy_site_science != 0 {
+            // Hildegard of Bingen, Scripture's doubling included.
+            ys.science += self.holy_site_faith_adjacency(city);
         }
         if has_palace {
             ys.add(eff.capital_yields);

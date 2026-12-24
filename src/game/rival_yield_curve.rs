@@ -26,6 +26,14 @@
 //! 2026-12-04 to 12-23: 24 at Deity, 8 at King and 21 at Prince, the median
 //! game. Emperor and Immortal lie between King and Deity, a third of the way
 //! each.
+//!
+//! ## Tourism (2026-12-24)
+//!
+//! Tourism follows the same rule, with a factor of its own ([`TOURISM`]). The
+//! live rivals all draw visitors: at Deity on turn 150 the middle half of them
+//! made 160 to 395 Tourism a turn. A chair here plays one lane, so a Science
+//! chair made 110 and a Culture chair 640, and how often a rival won by
+//! Culture followed how many chairs a published genome sent there.
 use super::Game;
 use crate::rules::Yields;
 use serde::{Deserialize, Serialize};
@@ -37,6 +45,14 @@ pub struct RivalYieldCurve {
     pub production: f64,
     pub science: f64,
     pub culture: f64,
+    /// On the Tourism a turn, after everything else that raises it. One in a
+    /// save older than 2026-12-24.
+    #[serde(default = "unchanged")]
+    pub tourism: f64,
+}
+
+fn unchanged() -> f64 {
+    1.0
 }
 
 impl Default for RivalYieldCurve {
@@ -45,6 +61,7 @@ impl Default for RivalYieldCurve {
             production: 1.0,
             science: 1.0,
             culture: 1.0,
+            tourism: 1.0,
         }
     }
 }
@@ -89,6 +106,23 @@ const PRINCE: Marks = [
     (225.0, [2.97, 2.02, 2.47]),
 ];
 
+/// `(Online turn, [Prince, King, Deity])`: Tourism a turn a citizen, over every
+/// rival our seat had met. The median of 373 six-player Online games against
+/// the unmodded AI (2026-12-01 to 12-24), five or more a mark; King at 100, 150
+/// and 175 and Prince at 100 are read between their neighbours.
+const TOURISM: [(f64, [f64; 3]); 10] = [
+    (30.0, [0.10, 0.12, 0.27]),
+    (40.0, [0.33, 0.38, 0.42]),
+    (50.0, [0.35, 0.47, 0.50]),
+    (60.0, [0.40, 0.53, 0.57]),
+    (80.0, [0.53, 0.53, 0.74]),
+    (100.0, [0.62, 0.66, 0.97]),
+    (125.0, [0.73, 0.82, 1.76]),
+    (150.0, [1.00, 1.37, 2.89]),
+    (175.0, [1.10, 1.91, 3.43]),
+    (225.0, [2.25, 3.01, 3.63]),
+];
+
 /// How much of the gap one turn closes.
 const STEP: f64 = 0.5;
 /// The factor's bounds.
@@ -106,6 +140,18 @@ fn at(marks: &Marks, turn: f64) -> Option<[f64; 3]> {
     let ((from, low), (to, high)) = (marks[next - 1], marks[next]);
     let share = (turn - from) / (to - from);
     Some(std::array::from_fn(|i| low[i] + (high[i] - low[i]) * share))
+}
+
+/// The live Tourism a citizen at `order` on the ladder (Prince 3, Deity 7).
+fn live_tourism(order: usize, turn: f64) -> Option<f64> {
+    let [prince, king, deity] = at(&TOURISM, turn)?;
+    Some(match order {
+        ..=3 => prince,
+        4 => king,
+        5 => king + (deity - king) / 3.0,
+        6 => king + (deity - king) * 2.0 / 3.0,
+        _ => deity,
+    })
 }
 
 /// The live yields a citizen at `order` on the ladder (Prince 3, Deity 7).
@@ -131,6 +177,15 @@ impl Game {
             pct.culture = scale(pct.culture, curve.culture);
         }
         pct
+    }
+
+    /// The factor on `pid`'s Tourism: the field's for a handicapped rival, one
+    /// for every other seat and in every game without the curve.
+    pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
+        match self.ai_yield_curve {
+            Some(curve) if self.calibrated_rival_seat(pid) => curve.tourism,
+            _ => 1.0,
+        }
     }
 
     /// Move the field half of the way to the live yields a citizen. Called
@@ -162,6 +217,16 @@ impl Game {
             if made > 0.0 {
                 let gap = live * citizens / made;
                 *factor = (*factor * gap.powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
+            }
+        }
+        let tourism: f64 = (0..self.players.len())
+            .filter(|&pid| self.calibrated_rival_seat(pid) && self.players[pid].alive)
+            .map(|pid| self.tourism_per_turn(pid))
+            .sum();
+        if let Some(live) = live_tourism(self.difficulty_spec().order, online_turn) {
+            if tourism > 0.0 {
+                let gap = live * citizens / tourism;
+                curve.tourism = (curve.tourism * gap.powf(STEP)).clamp(BOUNDS.0, BOUNDS.1);
             }
         }
         self.ai_yield_curve = Some(curve);
