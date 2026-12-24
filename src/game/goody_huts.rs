@@ -107,9 +107,7 @@ impl Game {
         let eligible: Vec<(String, i64)> = rewards
             .iter()
             .filter(|(_, reward)| {
-                reward.weight > 0
-                    && opened(reward.min_turn)
-                    && (!reward.requires_city || has_city)
+                reward.weight > 0 && opened(reward.min_turn) && (!reward.requires_city || has_city)
             })
             .map(|(name, reward)| (name.clone(), reward.weight))
             .collect();
