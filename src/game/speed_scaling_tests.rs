@@ -96,10 +96,10 @@ fn civilizations_open_with_the_start_eras_treasury() {
             ..GameOptions::new(2, 30, 18, 517, 300, 1)
         });
         for player in game.players.iter() {
-            let expected = if player.is_minor || player.is_barbarian {
-                (0.0, 0.0)
-            } else {
+            let expected = if player.is_major() {
                 (gold, faith)
+            } else {
+                (0.0, 0.0)
             };
             assert_eq!((player.gold, player.faith), expected, "{speed} {era}");
         }

@@ -502,7 +502,7 @@ impl Game {
         let (gold, faith) = GRANTS[self.start_era.min(GRANTS.len() - 1)];
         let speed = self.game_speed;
         for player in self.players.iter_mut() {
-            if !player.is_minor && !player.is_barbarian {
+            if player.is_major() {
                 player.gold += f64::from(speed.scale_whole(gold));
                 player.faith += f64::from(speed.scale_whole(faith));
             }
