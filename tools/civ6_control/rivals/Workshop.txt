@@ -18,16 +18,17 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 6[/h2]
+[h2]What changed in version 7[/h2]
 [list]
-[*]Rivals can prioritize Campuses, Libraries and Universities and choose policy cards that pay off in their own cities. They switch cards when Civ VI allows a free change.
-[*]In the space race, rivals can pick faster cities for launches and build laser stations in Gathering Storm. They still pay the normal production and resource costs.
-[*]Rivals can turn against any leader close to winning, including you. A rival with enough military strength can declare war when diplomacy allows it. Friendships, alliances and peace treaties still apply.
+[*]Rivals adjust early construction to game speed. You might race one opponent to a Great Prophet while another builds Campuses.
+[*]After Rocketry, a rival can switch to the space race. Other cities can run projects to earn Great Scientists and Engineers. Rivals can also protect low-lying Spaceports from floods and consider repairing a pillaged one.
+[*]Rivals can pursue a government that speeds up city projects.
+[*]One point from a diplomatic win, a Mixed opponent can prioritize Seasteads or Global Warming Mitigation when Civ VI offers it. It still pays the normal science or culture cost.
 [/list]
 Existing saves keep their opening choices. Rivals can use the new decisions when you resume. Start a new game to pick a different AI lineup.
 
 [h2]Choose your opponents[/h2]
-In Gathering Storm, look below Game Modes for Choose AI on the regular Create Game screen. Play Now also uses the default mix.
+In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.
 [list]
 [*][b]CIVVIS - Mixed AI Strategies[/b] gives computer opponents different openings, starting with the top-rated strategies for the victories in play.
 [*][b]Firaxis (original AI)[/b] turns off CIVVIS strategies and the report for this game.
