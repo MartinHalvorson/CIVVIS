@@ -3692,6 +3692,8 @@ impl BasicAi {
         let dry_only =
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let mut goal = self.exploration_goal(g, pid, uid, dry_only);
+        // `ships-follow-the-route`: a goal a route reaches.
+        goal = self.goal_with_a_route(g, pid, uid, dry_only, goal);
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will
@@ -3703,7 +3705,8 @@ impl BasicAi {
                     // Inside `settle-sooner`, a goal a charted walk reaches is
                     // measured along that walk. See `charted_fog_goal.rs`.
                     let distance = self
-                        .charted_walk_measure(g, pid, uid, target)
+                        .routed_goal_distance(g, uid, target)
+                        .or_else(|| self.charted_walk_measure(g, pid, uid, target))
                         .unwrap_or_else(|| g.wdist(upos, target));
                     match last.get_mut(&uid) {
                         // The same goal on a later turn. Standing on the same

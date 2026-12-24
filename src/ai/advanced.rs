@@ -10064,6 +10064,8 @@ pub(super) use battle_planner::strike_reach_of as movement_strike_reach;
 /// mover's tile score; see `advanced/close_as_a_body.rs`.
 mod close_as_a_body;
 
+/// `ships-follow-the-route`: see `advanced/ships_follow_the_route.rs`.
+mod ships_follow_the_route;
 mod siege_production;
 mod slow_siege_yields_to_frontier_wall;
 

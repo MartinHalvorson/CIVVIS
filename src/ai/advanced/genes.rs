@@ -2887,6 +2887,10 @@ pub const GENES: &[Gene] = &[
     // ships route toward foreign landfall, and the faster hull is preferred.
     // See `advanced/contact_fleet.rs`.
     Gene { tag: "contact-fleet", field: "contact_fleet", kind: Kind::OptIn, enable: AdvancedAi::enable_contact_fleet, disable: AdvancedAi::disable_contact_fleet },
+    // `ships-follow-the-route`: the pathfinder's step first, so a ship does not
+    // pace in a bay its goal lies behind. See
+    // `advanced/ships_follow_the_route.rs`.
+    Gene { tag: "ships-follow-the-route", field: "ships_follow_the_route", kind: Kind::OptIn, enable: AdvancedAi::enable_ships_follow_the_route, disable: AdvancedAi::disable_ships_follow_the_route },
     // `immortal-skips-the-prophet-race`: live Immortal Culture seats lost
     // the Prophet race by t58-60 with 36-93 points, the capital (6-9
     // Production) having spent t34-t55 on the race's Holy Site and Shrine

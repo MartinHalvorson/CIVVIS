@@ -2296,6 +2296,8 @@ pub struct BasicAi {
     /// ships toward foreign landfall, and prefer the faster hull. Opt-in gene
     /// `contact-fleet`; see `advanced/contact_fleet.rs`.
     pub(crate) contact_fleet: bool,
+    /// `ships-follow-the-route`; see `advanced/ships_follow_the_route.rs`.
+    pub(crate) ships_follow_the_route: bool,
     /// In peacetime the whole field army answers home threats, and a camp
     /// inside the camp reach ranks above raiders in the countryside.
     ///
@@ -4173,6 +4175,7 @@ impl BasicAi {
             naval_recon_2: false,
             naval_recon_3: false,
             contact_fleet: false,
+            ships_follow_the_route: false,
             camp_party: false,
             come_ashore: false,
             barbarian_settler_capture: false,
@@ -7318,6 +7321,17 @@ impl BasicAi {
         let cur = g.units[&uid].pos;
         if g.wdist(cur, target) <= stop_range {
             return false;
+        }
+        // `ships-follow-the-route`.
+        if self.follows_the_route(g, uid) {
+            if let Some(next) = g
+                .route_step(uid, target, stop_range)
+                .filter(|next| g.can_move(uid, *next))
+            {
+                if self.path_move_inner(g, pid, uid, next, true) {
+                    return true;
+                }
+            }
         }
         // Replaying t152 of civvis-t11-20261206T010515Z plans two steps
         // from (69,19). The next frame finds the Missionary only one step

@@ -2370,6 +2370,10 @@ impl AdvancedAi {
         /// landfall, and the faster hull is preferred. Opt-in gene
         /// `contact-fleet`; see `advanced/contact_fleet.rs`.
         base.contact_fleet => enable_contact_fleet, disable_contact_fleet;
+        /// A ship takes the route's step before the neighbour that looks nearer,
+        /// and sets aside a goal no route reaches. Opt-in gene
+        /// `ships-follow-the-route`; see `advanced/ships_follow_the_route.rs`.
+        base.ships_follow_the_route => enable_ships_follow_the_route, disable_ships_follow_the_route;
         /// Opt-in gene `immortal-skips-the-prophet-race`; see
         /// [`Self::immortal_skips_the_prophet_race`].
         immortal_skips_the_prophet_race => enable_immortal_skips_the_prophet_race, disable_immortal_skips_the_prophet_race;
