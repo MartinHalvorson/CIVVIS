@@ -668,7 +668,7 @@ impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count()
     }
 
@@ -683,10 +683,8 @@ impl Game {
             || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
-            || self.players[source].is_minor
-            || self.players[source].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[source].is_major()
+            || !self.players[target].is_major()
         {
             return 0;
         }
@@ -1923,11 +1921,12 @@ impl Game {
     /// source separate is necessary because Enlightenment reduces only these
     /// sources and Cristo Redentor cancels exactly that reduction.
     pub(super) fn religious_tourism_components_per_turn(&self, pid: usize) -> (f64, f64) {
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, "tourism_pct")
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, "tourism_pct")
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         let mut holy_city_tourism = 0.0;
         let mut film_studio_bonus = 0.0;
         for city_id in self
@@ -1988,6 +1987,24 @@ impl Game {
     ) {
         *total += amount;
         Self::record_tourism_source(by_tile, position, amount);
+    }
+
+    /// Kenzo Tange, `EFFECT_ADJUST_DISTRICT_TOURISM_ADJACENCY_YIELD_MODIFIER`:
+    /// Tourism equal to the Science, Culture and Production a district has
+    /// from what it stands beside, and to half the Gold and Faith.
+    fn district_adjacency_tourism(&self, city: &City, district: Name, pos: Pos) -> f64 {
+        if !self.district_is_active(city, district, pos) {
+            return 0.0;
+        }
+        let beside = self.district_adjacency(district, pos, None);
+        beside.science + beside.culture + beside.production + (beside.gold + beside.faith) / 2.0
+    }
+
+    pub(super) fn city_adjacency_tourism(&self, city: &City) -> f64 {
+        city.districts
+            .iter()
+            .map(|(district, &pos)| self.district_adjacency_tourism(city, *district, pos))
+            .sum()
     }
 
     fn record_tourism_source(
@@ -2135,6 +2152,16 @@ impl Game {
                                 &mut by_tile,
                                 pos,
                                 amount as f64,
+                            );
+                        }
+                    }
+                    if city.keepsakes.adjacency_tourism != 0 {
+                        for (district, &pos) in city.districts.iter() {
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                pos,
+                                self.district_adjacency_tourism(city, *district, pos),
                             );
                         }
                     }
@@ -2497,11 +2524,12 @@ impl Game {
                     8.0 * self.city_building_effect(city, names.modern_civ_tourism_pct) / 100.0;
             }
         }
-        let global_multiplier = 1.0
-            + (self.tree_effect(pid, names.tourism_pct)
-                + self.monopoly_bonuses(pid).1
-                + self.gov_effects(pid).tourism_pct)
-                / 100.0;
+        let global_multiplier = self.live_tourism_factor(pid)
+            * (1.0
+                + (self.tree_effect(pid, names.tourism_pct)
+                    + self.monopoly_bonuses(pid).1
+                    + self.gov_effects(pid).tourism_pct)
+                    / 100.0);
         if let Some(sources) = by_tile.as_mut() {
             for amount in sources.values_mut() {
                 *amount *= global_multiplier;

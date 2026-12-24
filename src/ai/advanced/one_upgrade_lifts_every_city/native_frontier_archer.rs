@@ -46,9 +46,7 @@ impl AdvancedAi {
             .filter(|r| {
                 r.id != pid
                     && r.alive
-                    && !r.is_minor
-                    && !r.is_free_city
-                    && !r.is_barbarian
+                    && r.is_major()
                     && g.is_at_war(pid, r.id)
                     && g.military_power(r.id) >= 2.0 * ours
             })

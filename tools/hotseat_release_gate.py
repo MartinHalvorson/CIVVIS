@@ -62,6 +62,7 @@ HOTSEAT_RELEVANT_PATHS: tuple[str, ...] = (
     "tools/civvis_play_app.py",
     "tools/hotseat_app",
     "tools/civ6_hotseat.py",
+    "tools/hotseat_options.py",
     "tools/civ6_env.py",
     "tools/civ6_control/install.py",
     "tools/civ6_control/watch.py",
@@ -896,7 +897,7 @@ def verify_macos_archive(
     """Hash, unpack with `ditto`, inspect manifest/Workshop.txt, and verify macOS signatures."""
     if not archive_path.is_file():
         raise GateError(f"macOS archive not found: {archive_path}")
-    actual_sha = pack.sha256(archive_path)
+    actual_sha = _common.sha256_file(archive_path)
     sha_matches = True if expected_sha256 is None else (actual_sha.lower() == expected_sha256.lower())
     errors: list[str] = []
     if not sha_matches:
@@ -1013,7 +1014,7 @@ def audit_release(
                         {
                             "name": name,
                             "size": path.stat().st_size,
-                            "digest": f"sha256:{pack.sha256(path)}",
+                            "digest": f"sha256:{_common.sha256_file(path)}",
                         }
                         for name, path in local_dir_files.items()
                     ],
@@ -1152,7 +1153,7 @@ def audit_release(
         asset_info = assets.get(name) or {}
         observed_hex = asset_info.get("sha256")
         if name in local_dir_files:
-            observed_hex = pack.sha256(local_dir_files[name])
+            observed_hex = _common.sha256_file(local_dir_files[name])
         matched: bool | None = None
         if observed_hex is not None:
             matched = observed_hex.lower() == expected_hex.lower()

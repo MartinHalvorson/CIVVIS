@@ -545,7 +545,7 @@ fn monarchy_counts_active_wall_levels_and_multiplies_influence() {
 }
 
 #[test]
-fn theocracy_faith_per_population_requires_a_governor() {
+fn theocracy_faith_per_population_requires_an_established_governor() {
     let (mut game, city) = one_city(774_504);
     game.cities.get_mut(&city).unwrap().pop = 2;
     game.players[0].government = Some("theocracy".to_string());
@@ -559,8 +559,12 @@ fn theocracy_faith_per_population_requires_a_governor() {
         .civics
         .insert(crate::name!("state_workforce"));
     game.do_appoint_governor(0, "pingala", city).unwrap();
-    let baseline = without_government(&game);
-    assert!((game.city_yields(city).faith - baseline.city_yields(city).faith - 1.0).abs() < 1e-9);
+    let faith = |game: &Game| {
+        game.city_yields(city).faith - without_government(game).city_yields(city).faith
+    };
+    assert!(faith(&game).abs() < 1e-9, "arrived, not established");
+    game.turn += game.rules.governors["pingala"].establish_turns;
+    assert!((faith(&game) - 1.0).abs() < 1e-9);
 }
 
 #[test]
@@ -581,6 +585,7 @@ fn communism_gates_population_production_but_multiplies_science_empire_wide() {
         .civics
         .insert(crate::name!("state_workforce"));
     game.do_appoint_governor(0, "pingala", city).unwrap();
+    game.turn += game.rules.governors["pingala"].establish_turns;
     let baseline = without_government(&game);
     assert!(
         (game.city_yields(city).production - baseline.city_yields(city).production - 1.2).abs()
@@ -684,7 +689,8 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     );
     game.sync_governor_cities(0);
     let district_site = game.district_sites(city, crate::name!("campus"))[0];
-    let district_cost = game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85;
+    let district_cost =
+        Game::round_purchase_cost(game.district_cost_for_placement(0, "campus", true) * 4.0 * 0.85);
     let gold_before = game.players[0].gold;
     game.do_buy_district(0, city, "campus", district_site, "gold")
         .unwrap();

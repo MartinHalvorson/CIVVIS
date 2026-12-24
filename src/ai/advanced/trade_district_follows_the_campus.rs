@@ -601,12 +601,7 @@ impl AdvancedAi {
             .players
             .iter()
             .find(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_barbarian
-                    && !other.is_minor
-                    && !other.is_free_city
-                    && g.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.has_met(pid, other.id)
             })?
             .id;
         if !g.observed_yield_adjustments.contains_key(&rival) {

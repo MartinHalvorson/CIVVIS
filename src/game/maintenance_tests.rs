@@ -98,6 +98,27 @@ fn unit_upkeep_uses_per_type_formation_and_policy_values() {
 }
 
 #[test]
+fn a_corps_pays_a_whole_gold_for_the_half() {
+    let (mut game, city) = one_city();
+    for (kind, single, corps, army) in [
+        ("archer", 1.0, 2.0, 2.0),
+        ("crossbowman", 3.0, 5.0, 6.0),
+        ("line_infantry", 5.0, 8.0, 10.0),
+    ] {
+        let uid = game.spawn_unit(kind, 0, game.cities[&city].pos);
+        for (formation, upkeep) in [(0, single), (1, corps), (2, army)] {
+            game.units.get_mut(&uid).unwrap().formation = formation;
+            assert_eq!(
+                game.unit_gold_maintenance(0),
+                upkeep,
+                "{kind}, formation {formation}"
+            );
+        }
+        game.remove_unit(uid);
+    }
+}
+
+#[test]
 fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
     let (mut game, city) = one_city();
     let positions: Vec<Pos> = game.cities[&city]
@@ -129,16 +150,24 @@ fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
     ]);
     game.climate_phase = 2;
 
-    // Campus 1 + Library 1 + University 2 + Barrier (2 tiles x level 2).
-    assert_eq!(game.infrastructure_gold_maintenance(0), 8.0);
+    // Campus 1 + Library 1 + University 2 + Barrier (2 tiles x level 3).
+    assert_eq!(game.infrastructure_gold_maintenance(0), 10.0);
     game.cities
         .get_mut(&city)
         .unwrap()
         .pillaged_buildings
         .insert(crate::name!("university"));
-    assert_eq!(game.infrastructure_gold_maintenance(0), 6.0);
+    assert_eq!(
+        game.infrastructure_gold_maintenance(0),
+        10.0,
+        "a pillaged building is still paid for"
+    );
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
-    assert_eq!(game.infrastructure_gold_maintenance(0), 4.0);
+    assert_eq!(
+        game.infrastructure_gold_maintenance(0),
+        9.0,
+        "a pillaged Campus is not, and its buildings are"
+    );
 
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = false;
     game.cities
@@ -147,7 +176,7 @@ fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
         .pillaged_buildings
         .remove(&Name::new("university"));
     game.climate_phase = 4;
-    assert_eq!(game.infrastructure_gold_maintenance(0), 10.0);
+    assert_eq!(game.infrastructure_gold_maintenance(0), 14.0);
 }
 
 #[test]

@@ -59,7 +59,7 @@ impl Ai for ScriptedSeat {
 
     fn take_turn(&mut self, game: &mut Game, pid: usize) {
         let player = &game.players[pid];
-        if self.fog_honest && !player.is_minor && !player.is_barbarian {
+        if self.fog_honest && player.is_major() {
             take_turn(&mut self.script, &mut self.refused_city_sites, game, pid);
         } else {
             self.script.take_turn(game, pid);
@@ -207,7 +207,7 @@ mod tests {
             .players
             .iter()
             .map(|player| -> Box<dyn Ai + Send> {
-                if player.is_minor || player.is_barbarian {
+                if !player.is_major() {
                     Box::new(BasicAi::new())
                 } else {
                     Box::new(ScriptedSeat::new(BasicAi::new()))
@@ -243,7 +243,7 @@ mod tests {
             game.turn
         );
         for (pid, player) in game.players.iter().enumerate() {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 continue;
             }
             assert!(

@@ -270,6 +270,9 @@ impl Game {
         {
             return 100;
         }
+        if self.dead_sea_heals(unit, pos) {
+            return 100;
+        }
         if spec.class == "religious" {
             let mut best: f64 = 0.0;
             if tile.is_some_and(|tile| tile.improvement == Some(names.monastery) && !tile.pillaged)
@@ -364,7 +367,7 @@ impl Game {
                         && self.suzerain_of(city.owner) == Some(owner))
             });
             if friendly {
-                20 + emergency_heal + support_heal + holy_site_heal
+                20 + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             } else {
                 // Auxiliary Ships, Supply Fleet and Supercarrier do not heal a
                 // ship as if it were home: they pay 5 in enemy territory and
@@ -382,10 +385,10 @@ impl Game {
                         _ => 0,
                     }
                 };
-                promoted + emergency_heal + support_heal + holy_site_heal
+                promoted + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
             }
         } else {
-            location.rate() + emergency_heal + support_heal + holy_site_heal
+            location.rate() + emergency_heal + support_heal + holy_site_heal + unit.water_of_life()
         }
     }
 }

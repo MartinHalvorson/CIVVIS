@@ -161,8 +161,7 @@ impl AdvancedAi {
                     .filter(|other| {
                         other.id != minor
                             && other.alive
-                            && other.is_minor
-                            && !other.is_barbarian
+                            && other.is_city_state()
                             && g.suzerain_of(other.id) == Some(pid)
                             && g.cs_type(&other.civ) == kind
                     })
@@ -282,7 +281,7 @@ mod tests {
         let minors: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| p.alive && p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_city_state())
             .map(|p| p.id)
             .collect();
         assert_eq!(minors.len(), 2);

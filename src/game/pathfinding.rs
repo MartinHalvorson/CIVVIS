@@ -3905,7 +3905,7 @@ impl Game {
                                 };
                                 let preclamp_embark = source.embarked != destination.embarked
                                     && terms.amphibious <= 0.0
-                                    && !terms.has_knarr;
+                                    && !terms.ignores_shores;
                                 let new_rem = if preclamp_embark {
                                     (rem.min(dest_max) - cost).max(0.0)
                                 } else {
@@ -4159,7 +4159,7 @@ impl Game {
                             };
                             let preclamp_embark = source.embarked != destination.embarked
                                 && terms.amphibious <= 0.0
-                                && !terms.has_knarr;
+                                && !terms.ignores_shores;
                             let new_rem = if preclamp_embark {
                                 (rem.min(dest_max) - cost).max(0.0)
                             } else {
@@ -4418,7 +4418,7 @@ impl Game {
                     };
                     let preclamp_embark = source.embarked != destination.embarked
                         && terms.amphibious <= 0.0
-                        && !terms.has_knarr;
+                        && !terms.ignores_shores;
                     let new_rem = if preclamp_embark {
                         (rem.min(dest_max) - cost).max(0.0)
                     } else {
@@ -6473,7 +6473,7 @@ impl Game {
     /// scanline Hoshen-Kopelman union-find on dense flat cylinder/rectangle
     /// maps to avoid random reads over the 95 KB neighbor table and BFS queue
     /// traffic, falling back to map-order flood on sparse/sphere/Möbius maps.
-    fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
+    pub(super) fn label_routing_zones(&self, traversable: &[u8]) -> Vec<u32> {
         let len = self.map.tiles.len();
         let traversable = &traversable[..len];
         if len == 0 {
@@ -7079,7 +7079,7 @@ impl Game {
                 };
                 let preclamp_embark = source.embarked != destination.embarked
                     && terms.amphibious <= 0.0
-                    && !terms.has_knarr;
+                    && !terms.ignores_shores;
                 let new_rem = if preclamp_embark {
                     (rem.min(dest_max) - cost).max(0.0)
                 } else {

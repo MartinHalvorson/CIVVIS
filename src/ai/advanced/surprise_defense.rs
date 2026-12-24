@@ -77,9 +77,9 @@ impl AdvancedAi {
                     && war.target == pid
                     && war.declarer != pid
                     && war.casus_belli.as_deref() == Some("surprise_war")
-                    && g.players.get(war.declarer).is_some_and(|attacker| {
-                        attacker.alive && !attacker.is_minor && !attacker.is_barbarian
-                    })
+                    && g.players
+                        .get(war.declarer)
+                        .is_some_and(|attacker| attacker.alive && attacker.is_major())
                     && g.is_at_war(pid, war.declarer)
                     && g.turn < war.started.saturating_add(duration)
             })

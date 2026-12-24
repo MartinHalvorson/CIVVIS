@@ -161,9 +161,7 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && g.has_met(pid, other.id)
                     && !g.same_team(pid, other.id)
             })

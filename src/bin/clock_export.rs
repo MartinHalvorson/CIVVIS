@@ -35,7 +35,8 @@
 //!   city-states, barbarians at Deity), every seat an independent draw of the
 //!   screenable genes around the deployment genome and a target from the
 //!   screen's mix, and the screen's cycle of victory masks.
-use civvis::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
+use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
@@ -100,18 +101,8 @@ fn screen_seat(seed: u64, seat: usize) -> AdvancedAi {
             }
         }
     }
-    let mix = [
-        None,
-        Some(VictoryTarget::Science),
-        Some(VictoryTarget::Culture),
-        Some(VictoryTarget::Religion),
-        Some(VictoryTarget::Diplomacy),
-        Some(VictoryTarget::Domination),
-        Some(VictoryTarget::Score),
-    ];
-    if let Some(target) = civvis::ai::player::target_for(seed, seat, &mix) {
-        ai.retarget(target);
-    }
+    let mix = parse_targets(TRAINING_TARGETS).expect("the standard mix");
+    target_for(seed, seat, &mix).give(&mut ai);
     ai.enable_tournament_ballots();
     ai
 }
@@ -228,7 +219,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(BasicAi::new())
                     } else {
                         let mut ai = AdvancedAi::new();
@@ -240,7 +231,7 @@ fn main() {
             let seats: Vec<usize> = game
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.is_major())
                 .map(|p| p.id)
                 .collect();
             let table = civvis::strategies::table(seats.len(), game.seed);
@@ -277,7 +268,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(AdvancedAi::new())
                     } else {
                         seat += 1;
@@ -290,7 +281,7 @@ fn main() {
         let majors: Vec<usize> = game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));

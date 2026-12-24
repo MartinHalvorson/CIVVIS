@@ -208,9 +208,7 @@ impl BasicAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::rival_is_under_charted(g, pid, rival.id)
@@ -446,9 +444,7 @@ impl AdvancedAi {
         let unmet = g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && !g.has_met(pid, rival.id)
         });
@@ -601,9 +597,7 @@ impl AdvancedAi {
             for rival in g.players.iter().filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && BasicAi::rival_is_under_charted(g, pid, rival.id)

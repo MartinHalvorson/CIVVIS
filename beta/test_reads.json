@@ -1,0 +1,267 @@
+{
+ "addresses_test.py": [],
+ "ai_mods_test.py": [
+  "docs/CIV6_WORKSHOP.md",
+  "tools/"
+ ],
+ "bake_openings_test.py": [],
+ "battle_page_test.py": [
+  "README.md",
+  "tools/civvis_play_app.py"
+ ],
+ "carried_over_test.py": [],
+ "changed_paths_test.py": [
+  "tools/ci_merged_base.py"
+ ],
+ "chronology_page_test.py": [
+  "data/chronology.json",
+  "data/performance/fastest_game_videos.json",
+  "data/performance/games_per_minute.json",
+  "data/performance/headless_benchmark.json",
+  "data/performance/self_play_times.json",
+  "data/performance/speedup_timeline.json",
+  "data/tournaments.json",
+  "docs/CIV6_WORKSHOP.md",
+  "docs/SPEEDUP_TIMELINE.md",
+  "docs/civ6_ladder.json",
+  "docs/gene_screens/"
+ ],
+ "city_badge_sheet_test.py": [],
+ "city_plate_glow_test.py": [],
+ "civs_page_test.py": [
+  "data/civs.json",
+  "data/policies.json",
+  "data/research/first_invasions.json",
+  "data/research/game_marks.json",
+  "data/research/late_marks.json",
+  "data/research/policy_tech.json",
+  "data/research/production_spent.json",
+  "data/research/rival_turns.json",
+  "data/research/self_play_seats.json",
+  "data/techs.json",
+  "tools/"
+ ],
+ "control_times_test.py": [
+  "data/performance/busy_games.json",
+  "data/performance/fastest_game_videos.json",
+  "data/performance/games_per_minute.json",
+  "data/performance/headless_benchmark.json",
+  "data/performance/path_steps.json",
+  "data/performance/processors.json",
+  "data/performance/self_play_times.json",
+  "data/performance/speedup_timeline.json",
+  "data/performance/turn_split.json",
+  "docs/CONTROL_GAME_TIME.md",
+  "tools/"
+ ],
+ "culture_race_test.py": [],
+ "debugger_inputs_test.py": [
+  "docs/SIM_DEBUGGER.md"
+ ],
+ "debugger_test.py": [
+  "docs/SIM_DEBUGGER.md"
+ ],
+ "deck_folds_in_one_layout_test.py": [],
+ "declared_names_test.py": [],
+ "download_page_test.py": [
+  "build.rs",
+  "src/"
+ ],
+ "elo_graph_test.py": [],
+ "elo_page_test.py": [
+  "crates/civvis-rules/src/setup.rs",
+  "data/",
+  "src/strategies.rs",
+  "tools/"
+ ],
+ "elo_table_test.py": [
+  "data/cheat_scale.json",
+  "data/difficulties.json"
+ ],
+ "engine_delta_test.py": [],
+ "engine_download_test.py": [],
+ "first_frame_test.py": [],
+ "forks_test.py": [],
+ "frame_budget_test.py": [],
+ "general_page_test.py": [
+  "data/evolved/best.json",
+  "docs/gene_ledger.json",
+  "docs/gene_screens/"
+ ],
+ "getting_stronger_test.py": [
+  "tools/"
+ ],
+ "globe_chart_test.py": [],
+ "globe_depth_test.py": [],
+ "globe_patches_test.py": [],
+ "globe_programs_early_test.py": [],
+ "globe_soft_test.py": [
+  "tools/"
+ ],
+ "gpu_fence_test.py": [],
+ "headless_test.py": [],
+ "held_versions_test.py": [],
+ "hidden_minimap_test.py": [],
+ "home_rankings_test.py": [
+  "data/civs.json",
+  "data/performance/fastest_game_videos.json",
+  "data/strategy_elo.json",
+  "data/tournaments.json",
+  "data/void_games.json",
+  "src/strategies.rs",
+  "tools/"
+ ],
+ "home_videos_test.py": [],
+ "homes_test.py": [],
+ "hud_reads_without_layout_test.py": [],
+ "idle_frames_test.py": [],
+ "insights_page_test.py": [
+  "tools/"
+ ],
+ "interpretability_page_test.py": [
+  "GENE_HEURISTIC_RANKING.md",
+  "crates/",
+  "data/interpretability/congress_votes.json",
+  "data/interpretability/self_play_plans.json",
+  "docs/gene_screens/",
+  "src/",
+  "tools/"
+ ],
+ "lean_page_test.py": [],
+ "live_check_test.py": [],
+ "lost_script_test.py": [],
+ "minimap_look_test.py": [],
+ "nuclear_strike_test.py": [],
+ "one_picture_test.py": [],
+ "order_answer_test.py": [
+  "src/routes.rs",
+  "src/wasm.rs"
+ ],
+ "overlay_every_page_test.py": [],
+ "page_jump_test.py": [],
+ "page_names_test.py": [],
+ "page_slot_test.py": [],
+ "page_words_test.py": [],
+ "pages_draw_test.py": [
+  "GENE_HEURISTIC_RANKING.md",
+  "crates/",
+  "data/",
+  "deploy/live-force-on.txt",
+  "docs/gene_ledger.json",
+  "docs/gene_screens/",
+  "src/",
+  "tools/"
+ ],
+ "performance_page_test.py": [
+  "data/performance/fastest_game_videos.json",
+  "data/performance/games_per_minute.json",
+  "data/performance/headless_benchmark.json",
+  "data/performance/path_steps.json",
+  "data/performance/processors.json",
+  "data/performance/self_play_times.json",
+  "data/performance/speedup_timeline.json",
+  "data/performance/turn_split.json",
+  "docs/HEADLESS_BENCHMARK.md",
+  "docs/PATH_STEPS.md",
+  "tools/headless_benchmark.py",
+  "tools/path_steps.py"
+ ],
+ "phone_page_test.py": [],
+ "portals_test.py": [],
+ "press_shows_first_test.py": [],
+ "promotion_test.py": [],
+ "publish_lanes_test.py": [],
+ "race_clock_test.py": [],
+ "random_page_test.py": [],
+ "reasoning_panel_test.py": [],
+ "release_auto_test.py": [],
+ "research_page_test.py": [
+  "data/interpretability/congress_votes.json",
+  "data/research/build_orders.json",
+  "data/research/self_play_endings.json",
+  "data/research/simulated_levels.json",
+  "data/tournaments.json",
+  "tools/"
+ ],
+ "resize_once_test.py": [],
+ "rival_attacks_test.py": [
+  "data/civ6_leader_picker_labels.json",
+  "data/research/rival_turns.json",
+  "tools/"
+ ],
+ "routes_test.py": [],
+ "run_tests_test.py": [
+  "tools/"
+ ],
+ "script_warnings_test.py": [],
+ "self_play_hours_test.py": [
+  "tools/"
+ ],
+ "self_play_page_test.py": [
+  "data/evolved/best.json",
+  "docs/GENE_SCREEN.md",
+  "docs/closed/LEAGUE.md",
+  "docs/gene_ledger.json",
+  "docs/gene_screens/",
+  "src/ai/advanced/genes.rs",
+  "tools/"
+ ],
+ "serve_test.py": [],
+ "shim_test.py": [],
+ "site_list_colours_test.py": [],
+ "site_list_row_test.py": [],
+ "site_pages_test.py": [
+  "docs/SIMULATOR_PERFORMANCE.md"
+ ],
+ "site_tagline_test.py": [],
+ "site_theme_test.py": [],
+ "slow_line_test.py": [],
+ "sound_rest_test.py": [],
+ "speedup_timeline_test.py": [
+  "data/performance/fastest_game_videos.json",
+  "data/performance/games_per_minute.json",
+  "data/performance/headless_benchmark.json",
+  "data/performance/path_steps.json",
+  "data/performance/processors.json",
+  "data/performance/self_play_times.json",
+  "data/performance/speedup_timeline.json",
+  "data/performance/turn_split.json",
+  "docs/MACHINES.md"
+ ],
+ "standings_rows_test.py": [],
+ "standings_shed_first_test.py": [],
+ "standings_type_remembered_test.py": [],
+ "strange_boxes_test.py": [],
+ "strange_memory_test.py": [],
+ "strange_rest_test.py": [],
+ "strange_table_test.py": [],
+ "test_cache_bust.py": [],
+ "test_minify_html.py": [],
+ "test_serve.py": [],
+ "test_verify.py": [],
+ "tetrahedron_unfold_test.py": [],
+ "tile_index_test.py": [],
+ "tile_yield_sheet_test.py": [],
+ "tiles_in_view_test.py": [],
+ "tournaments_page_test.py": [
+  "data/tournaments.json"
+ ],
+ "travel_test.py": [],
+ "turn_in_two_pictures_test.py": [],
+ "unsent_fields_test.py": [
+  "src/server/tests.rs"
+ ],
+ "upload_tree_test.py": [],
+ "win_findings_test.py": [],
+ "wizard_chess_test.py": [],
+ "worker_bake_test.py": [
+  "src/server.rs"
+ ],
+ "worker_paused_cache_test.py": [],
+ "worker_test.py": [
+  "src/wasm.rs"
+ ],
+ "worth_adding_test.py": [
+  "tools/"
+ ]
+}

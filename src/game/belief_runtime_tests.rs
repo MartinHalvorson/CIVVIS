@@ -160,6 +160,27 @@ fn a_lost_scout_is_replaced() {
     }
     assert_eq!(scouts(&game).len(), 1);
     assert_eq!(game.units[&scouts(&game)[0]].owner, barbarian);
+
+    // Not on a tile where somebody's Builder stands.
+    game.remove_unit(scouts(&game)[0]);
+    let builders: Vec<u32> = game
+        .nbrs(camp)
+        .into_iter()
+        .map(|beside| game.spawn_unit("builder", 0, beside))
+        .collect();
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+        assert!(scouts(&game).is_empty(), "raised on top of a Builder");
+    }
+    for builder in builders {
+        game.remove_unit(builder);
+    }
+    for _ in 0..100 {
+        game.turn += 1;
+        game.barbarian_phase();
+    }
+    assert_eq!(scouts(&game).len(), 1);
 }
 
 #[test]
@@ -407,7 +428,7 @@ fn barbarians_know_what_half_the_majors_know() {
 
     // Minor and barbarian seats are no part of the count.
     let outsiders: Vec<usize> = (0..game.players.len())
-        .filter(|pid| game.players[*pid].is_minor || game.players[*pid].is_barbarian)
+        .filter(|pid| !game.players[*pid].is_major())
         .collect();
     assert!(!outsiders.is_empty());
     game.players[0].techs.clear();
@@ -2412,7 +2433,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     let minor_city = game.player_city_ids(minor)[0];
@@ -2916,8 +2937,12 @@ fn the_plot_pantheons_pay_the_features_and_appeal_the_install_names() {
         if appeal > 0 {
             // Appeal is derived, never stored, so the band is built rather
             // than asserted about whatever the map dealt: a flat plot with no
-            // river reads 0, and each mountain in the ring is +1.
-            game.map.tiles.get_mut(&position).unwrap().river_edges = [false; 6];
+            // river reads 0, and each mountain in the ring is +1. The plot is
+            // land, because water has no Appeal whatever stands beside it.
+            let plot = game.map.tiles.get_mut(&position).unwrap();
+            plot.river_edges = [false; 6];
+            plot.terrain = crate::name!("grassland");
+            plot.hills = false;
             let ring: Vec<Pos> = game.nbrs(position).to_vec();
             assert!(
                 ring.len() >= appeal as usize,

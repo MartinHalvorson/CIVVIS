@@ -1423,7 +1423,7 @@ let playOnBusy = false;
 async function playOnPastVictory(mode, paused) {
   if (playOnBusy) return;
   playOnBusy = true;
-  const buttons = [...document.querySelectorAll(".winner-playon, #finale-pause")];
+  const buttons = [...document.querySelectorAll(".winner-playon, #finale-new-game, #finale-pause")];
   for (const button of buttons) button.disabled = true;
   cancelSupervisedSuccessorWatch();
   cancelFinaleCountdown();
@@ -1554,9 +1554,16 @@ function drawCityIconGlow(context, x, y, radius, color, outline, capital) {
 // while the globe turned. The bar alone says how hurt a unit is; the figure
 // comes back as soon as the map is close enough for it to be read.
 const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
-function healthFigureLegible(context, size) {
+function healthFigureLegible(context, size, scale = canvasScale(context)) {
+  return size * scale >= HEALTH_FIGURE_MIN_DEVICE_PX;
+}
+// How many device pixels one unit of a canvas is. Each answer is an object of
+// the browser's own, about a kilobyte that stays until the browser next clears
+// up, so a painter that has just set the scale itself hands it on instead: the
+// globe and the minimap paint at `DPR` (docs/VIEWER_SMOOTHNESS.md, 2026-12-24).
+function canvasScale(context) {
   const m = context.getTransform();
-  return size * Math.hypot(m.a, m.b) >= HEALTH_FIGURE_MIN_DEVICE_PX;
+  return Math.hypot(m.a, m.b);
 }
 
 // ---- The stage is measured a few times a second, not eighteen times a frame
@@ -2914,23 +2921,33 @@ function planetGpuOverlayFlush() {
 // browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
-// stretch of `LEAN_FX_WINDOW_MS` whose median frame is slower than
-// `LEAN_FX_SLOW_FRAME_MS` is a slow one, and `LEAN_FX_SLOW_WINDOWS` of them
-// running put `lean-fx` on the page (index.html has the two rules) and write
-// the day down, so the visits of the next week open lean (the head script
-// reads it). The median, so that one long frame a turn, which leaner effects
-// would not shorten, does not count. A stretch with the tab hidden in it, or
-// with a frame over a second (a sleeping computer, a stopped debugger), is
-// not a measurement, and neither is the first, which is the load's own.
+// frame slower than `LEAN_FX_SLOW_FRAME_MS` is late. A stretch of
+// `LEAN_FX_WINDOW_MS` counts two when half of its frames are late, and one
+// when `LEAN_FX_LATE_SHARE` of them are: a page at 36 to 50 pictures a second,
+// which stayed as it was while a slower computer went lean and passed it. Slow
+// stretches running that come to `LEAN_FX_SLOW_ENOUGH` put `lean-fx` on the
+// page (index.html has the two rules) and write the day down, so the visits
+// of the next week open lean (the head script reads it). A long frame now and
+// then does not count. A stretch with the tab hidden in it, or with a frame
+// over a second (a sleeping computer, a stopped debugger), is not a
+// measurement, and neither is the first, which is the load's own.
+//
+// Two pages say nothing about the computer and are not measured
+// (`leanFxMeasures`). A world in a box is ticked as its host sees fit: Doctor
+// Strange gives one it does not show a few ticks a second, and each such world
+// wrote down that this was a slow computer, however fast, so that the front
+// page opened lean for a week. And Doctor Strange itself spends its frames on
+// eleven worlds, which leaner effects do not shorten.
 //
 // A computer that says it is a small one opens lean without being measured,
 // and `?fx=full` or `?fx=lean` decides for any computer (the head script).
 // A lean page also has its chart follow a turning world less often
 // (`miniTurningPaintInterval` in app.js), for the same reason.
-const LEAN_FX_KEY = "civvis-lean-fx";
+const LEAN_FX_KEY = "civvis-lean-measured";
 const LEAN_FX_SLOW_FRAME_MS = 1000 / 40;
 const LEAN_FX_WINDOW_MS = 3000;
-const LEAN_FX_SLOW_WINDOWS = 2;
+const LEAN_FX_LATE_SHARE = 1 / 5;
+const LEAN_FX_SLOW_ENOUGH = 4;
 const LEAN_FX_FEWEST_FRAMES = 3;
 const LEAN_FX_NOT_A_FRAME_MS = 1000;
 const LEAN_FX_WORDS = {
@@ -2942,9 +2959,12 @@ const LEAN_FX_WORDS = {
   measured: "Lean · slow frames were measured here",
 };
 function leanFxWindowSlow(intervals) {
-  if (intervals.length < LEAN_FX_FEWEST_FRAMES) return false;
-  const sorted = [...intervals].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1] > LEAN_FX_SLOW_FRAME_MS;
+  if (intervals.length < LEAN_FX_FEWEST_FRAMES) return 0;
+  const late = intervals.filter(interval => interval > LEAN_FX_SLOW_FRAME_MS).length / intervals.length;
+  return late > 1 / 2 ? 2 : late >= LEAN_FX_LATE_SHARE ? 1 : 0;
+}
+function leanFxMeasures() {
+  return !(window.parent && window.parent !== window) && window.CIVVIS_PAGE_MODE !== "strange";
 }
 // `frame(now)` is told of each animation frame and answers true once, on the
 // frame that ends the last of the slow stretches; `spoil()` says the stretch
@@ -2960,9 +2980,10 @@ function leanFxWatcher() {
       if (interval > LEAN_FX_NOT_A_FRAME_MS) spoiled = true;
       intervals.push(interval);
       if (now - from < LEAN_FX_WINDOW_MS) return false;
-      slow = !spoiled && leanFxWindowSlow(intervals) ? slow + 1 : 0;
+      const by = spoiled ? 0 : leanFxWindowSlow(intervals);
+      slow = by && slow + by;
       from = now; intervals = []; spoiled = false;
-      return slow >= LEAN_FX_SLOW_WINDOWS;
+      return slow >= LEAN_FX_SLOW_ENOUGH;
     },
   };
 }
@@ -2973,7 +2994,7 @@ function leanFxWatcher() {
     if (readout) readout.textContent = LEAN_FX_WORDS[window.CIVVIS_LEAN_FX || ""] ?? LEAN_FX_WORDS[""];
   };
   say();
-  if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full") {
+  if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full" && leanFxMeasures()) {
     const watcher = leanFxWatcher();
     let watching = true;
     document.addEventListener("visibilitychange", () => watcher.spoil());
@@ -3345,11 +3366,10 @@ function wipeCityBadgeSheet(sheet = cityBadgeSheet) {
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
-function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true) {
+function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true, known = 0) {
   const fine = unitFlagFineness();
   if (!fine || (fine > 1 && !withAura) || !(radius > 0)) return false;
-  const m = context.getTransform();
-  const scale = Math.hypot(m.a, m.b) || 1;
+  const scale = known || canvasScale(context) || 1;
   const r = Math.max(.75, radius);
   const step = Math.max(.5, Math.round(r * scale * 2) / 2), through = context.globalAlpha ?? 1;
   const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}|${fine}|${through}`;
@@ -3411,11 +3431,11 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
   context.globalAlpha = through;
   return true;
 }
-drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
-  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true);
+drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital, scale) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true, true, scale);
 };
-drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true) {
-  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge);
+drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true, scale) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge, scale);
 };
 
 // ---- On a lean page a natural wonder is stamped from a sheet too
@@ -4179,14 +4199,14 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 // lookups on every redraw.
 {
   const paintHealth = drawStrategicUnitHealth;
-  drawStrategicUnitHealth = function (x, y, r, hp, now, style = null) {
+  drawStrategicUnitHealth = function (x, y, r, hp, now, style = null, scale = undefined) {
     const onGpu = typeof planetGpuOverlayQueueHealth === "function" && planetGpuOverlayActive();
     if (typeof leanEffects !== "function" || !(onGpu || leanEffects()) || !Number.isFinite(hp))
-      return paintHealth(x, y, r, hp, now, style);
+      return paintHealth(x, y, r, hp, now, style, scale);
     const health = Math.max(0, Math.min(100, Math.round(hp)));
     if (!(r > 0) || health >= 100) return;
     const bh = r * 0.4;
-    if (bh > 4 || healthFigureLegible(cx, bh * .76)) return paintHealth(x, y, r, hp, now, style);
+    if (bh > 4 || healthFigureLegible(cx, bh * .76, scale)) return paintHealth(x, y, r, hp, now, style, scale);
     const frac = health / 100, frame = r * 0.05;
     const by = y + r * 0.24 - bh / 2;
     const room = strategicUnitCounterHalfWidth(r, by + bh + frame - y, style);
@@ -4356,7 +4376,7 @@ function drawFlatTerrainBatch(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4382,7 +4402,7 @@ function drawFlatFogBatch(onscreen, visSet) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4593,7 +4613,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15, true);
       cx.fill();
     }
   }
@@ -4605,7 +4625,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5, true);
       cx.fill();
     }
   }
@@ -4635,7 +4655,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
@@ -4646,7 +4666,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
@@ -5599,10 +5619,11 @@ function planetGpuMapBakeLines(gl, map, frame) {
     if (sameState && !waiting.length) return "";
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
-    if (whole) painted = planetGpuMapPaintFaces(gl, map, bake, frame, painter);
-    else if (typeof workerGroundBakeApply === "function" &&
-             workerGroundBakeApply(gl, map, bake, frame)) {
+    if (typeof workerGroundBakeApply === "function" &&
+        workerGroundBakeApply(gl, map, bake, frame, whole)) {
       painted = 1;
+    } else if (whole) {
+      painted = planetGpuMapPaintFaces(gl, map, bake, frame, painter);
     } else {
       if (!sameState) painted = planetGpuMapPaintChanges(gl, map, bake, frame, painter);
       for (const square of waiting) { planetGpuMapPaintSquare(gl, map, bake, square, painter); painted++; }
@@ -6176,7 +6197,9 @@ function planetGpuClose(gl, map, frame, want, bare, again = false) {
     clearTimeout(map.settles);
     if (settling) map.settles = setTimeout(() => { gpuNeedsSettledPaint = true; }, PLANET_GPU_MAP_SETTLE_MS + 20);
     if (!serves()) return false;
-    planetGpuCloseChanges(gl, map, close, frame);
+    if (typeof workerGroundBakeApplyClose !== "function" ||
+        !workerGroundBakeApplyClose(gl, map, close, frame))
+      planetGpuCloseChanges(gl, map, close, frame);
     const squares = planetGpuMapSquares(close.side * PLANET_GPU_MAP_SQUARE);
     if (planetGpuCloseFill(gl, map, close, squares.filter(square => planetGpuCloseShows(square, frame)), frame, Infinity)) {
       // Drawn back so far that the stage holds more of them than the sheet.
@@ -6381,19 +6404,29 @@ function writeListRows(el, rows) {
 // run: `pageScriptsRan`, declared in app_palette.js).
 initAdvancedSettings();
 
-// ---- Opt-in OffscreenCanvas worker ground-patch bake (?worker-bake=1) -------
-// Stage 1 of docs/VIEWER_SMOOTHNESS.md: paint per-turn dirty globe ground
-// patches on a dedicated Web Worker (`ground_bake_worker.js`) using the shared
-// pure painters (`ground_bake_shared.js`), transfer `ImageBitmap` back for
-// `texSubImage2D`, and hold presenting the new turn and acknowledging
-// `paintedQuery()` until the matching generation/sequence returns so every
-// turn remains a complete frame. Default OFF unless `?worker-bake=1` is set.
+// ---- The ground is painted in a worker, beside the page ----------------------
+// What a turn changes of the globe's ground, a face or a close-up square made anew,
+// and the keys of its marks are a third of a turn's work where the page paints them on
+// the processor itself, as a lean one does. There a worker (`ground_bake_worker.js`)
+// makes them with the same painters (`ground_bake_shared.js`), and the page hands
+// the pictures to the graphics card. The turn waits for them (`workerGroundBakeHold`),
+// so its picture is complete, and the globe turns meanwhile. With full effects the
+// graphics card paints the ground, and a worker gained little.
+// `?worker-bake=1` has it there too, and 0 nowhere.
 const WORKER_GROUND_BAKE_SCRIPT = "/assets/ground_bake_worker.js";
 const WORKER_GROUND_BAKE_SHARED = "/assets/ground_bake_shared.js";
 const WORKER_GROUND_BAKE_TIMEOUT_MS = 8000;
+// Memory cap (8 GB laptop rule): whole-face worker bakes stay within 1024px
+// faces and <= 24 MB transient transfer (defers off-stage faces at 1024px;
+// every ImageBitmap closes immediately on commit and worker sheet shrinks back
+// to 512x512 = 1 MB steady state). Close-up fills cap at 3 squares per turn.
+const WORKER_GROUND_BAKE_WHOLE_MAX_FACE = 1024;
+const WORKER_GROUND_BAKE_MAX_TRANSIT_BYTES = 24 * 1024 * 1024;
+const WORKER_GROUND_BAKE_CLOSE_FILL_CAP = 3;
 
 var WORKER_GROUND_BAKE = {
   worker: null,
+  asked: null,
   failed: false,
   failReason: "",
   worldGen: 0,
@@ -6401,10 +6434,14 @@ var WORKER_GROUND_BAKE = {
   syncedPlanet: null,
   syncedSeed: null,
   syncedTiles: null,
+  queuedTileDeltas: [],
+  syncedRules: null,
+  rulesVersion: 0,
+  markEpoch: 0,
   bakeSeq: 0,
   pending: null,
   ready: null,
-  commitScheduled: false,
+  declined: null,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -6412,28 +6449,24 @@ var WORKER_GROUND_BAKE = {
     fallbacks: 0,
     resets: 0,
     uploadedPatches: 0,
+    wholeBakes: 0,
+    closeBakes: 0,
+    markKeyCommits: 0,
   },
 };
 
-function workerGroundBakeFlag() {
-  try {
-    return typeof location !== "undefined" &&
-      new URL(location.href).searchParams.get("worker-bake") === "1";
-  } catch (e) {
-    return false;
-  }
+// On two processors the engine and the page have one each, and none is left; and
+// it takes 40 MB, which a computer with 2 GB has no room for.
+function workerGroundBakeWanted() {
+  const asked = /[?&]worker-bake=([01])/.exec(location.search)?.[1];
+  return asked ? asked === "1" : leanEffects() && (navigator.hardwareConcurrency || 4) > 2 && (navigator.deviceMemory || 4) > 2;
 }
-
 function workerGroundBakeEnabled() {
-  return Boolean(WORKER_GROUND_BAKE && !WORKER_GROUND_BAKE.failed) &&
-    workerGroundBakeFlag() &&
-    typeof Worker === "function" &&
-    typeof OffscreenCanvas === "function" &&
-    typeof globalThis.CIVVIS_GROUND_BAKE === "object";
+  return !WORKER_GROUND_BAKE.failed && typeof Worker === "function" && typeof OffscreenCanvas === "function" && workerGroundBakeWanted();
 }
 
 function workerGroundBakePending() {
-  return Boolean(WORKER_GROUND_BAKE && (WORKER_GROUND_BAKE.pending || WORKER_GROUND_BAKE.ready));
+  return Boolean(WORKER_GROUND_BAKE.pending);
 }
 
 function workerGroundBakeCloseBitmaps(bitmaps) {
@@ -6469,6 +6502,10 @@ function workerGroundBakeReset() {
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
+  wb.queuedTileDeltas = [];
+  wb.syncedRules = null;
+  wb.rulesVersion = 0;
+  wb.markEpoch = 0;
   wb.stats.resets++;
   if (wb.worker) {
     try { wb.worker.postMessage({type: "resetWorld", worldGen: wb.worldGen}); }
@@ -6493,7 +6530,11 @@ function workerGroundBakeFail(reason) {
   wb.syncedPlanet = null;
   wb.syncedSeed = null;
   wb.syncedTiles = null;
-  if (held) workerGroundBakeCommitState(held.st, held.recordChronicle, held.acceptingSupervisedSuccessor);
+  wb.queuedTileDeltas = [];
+  wb.syncedRules = null;
+  wb.rulesVersion = 0;
+  wb.markEpoch = 0;
+  if (held && held.onto === state) specPending = held.st;   // the page paints this one itself
 }
 
 function workerGroundBakeResolveUrl(assetPath) {
@@ -6504,13 +6545,16 @@ function workerGroundBakeResolveUrl(assetPath) {
   return assetPath;
 }
 
-// A page that was not asked for it is not sent the painters it shares with the
-// worker. Until they are there `workerGroundBakeEnabled` is false, and the page
-// paints its ground itself.
-if (workerGroundBakeFlag() && typeof document !== "undefined") {
-  const shared = document.createElement("script");
-  shared.src = workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED);
-  document.head.append(shared);
+// The painters come with the first turn that could use them, when the page is up
+// and the engine is there. Until then the page paints its ground itself.
+function workerGroundBakePainters() {
+  if (globalThis.CIVVIS_GROUND_BAKE) return true;
+  if (!WORKER_GROUND_BAKE.asked) {
+    const shared = WORKER_GROUND_BAKE.asked = document.createElement("script");
+    shared.src = workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED);
+    document.head.append(shared);
+  }
+  return false;
 }
 
 function workerGroundBakeEnsure() {
@@ -6531,46 +6575,6 @@ function workerGroundBakeEnsure() {
   }
 }
 
-function workerGroundBakeCommitState(st, recordChronicle, acceptingSupervisedSuccessor) {
-  const began = performance.now();
-  const prevMapFirst = mapFirst;
-  mapFirst = typeof SPEC === "boolean" && SPEC && typeof turnTakesTwoPictures === "function" && turnTakesTwoPictures();
-  try {
-    render(st, recordChronicle, acceptingSupervisedSuccessor);
-  } catch (e) {
-    tileStore = null;
-    if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
-    return;
-  } finally {
-    mapFirst = prevMapFirst;
-    // Never retain unconsumed ImageBitmaps if render declined GPU globe or camera changed.
-    if (WORKER_GROUND_BAKE.ready && WORKER_GROUND_BAKE.ready.st === st)
-      workerGroundBakeDropReady();
-  }
-  turnCost = performance.now() - began;
-  if (panelsOwed || workerGroundBakePending()) return;
-  if (turnCost > 3 * drawCost) lastIdleDraw = began;
-  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
-  if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
-}
-
-function workerGroundBakeScheduleCommit() {
-  const wb = WORKER_GROUND_BAKE;
-  if (wb.commitScheduled) return;
-  wb.commitScheduled = true;
-  const run = () => {
-    wb.commitScheduled = false;
-    const ready = wb.ready;
-    if (!ready || ready.worldGen !== wb.worldGen) {
-      if (ready) workerGroundBakeDropReady();
-      return;
-    }
-    workerGroundBakeCommitState(ready.st, ready.recordChronicle, ready.acceptingSupervisedSuccessor);
-  };
-  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
-  else setTimeout(run, 0);
-}
-
 function workerGroundBakeOnMessage(event) {
   const msg = event && event.data;
   if (!msg || typeof msg.type !== "string") return;
@@ -6589,7 +6593,8 @@ function workerGroundBakeOnMessage(event) {
   if (pending.timer) clearTimeout(pending.timer);
   wb.pending = null;
   wb.stats.completed++;
-  workerGroundBakeDropReady();
+  // Something else was drawn meanwhile: another view, say. That is newer.
+  if (pending.onto !== state) { workerGroundBakeCloseBitmaps(msg.bitmaps); return; }
   wb.ready = {
     st: pending.st,
     worldGen: msg.worldGen,
@@ -6597,11 +6602,11 @@ function workerGroundBakeOnMessage(event) {
     bitmaps: msg.bitmaps || [],
     placements: msg.placements || [],
     whole: Boolean(msg.whole),
+    mode: msg.mode || pending.plan.mode || "patches",
+    markResult: msg.markResult || null,
     plan: pending.plan,
-    recordChronicle: pending.recordChronicle,
-    acceptingSupervisedSuccessor: pending.acceptingSupervisedSuccessor,
   };
-  workerGroundBakeScheduleCommit();
+  specPending = pending.st;   // `specFrame` draws it next, as a turn that has just arrived
 }
 
 function workerGroundBakeNextTmap(tiles) {
@@ -6668,8 +6673,12 @@ function workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisib
   }
   const lined = tilesBefore(bake.tiles, tiles);
   if (lined) {
-    const fallout = new Set();
-    for (let i = 0; i < lined.length; i++) if (lined[i]?.fallout_until) fallout.add(i);
+    let fallout = tiles._added ? null : map.falloutIndices;
+    if (!fallout) {
+      fallout = new Set();
+      for (let i = 0; i < lined.length; i++) if (lined[i]?.fallout_until) fallout.add(i);
+      map.falloutIndices = fallout;
+    }
     for (const index of tiles._changedIndices) {
       const tile = tiles[index], old = lined[index];
       if (tile?.fallout_until) fallout.add(index); else fallout.delete(index);
@@ -6684,7 +6693,7 @@ function workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisib
     }
     for (const index of fallout) {
       const tile = tiles[index];
-      if (!tile?.fallout_until) continue;
+      if (!tile?.fallout_until) { fallout.delete(index); continue; }
       if (api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
         touch(key(tile.pos));
     }
@@ -6749,6 +6758,359 @@ function workerGroundBakeBuildPalette(st) {
   return palette;
 }
 
+function workerGroundBakeExtractRules() {
+  const volcanoFeatures = [];
+  const naturalWonderFeatures = [];
+  let buildingSpecs = null;
+  if (typeof RULES !== "undefined" && RULES) {
+    if (RULES.features) {
+      for (const [fname, fspec] of Object.entries(RULES.features)) {
+        if (!fspec) continue;
+        if (fspec.volcano) volcanoFeatures.push(fname);
+        if (fspec.natural_wonder) naturalWonderFeatures.push(fname);
+      }
+    }
+    if (RULES.buildings) {
+      buildingSpecs = {};
+      for (const [id, bspec] of Object.entries(RULES.buildings)) {
+        if (!bspec || !bspec.district || bspec.district === "city_center") continue;
+        buildingSpecs[id] = {district: bspec.district, cost: bspec.cost || 0};
+      }
+    }
+  }
+  return {volcanoFeatures, naturalWonderFeatures, buildingSpecs};
+}
+
+function workerGroundBakeBuildMarkRequest(st, map, spectator) {
+  if (!(cam.scale > PLANET_STRATEGIC_DETAIL_SCALE)) return null;
+  if (typeof SHOW_RESOURCES === "undefined") return null;
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const showBadges = typeof shouldDrawResourceBadges === "function"
+    ? Boolean(shouldDrawResourceBadges()) : Boolean(SHOW_RESOURCES);
+  const showArtifacts = typeof SHOW_ARTIFACT_SITES !== "undefined" && Boolean(SHOW_ARTIFACT_SITES);
+  const resDisplay = typeof RESOURCE_DISPLAY !== "undefined" ? RESOURCE_DISPLAY : "symbol_word";
+  const about = [st.seed, SHOW_RESOURCES, resDisplay, showArtifacts, showBadges].join("|");
+  const seenBy = `${about}|${spectator}|${st.view_player ?? ""}`;
+  const wb = WORKER_GROUND_BAKE;
+  const prevKeys = map.markKeys;
+  const prevMarkEpoch = (
+    prevKeys && prevKeys._workerMarkEpoch &&
+    prevKeys._workerMarkEpoch === wb.markEpoch &&
+    prevKeys.about === seenBy &&
+    prevKeys.tiles === wb.syncedTiles &&
+    !st.map.tiles._added
+  ) ? prevKeys._workerMarkEpoch : 0;
+  const cities = Array.isArray(st.cities)
+    ? st.cities.map(c => ({
+        pos: c.pos,
+        districts: c.districts || null,
+        buildings: c.buildings || null,
+        pillaged_buildings: c.pillaged_buildings || null,
+      }))
+    : [];
+  const activeDisasters = [];
+  if (Array.isArray(st.active_disasters)) {
+    for (let i = 0; i < st.active_disasters.length; i++) {
+      const event = st.active_disasters[i];
+      if (!event || !api.PLANET_GPU_MARK_DISASTERS.has(event.kind)) continue;
+      activeDisasters.push({kind: event.kind, tiles: event.tiles || []});
+    }
+  }
+  return {
+    about: seenBy,
+    incremental: prevMarkEpoch > 0,
+    prevMarkEpoch,
+    showResourceBadges: showBadges,
+    showArtifactSites: showArtifacts,
+    camps: Array.isArray(st.camps) ? st.camps : [],
+    cities,
+    activeDisasters,
+  };
+}
+
+function workerGroundBakeApplyMarkKeys(map, frame, ready) {
+  const mr = ready && ready.markResult;
+  if (!mr || !(frame.scale > PLANET_STRATEGIC_DETAIL_SCALE)) return false;
+  if (typeof SHOW_RESOURCES === "undefined") return false;
+  const showBadges = typeof shouldDrawResourceBadges === "function"
+    ? Boolean(shouldDrawResourceBadges()) : Boolean(SHOW_RESOURCES);
+  const showArtifacts = typeof SHOW_ARTIFACT_SITES !== "undefined" && Boolean(SHOW_ARTIFACT_SITES);
+  const resDisplay = typeof RESOURCE_DISPLAY !== "undefined" ? RESOURCE_DISPLAY : "symbol_word";
+  const about = [state.seed, SHOW_RESOURCES, resDisplay, showArtifacts, showBadges].join("|");
+  const seenBy = `${about}|${frame.spectator}|${state.view_player ?? ""}`;
+  if (mr.about !== seenBy) return false;
+  const tiles = state.map.tiles;
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  const wb = WORKER_GROUND_BAKE;
+
+  if (mr.mode === "delta") {
+    const prevKeys = map.markKeys;
+    if (!prevKeys || !prevKeys._workerMarkEpoch ||
+        prevKeys._workerMarkEpoch !== mr.prevMarkEpoch ||
+        prevKeys.about !== seenBy ||
+        !prevKeys.byIndex || prevKeys.byIndex.length !== tiles.length) {
+      return false;
+    }
+    const campSet = mr.campKeys ? new Set(mr.campKeys) : prevKeys.context.campSet;
+    const cityTiles = mr.cityKeys ? new Set(mr.cityKeys) : prevKeys.context.cityTiles;
+    const districtBuildings = mr.districtBuildingEntries
+      ? new Map(mr.districtBuildingEntries) : prevKeys.context.districtBuildings;
+    const disasters = mr.disasterEntries ? new Map(mr.disasterEntries) : prevKeys.disasters;
+    const byIndex = prevKeys.byIndex;
+    const indexByKey = prevKeys.indexByKey;
+    const falloutIndices = prevKeys.falloutIndices;
+    if (Array.isArray(mr.falloutAdded)) {
+      for (let i = 0; i < mr.falloutAdded.length; i++) falloutIndices.add(mr.falloutAdded[i]);
+    }
+    if (Array.isArray(mr.falloutRemoved)) {
+      for (let i = 0; i < mr.falloutRemoved.length; i++) falloutIndices.delete(mr.falloutRemoved[i]);
+    }
+    // Refresh live tile references on changed tiles so old tile objects can be GC'd.
+    if (Array.isArray(tiles._changedIndices)) {
+      for (let i = 0; i < tiles._changedIndices.length; i++) {
+        const idx = tiles._changedIndices[i];
+        if (byIndex[idx] && tiles[idx]) byIndex[idx].tile = tiles[idx];
+      }
+    }
+    const changes = mr.changes || [];
+    for (let i = 0; i < changes.length; i++) {
+      const [idx, tileKey, markKey] = changes[i];
+      const prevItem = byIndex[idx];
+      if (prevItem && prevItem.tileKey !== tileKey && indexByKey.get(prevItem.tileKey) === idx) {
+        indexByKey.delete(prevItem.tileKey);
+      }
+      if (tileKey) indexByKey.set(tileKey, idx);
+      if (markKey === null) {
+        byIndex[idx] = null;
+      } else {
+        const center = prevItem && prevItem.center !== undefined
+          ? prevItem.center
+          : (map.cells[map.cellIndex.get(tileKey)]?.center || null);
+        byIndex[idx] = {tile: tiles[idx], tileKey, markKey, center};
+      }
+    }
+    const wanted = [];
+    for (let i = 0; i < byIndex.length; i++) if (byIndex[i]) wanted.push(byIndex[i]);
+    map.markKeys = {
+      state,
+      visible: frame.visible,
+      about: seenBy,
+      wanted,
+      context: {campSet, cityTiles, districtBuildings},
+      tiles,
+      turn: state.turn || 0,
+      held,
+      disasters,
+      byIndex,
+      indexByKey,
+      falloutIndices,
+      looks: mr.looks,
+      _workerMarkEpoch: mr.markEpoch,
+    };
+    wb.markEpoch = mr.markEpoch;
+    wb.stats.markKeyCommits++;
+    return true;
+  }
+
+  if (mr.mode === "full") {
+    const byIndex = new Array(tiles.length).fill(null);
+    const indexByKey = new Map();
+    for (let i = 0; i < tiles.length; i++) {
+      const t = tiles[i];
+      if (t && t.pos) indexByKey.set(key(t.pos), i);
+    }
+    const wanted = [];
+    const entries = mr.entries || [];
+    for (let i = 0; i < entries.length; i++) {
+      const [idx, tileKey, markKey] = entries[i];
+      const tile = tiles[idx];
+      if (!tile) continue;
+      const center = map.cells[map.cellIndex.get(tileKey)]?.center || null;
+      const item = {tile, tileKey, markKey, center};
+      byIndex[idx] = item;
+      wanted.push(item);
+    }
+    map.markKeys = {
+      state,
+      visible: frame.visible,
+      about: seenBy,
+      wanted,
+      context: {
+        campSet: new Set(mr.campKeys || []),
+        cityTiles: new Set(mr.cityKeys || []),
+        districtBuildings: new Map(mr.districtBuildingEntries || []),
+      },
+      tiles,
+      turn: state.turn || 0,
+      held,
+      disasters: new Map(mr.disasterEntries || []),
+      byIndex,
+      indexByKey,
+      falloutIndices: new Set(mr.falloutIndices || []),
+      looks: mr.looks,
+      _workerMarkEpoch: mr.markEpoch,
+    };
+    wb.markEpoch = mr.markEpoch;
+    wb.stats.markKeyCommits++;
+    return true;
+  }
+  return false;
+}
+
+function workerGroundBakePlanWhole(st, map, frame, worldKey, groundKey, signature, faceSize, mode, held, spectator, nextVisible) {
+  if (faceSize > WORKER_GROUND_BAKE_WHOLE_MAX_FACE) return null;
+  const deferLean = typeof leanEffects === "function" && leanEffects() && Boolean(frame.basis?.out);
+  const deferBudget = Boolean(frame.basis?.out) && faceSize >= WORKER_GROUND_BAKE_WHOLE_MAX_FACE;
+  const defer = deferLean || deferBudget;
+  const patches = [];
+  const deferredSquares = [];
+  for (let face = 0; face < 6; face++) {
+    const squares = planetGpuMapSquares(faceSize).filter(sq => sq.face === face);
+    if (defer && !squares.some(sq => planetGpuMapSquareShows(sq, frame))) {
+      for (const sq of squares) deferredSquares.push(sq);
+      continue;
+    }
+    patches.push({face, patchIndex: patches.length});
+  }
+  if (!patches.length) return null;
+  if (patches.length * faceSize * faceSize * 4 > WORKER_GROUND_BAKE_MAX_TRANSIT_BYTES) return null;
+  const k = 2 * faceSize / (Math.PI * frame.radius);
+  const painter = {
+    ...frame,
+    radius: frame.radius,
+    scale: frame.scale,
+  };
+  return {
+    mode,
+    whole: true,
+    st,
+    map,
+    worldKey,
+    groundKey,
+    signature,
+    faceSize,
+    radius: frame.radius,
+    k,
+    painter,
+    patches,
+    deferredSquares,
+    tiles: st.map.tiles,
+    turn: st.turn,
+    held,
+    spectator,
+    visibleList: spectator ? null : [...nextVisible],
+    markRequest: workerGroundBakeBuildMarkRequest(st, map, spectator),
+  };
+}
+
+function workerGroundBakePlanClose(st, map, frame, worldKey, groundKey, signature, held, spectator, nextVisible, settling) {
+  const close = map.close;
+  if (!close || close.ground !== groundKey || close.planet !== map.planet || close.signature !== signature)
+    return null;
+  const serves = frame.radius / close.radius * PLANET_GPU_CLOSE_STRETCH >= 1;
+  const fits = Math.abs(frame.radius / close.radius - 1) <= PLANET_GPU_MAP_REBAKE_DRIFT;
+  if (!serves || (!fits && !(settling && frame.radius / close.radius <= PLANET_GPU_CLOSE_STRETCH)))
+    return null;
+  const isCurrent = close.tiles === st.map.tiles && close.turn === st.turn && close.held === held &&
+    (spectator || close.visible === nextVisible);
+  const getTile = workerGroundBakeNextTmap(st.map.tiles);
+  const dirty = isCurrent ? new Set() : workerGroundBakeDirtyCells(map, close, st, getTile, spectator, nextVisible);
+  const k = 2 * close.faceSize / (Math.PI * close.radius);
+  const half = close.faceSize / 2;
+  const boxes = [];
+  const patches = [];
+  const dirtyPatches = [];
+  const evictSquares = [];
+  if (dirty.size) {
+    for (const square of close.places.keys()) {
+      const {face} = square;
+      const geometry = planetGpuMapFaceGeometry(map, close, face);
+      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      boxes[face] ||= [...dirty].map(index => geometry.byIndex.get(index)?.box).filter(Boolean).map(box => [
+        Math.floor(half + (box[0] - pad) * k),
+        Math.floor(half + (box[1] - pad) * k),
+        Math.ceil(half + (box[2] + pad) * k),
+        Math.ceil(half + (box[3] + pad) * k),
+      ]);
+      const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+      const y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+      const spots = [];
+      for (const box of boxes[face]) {
+        const x0 = Math.max(x, box[0]), y0 = Math.max(y, box[1]);
+        const x1 = Math.min(x + PLANET_GPU_CLOSE_SLOT, box[2]);
+        const y1 = Math.min(y + PLANET_GPU_CLOSE_SLOT, box[3]);
+        if (x1 > x0 && y1 > y0) planetGpuMapJoinRect(spots, {x0, y0, x1, y1});
+      }
+      if (!spots.length) continue;
+      if (!planetGpuCloseShows(square, frame)) { evictSquares.push(square); continue; }
+      const slot = close.places.get(square);
+      for (const spot of spots) {
+        const patchIndex = patches.length;
+        patches.push({
+          face,
+          rect: spot,
+          at: [
+            (slot % close.columns) * PLANET_GPU_CLOSE_SLOT + spot.x0 - x,
+            Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT + spot.y0 - y,
+          ],
+          patchIndex,
+        });
+        dirtyPatches.push({square, slot, patchIndex});
+      }
+    }
+  }
+  const fillSquares = [];
+  const squares = planetGpuMapSquares(close.side * PLANET_GPU_MAP_SQUARE);
+  const simFree = close.free.slice();
+  for (const square of squares) {
+    if (fillSquares.length >= WORKER_GROUND_BAKE_CLOSE_FILL_CAP || !simFree.length) break;
+    if (close.places.has(square) || !planetGpuCloseShows(square, frame)) continue;
+    const slot = simFree.pop();
+    const x = square.a * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+    const y = square.b * PLANET_GPU_CLOSE_PITCH - PLANET_GPU_CLOSE_GUTTER;
+    const patchIndex = patches.length;
+    patches.push({
+      face: square.face,
+      rect: {x0: x, y0: y, x1: x + PLANET_GPU_CLOSE_SLOT, y1: y + PLANET_GPU_CLOSE_SLOT},
+      at: [
+        (slot % close.columns) * PLANET_GPU_CLOSE_SLOT,
+        Math.floor(slot / close.columns) * PLANET_GPU_CLOSE_SLOT,
+      ],
+      patchIndex,
+    });
+    fillSquares.push({square, slot, patchIndex});
+  }
+  if (!patches.length) return null;
+  const painter = planetGpuMapPainterFrame(close, frame);
+  return {
+    mode: "close",
+    whole: false,
+    st,
+    map,
+    close,
+    places: new Map(close.places),
+    prevTiles: close.tiles,
+    prevTurn: close.turn,
+    worldKey,
+    groundKey,
+    signature,
+    faceSize: close.faceSize,
+    radius: close.radius,
+    k,
+    painter,
+    patches,
+    dirtyPatches,
+    fillSquares,
+    evictSquares,
+    tiles: st.map.tiles,
+    turn: st.turn,
+    held,
+    spectator,
+    visibleList: spectator ? null : [...nextVisible],
+    markRequest: workerGroundBakeBuildMarkRequest(st, map, spectator),
+  };
+}
+
 function workerGroundBakePlan(st) {
   if (!state || !st || !st.map || !Array.isArray(st.map.tiles)) return null;
   if (st.seed !== state.seed || st.turn < state.turn || st.view_player !== state.view_player) return null;
@@ -6760,7 +7122,7 @@ function workerGroundBakePlan(st) {
   const gpu = PLANET_GPU;
   if (!gpu || gpu.lost || gpu.soft || !gpu.map) return null;
   const map = gpu.map, bake = map.bake;
-  if (!bake || map.planet !== PLANET || map.closeOn) return null;
+  if (map.planet !== PLANET) return null;
   const camera = planetCamera();
   if (planetGpuMapDeclines(camera)) return null;
   const scale = cam.scale, radius = camera.radius * scale;
@@ -6782,16 +7144,40 @@ function workerGroundBakePlan(st) {
   const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
   const sharp = planetGpuMapFaceSize(radius);
   const far = sharp > most;
-  if (far || bake.ground !== groundKey || bake.signature !== signature) return null;
-  const settling = planetGpuMapSettling(map);
-  const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
-  const drift = radius / bake.radius;
-  const renew = settling
-    ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
-    : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize;
-  if (renew || drift > PLANET_GPU_MAP_MOVING_STRETCH || drift * PLANET_GPU_MAP_MOVING_SHRINK < 1) return null;
-
   const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+
+  if (far) {
+    const settling = planetGpuMapSettling(map);
+    return workerGroundBakePlanClose(st, map, frame, worldKey, groundKey, signature, held, spectator, nextVisible, settling);
+  }
+
+  const drawn = bake ? radius / bake.radius : 0;
+  const standsIn = Boolean(bake) && bake.ground !== groundKey && bake.world === worldKey &&
+    drawn <= PLANET_GPU_MAP_MOVING_STRETCH && drawn * PLANET_GPU_MAP_MOVING_SHRINK >= 1 &&
+    (viewChanging || map.ahead?.ground === groundKey);
+  if (standsIn) return null;
+
+  const whole = !bake || bake.ground !== groundKey;
+  const moving = !whole && planetGpuMapSettling(map);
+  const keeps = moving && typeof PLANET_GPU_MAP_KEPT_DRIFT === "number" &&
+    Math.abs(radius / map.keptRadius - 1) <= PLANET_GPU_MAP_KEPT_DRIFT &&
+    performance.now() - map.keptSince >= PLANET_GPU_MAP_KEPT_MS;
+  const settling = moving && !keeps;
+  const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  if (whole) {
+    return workerGroundBakePlanWhole(st, map, frame, worldKey, groundKey, signature, faceSize, "whole", held, spectator, nextVisible);
+  }
+
+  const drift = radius / bake.radius;
+  const renew = bake.signature !== signature || (settling
+    ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
+    : keeps ? Math.max(drift, 1 / drift) > 1 + PLANET_GPU_MAP_MOVING_DRIFT || 2 * bake.faceSize <= faceSize
+    : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize);
+  // The page makes that one itself, a few squares a picture and without a turn
+  // waiting: it was ready before the worker's six times in seven.
+  if (renew) return null;
+  if (drift > PLANET_GPU_MAP_MOVING_STRETCH || drift * PLANET_GPU_MAP_MOVING_SHRINK < 1) return null;
+
   const isCurrent = bake.tiles === st.map.tiles && bake.turn === st.turn && bake.held === held &&
     (spectator || bake.visible === nextVisible);
   const getTile = workerGroundBakeNextTmap(st.map.tiles);
@@ -6816,8 +7202,7 @@ function workerGroundBakePlan(st) {
   const size = bake.faceSize;
   const k = 2 * size / (Math.PI * bake.radius);
   const patches = [];
-  const addedPending = [];
-  const clearedPending = [];
+  const pending = new Set(bake.pending);   // the squares that wait for the stage to turn to them, after this turn
 
   if (dirty.size) {
     for (let face = 0; face < 6; face++) {
@@ -6826,7 +7211,7 @@ function workerGroundBakePlan(st) {
       const geometry = planetGpuMapFaceGeometry(map, bake, face);
       const rects = planetGpuMapDirtyRects(geometry, dirty, size, k);
       if (rects[0] !== null) {
-        for (const rect of rects) patches.push({face, rect});
+        for (const rect of rects) patches.push({face, rect, patchIndex: patches.length});
         continue;
       }
       const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
@@ -6836,21 +7221,23 @@ function workerGroundBakePlan(st) {
         const rect = planetGpuMapSquareRect(square, size);
         if (!boxes.some(box => size / 2 + (box[2] + pad) * k > rect.x0 && size / 2 + (box[0] - pad) * k < rect.x1 &&
                                size / 2 + (box[3] + pad) * k > rect.y0 && size / 2 + (box[1] - pad) * k < rect.y1)) continue;
-        if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect});
-        else addedPending.push(square);
+        if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect, patchIndex: patches.length});
+        else pending.add(square);
       }
     }
   }
   for (const square of bake.pending) {
     if (planetGpuMapSquareShows(square, frame)) {
-      patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size)});
-      clearedPending.push(square);
+      patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size), patchIndex: patches.length});
+      pending.delete(square);
     }
   }
   if (!patches.length) return null;
 
   const painter = planetGpuMapPainterFrame(bake, frame);
   return {
+    mode: "patches",
+    whole: false,
     st,
     map,
     worldKey,
@@ -6862,13 +7249,13 @@ function workerGroundBakePlan(st) {
     painter,
     patches,
     nextOwed,
-    addedPending,
-    clearedPending,
+    pending,
     tiles: st.map.tiles,
     turn: st.turn,
     held,
     spectator,
     visibleList: spectator ? null : [...nextVisible],
+    markRequest: workerGroundBakeBuildMarkRequest(st, map, spectator),
   };
 }
 
@@ -6877,20 +7264,83 @@ function workerGroundBakeTileDelta(tiles) {
   const api = globalThis.CIVVIS_GROUND_BAKE;
   const lined = wb.syncedTiles ? tilesBefore(wb.syncedTiles, tiles) : null;
   if (lined && Array.isArray(tiles._changedIndices)) {
-    const delta = [];
+    const hasAdded = Array.isArray(tiles._added) && tiles._added.length > 0;
+    const queued = wb.queuedTileDeltas;
+    if (hasAdded && queued.length) {
+      wb.queuedTileDeltas = [];
+      return {tileDelta: null, tilesAdded: null, fullTiles: tiles.map(api.slimTile)};
+    }
+    const delta = queued.length ? queued.slice() : [];
+    wb.queuedTileDeltas = [];
     for (let i = 0; i < tiles._changedIndices.length; i++) {
       const idx = tiles._changedIndices[i];
       const tile = tiles[idx], old = lined[idx];
-      if (old && (!tile || old.pos[0] !== tile.pos[0] || old.pos[1] !== tile.pos[1]))
-        delta.push([key(old.pos), null]);
-      if (tile) delta.push([key(tile.pos), api.slimTile(tile)]);
+      if (!hasAdded && !api.tileGroundOrMarkChanged(tile, old)) continue;
+      const oldKey = old ? key(old.pos) : null;
+      const newKey = tile ? key(tile.pos) : null;
+      delta.push([idx, newKey, tile ? api.slimTile(tile) : null, oldKey !== newKey ? oldKey : null]);
     }
-    return {tileDelta: delta, fullTiles: null};
+    return {
+      tileDelta: delta,
+      tilesAdded: hasAdded ? tiles._added : null,
+      fullTiles: null,
+    };
   }
-  return {tileDelta: null, fullTiles: tiles.map(api.slimTile)};
+  wb.queuedTileDeltas = [];
+  return {tileDelta: null, tilesAdded: null, fullTiles: tiles.map(api.slimTile)};
 }
 
-function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor) {
+function workerGroundBakeQueueSkippedDelta(st) {
+  const wb = WORKER_GROUND_BAKE;
+  if (!wb.worker || wb.syncedWorldGen !== wb.worldGen || wb.syncedSeed !== st?.seed || !wb.syncedTiles) return;
+  const tiles = st?.map?.tiles;
+  if (!Array.isArray(tiles) || (Array.isArray(tiles._added) && tiles._added.length)) {
+    wb.queuedTileDeltas = [];
+    wb.syncedTiles = null;
+    return;
+  }
+  const lined = tilesBefore(wb.syncedTiles, tiles);
+  if (!lined || !Array.isArray(tiles._changedIndices)) {
+    wb.queuedTileDeltas = [];
+    wb.syncedTiles = null;
+    return;
+  }
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  for (let i = 0; i < tiles._changedIndices.length; i++) {
+    const idx = tiles._changedIndices[i];
+    const tile = tiles[idx], old = lined[idx];
+    if (!api.tileGroundOrMarkChanged(tile, old)) continue;
+    const oldKey = old ? key(old.pos) : null;
+    const newKey = tile ? key(tile.pos) : null;
+    wb.queuedTileDeltas.push([idx, newKey, tile ? api.slimTile(tile) : null, oldKey !== newKey ? oldKey : null]);
+  }
+  if (wb.queuedTileDeltas.length > 500) {
+    wb.queuedTileDeltas = [];
+    wb.syncedTiles = null;
+    return;
+  }
+  wb.syncedTiles = tiles;
+}
+
+// A turn's ground is asked for as the turn arrives. Asked for by the picture after
+// that, and drawn by the picture after the answer, a turn cost a refresh of the
+// screen more than it does without a worker. A hand on the map comes first, as in
+// `specFrame`, and what is no new turn of this world is left to that.
+function workerGroundBakeAhead() {
+  const st = specPending, now = performance.now();
+  if (!st || !state || panelsOwed || !workerGroundBakeEnabled() || st.seed !== state.seed ||
+      gameFinished(st) || gameFinished(state) || samePausedSnapshot(state, st)) return;
+  if (now < turnGivesWayUntil && (handOnCamera(now) || now - handDragAt < HAND_ON_CAMERA_MS)) return;
+  try {
+    adoptTiles(st);
+    if (workerGroundBakeHold(st)) specPending = null;
+    else WORKER_GROUND_BAKE.declined = st;   // not asked a second time by `specFrame`
+  } catch (e) {}   // `specFrame` meets the same, and knows what to do
+}
+
+// Whether a turn waits for its ground: that is painted beside the page, which
+// goes on with the turn before it and gets this one back when it is done.
+function workerGroundBakeHold(st) {
   if (!workerGroundBakeEnabled()) return false;
   const wb = WORKER_GROUND_BAKE;
   const newWorld = !state || !st || st.seed !== state.seed || st.turn < state.turn;
@@ -6901,10 +7351,12 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
   if (wb.ready && wb.ready.st === st && wb.ready.worldGen === wb.worldGen)
     return false;
   if (wb.ready) workerGroundBakeDropReady();
+  if (wb.declined === st) { wb.declined = null; return false; }
 
-  const plan = workerGroundBakePlan(st);
+  const plan = PLANET_GPU?.map && !PLANET_GPU.soft && workerGroundBakePainters() && workerGroundBakePlan(st);
   if (!plan) {
     if (wb.pending) workerGroundBakeCancelPending();
+    workerGroundBakeQueueSkippedDelta(st);
     return false;
   }
 
@@ -6914,13 +7366,11 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
 
   const api = globalThis.CIVVIS_GROUND_BAKE;
   const map = plan.map;
-  let tileDelta = null, fullTiles = null;
+  const curRules = typeof RULES !== "undefined" ? RULES : null;
+  let tileDelta = null, tilesAdded = null, fullTiles = null, rulesUpdate = null;
   if (wb.syncedWorldGen !== wb.worldGen || wb.syncedPlanet !== PLANET || wb.syncedSeed !== st.seed) {
-    const volcanoFeatures = [];
-    if (typeof RULES !== "undefined" && RULES && RULES.features) {
-      for (const [fname, fspec] of Object.entries(RULES.features))
-        if (fspec && fspec.volcano) volcanoFeatures.push(fname);
-    }
+    const extracted = workerGroundBakeExtractRules();
+    wb.rulesVersion++;
     worker.postMessage({
       type: "initWorld",
       worldGen: wb.worldGen,
@@ -6932,15 +7382,35 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
       trueInradius: new Float64Array(map.trueInradius),
       faceCells: map.faceCells,
       tiles: st.map.tiles.map(api.slimTile),
-      volcanoFeatures,
+      volcanoFeatures: extracted.volcanoFeatures,
+      naturalWonderFeatures: extracted.naturalWonderFeatures,
+      buildingSpecs: extracted.buildingSpecs,
+      rulesVersion: wb.rulesVersion,
     });
     wb.syncedWorldGen = wb.worldGen;
     wb.syncedPlanet = PLANET;
     wb.syncedSeed = st.seed;
     wb.syncedTiles = st.map.tiles;
+    wb.queuedTileDeltas = [];
+    wb.syncedRules = curRules;
+    wb.markEpoch = 0;
+    if (plan.markRequest) {
+      plan.markRequest.incremental = false;
+      plan.markRequest.prevMarkEpoch = 0;
+    }
   } else {
-    ({tileDelta, fullTiles} = workerGroundBakeTileDelta(st.map.tiles));
+    ({tileDelta, tilesAdded, fullTiles} = workerGroundBakeTileDelta(st.map.tiles));
     wb.syncedTiles = st.map.tiles;
+    if (curRules !== wb.syncedRules) {
+      const extracted = workerGroundBakeExtractRules();
+      wb.rulesVersion++;
+      wb.syncedRules = curRules;
+      rulesUpdate = {...extracted, rulesVersion: wb.rulesVersion};
+      if (plan.markRequest) {
+        plan.markRequest.incremental = false;
+        plan.markRequest.prevMarkEpoch = 0;
+      }
+    }
   }
 
   const bakeSeq = ++wb.bakeSeq;
@@ -6952,8 +7422,7 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
 
   wb.pending = {
     st,
-    recordChronicle,
-    acceptingSupervisedSuccessor,
+    onto: state,
     worldGen,
     bakeSeq,
     plan,
@@ -6968,8 +7437,11 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
       bakeSeq,
       turn: st.turn,
       seed: st.seed,
+      mode: plan.mode,
       tileDelta,
+      tilesAdded,
       fullTiles,
+      rulesUpdate,
       palette: workerGroundBakeBuildPalette(st),
       env: {
         scale: plan.painter.scale,
@@ -6983,8 +7455,9 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
       },
       size: plan.faceSize,
       k: plan.k,
-      whole: false,
+      whole: Boolean(plan.whole),
       patches: plan.patches,
+      markRequest: plan.markRequest || null,
     });
   } catch (err) {
     workerGroundBakeFail(err && err.message ? err.message : err);
@@ -6993,13 +7466,162 @@ function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)
   return true;
 }
 
-function workerGroundBakeApply(gl, map, bake, frame) {
+function workerGroundBakeUploadWholeFaces(gl, map, ready, size) {
+  const paintedFaces = new Set();
+  if (map.readOut) {
+    const canvas = map.faceCanvas, g = map.faceContext;
+    if (canvas.width !== size || canvas.height !== size) {
+      canvas.width = size;
+      canvas.height = size;
+    }
+    for (let i = 0; i < ready.placements.length; i++) {
+      const {face, bitmapIndex} = ready.placements[i];
+      const bitmap = ready.bitmaps[bitmapIndex || 0];
+      g.setTransform(1, 0, 0, 1, 0, 0);
+      g.globalAlpha = 1;
+      g.clearRect(0, 0, size, size);
+      g.drawImage(bitmap, 0, 0, size, size);
+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE,
+                    g.getImageData(0, 0, size, size));
+      paintedFaces.add(face);
+    }
+  } else {
+    for (let i = 0; i < ready.placements.length; i++) {
+      const {face, bitmapIndex} = ready.placements[i];
+      const bitmap = ready.bitmaps[bitmapIndex || 0];
+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      paintedFaces.add(face);
+    }
+  }
+  for (let face = 0; face < 6; face++) {
+    if (!paintedFaces.has(face)) {
+      gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, size, size, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
+    }
+  }
+  return paintedFaces.size;
+}
+
+function workerGroundBakeApplyClose(gl, map, close, frame) {
+  const wb = WORKER_GROUND_BAKE;
+  const ready = wb.ready;
+  if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
+  const plan = ready.plan;
+  if (plan.mode !== "close" || ready.whole) return false;
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  if (plan.close !== close || close.tiles !== plan.prevTiles || close.turn !== plan.prevTurn ||
+      plan.signature !== close.signature || plan.tiles !== state.map.tiles ||
+      plan.turn !== state.turn || plan.held !== held ||
+      plan.spectator !== Boolean(frame.spectator)) {
+    workerGroundBakeDropReady();
+    return false;
+  }
+  try {
+    // One that came round meanwhile shows the turn before: it is painted once more.
+    for (const [square, slot] of [...close.places])
+      if (plan.places.get(square) !== slot) planetGpuClosePut(close, square, -1);
+    for (let i = 0; i < plan.evictSquares.length; i++) {
+      const sq = plan.evictSquares[i];
+      if (close.places.has(sq) && !planetGpuCloseShows(sq, frame)) {
+        planetGpuClosePut(close, sq, -1);
+      }
+    }
+    const approved = new Set();
+    for (let i = 0; i < plan.dirtyPatches.length; i++) {
+      const {square, slot, patchIndex} = plan.dirtyPatches[i];
+      if (close.places.get(square) === slot) approved.add(patchIndex);
+    }
+    for (let i = 0; i < plan.fillSquares.length; i++) {
+      const {square, slot, patchIndex} = plan.fillSquares[i];
+      if (close.places.has(square)) continue;
+      const freeIdx = close.free.indexOf(slot);
+      if (freeIdx < 0) continue;
+      close.free.splice(freeIdx, 1);
+      planetGpuClosePut(close, square, slot);
+      approved.add(patchIndex);
+    }
+    let uploaded = 0;
+    gl.bindTexture(gl.TEXTURE_2D, close.ink);
+    if (map.readOut) {
+      const canvas = map.patchCanvas, g = map.patchContext;
+      for (let i = 0; i < ready.placements.length; i++) {
+        const p = ready.placements[i];
+        if (!approved.has(p.patchIndex) || !p.at) continue;
+        const bitmap = ready.bitmaps[p.bitmapIndex || 0];
+        if (canvas.width < p.width || canvas.height < p.height) {
+          canvas.width = Math.max(canvas.width, p.width);
+          canvas.height = Math.max(canvas.height, p.height);
+        }
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, p.width, p.height);
+        g.drawImage(bitmap, p.x, p.y, p.width, p.height, 0, 0, p.width, p.height);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, p.at[0], p.at[1], gl.RGBA, gl.UNSIGNED_BYTE,
+                         g.getImageData(0, 0, p.width, p.height));
+        uploaded++;
+      }
+    } else {
+      for (let i = 0; i < ready.placements.length; i++) {
+        const p = ready.placements[i];
+        if (!approved.has(p.patchIndex) || !p.at) continue;
+        const bitmap = ready.bitmaps[p.bitmapIndex || 0];
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, p.x);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, p.y);
+        gl.texSubImage2D(gl.TEXTURE_2D, 0, p.at[0], p.at[1], p.width, p.height,
+                         gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+        uploaded++;
+      }
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    }
+    if (uploaded) close.stale = true;
+    close.tiles = state.map.tiles;
+    close.turn = state.turn;
+    close.held = held;
+    close.visible = frame.visible;
+    workerGroundBakeApplyMarkKeys(map, frame, ready);
+    wb.stats.closeBakes++;
+    wb.stats.uploadedPatches += uploaded;
+    PLANET_GPU_MAP_STATS.faceBakes += uploaded;
+    return true;
+  } finally {
+    if (map.patchCanvas.width * map.patchCanvas.height > 262144)
+      map.patchCanvas.width = map.patchCanvas.height = 1;
+    workerGroundBakeDropReady();
+  }
+}
+
+function workerGroundBakeApply(gl, map, bake, frame, whole = false) {
   const wb = WORKER_GROUND_BAKE;
   const ready = wb.ready;
   if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
   const plan = ready.plan;
   const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
-  if (plan.faceSize !== bake.faceSize || plan.radius !== bake.radius ||
+  if (whole) {
+    if (plan.mode !== "whole" || !ready.whole ||
+        plan.faceSize !== bake.faceSize || Math.abs(plan.radius - bake.radius) > 1e-6 ||
+        plan.signature !== bake.signature || plan.tiles !== state.map.tiles ||
+        plan.turn !== state.turn || plan.held !== held ||
+        plan.spectator !== Boolean(frame.spectator)) {
+      workerGroundBakeDropReady();
+      return false;
+    }
+    try {
+      const uploaded = workerGroundBakeUploadWholeFaces(gl, map, ready, bake.faceSize);
+      for (const sq of plan.deferredSquares || []) bake.pending.add(sq);
+      bake.tiles = state.map.tiles;
+      bake.turn = state.turn;
+      bake.held = held;
+      bake.visible = frame.visible;
+      workerGroundBakeApplyMarkKeys(map, frame, ready);
+      wb.stats.wholeBakes++;
+      wb.stats.uploadedPatches += uploaded;
+      return true;
+    } finally {
+      workerGroundBakeDropReady();
+    }
+  }
+  if (plan.mode !== "patches" || ready.whole ||
+      plan.faceSize !== bake.faceSize || plan.radius !== bake.radius ||
       plan.signature !== bake.signature || plan.tiles !== state.map.tiles ||
       plan.turn !== state.turn || plan.held !== held ||
       plan.spectator !== Boolean(frame.spectator)) {
@@ -7044,13 +7666,15 @@ function workerGroundBakeApply(gl, map, bake, frame) {
       gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
       gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
     }
+    // What the stage turned to meanwhile was painted as it was the turn before, and
+    // waits again: `bake.owed` and `bake.pending` are as they were when this was asked for.
     bake.owed = plan.nextOwed;
-    for (const square of plan.addedPending) bake.pending.add(square);
-    for (const square of plan.clearedPending) bake.pending.delete(square);
+    bake.pending = plan.pending;
     bake.tiles = state.map.tiles;
     bake.turn = state.turn;
     bake.held = held;
     bake.visible = frame.visible;
+    workerGroundBakeApplyMarkKeys(map, frame, ready);
     wb.stats.uploadedPatches += ready.placements.length;
     return true;
   } finally {

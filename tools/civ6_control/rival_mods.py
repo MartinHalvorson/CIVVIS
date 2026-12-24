@@ -51,7 +51,6 @@ author updates one, `fetch` refuses the new files until someone pins them
 from __future__ import annotations
 
 import argparse
-import hashlib
 import io
 import os
 import re
@@ -67,6 +66,7 @@ from pathlib import Path
 # Workshop download's `from civ6_control import steam_workshop` needs tools/
 # on the path, as in the sibling scripts (gamelock.py, launcher.py).
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from civ6_control.mod_folders import content_digest, enabled_by_default  # noqa: E402
 
 #: The environment variable naming where fetched mods are kept.
 HOME_ENV = "CIVVIS_RIVAL_MODS_DIR"
@@ -104,6 +104,10 @@ class RivalMod:
     #: new name (`rhai-5`) and keep this stanza, so the games already played
     #: keep the version they were played against.
     label: str = ""
+    #: The pinned mod this one is made from, in place of a download: the same
+    #: release without the bonuses it hands only computer players
+    #: (`rival_fair`). `digest` pins what is built.
+    base: str = ""
 
     @property
     def archive_url(self) -> str:
@@ -111,6 +115,8 @@ class RivalMod:
 
     @property
     def source(self) -> str:
+        if self.base:
+            return f"made from {self.base}, its AI-only bonuses taken out"
         if self.workshop_id:
             return f"Steam Workshop item {self.workshop_id}"
         return f"github.com/{self.repository} {self.commit[:10]}"
@@ -218,7 +224,23 @@ OWN_WORKSHOP_ITEM = 3859997201
 TRIAL_NAME = "civvis-ai-fix-trial"
 TRIAL_MOD_ID = "c1a5f0d2-7b3e-4e7a-9c64-2f1d8a90be57"
 
-REGISTRY: dict[str, RivalMod] = {mod.name: mod for mod in (REAL_STRATEGY, *WORKSHOP_MODS)}
+#: RHAI playing by a person's rules (operator 2026-12-24: "yes non cheating RHAI
+#: should be on the table"): each release above without what it hands only its
+#: AI players (`rival_fair` says what goes). They have mod IDs of their own, so a
+#: game says which it played, and they stand at the difficulty's own cheat level.
+#: "Fair" in the name is that: the Elo table has no room for a longer word.
+FAIR_MODS: tuple[RivalMod, ...] = (
+    RivalMod(name="rhai-fair", title="RHAI v3.2.8, no AI bonuses (CIVVIS build)", kind="ai", base="rhai",
+             mod_id="abe0fa29-ddca-4dc3-81b9-032843ad1aab", modinfo="RH_AI.modinfo",
+             digest="3ee8793c2c034c92b929e330e0220d1121f670a5ee309a23163e84725c0138ba", release="v3.2.8 (Workshop 2024-03-12), bonuses out",
+             label="RHAI v3.2.8 Fair"),
+    RivalMod(name="rhai-5-fair", title="RHAI v5.222 Beta, no AI bonuses (CIVVIS build)", kind="ai", base="rhai-5",
+             mod_id="fcb99437-a1b3-4f9a-9681-832cf5d66e5e", modinfo="RHAI_V5_Beta.modinfo",
+             digest="8bc35f1ac720602028b581b12ebe23bf5d7c6d9eabc42748e6d70f1822e6d098", release="v5.222 Beta (Workshop 2026-11-29), bonuses out",
+             label="RHAI v5.222 Fair"),
+)
+
+REGISTRY: dict[str, RivalMod] = {mod.name: mod for mod in (REAL_STRATEGY, *WORKSHOP_MODS, *FAIR_MODS)}
 
 
 def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
@@ -268,17 +290,6 @@ def home() -> Path:
 
 def source_dir(name: str) -> Path:
     return home() / name
-
-
-def content_digest(root: Path) -> str:
-    """sha256 over `relative path NUL sha256(file)` lines, sorted by path."""
-    digest = hashlib.sha256()
-    paths = sorted(path.relative_to(root).as_posix()
-                   for path in root.rglob("*") if path.is_file())
-    for rel in paths:
-        file_hash = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-        digest.update(rel.encode() + b"\0" + file_hash.encode() + b"\n")
-    return digest.hexdigest()
 
 
 def problem(name: str) -> str | None:
@@ -336,8 +347,23 @@ def workshop_copy(item_id: int, into: Path, *, downloader=None) -> dict:
 
 
 def fetch(name: str, *, opener=urllib.request.urlopen, downloader=None) -> Path:
-    """Download the pinned release into `source_dir(name)` and verify it."""
+    """Download the pinned release into `source_dir(name)` and verify it.
+
+    A mod made from another (`RivalMod.base`) is built here from that one's
+    pinned files, which are fetched first when this host lacks them.
+    """
     mod = REGISTRY[name]
+    if mod.base:
+        from civ6_control import rival_fair
+
+        if problem(mod.base):
+            fetch(mod.base, opener=opener, downloader=downloader)
+        staging = Path(tempfile.mkdtemp(prefix=f"civvis-rival-{name}-"))
+        try:
+            built = rival_fair.build(mod, REGISTRY[mod.base], source_dir(mod.base), staging / "built")
+            return _install_verified(name, built, mod.source)
+        finally:
+            shutil.rmtree(staging, ignore_errors=True)
     if mod.workshop_id:
         staging = Path(tempfile.mkdtemp(prefix=f"civvis-rival-{name}-"))
         try:
@@ -422,24 +448,6 @@ def inspect(item_id: int, *, downloader=None, details=None) -> dict:
 
 def installed_folder(name: str) -> str:
     return INSTALLED_PREFIX + re.sub(r"[^A-Za-z0-9]", "", name.title())
-
-
-_PROPERTIES = re.compile(r"<Properties>", re.I)
-_ENABLED = re.compile(r"\s*<EnabledByDefault>[^<]*</EnabledByDefault>", re.I)
-
-
-def enabled_by_default(modinfo: str) -> str:
-    """The modinfo with `<EnabledByDefault>1</EnabledByDefault>` as its first property.
-
-    Only the mod's own (first) `<Properties>` block is touched: action blocks
-    carry `<Properties>` of their own (`LoadOrder`, `Context`).
-    """
-    text = _ENABLED.sub("", modinfo, count=1)
-    match = _PROPERTIES.search(text)
-    if match is None:
-        raise ValueError("the modinfo has no <Properties> block")
-    return (text[:match.end()] + "\n\t\t<EnabledByDefault>1</EnabledByDefault>"
-            + text[match.end():])
 
 
 def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:

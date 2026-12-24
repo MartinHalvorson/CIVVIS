@@ -81,6 +81,11 @@ impl AdvancedAi {
                     })
             })
         });
+        let immediate = immediate.or_else(|| {
+            native_menu
+                .then(|| self.native_unguarded_frontier(g, pid, &visible))
+                .flatten()
+        });
         let prewar = immediate.is_none();
         let budget = g.players[pid].gold - self.purchase_upkeep_floor(g, pid, 0.0);
         let Some(cid) = immediate.or_else(|| {
@@ -179,6 +184,81 @@ impl AdvancedAi {
             })
     }
 
+    /// While the plan watched Aigai, a Warrior was already beside
+    /// Alexandroupoli with two more Ethiopians close. Both cities and the
+    /// capital offered an Archer for 120 Gold. Pella bought it five tiles
+    /// away. Only fill an unclaimed emergency slot, using the usual local
+    /// price, strength, reserve and cooldown checks above.
+    fn native_unguarded_frontier(
+        &self,
+        g: &Game,
+        pid: usize,
+        visible: &BTreeSet<Pos>,
+    ) -> Option<u32> {
+        if !g
+            .players
+            .iter()
+            .any(|p| p.id != pid && p.alive && p.is_major() && g.is_at_war(pid, p.id))
+        {
+            return None;
+        }
+        let capital = Self::capital_watch_city(g, pid)?;
+        let center = g.cities[&capital].pos;
+        let reach = THREATENED_PURCHASE_REACH;
+        let mut invading = Vec::new();
+        for u in g.units.values() {
+            if u.owner == pid
+                || !g.is_at_war(pid, u.owner)
+                || !g.host_observed.contains(&u.pos)
+                || !visible.contains(&u.pos)
+                || !Self::defender_is_land_military(&g.rules.units[u.kind])
+                || !g.unit_visible_to(u.id, pid)
+            {
+                continue;
+            }
+            if g.wdist_capped(center, u.pos, reach) <= reach {
+                return None;
+            }
+            if !g.is_embarked(u) && Self::capital_watch_suspect(g, pid, u.owner) {
+                invading.push(u);
+            }
+        }
+        if invading.len() < 2 {
+            return None;
+        }
+        g.player_city_ids(pid)
+            .into_iter()
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                if city.is_capital
+                    || city.original_owner != pid
+                    || !g.host_purchasable.contains_key(&cid)
+                    || self.defender_purchase_on_cooldown(g, cid)
+                    || Self::capital_garrison(g, pid, cid) != 0
+                {
+                    return None;
+                }
+                let mut groups = BTreeMap::<usize, (u32, u32)>::new();
+                for u in &invading {
+                    let distance = g.wdist_capped(city.pos, u.pos, reach);
+                    if distance <= reach {
+                        let (adjacent, total) = groups.entry(u.owner).or_default();
+                        let spec = &g.rules.units[u.kind];
+                        *adjacent +=
+                            u32::from(distance == 1 && !spec.siege && spec.is_melee_capable());
+                        *total += 1;
+                    }
+                }
+                let pressure = groups
+                    .into_values()
+                    .filter(|&(adjacent, total)| adjacent > 0 && total >= 2)
+                    .max()?;
+                Some((pressure, std::cmp::Reverse(cid)))
+            })
+            .max()
+            .map(|(_, std::cmp::Reverse(cid))| cid)
+    }
+
     /// Read actual native contact, plot visibility and purchase quotes. A
     /// friend, peace treaty, ally, a lone gun or a settlement convoy without
     /// siege is not evidence that a city needs to spend its reserve.
@@ -192,14 +272,7 @@ impl AdvancedAi {
         let majors: BTreeSet<usize> = g
             .players
             .iter()
-            .filter(|r| {
-                r.id != pid
-                    && r.alive
-                    && !r.is_minor
-                    && !r.is_barbarian
-                    && !r.is_free_city
-                    && !g.same_team(pid, r.id)
-            })
+            .filter(|r| r.id != pid && r.alive && r.is_major() && !g.same_team(pid, r.id))
             .map(|r| r.id)
             .collect();
         if majors.iter().any(|&rival| g.is_at_war(pid, rival)) {

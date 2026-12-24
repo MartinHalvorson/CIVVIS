@@ -228,18 +228,13 @@ impl AdvancedAi {
                 if spec.class != "military" {
                     return None;
                 }
-                let formation = match unit.formation {
-                    1 => 1.5,
-                    2.. => 2.0,
-                    _ => 1.0,
-                };
                 // The native quote already includes formation. Per-unit
                 // relief is capped by this gross bill in both engines.
                 let gross = g
                     .host_unit_facts
                     .get(&uid)
                     .and_then(|facts| facts.maintenance)
-                    .unwrap_or(spec.maintenance * formation);
+                    .unwrap_or_else(|| Game::formation_upkeep(spec, unit.formation));
                 (gross.is_finite() && gross > 0.0).then_some(gross)
             })
             .collect();

@@ -25,6 +25,7 @@ scripts invoked as plain `python3 tools/x.py` with no package context.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -232,6 +233,35 @@ def write_json_atomic(path: Path, payload: dict) -> None:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def sha256_file(path: Path) -> str:
+    """The sha256 of the whole file at `path`, read a piece at a time."""
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        while piece := stream.read(1024 * 1024):
+            digest.update(piece)
+    return digest.hexdigest()
+
+
+def pull_request_files(listing: str | None = None) -> set[str] | None:
+    """The files the pull request under test changes, or None when that is not
+    known: on a push to `main`, on a developer's machine, or when the list
+    cannot be read.
+
+    The workflow writes them, NUL-separated, to the file `CIVVIS_CHANGED_FILES`
+    names (`tests.yml`, "List what this pull request changes"). A check that
+    reads the whole tree holds a pull request to these files only; None means
+    the run answers for everything.
+    """
+    listing = os.environ.get("CIVVIS_CHANGED_FILES", "") if listing is None else listing
+    if not listing:
+        return None
+    try:
+        raw = Path(listing).read_bytes()
+    except OSError:
+        return None
+    return {name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name}
 
 
 def strip_rust_comments(text: str) -> str:

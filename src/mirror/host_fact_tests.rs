@@ -90,6 +90,7 @@ fn world_games_tracker_opens_then_retires_the_host_project() {
         .expect("our active World Games score race reaches the board");
     assert_eq!(competition.ours, 50.0);
     assert_eq!(competition.leader, 100.0);
+    assert_eq!(competition.rival, Some(100.0));
     assert!(
         mirror.game.can_produce(0, city, &athletes),
         "an active member can run the host-granted athlete project"
@@ -1069,6 +1070,54 @@ fn used_governments_reach_the_planners_history() {
     assert!(bare.used_governments.is_empty());
 }
 
+/// civvis-20261223T054123Z, turn 138: the Potala Palace had just given a
+/// seventh place. The rebuilt board, still without a city, counted six and
+/// threw out Scripture, Wars of Religion and Raj.
+#[test]
+fn a_rebuilt_board_keeps_the_card_in_the_place_a_wonder_gives() {
+    let snapshot = Snapshot::from_chunks(&[TilesChunk {
+        turn: 138,
+        width: 8,
+        height: 8,
+        chunk: 1,
+        plots: vec![host_grass(5, 4), host_grass(6, 4)],
+    }]);
+    let deck = [
+        "CONSCRIPTION",
+        "WARS_OF_RELIGION",
+        "CIVIL_PRESTIGE",
+        "LIBERALISM",
+        "MERCHANT_CONFEDERATION",
+        "SCRIPTURE",
+        "RAJ",
+    ];
+    let state = StateSnapshot {
+        turn: 138,
+        government: Some("GOVERNMENT_THEOCRACY".to_string()),
+        policies: deck.iter().map(|card| format!("POLICY_{card}")).collect(),
+        cities: vec![StateCity {
+            id: 10,
+            name: "Yaroslavl".to_string(),
+            x: 5,
+            y: 4,
+            pop: 6,
+            loyalty: 100.0,
+            wonders: vec![StateWonder {
+                kind: "BUILDING_POTALA_PALACE".to_string(),
+                x: 6,
+                y: 4,
+            }],
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let game = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0).game;
+    assert_eq!(game.players[0].policies.len(), deck.len());
+    let slots = game.gov_slots(0);
+    let places = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+    assert_eq!(places, 7);
+}
+
 /// A host offer's class does not tell us the infrastructure it needs.
 ///
 /// Run civvis-20260815T042826Z recruited Hildegard of Bingen into an
@@ -1725,14 +1774,16 @@ fn a_healthy_encampment_cannot_be_repaired_forever() {
         rebuilt.game.cities[&cid].encampment_hp, 100,
         "an undamaged Encampment is at full health, not the 0 the default left"
     );
-    let repair = crate::game::Item::Project {
-        project: crate::name::Name::new("repair_encampment"),
-    };
-    assert!(
-        !rebuilt.game.can_produce(0, cid, &repair),
-        "a healthy Encampment must not offer a repair — this is the order that \
-             was discarded every turn while the city built nothing"
-    );
+    for project in ["repair_encampment", "repair_outer_defenses"] {
+        let repair = crate::game::Item::Project {
+            project: crate::name::Name::new(project),
+        };
+        assert!(
+            !rebuilt.game.can_produce(0, cid, &repair),
+            "a healthy Encampment must not offer {project} — this is the order \
+             that was discarded every turn while the city built nothing"
+        );
+    }
 }
 
 /// The other half: a genuinely damaged Encampment must still be repairable,

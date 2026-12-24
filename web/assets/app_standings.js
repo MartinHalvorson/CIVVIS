@@ -23,6 +23,29 @@
 // +20 or +5 ot -7). avg of those").
 // FOOD keeps its key, so a saved layout or sort carries over to the new figure.
 
+// A player's whole name: its level, who made its AI, which AI it is and, for
+// CIVVIS, the version playing (operator 2026-12-24: "lets standardize the
+// player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince)
+// RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all players").
+// `strategies::player_name` writes it. `ai_username` and `player_username` stay
+// the short handles, and are what a record is kept under.
+function seatPlayerName(player) {
+  return player?.player_username ? player.player_shown || player.player_username
+    : player?.ai_player || player?.ai_username || player?.ai_name || "AI player";
+}
+// The same name on the two lines a row of the standings has room for: the
+// level and the maker over the AI. On one line it took three columns' width.
+function playerNameLines(name) {
+  const cut = /^(Lv \d+ \([^)]*\)(?: CIVVIS| Human)?) (.+)$/.exec(name);
+  return cut
+    ? `<span class="player-line player-level">${escapeAttr(cut[1])} </span>` +
+      `<span class="player-line">${escapeAttr(cut[2])}</span>`
+    : escapeAttr(name);
+}
+function seatPlayerLines(name) {
+  return `<span class="diplomacy-player">${playerNameLines(name)}</span>`;
+}
+
 // Values move every turn. The headings and the controls between them only
 // change when the visible columns, sort or viewing seat do. Patch that row
 // separately so the HTML parser never has to rebuild it just to compare it.
@@ -233,39 +256,65 @@ addEventListener("scroll", hideHudExplain, true);
 // top. then player (civ) victory type"): the turn and the live time the game
 // took, parted by a bar that stands on the card's centre line ("lets use |
 // instead of dot on the turn and time line and have the | centered"); under
-// them who won it and as which civilization, and how, with the star in the
-// winner's colour between them. A table that names no players says the
-// civilization alone, and a game this page did not time whole says its turn
-// alone, with no bar.
+// them how it was won, by which civilization and, after a small "played by",
+// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
+// Player"). A table that names no players says the civilization alone, and a
+// game this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
-    const name = player.player_username || player.ai_username;
-    return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
+    const named = player.player_username || player.ai_username;
+    return escapeAttr(player.civ) + (named ? ` <small>played by</small> ${escapeAttr(seatPlayerName(player))}` : "");
   }).join(" + ");
   const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
   const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
   return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
-    `<span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span></strong>`;
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
+    `<span class="winner-who">${who}</span></strong>`;
 }
 
-// The line under it, over the table: the count to the next game, the pause
-// that holds it, and how long a finished game is shown (operator, 2026-12-23:
-// "then the countdown pause dropdown time line. we can drop "new game" and have
-// pause / unpause be the gold box"). Pause is the simulation's own pause: a
-// paused result stays up, and its count starts again on Unpause. The count's
-// own words are painted by render() and paintExhibitionCountdown(), app.js.
-function watchedResultHold() {
-  return `<span class="winner-hold"><span class="winner-countdown" id="respawn" role="timer"></span>
+// The line under it, over the table: the count to what happens next. Its words
+// are painted by render() and paintExhibitionCountdown(), app.js.
+function watchedResultCount() {
+  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
+}
+
+// Everything a watched result can be told, in one row under the table (operator,
+// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
+// pause, between game countdown dropdown"). `answers` is what this result has
+// before New game: One more turn and Charts after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses ("we should have the "next
+// action" be gold"): New game, or One more turn while it is left Always on.
+// Pause is gold beside it whichever that is ("pause can always be gold as that
+// is always an option for us"). It is the simulation's own pause: a paused
+// result stays up, and its count starts again on Unpause.
+function watchedResultMenu(st, answers = "") {
+  return `<span class="winner-actions winner-actions-sim">${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start a new game now.">New game</button>
     <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
-      title="Keep this result on screen. The next game waits until you unpause.">Pause</button>
+      title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
     ${finaleCountdownChoiceMarkup()}</span>`;
 }
+// One more turn, with its Always on inside the same box. The box is drawn
+// round the two, for a checkbox cannot stand inside a button.
+function oneMoreTurnMarkup(st) {
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="One more turn">
+    <button class="winner-again winner-playon" id="play-on-one-more-turn"
+      onclick="playOnPastVictory('last_civ_standing', false)"
+      title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+}
+// The gold moves with Always on, on a card already drawn.
+function markNextAction() {
+  const playsOn = playsOnByItself(state);
+  document.getElementById("play-on-box")?.classList.toggle("primary", playsOn);
+  document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
+}
 
-// Always on, to the right of One more turn (operator, 2026-12-24: "lets add a
+// Always on, inside One more turn's box (operator, 2026-12-24: "lets add a
 // "Always on" checkbox to the right of one more turn", "default off but can be
-// turned on"). With it on, the count under a result ends in One more turn
+// turned on", then "move always on cleanly inside the one more turn box").
+// With it on, the count under a result ends in One more turn
 // instead of a new game: the result is still shown for as long as Between
 // games says, so the box can be reached to turn it off again, and then the
 // same world plays on until one civilization remains. That last result, and a
@@ -294,6 +343,7 @@ function chooseAlwaysPlayOn(on) {
     if (on) localStorage.setItem(ALWAYS_PLAY_ON_KEY, "1");
     else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
   } catch (e) {}
+  markNextAction();
   paintExhibitionCountdown();
   return tellAlwaysPlayOn();
 }
@@ -315,6 +365,7 @@ function syncAlwaysPlayOn(st) {
   alwaysPlayOn = st.always_play_on;
   const box = document.getElementById("always-one-more-turn");
   if (box) box.checked = alwaysPlayOn;
+  markNextAction();
 }
 
 // The figures of the standings the table carries, in its order, each under
@@ -379,14 +430,14 @@ function finalStandingsMarkup(st, winnerIds) {
   const anyLost = majors.some(lostCapital);
   const winners = new Set(winnerIds);
   const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
-  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
+  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Level-Player-Version</th>` +
     (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
       `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
     const won = winners.has(player.id);
-    const name = player.player_username || player.ai_username || player.ai_name || "AI player";
+    const name = seatPlayerName(player);
     const elo = playerHudEloValue(player);
     const closest = playerClosestVictory(player);
     const tone = closest ? CLOSEST_VICTORY_PLAN_CLASS[closest.victory] || "" : "";
@@ -410,8 +461,8 @@ function finalStandingsMarkup(st, winnerIds) {
       `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
       `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
       // Under its civilization on a phone, where the Player column is not shown.
-      `<span class="final-name">${escapeAttr(name)}</span></th>` +
-      `<td class="final-player">${escapeAttr(name)}</td>` +
+      `<span class="final-name">${playerNameLines(name)}</span></th>` +
+      `<td class="final-player">${playerNameLines(name)}</td>` +
       (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
         `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
       `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +

@@ -261,7 +261,7 @@ fn amani_executes_messenger_resources_puppeteer_and_emissary() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let city_state = game.player_city_ids(minor)[0];
@@ -390,7 +390,10 @@ fn liang_executes_district_fisheries_parks_and_water_works() {
     let sea_resource = game
         .nbrs(water)
         .into_iter()
-        .find(|position| *position != park && game.map.tiles.contains_key(position))
+        // Not the City Center, whose Appeal is read below: water has none.
+        .find(|position| {
+            *position != park && *position != center && game.map.tiles.contains_key(position)
+        })
         .unwrap();
     {
         let tile = game.map.tiles.get_mut(&sea_resource).unwrap();
@@ -817,7 +820,7 @@ fn moksha_executes_pressure_combat_healing_faith_patronage_and_districts() {
         district: crate::name!("industrial_zone"),
         pos: industrial,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 2.0);
     let faith = game.players[0].faith;
     game.do_buy_district(0, city, "industrial_zone", industrial, "faith")
         .unwrap();
@@ -2497,7 +2500,7 @@ fn reyna_executes_routes_borders_adjacency_forestry_purchases_and_renewables() {
         district: crate::name!("government_plaza"),
         pos: district_site,
     };
-    let cost = game.item_cost_for_city(0, city, &district) * 4.0;
+    let cost = Game::round_purchase_cost(game.item_cost_for_city(0, city, &district) * 4.0);
     let gold = game.players[0].gold;
     game.do_buy_district(0, city, "government_plaza", district_site, "gold")
         .unwrap();
@@ -2724,4 +2727,55 @@ fn victor_executes_defense_loyalty_resources_strikes_promotions_air_and_nukes() 
             .abs()
             < 1e-9
     );
+}
+
+/// Live, 2026-12-24: 19 of 19 postings with two titles or more were paid
+/// Civil Prestige's Housing on the turn established, 0 of 12 with one title,
+/// and none on arrival.
+#[test]
+fn a_city_is_governed_once_established_and_civil_prestige_wants_two_titles() {
+    let mut game = Game::new_full(1, 24, 16, 91_780, 200, 0, false);
+    let city = found_capital(&mut game, 0);
+    appoint_established(&mut game, 0, "magnus", city, &[]);
+    game.players[0].policies.clear();
+    let read = |game: &Game| {
+        let city = &game.cities[&city];
+        (game.city_housing(city), game.city_amenities(city))
+    };
+    let arrive = |game: &Game| {
+        let mut arriving = game.clone();
+        let state = arriving.players[0].governor_roster.get_mut("magnus");
+        state.unwrap().assigned_turn = game.turn;
+        arriving
+    };
+    let bare = read(&game);
+
+    game.players[0]
+        .policies
+        .insert(crate::name!("civil_prestige"));
+    assert_eq!(read(&game), bare, "one title");
+    let first = game.rules.governors["magnus"]
+        .promotions
+        .keys()
+        .next()
+        .unwrap()
+        .to_string();
+    let state = game.players[0].governor_roster.get_mut("magnus").unwrap();
+    state.promotions.insert(first);
+    assert_eq!(read(&game), (bare.0 + 2.0, bare.1 + 1));
+    assert_eq!(read(&arrive(&game)), bare, "two titles, not established");
+
+    game.players[0].policies.clear();
+    let center = game.cities[&city].pos;
+    let site = game
+        .nbrs(center)
+        .into_iter()
+        .find(|at| game.map.tiles[at].owner_city == Some(city))
+        .unwrap();
+    set_district(&mut game, city, site, "government_plaza");
+    let bare = read(&game);
+    let chamber = crate::name!("audience_chamber");
+    game.cities.get_mut(&city).unwrap().buildings.push(chamber);
+    assert_eq!(read(&game), (bare.0 + 4.0, bare.1 + 2));
+    assert_eq!(read(&arrive(&game)), bare, "arrived, not established");
 }

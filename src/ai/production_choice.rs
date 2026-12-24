@@ -763,13 +763,11 @@ impl BasicAi {
             return Some(defence);
         }
         if self.minor {
-            for project in ["repair_outer_defenses", "repair_encampment"] {
-                let repair = Item::Project {
-                    project: Name::new(project),
-                };
-                if g.can_produce(pid, cid, &repair) {
-                    return Some(repair);
-                }
+            let repair = Item::Project {
+                project: crate::name!("repair_outer_defenses"),
+            };
+            if g.can_produce(pid, cid, &repair) {
+                return Some(repair);
             }
         }
         let city_pop = g.cities[&cid].pop;
@@ -1598,17 +1596,7 @@ impl BasicAi {
                 }
             }
         }
-        let mut buildable: Vec<(i64, Name)> = g
-            .rules
-            .buildings
-            .iter()
-            .filter(|(b, s)| {
-                !s.wonder
-                    && !self.fossil_power_excluded(&Item::Building { building: **b })
-                    && g.can_produce(pid, cid, &Item::Building { building: **b })
-            })
-            .map(|(b, s)| (s.cost as i64, *b))
-            .collect();
+        let mut buildable = self.fallback_buildings(g, pid, cid);
         if !buildable.is_empty() {
             // ⚠⚠ A COST TIE WAS BEING BROKEN ALPHABETICALLY, AND IT DECIDED WHICH
             // MUSEUM EVERY EMPIRE BUILDS. `sort()` on `(cost, Name)` falls through to
@@ -1709,31 +1697,7 @@ impl BasicAi {
         // districts, or district buildings. A completely developed city-state
         // may instead leave its production queue empty.
         if !self.barb && !self.minor {
-            let projects: Vec<Item> = g
-                .rules
-                .projects
-                .iter()
-                .filter(|(project, spec)| {
-                    spec.repeatable
-                        && !matches!(
-                            project.as_str(),
-                            "lagrange_laser_station" | "terrestrial_laser_station"
-                        )
-                })
-                .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
-                .map(|(project, _)| Item::Project { project: *project })
-                .filter(|item| g.can_produce(pid, cid, item))
-                .collect();
-            // Cost and label taken once per candidate: the comparator used to
-            // re-derive both, and its tiebreak built two Debug strings for
-            // every comparison the sort made.
-            let mut ranked: Vec<(f64, String, Item)> = projects
-                .into_iter()
-                .map(|item| (g.item_cost_for(pid, &item), format!("{item:?}"), item))
-                .collect();
-            ranked
-                .sort_by_shared(|a, b| a.0.partial_cmp(&b.0).unwrap().then_with(|| a.1.cmp(&b.1)));
-            if let Some((_, _, project)) = ranked.into_iter().next() {
+            if let Some(project) = self.fallback_projects(g, pid, cid).into_iter().next() {
                 return Some(project);
             }
         }
@@ -1742,6 +1706,112 @@ impl BasicAi {
             .flatten()
             .map(|m| Item::Unit {
                 unit: Name::new(&m),
+            })
+    }
+
+    /// The repeatable projects `cid` can run, the fallback's choice first:
+    /// cheapest, then by name, with one that does nothing for the city last.
+    ///
+    /// District projects cost the same, so the name decided and
+    /// `bread_and_circuses` leads the alphabet. Three computer seats in four
+    /// live games of 2026-12-24 ran it 803 times, and all 114 starts replayed
+    /// from them were this choice, not a scored one. A city offered it is
+    /// nearly always loyal: 4,334 of 4,342 city-turns in three such games.
+    pub(super) fn fallback_projects(&self, g: &Game, pid: usize, cid: u32) -> Vec<Item> {
+        let loyal = Self::loyalty_is_safe(g, &g.cities[&cid]);
+        // Cost and label taken once per candidate: the comparator used to
+        // re-derive both, and its tiebreak built two Debug strings for
+        // every comparison the sort made.
+        let mut ranked: Vec<(bool, f64, String, Item)> = g
+            .rules
+            .projects
+            .iter()
+            .filter(|(project, spec)| {
+                spec.repeatable
+                    && !matches!(
+                        project.as_str(),
+                        "lagrange_laser_station" | "terrestrial_laser_station"
+                    )
+            })
+            .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
+            .map(|(project, _)| (*project, Item::Project { project: *project }))
+            .filter(|(_, item)| g.can_produce(pid, cid, item))
+            // Cheaper than a district project late in the game, so a plant
+            // changed fuel turn after turn. See `reactor_fuel.rs`.
+            .filter(|(project, item)| {
+                AdvancedAi::reactor_switch_target(project.as_str()).is_none_or(|fuel| {
+                    !AdvancedAi::reactor_switch_gains_nothing(g, pid, &g.cities[&cid], item, fuel)
+                })
+            })
+            .map(|(project, item)| {
+                let idle = loyal && project == "bread_and_circuses";
+                (idle, g.item_cost_for(pid, &item), format!("{item:?}"), item)
+            })
+            .collect();
+        ranked.sort_by_shared(|a, b| {
+            a.0.cmp(&b.0)
+                .then_with(|| a.1.total_cmp(&b.1))
+                .then_with(|| a.2.cmp(&b.2))
+        });
+        ranked.into_iter().map(|(_, _, _, item)| item).collect()
+    }
+
+    /// Whether `city` stands at full loyalty and is losing none, so that a
+    /// project that adds loyalty has nothing to add.
+    pub(super) fn loyalty_is_safe(g: &Game, city: &crate::game::City) -> bool {
+        100.0 - city.loyalty < 5.0 && g.city_loyalty_per_turn(city) >= -f64::EPSILON
+    }
+
+    /// Every ordinary building `cid` can start, each with the price the
+    /// cheapest-first fallback ranks it by.
+    fn fallback_buildings(&self, g: &Game, pid: usize, cid: u32) -> Vec<(i64, Name)> {
+        g.rules
+            .buildings
+            .iter()
+            .filter(|(b, s)| {
+                !s.wonder
+                    && !self.fossil_power_excluded(&Item::Building { building: **b })
+                    && g.can_produce(pid, cid, &Item::Building { building: **b })
+                    && !Self::flood_barrier_saves_nothing(g, cid, s)
+            })
+            .map(|(b, s)| {
+                // The table's 80 is a Flood Barrier's price for one tile at the
+                // lowest sea: it stood ahead of a Library while costing 1,120.
+                let cost = if Self::holds_back_the_sea(s) {
+                    g.item_cost_for_city(pid, cid, &Item::Building { building: *b })
+                } else {
+                    s.cost
+                };
+                (cost as i64, *b)
+            })
+            .collect()
+    }
+
+    fn holds_back_the_sea(spec: &crate::rules::BuildingSpec) -> bool {
+        spec.effects
+            .get("protect_coastal_lowlands")
+            .copied()
+            .unwrap_or(0.0)
+            > 0.0
+    }
+
+    /// A Flood Barrier with no District and no Wonder left to save.
+    ///
+    /// The sea takes neither the City Center nor a tile twice, and the barrier
+    /// is charged for both, once to build and again every turn. All nine that
+    /// CIVVIS seats finished in 64 live games guarded nothing: six stood in
+    /// cities whose only dry lowland was the City Center (5,760 production and
+    /// 8 Gold a turn for each tile), three guarded bare land.
+    fn flood_barrier_saves_nothing(g: &Game, cid: u32, spec: &crate::rules::BuildingSpec) -> bool {
+        let city = &g.cities[&cid];
+        Self::holds_back_the_sea(spec)
+            && !city.owned_tiles.iter().any(|pos| {
+                *pos != city.pos
+                    && g.map.get(*pos).is_some_and(|tile| {
+                        tile.coastal_lowland > 0
+                            && !tile.submerged
+                            && (tile.district.is_some() || tile.wonder.is_some())
+                    })
             })
     }
 
@@ -1942,11 +2012,7 @@ impl BasicAi {
     /// (z -8.7) and earned 0.4 with Diplomacy closed.
     pub(crate) fn diplomacy_settles_the_game(g: &Game) -> bool {
         g.victory_conditions.diplomatic
-            && g.players
-                .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian)
-                .count()
-                >= 4
+            && g.players.iter().filter(|player| player.is_major()).count() >= 4
     }
 
     /// See `campus_before_the_army`: this city's first Campus, else the
@@ -2720,3 +2786,9 @@ mod tests;
 
 #[cfg(test)]
 mod campus_yields_to_diplomacy_tests;
+
+#[cfg(test)]
+mod loyal_city_project_tests;
+
+#[cfg(test)]
+mod flood_barrier_tests;

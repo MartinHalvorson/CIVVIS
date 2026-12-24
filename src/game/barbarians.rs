@@ -610,7 +610,7 @@ impl Game {
         let majors: Vec<&Player> = self
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .collect();
         let field = &self.barbarian_spec().barb_field_techs;
         let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);
@@ -749,11 +749,14 @@ impl Game {
             if !self.rules.is_passable(tile) || self.rules.is_water(tile) != want_sea {
                 return None;
             }
+            // A camp may raise its next Scout with a Builder beside it. A
+            // Trader is on its route and holds no tile.
             if self.city_at(position).is_some()
-                || self
-                    .unit_ids_at(position)
-                    .iter()
-                    .any(|unit| self.rules.units[self.units[unit].kind].class == "military")
+                || self.unit_ids_at(position).iter().any(|unit| {
+                    let unit = &self.units[unit];
+                    self.rules.units[unit.kind].class == "military"
+                        || (unit.owner != owner && unit.kind != "trader")
+                })
             {
                 return None;
             }

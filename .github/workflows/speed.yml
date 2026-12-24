@@ -94,7 +94,26 @@ jobs:
       actions: read
     env:
       CARGO_INCREMENTAL: 0
+      # ★ BOTH PROGRAMS WITHOUT LTO. The five games of a reading take 17 s and
+      # each program minutes to build, so the build is what this check costs.
+      # One runner, 2026-12-24 (#9434), two engines a day's merges apart: 212
+      # to 219 s a program with the profile's thin-local LTO, 175 and 179
+      # without. The games are a seventh slower in both programs alike, and
+      # the reading is the difference: -11.46% with, -11.24% without; one
+      # program against itself, -0.31% and -0.30%. The seconds a turn that the
+      # `ledger:` line prints are not comparable with rows from before this.
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # Build the same two pinned trees without downloading the repository's
       # full history (17 GB on the verification host). Fetching the baseline
       # explicitly makes it available even when it is outside this shallow tip.
@@ -109,6 +128,8 @@ jobs:
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       # Whether there is anything to measure is decided in
       # `.github/actions/paired-cost-scope`, shared with the baseline job. It
@@ -255,7 +276,18 @@ jobs:
     timeout-minutes: 45
     env:
       CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_CI_LTO: "off"
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # The candidate's checkout, then the baseline fetched into it, as
       # `paired-cost` does: the scope action is read from the candidate.
       - uses: actions/checkout@v4
@@ -269,6 +301,8 @@ jobs:
             /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
           ref: ${{ github.sha }}
           fetch-depth: 1
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       - name: Is there anything to measure?
         id: scope

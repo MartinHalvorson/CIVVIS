@@ -158,7 +158,7 @@ impl AdvancedAi {
         spared.extend(
             g.players
                 .iter()
-                .filter(|other| other.id != pid && !other.is_minor && !other.is_barbarian)
+                .filter(|other| other.id != pid && other.is_major())
                 // `edge-unit-rushes-from-the-capital`: the rush's target (every
                 // major before one is named) keeps the refusal too. `false`
                 // off the rush.

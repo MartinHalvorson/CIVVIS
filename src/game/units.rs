@@ -97,11 +97,16 @@ impl Game {
     pub(crate) fn spawn_unit(&mut self, kind: &str, owner: usize, pos: Pos) -> u32 {
         let spec = &self.rules.units[kind];
         if spec.class == "military" {
-            let best = self.players[owner]
-                .counters
-                .entry("strongest_unit_built".to_string())
-                .or_insert(0);
-            *best = (*best).max(spec.strength.round() as i64);
+            // An aircraft lends no city its strength. On 367 city-turns with
+            // an aircraft stronger than every other unit (4 logged games,
+            // 2026-12-24) counting it never gave the city's figure.
+            if spec.domain.as_deref() != Some("air") {
+                let best = self.players[owner]
+                    .counters
+                    .entry("strongest_unit_built".to_string())
+                    .or_insert(0);
+                *best = (*best).max(spec.strength.round() as i64);
+            }
             if spec.ranged_strength > 0.0 {
                 let best_ranged = self.players[owner]
                     .counters
@@ -186,6 +191,7 @@ impl Game {
             air_patrol: false,
             air_patrol_pos: None,
             bonus_moves: 0.0,
+            wonder_lore: 0,
             xp_bonus_pct: 0.0,
             levied_from: None,
             levied_until: 0,
@@ -210,9 +216,7 @@ impl Game {
         {
             u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
-        if kind == "apostle"
-            && self.empire_wonder_effect(owner, crate::name!("apostles_gain_martyr")) > 0.0
-        {
+        if kind == "apostle" && self.unit_modifier_grants_promotion(&u, "martyr") {
             u.promotions.insert(crate::name!("martyr"));
         }
         self.next_id += 1;
@@ -220,6 +224,7 @@ impl Game {
         let sight = spec.sight;
         self.occ.push(&self.map.tiles, pos, id);
         self.units.insert(id, u);
+        self.visit_wonders(id);
         self.reveal(owner, pos, sight);
         self.note_unit_created_moments(owner, kind);
         id
@@ -430,6 +435,7 @@ impl Game {
             .unwrap();
         self.occ.remove(&self.map.tiles, old, uid);
         self.occ.push(&self.map.tiles, pos, uid);
+        self.visit_wonders(uid);
         if !self.visibility_suppressed {
             let sight = self.unit_sight(uid);
             self.reveal(owner, pos, sight);

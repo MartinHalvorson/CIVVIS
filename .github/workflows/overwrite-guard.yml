@@ -42,6 +42,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       # The default pull_request checkout (the merge ref) rather than the PR
       # head: a branch cut before this guard existed has no tool in its tree,
       # and checking out head.sha made every such PR fail with exit 127 —
@@ -61,6 +71,8 @@ jobs:
           # archive history cannot exhaust the job before the audit runs.
           filter: blob:none
           fetch-depth: 0
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
 
       - name: Blame the deletions
         env:

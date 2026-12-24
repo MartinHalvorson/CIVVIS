@@ -115,7 +115,7 @@ fn quests_of_kind<'a>(
         .filter(|(minor, _)| {
             g.players
                 .get(**minor)
-                .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
+                .is_some_and(|state| state.alive && state.is_city_state())
         })
         .map(|(minor, quest)| (*minor, quest))
         .collect()
@@ -133,7 +133,7 @@ impl AdvancedAi {
         let rival = g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && player.id != pid)
+            .filter(|player| player.is_major() && player.id != pid)
             .map(|player| g.envoys_at(player.id, minor))
             .max()
             .unwrap_or(0);

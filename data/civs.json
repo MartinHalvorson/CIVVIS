@@ -287,7 +287,8 @@
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
     "contextual_modifiers": [
-      "mediterranean_colonies_extra_sight"
+      "mediterranean_colonies_extra_sight",
+      "mediterranean_colonies_ignore_embark_disembark_cost"
     ],
     "traits": [
       "expansionist",
@@ -489,6 +490,9 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
+    "contextual_modifiers": [
+      "knarr_ignore_embark_disembark_cost"
+    ],
     "note": "Knarr: Shipbuilding opens the ocean, and embarking costs no Movement. Thunderbolt of the North (Harald Hardrada): naval melee units raid the coast, at +50% production. Varangian Guard (the other Harald): levies cost 75% less, every unit 2 Gold less upkeep, and a levied unit's kill pays Faith, Science and Culture",
     "traits": [
       "aggressive_military"
@@ -583,7 +587,7 @@
       "happy_campus_scientist_gpp": 1,
       "happy_industrial_engineer_gpp": 1
     },
-    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts",
+    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts. Bannockburn (Robert): 2 more Movement and twice the Production for 10 turns after he declares a War of Liberation",
     "traits": [
       "science_major_civ"
     ]
@@ -774,7 +778,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better. Fall of Babylon (Cyrus): 2 more Movement for 10 turns after he declares a Surprise War",
     "traits": [
       "expansionist"
     ]
@@ -1432,7 +1436,7 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Its Production from being attacked and from liberating is not modelled yet",
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Citadel of Civilization (Curtin): twice the Production for 10 turns after another civilization declares war on him or he liberates a city",
     "traits": [
       "expansionist"
     ],
@@ -1502,6 +1506,9 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
+    "contextual_modifiers": [
+      "gitarja_religious_no_embark_disembark_cost"
+    ],
     "note": "Great Nusantara: naval units can be bought with Faith, Entertainment Complexes on the coast give +1 Amenity, and every two Coast tiles beside a Campus, Holy Site, Theater Square or Industrial Zone pay 1",
     "traits": [
       "religious_major_civ"

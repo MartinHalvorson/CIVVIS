@@ -1835,6 +1835,40 @@ class DownloadCleanupTests(unittest.TestCase):
             subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 
+    def test_a_refresh_switches_gits_own_maintenance_off(self):
+        """Several at once filled a disk; `maintain` is the one that compacts."""
+        def config(repo, *args):
+            return subprocess.run(["git", "-C", str(repo), "config", "--local", *args],
+                                  capture_output=True, text=True).stdout.strip()
+
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve() / "repo"
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            self.commit_a_pack(repo, 0)
+            # No remote, so the fetch fails: the settings are made all the same.
+            self.assertIn("fetch_error", collab.refresh_repository(repo))
+            self.assertEqual(config(repo, "--get", "maintenance.auto"), "false")
+            self.assertEqual(config(repo, "--get", "gc.auto"), "0")
+            # A worktree's commit reads the clone's settings.
+            tree = repo.parent / "tree"
+            subprocess.run(["git", "-C", str(repo), "worktree", "add", "-q", str(tree)], check=True)
+            (tree / "file").write_text("changed\n", encoding="utf-8")
+            traced = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                 "commit", "-q", "-a", "-m", "one"], check=True, capture_output=True, text=True,
+                env={**os.environ, "GIT_TRACE": "1"}).stderr
+            self.assertIn("commit", traced)
+            self.assertNotRegex(traced, r"maintenance run|gc --auto")
+
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            config(repo, "gc.auto", "500")
+            self.assertEqual(collab.switch_off_automatic_maintenance(repo / ".git"), [])
+            self.assertEqual(config(repo, "--get", "gc.auto"), "500", "a chosen value stays")
+
+    def test_a_config_nobody_can_write_stops_nothing(self):
+        with mock.patch.object(collab, "run", side_effect=collab.CommandError("No space left on device")):
+            self.assertEqual(collab.switch_off_automatic_maintenance(Path("nowhere")), [])
+
     def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
         with tempfile.TemporaryDirectory() as temporary, \
                 mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
@@ -2054,7 +2088,7 @@ class RulesPinCollisionTests(unittest.TestCase):
     """Two changes to the rules data both move one pinned line. That is not
     two writers on the same work, and it is not reported as a collision."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
 
     def ranges(self, patch: str, path: str = FILE):
         rows = [{"filename": path, "patch": patch}]
@@ -2151,7 +2185,7 @@ class RulesPinCollisionTests(unittest.TestCase):
             advisories = []
             errors = collab.validate_pr(
                 pr("agent/render-win-02/codex-47/re-pin-20261213T000000Z-abcd",
-                   body(paths="`src/rules/tests.rs`"), draft=False),
+                   body(paths=f"`{self.FILE}`"), draft=False),
                 files=[self.FILE], commit_subjects=["Re-pin"], ranges=ours,
                 other_ranges={41: others}, advisories=advisories,
             )
@@ -2166,7 +2200,7 @@ class RulesPinCollisionTests(unittest.TestCase):
         plain = {self.FILE: collab.patch_base_ranges(rules_pin_patch("Mine."))}
         errors, _ = refusals(plain, plain)
         self.assertEqual(len(errors), 1)
-        self.assertIn("edits collide with PR #41 on the same lines of src/rules/tests.rs", errors[0])
+        self.assertIn(f"edits collide with PR #41 on the same lines of {self.FILE}", errors[0])
 
 
 class HunkTests(unittest.TestCase):
@@ -4459,6 +4493,114 @@ class KeepableGateTests(unittest.TestCase):
         self.asked.assert_not_called()
 
 
+class MainBeforeRunTests(unittest.TestCase):
+    """What `ship` takes a gate run to have tested while the job that says so
+    waits for a runner.
+
+    c0 .. c8 are `main`, a commit every ten minutes from 12:00Z; the task
+    changes a.txt, c5 changes b.txt and every other one c.txt.
+    """
+
+    RUN = "https://github.test/o/r/actions/runs/{}/job/{}"
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temporary.cleanup)
+        self.repo = Path(self.temporary.name)
+        self.git("init", "--quiet", "-b", "main")
+        for name in ("a.txt", "b.txt", "c.txt"):
+            (self.repo / name).write_text("old\n")
+        self.main = [self.commit("c0", "12:00")]
+        for index in range(1, 9):
+            (self.repo / ("b.txt" if index == 5 else "c.txt")).write_text(f"main {index}\n")
+            self.main.append(self.commit(f"c{index}", f"{12 + index // 6}:{index % 6}0"))
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.git("checkout", "--quiet", "-b", "task", self.main[0])
+        (self.repo / "a.txt").write_text("the task\n")
+        self.head = self.commit("the task", "12:25")
+
+    def git(self, *args, at="12:00"):
+        when = f"2026-12-24T{at}:00+00:00"
+        return subprocess.run(
+            ("git", "-C", str(self.repo), "-c", "user.name=Fixture",
+             "-c", "user.email=fixture@example.invalid", *args),
+            check=True, text=True, capture_output=True,
+            env={**os.environ, "GIT_AUTHOR_DATE": when, "GIT_COMMITTER_DATE": when}).stdout.strip()
+
+    def commit(self, message, at):
+        self.git("add", "--all")
+        self.git("commit", "--quiet", "-m", message, at=at)
+        return self.git("rev-parse", "HEAD")
+
+    def row(self, name, status="QUEUED", *, run=11, job=1, conclusion=""):
+        return {"name": name, "status": status, "conclusion": conclusion,
+                "startedAt": "2026-12-24T12:31:00Z", "detailsUrl": self.RUN.format(run, job)}
+
+    def answering(self, began, returncode=0):
+        """GitHub, for a run that began at `began` and has pinned no notice."""
+        real = collab.run
+
+        def run(args, **options):
+            if args[0] != "gh":
+                return real(args, **options)
+            self.asked.append(args[2])
+            said = "[]" if "annotations" in args[2] else began
+            return subprocess.CompletedProcess(args, returncode, stdout=said, stderr="")
+
+        self.asked = []
+        return mock.patch.object(collab, "run", run)
+
+    def ask(self, began="2026-12-24T12:31:00Z\n", *, first="QUEUED", returncode=0, rows=None):
+        gate = self.row("cargo-test")
+        rows = [gate, self.row(collab.TESTED_MAIN_JOB, first, job=2)] if rows is None else rows
+        with self.answering(began, returncode):
+            return collab.main_before_run(self.repo, rows, gate)
+
+    def test_it_is_main_two_minutes_before_the_run_began(self):
+        self.assertEqual(self.ask("2026-12-24T12:33:00Z\n"), self.main[3])
+        self.assertEqual(self.asked, [f"repos/{collab.REPOSITORY}/actions/runs/11"])
+        # c3 is a minute old here, so the run may have been merged before it.
+        self.assertEqual(self.ask("2026-12-24T12:31:00Z\n"), self.main[2])
+        self.assertEqual(self.ask(first="IN_PROGRESS"), self.main[2])
+
+    def test_a_run_whose_first_job_is_done_is_not_guessed_at(self):
+        """It had the chance to say, and did not."""
+        self.assertIsNone(self.ask(first="COMPLETED"))
+        self.assertIsNone(self.ask(first=""))
+        self.assertIsNone(self.ask(rows=[self.row("cargo-test")]))
+        self.assertIsNone(self.ask(rows=[self.row(collab.TESTED_MAIN_JOB, run=12, job=2)]))
+        self.assertEqual(self.asked, [])
+
+    def test_a_run_whose_start_is_not_known_is_not_guessed_at(self):
+        for began, returncode in (("", 0), ("null\n", 0), ("2026-12-24T12:31:00", 0),
+                                  ("2026-12-24T12:31:00Z\n", 1), ("2020-01-01T00:00:00Z", 0)):
+            with self.subTest(began=began, returncode=returncode):
+                self.assertIsNone(self.ask(began, returncode=returncode))
+
+    def keep(self, first, *, began="2026-12-24T12:31:00Z\n"):
+        rows = [self.row(name) for name in collab.REQUIRED_CHECKS]
+        rows.append(self.row(collab.TESTED_MAIN_JOB, first, job=2))
+        request = {"headRefOid": self.head, "mergeStateStatus": "CLEAN", "statusCheckRollup": rows}
+        with self.answering(began):
+            return collab.keepable_gate(self.repo, request, self.head)
+
+    def test_a_run_that_waits_for_a_runner_is_kept(self):
+        self.assertEqual(self.keep("QUEUED"),
+                         "its gate is running against main 6 commits ago, none of which "
+                         "touches this task's files")
+        self.assertIsNone(self.keep("COMPLETED"))
+
+    def test_the_commits_since_are_held_to_the_same_rules(self):
+        with mock.patch.object(collab, "GATE_KEEP_LIMIT", 5):
+            self.assertIsNone(self.keep("QUEUED"))
+            self.assertIsNotNone(self.keep("QUEUED", began="2026-12-24T12:43:00Z"))
+        self.git("checkout", "--quiet", "--detach", self.main[0])
+        (self.repo / "b.txt").write_text("the task changes what c5 does\n")
+        self.head = self.commit("the task", "12:25")
+        self.assertIsNone(self.keep("QUEUED"))
+        self.assertIsNotNone(self.keep("QUEUED", began="2026-12-24T12:53:00Z"))
+
+
 class GateTestedMainTests(unittest.TestCase):
     """Reading back the notice in which a gate run names the `main` it tested."""
 
@@ -5254,12 +5396,29 @@ class MergeAuthorTests(unittest.TestCase):
         self.assertEqual(write.call_args.args[2], {
             "merge_method": "squash", "sha": "h",
             "commit_title": "Title (#7)", "commit_message": "Body"})
-        # And auto-merge is armed with them, before the command is run.
-        source = Path(collab.__file__).read_text()
-        arming = source.index('arm += ["--subject", worded[0], "--body", worded[1]]')
-        self.assertLess(source.index("worded = squash_message(pr)"), arming)
-        self.assertLess(arming, source.index("armed = run(", arming))
-        self.assertLess(source.index("armed = run(", arming) - arming, 400)
+
+    def test_auto_merge_is_armed_with_the_message_and_the_address(self):
+        address = "123+some-bot@users.noreply.github.com"
+        words = ["--subject", "Title (#7)", "--body", "What changed"]
+        for codes, armed, sent in (
+                # An account that will not take the address may still merge.
+                ([0], True, [True]), ([1, 0], True, [True, False]),
+                ([1, 1], False, [True, False])):
+            with self.subTest(codes=codes), \
+                 patch.object(collab, "merge_author_email", return_value=address), \
+                 patch.object(collab, "run", side_effect=[
+                     subprocess.CompletedProcess([], code) for code in codes]) as run:
+                shipment = collab.Shipment(
+                    Path("/repo"), "branch", collab.build_parser().parse_args(["ship"]))
+                shipment.pr = {"number": 7, "title": "Title", "body": "What changed"}
+                shipment.arm_auto_merge()
+                self.assertIs(shipment.auto_merge_armed, armed)
+                commands = [call.args[0] for call in run.call_args_list]
+                self.assertEqual([address in command for command in commands], sent)
+                for command in commands:
+                    at = command.index("--subject")
+                    self.assertEqual(command[at:at + 4], words)
+                    self.assertIn("--auto", command)
 
     def test_a_refusal_or_an_unknown_address_falls_back_to_the_plain_merge(self):
         collab._MERGE_AUTHOR_EMAIL = ""
@@ -6474,10 +6633,10 @@ class RedOnMainTests(unittest.TestCase):
            "html_url": "https://github.test/o/r/actions/runs/77"}
     JOBS = {"jobs": [
         {"name": "scope", "conclusion": "success", "steps": []},
-        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+        {"name": "repository-ratchets", "conclusion": "failure", "steps": [
             {"name": "Run actions/checkout@v4", "conclusion": "success"},
             {"name": "Test the repository tooling", "conclusion": "failure"},
-            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Check generated evaluation status", "conclusion": "skipped"},
             {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
     ]}
 
@@ -6496,25 +6655,11 @@ class RedOnMainTests(unittest.TestCase):
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.red_on_main(), asked
 
-    @staticmethod
-    def gate(rust="success", **failed):
-        """The jobs of a run of `tests.yml` whose crate check concluded `rust`."""
-        jobs = [{"name": "rust-warnings", "conclusion": "failure" if rust == "failure" else "success", "steps": [
-            {"name": "Decide whether this change needs Rust validation", "conclusion": "success"},
-            {"name": "The crate compiles without warnings", "conclusion": rust}]}]
-        for name, step in failed.items():
-            jobs.append({"name": name.replace("_", "-"), "conclusion": "failure",
-                         "steps": [{"name": step, "conclusion": "failure"}]})
-        return 0, {"jobs": jobs}
-
     def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
         green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
-        lines, asked = self.ask({"/workflows/": green, "/runs/77/jobs": self.gate()})
+        lines, asked = self.ask({"/workflows/": green})
         self.assertEqual(lines, [])
-        # And once more for the jobs of the gate's run, which say whether it
-        # tested Rust.
-        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS) + 1)
-        self.assertIn("/actions/runs/77/jobs", asked.pop())
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
         for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
             self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
             # The newest finished run of a push to main: one still running is
@@ -6522,91 +6667,69 @@ class RedOnMainTests(unittest.TestCase):
             for said in ("branch=main", "event=push", "status=completed", "per_page="):
                 self.assertIn(said, path)
 
-    def gate_runs(self, *runs):
-        """`red_on_main` with `runs` of the gate, newest first, each a
-        `(conclusion, answer about its jobs)`; the other workflow is green."""
+    def runs(self, *conclusions):
+        """`red_on_main` with these runs of the gate, newest first."""
         listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
-                  for n, (said, _) in enumerate(runs)]
-        return self.ask({
-            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
-            **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
+                  for n, said in enumerate(conclusions)]
+        return self.ask({"/workflows/tests.yml/": (0, {"workflow_runs": listed}), "/jobs": (0, self.JOBS)})
 
-    def test_a_green_run_that_tested_no_rust_does_not_hide_a_red_one_that_did(self):
-        """A merge that changes nothing Rust reads does not run the suite
-        again, so its run says nothing about it."""
-        untested, passed = self.gate("skipped"), self.gate()
-        broken = self.gate(rust_unit_tests_second="Run the other share of the library's unit tests",
-                           cargo_test="Every other job of this gate passed")
-        lines, _ = self.gate_runs(("success", untested), ("success", untested), ("failure", broken), ("success", passed))
-        (line,) = lines
-        self.assertTrue(line.startswith(
-            'note: main is red: rust-unit-tests-second at "Run the other share of the library\'s unit tests", '
-            'cargo-test at "Every other job of this gate passed" failed on 222222222 '), line)
+    def test_the_runs_a_later_merge_replaced_are_passed_over(self):
+        """`main` runs its gate once at a time, so most of its finished runs
+        are cancelled ones, the newest of them too, and hide no fault."""
+        (line,), asked = self.runs("cancelled", "cancelled", "failure", "cancelled", "failure", "cancelled", "success", "success")
+        self.assertIn(" failed on 222222222 ", line)
         self.assertIn("why --run 102` says what failed", line)
+        self.assertEqual([path for path in asked if "/jobs" in path], [f"repos/{collab.REPOSITORY}/actions/runs/102/jobs?per_page=100"])
+        # A red run is about every merge since the last that passed.
+        self.assertIn("The last commit that passed is 666666666: `git log --oneline 666666666..222222222` lists ", line)
 
-    def test_the_newest_run_that_tested_rust_is_the_answer(self):
-        untested, passed = self.gate("skipped"), self.gate()
-        broken = self.gate(cargo_test="Run the library's unit tests")
-        site = self.gate("skipped", published_build="The publish pipeline's own tests")
-        for runs, read in (
-            # Repaired since: the failure before it is over.
-            ([("success", untested), ("success", passed), ("failure", broken)], 2),
-            # The site failed on a push that tested no Rust and has passed
-            # since; the run before it tested Rust and passed.
-            ([("success", untested), ("failure", site), ("success", passed)], 3),
-            # A cancelled run is no verdict either way, and is not read.
-            ([("success", untested), ("cancelled", broken), ("success", passed)], 2),
-            # Rust passed where the site failed.
-            ([("success", untested), ("failure", self.gate(published_build="The publish pipeline's own tests"))], 2),
-            # Nothing listed tested Rust, or GitHub stopped answering.
-            ([("success", untested)] * 3, 3),
-            ([("success", untested), ("failure", (1, None))], 2),
-            ([("success", (0, {"jobs": []})), ("failure", broken)], 1),
-        ):
-            with self.subTest(runs=[said for said, _ in runs], read=read):
-                lines, asked = self.gate_runs(*runs)
-                self.assertEqual(lines, [])
-                self.assertEqual(sum("/jobs" in path for path in asked), read)
+    def test_the_newest_verdict_is_the_answer(self):
+        for conclusions in (["success", "failure"], ["cancelled", "success", "failure"], ["cancelled"] * 3, ["timed_out", "success"]):
+            with self.subTest(conclusions=conclusions):
+                lines, asked = self.runs(*conclusions)
+                self.assertEqual((lines, len(asked)), ([], len(collab.MAIN_WORKFLOWS)))
 
-    def test_a_crate_that_does_not_compile_was_tested(self):
-        (line,), _ = self.gate_runs(("success", self.gate("skipped")), ("failure", self.gate("failure")))
-        self.assertIn('main is red: rust-warnings at "The crate compiles without warnings" failed on 111111111', line)
+    def test_with_no_green_run_listed_none_is_named(self):
+        (line,), _ = self.runs("failure", "cancelled", "failure")
+        self.assertNotIn("git log", line)
+        self.assertIn("failed on 000000000 ", line)
 
-    def test_the_step_that_says_rust_was_tested_is_the_gates(self):
-        """By the names the workflow gives them, and skipped exactly when
-        the change needs no Rust."""
-        workflow = (Path(collab.__file__).resolve().parent.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
-        job, step = collab.RUST_TESTED_BY
-        body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  published-build:\n", 1)[0]
-        self.assertIn(f"      - name: {step}\n", body)
-        after = [line for line in body.split(f"      - name: {step}\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
-        self.assertEqual(after[0], "        if: steps.scope.outputs.rust_gate == 'true'")
+    def test_enough_runs_are_read_to_find_a_verdict_among_the_replaced(self):
+        """At worst ten merges shared one run in the hours this was reckoned
+        from (2026-12-24)."""
+        self.assertGreaterEqual(collab.MAIN_RUNS_READ, 40)
+        self.assertLessEqual(collab.MAIN_RUNS_READ, 100, "GitHub lists a hundred at most")
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
-            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "id": 78, "conclusion": "success"}]}),
-            "/runs/78/jobs": self.gate(), "/runs/77/jobs": (0, self.JOBS)})
+            "/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]}), "/runs/77/jobs": (0, self.JOBS)})
         (line,) = lines
         self.assertTrue(line.startswith(
-            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            'note: main is red: repository-ratchets at "Test the repository tooling" '
             "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
         self.assertIn("that repair is worth a task of its own", line)
         self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
         self.assertNotIn("scope", line)
-        self.assertEqual(len(asked), 4)
+        self.assertEqual(len(asked), 2)
 
-    def test_both_workflows_red_are_both_said(self):
+    def test_two_red_workflows_are_both_said(self):
         red = (0, {"workflow_runs": [self.RUN]})
-        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        with patch.object(collab, "MAIN_WORKFLOWS", ("other.yml", "tests.yml")):
+            lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
         self.assertEqual(len(lines), 2)
 
+    def test_the_workflows_read_are_those_that_check_a_merge(self):
+        """Each starts on a push to `main`. One that stopped would keep its
+        last verdict there for good."""
+        workflows = Path(collab.__file__).resolve().parent.parent / ".github/workflows"
+        for name in collab.MAIN_WORKFLOWS:
+            text = (workflows / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+            self.assertRegex(text, r"\n  push:\n    branches: \[main\]\n")
+
     def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
-        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        lines, _ = self.ask({"/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]})})
         (line,) = lines
-        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+        self.assertIn("main is red: tests.yml failed on 012345678", line)
 
     def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
         for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
@@ -7863,11 +7986,11 @@ class RulesPinSettlementTests(unittest.TestCase):
     `ship` settles it: both entries kept, the value computed from the merged
     data. The repositories here are real ones, merged by Git."""
 
-    FILE = "src/rules/tests.rs"
+    FILE = collab.RULES_PIN_FILE
     TABLE = (
         "pub const DATA_FILES: [(&str, &str); 2] = [\n"
-        '    ("units", include_str!("../data/units.json")),\n'
-        '    ("terrains", include_str!("../data/terrains.json")),\n'
+        '    ("units", include_str!("../../../data/units.json")),\n'
+        '    ("terrains", include_str!("../../../data/terrains.json")),\n'
         "];\n"
     )
     HEAD_OF_FILE = "#[test]\nfn an_older_test() {\n    check(1);\n}\n\n"
@@ -7909,9 +8032,9 @@ class RulesPinSettlementTests(unittest.TestCase):
         self.git(root.parent, "init", "--initial-branch=main", str(root))
         self.git(root, "config", "user.email", "merge@example.invalid")
         self.git(root, "config", "user.name", "Merge Test")
-        (root / "src" / "rules").mkdir(parents=True)
+        (root / "crates" / "civvis-rules" / "src" / "rules").mkdir(parents=True)
         (root / "data").mkdir()
-        (root / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
+        (root / "crates" / "civvis-rules" / "src" / "rules.rs").write_text(self.TABLE, encoding="utf-8")
         (root / "data" / "units.json").write_text('{"warrior": {"cost": 40}}\n', encoding="utf-8")
         (root / "data" / "terrains.json").write_text('{"grass": {"food": 2}}\n', encoding="utf-8")
         self.seed = self.pinned_file(root)

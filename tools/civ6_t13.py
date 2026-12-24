@@ -21,11 +21,14 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
   (`civ6_hotseat.py --civvis-seats 2`), each by its own decider, with no AI
   bonuses (`--agent-cheat-level` is not given);
 - seats 2-5: Civ VI's own AI, all four playing the deal's test: Firaxis'
-  own AI (`stock`), or Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15
-  or RHAI v5.222 Beta (`--rival-mods`; the versions are the pins in
-  `rival_mods`). The first four give the AI no bonus. The difficulty mods,
-  Dootoon's AI 2024 and AI Booster (bonuses by their Workshop pages) are left
-  out. RHAI v5.222 Beta is the one exception, and it is marked. Operator
+  own AI (`stock`), or Real Strategy v2.3.1, RHAI v3.2.8, AI+ of 2019-03-15,
+  RHAI v5.222 Beta, or either RHAI with its bonuses taken out
+  (`--rival-mods`; the versions are the pins in `rival_mods`). The difficulty
+  mods, Dootoon's AI 2024 and AI Booster (bonuses by their Workshop pages) are
+  left out. Both RHAI releases hand their AI bonuses at Prince too
+  (`docs/CHEAT_SCALE.md`, counted 2026-12-24; v3 was thought to give none), so
+  the two builds without them joined the same day (operator: "yes non
+  cheating RHAI should be on the table"). V5 as published is marked. Operator
   2026-12-10: "please make sure the most recent versions of each mod are the
   ones being tested. rhai i know has one from the last few weeks". Told that
   V5 buys Settlers by script at 65% of the game's gold price (50% for the
@@ -34,8 +37,9 @@ lists 80 times and changes the war operations, behaviour trees, unit roles,
 - every seat at Prince, where the game hands nobody anything; 6P Continents,
   Small, Online speed, the speed's 250 turns, random leaders.
 
-The deal goes round a cycle of 60: the test changes every game (Firaxis AI,
-Real Strategy, RHAI v3, AI+, RHAI v5), the victory switches every five (every victory,
+The deal goes round a cycle of 84: the test changes every game (Firaxis AI,
+Real Strategy, RHAI v3, AI+, RHAI v5, then v3 and v5 without their bonuses),
+the victory switches every seven (every victory,
 Diplomatic off, Diplomatic and Religious off, Diplomatic off: 1/4, 1/2,
 1/4), and the #2 every game. Every (test, switches, #2) is in it once, and
 the next deal is the first in the cycle with the fewest finished tables, so
@@ -110,11 +114,12 @@ TESTS = (
     # so the wins by player say which RHAI they beat.
     *(Test(name, rival_mods.REGISTRY[name].label, (name,)) for name in ("real-strategy", "rhai", "ai-plus")),
     # RHAI V5 hands its AI a Settler discount (see the docstring), so its name
-    # says so: the only test here whose AI gets something the game does not
-    # give it.
+    # says so.
     Test("rhai-5", rival_mods.REGISTRY["rhai-5"].label + " (Settler discount)", ("rhai-5",)),
+    # Both RHAI releases without what they hand only their AI players.
+    *(Test(name, rival_mods.REGISTRY[name].label, (name,)) for name in ("rhai-fair", "rhai-5-fair")),
 )
-#: The tests whose AI gets a bonus. The operator chose them knowing that.
+#: The test whose name marks its AI's discount. The operator chose it knowing that.
 DISCOUNTED = ("rhai-5",)
 #: The victories switched off, a quarter each: every victory, Diplomatic off
 #: twice, Diplomatic and Religious off.
