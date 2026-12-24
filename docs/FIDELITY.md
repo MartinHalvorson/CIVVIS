@@ -4964,7 +4964,22 @@ none:
 | Menelik | 213 | 0 Rock-Hewn Churches |
 | Gitarja | 106 | 1 Kampung |
 
-SIMRESULT
+Of 240 logged boards of 16 such leaders, 16 give another order, to Moai, Ice Hockey
+Rinks and Mekewaps in place of Mines and Farms. The Inca's do not change there:
+they owned one or two bare hills beside Mountains a game.
+
+Six such leaders on 480 matched simulated maps, with the live gene list (Inca,
+Netherlands, Cree, Indonesia, Canada, Egypt):
+
+- together they earn 1 to 2% more Culture from turn 80 on, and no yield falls;
+- the Inca earn 3 to 5% more Food and Population;
+- Indonesia won 96 of the 480 maps before and 80 after, and 52 and 36 of an earlier
+  240. With the new price for Indonesia alone, on 695 of those maps, it won 144
+  before and 132 after (z -1.1) with a slightly larger economy, so most of that loss
+  is its rivals' gain.
+
+Pricing every improvement this way, not only the unique ones, was tried and dropped:
+Science fell 1% at turns 120 to 140 and nothing rose.
 
 The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
 Culture is the city's and not the plot's.
