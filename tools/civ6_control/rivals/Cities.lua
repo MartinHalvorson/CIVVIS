@@ -29,18 +29,52 @@ local function cityTypes()
     end
 end
 
--- What to look for in a city that has nothing under way, by the rival's lane.
+-- What to look for in a city that has nothing under way, by the rival's lane and stage.
 local schools = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"}
 local cityPlans = {
+    moonshot = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
+        "BUILDING_WORKSHOP", "BUILDING_FACTORY", "BUILDING_COAL_POWER_PLANT",
+        "BUILDING_FOSSIL_FUEL_POWER_PLANT", "BUILDING_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"},
     tourist = {"BUILDING_AMPHITHEATER", "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "DISTRICT_THEATER",
         "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_BROADCAST_CENTER", "BUILDING_RESEARCH_LAB",
         "BUILDING_WORKSHOP"},
-    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS",
-        "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP"},
+    holy = {"BUILDING_SHRINE", "BUILDING_TEMPLE", "DISTRICT_HOLY_SITE", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY",
+        "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP"},
+    swing = {"BUILDING_CONSULATE", "BUILDING_CHANCERY", "DISTRICT_DIPLOMATIC_QUARTER", "BUILDING_LIBRARY",
+        "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP", "BUILDING_FACTORY",
+        "DISTRICT_INDUSTRIAL_ZONE"},
+    siege = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "BUILDING_WORKSHOP", "BUILDING_FACTORY",
+        "BUILDING_BARRACKS", "BUILDING_STABLE", "BUILDING_ARMORY", "BUILDING_MILITARY_ACADEMY",
+        "DISTRICT_CAMPUS", "DISTRICT_INDUSTRIAL_ZONE", "BUILDING_RESEARCH_LAB"},
+    score = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_AMPHITHEATER", "DISTRICT_THEATER",
+        "BUILDING_RESEARCH_LAB", "BUILDING_WORKSHOP", "BUILDING_FACTORY", "DISTRICT_INDUSTRIAL_ZONE",
+        "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "BUILDING_BROADCAST_CENTER"},
 }
-local otherPlan = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
-    "BUILDING_WORKSHOP", "BUILDING_FACTORY"}
-local neighborYield = {DISTRICT_CAMPUS = "YIELD_SCIENCE", DISTRICT_THEATER = "YIELD_CULTURE"}
+local stagePlans = {
+    INDUSTRY = {"BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "BUILDING_WORKSHOP", "BUILDING_FACTORY",
+        "BUILDING_COAL_POWER_PLANT", "BUILDING_FOSSIL_FUEL_POWER_PLANT", "BUILDING_POWER_PLANT",
+        "DISTRICT_INDUSTRIAL_ZONE", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"},
+    TOUR = {"BUILDING_AMPHITHEATER", "BUILDING_MUSEUM_ART", "BUILDING_MUSEUM_ARTIFACT", "BUILDING_BROADCAST_CENTER",
+        "DISTRICT_THEATER", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB",
+        "BUILDING_WORKSHOP", "BUILDING_FACTORY"},
+    AIR = {"BUILDING_AIRPORT", "BUILDING_HANGAR", "DISTRICT_AERODROME", "BUILDING_MILITARY_ACADEMY",
+        "BUILDING_ARMORY", "BUILDING_LIBRARY", "BUILDING_UNIVERSITY", "BUILDING_WORKSHOP", "BUILDING_FACTORY",
+        "DISTRICT_INDUSTRIAL_ZONE", "DISTRICT_CAMPUS", "BUILDING_RESEARCH_LAB"},
+}
+local function lanePlan(lane, job)
+    if lane == "moonshot" and job == "INDUSTRY" then return stagePlans.INDUSTRY end
+    if lane == "tourist" and job == "TOUR" then return stagePlans.TOUR end
+    if lane == "siege" and job == "AIR" then return stagePlans.AIR end
+    return cityPlans[lane] or cityPlans.moonshot
+end
+local neighborYield = {
+    DISTRICT_CAMPUS = "YIELD_SCIENCE",
+    DISTRICT_THEATER = "YIELD_CULTURE",
+    DISTRICT_HOLY_SITE = "YIELD_FAITH",
+    DISTRICT_INDUSTRIAL_ZONE = "YIELD_PRODUCTION",
+    DISTRICT_HARBOR = "YIELD_GOLD",
+    DISTRICT_COMMERCIAL_HUB = "YIELD_GOLD",
+}
 local laserStations = {"PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"}
 
 -- The first question is whether the city could ever make it, the second whether it
@@ -66,11 +100,12 @@ local function lowland(plot)
 end
 local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
+    local yieldRow = yield and GameInfo.Yields and GameInfo.Yields[yield]
     local best, highest, most
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot and (not fits or fits(plot)) then
-            local worth = read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, GameInfo.Yields[yield].Index)
+            local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
             if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
                 best, highest, most = plot, height, worth
@@ -83,14 +118,14 @@ local function districtOrder(player, city, row, yield, fits)
     return order
 end
 
-local function nextOrder(player, city, queue, plan, settled)
+local function nextOrder(player, city, queue, plan, settled, job)
     local has = {}
     for _, district in city:GetDistricts():Members() do has[districtBase[district:GetType()]] = true end
     for _, name in ipairs(plan) do
         for _, choice in ipairs(cityChoices[name] or {}) do
             if choice.kind == "BUILDING" then
                 if canMake(queue, choice.row) then return buildOrder(choice.row, "BUILDING") end
-            elseif settled and not has[name] and canMake(queue, choice.row) then
+            elseif (settled or (job == "FOUND" and name == "DISTRICT_HOLY_SITE")) and not has[name] and canMake(queue, choice.row) then
                 local order = districtOrder(player, city, choice.row, neighborYield[name])
                 if order then return order end
             end
@@ -98,19 +133,23 @@ local function nextOrder(player, city, queue, plan, settled)
     end
 end
 
--- Work that can wait for a school: walls, wonders, Encampments, city projects and,
--- in peace, soldiers. The game keeps what a city has already put into it. The Statue
--- of Liberty never waits: its four points can win the game.
-local function canWait(hash, atWar)
+-- Work that can wait for a school: walls, wonders, Encampments (except in the
+-- domination lane), city projects and, in peace, soldiers (except in siege).
+-- The game keeps what a city has already put into it. The Statue of Liberty
+-- never waits: its four points can win the game.
+local function canWait(hash, atWar, lane)
     local row = GameInfo.Buildings[hash]
     if row and row.BuildingType == "BUILDING_STATUE_LIBERTY" then return false end
-    if row then return row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 or row.PrereqDistrict == "DISTRICT_ENCAMPMENT" end
+    if row then
+        if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end
+        return lane ~= "siege" and row.PrereqDistrict == "DISTRICT_ENCAMPMENT"
+    end
     row = GameInfo.Districts[hash]
-    if row then return row.DistrictType == "DISTRICT_ENCAMPMENT" end
+    if row then return lane ~= "siege" and row.DistrictType == "DISTRICT_ENCAMPMENT" end
     row = GameInfo.Projects[hash]
     if row then return not row.SpaceRace end
     row = GameInfo.Units[hash]
-    return row ~= nil and not atWar and (row.Combat or 0) > 0
+    return row ~= nil and not atWar and lane ~= "siege" and (row.Combat or 0) > 0
 end
 
 -- A completed but pillaged Spaceport needs work before it can launch.
@@ -241,7 +280,7 @@ end
 
 -- As many Builders as there is such land for, counting the work of those it has and
 -- those under way, in the cities with the most of it.
-local function sendBuilders(player, taken, atWar)
+local function sendBuilders(player, taken, atWar, lane)
     local builder = GameInfo.Units.UNIT_BUILDER
     if not builder then return end
     -- The game wants to know a unit's formation as well when it is asked for one.
@@ -260,7 +299,7 @@ local function sendBuilders(player, taken, atWar)
         local now = queue:GetCurrentProductionTypeHash()
         work = work + bare
         if now == builder.Hash then work = work - builder.BuildCharges end
-        if bare > 0 and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar)) then
+        if bare > 0 and not taken[city:GetID()] and (not now or now == 0 or canWait(now, atWar, lane)) then
             rows[#rows+1] = {city = city, queue = queue, bare = bare}
         end
     end
@@ -334,7 +373,7 @@ end
 -- Only a Temple lets a city train Apostles, and only an Apostle can launch the
 -- Inquisition that wins its own cities back. Every founder gets one Temple, in the
 -- most productive city that can start it.
-local function firstTemple(player, taken, atWar)
+local function firstTemple(player, taken, atWar, lane)
     local own = read(read(player, "GetReligion"), "GetReligionTypeCreated", -1)
     local faith = own >= 0 and GameInfo.Religions[own]
     if not faith or faith.Pantheon then return end
@@ -345,7 +384,7 @@ local function firstTemple(player, taken, atWar)
         for _, choice in ipairs(cityChoices.BUILDING_TEMPLE or {}) do
             local row = choice.row
             if current == row.Hash or read(buildings, "HasBuilding", false, row.Index) then return end
-            local free = not current or current == 0 or canWait(current, atWar)
+            local free = not current or current == 0 or canWait(current, atWar, lane)
             local rate = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
             if free and not taken[city:GetID()] and rate > pace and canMake(queue, row) then
                 best, order, pace = city, buildOrder(row, "BUILDING"), rate
@@ -363,16 +402,16 @@ end
 -- eight points before that, work that can wait gives way to the project that scores,
 -- in up to half of the cities.
 local contests = {"PROJECT_SEND_AID", "PROJECT_TRAIN_ATHLETES", "PROJECT_TRAIN_ASTRONAUTS", "PROJECT_DECOMMISSION_COAL_POWER_PLANT"}
--- How many points the strongest rival it has met is short of a diplomatic win, and
--- whether that rival is ahead of this one.
+-- How many points the strongest rival it has met is short of a diplomatic win,
+-- whether that rival is ahead of this one, and whether Diplomatic Victory is enabled.
 local function votesLeft(player, diplo)
-    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, false end
+    if not Game.IsVictoryEnabled("VICTORY_DIPLOMATIC") then return math.huge, false, false end
     local function points(who) return read(read(who, "GetStats"), "GetDiplomaticVictoryPoints", 0) end
     local goal, most = tonumber(GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED) or 20, 0
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetTeam() ~= player:GetTeam() and diplo:HasMet(other:GetID()) then most = math.max(most, points(other)) end
     end
-    return goal - most, most > points(player)
+    return goal - most, most > points(player), true
 end
 
 -- Open coast next to a tile: with a Harbor there, the Statue of Liberty has a place.
@@ -390,7 +429,7 @@ end
 -- In nine recorded games the player worked on it in six and no rival ever did. Many
 -- rivals had the civic for it in time, few had the Harbor it stands beside. So one
 -- city builds first the Harbor, then the Statue: the city that is done with it first.
-local function claimStatue(player, taken, atWar)
+local function claimStatue(player, taken, atWar, lane)
     local statue = GameInfo.Buildings.BUILDING_STATUE_LIBERTY
     local civic = statue and GameInfo.Civics[statue.PrereqCivic]
     if not civic or not player:GetCulture():HasCivic(civic.Index) then return end
@@ -407,7 +446,7 @@ local function claimStatue(player, taken, atWar)
         local current = queue:GetCurrentProductionTypeHash()
         local under = current and GameInfo.Districts[current]
         if current == statue.Hash or under and districtBase[under.Index] == "DISTRICT_HARBOR" then return end
-        if not taken[city:GetID()] and (not current or current == 0 or canWait(current, atWar)) then
+        if not taken[city:GetID()] and (not current or current == 0 or canWait(current, atWar, lane)) then
             local pace = math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
             local left = read(queue, "GetBuildingCost", 0, statue.Index) - read(queue, "GetBuildingProgress", 0, statue.Index)
             if canMake(queue, statue) then
@@ -442,12 +481,12 @@ local function claimStatue(player, taken, atWar)
     end
 end
 
-local function compete(player, taken, atWar)
+local function compete(player, taken, atWar, lane)
     local open, room = {}, player:GetCities():GetCount() / 2
     for _, city in player:GetCities():Members() do
         local id, queue = city:GetID(), city:GetBuildQueue()
         local current = queue:GetCurrentProductionTypeHash()
-        local free = not taken[id] and (not current or current == 0 or canWait(current, atWar))
+        local free = not taken[id] and (not current or current == 0 or canWait(current, atWar, lane))
         for _, name in ipairs(contests) do
             local row = GameInfo.Projects[name]
             if row and current == row.Hash then
@@ -468,6 +507,12 @@ local function compete(player, taken, atWar)
     end
 end
 
+local function laneProject(lane, job)
+    if lane == "holy" and job == "FOUND" then return GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_HOLY_SITE end
+    if lane == "tourist" and job == "TOUR" then return GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_THEATER end
+    if lane == "swing" and job == "CONGRESS" then return GameInfo.Projects.PROJECT_CARBON_RECAPTURE end
+end
+
 local function directCities(id, lane, job, support)
     local player = Players[id]
     if not eligible(player) or not (CityManager and CityManager.RequestOperation) then return end
@@ -482,11 +527,12 @@ local function directCities(id, lane, job, support)
     end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
-        local short, behind = votesLeft(player, diplo)
-        if behind and short <= 12 then claimStatue(player, taken, atWar) end
-        if short <= 8 then compete(player, taken, atWar) end
-        firstTemple(player, taken, atWar)
-        sendBuilders(player, taken, atWar)
+        local short, behind, diploOn = votesLeft(player, diplo)
+        local swingRace = lane == "swing" and diploOn and (job == "STATUE" or job == "CONGRESS")
+        if (behind and short <= 12) or swingRace then claimStatue(player, taken, atWar, lane) end
+        if short <= 8 or swingRace then compete(player, taken, atWar, lane) end
+        firstTemple(player, taken, atWar, lane)
+        sendBuilders(player, taken, atWar, lane)
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
     local science, engineer = false, false
@@ -494,6 +540,7 @@ local function directCities(id, lane, job, support)
         science, engineer = peopleForSpace()
         science = science or job == "PORT" or job == "LAUNCH" or job == "RESEARCH"
     end
+    local specialtyProject = not guard and job ~= "LASER" and laneProject(lane, job) or nil
     -- With a soldier for every city the next one can wait too.
     local safe = (science or engineer) and soldiers(player) >= player:GetCities():GetCount()
     for _, city in player:GetCities():Members() do
@@ -508,15 +555,20 @@ local function directCities(id, lane, job, support)
                 if row and canMake(queue, row) then order = buildOrder(row, "PROJECT") break end
             end
         end
-        if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar)) then
+        if not order and not guard and not taken[city:GetID()] and (idle or canWait(current, atWar, lane)) then
             local port = ports[city:GetID()]
             order = port and portBarrier(port, queue)
-                or nextOrder(player, city, queue, idle and (cityPlans[lane] or otherPlan) or schools, settled)
+                or nextOrder(player, city, queue, idle and lanePlan(lane, job) or schools, settled, job)
         end
         if not order and (science or engineer) and not taken[city:GetID()] and current ~= campus.Hash and current ~= zone.Hash
-            and (idle or canWait(current, atWar) and (safe or not GameInfo.Units[current])) then
+            and (idle or canWait(current, atWar, lane) and (safe or not GameInfo.Units[current])) then
             if science and canMake(queue, campus) then order = buildOrder(campus, "PROJECT")
             elseif engineer and canMake(queue, zone) then order = buildOrder(zone, "PROJECT") end
+        end
+        if not order and specialtyProject and not taken[city:GetID()] and current ~= specialtyProject.Hash
+            and (idle or (job == "FOUND" and canWait(current, atWar, lane)))
+            and canMake(queue, specialtyProject) then
+            order = buildOrder(specialtyProject, "PROJECT")
         end
         if order then CityManager.RequestOperation(city, CityOperationTypes.BUILD, order) end
     end

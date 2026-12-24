@@ -37738,6 +37738,49 @@ function CivvisSelfPlay.measure(row, player)
 			r:GetUnitResourceDemandPerTurn(kind), r:GetReservedResourceAmount(kind), r:GetResourceStockpileCap(kind) }, "/");
 	end, nil);
 end
+-- A policy request can leave a different deck in place. Read the slots on
+-- the next TurnBegin, after per-slot change events. Only the self-play trial's
+-- turn log sees these readings. Both sides of a comparison are computer seats.
+function CivvisSelfPlay.trialPolicies(row, player)
+	if try(function() return player:IsHuman(); end, nil) ~= false then return; end
+	-- GovernmentScreen.lua:2284-2310. Keep an explicit vacancy and omit
+	-- the whole deck if a slot cannot be read.
+	row.fix_cards = try(function()
+		local culture, cards = player:GetCulture(), {};
+		local size = culture and culture:GetNumPolicySlots();
+		if type(size) ~= "number" or size < 0 then return nil; end
+		for i = 0, size - 1 do
+			local index = culture:GetSlotPolicy(i);
+			local policy = type(index) == "number" and index >= 0 and GameInfo.Policies[index];
+			local name = index == -1 and "-" or (policy and policy.PolicyType);
+			if not name then return nil; end
+			cards[i + 1] = name;
+		end
+		return table.concat(cards, ",");
+	end, nil);
+	-- CityStates.lua:635 and ReportScreen.lua:463-467. These balances can
+	-- have changed since the player chose its cards.
+	row.fix_envoys = try(function()
+		local influence = player:GetInfluence();
+		local n = influence and influence:GetTokensToGive();
+		if type(n) == "number" and n >= 0 then return n; end
+	end, nil);
+	row.fix_suzerains = try(function()
+		local diplo, minors, count = player:GetDiplomacy(), PlayerManager.GetAliveMinors(), 0;
+		if not diplo or not minors then return nil; end
+		for _, minor in ipairs(minors) do
+			local known = diplo:HasMet(minor:GetID());
+			if known == nil then return nil; end
+			if known then
+				local influence = minor:GetInfluence();
+				local holder = influence and influence:GetSuzerain();
+				if type(holder) ~= "number" then return nil; end
+				if holder == row.player then count = count + 1; end
+			end
+		end
+		return count;
+	end, nil);
+end
 -- One `turn` row a game turn. `score` is the seat we handed over, as a lane
 -- game's is its own seat's.
 function CivvisSelfPlay.turnRow()
@@ -37746,8 +37789,14 @@ function CivvisSelfPlay.turnRow()
 	CivvisSelfPlay.lastTurn = turn;
 	turnsPlayed = turnsPlayed + 1;
 	local seat = CivvisSelfPlay.seat;
+	local majors = CivvisSelfPlay.majors();
+	if cfg.FiraxisSelfPlay == true and cfg.AiFixTrial == true then
+		for _, row in ipairs(majors) do
+			if row.player ~= seat then CivvisSelfPlay.trialPolicies(row, Players[row.player]); end
+		end
+	end
 	emit("turn", {
-		turn = turn, self_play = true, majors = CivvisSelfPlay.majors(),
+		turn = turn, self_play = true, majors = majors,
 		local_player = try(function() return Game.GetLocalPlayer(); end, -1),
 		score = try(function() return Players[seat]:GetScore(); end, -1),
 	});

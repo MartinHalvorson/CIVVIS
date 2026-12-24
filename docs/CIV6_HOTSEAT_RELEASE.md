@@ -633,6 +633,24 @@ checkout; the last three are not behind a platform check):
   `install.py` would fail on its first read. The bundle runs in Python's UTF-8
   mode; a run from a checkout on Windows needs `set PYTHONUTF8=1`. The Windows
   job records this as a finding step.
+- **CRLF (`\r\n`) log relay and byte offsets on Windows.** `watch.py`
+  (`LogTail`, `HotseatLogDemux`) and `civ6_hotseat.py` (`Journal`,
+  `ModdingLog`) now read logs in binary UTF-8 mode with exact byte offsets and
+  CRLF stripping so Windows `\r\n` lines, split `\r`/`\n` chunks, and early
+  delivered JSON lines never duplicate or drift on offset, and `events.jsonl`
+  always writes UTF-8 with LF endings.
+- **Non-admin Windows installs under `Program Files (x86)` fell into macOS
+  Finder AppleScript.** When a standard Windows user could not write to
+  `<install>\DLC\CivvisControl` without UAC elevation, `install.py` previously
+  attempted `_finder_replace` (`osascript`). On Windows it now never calls
+  Finder and instead falls back automatically to the user-writable
+  `Documents\My Games\Sid Meier's Civilization VI\Mods\CivvisControl` folder
+  for person-facing Hot Seat games (while refusing to create a duplicate mod if
+  an older locked copy still exists in `DLC`). `doctor` reports whether `DLC`
+  is writable, lists both watched Windows executables (`CivilizationVI.exe` and
+  `CivilizationVI_DX12.exe`), checks the runs folder for SQLite `ATTACH`
+  apostrophes (allowing spaces like `C:\Temp\civvis runs`), and reports runtime
+  signing state with platform first-run guidance.
 - **Every decision worker died on its first board** (measured: the first
   Windows run of the bundle job). `civ6_decision_trace.py` checks that the
   decider binary did not change while it hashed it by comparing `os.stat` of
@@ -1165,4 +1183,44 @@ decider and all.
   civvis.ai/download resolves `releases/latest/download/<asset>` for the
   engine, and a hot seat release that became latest would break those links.
   A `draft` is visible to the owner only until its Publish button is pressed.
+### Operator release checklist (external prerequisites)
+
+Everything verifiable without signing secrets or a Windows Civilization VI PC
+is automated in `tools/package_hotseat.py` (`--signing-preflight` and
+`--verify-signature`) and `.github/workflows/hotseat-bundle.yml` (per-Mach-O
+signature + hardened-runtime + notarization verification on macOS, post-sign
+`Get-AuthenticodeSignature` `Status == Valid` verification across `CIVVIS.exe`,
+`civvis-hotseat.exe`, and `civvis_orders.exe` on Windows, and `SHA256SUMS.txt`
+integrity and asset-coverage verification including `windows-arm64` when built).
+
+Before promoting the `hotseat` release from unsigned prerelease to public
+signed release, configure these **6 GitHub Actions secrets** and run the
+Windows x86-64 live-game checks:
+
+| Secret | Platform | Purpose |
+|---|---|---|
+| `APPLE_DEVELOPER_ID_P12` | macOS | Base64-encoded `.p12` containing the *Developer ID Application* certificate and private key |
+| `APPLE_DEVELOPER_ID_P12_PASSWORD` | macOS | Password protecting the `.p12` export |
+| `APPLE_NOTARY_KEY_P8` | macOS | App Store Connect API `.p8` private key text for `xcrun notarytool` |
+| `APPLE_NOTARY_KEY_ID` | macOS | Key ID for the App Store Connect API key |
+| `APPLE_NOTARY_ISSUER_ID` | macOS | Issuer UUID for the App Store Connect API key |
+| `WINDOWS_SIGN_COMMAND` | Windows | Publisher signing command with `{file}` placeholder (run on `CIVVIS.exe`, `civvis-hotseat.exe`, `civvis_orders.exe`, then verified with `Get-AuthenticodeSignature`) |
+
+**Local preflight & verification commands:**
+
+```sh
+python3 tools/package_hotseat.py --signing-preflight
+python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-hardened
+# After real Developer ID signing + notarization:
+python3 tools/package_hotseat.py --verify-signature /path/to/CIVVIS.app --require-developer-id --require-hardened --check-notarization
+```
+
+**Windows x86-64 live-game measurements still waiting on a Windows Civ VI PC**
+(section 2 above):
+1. DirectX 12 (`CivilizationVI_DX12.exe`) process detection and live turn loop (`doctor` + `--manual-lobby`).
+2. Full-game play beyond Turn 11 (first 10–11 turns measured on Windows 11 ARM64 under Prism DX11; x86-64 native and later turns unmeasured).
+3. Non-admin `Program Files (x86)\...\DLC` refusal falling back to `Documents\My Games\Sid Meier's Civilization VI\Mods` and Civ VI scanning/loading it from there.
+4. `Automation.log` CRLF vs LF line endings and space-containing `CIVVIS_HOTSEAT_RUNS=C:\Temp\civvis runs` live `ATTACH` check.
+5. Browser-downloaded signed archive through macOS Gatekeeper and Windows SmartScreen, plus a human playing through the window by hand.
+
 - An Intel macOS build, if Intel Macs are to be served (`macos-15-intel`).

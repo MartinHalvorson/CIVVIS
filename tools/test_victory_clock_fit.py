@@ -91,6 +91,18 @@ def alone(carried, kind, value):
     return bool(far) if kind.endswith("turn_limit") or kind == "teams" else value <= far
 
 
+def corpus_road(name):
+    """A road's place in the corpus's order of them."""
+    return emit.ROADS.index(name)
+
+
+def roads_of(models):
+    """The roads a fit has a clock for, as the record names its regimes."""
+    named = {"science": "science", "culture": "culture", "religion": "religious",
+             "diplomacy": "diplomatic", "domination": "domination"}
+    return {named[regime.split("_")[0]] for regime in models}
+
+
 def reads_closer(held, fewest):
     """Whether a group of games read closer by the fit that reads the setup than by the
     forecaster (`fit.closer`, written out again): enough games, no further on any measure and
@@ -130,7 +142,7 @@ def together_reach(carried, closer):
 def squeezed(text):
     """Rust source with the layout rustfmt chooses taken out: no blank space, and no comma
     before a closing bracket."""
-    return re.sub(r",([\]}])", r"\1", re.sub(r"\s+", "", text))
+    return re.sub(r",([\]})])", r"\1", re.sub(r"\s+", "", text))
 
 
 class RecordTest(unittest.TestCase):
@@ -337,9 +349,9 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(mirror["corpus"]["own_turn_limit"], 21)
         # Games the game played on autoplay replay to no reading and are counted apart: the
         # table the fit is published at has the games with a board to read, well past forty.
-        self.assertEqual(mirror["corpus"]["without_readings"], 147)
-        self.assertEqual(mirror["tables"]["together"]["seats 6, deity"], 85)
-        self.assertEqual(mirror["held_out"]["published"]["games"], 85)
+        self.assertGreaterEqual(mirror["corpus"]["without_readings"], 147)
+        self.assertGreaterEqual(mirror["tables"]["together"]["seats 6, deity"], 89)
+        self.assertEqual(mirror["held_out"]["published"]["games"], mirror["tables"]["together"]["seats 6, deity"])
         self.assertEqual(mirror["tables"]["published"], [[6, 250, rec["levels"].index("deity")]])
         self.assertEqual(mirror["corpus"]["pools"], {"host": sum(mirror["corpus"]["seats"].values())})
         self.assertGreaterEqual(mirror["corpus"]["pools"]["host"], 130)
@@ -383,15 +395,40 @@ class RecordTest(unittest.TestCase):
         mirror, levels = rec["mirror"], rec["levels"]
         lent = mirror["borrowed"]
         self.assertGreaterEqual(lent["fewest_games"], 15)
-        closer = []
+        closer, lined = [], []
+        fewest_won = lent["fewest_won_for_a_line"]
+        self.assertGreaterEqual(fewest_won, 5)
+
+        def beyond_chance(held):
+            return min(held["interval"][clock]["gain"][0] for clock in ("winner_mean", "soonest_mean")) > 0
+
         for key, held in lent["held_out"].items():
             shape = [int(part) for part in key.split(",")]
             self.assertIn(shape, rec["tables"]["published"])
             self.assertNotIn(shape, mirror["tables"]["published"])
             self.assertGreaterEqual(held["games"], lent["fewest_games"])
-            if min(held["interval"][clock]["gain"][0] for clock in ("winner_mean", "soonest_mean")) > 0:
+            # Through the table's own lines, each game read by lines made without it: lent
+            # so where that is closer than the forecaster beyond chance and no further than
+            # the table as lent on either clock.
+            read = lent["through_lines"].get(key)
+            through = (read is not None and beyond_chance(read)
+                       and read["after"]["winner_mean"] <= held["after"]["winner_mean"]
+                       and read["after"]["phases"]["all"]["mean"] <= held["after"]["phases"]["all"]["mean"])
+            if through:
+                lined.append(key)
+                self.assertEqual(read["games"], held["games"])
+                # A line for each road enough of the table's games were won on, and no other.
+                self.assertEqual(sorted(lent["lines"][key]),
+                                 sorted(road for road, won in lent["won"][key].items()
+                                        if won >= fewest_won and road in roads_of(rec["models"])))
+                for bias, slope in lent["lines"][key].values():
+                    self.assertGreater(slope, 0.5)
+                    self.assertLess(slope, 1.5)
+                    self.assertLess(abs(bias), 2.0)
+            if through or beyond_chance(held):
                 closer.append(shape)
         self.assertEqual(lent["tables"], sorted(closer))
+        self.assertEqual(sorted(lent["lines"]), sorted(lined))
         with open(TABLE) as handle:
             table = squeezed(handle.read())
         listed = "".join(f"({a},{b},{c})," for a, b, c in lent["tables"])
@@ -400,7 +437,22 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(lent["tables"], [prince])
         held = lent["held_out"]["6,250,%d" % levels.index("prince")]
         before, after = held["before"], held["after"]
-        self.assertGreaterEqual(held["games"], 16)
+        self.assertGreaterEqual(held["games"], 21)
+        # Prince is lent through lines on the two roads its games were won on: the game's
+        # rivals at Prince let a religion spread and a vote pass at another pace than the
+        # engine's own agents do. Each game read through lines made without it is closer
+        # than the table as lent on both clocks.
+        key = "6,250,%d" % levels.index("prince")
+        self.assertEqual(sorted(lent["lines"][key]), ["diplomatic", "religious"])
+        read = lent["through_lines"][key]
+        self.assertLess(read["after"]["winner_mean"], after["winner_mean"] - 1.0)
+        self.assertLess(read["after"]["phases"]["all"]["mean"], after["phases"]["all"]["mean"] - 1.5)
+        self.assertLess(read["after"]["winner_unpriced"], 0.02)
+        self.assertLess(read["same_readings"]["all"]["after"], 0.6 * read["same_readings"]["all"]["before"])
+        with open(TABLE) as handle:
+            written = squeezed(handle.read())
+        for road, (bias, slope) in lent["lines"][key].items():
+            self.assertIn(f'("{road}",{emit.literal(bias)},{emit.literal(slope)})', written)
         # The forecaster has no clock for most of the winner's readings there; the borrowed
         # table has one for every reading, and it is the closer where both speak.
         self.assertGreater(before["winner_unpriced"], 0.4)
@@ -410,10 +462,13 @@ class RecordTest(unittest.TestCase):
         self.assertGreater(after["phases"]["all"]["right"], before["phases"]["all"]["right"] + 0.2)
         same = held["same_readings"]["all"]
         self.assertLess(same["after"], 0.6 * same["before"])
-        # The mirror's own fit, five parts apart, read the same games further than the
-        # forecaster for the seat that wins: it is not carried to Prince.
+        # The mirror's own fit, five parts apart, has no clock for Religion, the road most
+        # of these games were won on: no clock for the seat that wins in four readings of
+        # ten, and the end of the game further out than the lent table through its lines.
+        # It is not carried to Prince.
         own = mirror["held_out"]["by_axis"]["difficulty"]["prince"]
-        self.assertGreater(own["after"]["winner"], own["before"]["winner"])
+        self.assertGreater(own["after"]["unpriced"], 0.4)
+        self.assertGreater(own["after"]["soonest"], read["after"]["phases"]["all"]["mean"] + 2.0)
         self.assertNotIn("prince", mirror["tables"]["difficulties"])
 
     def test_a_setup_of_the_players_own_is_read_by_the_fit_as_far_as_its_games_read_closer(self):
@@ -1413,6 +1468,63 @@ class FitTest(unittest.TestCase):
                                       [[130.0, 10.0, 70.0, nan, 5.0],
                                        [80.0, 10.0, 20.0, nan, 5.0],
                                        [30.0, 10.0, 20.0, nan, 5.0]])
+
+    def test_a_lent_tables_line_is_made_on_its_own_games_and_moves_only_its_road(self):
+        """`fit.lines_of`, `fit.through` and `fit.lined`: a road enough of a table's games were
+        won on gets a line from them, made as a clock is (the winner observed, every other
+        seat censored); a road too few were won on gets none; and a clock is read through its
+        road's line at the fitted speed, the other roads left as they are."""
+        import types
+        import corpus
+        import fit
+        self.assertEqual(corpus.ROADS, emit.ROADS)
+        nan = float("nan")
+        game, seat_won, turn, end, lent = [], [], [], [], []
+        # Six games won by Science on turn 120; in each the winner's lent clock says half
+        # the turns the road really took, and the other seat's says the game outlasts it.
+        for index in range(6):
+            for at in range(10, 120, 10):
+                for won in (True, False):
+                    game.append(index)
+                    seat_won.append(won)
+                    turn.append(at)
+                    end.append(120)
+                    left = 120 - at
+                    lent.append([left / 2 if won else left + 40.0, 30.0, nan, nan, nan, nan])
+        lent = np.array(lent)
+        host = types.SimpleNamespace(
+            sample={"game": np.array(game), "won": np.array(seat_won), "turn": np.array(turn),
+                    "end": np.array(end), "alive": np.ones(len(game), bool)},
+            victory=np.array([corpus_road("science")] * 6),
+            stretch=lambda rows: np.full(len(rows), 2.0))
+        weight = {"science_flight": 0.02, "culture": 0.05}
+        every = np.ones(6, bool)
+        lines = fit.lines_of(host, lent, every, weight)
+        self.assertEqual(list(lines), ["science"])      # no game was won by Culture
+        fewer = every.copy()
+        fewer[:2] = False
+        self.assertEqual(fit.lines_of(host, lent, fewer, weight), {})   # four games are too few
+        bias, slope = lines["science"]
+        moved = fit.lined(host, lent, lines)
+        winners = host.sample["won"]
+        left = (host.sample["end"] - host.sample["turn"]).astype(float)
+        self.assertLess(np.abs(moved[winners, 0] - left[winners]).mean(),
+                        0.2 * np.abs(lent[winners, 0] - left[winners]).mean())
+        np.testing.assert_array_equal(moved[:, 1:], lent[:, 1:])
+        # One clock by hand: at the fitted speed, which is half this game's.
+        want = (math.exp(bias + slope * math.log(20.0 / 2.0 + 3.0)) - 3.0) * 2.0
+        row = np.array([[20.0, 30.0, nan, nan, nan, nan]])
+        one = types.SimpleNamespace(stretch=lambda rows: np.full(len(rows), 2.0))
+        self.assertAlmostEqual(fit.lined(one, row, lines)[0, 0], want, places=9)
+        self.assertAlmostEqual(float(fit.through(np.array([10.0]), (bias, slope))[0]) * 2.0, want, places=9)
+        # A line that would read a clock as run out reads it as no turns, not fewer.
+        self.assertEqual(float(fit.through(np.array([0.0]), (-5.0, 1.0))[0]), 0.0)
+        # Only the rows asked for are read through the line.
+        some = np.zeros(len(lent), bool)
+        some[:4] = True
+        part = fit.lined(host, lent, lines, some)
+        np.testing.assert_array_equal(part[4:], lent[4:])
+        self.assertFalse(np.array_equal(part[:4, 0], lent[:4, 0]))
 
     def test_a_game_of_unequal_teams_is_read_with_each_seats_own_allies(self):
         """The seats are dealt round the teams in turn, so three teams at four majors are a

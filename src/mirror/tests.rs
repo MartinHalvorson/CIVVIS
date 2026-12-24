@@ -13772,10 +13772,12 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
 /// A rival's wonder plot is named from the turn its foundation is placed.
 /// While one of our cities has work in the same wonder and the host still
 /// offers it, nobody has built it: live `civvis-t12-20261220T164154Z` dropped a
-/// Statue of Liberty at 545 of 620 for fourteen turns.
+/// Statue of Liberty at 545 of 620 for fourteen turns. A wonder that pays
+/// Diplomatic Victory points is open while the host offers it, work or no work:
+/// live `civvis-20261224T030320Z` lost on 19 points with a Potala Palace on offer.
 #[test]
 fn a_rivals_foundation_does_not_end_our_own_wonder() {
-    let board = |ours: Option<StateMenuItem>, producing: Option<&str>| {
+    let board_with = |wonder: &str, ours: Option<StateMenuItem>, producing: Option<&str>| {
         let mut plots: Vec<Plot> = (0..16)
             .flat_map(|x| (0..16).map(move |y| plot(x, y, "TERRAIN_GRASS")))
             .collect();
@@ -13793,7 +13795,7 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
                     tile.o = 3;
                     tile.d = Some("DISTRICT_WONDER".to_string());
                     tile.dc = Some(true);
-                    tile.wo = Some("BUILDING_PYRAMIDS".to_string());
+                    tile.wo = Some(wonder.to_string());
                 }
                 _ => {}
             }
@@ -13831,15 +13833,17 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
         });
         rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
     };
-    let offered = |work: Option<f64>| {
+    let board = |ours, producing| board_with("BUILDING_PYRAMIDS", ours, producing);
+    let offer = |wonder: &str, work: Option<f64>| {
         Some(StateMenuItem {
-            t: "BUILDING_PYRAMIDS".to_string(),
+            t: wonder.to_string(),
             c: 220.0,
             p: 3.0,
             pr: work,
             ..StateMenuItem::default()
         })
     };
+    let offered = |work| offer("BUILDING_PYRAMIDS", work);
     // Ours in production, or paused with work in it: the race is open.
     assert!(!board(offered(Some(0.0)), Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
     assert!(!board(offered(Some(190.0)), Some("UNIT_WARRIOR")).wonder_built("pyramids"));
@@ -13847,6 +13851,15 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
     assert!(board(offered(Some(0.0)), None).wonder_built("pyramids"));
     assert!(board(offered(None), None).wonder_built("pyramids"));
     assert!(board(None, Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    // Points on offer are open with no work of ours in them, until withdrawn.
+    for (kind, name) in [
+        ("BUILDING_STATUE_LIBERTY", "statue_of_liberty"),
+        ("BUILDING_MAHABODHI_TEMPLE", "mahabodhi_temple"),
+        ("BUILDING_POTALA_PALACE", "potala_palace"),
+    ] {
+        assert!(!board_with(kind, offer(kind, None), None).wonder_built(name));
+        assert!(board_with(kind, None, None).wonder_built(name));
+    }
 }
 
 #[test]

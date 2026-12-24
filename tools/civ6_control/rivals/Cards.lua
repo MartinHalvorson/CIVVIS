@@ -3,12 +3,11 @@
 -- its neighbors (Natural Philosophy) at 100 to 200, so in ten recorded seats that
 -- card was in for 1% of turns 50 to 100 and Rationalism never.
 --
--- A rival's own choice stands, except that a card with a yield we can count takes
--- the economic or wildcard slot of one worth less. Same rules as the government
--- screen (GovernmentScreen.lua:1385-1422, :1540-1570): only cards this rival has
--- unlocked and may slot, and only while a change costs it nothing, which is the
--- turn it completes a civic. It asks at the start of that turn, after the rival's
--- own choice: the game refuses a request that comes later. Nothing is given.
+-- A rival's own choice stands unless a higher yield fits one of its slots.
+-- Follow GovernmentScreen.lua:1385-1422 and 1540-1570. Ask for unlocked,
+-- legal cards only when changes are free. Ask at the start of the turn the
+-- rival completes a civic, just after its own choice. The game refuses
+-- a request that comes later.
 local cardDistricts, cardBuildings
 local function cardTypes()
     if cardDistricts then return end
@@ -76,6 +75,30 @@ local function cardWorth(player, held)
         POLICY_URBAN_PLANNING = count,
     }
 end
+
+-- Count only this rival's city-states (ReportScreen.lua:463-467). Raj pays two
+-- Science and two Culture per city-state, even before its Gold and Faith. The
+-- later cards each add 5% per city-state. Estimate from the rival's own top bar
+-- (TopPanel.lua:107,119) and factor out the card's boost if already active.
+local function cityStateCards(player, culture, held, worth)
+    if not (PlayerManager and PlayerManager.GetAliveMinors) then return end
+    local id, diplo = player:GetID(), player:GetDiplomacy()
+    local count = 0
+    for _, minor in ipairs(PlayerManager.GetAliveMinors() or {}) do
+        if read(diplo, "HasMet", false, minor:GetID())
+            and read(read(minor, "GetInfluence"), "GetSuzerain", -1) == id then count = count + 1 end
+    end
+    if count == 0 then return end
+    local function bonus(card, yield, weight)
+        if type(yield) ~= "number" or yield <= 0 then return end
+        local rate = 0.05 * count
+        worth[card] = weight * yield * rate / (held[card] and 1 + rate or 1)
+    end
+    worth.POLICY_RAJ = (1.25 * 2 + 2) * count
+    bonus("POLICY_INTERNATIONAL_SPACE_AGENCY", read(read(player, "GetTechs"), "GetScienceYield"), 1.25)
+    bonus("POLICY_COLLECTIVE_ACTIVISM", read(culture, "GetCultureYield"), 1)
+end
+
 -- The rest cannot be counted here. A Settler is not even allowed under Isolationism.
 local plainCard = {POLICY_LIBERALISM = 8, POLICY_COLONIZATION = 6, POLICY_ISOLATIONISM = 1}
 
@@ -90,6 +113,10 @@ local function betterCards(player, culture)
         if row then held[row.PolicyType] = true end
     end
     local worth = cardWorth(player, held)
+    cityStateCards(player, culture, held, worth)
+    -- Only consider switching from Diplomatic League to another diplomatic card
+    -- if the rival is out of Envoys (CityStates.lua:635).
+    local idleLeague = held.POLICY_DIPLOMATIC_LEAGUE and read(read(player, "GetInfluence"), "GetTokensToGive") == 0
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
@@ -109,11 +136,19 @@ local function betterCards(player, culture)
     end)
     local changed = false
     for _, card in ipairs(wanted) do
-        local best
+        local best, kind = nil, card.row.GovernmentSlotType
         for i = 0, total - 1 do
             local slot = slots[i]
-            if (slot.kind == card.row.GovernmentSlotType or slot.kind == "SLOT_WILDCARD") and slot.worth < card.worth
-                and (not best or slot.worth < slots[best].worth) then best = i end
+            -- New diplomatic choices only fill vacancies or replace an idle
+            -- League. Leave other diplomatic, alliance and defense plans alone.
+            local replace = kind ~= "SLOT_DIPLOMATIC" or not slot.row
+                or (idleLeague and slot.row.PolicyType == "POLICY_DIPLOMATIC_LEAGUE")
+            -- For equal gains, leave the wildcard free for another type.
+            if replace and (slot.kind == kind or slot.kind == "SLOT_WILDCARD") and slot.worth < card.worth
+                and (not best or slot.worth < slots[best].worth
+                    or (slot.worth == slots[best].worth and slot.kind == kind and slots[best].kind ~= kind)) then
+                best = i
+            end
         end
         if best then
             slots[best].row, slots[best].worth, changed = card.row, card.worth, true

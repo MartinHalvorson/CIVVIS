@@ -447,9 +447,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/last_best_west.rs`.
     // 2026-12-23: twenty more civilizations carry the `StartBias*` rows the
     // game ships for them.
+    // 2026-12-23: the Inca's note says their Mountains are worked; the rule is in
+    // `game/city/great_mountains.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7e31596bad7055b2"
+        "fnv1a64:dd8eda30881da15c"
     );
 }
 
