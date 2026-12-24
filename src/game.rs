@@ -543,6 +543,8 @@ mod boosts;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;

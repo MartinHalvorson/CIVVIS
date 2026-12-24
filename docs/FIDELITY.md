@@ -5361,3 +5361,26 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## How often Influence earns Envoys (2026-12-24)
+
+`Governments` gives Influence per turn and the Influence an Envoy payment
+costs, at Standard speed. The engine used both as they stand at every speed.
+Live games, all at Online, pay twice as often. Commonest gap in turns between
+two payments, over 342 logs:
+
+| Government | Diplomatic card | Host's commonest gap | Cost ÷ income | Halved |
+|---|---|---:|---:|---:|
+| Monarchy | none | 10 (354 of 1,719) | 20 | 10 |
+| Monarchy | Charismatic Leader | 7 (161 of 267) | 14.3 | 7.1 |
+| Communism | none, with Consulate and Chancery | 8 (97 of 271) | 16.7 | 8.3 |
+| Fascism | none, with Consulate and Chancery | 8 (43 of 120) | 16.7 | 8.3 |
+
+The other gaps are Envoys from civics, quests and other sources, which the log
+does not tell apart. The buildings in the last two rows are inferred from the
+gap; Communism and Fascism also show the 14 turns they take without them (37
+and 11 cases).
+
+The logs cannot say whether the host doubles the income or halves the cost, as
+both give the same Envoys. The engine scales the cost, `Game::influence_threshold`,
+which the AI's own forecast of Envoys now reads too.

@@ -8881,7 +8881,7 @@ impl Game {
             return;
         };
         let base_influence = government.influence_per_turn;
-        let threshold = government.influence_threshold;
+        let threshold = self.influence_threshold(government);
         let envoys_per_threshold = government.envoys_per_threshold;
         let building_effect = |effect: &str| {
             self.cities
