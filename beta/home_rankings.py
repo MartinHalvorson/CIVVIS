@@ -814,6 +814,28 @@ BENCHMARK_SLOT = re.compile(
 )
 
 
+def _fill_cache_key(source: pathlib.Path, name: str) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    parts = [str(source.resolve())]
+    try:
+        rev = subprocess.run(
+            ["git", "-C", str(source), "rev-parse", "--verify", RESULTS_REF.split(":", 1)[0]],
+            capture_output=True, text=True, check=False, timeout=5,
+        )
+        parts.append(rev.stdout.strip() if rev.returncode == 0 else "no-ledger")
+    except (OSError, subprocess.TimeoutExpired):
+        parts.append("no-ledger")
+    for rel in (pathlib.Path("data/tournaments.json"), pathlib.Path("data/strategy_elo.json"), VOID_GAMES):
+        p = source / rel
+        if p.is_file():
+            st = p.stat()
+            parts.append(f"{rel}:{st.st_size}:{st.st_mtime_ns}")
+    digest = hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"{name}_{digest}.json"
+
+
 def benchmark(source: pathlib.Path) -> dict | None:
     """The Firaxis Civ 6 AI benchmark as the home page shows it: the record
     Win Analytics is given as `tournament_rates` (CIVVIS's win rate at each
@@ -822,13 +844,26 @@ def benchmark(source: pathlib.Path) -> dict | None:
     with it the levels' names (`rungs`: `8` is Deity), which that page has
     from its level picker and this one has nowhere else. `None` when the
     run ledger or the tournaments cannot be read."""
+    cache_path = _fill_cache_key(source, "home_benchmark")
+    if cache_path and cache_path.is_file():
+        try:
+            return json.loads(cache_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            pass
     # Read here and not at the top of the file: that module reads this one.
     import research_page
 
     rates = research_page.tournament_rates(source, results(source))
-    if not rates:
-        return None
-    return {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}}
+    out = {**rates, "rungs": {str(level): CIV6_RUNGS[level - 1].title() for level in research_page.RATE_LEVELS}} if rates else None
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(out, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return out
 
 
 #: Tournaments' slot for our win rate against each AI mod, under the
