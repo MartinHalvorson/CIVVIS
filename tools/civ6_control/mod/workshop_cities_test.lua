@@ -58,7 +58,7 @@ local info = {
         {ProjectType = "PROJECT_CARBON_RECAPTURE", SpaceRace = false},
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
-    Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
+    Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0, PopulationCost = 1}, {UnitType = "UNIT_TRADER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}, {UnitType = "UNIT_SCOUT", Combat = 10, PromotionClass = "PROMOTION_CLASS_RECON"}}),
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
         {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"}}),
@@ -133,7 +133,10 @@ local function city(id, spec)
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
-            GetUnitCost = function(_, index) assert(index == info.Units.UNIT_SETTLER.Index) return spec.settler or 80 end,
+            GetUnitCost = function(_, index)
+                assert(index == info.Units.UNIT_SETTLER.Index or index == info.Units.UNIT_TRADER.Index)
+                return spec.settler or 80
+            end,
             GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
@@ -334,6 +337,22 @@ colony = direct({{can = {LIBRARY, SETTLER}, pace = 20}, {now = SETTLER, pace = 5
 assert(colony[1] == LIBRARY and not colony[2], "one that is under way is enough")
 colony = direct({{can = {"DISTRICT_SPACEPORT", SETTLER}, tiles = {1}, pace = 20}, {can = {LIBRARY, SETTLER}, pace = 10}}, wants({count = 5, job = "PORT"}))
 assert(colony[1] == "DISTRICT_SPACEPORT 1" and colony[2] == SETTLER, "not in the city that builds the Spaceport")
+
+-- A Trader for an empty trade route goes the same way. It takes no citizen along.
+local TRADER = "UNIT_TRADER"
+local function trades(more) more = more or {} more.support = "TRADE" return more end
+gets({can = {LIBRARY, SETTLER, TRADER}}, trades(), TRADER)
+gets({can = {LIBRARY, SETTLER, TRADER}}, wants(), SETTLER)
+gets({can = {LIBRARY, TRADER}}, wants(), LIBRARY)
+gets({can = {LIBRARY, TRADER}, people = 1}, trades(), TRADER)
+gets({can = {LIBRARY, TRADER}}, trades({army = 0}), LIBRARY)
+gets({can = {LIBRARY, TRADER}, settler = 121}, trades(), LIBRARY)
+gets({now = TRADER, can = {LIBRARY, TRADER}}, trades(), nil)
+gets({now = WALLS, can = {TRADER}}, trades(), TRADER)
+gets({now = "BUILDING_GRANARY", can = {TRADER}}, trades(), nil)
+for _, support in ipairs({"SCREEN", "CREDIT", "DENY_VOTE"}) do gets({can = {LIBRARY, SETTLER, TRADER}}, {support = support}, LIBRARY) end
+colony = direct({{now = "BUILDING_GRANARY", can = {TRADER}, pace = 30}, {can = {LIBRARY, TRADER}, pace = 10}, {can = {LIBRARY, TRADER}, pace = 20}}, trades({count = 5}))
+assert(not colony[1] and colony[2] == LIBRARY and colony[3] == TRADER, "one Trader, where it is done first")
 
 -- One Temple for a rival that has founded a religion: without it no Apostles, and
 -- no Inquisition. It comes before the schools, and only where work can wait.

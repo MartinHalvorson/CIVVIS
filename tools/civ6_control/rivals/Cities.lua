@@ -345,32 +345,39 @@ end
 -- party stood waiting for units on a third of the first 100 turns. A party takes a
 -- unit that exists before it orders one, so a Settler already trained goes at once.
 --
--- The plan says when another city is wanted, and that none is in a queue (EXPAND, see
--- `response`). The city that is done first trains it, in place of work that can wait.
--- A soldier under way only waits when every city has one, and a rival without any
--- gets that first: a Settler does not travel alone.
-local function trainSettler(player, taken, atWar, lane)
-    local settler, guards = GameInfo.Units.UNIT_SETTLER, soldiers(player)
-    if not settler or guards == 0 then return end
-    local ask = {Hash = {UnitType = settler.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+-- A Trader for a trade route that stands empty is the same. At Prince the wish for one
+-- lasted nine turns on average (94 of them, read every five turns, so short ones are
+-- missed), and after the opening the plan asks for no Settler as long as it lasts.
+--
+-- The plan says when either is wanted, and that none is in a queue (EXPAND and TRADE,
+-- see `response`). The city that is done first trains it, in place of work that can
+-- wait. A soldier under way only waits when every city has one, and a rival without
+-- any gets that first: a Settler does not travel alone.
+local trainees = {EXPAND = "UNIT_SETTLER", TRADE = "UNIT_TRADER"}
+local function train(player, taken, atWar, lane, support)
+    local unit = trainees[support] and GameInfo.Units[trainees[support]]
+    if not unit then return end
+    local guards = soldiers(player)
+    if guards == 0 then return end
+    local ask = {Hash = {UnitType = unit.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
     -- 12 turns on Online speed, where everything costs half. A city that needs longer
     -- does more for its rival by growing.
     local best, least = nil, 12 * speedCost() / 50
     for _, city in player:GetCities():Members() do
         local queue = city:GetBuildQueue()
         local now = queue:GetCurrentProductionTypeHash()
-        if now == settler.Hash then return end
+        if now == unit.Hash then return end
         local free = not now or now == 0 or canWait(now, atWar, lane)
             and (not GameInfo.Units[now] or guards >= player:GetCities():GetCount())
-        if free and not taken[city:GetID()] and city:GetPopulation() >= 2 then
-            local turns = (read(queue, "GetUnitCost", math.huge, settler.Index) - read(queue, "GetUnitProgress", 0, settler.Index))
+        if free and not taken[city:GetID()] and city:GetPopulation() > (unit.PopulationCost or 0) then
+            local turns = (read(queue, "GetUnitCost", math.huge, unit.Index) - read(queue, "GetUnitProgress", 0, unit.Index))
                 / math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
             if (turns < least or not best and turns == least) and canMake(queue, ask) then best, least = city, turns end
         end
     end
     if best then
         taken[best:GetID()] = true
-        CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(settler, "UNIT"))
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(unit, "UNIT"))
     end
 end
 
@@ -561,7 +568,7 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
-    if support == "EXPAND" then trainSettler(player, taken, atWar, lane) end
+    train(player, taken, atWar, lane, support)
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
         local short, behind, diploOn = votesLeft(player, diplo)
