@@ -310,7 +310,7 @@ class ShipResumeTests(unittest.TestCase):
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
                  keepable=None, merge_main=False, changed="", poll_seconds=20,
-                 failed_before=False, layout=()):
+                 failed_before=False, layout=(), refused_first=None):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -345,11 +345,12 @@ class ShipResumeTests(unittest.TestCase):
                     and "--auto" in argv):
                 merged_by_server[0] = True
             code = int(argv[0] == "git" and "--quiet" in argv)
-            return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
+            login = "a login" if argv == ("gh", "auth", "token") else ""
+            return subprocess.CompletedProcess(argv, code, stdout=login, stderr="")
 
         clock = [0.0]
         # A `CommandError` among the rollups is a look GitHub refused.
-        observed = ([ready] * 2 + [look for rows in rollups for look in (
+        observed = ([refused_first] * bool(refused_first) + [ready] * 2 + [look for rows in rollups for look in (
                         [rows] if isinstance(rows, Exception)
                         else [dict(ready, statusCheckRollup=rows)] * 2)] + [merged]
                     if rollups is not None else None)
@@ -807,6 +808,32 @@ class ShipResumeTests(unittest.TestCase):
         self.assertEqual(calls["elapsed"], 2 * collab.LIMIT_WAIT_SECONDS + 40)
         calls["merge_pr_or_observe_auto_merge"].assert_called_once()
 
+    def test_a_limit_used_up_before_ship_begins_is_waited_out_too(self):
+        refused = collab.CommandError("gh pr view failed (1): HTTP 403: API rate limit exceeded for user ID 1.")
+        calls = self.run_ship(rollups=[self.policy_rows("SUCCESS")], refused_first=refused, timeout_seconds=30)
+        self.assertEqual(calls["elapsed"], collab.LIMIT_WAIT_SECONDS)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+        self.run_ship(rollups=[self.policy_rows("SUCCESS")],
+                      refused_first=collab.CommandError("HTTP 401: Bad credentials"),
+                      expected_error="Bad credentials")
+
+    def test_a_login_is_looked_for_here_and_not_at_github(self):
+        """`gh auth status` calls a login invalid when the hour's requests are
+        used up, and `start` and `ship` both stopped on its word."""
+        for held, stops in ((subprocess.CompletedProcess([], 0, stdout="a login\n", stderr=""), False),
+                            (subprocess.CompletedProcess([], 0, stdout="\n", stderr=""), True),
+                            (subprocess.CompletedProcess([], 1, stdout="", stderr="no oauth token"), True)):
+            with patch.object(collab, "run", return_value=held) as asked:
+                if stops:
+                    with self.assertRaisesRegex(collab.CommandError, "run `gh auth login`"):
+                        collab.require_login(Path("/repo"))
+                else:
+                    collab.require_login(Path("/repo"))
+            asked.assert_called_once_with(("gh", "auth", "token"), cwd=Path("/repo"), check=False)
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        self.assertEqual(source.count("    require_login(root)\n"), 2)
+        self.assertNotIn('"auth", "status"', source)
+
     def test_any_other_refusal_still_stops_ship_at_once(self):
         waiting = self.gate_at_work("rust-warnings", "SUCCESS")
         calls = self.run_ship(rollups=[waiting, collab.CommandError("HTTP 404: Not Found")],
@@ -925,7 +952,7 @@ class FreshnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
                 mock.patch.object(collab.shutil, "which", return_value="gh"), \
-                mock.patch.object(collab, "run"), \
+                mock.patch.object(collab, "run", return_value=mock.Mock(returncode=0, stdout="a login")), \
                 mock.patch.object(collab, "git", return_value="machine") as git, \
                 mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
                 mock.patch.object(collab, "configure_clone"), \

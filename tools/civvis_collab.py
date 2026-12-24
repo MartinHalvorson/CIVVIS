@@ -3638,12 +3638,28 @@ def merge_pr_or_observe_auto_merge(
     raise CommandError("GitHub refused the green squash merge: " + message)
 
 
+def require_login(root: Path) -> None:
+    """Stop unless `gh` holds a login on this computer, without asking GitHub.
+
+    `gh auth status` was the question, and it answers a different one: it asks
+    GitHub for its front page, and says "The token in keyring is invalid" of
+    whatever comes back but a welcome. On 2026-12-24 at 13:12Z the account's
+    hourly requests for such pages were used up while a repository's own were
+    not (4,761 of 5,000 left), and `ship` stopped with that sentence, and the
+    advice to sign in again, over a login with nothing wrong with it. A login
+    GitHub no longer takes is said by the first request that needs it.
+    """
+    held = run(("gh", "auth", "token"), cwd=root, check=False)
+    if held.returncode or not (held.stdout or "").strip():
+        raise CommandError("`gh` holds no login for GitHub on this computer: run `gh auth login`")
+
+
 def ship_task(args: argparse.Namespace) -> int:
     """Push a finished task, wait for green CI, squash-merge, and verify live."""
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to ship a task")
-    run(("gh", "auth", "status"), cwd=root)
+    require_login(root)
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     if not BRANCH_RE.fullmatch(branch):
         raise CommandError("ship must run from this task's conforming agent branch")
@@ -3658,11 +3674,6 @@ def ship_task(args: argparse.Namespace) -> int:
         check=False,
     ).returncode == 0:
         raise CommandError("the task has no file changes relative to main")
-
-    pr = current_pr(root)
-    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
-    if errors:
-        raise CommandError("; ".join(errors))
 
     budget = max(1.0, args.timeout_seconds)
     deadline = time.monotonic() + budget
@@ -3691,6 +3702,11 @@ def ship_task(args: argparse.Namespace) -> int:
             time.sleep(LIMIT_WAIT_SECONDS)
             # Time in which nothing could be seen is not time the checks took.
             deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    pr = look()
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
+    if errors:
+        raise CommandError("; ".join(errors))
 
     def rest(names: List[str]) -> None:
         """Leave the checks being waited for alone until the next look."""
@@ -4539,7 +4555,7 @@ def start_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to publish the draft claim")
-    run(("gh", "auth", "status"), cwd=root)
+    require_login(root)
 
     configured_machine = git(root, "config", "--get", "civvis.machine", check=False)
     machine = args.machine or configured_machine
