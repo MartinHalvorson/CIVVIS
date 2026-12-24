@@ -202,3 +202,43 @@ fn ethiopia_buys_archaeology_with_faith() {
         assert_eq!(offered(&game, "archaeologist"), buys, "{civ}");
     }
 }
+
+/// Moksha's Divine Architect sells a district for 2 Faith a Production where
+/// Reyna's Contractor asks 4 Gold. The menu, the quote and the bill agree, on a
+/// multiple of 5.
+#[test]
+fn a_district_costs_half_as_much_faith_as_gold() {
+    let mut game = board();
+    let city = found(&mut game, 0, 10, 10);
+    game.turn = 10;
+    game.players[0].techs.insert(crate::name!("writing"));
+    game.players[0].governor_roster.insert(
+        "moksha".to_string(),
+        GovernorState {
+            city: Some(city),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::from(["divine_architect".to_string()]),
+        },
+    );
+    game.sync_governor_cities(0);
+    let production = game.district_cost_for_placement(0, "campus", true);
+    let faith = game.district_purchase_cost(0, "campus", "faith");
+    assert_eq!(faith, (production * 2.0 / 5.0).floor() * 5.0);
+    let gold = game.district_purchase_cost(0, "campus", "gold");
+    assert_eq!(gold, (production * 4.0 / 5.0).floor() * 5.0);
+    let offer = |game: &Game| {
+        game.legal_actions(0).into_iter().find(
+            |action| matches!(action, Action::BuyDistrict { district, .. } if district == "campus"),
+        )
+    };
+    game.players[0].faith = faith - 1.0;
+    assert_eq!(offer(&game), None);
+    game.players[0].faith = faith;
+    let bought = offer(&game).expect("he can just afford it");
+    game.apply(0, &bought).unwrap();
+    assert_eq!(game.players[0].faith, 0.0);
+    assert!(game.cities[&city]
+        .districts
+        .contains_key(&crate::name!("campus")));
+}

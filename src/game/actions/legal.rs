@@ -1506,14 +1506,10 @@ impl Game {
             if self.map.tiles[pos].district_foundation.is_some() {
                 continue;
             }
-            let modelled = self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * 4.0;
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(modelled),
+                None => Some(self.district_purchase_cost(pid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
