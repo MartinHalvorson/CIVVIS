@@ -1,0 +1,42 @@
+name: exp-site-jobs
+# An experiment, not for merge: the site's tests with 4, 6 and 8 scripts at a
+# time on one runner, one arm after another, and how busy its processor was.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-site-jobs.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        arms: ["4 6 8 4 6 8", "8 6 4 8 6 4"]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+      - name: Play the suite at each width
+        env:
+          ARMS: ${{ matrix.arms }}
+        run: |
+          echo .github/workflows/exp-site-jobs.yml > "$RUNNER_TEMP/changed-paths"
+          export CIVVIS_CHANGED_PATHS="$RUNNER_TEMP/changed-paths"
+          nproc; grep -m1 "model name" /proc/cpuinfo; free -g | sed -n 2p
+          busy() { awk '/^cpu /{print $2+$3+$4+$7+$8+$9, $2+$3+$4+$5+$6+$7+$8+$9}' /proc/stat; }
+          for jobs in $ARMS; do
+            before=$(busy); start=$(date +%s); status=0
+            python3 beta/run_tests.py --jobs "$jobs" > "$RUNNER_TEMP/out" 2>&1 || status=$?
+            took=$(( $(date +%s) - start )); after=$(busy)
+            share=$(echo "$before $after" | awk '{printf "%.0f", 100 * ($3 - $1) / ($4 - $2)}')
+            again=$(grep -c "failed beside the other test scripts" "$RUNNER_TEMP/out" || true)
+            echo "ARM $jobs at a time: exit $status, $took s, processor $share% busy, $again scripts red beside others and green alone"
+            grep -E "^slowest|^Ran .* scripts|^FAILED|failed beside" "$RUNNER_TEMP/out" | cut -c1-330
+          done
