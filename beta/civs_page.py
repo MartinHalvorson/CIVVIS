@@ -2273,11 +2273,11 @@ def rival_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
         print(f"civs_page: no snapshot of rivals' attacks ({error})", file=sys.stderr)
         held = {}
     out = []
-    for key, tags, _, day, _ in games:
+    for key, tags, won, day, _ in games:
         runs = [said.get(tag) for tag in tags]
         read = rival_attacks.merged(runs) if all(runs) else held.get(key)
         if read:
-            out.append({"day": day, "rows": read})
+            out.append({"day": day, "won": won, "rows": read})
     return out
 
 

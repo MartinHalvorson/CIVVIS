@@ -3,7 +3,8 @@
 Every twenty turns from turn 20 to 100 a run's summary says what each rival
 CIVVIS had met was to it, and whether it attacked CIVVIS on its own land in
 the twenty turns after (`civ6_ladder.rival_turns`). This counts the attacks by
-how the rival stood with us, how near it was and how our army compared.
+how the rival stood with us, how near it was and how our army compared, and
+the games won by how many friends we had.
 
 ⭐ WHY (2026-12-24). A Deity game invaded by turn 75 is won a quarter as often
 as one never invaded, and the page only said that a bigger army had not come
@@ -13,7 +14,12 @@ us in 26%. Friends attacked in 0.2% and the rest in 9.4% at the same turn and
 distance, and in 0.2% and 7.3% (a gap of 7.1, give or take 0.9) of the
 readings of one game on one turn: the game gives a declared friend no war to
 declare on us (`DiplomaticStateActions`). At turn 40, 8% of the neighbours were
-friends.
+friends. And friends went with wins: 8.3% of the games with none at turn 60
+were won, 12.1% with one and 19.5% with two or more. Among games of one week,
+victories allowed and victory aimed for, with as many cities at turn 50, a
+friend at turn 60 went with 5.4 points more (give or take 3.4) and two or more
+with 14.3 (8.0); with the army, the neighbours and the rivals met alike, 4.0
+(2.9). At turn 40 there was no telling (0.8, 3.4).
 """
 
 from __future__ import annotations
@@ -32,6 +38,9 @@ STANCES = (("friend", FRIENDS), ("warm", frozenset({"friendly", "neutral"})),
 TILES, NEIGHBOUR = (5, 9, 14), 9
 #: Where the lots by our army as a share of the rival's begin.
 ARMY = (0, 0.25, 0.5, 1, 2)
+#: The turns the games won are counted at by the friends we had, and the most
+#: friends told apart (the last lot is that many or more).
+WON, MOST = (60, 100), 2
 #: The fewest readings for a lot to be told.
 FEWEST = 30
 Z = 1.96
@@ -86,12 +95,20 @@ def attacks(games: list[dict]) -> dict | None:
     lots of `[name, *share]`, `None` for a share of too few: `stance`, by how
     a rival stood with us; `tiles`, by the distance of those that were no
     friends (the last lot those whose cities we had not seen); `army`, by our
-    army against that of the neighbours that were no friends; and `friends`,
-    turn by turn the share of neighbours that were. `games` hold the `day` and
-    the `rows` that `merged` reads."""
+    army against that of the neighbours that were no friends; `friends`, turn by
+    turn the share of neighbours that were; and `won60` and `won100`, the games
+    won by how many friends we had at that turn, of those that had met a rival.
+    `games` hold the `day`, whether it was `won` and the `rows` that `merged`
+    reads."""
     told = [(place, game) for place, game in enumerate(games) if any(row[5] >= 0 for row in game["rows"])]
     lots: dict[str, dict] = {"stance": {name: [] for name, _ in STANCES}, "tiles": {name: [] for name in (*TILES, "more", "unseen")},
-                             "army": {start: [] for start in ARMY}, "friends": {}}
+                             "army": {start: [] for start in ARMY}, "friends": {}, **{f"won{turn}": {friends: [] for friends in range(MOST + 1)} for turn in WON}}
+    for place, game in enumerate(games):
+        for turn in WON:
+            met = [row[1] for row in game["rows"] if row[0] == turn]
+            if met:
+                friends = sum(state >= 0 and STATES[state] in FRIENDS for state in met)
+                lots[f"won{turn}"][min(friends, MOST)].append((place, int(game["won"])))
     for place, game in told:
         for turn, state, ours, theirs, tiles, attacked in game["rows"]:
             stance = STATES[state] if state >= 0 else None

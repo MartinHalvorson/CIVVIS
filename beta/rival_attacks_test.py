@@ -86,7 +86,7 @@ class TheLots(unittest.TestCase):
                 row("denounced", 400, 6, 1), row("unfriendly", 200, -1, 0), row("unfriendly", 200, 15, 0),
                 # At war: a neighbour that is no friend, and nothing more.
                 row("war", 200, 5, -1), row("war", 200, 12, -1), [40, -1, 200, 200, 5, 1]]
-        return [{"day": f"2026-12-{day:02}", "rows": game} for day in range(1, 31)] + [{"day": "2026-11-01", "rows": [row("war", 1, 5, -1)]}]
+        return [{"day": f"2026-12-{day:02}", "won": day <= 6, "rows": game} for day in range(1, 31)] + [{"day": "2026-11-01", "won": True, "rows": [row("war", 1, 5, -1)]}]
 
     def test_each_reading_is_in_the_lots_it_belongs_to(self):
         told = rival_attacks.attacks(self.games())
@@ -97,6 +97,22 @@ class TheLots(unittest.TestCase):
         # A share on the line is in the lot that begins there.
         self.assertEqual(lots(told, "army"), {0: [30, 0], 0.25: [30, 30], 0.5: None, 1: None, 2: [30, 30]})
         self.assertEqual(lots(told, "friends"), {40: [150, 30]})
+
+    def test_the_games_won_are_told_by_the_friends_we_had(self):
+        state = rival_attacks.STATES.index
+        # At turn 100 a game has as many friends as its place says, up to
+        # three, beside a rival at war with us; every second one was won.
+        games = [{"day": "2026-12-01", "won": place % 2 == 0, "rows": [[100, state("war"), 1, 1, 5, -1], [100, state("unfriendly"), 1, 1, 5, 0], [80, state("allied"), 1, 1, 5, 0],
+                                                                     *[[100, state(("allied", "declared_friend")[n % 2]), 1, 1, 5, 0] for n in range(place // 40)]]} for place in range(160)]
+        told = rival_attacks.attacks(games)
+        self.assertEqual(lots(told, "won100"), {0: [40, 20], 1: [40, 20], 2: [80, 40]})
+        # Nobody was met at turn 60 in the record: no game is a friendless one.
+        self.assertEqual(lots(told, "won60"), {0: None, 1: None, 2: None})
+        # A game at war with everyone it knows counts here, though no attack
+        # can be told of it.
+        war = [{"day": "2026-12-02", "won": False, "rows": [[60, state("war"), 1, 1, 5, -1]]} for _ in range(30)]
+        self.assertEqual(lots(rival_attacks.attacks(games + war), "won60")[0], [30, 0])
+        self.assertEqual(rival_attacks.attacks(games + war)["games"], 160)
 
     def test_too_few_friends_or_unfriendly_rivals_are_no_chart(self):
         self.assertIsNone(rival_attacks.attacks(self.games()[:4]))
@@ -119,9 +135,9 @@ class TheLedger(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()) as told:
                     bare = civs_page.rival_games(root / "none", [])
         self.assertEqual(read, [
-            {"day": "2026-12-20", "rows": [[20, state("neutral"), 1, 2, 3, 0], [80, state("neutral"), 1, 2, 3, 0]]},
+            {"day": "2026-12-20", "won": True, "rows": [[20, state("neutral"), 1, 2, 3, 0], [80, state("neutral"), 1, 2, 3, 0]]},
             # Its second run's summary does not say: the snapshot is whole.
-            {"day": "2026-12-19", "rows": [[40, 4, 1, 2, 3, 1]]}, {"day": "2026-12-01", "rows": [[60, 4, 1, 2, 3, 1]]}])
+            {"day": "2026-12-19", "won": True, "rows": [[40, 4, 1, 2, 3, 1]]}, {"day": "2026-12-01", "won": False, "rows": [[60, 4, 1, 2, 3, 1]]}])
         self.assertEqual([game["day"] for game in bare], ["2026-12-20"])
         self.assertIn("civs_page: no snapshot of rivals' attacks", told.getvalue())
 
