@@ -37,6 +37,9 @@ pub struct RivalYieldCurve {
     pub production: f64,
     pub science: f64,
     pub culture: f64,
+    /// The rivals play RHAI v5: follow [`RHAI`] instead of the unmodded AI.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub rhai: bool,
 }
 
 impl Default for RivalYieldCurve {
@@ -45,6 +48,17 @@ impl Default for RivalYieldCurve {
             production: 1.0,
             science: 1.0,
             culture: 1.0,
+            rhai: false,
+        }
+    }
+}
+
+impl RivalYieldCurve {
+    /// The curve of rivals that play RHAI v5.
+    pub fn of_rhai() -> Self {
+        Self {
+            rhai: true,
+            ..Self::default()
         }
     }
 }
@@ -63,6 +77,21 @@ const DEITY: Marks = [
     (150.0, [5.38, 2.73, 4.04]),
     (175.0, [5.82, 3.07, 4.84]),
     (225.0, [5.82, 3.07, 4.84]),
+];
+/// RHAI v5.222 at Deity: the median of 38 live six-player Online games of
+/// 2026-12-20 to 12-24, read as [`DEITY`] was. Thirteen of them reached turn
+/// 150 and three turn 175, so the curve is flat from 150.
+const RHAI: Marks = [
+    (30.0, [3.87, 1.56, 1.06]),
+    (40.0, [3.66, 1.41, 1.17]),
+    (50.0, [3.78, 1.41, 1.07]),
+    (60.0, [3.90, 1.51, 1.10]),
+    (80.0, [3.99, 1.64, 1.23]),
+    (100.0, [5.12, 1.73, 1.58]),
+    (125.0, [6.22, 2.02, 1.97]),
+    (150.0, [6.66, 2.18, 2.18]),
+    (175.0, [6.66, 2.18, 2.18]),
+    (225.0, [6.66, 2.18, 2.18]),
 ];
 const KING: Marks = [
     (30.0, [2.12, 1.02, 1.38]),
@@ -108,8 +137,10 @@ fn at(marks: &Marks, turn: f64) -> Option<[f64; 3]> {
     Some(std::array::from_fn(|i| low[i] + (high[i] - low[i]) * share))
 }
 
-/// The live yields a citizen at `order` on the ladder (Prince 3, Deity 7).
-fn live_yields(order: usize, turn: f64) -> Option<[f64; 3]> {
+/// The live yields a citizen at `order` on the ladder (Prince 3, Deity 7), of
+/// RHAI if `rhai`. RHAI was read at Deity alone: below it, the unmodded AI's
+/// yields there are moved by what RHAI changes at Deity.
+fn live_yields(order: usize, turn: f64, rhai: bool) -> Option<[f64; 3]> {
     let (low, high, share) = match order {
         ..=3 => (&PRINCE, &PRINCE, 0.0),
         4 => (&KING, &KING, 0.0),
@@ -118,7 +149,15 @@ fn live_yields(order: usize, turn: f64) -> Option<[f64; 3]> {
         _ => (&DEITY, &DEITY, 0.0),
     };
     let (low, high) = (at(low, turn)?, at(high, turn)?);
-    Some(std::array::from_fn(|i| low[i] + (high[i] - low[i]) * share))
+    let (modded, deity) = (at(&RHAI, turn)?, at(&DEITY, turn)?);
+    Some(std::array::from_fn(|i| {
+        let unmodded = low[i] + (high[i] - low[i]) * share;
+        if rhai {
+            unmodded * modded[i] / deity[i]
+        } else {
+            unmodded
+        }
+    }))
 }
 
 impl Game {
@@ -140,7 +179,7 @@ impl Game {
             return;
         };
         let online_turn = f64::from(self.turn) * 100.0 / f64::from(self.standard_duration(150));
-        let Some(live) = live_yields(self.difficulty_spec().order, online_turn) else {
+        let Some(live) = live_yields(self.difficulty_spec().order, online_turn, curve.rhai) else {
             return;
         };
         let (mut citizens, mut made) = (0.0, [0.0; 3]);

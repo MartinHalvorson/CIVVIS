@@ -660,7 +660,7 @@ pub fn extract_city_site_features_with_visibility(
                 if owner != pid
                     && g.players
                         .get(owner)
-                        .is_some_and(|pl| pl.alive && !pl.is_minor && !pl.is_barbarian)
+                        .is_some_and(|pl| pl.alive && pl.is_major())
                 {
                     foreign_border_tiles += 1;
                 }
@@ -689,7 +689,7 @@ pub fn extract_city_site_features_with_visibility(
             let is_major_rival = g
                 .players
                 .get(city.owner)
-                .is_some_and(|pl| pl.alive && !pl.is_minor && !pl.is_barbarian);
+                .is_some_and(|pl| pl.alive && pl.is_major());
             if is_major_rival {
                 let d = g.wdist(city.pos, candidate_pos);
                 if d < nearest_rival_dist {

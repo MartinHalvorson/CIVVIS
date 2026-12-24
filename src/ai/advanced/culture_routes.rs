@@ -58,11 +58,7 @@ impl AdvancedAi {
             |owner| covered.contains(&owner) || g.has_tourism_trade_route(pid, owner);
         let destination = g.cities.get(&proposed_destination)?;
         let owner = &g.players[destination.owner];
-        if !owner.is_minor
-            && !owner.is_barbarian
-            && destination.owner != pid
-            && !market_covered(destination.owner)
-        {
+        if owner.is_major() && destination.owner != pid && !market_covered(destination.owner) {
             return None; // The existing plan already opens a new market.
         }
         let missing_market = |destination: u32| {
@@ -70,8 +66,7 @@ impl AdvancedAi {
                 let rival = &g.players[city.owner];
                 city.owner != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !g.same_team(pid, city.owner)
                     && !g.is_at_war(pid, city.owner)
                     && !market_covered(city.owner)
@@ -99,8 +94,7 @@ impl AdvancedAi {
                     || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
                     || target.owner == pid
                     || !rival.alive
-                    || rival.is_minor
-                    || rival.is_barbarian
+                    || !rival.is_major()
                     || g.same_team(pid, target.owner)
                     || g.is_at_war(pid, target.owner)
                     || market_covered(target.owner)
@@ -154,8 +148,7 @@ impl AdvancedAi {
                 let rival = &g.players[owner];
                 owner != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && !g.same_team(pid, owner)
                     && !g.is_at_war(pid, owner)
                     && !g.has_tourism_trade_route(pid, owner)

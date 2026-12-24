@@ -795,9 +795,9 @@ impl AdvancedAi {
                 seat != pid
                     && g.has_met(pid, seat)
                     && !g.same_team(pid, seat)
-                    && g.players.get(seat).is_some_and(|rival| {
-                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-                    })
+                    && g.players
+                        .get(seat)
+                        .is_some_and(|rival| rival.alive && rival.is_major())
                     && public.techs.is_some_and(|techs| techs >= ours + 8)
             })
     }

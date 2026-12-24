@@ -73,9 +73,10 @@ impl AdvancedAi {
         let my_power = g.military_power(pid);
         let tracked: Vec<usize> = self.post_peace_stronger_wars.iter().copied().collect();
         for other in tracked {
-            let alive_major = g.players.get(other).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            });
+            let alive_major = g
+                .players
+                .get(other)
+                .is_some_and(|player| player.alive && player.is_major());
             if alive_major && !g.is_at_war(pid, other) {
                 let mut until = g.turn.saturating_add(POST_PEACE_DEFENSE_HOLD_TURNS);
                 if let Some(treaty_until) = g.peace_treaty_until(pid, other) {
@@ -99,9 +100,7 @@ impl AdvancedAi {
         for other in &g.players {
             if other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && !other.is_free_city
+                && other.is_major()
                 && g.has_met(pid, other.id)
                 && g.is_at_war(pid, other.id)
                 && g.military_power(other.id) > my_power
@@ -131,9 +130,7 @@ impl AdvancedAi {
         g.players.get(other).is_some_and(|player| {
             other != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
+                && player.is_major()
                 && g.has_met(pid, other)
                 && !g.same_team(pid, other)
                 && !g.are_friends(pid, other)

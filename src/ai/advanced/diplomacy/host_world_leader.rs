@@ -110,13 +110,7 @@ impl AdvancedAi {
         let leader = g
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && !player.is_free_city
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .filter(|player| {
                 let convened = g.congress.as_ref().map_or(g.turn, |s| s.convened);

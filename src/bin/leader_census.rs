@@ -156,7 +156,7 @@ fn military_counter(counter: GrandStrategy) -> bool {
 fn major_players(game: &Game) -> Vec<usize> {
     game.players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect()
 }

@@ -319,6 +319,16 @@
       "verified": true,
       "note": "Verified row by row. Chaplain's +20 adjacent heal matches. Auxiliary Ships, Supply Fleet and Supercarrier do not let a ship heal as if it were home: each pays 5 in enemy territory and 10 in neutral. CIVVIS modelled all three as a boolean 'heal anywhere' worth the full 20, which roughly doubled naval sustain in neutral water and quadrupled it in enemy water."
     },
+    "ADJUST_UNIT_IGNORE_SHORES": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 5 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): all 5 now import directly into data/modifiers.json and execute in unit shore-crossing movement. AMPHIBIOUS_BONUS_IGNORE_SHORES wires onto data/promotions.json (amphibious), REDCOAT_DISEMBARK wires onto data/units.json (redcoat, closing a previously missing disembark waiver), and the three inactive trait-granted abilities -- KNARR_IGNORE_EMBARK_DISEMBARK_COST (Norway: CLASS_ALL_COMBAT_UNITS / CLASS_LANDCIVILIAN / CLASS_SUPPORT), MEDITERRANEAN_COLONIES_IGNORE_EMBARK_DISEMBARK_COST (Phoenicia: CLASS_SETTLER), and GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST (Indonesia: CLASS_RELIGIOUS_ALL) -- wire as contextual player_units modifiers on data/civs.json."
+    },
+    "ADJUST_UNIT_IGNORE_TERRAIN_COST": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 8 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): 6 rows import directly into data/modifiers.json covering promotions (ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY on alpine, RANGER_IGNORE_FOREST_MOVEMENT_PENALTY on ranger) and innate unit abilities (ETHIOPIAN_OROMO_CAVALRY_IGNORE_HILLS_MOVEMENT_PENALTY on oromo_cavalry, KHEVSURETI_IGNORE_HILLS on khevsureti, NAGAO_FOREST_MOVEMENT on kongo_shield_bearer, and MOD_IGNORE_TERRAIN_COST Type=ALL on helicopter, whose inactive religious twin ABILITY_RELIGIOUS_IGNORE_TERRAIN_COST also executes through Missionary Zeal's religious_flat_movement). The remaining 2 rows (ALPINE_TRAINING_IGNORE_HILLS and ALTITUDE_TRAINING_IGNORE_HILLS) belong to inactive Natural Wonder proximity abilities granted by Matterhorn and Mount Everest GameModifiers via PLOT_ADJACENT_FEATURE_TYPE_MATCHES -- a plot-adjacency trigger outside ModifierRequirement rather than an effect-family gap."
+    },
     "ADJUST_UNIT_MAINTENANCE_DISCOUNT": {
       "status": "implemented",
       "verified": true,
@@ -452,6 +462,11 @@
       "status": "implemented",
       "verified": true,
       "note": "Verified row by row: 8 rows, and every one of them now executes. The three civic awards are the substance and CIVVIS was missing almost all of them: CIVIC_AWARD_ONE_INFLUENCE_TOKEN pays Mysticism, Military Training, Theology, Naval Tradition and Mercenaries 1 each and the Greek Acropolis 1 on completion, CIVIC_AWARD_TWO pays Colonialism, Opera and Ballet, Scorched Earth and Natural History 2 each, and CIVIC_AWARD_THREE pays Conservation, Cultural Heritage, Near Future Governance and Global Warming Mitigation 3 each -- twenty-five Envoys, of which CIVVIS handed out four. All are now imported and awarded by apply_tree_completion on first completion; the Acropolis takes the same row through the district-completion path, which is why that one row becomes two bundles -- a tree node reads free_envoys and a district reads envoys. Kilwa Kisiwani's 3 is imported into data/wonders.json. The Diplomatic Quarter's 1 is conditional on PLOT_ADJACENT_DISTRICT_TYPE_MATCHES(DISTRICT_CITY_CENTER); the import refuses a plot predicate it cannot express, and CIVVIS keeps the equivalent envoy_if_adjacent_city_center, whose consumer tests that adjacency directly. The three Great Person rows reach five individuals -- Jakob Fugger and John Jacob Astor 2 each, Piero de' Bardi and Raja Todar Mal 1 each, Ana Nzinga 1 -- and #2377's roster expansion brought the last four into the CIVVIS roster, so all five are imported. A lead while drilling: GREATPERSON_GOLD_SMALL gives Fugger 200 Gold where CIVVIS carries 240; GRANT_YIELD is a separate effect and is not audited here."
+    },
+    "GRANT_PROMOTION": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 5 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): all 5 import directly into data/modifiers.json via the typed promotions selector with collection player_units. The four Giant Death Robot technology upgrades -- GDR_AA_DEFENSE_UPGRADE (TECH_ADVANCED_AI -> PROMOTION_GDR_AA_DEFENSE), GDR_SIEGE_LASER_UPGRADE (TECH_ADVANCED_POWER_CELLS -> PROMOTION_GDR_SIEGE_LASER), GDR_BONUS_MOVEMENT_UPGRADE (TECH_CYBERNETICS -> PROMOTION_GDR_BONUS_MOVEMENT), and GDR_ARMOR_UPGRADE (TECH_SMART_MATERIALS -> PROMOTION_GDR_ARMOR_UPGRADE) -- carry UNIT_TAG_MATCHES(CLASS_GIANT_DEATH_ROBOT) and wire onto data/techs.json contextual_modifiers. MONT_ST_MICHEL_GRANT_MARTYR wires onto data/wonders.json contextual_modifiers (replacing hardcoded apostles_gain_martyr) and applies PROMOTION_MARTYR to Apostles matching PROMOTION_CLASS_APOSTLE on wonder completion and unit creation."
     },
     "GRANT_SPY": {
       "status": "implemented",

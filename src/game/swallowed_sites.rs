@@ -23,7 +23,7 @@ impl Game {
     pub(super) fn take_sites_inside(&mut self, cid: u32, gained: &[Pos]) {
         let owner = self.cities[&cid].owner;
         // What a city-state gets has never been seen, so it gets nothing.
-        let paid = !self.players[owner].is_minor && !self.players[owner].is_barbarian;
+        let paid = self.players[owner].is_major();
         for &pos in gained {
             let site = self.map.get(pos).and_then(|tile| tile.improvement);
             match site.as_deref() {

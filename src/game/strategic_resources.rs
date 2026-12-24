@@ -193,7 +193,7 @@ impl Game {
             return 0.0;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;
@@ -485,7 +485,7 @@ impl Game {
             return;
         }
         let player = &self.players[pid];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let can_have_cs_bonus = !player.is_minor || !player.alliances.is_empty();
         let has_governors = !player.governor_roster.is_empty();
         let accumulation_effect = names.strategic_resource_accumulation;

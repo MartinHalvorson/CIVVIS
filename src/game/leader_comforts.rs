@@ -61,7 +61,7 @@ impl Game {
     fn leader_comfort(&self, pid: usize) -> Option<LeaderComfort> {
         let player = &self.players[pid];
         let row = LeaderComfort::of_civ(&player.civ)?;
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         if let (Some(leader), Some(observed)) = (row.leader(), self.observed_leader_types.get(&pid))

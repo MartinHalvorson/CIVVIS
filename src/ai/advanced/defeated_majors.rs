@@ -42,7 +42,7 @@ impl AdvancedAi {
         let majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .map(|p| p.id)
             .collect();
         if majors.len() <= living {
