@@ -1916,13 +1916,43 @@ class Drawn(unittest.TestCase):
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
             ["No mark clearly goes with more wins yet.", 0, 0])
 
+    def test_a_lead_is_set_against_games_of_as_many_cities(self):
+        """Until 2026-12-24 the list held no districts, which led it, and said
+        to start with cities. More cities bring more districts, so the answer
+        says what is left of the lead among games that held as many."""
+        def said(*lots):
+            record = levers_record()
+            fields = record["games"]["fields"] = [*record["games"]["fields"], *(name for name in ("districts100", "production100") if name not in record["games"]["fields"])]
+            mark = {"level": 8, "diplo": 1, "day": 10, "city2": -1, "city3": -1, "invaded": -1, "cities50": -1, "science100": -1, "founder": -1, "production100": -1,
+                    "rival_cities50": 4, "victories_on": 1, "victory": 1}
+            record["games"]["rows"] = [[{**mark, "won": int(i < won), "cities100": cities, "districts100": districts}.get(name, 0) for name in fields]
+                                       for cities, districts, games, won in lots for i in range(games)]
+            (self.stage / "even.html").write_text(civs_page.fill(PAGE, civs_page.split(record, PAGE)[0]), encoding="utf-8")
+            self.opened(1440, "even.html")
+            return json.loads(self.dev.evaluate("(() => { const a = document.querySelector('#civ-levers-list a');"
+                                                " return JSON.stringify([document.getElementById('civ-levers-say').textContent, a.getAttribute('href'), a.dataset.tipText]); })()"))
+        # Six cities or four, twelve districts win 30 points more.
+        say, href, tip = said((6, 12, 50, 20), (6, 11, 50, 5), (4, 14, 50, 20), (4, 6, 50, 5))
+        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 30 points more, 30 at the same number of cities, and lately 50% had them.")
+        self.assertEqual(href, "../unreviewed-gen-ai-charts/#civ-districts")
+        self.assertRegex(tip, r"^Twelve districts by turn 100: won 40% of 100 games; the rest, 10% of 100 games\. Among like games \+30, 95% range \+\d+ to \+\d+; 30 at the same number of cities\.")
+        # Eight cities win, and four do not, whatever stands in them.
+        say, _, tip = said((8, 12, 60, 30), (8, 6, 30, 15), (4, 12, 30, 0), (4, 6, 120, 0))
+        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 23 points more, no clear lead at the same number of cities, and lately 38% had them.")
+        self.assertIn("; no clear lead at the same number of cities.", tip)
+
     def test_a_lever_is_cut_where_its_chart_is(self):
-        """Each lever opens a chart of the page, and says the turn or the
-        count that chart's own sentence is cut at."""
-        marks = re.findall(r'\{ to: "([a-z0-9-]+)", name: "([^"]+)"', PAGE)
-        self.assertEqual(len(marks), 7)
+        """Each lever opens a chart, of this page or of Unreviewed, and says
+        the turn or the count that chart's own sentence is cut at."""
+        away = "../unreviewed-gen-ai-charts/#"
+        other = (BETA / "random.html").read_text(encoding="utf-8")
+        marks = re.findall(r'\{ to: "([^"]+)", name: "([^"]+)"', PAGE)
+        self.assertEqual(len(marks), 9)
         for place, _ in marks:
-            self.assertEqual(PAGE.count(f'id="{place}"'), 1, place)
+            self.assertEqual((other if place.startswith(away) else PAGE).count(f'id="{place.removeprefix(away)}"'), 1, place)
+        self.assertEqual([place for place, _ in marks if place.startswith(away)], [away + "civ-districts", away + "civ-spent"])
+        self.assertRegex(other, r"\bWEALTHY = 100\b")
+        self.assertIn('"With " + WEALTHY + " Production or more at turn 100, "', other)
         ends = PAGE[PAGE.index("const ENDS = {"):PAGE.index("const says = (city")]
         for name, cut in (("second city by turn 29", "Founded by turn 29"), ("third city by turn 41", "Founded by turn 41"),
                           ("No invasion by turn 75", "invaded by turn 75"), ("Five cities", "With five or more"),
