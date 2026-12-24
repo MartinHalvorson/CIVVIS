@@ -67,7 +67,7 @@ COUNTING = ("-Cprofile-generate", "-Zno-profiler-runtime", "-Cllvm-args=-disable
 GUIDED = ("-Cllvm-args=-inline-savings-multiplier=1", "-Cllvm-args=-inline-savings-profitable-multiplier=1",
           "-Cllvm-args=-disable-vp=true",
           "-Cllvm-args=-hot-cold-split=true",
-          "-Cllvm-args=-pgso-lwss-only=false")
+          "-Cllvm-args=-hotcoldsplit-max-params=12")
 
 #: Said by the engine that counts: where the counters, the functions they
 #: belong to and the names begin and end. Only ever added to a copy.
