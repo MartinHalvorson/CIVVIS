@@ -1207,26 +1207,104 @@ fn owned_borders_and_their_outer_ring_are_always_visible() {
     assert!(!visible.contains(&outside));
 }
 
+/// The suzerain sees the city-state's land, the ring beyond it and what its
+/// units see, near the city or far from it, and nothing else around the city.
+/// Every change that moves that sight reaches the suzerain's next frame.
 #[test]
-fn suzerain_reveals_exactly_three_tiles_around_the_city_state() {
+fn a_suzerain_sees_what_its_city_state_sees() {
     let (mut game, center) = controlled_game(91_005);
     game.players[1].is_minor = true;
     let city = game.found_city_for(1, center, Some("Sight State".to_string()));
-    game.players[0].envoys.push((1, 3));
-    assert_eq!(game.suzerain_of(1), Some(0));
+    let far = along(&game, center, 8);
+    let galley = game.spawn_unit("scout", 1, far);
+    game.players[0].envoys.push((1, 2));
+    assert!(
+        game.player_visibility(0).is_empty(),
+        "two Envoys show nothing"
+    );
 
-    let visible = game.player_visibility(0);
-    for position in game.wdisk(game.cities[&city].pos, 3) {
-        assert!(
-            visible.contains(&position),
-            "the complete three-tile suzerain radius must be visible"
+    game.players[0].envoys[0].1 = 3;
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert_eq!(game.player_visibility(0), game.player_visibility(1));
+    let owned = game.cities[&city].owned_tiles.clone();
+    for position in game.wdisk(center, 3) {
+        let ring = owned.iter().any(|land| game.wdist(*land, position) <= 1);
+        assert_eq!(
+            game.player_can_see(0, position),
+            ring,
+            "{position:?}: the land and the ring beyond it, not a fixed disk"
         );
     }
-    let outside = along(&game, center, 4);
     assert!(
-        !visible.contains(&outside),
-        "suzerainty does not copy the city-state's unrelated unit sight"
+        game.player_can_see(0, far),
+        "its unit far from home shares too"
     );
+
+    let step = along(&game, center, 9);
+    let ahead = along(&game, center, 11);
+    assert!(!game.player_can_see(0, ahead));
+    game.relocate(galley, step);
+    assert!(game.player_can_see(0, ahead), "the unit moved on");
+    assert_eq!(game.player_visibility(0), game.player_visibility(1));
+
+    game.players[0].envoys[0].1 = 0;
+    assert!(
+        game.player_visibility(0).is_empty(),
+        "no longer its suzerain"
+    );
+}
+
+/// A city-state met during a war never shows its Suzerain what it sees, not
+/// after the peace either; one met in peace does, whatever wars come later.
+#[test]
+fn a_city_state_met_at_war_keeps_its_sight_to_itself() {
+    for met_at_war in [false, true] {
+        let (mut game, center) = controlled_game(91_005);
+        game.players[1].is_minor = true;
+        game.found_city_for(1, center, Some("Sight State".to_string()));
+        for seat in [0, 1] {
+            game.players[seat].met.clear();
+        }
+        if met_at_war {
+            game.at_war.insert(pair(0, 1));
+        }
+        game.record_contact(0, 1);
+        game.at_war.insert(pair(0, 1));
+        game.at_war.remove(&pair(0, 1));
+        game.players[0].envoys = vec![(1, 5)];
+        assert_eq!(game.suzerain_of(1), Some(0));
+        assert_eq!(game.players[0].met_at_war.contains(&1), met_at_war);
+        assert_eq!(game.player_can_see(0, center), !met_at_war);
+    }
+}
+
+/// A City Center lifts whoever looks out from it to a Hill's height and hides
+/// nothing behind it: past one on flat ground a scout sees two tiles, past one
+/// on Hills it does not, and from one on Hills no Mountain is seen over.
+#[test]
+fn a_city_center_is_a_viewpoint_and_not_cover() {
+    let (mut game, center) = controlled_game(91_006);
+    let scout_at = center;
+    let middle = along(&game, center, 1);
+    let behind = along(&game, center, 2);
+    let scout = game.spawn_unit("scout", 0, scout_at);
+    game.found_city_for(1, middle, Some("In The Way".to_string()));
+    let sees = |game: &Game| game.unit_visible_tiles(scout).contains(&behind);
+    assert!(sees(&game), "a flat City Center is no cover");
+    game.map.tiles.get_mut(&middle).unwrap().hills = true;
+    assert!(!sees(&game), "the Hill under it still is");
+
+    game.map.tiles.get_mut(&middle).unwrap().hills = false;
+    game.relocate(scout, middle);
+    let over = along(&game, center, 2);
+    let beyond = along(&game, center, 3);
+    let past = |game: &Game| game.unit_visible_tiles(scout).contains(&beyond);
+    game.map.tiles.get_mut(&over).unwrap().hills = true;
+    assert!(past(&game), "from a flat City Center one looks over a Hill");
+    game.map.tiles.get_mut(&over).unwrap().feature = Some(crate::name!("forest"));
+    assert!(!past(&game), "but not over a wooded one");
+    game.map.tiles.get_mut(&middle).unwrap().hills = true;
+    assert!(!past(&game), "nor from a City Center on Hills");
 }
 
 #[test]
@@ -1266,8 +1344,13 @@ fn defensible_districts_have_their_stock_visibility_elevation() {
 
     assert!(game.unit_visible_tiles(warrior).contains(&district));
     assert!(
+        game.unit_visible_tiles(warrior).contains(&target),
+        "a City Center is no taller than the ground it stands on"
+    );
+    game.map.tiles.get_mut(&district).unwrap().hills = true;
+    assert!(
         !game.unit_visible_tiles(warrior).contains(&target),
-        "a flat City Center blocks a flat viewer's sight"
+        "a Hill hides what is behind it, city or not"
     );
     game.map.tiles.get_mut(&origin).unwrap().hills = true;
     assert!(
@@ -1870,11 +1953,12 @@ fn a_contact_that_changes_in_sight_is_recorded_again() {
 }
 
 /// A City Center's vantage raises what a viewer standing there sees, not how
-/// tall the tile stands to a shooter. The host refused every range-2 shot a
+/// tall the tile stands to anyone else. The host refused every range-2 shot a
 /// flat archer took at a Hills city across a Hills tile (`can_start=false`),
-/// while the city itself stays in sight over the same Hill.
+/// and in 60 live Deity games it showed no such city to a lone unit on flat
+/// ground (0 of 105).
 #[test]
-fn a_hills_city_behind_a_hill_is_seen_but_not_shot_from_flat_ground() {
+fn a_hills_city_behind_a_hill_is_neither_seen_nor_shot_from_flat_ground() {
     let (mut game, origin) = controlled_game(91_013);
     let blocker = along(&game, origin, 1);
     let target = along(&game, origin, 2);
@@ -1884,8 +1968,8 @@ fn a_hills_city_behind_a_hill_is_seen_but_not_shot_from_flat_ground() {
     let archer = game.spawn_unit("archer", 0, origin);
 
     assert!(
-        game.unit_visible_tiles(archer).contains(&target),
-        "the city's vantage keeps it in sight over the Hill"
+        !game.unit_visible_tiles(archer).contains(&target),
+        "a City Center on Hills stands no taller than the Hill before it"
     );
     assert!(
         !game.unit_has_line_of_sight(archer, target),
@@ -2159,7 +2243,7 @@ fn a_hex_written_after_an_earlier_pass_is_remembered_anew_after_a_reveal() {
 
 /// A border is read by sight only through the city's own tile list, so a
 /// tile changing hands moves the ray geometry only where a district stands on
-/// it: there `district_viewpoint_bonus` asks the owning city.
+/// it: there `district_viewpoint_at` asks the owning city.
 #[test]
 fn a_border_moves_the_ray_geometry_only_under_a_district() {
     let (mut game, center) = controlled_game(63_702);
