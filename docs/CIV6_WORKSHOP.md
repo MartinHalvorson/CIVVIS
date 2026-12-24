@@ -33,11 +33,12 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 8 gives rivals new ways to handle a shortage of gold or
-production. They can also protect their religion and contest a
-diplomatic victory. Existing games keep their opening strategies.
-Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
-without strategies even when **Choose AI** was set to the default.
+With version 9 the [full CIVVIS engine](#the-full-engine-in-single-player)
+can play these opponents, once the free CIVVIS app is open beside the
+game. Without the app the mod's own AI plays them: it chooses policy
+cards more often again, puts a Campus and its Library first, and
+prepares a launch city before Rocketry. Existing games keep their
+opening strategies.
 
 | Choose AI | What happens |
 | --- | --- |

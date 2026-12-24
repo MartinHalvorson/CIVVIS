@@ -22,13 +22,12 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 8[/h2]
+[h2]What changed in version 9[/h2]
 [list]
-[*]Fixed a Hot Seat issue that kept computer opponents from using their CIVVIS strategies.
-[*]A rival running low on gold can put citizens to work earning more. During a free policy change, it can also cut unit upkeep with Conscription or Levée en Masse.
-[*]Growing cities can favor production when construction is slow. Rivals can switch to a new government without anarchy and weigh science or culture from city-states when choosing policies.
-[*]Rivals that founded a religion can prioritize a Temple to unlock Apostles.
-[*]In Gathering Storm, rivals can vote to take diplomatic victory points away. This voting change applies only when all computer opponents use CIVVIS.
+[*]New: the full CIVVIS engine can play your opponents. Open the free CIVVIS app for Windows or Mac beside the game and choose Single Player (see below).
+[*]With the engine, opponents trade, make friends, denounce and declare war on each other and on you. Their offers reach you on the leader screen at the start of your turn.
+[*]Without the app, opponents choose their policy cards more often again, build a Government Plaza, and prepare a launch city's power plant before Rocketry. In the space race they use the Aerospace Contractors card.
+[*]Cities put a Campus and its Library first again, as in version 7. In our test games that brought opponents more science.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
 
