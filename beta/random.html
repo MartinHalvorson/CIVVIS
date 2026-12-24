@@ -3830,7 +3830,7 @@
         const strip = el("div", "clock-strip"), on = new Map();
         for (const turn of turns) on.set(turn, (on.get(turn) || 0) + 1);
         const high = Math.max(...on.values());
-        strip.style.height = 4 * high + "px";
+        strip.style.height = 4 * high + 1 + "px";
         strip.append(board(high, [["M" + turns.map((turn, k) => { const up = turns.slice(0, k).filter((n) => n === turn).length; return Math.max(0, turn - from) + "," + (high - up - 0.15).toFixed(2) + "v-0.7"; }).join("M"), "clock-win", HOW[i][1]]]));
         if (!few) strip.append(placed(el("i", "clock-mid"), mid));
         row.append(name, strip);
