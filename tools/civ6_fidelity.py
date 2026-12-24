@@ -2659,6 +2659,8 @@ HANDICAP_MODIFIERS = {
     "LOW_DIFFICULTY_COMBAT_SCALING": "human_combat_strength",
     "LOW_DIFFICULTY_UNIT_XP_SCALING": "human_xp_pct",
     "BARBARIAN_CAMP_GOLD_SCALING": "human_camp_gold",
+    "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
+    "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
 }
 HANDICAP_YIELDS = ("science", "culture", "production", "gold", "faith")
 
@@ -2787,15 +2789,18 @@ def project_difficulties(database: Database) -> dict[str, dict]:
             continue
         if modifier_id not in attached:
             for entry in projected.values():
-                entry[field] = 0
+                entry.setdefault(field, 0)
             continue
         owner = modifiers.get(modifier_id, {})
         requirement_set = owner.get("OwnerRequirementSetId") or owner.get("SubjectRequirementSetId")
         for rung in ladder:
             applies = rung_satisfies(database, requirement_set, ladder, rung)
-            projected[slug(rung, "DIFFICULTY_")][field] = (
-                projected_handicap_amount(modifier_id, amount, ladder, rung) if applies else 0
-            )
+            entry = projected[slug(rung, "DIFFICULTY_")]
+            # Two modifiers may share a field, each for its own rungs: the one
+            # that does not apply here leaves the other's amount alone.
+            entry.setdefault(field, 0)
+            if applies:
+                entry[field] = projected_handicap_amount(modifier_id, amount, ladder, rung)
     # The AI's extra start units: `Quantity` at `MinDifficulty`, plus
     # `DifficultyDelta` per rung above it, floored (Emperor's 1.5 Builders is
     # one Builder). Only the Ancient rows are a rung's grant; the later eras
@@ -2854,6 +2859,7 @@ def ours_difficulties() -> dict[str, dict]:
         for field in (
             "ai_combat_strength", "ai_xp_pct",
             "human_combat_strength", "human_xp_pct", "human_camp_gold",
+            "human_garrison_loyalty",
         ):
             entry[field] = spec.get(field, 0)
         entry["ai_era_tech_boosts"] = entry["ai_era_civic_boosts"] = spec.get("ai_era_boosts", 0)
