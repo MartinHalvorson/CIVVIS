@@ -72,7 +72,7 @@ impl AdvancedAi {
                 .filter(|t| t.is_finite() && *t > 0.0)
         };
         let restart = quote(settler)?;
-        if restart <= 1.0 || !Self::at_war_with_a_major(g, pid) {
+        if restart <= 1.0 || !g.at_war_with_a_major(pid) {
             return None;
         }
         // Count only the expansion gate's visible, hostile land soldiers

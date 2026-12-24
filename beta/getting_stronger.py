@@ -19,6 +19,13 @@ and so is each week, on its own: no week is drawn towards the one before it.
 The figure for a week is then the share it would win of one same list of games,
 the set's own mix of aims against Firaxis's AI at `LEVEL`.
 
+⭐ THE ECONOMY (2026-12-24). A win says little about how: CIVVIS won more
+from November 18, when it learnt to play for the World Congress, and what its
+empire amounts to at turn 100 had not clearly grown since November 9. So each
+of `ECONOMY` is scored the same way (`averaged`), over all three sets together.
+It moves with every change to the opening and is read off every game, won or
+lost, where a week has a handful of wins.
+
 It takes a gain to be worth the same odds at every level and against every mod.
 On 480 made-up seasons of the games really played, a week's 95% range held the
 truth 95 to 97 times in a hundred where that was so, whether CIVVIS stood still,
@@ -43,6 +50,11 @@ Z = 1.96
 #: log odds (400 Elo is 2.3): a week from the middle one, a level from the next
 #: and from its place on that ladder, a mod, a mod at one level, an aim.
 WEEK, STEP, OFF_STEP, MOD, MOD_LEVEL, AIM = 3.5, 2.9, 0.6, 2.9, 0.6, 1.2
+#: What our empire amounted to at turn 100, as `civs_page.progress` names it.
+ECONOMY = ("cities100", "science_ours100", "production100")
+#: How far apart a figure's weeks and kinds of game are thought to stand before
+#: one is read, in the figure's own spread from game to game.
+APART = 1.0
 
 
 def monday(day: str) -> str:
@@ -164,14 +176,74 @@ def fitted(games: list[dict]) -> list[list] | None:
     return out
 
 
+def averaged(games: list[dict], field: str) -> list[list] | None:
+    """The weeks of one figure of `ECONOMY`, oldest first, each `[from, to,
+    average, low, high, games]`: what that week's CIVVIS would average over one
+    same list of games, all those that reached the turn as they were dealt but
+    at `LEVEL` against Firaxis's AI, and its 95% range. The week, the level,
+    the mod, the aim, the victories allowed and the civ we played each add to a
+    game's figure or take from it. `None` without two weeks to compare."""
+    games = [game for game in games if game.get(field) is not None]
+    into = weeks_of([game["day"] for game in games])
+    if len(set(into.values())) < 2:
+        return None
+    middle = sum(game[field] for game in games) / len(games)
+    spread = math.sqrt(sum((game[field] - middle) ** 2 for game in games) / len(games)) or 1.0
+    named: dict[tuple, int] = {}
+
+    def parts(week: tuple, level: int, mod: str, *dealt: str) -> list[int]:
+        """The places of what a game's figure is the sum of."""
+        names = [("all",), ("week", week), ("level", level), *enumerate(dealt)] + ([("mod", mod), ("mod", mod, level)] if mod else [])
+        return [named.setdefault(name, len(named)) for name in names]
+
+    dealt = lambda game: (game["aim"], game["set"], game["civ"])  # noqa: E731
+    read = [(parts(into[monday(game["day"])], game["level"], game["mod"], *dealt(game)), (game[field] - middle) / spread) for game in games]
+    kinds: dict[tuple, int] = {}
+    for game in games:
+        kinds[dealt(game)] = kinds.get(dealt(game), 0) + 1
+    weeks = sorted(set(into.values()))
+    leans = []
+    for week in weeks:
+        lean: dict[int, float] = {}
+        for kind, n in kinds.items():
+            for i in parts(week, LEVEL, "", *kind):
+                lean[i] = lean.get(i, 0.0) + n / len(games)
+        leans.append(lean)
+    size = len(named)
+    noise, worth, curve = 1.0, [0.0] * size, []
+    for _ in range(4):
+        curve = [[1 / APART ** 2 if i == j else 0.0 for j in range(size)] for i in range(size)]
+        side = [0.0] * size
+        for places, figure in read:
+            for i in places:
+                side[i] += figure / noise
+                for j in places:
+                    curve[i][j] += 1 / noise
+        [worth] = solve(curve, [side])
+        # Never none: games all alike would divide by it.
+        noise = max(0.01, sum((figure - sum(worth[i] for i in places)) ** 2 for places, figure in read) / max(1, len(read) - size))
+    out = []
+    for week, lean in zip(weeks, leans):
+        side = [lean.get(i, 0.0) for i in range(size)]
+        [through] = solve(curve, [side])
+        figure = middle + spread * sum(a * b for a, b in zip(side, worth))
+        give = Z * spread * math.sqrt(sum(a * b for a, b in zip(side, through)))
+        out.append([*week, *(round(figure + much, 1) for much in (0.0, -give, give)), sum(into[monday(game["day"])] == week for game in games)])
+    return out
+
+
 def stronger(games: list[dict]) -> dict | None:
     """For the page: `level`, the `games` read, the weeks (`fitted`) of each
     set of victories allowed under `sets`, empty while none has two to compare,
     and `won`, CIVVIS's wins with every victory allowed and those of them that
-    were Diplomatic. A game is its `day`, `set`, `level`, `mod` ("" for
-    Firaxis's own AI), `aim`, whether CIVVIS `won`, and whether a `diplomatic`
-    victory ended it. `None` with no game."""
+    were Diplomatic; and under `economy` the weeks (`averaged`) of each of
+    `ECONOMY` that has two. A game is its `day`, `set`, `level`, `mod` ("" for
+    Firaxis's own AI), `aim`, the `civ` we played, whether CIVVIS `won`,
+    whether a `diplomatic` victory ended it, and its figures of `ECONOMY`,
+    `None` where it has none. `None` with no game."""
     games = [game for game in games if game["day"] >= SINCE]
     sets = {name: weeks for name in SETS if (weeks := fitted([game for game in games if game["set"] == name]))}
     won = [game for game in games if game["set"] == "on" and game["won"]]
-    return {"level": LEVEL, "games": len(games), "sets": sets, "won": [len(won), sum(bool(game["diplomatic"]) for game in won)]} if games else None
+    economy = {field: weeks for field in ECONOMY if (weeks := averaged(games, field))}
+    return {"level": LEVEL, "games": len(games), "sets": sets, "won": [len(won), sum(bool(game["diplomatic"]) for game in won)],
+            "economy": economy} if games else None

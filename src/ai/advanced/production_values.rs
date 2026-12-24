@@ -1182,13 +1182,7 @@ impl AdvancedAi {
         if let Some(claim) = self.claim_native_duel_capital_wall(g, pid) {
             return Some(claim);
         }
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.base.garrison_under_fire && !self.native_emergency_purchase_on() {
             return None;
         }
@@ -1427,13 +1421,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
         broad_wartime_only: bool,
     ) {
-        let active_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let active_major_war = g.at_war_with_a_major(pid);
         if !self.amenity_project_preemption_on() || plan.strategy == GrandStrategy::Recovery {
             return;
         }
