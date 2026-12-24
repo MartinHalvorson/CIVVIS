@@ -503,6 +503,19 @@ need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
 
+## What a Research Alliance needs (2026-12-24)
+
+**Civil Service on both sides, like every other Alliance.** The engine asked for
+Scientific Theory on both sides as well. The shipped game does not: in
+`DiplomaticActions`, all five `DIPLOACTION_ALLIANCE_*` rows have `CIVIC_CIVIL_SERVICE`
+as `InitiatorPrereqCivic` and `TargetPrereqCivic`, and no row has an
+`InitiatorPrereqTech` or `TargetPrereqTech` (Gathering Storm, read from the game's
+own database). The gate looks like the Research Agreement of the base game, which
+the expansions replaced; no such action is in the table.
+
+`research_agreements` is gone from `data/tree_effects.json`, and with it the wait
+for Scientific Theory in `research-alliance-first`.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
@@ -2310,6 +2323,21 @@ tiles around the plant. The logs cannot settle it yet: the bridge has exported
 fallout only since 2026-12-23, and the yields it exported before do not change on
 contaminated ground. "Destroyed" is read as the plant's own district.
 
+## Closed: who buys soldiers with Faith (2026-12-24)
+
+The base game's Theocracy buys land combat units with Faith. Gathering Storm's
+does not: `Expansion2_RemoveData.xml:354-365` deletes `THEOCRACY_FAITH_PURCHASE`
+and its ten `THEOCRACY_FAITH_PURCHASE_*` unit rows. `Expansion1_Governments.xml`
+puts back only the first, as 15% off every Faith purchase. The unit rows hang on
+the Grand Master's Chapel instead (`GOV_FAITH_PURCHASE_*` on
+`BUILDING_GOV_FAITH`), which works under any government.
+
+CIVVIS let Theocracy do it as well. The logs of 2026-12-23 and 24 hold 36,447
+city purchase menus read in Theocracy, from 26 games, and not one prices a
+soldier in Faith. No other government's menu does without the Chapel. With it,
+`civvis-20261025T112746Z` (Monarchy) was quoted Knights, Crossbowmen,
+Trebuchets and more in Faith from turn 146, the turn its Chapel stood.
+
 ## Closed: ten city rules that name their own plot or city
 
 Each of these had the right amount and the wrong place, buyer or condition. The
@@ -2733,6 +2761,26 @@ about 2 Food and costs the map its legibility.
 
 The grant is still free ground only: a ring plot a neighbouring city already
 holds stays with that neighbour, exactly as for a full civilization.
+
+### Founding across a channel (2026-12-24)
+
+`CITY_MIN_RANGE` is 3: no city within three tiles of another. That third ring
+opens when water separates the two sites. The stock T11 game 125326Z shows it:
+from turn 107 the cities at (42, 31) and (45, 31) both stand, three tiles apart
+with water between them. The engine refused such a site, so its Settlers left
+islands beside their own coast to rivals.
+
+- "Separated" is a question about land alone. Two plots share a landmass when a
+  chain of non-water plots joins them, Mountains included, whichever continent
+  names they carry and whether or not a Settler could walk it.
+- Two rings are always closed, across water too.
+- An unseen plot counts as land that may join the two shores. A seat never takes
+  fog as proof of an island.
+- `src/game/city/founding_range.rs` holds the rule. The founding check, the site
+  scans and the idle-Settler fallback read it there.
+
+One game shows that such a pair can stand. It does not show how the shipped game
+itself decides that two shores are separate.
 
 ## Closed: what every city-state runs
 
@@ -6440,6 +6488,20 @@ from its other builds.
 Still open: whether Neighborhoods, Mbanzas and Preserves exert a zone of control. Their
 rows say yes (`Districts.ZOC` 1, as for the City Center and the Encampment). The engine
 gives it to the defensible districts only, and the logs have not been asked yet.
+
+## The last city is the end (2026-12-24)
+
+A civilization is out when its last city falls, with a Settler elsewhere or not. The
+engine kept it in the game as long as one Settler lived. `DEFEAT_DEFAULT` asks
+`REQUIREMENT_PLAYER_DEFAULT_DEFEAT`, which is built into the game, so the logs decide.
+
+Nine defeats have been read in which our last city fell while a Settler of ours stood
+outside it: seven in the archive's first 880 games, and `civvis-t12-20261221T002715Z` and
+`civvis-t12-20261222T180112Z`. In all nine the Settler is lost with the defeat and nobody
+takes it. In `civvis-20260911T015716Z-cont4` it stood nine tiles from the city and twelve
+from the nearest enemy. No game went on without a city.
+
+Before its first city a Settler still keeps a seat in. No logged game shows that case.
 
 ## Two bonuses that were half there (2026-12-24)
 

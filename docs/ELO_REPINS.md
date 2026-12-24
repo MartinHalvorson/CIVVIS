@@ -3296,41 +3296,34 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
 - "How far a Trade Route reaches": as far as its Trader can walk.
 
 The engine before this change measures **17,096 decisions /
-`0x590d_9876_9bd5_d718`**. The corrected engine measures **MEASURED**. The legacy
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **17,360 decisions /
+`0x6ed1_9fe6_19c6_4042`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
 
-## v99 (2026-12-24) — one Congress calendar, and whole prices
-
-`docs/FIDELITY.md`, "Congress calendar" and "Closed: what a game speed does to a
-price, a drought and a Governor". The World Congress opens on Medieval entry and
-votes for one round at every speed, not at Online alone; costs are whole
-numbers; a neutralized Governor loses his seat.
-
-The engine before this change measures **v98**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.
-
-## v100 (2026-12-24) — changing policy cards between civics costs Gold
+## v99 (2026-12-24) — changing policy cards between civics costs Gold
 
 `docs/FIDELITY.md`, the section of that name (`src/game/policy_unlock.rs`). A seat
 with no named host window changes its cards free on a civic's turn or while a slot
 is empty, and pays at any other time. The controllers do not pay, so the anchor's
 seats wait for a free turn.
 
-The engine before this change measures **v99**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
+The engine before this change measures **17,360 decisions /
+`0x6ed1_9fe6_19c6_4042`**. The corrected engine measures
+**17,191 decisions /
+`0xd0a9_d001_2cdc_2d79`**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
 
-## v101 (2026-12-24) — combat rules taken from their own rows
+## v100 (2026-12-24) — combat rules taken from their own rows
 
 `docs/FIDELITY.md`, the section of that name: seventeen combat and unit rules,
 among them how Corps form, where allied land heals, what Battlecry counts
-against, and the Citizen a Janissary costs.
+against, and the Citizen a Janissary costs. "The last city is the end": a Settler
+no longer keeps a civilization that has lost its last city.
 
-The engine before this change measures **v100**. The corrected engine measures
+The engine before this change measures **17,191 decisions /
+`0xd0a9_d001_2cdc_2d79`**. The corrected engine measures
 **MEASURED**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
