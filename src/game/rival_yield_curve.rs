@@ -156,6 +156,8 @@ impl Game {
     /// for every other seat and in every game without the curve.
     pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
         match self.ai_yield_curve {
+            // Probe branch only: the field without its Tourism factor.
+            Some(_) if std::env::var_os("CIVVIS_PROBE_FLAT_TOURISM").is_some() => 1.0,
             Some(curve) if self.calibrated_rival_seat(pid) => curve.tourism,
             _ => 1.0,
         }
