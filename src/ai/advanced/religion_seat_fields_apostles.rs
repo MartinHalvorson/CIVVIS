@@ -67,6 +67,8 @@
 //! `religion-seat-presses-the-campaign` the corps of a Religion-target founder
 //! reads threats that way from the start, and an Apostle beside a rival
 //! religious unit takes a fight whose mean exchange wins before any step away.
+//! It also walks to such a fight when the kill is worth it: see
+//! `advanced/apostle_army.rs`.
 //! A kill is still avoided, and a wounded unit's next blow is lethal again, so
 //! it still retreats.
 //!

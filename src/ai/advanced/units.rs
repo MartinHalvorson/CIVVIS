@@ -439,6 +439,11 @@ impl AdvancedAi {
         if let Some(acted) = self.religion_seat_apostle_fights_first(g, pid, uid) {
             return acted;
         }
+        // The same rule: a worthwhile kill in this turn's reach comes next. See
+        // `advanced/apostle_army.rs`.
+        if self.apostle_takes_the_kill_in_reach(g, pid, uid) {
+            return true;
+        }
         // `spreader-steps-out-of-the-apostle`: the whole corps, likewise, out
         // of a rival Apostle's reach first.
         if let Some(acted) = self.religious_unit_evades_apostles(g, pid, uid) {

@@ -350,6 +350,49 @@ fn a_debater_fights_what_stands_beside_it_and_walks_after_nothing() {
 }
 
 #[test]
+fn a_religion_seats_apostle_walks_to_a_kill_that_swings_a_rival_city() {
+    let (mut g, _, _, abroad) = field();
+    let city = g.cities[&abroad].pos;
+    g.players[0].explored.insert(city);
+    // Six tiles from the rival city, so a kill reaches it.
+    let prey_at = (city.0 - 6, city.1);
+    let start = (prey_at.0 - 3, prey_at.1);
+    let apostle = spawn(&mut g, "apostle", 0, start, 100, 3);
+    let prey = spawn(&mut g, "missionary", 1, prey_at, 60, 3);
+    let mut ai = spender();
+    assert!(
+        !ai.apostle_takes_the_kill_in_reach(&mut g, 0, apostle),
+        "gene off"
+    );
+    ai.enable_religion_seat_presses_the_campaign();
+
+    let mut quiet = g.clone();
+    quiet
+        .cities
+        .get_mut(&abroad)
+        .unwrap()
+        .pressure
+        .insert(OURS.into(), 5_000.0);
+    assert!(
+        !ai.apostle_takes_the_kill_in_reach(&mut quiet, 0, apostle),
+        "the only city in reach of the kill already follows us"
+    );
+
+    let mut far = g.clone();
+    far.units.get_mut(&apostle).unwrap().moves_left = 2.0;
+    assert!(
+        !ai.apostle_takes_the_kill_in_reach(&mut far, 0, apostle),
+        "two moves do not reach a unit three tiles away and strike"
+    );
+
+    for _ in 0..4 {
+        ai.advanced_religious_step(&mut g, 0, apostle, true);
+    }
+    assert!(!g.units.contains_key(&prey), "walked up and killed it");
+    assert_eq!(g.units[&apostle].charges, 3, "a fight spends no charge");
+}
+
+#[test]
 fn a_rival_inside_its_own_city_is_no_prey_and_the_city_is_converted() {
     let (mut g, home, _, abroad) = field();
     let center = g.cities[&abroad].pos;

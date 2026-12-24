@@ -44,6 +44,17 @@
 //! by turn 125 (z 6.0 and 6.4 on two sets of maps) with wins level (414 to
 //! 418).
 //!
+//! **A kill in reach is still worth the walk** on a seat with
+//! `religion-seat-presses-the-campaign`
+//! ([`AdvancedAi::apostle_takes_the_kill_in_reach`]). A kill moves
+//! [`KILL_SWING`] pressure in every city within [`KILL_RADIUS`] tiles and
+//! spends no charge. A spread moves about 400 in one city: in 11 live Deity
+//! games of 2026-12-23, 204 to us and 194 from the others. So an Apostle
+//! walks to a fight it wins when this turn's moves reach it and the blow is
+//! worth [`KILL_WORTH_THE_WALK`] over the cities still to convert. Over 800
+//! paired six-player Deity maps (Russia, Religion) this converted 0.86 rival
+//! civilizations by turn 125 against 0.74 (z 5.0), with 99 wins to 86.
+//!
 //! A rival unit inside its own City Center is no prey: neither the host nor
 //! the engine lets an Apostle attack it there. The hunt used to pick it all
 //! the same, and the refused attack ended the turn. In 24 simulated Deity
@@ -77,11 +88,22 @@ const HUNT_REACH: i32 = 4;
 /// takes a fight beside it and walks after nothing.
 const SPREADER_HUNT_RADIUS: i32 = 1;
 
+/// How far a kill's pressure carries: Civ VI's
+/// `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`.
+const KILL_RADIUS: i32 = 6;
+
 /// How near a city of ours a rival religious unit is on home ground, where
-/// every Apostle hunts it: the range a kill's pressure carries in Civ VI's
-/// own data (`RELIGION_SPREAD_RANGE_COMBAT_VICTORY`), so each kill there
-/// pays 250 pressure into that city.
-const HOME_GROUND: i32 = 6;
+/// every Apostle hunts it: each kill there pays 250 pressure into that city.
+const HOME_GROUND: i32 = KILL_RADIUS;
+
+/// What a kill moves in each city within [`KILL_RADIUS`]: 250 to our faith and
+/// 250 from the loser's.
+const KILL_SWING: f64 = 500.0;
+
+/// The least a blow must be worth, in pressure over the cities still to
+/// convert, for an Apostle to walk to it. A blow that takes 60% of the
+/// defender's hit points near one such city is worth this much.
+const KILL_WORTH_THE_WALK: f64 = 300.0;
 
 /// How many last-charge Apostles stand in the army at once.
 const ARMY_CEILING: usize = 8;
@@ -548,6 +570,84 @@ impl AdvancedAi {
                 (distance.max(HUNT_REACH), other.hp, distance, other.id)
             })
             .map(|other| other.pos)
+    }
+
+    /// `religion-seat-presses-the-campaign`: an Apostle walks to the rival
+    /// religious unit whose death would move the most pressure in cities we
+    /// still have to convert, when it wins that fight and this turn's moves
+    /// reach it. Whether it stepped; false with the gene off, or with no fight
+    /// worth [`KILL_WORTH_THE_WALK`]. The blow itself, once beside it, is
+    /// [`Self::religion_seat_apostle_fights_first`]'s.
+    pub(super) fn apostle_takes_the_kill_in_reach(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        uid: u32,
+    ) -> bool {
+        if !self.religion_seat_presses_on(g, pid) {
+            return false;
+        }
+        let Some(hunter) = g.units.get(&uid) else {
+            return false;
+        };
+        let Some(faith) = hunter.religion.as_deref() else {
+            return false;
+        };
+        if hunter.kind != "apostle"
+            || hunter.moves_left <= 0.0
+            || g.players[pid].religion.as_deref() != Some(faith)
+        {
+            return false;
+        }
+        let (here, moves) = (hunter.pos, hunter.moves_left);
+        let prey = g
+            .units
+            .values()
+            .filter(|other| {
+                let distance = g.wdist(here, other.pos);
+                other.owner != pid
+                    && other.hp > 0
+                    && g.rules.units[other.kind].class == "religious"
+                    && other.religion.as_deref().is_some_and(|r| r != faith)
+                    && (2..=HUNT_REACH).contains(&distance)
+                    && f64::from(distance - 1) < moves
+                    && !Self::hostile_land(g, pid, other.pos)
+                    && Self::prey_is_in_the_open(g, uid, other.pos)
+                    && self.battlefront_unit_visible(g, pid, other.id)
+                    && self.theology_fight_is_winnable(g, uid, other.pos)
+            })
+            .filter_map(|other| {
+                let (dealt, _, hp) = g.theological_exchange_preview(uid, other.pos)?;
+                let to_convert = g
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        g.wdist(city.pos, other.pos) <= KILL_RADIUS
+                            && !g.players[city.owner].is_minor
+                            && g.city_religion(city) != Some(faith)
+                            && g.players[pid].explored.contains(&city.pos)
+                    })
+                    .count();
+                let share = (dealt / f64::from(hp.max(1))).min(1.0);
+                let worth = KILL_SWING * to_convert as f64 * share;
+                (worth >= KILL_WORTH_THE_WALK).then_some((
+                    worth as i64,
+                    std::cmp::Reverse(g.wdist(here, other.pos)),
+                    std::cmp::Reverse(other.id),
+                    other.pos,
+                ))
+            })
+            .max();
+        let Some((worth, _, _, at)) = prey else {
+            return false;
+        };
+        let stepped = self.religious_step_toward_range(g, pid, uid, at, 1);
+        if stepped {
+            think!(self.journal(), Faith, Decision,
+                "Apostle {} goes for the rival preacher at {:?}", uid, at;
+                "religion-seat-presses-the-campaign: it wins this fight, and the kill is worth {worth} pressure in the cities still to convert");
+        }
+        stepped
     }
 
     /// Whether `uid` could fight a unit at `at`: never in another player's
