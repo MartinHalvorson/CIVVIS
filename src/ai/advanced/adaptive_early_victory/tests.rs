@@ -433,12 +433,9 @@ fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
 }
 
 #[test]
-fn teams_and_advanced_starts_keep_their_own_openings() {
+fn a_team_of_one_and_an_advanced_start_open_as_before() {
     let mut g = opening(4);
     g.players[0].team = Some(5);
-    g.players[2].team = Some(5);
-    assert_eq!(choice(&g), None);
-    g.players[2].team = None;
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
     g.world_era = 2;
     assert_eq!(choice(&g), None);
@@ -456,4 +453,89 @@ fn diplomacy_opens_behind_culture_on_level_terms_and_first_above_them() {
         lobby(&mut g, "science,diplomatic,domination,score");
         assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
     }
+}
+
+/// `sides` equal teams, seats dealt round the table.
+fn teams(players: usize, sides: usize) -> Game {
+    let mut g = opening(players);
+    for pid in 0..players {
+        g.players[pid].team = Some(pid % sides);
+        if g.players[pid].civ == "Kongo" {
+            g.players[pid].civ = "Rome".to_string();
+        }
+    }
+    g
+}
+
+fn choice_of(g: &Game, pid: usize) -> Option<VictoryTarget> {
+    let mut ai = adaptive();
+    ai.choose_early_victory(g, pid);
+    ai.victory_target()
+}
+
+#[test]
+fn one_member_of_a_team_founds_and_the_others_build_for_another_victory() {
+    for (players, sides, rest) in [
+        (6, 2, VictoryTarget::Science),
+        (8, 2, VictoryTarget::Science),
+        (4, 2, VictoryTarget::Culture),
+        (6, 3, VictoryTarget::Culture),
+    ] {
+        let g = teams(players, sides);
+        for pid in 0..players {
+            let expected = if pid < sides {
+                VictoryTarget::Religion
+            } else {
+                rest
+            };
+            assert_eq!(
+                choice_of(&g, pid),
+                Some(expected),
+                "{players} in {sides}: {pid}"
+            );
+        }
+        let mut closed = g.clone();
+        lobby(&mut closed, "science,culture,domination,score");
+        assert_eq!(choice_of(&closed, 0), Some(rest));
+        assert_eq!(choice_of(&closed, sides), Some(rest));
+    }
+}
+
+#[test]
+fn a_teams_founder_is_neither_a_person_nor_kongo() {
+    let mut g = teams(6, 2);
+    g.human_seats.insert(0);
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Religion));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Science));
+    g.players[2].civ = "Kongo".to_string();
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Science));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Religion));
+    // The member that already holds a Prophet is the founder.
+    g.players[2].prophet_pending = true;
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Religion));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Science));
+}
+
+#[test]
+fn a_teams_founder_stays_in_a_contested_race_and_leaves_a_lost_one() {
+    let mut g = teams(6, 2);
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    founds(&mut g, 1, "theirs");
+    g.turn = 60;
+    for _ in 0..2 {
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+        g.turn += 1;
+    }
+    for rival in 1..=g.max_religions().min(5) {
+        g.players[rival].religion = Some(format!("faith_{rival}"));
+    }
+    g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }

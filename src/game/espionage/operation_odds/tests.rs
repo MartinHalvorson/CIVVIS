@@ -1,6 +1,6 @@
 //! Host mission offers and the roll thresholds behind them.
 
-use super::{success, AT_LEAST};
+use super::{at_least, escape, escape_chance, outcome, success, Escape, Outcome, AT_LEAST};
 use crate::game::{Game, HostSpyTarget, HostUnitFacts, Item, SpyMission};
 use std::sync::Arc;
 
@@ -11,7 +11,7 @@ fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
         for a in 1..=6 {
             for b in 1..=6 {
                 for c in 1..=6 {
-                    counted += u32::from(a + b + c >= i + 7);
+                    counted += u32::from(a + b + c >= i + 3);
                 }
             }
         }
@@ -23,6 +23,74 @@ fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
     }
     assert_eq!(success(16, -8), 11.0 / 256.0);
     assert_eq!(success(13, 9), 231.0 / 256.0);
+}
+
+/// The ways, out of 216, that a mission ends in each outcome.
+fn ways(base: i64, level: i64) -> [u32; 6] {
+    let mut ways = [0; 6];
+    for roll in 3..=18 {
+        ways[outcome(base, level, roll) as usize] += at_least(roll) - at_least_above(roll);
+    }
+    ways
+}
+
+fn at_least_above(roll: i64) -> u32 {
+    if roll == 18 {
+        0
+    } else {
+        at_least(roll + 1)
+    }
+}
+
+#[test]
+fn one_roll_gives_the_menus_success_and_failure_quotes() {
+    // `success` and `fail` of a live menu, in units of 1/256. `fail` adds the
+    // two failures that leave the Spy free.
+    for (level, quoted, failed) in [
+        (-3, 11, 53),
+        (-2, 22, 71),
+        (-1, 40, 85),
+        (0, 65, 93),
+        (1, 95, 93),
+        (2, 127, 86),
+        (3, 160, 71),
+        (4, 189, 53),
+        (5, 214, 35),
+        (6, 231, 18),
+    ] {
+        let ways = ways(15, level);
+        let ticks = |ways: u32| ways * 256 / 216;
+        assert_eq!(ways.iter().sum::<u32>(), 216);
+        assert_eq!(ticks(ways[0]) + ticks(ways[1]), quoted, "level {level}");
+        assert_eq!(ticks(ways[2]) + ticks(ways[3]), failed, "level {level}");
+    }
+}
+
+#[test]
+fn no_spy_is_too_good_to_fail() {
+    for level in 7..30 {
+        assert_eq!(ways(15, level), [181, 15, 10, 6, 3, 1], "level {level}");
+        assert_eq!(success(15, level), 231.0 / 256.0);
+    }
+    assert_eq!(outcome(13, 0, 13), Outcome::SuccessUndetected);
+    assert_eq!(outcome(13, 0, 11), Outcome::SuccessMustEscape);
+    assert_eq!(outcome(13, 0, 10), Outcome::FailUndetected);
+    assert_eq!(outcome(13, 0, 8), Outcome::FailMustEscape);
+    assert_eq!(outcome(13, 0, 6), Outcome::Captured);
+    assert_eq!(outcome(13, 0, 5), Outcome::Killed);
+}
+
+#[test]
+fn a_detected_spy_escapes_on_eleven_and_one_less_for_each_level() {
+    assert_eq!(escape_chance(0), 0.5);
+    assert_eq!(escape_chance(1), 135.0 / 216.0);
+    assert_eq!(escape_chance(3), 181.0 / 216.0);
+    // Ace Driver is worth four levels.
+    assert_eq!(escape_chance(4), 196.0 / 216.0);
+    assert_eq!(escape(0, 11), Escape::Escaped);
+    assert_eq!(escape(0, 10), Escape::Captured);
+    assert_eq!(escape(0, 9), Escape::Captured);
+    assert_eq!(escape(0, 8), Escape::Killed);
 }
 
 fn posting() -> (Game, u32, SpyMission) {

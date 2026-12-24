@@ -1213,6 +1213,7 @@ impl Game {
             };
             let partnership_bonus = |member: usize| {
                 if self.players[member].government.as_deref() == Some("democracy")
+                    || self.has_policy(member, "gov_democracy")
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25
@@ -1431,7 +1432,7 @@ impl Game {
         // WAR_WEARINESS_DECAY_PEACE_DECLARED: signing forgives a large block
         // of weariness outright, for both sides of the treaty.
         for side in first_side.iter().chain(second_side.iter()) {
-            self.add_war_weariness(*side, -2000.0);
+            self.relieve_war_weariness(*side);
         }
         terms.push("Current borders recognized".to_string());
         terms.push(format!("Peace treaty through Turn {holds_until}"));

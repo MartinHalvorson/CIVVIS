@@ -1286,9 +1286,10 @@ fn rival_seat_on(
     // ...and races for the Great Prophet on every lane, as the live Deity
     // field does: our genome keeps a Science chair out of the race and a
     // Culture chair out of it at Deity, which left the third and fourth
-    // religions 17 and 29 turns behind the live field. See
+    // religions 17 and 29 turns behind the live field. Each chair enters at
+    // its own turn of the live field's spread. See
     // `AdvancedAi::set_rival_races_for_the_prophet`.
-    ai.set_rival_races_for_the_prophet();
+    ai.set_rival_races_for_the_prophet(seed, offset);
     // ...and plans on the game's drawn future tree, as the Firaxis AI does,
     // where our seats plan on the nodes the host has shown them. See
     // `AdvancedAi::set_rival_knows_the_drawn_tree`.

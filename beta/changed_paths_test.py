@@ -27,6 +27,8 @@ import changed_paths  # noqa: E402
 from changed_paths import changed, touches, untouched  # noqa: E402
 
 WORKFLOW = (REPO / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+#: What `published-build` runs, and `cargo-test` on a pull request without Rust.
+CHECKS = (REPO / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
 CHESS = (BETA / "wizard_chess_test.py").read_text(encoding="utf-8")
 
 
@@ -114,18 +116,17 @@ class NothingIsSkippedOnAGuess(unittest.TestCase):
 
 
 def step(name: str) -> str:
-    """One step of `published-build`, from its name to the next step."""
-    job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-    return job.split(f"      - name: {name}\n", 1)[1].split("\n      - ", 1)[0]
+    """One step of the site's checks, from its name to the next step."""
+    return CHECKS.split(f"    - name: {name}\n", 1)[1].split("\n    - ", 1)[0]
 
 
 def script(name: str) -> str:
-    body = step(name).split("        run: |\n", 1)[1]
+    body = step(name).split("      run: |\n", 1)[1]
     lines = []
     for line in body.splitlines():
-        if line.strip() and not line.startswith("          "):
+        if line.strip() and not line.startswith("        "):
             break
-        lines.append(line[10:])
+        lines.append(line[8:])
     return "\n".join(lines)
 
 
@@ -134,11 +135,10 @@ class TheGateSaysWhatAPushChanges(unittest.TestCase):
 
     def test_one_push_in_sixteen_has_no_list(self):
         noted = step(self.NAME)
-        self.assertIn("        if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')\n", noted)
-        self.assertIn("BEFORE_SHA: ${{ github.event.before }}", noted)
-        self.assertEqual(WORKFLOW.count(f'"{changed_paths.ON_A_PUSH}='), 1)
-        job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-        self.assertLess(job.index(f"- name: {self.NAME}\n"), job.index("- name: The publish pipeline's own tests\n"))
+        self.assertIn("      if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')\n", noted)
+        self.assertIn("BEFORE_SHA: ${{ inputs.before-sha }}", noted)
+        self.assertEqual((WORKFLOW + CHECKS).count(f'"{changed_paths.ON_A_PUSH}='), 1)
+        self.assertLess(CHECKS.index(f"- name: {self.NAME}\n"), CHECKS.index("- name: The publish pipeline's own tests\n"))
 
     def test_the_steps_own_commands_write_the_list(self):
         """Played in a clone one commit deep, as the job checks out."""
@@ -181,21 +181,23 @@ class TheGateSaysWhatThePullRequestChanges(unittest.TestCase):
     def test_a_push_never_gets_the_list_of_a_pull_request(self):
         """Tests that promise `main` answers on every push read this name."""
         noted = step(self.NAME)
-        self.assertIn("        if: github.event_name == 'pull_request'\n", noted)
-        self.assertEqual(WORKFLOW.count(changed_paths.ENV), 1)
+        self.assertIn("      if: github.event_name == 'pull_request'\n", noted)
+        self.assertEqual((WORKFLOW + CHECKS).count(changed_paths.ENV), 1)
         self.assertIn(f'echo "{changed_paths.ENV}=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"', noted)
 
     def test_it_is_written_before_the_tests_that_read_it(self):
-        job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-        self.assertLess(job.index(f"- name: {self.NAME}\n"),
-                        job.index("- name: The publish pipeline's own tests\n"))
+        self.assertLess(CHECKS.index(f"- name: {self.NAME}\n"),
+                        CHECKS.index("- name: The publish pipeline's own tests\n"))
 
     def test_the_comparison_is_with_the_main_it_is_merged_with(self):
         """Not the event's base, which goes stale (`tools/ci_merged_base.py`):
         against that one, other pull requests' files would be on the list."""
         noted = step(self.NAME)
-        self.assertIn("BASE_SHA: ${{ github.event.pull_request.base.sha }}", noted)
-        self.assertIn("HEAD_SHA: ${{ github.event.pull_request.head.sha }}", noted)
+        self.assertIn("BASE_SHA: ${{ inputs.base-sha }}", noted)
+        self.assertIn("HEAD_SHA: ${{ inputs.head-sha }}", noted)
+        for commit in ("base-sha: ${{ github.event.pull_request.base.sha }}", "head-sha: ${{ github.event.pull_request.head.sha }}",
+                       "before-sha: ${{ github.event.before }}"):
+            self.assertEqual(len(re.findall(r"uses: \./\.github/actions/site-checks\n        with:\n(?:          .*\n)*?          " + re.escape(commit), WORKFLOW)), 2)
         said = script(self.NAME)
         self.assertIn('base="$(python3 tools/ci_merged_base.py', said)
         self.assertIn('git fetch --no-tags --depth=1 origin "$base"', said)
