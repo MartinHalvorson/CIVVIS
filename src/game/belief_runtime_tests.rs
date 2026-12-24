@@ -273,8 +273,7 @@ fn the_top_difficulties_also_spawn_barbarians_twice_as_often() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         game.barbarian_phase();
         game.barb_camps[&camp]
@@ -326,8 +325,7 @@ fn difficulty_scales_one_reported_barbarian_raid_party() {
         let target = game.units[&settler].pos;
         game.found_city_for(0, target, None);
         game.barb_camp_targets.insert(camp, target);
-        game.barb_alerted_until
-            .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+        game.open_barbarian_raid(camp);
         game.barb_camps.insert(camp, game.turn);
         let wanted = game.barbarian_raid_force_size();
         for _ in 0..20 {
@@ -574,8 +572,7 @@ fn a_reported_horse_camp_raises_riders_at_the_shipped_mix() {
     let target = game.units[&settler].pos;
     game.found_city_for(0, target, None);
     game.barb_camp_targets.insert(camp, target);
-    game.barb_alerted_until
-        .insert(camp, game.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+    game.open_barbarian_raid(camp);
     game.barb_camps.insert(camp, game.turn);
     for _ in 0..20 {
         game.barbarian_phase();

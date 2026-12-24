@@ -12,6 +12,9 @@
 
 use super::*;
 
+mod raids;
+pub use raids::BarbRaidStage;
+
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
 
@@ -393,10 +396,7 @@ impl Game {
             }
             if let Some(target) = self.barb_scout_targets.get(&unit).copied() {
                 if self.wdist(position, home) <= 1 {
-                    self.barb_alerted_until
-                        .insert(home, self.turn + BARBARIAN_SCOUT_ALERT_TURNS);
                     self.barb_camp_targets.insert(home, target);
-                    self.barb_camps.insert(home, self.turn + 1);
                     self.barb_scout_targets.remove(&unit);
                     continue;
                 }
@@ -761,10 +761,7 @@ impl Game {
             Some(p) => p,
             None => return,
         };
-        self.barb_alerted_until
-            .retain(|camp, until| self.barb_camps.contains_key(camp) && *until > self.turn);
-        self.barb_camp_targets
-            .retain(|camp, _| self.barb_alerted_until.contains_key(camp));
+        self.advance_barbarian_raids();
         self.barb_naval_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_camp_guards.retain(|camp, guard| {
@@ -805,12 +802,7 @@ impl Game {
         let spawn_scale = self.barbarian_spec().barb_spawn_scale;
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
         for (pos, nxt) in camps {
-            let alerted = self
-                .barb_alerted_until
-                .get(&pos)
-                .is_some_and(|until| *until > self.turn)
-                && self.barb_camp_targets.contains_key(&pos);
-            if self.turn < nxt || !alerted {
+            if self.turn < nxt || !self.barbarian_raid_gathers(pos) {
                 continue;
             }
             let party: Vec<u32> = self

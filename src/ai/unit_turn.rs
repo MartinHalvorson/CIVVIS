@@ -2317,9 +2317,8 @@ impl BasicAi {
                     return Some(home);
                 }
             }
-            if let Some(target) = Self::barbarian_assigned_target(g, uid)
-                .filter(|target| Self::barbarian_target_allowed(g, uid, *target))
-            {
+            let target = Self::barbarian_assigned_target(g, uid)?;
+            if Self::barbarian_target_allowed(g, uid, target) {
                 if g.city_at(target)
                     .is_some_and(|cid| is_enemy(g.cities[&cid].owner))
                     || g.unit_ids_at(target)
@@ -2434,6 +2433,10 @@ impl BasicAi {
         // Fog-honest, as in `nearest_enemy`.
         let honest = self.fog_honest_targets && !self.barb;
         let visible = honest.then(|| g.rival_unit_sight(pid)).flatten();
+        // A raider's sea is its raid's, as in `nearest_enemy`.
+        if self.barb && self.barbarian_tactics {
+            Self::barbarian_assigned_target(g, uid)?;
+        }
         let mut best: Option<(i32, u8, Pos)> = None;
         for enemy in g.units.values() {
             if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {
