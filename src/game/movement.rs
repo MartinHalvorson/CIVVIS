@@ -18,6 +18,7 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
+use super::leader_combat::LeaderCombat;
 use super::*;
 use std::sync::OnceLock;
 
@@ -666,6 +667,14 @@ impl MovementTables {
     }
 
     #[inline]
+    fn feature_slows(&self, rules: &crate::rules::Rules, feature: Name) -> f64 {
+        self.feature_move_cost
+            .get(feature.id() as usize)
+            .copied()
+            .unwrap_or_else(|| Self::feature_move_cost_fallback(rules, feature))
+    }
+
+    #[inline]
     pub(crate) fn move_cost(&self, rules: &crate::rules::Rules, t: &Tile) -> f64 {
         let tid = t.terrain.id() as usize;
         let mut c = if tid < self.terrain_move_cost.len() {
@@ -1233,6 +1242,12 @@ struct MovementNames {
     golden_gate_bridge: Name,
     war_cart: Name,
     maryannu_chariot_archer: Name,
+    viking_longship: Name,
+    berserker: Name,
+    settler: Name,
+    marsh: Name,
+    coast: Name,
+    lake: Name,
     giant_death_robot: Name,
     builder: Name,
     military_engineer: Name,
@@ -1276,6 +1291,12 @@ fn movement_names() -> &'static MovementNames {
         golden_gate_bridge: Name::new("golden_gate_bridge"),
         war_cart: Name::new("war_cart"),
         maryannu_chariot_archer: Name::new("maryannu_chariot_archer"),
+        viking_longship: Name::new("viking_longship"),
+        berserker: Name::new("berserker"),
+        settler: Name::new("settler"),
+        marsh: Name::new("marsh"),
+        coast: Name::new("coast"),
+        lake: Name::new("lake"),
         giant_death_robot: Name::new("giant_death_robot"),
         builder: Name::new("builder"),
         military_engineer: Name::new("military_engineer"),
@@ -1336,6 +1357,22 @@ enum AllowanceTerrain {
 struct AllowanceConditions {
     terrain: AllowanceTerrain,
     emergency: bool,
+    /// Points from [`FavoredGround`], 0 to 2.
+    favored: u8,
+}
+
+/// Ground that speeds up one civilization's units, or one kind of unit.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FavoredGround {
+    /// `ABILITY_TRIEU_FEATURES`: Vietnam's land units in Woods, Rainforest and
+    /// Marsh, 2 on its own land and 1 off it. In 11 live games 2,239 of 2,284
+    /// units had the 2, and 482 of 483 the 1; the rest were mostly aircraft.
+    Trieu,
+    /// `LONGSHIP_FASTER_COAST`: 1 on the coast (110 of 110 live, and none of 30
+    /// on Ocean or in a city).
+    Longship,
+    /// `BERSERKER_FASTER_ENEMY_TERRITORY`: 2 on an enemy's land.
+    Berserker,
 }
 
 impl Game {
@@ -1583,6 +1620,28 @@ impl Game {
         self.player_has_ability_slow(pid, "knarr")
     }
 
+    /// `EFFECT_ADJUST_UNIT_IGNORE_SHORES`, promotions aside: every row imported
+    /// into `data/modifiers.json` (`redcoat_disembark` on `data/units.json`,
+    /// `knarr_ignore_embark_disembark_cost` on Norway,
+    /// `mediterranean_colonies_ignore_embark_disembark_cost` on Phoenicia,
+    /// `gitarja_religious_no_embark_disembark_cost` on Indonesia, plus any
+    /// runtime `player_units` attachment), with a fallback to custom-mod
+    /// `knarr` abilities.
+    fn unit_ignores_shores(&self, unit: &Unit, tables: &MovementTables) -> bool {
+        (tables.unit_flags_u16(unit.kind) & MOV_U16_IGNORE_SHORES) != 0
+            || self.unit_ignores_shores_from_modifiers(unit)
+            || self.player_has_knarr(unit.owner, tables)
+    }
+
+    /// `ABILITY_MEDITERRANEAN_COLONIES`: 2 more Movement embarked, and no price
+    /// for boarding or landing.
+    #[inline]
+    fn is_phoenician_settler(&self, unit: &Unit) -> bool {
+        unit.kind == movement_names().settler
+            && self.players[unit.owner].civ.starts_with('P')
+            && self.has_ability(unit.owner, "mediterranean_colonies")
+    }
+
     #[inline]
     fn player_has_mana(&self, pid: usize, tables: &MovementTables) -> bool {
         let Some(p) = self.players.get(pid) else {
@@ -1637,8 +1696,7 @@ impl Game {
             }
         };
         let names = movement_names();
-        let uflags16 = tables.unit_flags_u16(unit.kind);
-        let uflags = uflags16 as u8;
+        let uflags = tables.unit_flags(unit.kind);
         let terms = StepTerms {
             religious_flat_movement: (uflags & MOV_U_RELIGIOUS) != 0
                 && unit.religion.as_deref().is_some_and(|religion| {
@@ -1654,12 +1712,9 @@ impl Game {
                 + MovementTables::promo_sum(&tables.promo_hills_move_cost, &unit.promotions)
                 + self.unit_hills_move_cost_from_modifiers(unit),
             amphibious: MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions),
-            has_knarr: ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && ((uflags16 & MOV_U16_IGNORE_SHORES) != 0
-                    || MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions)
-                        > 0.0
-                    || self.unit_ignores_shores_from_modifiers(unit)
-                    || self.player_has_knarr(unit.owner, tables)),
+            ignores_shores: ((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
+                && (MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
+                    || self.unit_ignores_shores(unit, tables)),
         };
         if memo_active {
             if let Some(memo) = self.query_memo.movement.borrow_mut().as_mut() {
@@ -1723,7 +1778,9 @@ impl Game {
         let mut origin_index = || -> Option<usize> {
             *resolved_origin.get_or_insert_with(|| self.map.tiles.index_of(unit.pos))
         };
-        let adjacent_movement = if !tables.any_support_adj_movement {
+        // `SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS` names land units, embarked ones
+        // too. Live, 11 of 110 ships beside a Convoy had its 1.
+        let adjacent_movement = if !tables.any_support_adj_movement || (uflags & MOV_U_SEA) != 0 {
             0.0
         } else {
             let mask = self.units.support_owners_mask(&self.rules);
@@ -1919,7 +1976,8 @@ impl Game {
             naval_movement_tree,
             embarked_movement_tree,
             exploration_age,
-            mana: self.player_has_mana(unit.owner, tables),
+            embarks_faster: self.player_has_mana(unit.owner, tables)
+                || self.is_phoenician_settler(unit),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
         };
@@ -2235,7 +2293,7 @@ impl Game {
         let changes_embarkation = source.embarked != destination.embarked;
         if changes_embarkation
             && terms.amphibious <= 0.0
-            && !terms.has_knarr
+            && !terms.ignores_shores
             && !self.embarkation_facility_at(from)
             && !(source.embarked && self.embarkation_facility_at(to))
         {
@@ -2331,7 +2389,10 @@ impl Game {
                 cost = 1.0;
             }
         }
-        if source.embarked != destination.embarked && terms.amphibious <= 0.0 && !terms.has_knarr {
+        if source.embarked != destination.embarked
+            && terms.amphibious <= 0.0
+            && !terms.ignores_shores
+        {
             cost += self.embarkation_surcharge_for_flood(
                 source,
                 source_index,
@@ -2502,6 +2563,64 @@ impl Game {
     }
 
     #[inline]
+    fn favored_ground(&self, u: &Unit, tables: &MovementTables) -> Option<FavoredGround> {
+        // Read for every unit's allowance, so the civilization's initial goes
+        // before the look at its leader.
+        if self.players[u.owner].civ.starts_with('V')
+            && (tables.unit_flags(u.kind) & MOV_U_EMBARKS) != 0
+            && self.leader_combat(u.owner) == Some(LeaderCombat::Trieu)
+        {
+            return Some(FavoredGround::Trieu);
+        }
+        let names = movement_names();
+        if u.kind == names.viking_longship {
+            Some(FavoredGround::Longship)
+        } else if u.kind == names.berserker {
+            Some(FavoredGround::Berserker)
+        } else {
+            None
+        }
+    }
+
+    fn favored_points(&self, ground: FavoredGround, owner: usize, tile: &Tile) -> u8 {
+        let names = movement_names();
+        let landowner = || tile.owner_city.and_then(|city| self.cities.owner_of(city));
+        match ground {
+            FavoredGround::Trieu => {
+                let wooded = tile.feature.is_some_and(|feature| {
+                    feature == names.forest || feature == names.jungle || feature == names.marsh
+                });
+                match (wooded, landowner() == Some(owner)) {
+                    (false, _) => 0,
+                    (true, false) => 1,
+                    (true, true) => 2,
+                }
+            }
+            FavoredGround::Longship => {
+                u8::from(tile.terrain == names.coast || tile.terrain == names.lake)
+            }
+            FavoredGround::Berserker => {
+                let enemy = landowner()
+                    .is_some_and(|landlord| landlord != owner && self.is_at_war(owner, landlord));
+                2 * u8::from(enemy)
+            }
+        }
+    }
+
+    /// Ground that speeds up a Heavy Chariot, Tank or Modern Armor starting its
+    /// turn there: a city, or flat land no feature slows. In 134 live games the
+    /// bonus came in all 673 turns begun in a city on Hills, and in 194 of 212
+    /// begun in Marsh it did not.
+    #[inline]
+    fn is_open_start(&self, tile: &Tile, tables: &MovementTables) -> bool {
+        (!tile.hills
+            && tile
+                .feature
+                .is_none_or(|feature| tables.feature_slows(&self.rules, feature) <= 0.0))
+            || self.city_at(tile.pos).is_some()
+    }
+
+    #[inline]
     fn allowance_conditions_with_tables(
         &self,
         u: &Unit,
@@ -2511,16 +2630,10 @@ impl Game {
         let tile = at.tile;
         let terrain = if at.embarked {
             AllowanceTerrain::Embarked
-        } else if (tables.unit_flags_u16(u.kind) & MOV_U16_CLEAR_CHARIOT) != 0 && !tile.hills {
-            let names = movement_names();
-            if !tile
-                .feature
-                .is_some_and(|f| f == names.forest || f == names.jungle)
-            {
-                AllowanceTerrain::ClearChariot
-            } else {
-                AllowanceTerrain::Ordinary
-            }
+        } else if (tables.unit_flags_u16(u.kind) & MOV_U16_CLEAR_CHARIOT) != 0
+            && self.is_open_start(tile, tables)
+        {
+            AllowanceTerrain::ClearChariot
         } else {
             AllowanceTerrain::Ordinary
         };
@@ -2533,7 +2646,14 @@ impl Game {
                     && territory_owner == Some(emergency.target)
             })
         };
-        AllowanceConditions { terrain, emergency }
+        let favored = self
+            .favored_ground(u, tables)
+            .map_or(0, |ground| self.favored_points(ground, u.owner, tile));
+        AllowanceConditions {
+            terrain,
+            emergency,
+            favored,
+        }
     }
 
     fn unit_allowance(&self, u: &Unit, conditions: AllowanceConditions) -> f64 {
@@ -2567,7 +2687,7 @@ impl Game {
             let naval = self.naval_move_terms(u);
             if embarked {
                 moves += naval.embarked_movement_tree;
-                if naval.mana {
+                if naval.embarks_faster {
                     moves += 2.0;
                 }
             } else {
@@ -2587,6 +2707,7 @@ impl Game {
         if conditions.emergency {
             moves += 1.0;
         }
+        moves += f64::from(conditions.favored);
         moves += terms.adjacent_movement;
         moves
     }
@@ -2619,16 +2740,11 @@ impl Game {
         }
         if (uflags16 & MOV_U16_CLEAR_START) != 0 {
             let clear_bonus = tables.unit_clear_terrain_start_movement(u.kind);
-            let names = movement_names();
             if clear_bonus > 0.0
                 && start_tile
                     .or_else(|| self.map.get(u.pos))
                     .is_some_and(|tile| {
-                        !tile.hills
-                            && !tile
-                                .feature
-                                .is_some_and(|f| f == names.forest || f == names.jungle)
-                            && tables.is_passable_non_water(tile)
+                        self.is_open_start(tile, tables) && tables.is_passable_non_water(tile)
                     })
             {
                 moves += clear_bonus;
@@ -2706,7 +2822,12 @@ impl Game {
             return None;
         }
         let names = movement_names();
-        if unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer {
+        if unit.kind == names.war_cart
+            || unit.kind == names.maryannu_chariot_archer
+            || self
+                .favored_ground(unit, movement_tables(&self.rules))
+                .is_some()
+        {
             return None;
         }
         Some(max_moves)
@@ -2721,23 +2842,19 @@ impl Game {
     ) -> impl FnMut(StepPosition<'_>) -> f64 + 'a {
         let uid = unit.id;
         let cap = self.unit_moves_cap_for(unit);
+        let tables = movement_tables(&self.rules);
         let names = movement_names();
         let is_chariot = unit.kind == names.war_cart || unit.kind == names.maryannu_chariot_archer;
         let has_emergencies = !self.active_emergencies.is_empty();
-        let mut allowances = [[None; 3]; 2];
+        let ground = self.favored_ground(unit, tables);
+        let mut allowances = [[[None; 3]; 3]; 2];
         move |at| {
             if !matches!(cap, MovesCap::Own) {
                 return self.capped_moves_at(uid, &cap, at.tile.pos);
             }
             let terrain = if at.embarked {
                 AllowanceTerrain::Embarked
-            } else if is_chariot
-                && !at.tile.hills
-                && !at
-                    .tile
-                    .feature
-                    .is_some_and(|f| f == names.forest || f == names.jungle)
-            {
+            } else if is_chariot && self.is_open_start(at.tile, tables) {
                 AllowanceTerrain::ClearChariot
             } else {
                 AllowanceTerrain::Ordinary
@@ -2754,8 +2871,14 @@ impl Game {
                         && territory_owner == Some(emergency.target)
                 })
             };
-            let conditions = AllowanceConditions { terrain, emergency };
-            let slot = &mut allowances[emergency as usize][terrain as usize];
+            let favored =
+                ground.map_or(0, |ground| self.favored_points(ground, unit.owner, at.tile));
+            let conditions = AllowanceConditions {
+                terrain,
+                emergency,
+                favored,
+            };
+            let slot = &mut allowances[emergency as usize][terrain as usize][usize::from(favored)];
             *slot.get_or_insert_with(|| self.unit_allowance(unit, conditions))
         }
     }
@@ -2780,14 +2903,11 @@ impl Game {
     #[inline]
     pub(super) fn unit_ignores_embark_disembark_cost(&self, unit: &Unit) -> bool {
         let tables = movement_tables(&self.rules);
-        let uflags16 = tables.unit_flags_u16(unit.kind);
-        let uflags = uflags16 as u8;
+        let uflags = tables.unit_flags(unit.kind);
         MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions) > 0.0
             || MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) > 0.0
             || (((uflags & MOV_U_EMBARKS) != 0 || unit.host_embarked.is_some())
-                && ((uflags16 & MOV_U16_IGNORE_SHORES) != 0
-                    || self.unit_ignores_shores_from_modifiers(unit)
-                    || self.player_has_knarr(unit.owner, tables)))
+                && self.unit_ignores_shores(unit, tables))
     }
 
     #[inline]
@@ -3105,8 +3225,7 @@ impl Game {
         origin: &Tile,
         tile: &Tile,
     ) -> f64 {
-        let uflags16 = tables.unit_flags_u16(unit.kind);
-        let uflags = uflags16 as u8;
+        let uflags = tables.unit_flags(unit.kind);
         let source_is_water = tables.is_water(origin);
         let dest_is_water = tables.is_water(tile);
         let mut cost = if (uflags & MOV_U_IGNORES_TERRAIN) != 0
@@ -3182,10 +3301,8 @@ impl Game {
                 MovementTables::promo_sum(&tables.promo_amphibious, &unit.promotions)
             });
             if amph <= 0.0
-                && (uflags16 & MOV_U16_IGNORE_SHORES) == 0
                 && MovementTables::promo_sum(&tables.promo_ignore_shores, &unit.promotions) <= 0.0
-                && !self.unit_ignores_shores_from_modifiers(unit)
-                && !self.has_ability(unit.owner, "knarr")
+                && !self.unit_ignores_shores(unit, tables)
                 && !self.embarkation_facility_at(origin.pos)
                 && !(source_embarked && self.embarkation_facility_at(tile.pos))
             {

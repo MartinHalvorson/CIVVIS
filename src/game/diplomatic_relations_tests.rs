@@ -620,3 +620,49 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
         "the conduct that unlocks a future promise survives save/load"
     );
 }
+
+/// A conqueror holds a captured city until it decides, fills the place its
+/// Wonder gives, and may then raze it or free it.
+#[test]
+fn a_card_goes_with_the_wonder_of_a_captured_city_given_up() {
+    let mut game = game_with_contacts(4, 911_027);
+    let at = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|position| game.city_at(*position).is_none())
+        .unwrap();
+    let target = game.found_city_for(1, at, Some("Lhasa".to_string()));
+    let city = game.cities.get_mut(&target).unwrap();
+    city.pop = 4;
+    city.wonders.insert(crate::name!("potala_palace"), at);
+    game.capture_city(target, 2);
+    game.do_keep_city(2, target).unwrap();
+
+    // Classical Republic has one Diplomatic place and one wildcard.
+    game.players[0].government = Some("classical_republic".to_string());
+    let deck = |game: &Game| {
+        let mut deck: BTreeSet<Name> = BTreeSet::new();
+        for card in game.rules.policies.keys() {
+            deck.insert(*card);
+            if !game.policies_fit(0, &deck) {
+                deck.remove(card);
+            }
+        }
+        deck
+    };
+    game.players[0].policies = deck(&game);
+    let held = game.players[0].policies.len();
+    game.capture_city(target, 0);
+    game.players[0].policies = deck(&game);
+    assert_eq!(game.players[0].policies.len(), held + 1);
+
+    let mut razed = game.clone();
+    razed.do_raze_city(0, target).unwrap();
+    game.do_liberate_city(0, target).unwrap();
+    for after in [razed, game] {
+        assert_eq!(after.players[0].policies.len(), held);
+        assert!(after.policies_fit(0, &after.players[0].policies));
+    }
+}
