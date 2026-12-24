@@ -1413,7 +1413,11 @@
       const { top, then, was, moved } = said[0];
       // The day self-play's games began to end by Diplomacy, and how the same
       // deals end without what changed that day (Civ AI Interpretability).
-      const votes = data.congress_votes, why = votes && said[0].off === "none" && top.v === "diplomatic" && at(votes.since) > first && at(votes.since) <= last ? votes : null;
+      // Since 2026-12-24 the votes stay put again: a second line closes the
+      // days they moved.
+      const votes = said[0].off === "none" && data.congress_votes || null, within = (d) => Boolean(d) && at(d) > first && at(d) <= last;
+      const why = votes && (votes.until ? within(votes.until) : top.v === "diplomatic" && within(votes.since)) ? votes : null;
+      const between = why && why.until ? ruleSets[0][1].filter(([d]) => d >= why.since && d < why.until).map(([, ...won]) => won) : [];
       // The day a seat with no victory to play for turned from Science to
       // Culture where Diplomacy is off, marked in each chart whose Culture has
       // gained a tenth of the games since.
@@ -1422,7 +1426,9 @@
         .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
-        why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
+        why && why.until ? (within(why.since) ? " Between the dashed lines, " + days({ from: why.since, to: iso(at(why.until) - 1) }) + "," : " Until " + day(why.until) + ", the dashed line,")
+          + " every seat moved its World Congress votes to the winning side, and " + pct(plus(between.map((won) => won[VICTORIES.indexOf("diplomatic")])) / plus(between.map(plus))) + " ended in a Diplomatic victory."
+          : why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
         free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
           + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
           + (free.length ? ". A seat with no victory to play for now opens on Culture, not Science." : ""),
@@ -1462,8 +1468,8 @@
           art.append(column);
         }
         art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
-        const mark = why && off === "none" ? at(why.since) : free.some(([one]) => one === off) ? when : 0;
-        if (mark) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
+        const marks = why && off === "none" ? [why.since, why.until].filter(within).map(at) : free.some(([one]) => one === off) ? [when] : [];
+        for (const mark of marks) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
         root.append(el("h4", "", RULES[off]), art);
       });
     };

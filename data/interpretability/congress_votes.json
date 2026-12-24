@@ -1,6 +1,7 @@
 {
  "about": "How the same self-play deals, every victory allowed, end when each seat's World Congress votes move onto the winning side after the others have voted, and when they do not (`gene_screen --no-host-join`). Counted by `beta/interpretability_page.py --votes`; read by the Civ AI Interpretability page.",
  "since": "2026-12-15",
+ "until": "2026-12-24",
  "played": "2026-12-23",
  "commit": "1e6a6c6dce2d9181e6cd7473d844657f94ea7055",
  "first_seed": 2026122390000,
