@@ -10,6 +10,7 @@ use crate::{hex, Pos};
 
 mod portals;
 use portals::PortalMap;
+pub(crate) use portals::Zone as PortalZone;
 
 type WriteLogSlice<'a> = &'a [(u64, u64, Option<Pos>)];
 

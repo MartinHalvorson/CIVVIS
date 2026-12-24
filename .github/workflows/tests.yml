@@ -309,11 +309,10 @@ jobs:
       # test is in one share and only one, and
       # `tools/test_harness_share.py` checks that on the tree.
       #
-      # Two and not three: `paired-cost` is required too and takes a median
-      # 509 s, so a third share would shorten this job and not the gate. And
-      # runners: in the busiest three hours of 2026-12-14 the account ran 39
-      # jobs at once at the peak, of the 40 it may; a second job to every
-      # run puts 3% of those hours at 38 or more, a third 7%.
+      # Two, though these jobs decide what a pull request waits for: four
+      # took 85 s off the gate and held runners half as long again, and
+      # runners are short most of the day (tried and taken back on
+      # 2026-12-24; `tools/harness_share.py` has the figures).
       - name: Run the library's unit tests
         if: steps.scope.outputs.rust_gate == 'true'
         run: python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast
