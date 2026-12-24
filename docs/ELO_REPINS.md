@@ -3274,3 +3274,19 @@ The engine before this change measures **17,121 decisions /
 `0x8be3_61c8_73b7_6d2d`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v98 (2026-12-24) — a city gets what the real one gets when it builds
+
+A rules correction (`src/game/borders.rs`, `src/game/completion.rs`,
+`src/game/leader_grants.rs`, `src/game/great_people.rs`). A finished Wonder moves
+its city's border by two tiles, a Culture Bomb takes land another player owns, a
+Dutch Harbor and a Khmer Holy Site are Culture Bombs, Lady Six Sky, Philip II and
+Rome get what their new cities start with, and the Oracle adds one class of points
+to each district. The rows and the counts are in `docs/FIDELITY.md`, "What a city
+gets when it is founded and when it builds". The anchor's cities own more land.
+
+The engine before this change measures **17,384 decisions /
+`0x8be3_61c8_73b7_6d2d`**. The corrected engine measures **17,256 decisions /
+`0x07f2_83f1_7cd7_3fac`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
