@@ -23,12 +23,11 @@ import tempfile
 import threading
 import time
 import unittest
-import urllib.request
 from unittest import mock
 
 import civs_page
 import pages_draw_test
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -342,7 +341,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("A card is read against the games that could have slotted it", PAGE)
-        self.assertIn("<b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+        self.assertIn("<b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.", PAGE)
 
     def test_each_table_carries_its_own_note_and_no_note_runs_long(self):
         # Until 2026-12-24 one note of 1,027 words stood under the last chart
@@ -1939,44 +1938,20 @@ class Drawn(unittest.TestCase):
         cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(cls.stage)))
         threading.Thread(target=cls.site.serve_forever, daemon=True).start()
         cls.address = f"http://127.0.0.1:{cls.site.server_address[1]}/"
-        cls.profile = fresh_profile("civvis-civs-profile-")
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((page for page in json.load(answer)
-                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("civs", "--disable-gpu", "--window-size=1440,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         cls.site.shutdown()
         cls.site.server_close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def until(self, expression: str) -> None:
         deadline = time.time() + 10

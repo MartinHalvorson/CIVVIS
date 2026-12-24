@@ -271,8 +271,8 @@ green; something simply asserts a fact that nothing verifies.
   in-flight CI run and restarts the ~7-minute gate; chasing a busy trunk this
   way once killed 44% of a day's CI runs and kept PRs from converging at all.
   `main` advancing while you wait is normal and safe: `strict` is `false`, a
-  green run auto-merges even a few commits behind, and the push to `main`
-  reruns the full gate on the actual squash result. Merge `main` once before
+  green run auto-merges even a few commits behind, and the gate on `main`
+  tests the actual squash result. Merge `main` once before
   marking ready, and again only for a real conflict or when `ship` reports the
   branch past the staleness limit.
 - Merge only through a green PR using squash merge. Delete the remote task

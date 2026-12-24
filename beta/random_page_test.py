@@ -314,6 +314,16 @@ class TheNotes(unittest.TestCase):
             if sum(words for _, words in told) > 140:
                 for text, _ in told:
                     self.assertTrue(text.strip().startswith("<b>"), text.strip()[:80])
+            # The longest had 317 words; what a legend or a table says itself
+            # is not said again.
+            self.assertLessEqual(sum(words for _, words in told), 280, inner.strip()[:200])
+
+    def test_a_thin_week_is_said_to_join_the_one_before_on_a_line_only(self):
+        # The lines draw a week of under ten games with the week before it.
+        # The tables under them list every week, so a note that says it is
+        # "counted with" the week before is wrong of the figures below it.
+        self.assertNotIn("counted with the week before", PAGE)
+        self.assertGreaterEqual(PAGE.count("joins the week before it"), 9)
 
 
 class TheReligiousRace(unittest.TestCase):

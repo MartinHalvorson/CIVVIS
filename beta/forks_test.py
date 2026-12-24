@@ -28,17 +28,14 @@ from __future__ import annotations
 import functools
 import http.server
 import json
-import os
 import pathlib
 import shutil
 import socketserver
-import subprocess
 import tempfile
 import threading
 import time
-import urllib.request
 
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, Devtools, free_port
 
 # Where the toy keeps things in its memory.
 COUNT = 0  # how many requests it has answered
@@ -188,7 +185,6 @@ def check_forks(dev: Devtools) -> None:
 def main() -> int:
     here = pathlib.Path(__file__).resolve().parent
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-forks-"))
-    profile = fresh_profile("civvis-forks-profile-")
     for script in ("shim.js", "worker.js"):
         shutil.copy(here / script, stage / script)
     (stage / "civvis.wasm").write_bytes(toy_engine())
@@ -197,31 +193,9 @@ def main() -> int:
     port = free_port()
     server = socketserver.TCPServer(("127.0.0.1", port), functools.partial(Quiet, directory=str(stage)))
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    debug_port = free_port()
-    chrome_log_path = stage / "chrome-stderr.log"
-    chrome_log = chrome_log_path.open("wb")
-    chrome = subprocess.Popen(
-        [os.environ.get("CIVVIS_TEST_CHROME") or find_chrome(), "--headless=new",
-         f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}", "--no-first-run",
-         "--disable-gpu", f"http://127.0.0.1:{port}/"],
-        stdout=subprocess.DEVNULL, stderr=chrome_log)
-    tether(chrome)
+    chrome = Chrome("forks", "--disable-gpu", url=f"http://127.0.0.1:{port}/")
     try:
-        target = None
-        deadline = time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                pass
-            if target is None:
-                time.sleep(0.2)
-        if target is None:
-            tail = chrome_log_path.read_bytes()[-1500:].decode("utf-8", "replace")
-            raise AssertionError(f"Chrome never offered a debuggable page within 60s.\n{tail}")
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        dev = chrome.dev
         dev.call("Runtime.enable")
         deadline = time.time() + 30
         while not dev.evaluate("!!(window.__civvisBeta && window.__civvisBeta.ready)"):
@@ -234,16 +208,10 @@ def main() -> int:
         print("the engine forks to parallel workers.")
         return 0
     finally:
-        chrome.terminate()
-        try:
-            chrome.wait(timeout=5)
-        except subprocess.TimeoutExpired:
-            chrome.kill()
-        chrome_log.close()
+        chrome.close()
         server.shutdown()
         server.server_close()
         shutil.rmtree(stage, ignore_errors=True)
-        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":
