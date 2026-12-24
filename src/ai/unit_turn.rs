@@ -3693,6 +3693,16 @@ impl BasicAi {
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         // `religion-seat-scouts-the-open-border`; the shipped goal with it off.
         let mut goal = self.explorer_goal(g, pid, uid, dry_only);
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            let sight = g.unit_sight(uid);
+            eprintln!(
+                "STEP t{} {} {uid} at {},{} hp {} moves {:.1} goal {:?} away {:?} uncovers {:?} known {}",
+                g.turn, g.units[&uid].kind, upos.0, upos.1, g.units[&uid].hp, g.units[&uid].moves_left, goal,
+                goal.map(|goal| g.wdist(upos, goal)),
+                goal.map(|goal| Self::frontier_reveal_value_with_sight(g, pid, sight, goal)),
+                g.players[pid].explored.iter().count()
+            );
+        }
         if self.explore_dead_targets {
             // ★★★★ A goal this unit was already sent at, from this very tile,
             // for `EXPLORE_STUCK_TURNS` turns running, is one the host will

@@ -1723,6 +1723,35 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
     let me = &g.players[pid];
     add("faith_bank".into(), me.faith);
     // Temporary: what the seat knows of the rivals it has met.
+    let ground = |from: Vec<civvis::Pos>| {
+        let mut seen: std::collections::BTreeSet<civvis::Pos> = from.iter().copied().collect();
+        let mut queue = from;
+        while let Some(at) = queue.pop() {
+            for next in g.nbrs(at) {
+                let walk = g
+                    .map
+                    .get(next)
+                    .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile));
+                if walk && seen.insert(next) {
+                    queue.push(next);
+                }
+            }
+        }
+        seen
+    };
+    let home_ground = ground(
+        g.player_city_ids(pid)
+            .iter()
+            .map(|cid| g.cities[cid].pos)
+            .collect(),
+    );
+    let eyes: Vec<civvis::Pos> = g
+        .player_unit_ids(pid)
+        .iter()
+        .filter(|uid| g.rules.units[g.units[*uid].kind].promotion_class == "recon")
+        .map(|uid| g.units[uid].pos)
+        .collect();
+    let scout_ground = ground(eyes.clone());
     for rival in g.players.iter().filter(|rival| {
         rival.id != pid
             && rival.alive
@@ -1738,6 +1767,27 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
             .count();
         let wanted = (cities.len() / 2 + 2).min(cities.len());
         add("r_met".into(), 1.0);
+        // Where the cities the seat does not know lie: on ground its own cities
+        // or its Scouts reach on foot, borders aside, or over water.
+        let open_to_us = g.has_open_borders(pid, rival.id);
+        for cid in &cities {
+            let pos = g.cities[cid].pos;
+            if me.explored.contains(&pos) {
+                continue;
+            }
+            add("m_n".into(), 1.0);
+            let ours = home_ground.contains(&pos);
+            add("m_home".into(), f64::from(u8::from(ours)));
+            add("m_home_open".into(), f64::from(u8::from(ours && open_to_us)));
+            let scout = eyes.iter().map(|eye| g.wdist(*eye, pos)).min();
+            let reach = scout_ground.contains(&pos);
+            add("m_scout".into(), f64::from(u8::from(reach)));
+            add("m_scout_open".into(), f64::from(u8::from(reach && open_to_us)));
+            if let Some(far) = scout {
+                add("m_far".into(), f64::from(far));
+                add("m_far_n".into(), 1.0);
+            }
+        }
         add("r_cities".into(), cities.len() as f64);
         add("r_known".into(), known as f64);
         add("r_charted".into(), f64::from(u8::from(known >= wanted)));
