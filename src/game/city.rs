@@ -16,7 +16,7 @@ type ImprovementFilter<'a> = &'a dyn Fn(Name, Option<&crate::rules::ImprovementS
 /// The citizen plan: the jobs a city's citizens work. See
 /// `game/city/citizens.rs`.
 mod citizens;
-pub(crate) use citizens::{CitizenRuleTables, CITY_WORK_RANGE};
+pub(crate) use citizens::CITY_WORK_RANGE;
 /// Native competitions: opening, closing and scoring them. See
 /// `game/city/competitions.rs`.
 mod competitions;
@@ -8301,6 +8301,20 @@ impl Game {
             let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
             pct.science += scottish_happiness * happy_science;
             pct.production += scottish_happiness * happy_production;
+        }
+        // Ibn Khaldun, `EFFECT_ADJUST_CITY_HAPPINESS_YIELD` on five yields and
+        // not on Food: 2% where a city is happy and 4% where it is ecstatic.
+        // The host's own band went from 10% to 12% the turn after Mahendraparvata
+        // used him (civvis-20261223T060358Z, turn 83). Phanom Rung, founded on
+        // turn 88, stayed at 10% and 20%.
+        if city.keepsakes.happiness_yield_pct != 0 {
+            let khaldun =
+                f64::from(city.keepsakes.happiness_yield_pct) * self.happiness_scale(city);
+            pct.science += khaldun;
+            pct.culture += khaldun;
+            pct.faith += khaldun;
+            pct.gold += khaldun;
+            pct.production += khaldun;
         }
         // Loyalty bands the non-Food yields only. `LoyaltyLevels.YieldChange`
         // (-25% / -50% / -100%) never reaches Food; the level's `GrowthChange`

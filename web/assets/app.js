@@ -2202,7 +2202,7 @@ const PLAYER_HUD_COLUMNS = [
   {key:"civ", label:"Civilization", block:"identity", min:"--hud-ident-min", width:2.035},
   {key:"leader", label:"Leader", block:"identity", min:"--hud-ident-min", width:1.85},
   {key:"watch", label:"Watch as", block:"identity", min:"--hud-watch-column", width:0, fixed:true},
-  {key:"player", label:"Player", block:"identity", min:"--hud-player-min", width:1.85},
+  {key:"player", label:"Level-Player-Version", block:"identity", min:"--hud-player-min", width:1.85},
   // The rating the player in this seat sat down with. A watched table seats a
   // rated Civ AI Agent at every civilization; a table with nobody rated has
   // no such fact, so the column is not part of it.
@@ -2435,7 +2435,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("8 Deity AI Firaxis", "CIVVIS Science").
+// the mirror of a Civilization VI game ("Firaxis", "CIVVIS Science").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username));
 }
@@ -2609,7 +2609,7 @@ function playerHudSortValue(player, key, stats, rankById) {
   if (key === "rank") return rankById.get(player.id) ?? null;
   if (key === "civ") return player.civ || null;
   if (key === "leader") return player.leader || null;
-  if (key === "player") return player.player_username || player.ai_username || player.ai_name || "AI player";
+  if (key === "player") return seatPlayerName(player);
   if (key === "elo") return playerHudEloValue(player);
   if (key === "elo_delta") {
     // Sort by the model's numeric Elo position, not by the signed label shown
@@ -2840,7 +2840,7 @@ function playerHudSortHead(key, label, title, classes = "", attrs = "") {
 // in their tooltips.
 const PLAYER_HUD_HEAD_LABELS = {
   rank:["RANK", "Score rank"], civ:["CIV", "Civilization"],
-  leader:["LEADER", "Leader"], player:["PLAYER", "Player"],
+  leader:["LEADER", "Leader"], player:["LEVEL-PLAYER-VERSION", "Level, player and version"],
   elo:["ELO", "Player's Elo rating", "numeric"],
   elo_delta:["Δ", "Live Elo position against the living field", "numeric"],
   win_start:["START", "Win odds at the start of the game", "numeric"],
@@ -2948,7 +2948,7 @@ const HUD_PROBE_FACE = ["fontFamily", "fontWeight", "fontStyle", "fontStretch", 
 function widestPlayerHudText(cells, typeSize) {
   const seen = new Set(), read = [];
   for (const cell of cells) {
-    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.parentElement);
+    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.closest?.(".diplomacy-identity-field") || cell.parentElement);
     const inset = (parseFloat(fieldStyle.paddingLeft) || 0) + (parseFloat(fieldStyle.paddingRight) || 0) +
       (parseFloat(fieldStyle.borderLeftWidth) || 0) + (parseFloat(fieldStyle.borderRightWidth) || 0);
     const face = HUD_PROBE_FACE.map(name => style[name]), text = cell.textContent;
@@ -3037,7 +3037,8 @@ function syncRatedPlayerFloors(hud) {
   // Both are measured before either is written: a floor written in between has
   // the browser style the whole table again for the second measurement.
   const floors = [
-    ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
+    // A name on two lines is as wide as the wider of them.
+    ["--hud-player-min", names.flatMap(cell => cell.children?.length ? [...cell.children] : [cell]), HUD_PLAYER_MIN_TYPE_SIZE],
     ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
     .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
   for (const [property, floor] of floors) {
@@ -3575,7 +3576,8 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#playerhud .diplomacy-civ-link .diplomacy-civ", min:9, max:13, exact:true, together:true},
   {selector:"#playerhud .hud-city-name .diplomacy-civ", min:9, max:13, exact:true},
   {selector:"#playerhud .diplomacy-leader-name", min:9, max:13, exact:true, together:true},
-  {selector:"#playerhud .diplomacy-player", min:9, max:13, exact:true, together:true},
+  // Two lines to a name (`seatPlayerLines`), and 26px of row to hold them.
+  {selector:"#playerhud .diplomacy-player", min:9, max:11, exact:true, together:true},
   {selector:"#playerhud .diplomacy-elo-value", min:9, max:HUD_ELO_MAX_TYPE_SIZE},
   {selector:"#playerhud .diplomacy-elo-delta-value", min:9, max:HUD_ELO_MAX_TYPE_SIZE},
   {selector:"#playerhud .diplomacy-expected span", min:9, max:13},
@@ -14913,7 +14915,7 @@ function strategicUnitGlyphSeat(x, y, r, style = null) {
 // A circle is at its widest across the middle and never binds; a Trade flag is
 // narrowing toward its point there, so a plundered Trader's bar tightens into
 // the shape instead of hanging out over the tile.
-function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
+function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefined) {
   if (!Number.isFinite(hp)) return;
   const health = Math.max(0, Math.min(100, Math.round(hp)));
   if (!(r > 0) || health >= 100) return;
@@ -14933,7 +14935,7 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+  if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
     cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
     cx.lineWidth = Math.max(.65, bh * .14);
@@ -25582,7 +25584,7 @@ function drawPlanetMap() {
     const isCapital = Boolean(city.is_capital);
     const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
     if (onMark) planetGpuOverlayPause(true);
-    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
+    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
                                        pcol2(city.owner), isCapital);
@@ -25657,7 +25659,7 @@ function drawPlanetMap() {
     // with all of its stack; so is a stack whose health bars carry figures.
     const seat = walking ?? cell.center;
     const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
-      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76, DPR)
       : planetGpuOverlayOnInk(ux, uy, r + outline)));
     const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
@@ -25670,7 +25672,7 @@ function drawPlanetMap() {
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
-      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
+      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style, DPR);
     if (unitAlpha !== 1 || doClip) cx.restore();
     if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
@@ -27129,7 +27131,7 @@ function drawPlanetMini() {
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
     if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                                  cityState ? "#0b0e13" : "#f8edca", cityState,
-                                 Boolean(city.is_capital)))
+                                 Boolean(city.is_capital), true, DPR))
       drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                    cityState ? "#0b0e13" : "#f8edca", cityState,
                    Boolean(city.is_capital));
@@ -27370,7 +27372,7 @@ function drawMini() {
     // silhouette inside it so the minimap shares the map's settlement grammar.
     if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
                                  cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                                 cityState, Boolean(c.is_capital), false))
+                                 cityState, Boolean(c.is_capital), false, DPR))
       drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
                    cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
                    cityState, Boolean(c.is_capital), false);
@@ -28385,7 +28387,7 @@ function playerEloTitle(player) {
   if (elo === null) return "No Elo rating: nothing has rated the player in this seat";
   const spread = Number(player.ai_elo_sd);
   const tables = Number(player.ai_elo_tables);
-  return `${player.ai_username || "This player"}: Elo ${Math.round(elo)}` +
+  return `${player.ai_username ? seatPlayerName(player) : "This player"}: Elo ${Math.round(elo)}` +
     `${Number.isFinite(spread) && spread > 0 ? ` ± ${Math.round(spread)}` : ""}` +
     `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated tables` : ""}` +
     `${player.ai_elo_provisional ? " (provisional)" : ""}` +
@@ -28724,19 +28726,19 @@ function drawPlayerHud() {
       // A seat somebody is playing is a player of its own: this game
       // registered a new one for it rather than lending it an agent's name,
       // so the row says who you are and what you are defending.
-      const playerName = p.player_username || p.ai_username || p.ai_name || "AI player";
+      const playerName = seatPlayerName(p);
       // A Civ AI Agent brings its published rating to the seat and nothing
       // rates a person, so the tooltip says who is here and, for an agent,
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
-        ? `You · ${p.player_username} · this game rates nobody`
+        ? `You · ${playerName} · this game rates nobody`
         : p.ai_username
-        ? `${p.ai_username} (${p.ai_strat_label || p.ai_username})` +
+        ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
           `${startPct === null ? "" : ` · ${startPct}% to win this table when it sat down`}`
-        : `${p.ai_name || "AI player"}` +
+        : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
       const stats = statsByPlayer.get(p.id);
@@ -28787,7 +28789,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}"><span class="diplomacy-player">${playerName}</span></span></button>`;
+              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -29519,17 +29521,17 @@ function civDossier(p, rank, relation) {
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against the living field`
               : ""));
   const leagueRows = isPerson
-    ? row("Player", `${p.player_username} (you)`,
+    ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
       oddsRows
     : p.ai_username
-    ? row("Agent", `${p.ai_username} (${p.ai_strat_label || p.ai_username})`,
+    ? row("Agent", `${seatPlayerName(p)} · ${p.ai_strat_label || p.ai_username}`,
         "Which built-in agent is playing this civilization") +
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
     : p.ai_name
-    ? row("AI player", p.ai_name,
+    ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
       oddsRows
     : "";
@@ -32537,7 +32539,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 // the table dealt it none.
 function siteAgentName(p) {
   return p?.ai_username
-    ? `${reasonEscape(p.ai_username)}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS's rule-based agent gives every order for this seat inside a real game of Civilization VI";
@@ -32590,10 +32592,13 @@ function forceChipsHtml(forces) {
 // its mind.
 function liveSeatPlanHtml() {
   // The mirror names both: the lane our seat plays and the level of the rest.
-  const named = mine => (state.players || []).find(p => !p.is_minor && p.ai_username && (p.id === state.player) === mine);
+  const named = (mine, other) => {
+    const seat = (state.players || []).find(p => !p.is_minor && p.ai_username && (p.id === state.player) === mine);
+    return reasonEscape(seat ? seatPlayerName(seat) : other);
+  };
   return `<div class="strategy-plan">` +
-    strategyRow("Agent", reasonEscape(named(true)?.ai_username || "CIVVIS Advanced AI"), LIVE_SEAT_STORY) +
-    strategyRow("Rivals", reasonEscape(named(false)?.ai_username || "AI Firaxis"), "Every other civilization is played by Civilization VI's own AI") +
+    strategyRow("Agent", named(true, "CIVVIS Advanced AI"), LIVE_SEAT_STORY) +
+    strategyRow("Rivals", named(false, "Firaxis"), "Every other civilization is played by Civilization VI's own AI") +
     `</div>` +
     `<div class="dossier-note">This page mirrors the live game. The agent's plan and ` +
     `reasoning stay with the game and are not shown here.</div>`;
@@ -32681,7 +32686,7 @@ function tacticsSideHtml(p, picked) {
     ? `${titleCase(study.research)}${cost > 0
         ? ` · ${Math.min(100, Math.round(100 * (study.researchProgress || 0) / cost))}%` : ""}`
     : "";
-  const controller = p.player_username || p.player_name || p.ai_username || p.ai_name || "";
+  const controller = p.player_username || p.ai_username || p.ai_name ? seatPlayerName(p) : p.player_name || "";
   return `<div class="tactics-side${picked ? " tactics-side-picked" : ""}" style="--civ:${pcol(p.id)}">` +
     `<div class="tactics-side-head"><span class="tactics-side-civ">${reasonEscape(p.civ)}</span>` +
     (controller ? `<span class="tactics-side-controller" title="${
