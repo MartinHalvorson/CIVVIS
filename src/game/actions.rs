@@ -196,6 +196,7 @@ impl Game {
                         .players
                         .get(city.original_owner)
                         .is_some_and(|founder| !founder.is_barbarian)
+                    && !self.stays_out(city.original_owner)
                 {
                     actions.push(Action::LiberateCity { city: city.id });
                 }
@@ -2727,19 +2728,19 @@ impl Game {
         match tile.feature.as_deref() {
             Some("forest")
                 if self.tree_effect(pid, "chop_woods") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "forest") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "forest") =>
             {
                 operations.push("chop_woods".to_string())
             }
             Some("jungle")
                 if self.tree_effect(pid, "chop_rainforest") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "jungle") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "jungle") =>
             {
                 operations.push("chop_rainforest".to_string())
             }
             Some("marsh")
                 if self.tree_effect(pid, "clear_marsh") > 0.0
-                    && !self.congress_effect_active("deforestation_treaty", "B", "marsh") =>
+                    && !self.congress_effect_active("deforestation_treaty", "A", "marsh") =>
             {
                 operations.push("clear_marsh".to_string())
             }
@@ -2934,7 +2935,7 @@ impl Game {
             }
         }
         if removed_feature.as_deref().is_some_and(|feature| {
-            self.congress_effect_active("deforestation_treaty", "A", feature)
+            self.congress_effect_active("deforestation_treaty", "B", feature)
         }) && matches!(operation, "chop_woods" | "chop_rainforest" | "clear_marsh")
         {
             self.players[pid].gold += payouts_total;
@@ -5571,7 +5572,7 @@ impl Game {
         {
             return Err("World Congress prohibits buildings in that district".into());
         }
-        if self.congress_effect_active("global_energy_treaty", "B", building) {
+        if self.congress_effect_active("global_energy_treaty", "A", building) {
             return Err("World Congress prohibits that power plant".into());
         }
         if self.cities[&cid]
@@ -5910,6 +5911,7 @@ impl Game {
             return Err("a wounded unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
+        self.on_unit_lost(pid);
         Ok(())
     }
 

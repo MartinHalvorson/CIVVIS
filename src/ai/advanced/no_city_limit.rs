@@ -487,7 +487,7 @@ impl AdvancedAi {
     }
 
     /// Every visible land soldier of a major at war with `pid`.
-    pub(super) fn no_city_limit_war_soldiers(g: &Game, pid: usize) -> Vec<Pos> {
+    pub(in crate::ai) fn no_city_limit_war_soldiers(g: &Game, pid: usize) -> Vec<Pos> {
         let visible = g.player_vision_frame(pid);
         g.units
             .values()
@@ -508,7 +508,7 @@ impl AdvancedAi {
 
     /// Whether the war is at `city`'s gates: one of `war_soldiers` within
     /// [`NO_CITY_LIMIT_WAR_CITY_TILES`].
-    pub(super) fn no_city_limit_war_at_the_gates(
+    pub(in crate::ai) fn no_city_limit_war_at_the_gates(
         g: &Game,
         war_soldiers: &[Pos],
         city: Pos,

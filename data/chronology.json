@@ -388,7 +388,7 @@
       "date": "2026-11-28",
       "category": "capability",
       "title": "Deity at even odds",
-      "detail": "Since 11-22: 59 wins in 340 Deity games, 17%, where an even seat among six would take 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 8, a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
+      "detail": "Since 11-22: 59 wins in 340 Deity games, 17%, where an even seat among six would take 16.7%. Lv 4 Prince stands at 41 of 41. Tournament 7 (tag T8), a hundred Deity games with the Diplomatic victory off, ends 21 to 79.",
       "sources": [{"kind": "pr", "ref": 5997}, {"kind": "data", "ref": "data/tournaments.json"}]
     },
     {

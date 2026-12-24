@@ -44,20 +44,64 @@ use super::*;
 use std::collections::BTreeSet;
 
 impl AdvancedAi {
+    /// Power-plant strategic fuels (`coal`, `oil`, `uranium`) revealed by tech
+    /// that this empire currently lacks (or, on a Science seat with Industrial
+    /// Zones or dark Research Labs, draws under 6/turn of). Connecting these
+    /// fuels powers Factories and Research Labs without relying on war or
+    /// military unit unlocks.
+    pub(super) fn power_fuel_deposits_wanted(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
+        let player = &g.players[pid];
+        let is_science = self.active_victory_target(g) == Some(VictoryTarget::Science);
+        let needs_extra_grid_fuel = is_science
+            && g.player_city_ids(pid).into_iter().any(|cid| {
+                let city = &g.cities[&cid];
+                g.city_has_district_family(city, crate::name!("industrial_zone"))
+                    || (!g.city_is_powered(city)
+                        && city
+                            .buildings
+                            .iter()
+                            .any(|b| g.building_is_family(*b, crate::name!("research_lab"))))
+            });
+        let mut wanted = BTreeSet::new();
+        for (fuel, reveal_tech, plant) in [
+            ("coal", "industrialization", "coal_power_plant"),
+            ("oil", "refining", "oil_power_plant"),
+            ("uranium", "combined_arms", "nuclear_power_plant"),
+        ] {
+            if self.diplomatic_lane_refuses_fossil_power(plant)
+                || !player.techs.contains(&Name::new(reveal_tech))
+            {
+                continue;
+            }
+            let rate = g.strategic_resource_rate(pid, fuel);
+            if rate <= 0.0 || (needs_extra_grid_fuel && rate < 6.0) {
+                wanted.insert(Name::new(fuel));
+            }
+        }
+        wanted
+    }
+
     /// The strategic resources whose deposits keep the untreated travel
     /// price this decision. Empty with the gene off, for a minor or a
-    /// barbarian, and for a seat neither on the Domination lane nor at war
-    /// with a major.
+    /// barbarian, and for seats outside Domination, Science, or an active
+    /// major war. Peaceful Science seats exempt only Power Plant fuels (Coal,
+    /// Oil, Uranium), keeping military-only deposits like Iron per-turn.
     pub(super) fn builder_wanted_deposits(&self, g: &Game, pid: usize) -> BTreeSet<Name> {
         if !self.wanted_deposit_outruns_the_near_job || self.base.minor || self.base.barb {
             return BTreeSet::new();
         }
-        if self.active_victory_target(g) != Some(VictoryTarget::Domination)
-            && !Self::at_war_with_a_major(g, pid)
-        {
-            return BTreeSet::new();
+        let target = self.active_victory_target(g);
+        let military_need =
+            target == Some(VictoryTarget::Domination) || Self::at_war_with_a_major(g, pid);
+        if military_need {
+            let mut wanted = self.strategic_deposits_wanted(g, pid);
+            wanted.extend(self.power_fuel_deposits_wanted(g, pid));
+            return wanted;
         }
-        self.strategic_deposits_wanted(g, pid)
+        if target == Some(VictoryTarget::Science) {
+            return self.power_fuel_deposits_wanted(g, pid);
+        }
+        BTreeSet::new()
     }
 
     /// The score of `improvement` on `pos`, worth `value`, `distance` hexes

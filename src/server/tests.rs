@@ -1187,6 +1187,7 @@ fn a_mid_turn_victory_wakes_the_waiting_state_request_immediately() {
         session: Mutex::new(session),
         pace_ms: AtomicU64::new(0),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(false),
@@ -3333,6 +3334,80 @@ fn no_between_game_countdown_starts_the_successor_without_a_result_hold() {
             Instant::now() < deadline,
             "the zero-second setting left the finished game on screen"
         );
+        std::thread::sleep(Duration::from_millis(25));
+    }
+}
+
+/// One more turn left "Always on" (operator, 2026-12-24: "default off but can
+/// be turned on"): the count under a result ends in the same world, playing on
+/// to its last civilization, and no new world is started.
+#[test]
+fn a_result_plays_on_by_itself_when_one_more_turn_is_always_on() {
+    let port = TcpListener::bind(("127.0.0.1", 0))
+        .expect("a free port")
+        .local_addr()
+        .unwrap()
+        .port();
+    let mut params = current();
+    params.spectate = true;
+    params.num_players = 2;
+    params.num_city_states = 1;
+    params.width = 24;
+    params.height = 16;
+    params.seed = 20_261_224;
+    // Long enough for both civilizations to have founded: one with only its
+    // Settler is out the moment a world is played to its last civilization,
+    // and that would end this one again at once.
+    params.max_turns = 8;
+    std::thread::spawn(move || serve_at_two_turns_a_second(port, params));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while http_get(port, "/status").is_none() {
+        assert!(Instant::now() < deadline, "spectator server never came up");
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    let post = |body: &str| -> Value {
+        serde_json::from_str(&http_post(port, "/pace", body).expect("an answer")).expect("JSON")
+    };
+    // Off until somebody asks. Asked together with no hold at all, so the
+    // game cannot end between the two.
+    let opened = post("{}");
+    assert_eq!(opened["always_play_on"], json!(false));
+    let asked = post("{\"between_game_countdown_ms\":0,\"always_play_on\":true}");
+    assert_eq!(asked["always_play_on"], json!(true));
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let live = loop {
+        let state: Value =
+            serde_json::from_str(&http_get(port, "/state").expect("a state")).expect("JSON");
+        assert_eq!(
+            state["seed"], opened["seed"],
+            "a new world replaced this one"
+        );
+        if !state["decided"].is_null() {
+            break state;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "the result was never played past"
+        );
+        std::thread::sleep(Duration::from_millis(25));
+    };
+    assert_eq!(live["decided"]["mode"], json!("last_civ_standing"));
+    assert!(live["winner"].is_null(), "the world is live again");
+    assert!(live["restart_in"].is_null(), "nothing is counting down");
+    assert_eq!(live["always_play_on"], json!(true));
+    // And it is being played, not merely left on the table.
+    let deadline = Instant::now() + Duration::from_secs(30);
+    loop {
+        let state: Value =
+            serde_json::from_str(&http_get(port, "/state").expect("a state")).expect("JSON");
+        assert_eq!(
+            state["seed"], opened["seed"],
+            "a new world replaced this one"
+        );
+        if state["turn"].as_u64() > live["turn"].as_u64() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the played-on world never moved");
         std::thread::sleep(Duration::from_millis(25));
     }
 }
@@ -12987,6 +13062,7 @@ fn shared_for(mut session: Session) -> Arc<Shared> {
         session: Mutex::new(session),
         pace_ms: AtomicU64::new(0),
         between_game_countdown_ms: AtomicU64::new(DEFAULT_BETWEEN_GAME_COUNTDOWN_MS),
+        always_play_on: AtomicBool::new(false),
         finale_rearm: AtomicBool::new(false),
         finale_hold: AtomicU64::new(0),
         paused: AtomicBool::new(false),
@@ -16800,6 +16876,11 @@ fn every_decorated_state_field_reaches_the_browser_build_or_says_why_not() {
         (
             "restart_hold",
             "beta/shim.js re-arms and counts its own holds",
+        ),
+        (
+            "always_play_on",
+            "beta/shim.js ends the count, so it keeps the choice and puts it \
+             on every state (`withAlwaysPlayOn`)",
         ),
         (
             "turn_ms",

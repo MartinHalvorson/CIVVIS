@@ -269,15 +269,17 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "let paintedFrame = {seed: 7, turn: 161, sequence: 160}, card = {}, counted = [];\n"
             "const document = {getElementById: id => id === 'respawn' ? card : null};\n"
             "const updateBetweenGameCountdownControl = () => {}, syncExhibitionCountdown = st => counted.push(st.restart_in_ms);\n"
+            "const heard = [], syncAlwaysPlayOn = st => heard.push(st.always_play_on);\n"
             + function("app.js", "gameFinished") + "\n" + self.standings_tail() + "\n"
             "const base = {seed: 7, turn: 161, frame_sequence: 160, paused: false, finished: true, winner: 2,\n"
             "  victory_type: 'science', view_player: null, spectate: true, pace: 0, players: [1,2], cities: [1],\n"
             "  units: [1,2], events: [1], restart_in: 5, restart_in_ms: 4900, restart_hold: 1,\n"
             "  between_game_countdown_ms: 5000, ai_reasoning: {thoughts: []}, map: {tiles_changed: []}};\n"
             "const held = (next, cur = {}) => heldFinishedWorld({...base, ...cur}, {...base, restart_in_ms: 3700, restart_in: 4, ...next});\n"
-            "const shown = {...base}, later = {...base, restart_in: 9, restart_in_ms: 8800, restart_hold: 2};\n"
+            "const shown = {...base}, later = {...base, restart_in: 9, restart_in_ms: 8800, restart_hold: 2, always_play_on: true};\n"
             "const out = {count: held({}), counted: [...counted], end: held({restart_in: 1, restart_in_ms: 60})};\n"
             "out.rearmed = heldFinishedWorld(shown, later); out.shown = [shown.restart_in_ms, shown.restart_hold];\n"
+            "out.always = [shown.always_play_on, heard.at(-1)];\n"
             "counted.length = 0;\n"
             "Object.assign(out, {\n"
             "  first: held({}, {finished: false, winner: null, restart_in: undefined}),\n"
@@ -295,6 +297,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(out.pop("end"), 60, "the next game waited past the end of the count")
         self.assertEqual(out.pop("rearmed"), 200)
         self.assertEqual(out.pop("shown"), [8800, 2], "the clock belongs to a hold the page does not hold")
+        self.assertEqual(out.pop("always"), [True, True], "Always on turned on elsewhere is not heard under a result")
         self.assertEqual(set(out.values()), {0}, out)
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)

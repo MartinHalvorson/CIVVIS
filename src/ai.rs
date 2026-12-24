@@ -2821,6 +2821,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -4220,6 +4224,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
             barbarian_bargain: false,
@@ -6700,6 +6705,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -6711,11 +6727,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {

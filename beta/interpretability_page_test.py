@@ -786,14 +786,25 @@ class TheCongressTrial(unittest.TestCase):
             self.assertEqual((held["games"], held["first_seed"], held["commit"]), (3, 7, "abc1234"))
             self.assertEqual({way: {name: n for name, n in held[way].items() if n} for way in ("moving", "still")},
                              {"moving": {"diplomatic": 2, "culture": 1}, "still": {"science": 1, "diplomatic": 1, "culture": 1}})
-            self.assertEqual(interpretability_page.votes(root, "2026-12-15"), {"since": "2026-12-15", "moving": [2, 3], "still": [1, 3]})
+            told = {"since": "2026-12-15", "moving": [2, 3], "still": [1, 3]}
+            by = lambda diplomatic: {"science": 100 - diplomatic, "diplomatic": diplomatic}
+            says = lambda *played, at=root: interpretability_page.votes(at, list(played))
+            self.assertEqual(says(("2026-12-10", by(30)), ("2026-12-15", by(90))), told)
             # A batch from before the votes moved is not explained by it.
-            self.assertIsNone(interpretability_page.votes(root, "2026-12-14"))
-            self.assertIsNone(interpretability_page.votes(root / "none", "2026-12-20"))
+            self.assertIsNone(says(("2026-12-14", by(90))))
+            self.assertIsNone(says())
+            self.assertIsNone(says(("2026-12-20", by(90)), at=root / "none"))
+            # From the day they stopped the endings say which build a batch is
+            # of: here nearer two in three, or one in three.
+            self.assertEqual(says(("2026-12-23", by(20)), ("2026-12-24", by(90)), ("2026-12-25", by(60))), told)
+            self.assertEqual(says(("2026-12-24", by(90)), ("2026-12-25", by(35)), ("2026-12-26", by(30))), {**told, "until": "2026-12-25"})
+            self.assertEqual(says(("2026-12-20", {}), ("2026-12-24", by(35))), {**told, "until": "2026-12-24"})
+            # Long after, no day drawn moved them, and there is no step.
+            self.assertIsNone(says(("2026-12-25", by(35)), ("2027-01-02", by(30))))
 
     def test_this_trees_trial_is_whole(self):
         held = json.loads((ROOT / interpretability_page.VOTES).read_text(encoding="utf-8"))
-        self.assertEqual(held["since"], interpretability_page.VOTES_SINCE)
+        self.assertEqual((held["since"], held["until"]), (interpretability_page.VOTES_SINCE, interpretability_page.VOTES_UNTIL))
         self.assertGreaterEqual(held["games"], 100)
         for way in ("moving", "still"):
             self.assertEqual((list(held[way]), sum(held[way].values())), (interpretability_page.VICTORIES, held["games"]), way)
@@ -1344,6 +1355,26 @@ class Drawn(unittest.TestCase):
             # Where the Diplomatic victory is off there is nothing to explain.
             self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
             self.assertNotIn("World Congress", self.read("document.getElementById('int-aims-say').textContent"))
+
+    def test_the_page_says_what_made_diplomacy_win_fewer_again(self):
+        # From 2026-12-24 the votes stay put, and Science leads: the cause must
+        # not be told as if the votes still moved, nor what each seat won since
+        # as if the seats had changed.
+        page = self.stage / "still.html"
+        told = {"since": "2026-12-15", "until": "2026-12-25", "moving": [140, 160], "still": [51, 160]}
+        ends = lambda diplomatic: {name: {"diplomatic": diplomatic, "science": 3000 - diplomatic}.get(name, 0) for name in self.plans["rules"]["none"]["ends"]}
+        dealt = lambda rules, diplomatic: {**rules, "none": {**rules["none"], "ends": ends(diplomatic)}}
+        for was, cause in ((2700, "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every seat moved them to the winning side, from 2026-12-15, "
+                                  "88% of the same games ended in a Diplomatic victory. "), (1000, "")):
+            before = self.plans["before"]
+            plans = {**self.plans, "began": "2026-12-25", "votes": told, "rules": dealt(self.plans["rules"], 990),
+                     "before": {**before, "began": "2026-12-18", "rules": dealt(before["rules"], was)}}
+            page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+            self.opened(1440, page.as_uri())
+            said = self.read("document.getElementById('int-aims-say').textContent")
+            self.assertTrue(said.startswith("67% of these games end in a Science victory" + (", up from 10% in the batch of 2026-12-18. " if cause else ". ") + cause), said)
+            self.assertEqual("World Congress" in said, bool(cause), said)
+            self.assertEqual("by aim: " in said, not cause, said)
 
     def test_the_page_says_why_seats_with_no_victory_to_play_for_win_by_culture(self):
         # The bar of a Diplomatic seat turned to Culture, unexplained.

@@ -1958,9 +1958,10 @@
       const barBins = new Map();
       for (const p of points) {
         const bx = Math.round(X(p.x) / 3) * 3;
-        const bin = barBins.get(bx) || { x: bx, up: 0, down: 0 };
+        const bin = barBins.get(bx) || { x: bx, up: 0, down: 0, count: 0 };
         bin.up += p.up;
         bin.down += p.down;
+        bin.count += 1;
         barBins.set(bx, bin);
       }
       const swing = Math.max(1, ...Array.from(barBins.values(), (b) => Math.max(b.up, b.down)));
@@ -2050,6 +2051,8 @@
         line("On by default", num(p.on));
         line("Turned on", "+" + num(p.up));
         line("Turned off", "−" + num(p.down));
+        const bin = barBins.get(Math.round(x / 3) * 3);
+        if (bin && bin.count > 1) line("Bar sum (" + bin.count + " batches)", "+" + num(bin.up) + " / −" + num(bin.down));
         if (p.swapped) line("New versions", num(p.swapped));
         line("In the pool", num(p.pool));
         if (p.games != null) line("Games", num(p.games));
@@ -2262,12 +2265,28 @@
       const MASK = { none: "Every victory", diplomatic: "Diplomatic off", "diplomatic+religious": "Diplomatic and Religious off" };
       const maskName = (key) => MASK[key] || key.split("+").map(named).join(" and ") + " off";
       const masks = Object.keys(dealt.masks || {}).sort((a, b) => (b === "none") - (a === "none") || a.length - b.length);
-      const even = 1 / 6;
+      const seatCount = Number(dealt.players) > 1 ? Number(dealt.players) : 6;
+      const even = 1 / seatCount;
+      const parPct = (100 * even).toFixed(1) + "%";
       // One scale for every bar: the next five points over the highest rate.
       const full = Math.ceil(20 * Math.max(even, ...[dealt.all, ...Object.values(dealt.masks || {})].flatMap((rows) => list(rows).map((row) => row[2])))) / 20;
       laneBox.style.setProperty("--even", (100 * even / full).toFixed(2) + "%");
       const ways = new Set(), above = [], below = [];
       const columns = masks.length ? masks.map((key) => [maskName(key), dealt.masks[key], key.split("+")]) : [["All games", dealt.all, []]];
+      // Bonferroni critical z across all active non-off cells so multiple
+      // lane/rule-set tests hold a 5% family-wise error rate.
+      const clearOf = (n) => {
+        if (n <= 1) return 1.96;
+        const p = 0.05 / (2 * n), t = Math.sqrt(-2 * Math.log(p));
+        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+      };
+      let activeCells = 0;
+      for (const [lane] of dealt.all) {
+        for (const [, rows, off] of columns) {
+          if (!off.includes(lane) && list(rows).some((row) => row[0] === lane && row[1] > 0)) activeCells += 1;
+        }
+      }
+      const laneZ = clearOf(activeCells);
       const head = laneBox.querySelector("thead tr");
       head.append(el("th", "", "Aims for"));
       for (const [label] of columns) { const th = el("th", "", label); th.scope = "col"; head.append(th); }
@@ -2290,19 +2309,21 @@
             cell.append(track);
             td.append(cell);
             let tipText = num(wins) + " wins in " + num(seats) + " seats";
-            // Marked when an even share is outside the win rate's own 95%
-            // interval. Until 2026-12-22 it was marked from 15% over even or
-            // under, whatever the seats: Diplomatic's 18.6% of 8,526 seats,
-            // three points clear of luck, was left grey.
+            // Marked when an even share is outside the family-wise Wilson
+            // interval across all active cells, while the tooltip reports the
+            // cell's 95% interval.
             if (seats > 0) {
-              const z = 1.96, z2 = z * z, p = wins / seats, d = 1 + z2 / seats;
-              const c = (p + z2 / (2 * seats)) / d, r = (z * Math.sqrt((p * (1 - p) + z2 / (4 * seats)) / seats)) / d;
-              const lo = (100 * Math.max(0, c - r)).toFixed(1), hi = (100 * Math.min(1, c + r)).toFixed(1);
+              const p = wins / seats;
+              const z95 = 1.96, d95 = 1 + z95 * z95 / seats;
+              const c95 = (p + z95 * z95 / (2 * seats)) / d95, r95 = (z95 * Math.sqrt((p * (1 - p) + z95 * z95 / (4 * seats)) / seats)) / d95;
+              const lo = (100 * Math.max(0, c95 - r95)).toFixed(1), hi = (100 * Math.min(1, c95 + r95)).toFixed(1);
+              const z2 = laneZ * laneZ, d = 1 + z2 / seats;
+              const c = (p + z2 / (2 * seats)) / d, r = (laneZ * Math.sqrt((p * (1 - p) + z2 / (4 * seats)) / seats)) / d;
               if (c - r > even) { td.classList.add("is-up"); up += 1; }
               else if (c + r < even) { td.classList.add("is-down"); down += 1; }
               const delta = 100 * (win - even);
               tipText += " (" + (100 * win).toFixed(1) + "%, 95% CI " + lo + "%–" + hi + "% · "
-                + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs 16.7% par)";
+                + (delta >= 0 ? "+" : "") + delta.toFixed(1) + " pp vs " + parPct + " par)";
             }
             if (off.includes(lane)) {
               tipText += ". " + LANE[lane] + " is off in these games";
@@ -2343,7 +2364,7 @@
       const laneKey = laneBox.querySelector("[data-lanes-key]");
       for (const kind of VICTORIES) if (ways.has(kind)) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); laneKey.append(item); }
       const evenKey = el("span");
-      evenKey.append(el("span", "sp-key is-even"), "Even share, 16.7%");
+      evenKey.append(el("span", "sp-key is-even"), "Even share, " + parPct);
       laneKey.append(evenKey);
       // Whether a plan is what wins: of the wins of seats told to aim for
       // one victory, how many came by the one that ends most games.
@@ -2438,6 +2459,11 @@
       const spans = Array.isArray(BENCH.days) ? BENCH.days : [], widest = spans[spans.length - 1];
       document.getElementById("res-counted-tourney").textContent = count(Number(BENCH.games) || 0, "tournament and benchmark game", "tournament and benchmark games")
         + " against Civilization VI\u2019s own AI" + (widest ? " in the last " + widest + " days" : "") + " · to " + day(date) + ", " + String(time).replace("Z", " UTC");
+      {
+        const lastMs = Date.parse(String(BENCH.to || "").replace(" ", "T"));
+        const ageDays = Number.isFinite(lastMs) ? Math.floor((Date.now() - lastMs) / 86400000) : 0;
+        if (ageDays >= 3) document.getElementById("res-counted-tourney").textContent += " (paused " + ageDays + "d ago)";
+      }
       for (const name of ["on", "off", "religion_off", "duel"]) {
         const table = BENCH.tables[name] || {};
         document.getElementById("res-rates-count-" + name).textContent = count(Number(table.games) || 0, "game", "games");

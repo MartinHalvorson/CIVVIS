@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
 import urllib.request
 
@@ -4483,6 +4483,23 @@ def bootstrap_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def dirty_main_note(dirty: Dict[str, Any]) -> str:
+    """What `start` says when the management worktree could not be updated.
+
+    Until 2026-12-24 it stopped there. One computer's `main` had held twelve
+    uncommitted files since 2026-12-14, so every agent on it was refused, and
+    they started tasks with private copies of this file instead, one of them
+    three fixes behind. The files are still nobody's to discard."""
+    return (
+        f"note: {dirty['files']} uncommitted file(s) in the main checkout, "
+        f"{dirty['path']}, so it is not being updated. This task starts from the "
+        "fetched origin/main all the same; those files are left as they are, and so "
+        "are this computer's background services, which run out of that checkout. "
+        "The files are on this disk only until somebody runs "
+        "`python3 tools/civvis_worktree_audit.py --rescue` or commits them to a branch."
+    )
+
+
 def start_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
@@ -4561,22 +4578,27 @@ def start_task(args: argparse.Namespace) -> int:
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
     report = refresh_repository(root, wait_seconds=30.0)
+    dirty_main = report.get("main_dirty")
     failure = (
         report.get("fetch_error")
-        or report.get("main_update_error")
+        or (None if dirty_main else report.get("main_update_error"))
         or report.get("skipped")
     )
     if failure:
         raise StartSyncError(
             "cannot start from a synchronized origin/main: " + str(failure)
         )
+    if dirty_main:
+        print(dirty_main_note(dirty_main))
     mend_cut_history(root)
     # Every managed service, not the two that existed when this line was
     # written: a host bootstrapped before a service was added never got it, and
     # the ladder keeper was missing from a Civilization VI seat for that reason.
     # Repairs are quiet — this runs on every task, and a launcher that reports
     # three green services on every start is a launcher nobody reads.
-    install_managed_services(root)
+    # Not past a dirty main: services run out of that checkout, and it is stale.
+    if not dirty_main:
+        install_managed_services(root)
     shared = None
     if args.plain:
         git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
@@ -5393,6 +5415,21 @@ def main_worktree(repo: Path) -> Path:
     )
 
 
+class DirtyMainError(CommandError):
+    """The management worktree holds uncommitted files, so it is not updated.
+
+    The one failure of that update a new task can start past: the task is made
+    from the fetched `origin/main`, and nothing reads the management worktree's
+    commit or writes to its files."""
+
+    def __init__(self, path: Path, files: int) -> None:
+        super().__init__(
+            f"refusing to force-update dirty main management worktree: {path}"
+        )
+        self.path = path
+        self.files = files
+
+
 def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     """Align the clean management worktree to the exact fetched main revision.
 
@@ -5409,9 +5446,7 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
         "--untracked-files=all",
     )
     if dirty:
-        raise CommandError(
-            f"refusing to force-update dirty main management worktree: {path}"
-        )
+        raise DirtyMainError(path, len(dirty.splitlines()))
 
     before = git(path, "rev-parse", "HEAD")
     result = {
@@ -5998,6 +6033,9 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         else:
             try:
                 report["main_update"] = force_update_main_worktree(root, origin_main)
+            except DirtyMainError as error:
+                report["main_update_error"] = str(error)
+                report["main_dirty"] = {"path": str(error.path), "files": error.files}
             except CommandError as error:
                 report["main_update_error"] = str(error)
             report["worktrees"] = worktree_freshness(root, origin_main)
@@ -6012,12 +6050,15 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             # Heal the periodic ledger publisher on Civ VI seats too, so hosts
             # running games that nobody starts a collab task on still pick up
             # the scheduled catch-up automatically after origin/main updates.
-            if scheduled and ledger_publisher_source(root).is_file():
+            disabled = disabled_services() if scheduled else frozenset()
+            if (scheduled and LEDGER_PUBLISH_LABEL not in disabled
+                    and ledger_publisher_source(root).is_file()):
                 try:
                     install_ledger_publish_service(root)
                 except CommandError as error:
                     report["ledger_publish_service_error"] = str(error)
-            if scheduled and sys.platform == "darwin" and cache_prune_source(root).is_file():
+            if (scheduled and sys.platform == "darwin" and CACHE_PRUNE_LABEL not in disabled
+                    and cache_prune_source(root).is_file()):
                 try:
                     install_cache_prune_service(root)
                 except CommandError as error:
@@ -7047,15 +7088,48 @@ MANAGED_SERVICES: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+def managed_service_label(function: str, repo: Path) -> str:
+    """The launchd label of the job a `MANAGED_SERVICES` installer keeps."""
+    return {
+        "install_freshness_service": lambda: freshness_service_label(repo_root(repo)),
+        "install_memory_guard": lambda: MEMGUARD_LABEL,
+        "install_cache_prune_service": lambda: CACHE_PRUNE_LABEL,
+        "install_ladder_supervisor": lambda: LADDER_WATCHDOG_LABEL,
+        "install_ledger_publish_service": lambda: LEDGER_PUBLISH_LABEL,
+        "install_spectator_service": lambda: SPECTATOR_LABEL,
+    }[function]()
+
+
+def disabled_services() -> FrozenSet[str]:
+    """Labels this Mac's user has switched off (`launchctl disable`).
+
+    launchd refuses to load one, so repairing it can only rewrite its plist and
+    then fail the task: on 2026-12-24 `start` pointed two services that had been
+    switched off at a scratch clone and stopped on "launchd would not load".
+    Empty off macOS, and when launchd does not answer."""
+    if sys.platform != "darwin":
+        return frozenset()
+    try:
+        answer = run(("launchctl", "print-disabled", f"gui/{os.getuid()}"))
+    except CommandError:
+        return frozenset()
+    return frozenset(re.findall(r'^\s*"([^"\n]+)" => (?:disabled|true)\s*$', answer.stdout or "", re.M))
+
+
 def install_managed_services(repo: Path) -> List[Tuple[str, str, List[Path]]]:
     """Install or repair every managed service. Idempotent, and cheap when green.
 
     Each installer already returns without touching launchd when its plist is
     unchanged and its job is loaded, which is what makes this safe to run on
     every `start` — the freshness service has been called that way all along.
+    One the user has switched off is left exactly as it is.
     """
     results: List[Tuple[str, str, List[Path]]] = []
+    disabled = disabled_services()
     for name, function, absent in MANAGED_SERVICES:
+        if disabled and managed_service_label(function, repo) in disabled:
+            results.append((name, "switched off in launchd on this computer, left as it is", []))
+            continue
         produced = globals()[function](repo)
         if produced is None:
             paths: List[Path] = []

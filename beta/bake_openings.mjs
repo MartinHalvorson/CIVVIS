@@ -289,11 +289,14 @@ async function main() {
   let largest = 0;
   let sharedRules = null;
   let sharedGeneProgram = null;
+  const gzipAsync = promisify(zlib.gzip);
+  const gzipJobs = [];
   const brotliJobs = [];
   const began = Date.now();
   for (let index = 0; index < count; index++) {
     const seed = seedFor(index);
     if (Object.hasOwn(seeds, seed)) continue;
+    seeds[seed] = null;
     const ask = await engine();
     ask("GET", "/runtime", "", seed);
     ask("POST", "/pace", JSON.stringify(settings), seed);
@@ -311,12 +314,14 @@ async function main() {
       }
     }
     const raw = rawOpening({ state, rules: sharedRules, gene_program: sharedGeneProgram });
-    const packed = zlib.gzipSync(raw, { level: 9 });
-    fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
+    gzipJobs.push(gzipAsync(raw, { level: 9 }).then((packed) => {
+      fs.writeFileSync(path.join(folder, `${seed}.json.gz`), packed);
+      seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
+      largest = Math.max(largest, packed.length);
+    }));
     brotliJobs.push({ name: `${seed}.json.br`, promise: brotliFromRaw(raw) });
-    seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
-    largest = Math.max(largest, packed.length);
   }
+  await Promise.all(gzipJobs);
 
   // The pace the engine keeps when the shim names none — what a visit off the
   // published site, which sends only the finale hold, opens at.
@@ -336,6 +341,7 @@ async function main() {
   let modes = {};
   let modeBytes = 0;
   const written = {};
+  const modeGzipJobs = [];
   const modeBrotliJobs = [];
   try {
     const watching = modesWithEyes(shim);
@@ -351,21 +357,22 @@ async function main() {
         const opening = modeOpening(
           ask, again, seed, request, { between_game_countdown_ms: settings.between_game_countdown_ms }, eyes);
         const raw = rawOpening(opening);
-        const packed = zlib.gzipSync(raw, { level: 9 });
-        fs.writeFileSync(path.join(folder, `${named}-${seed}.json.gz`), packed);
+        const entry = { preset: request, at: `${named}-`, seeds: {} };
+        if (eyes) entry.view = opening.view;
+        written[world] = entry;
+        modeGzipJobs.push(gzipAsync(raw, { level: 9 }).then((packed) => {
+          fs.writeFileSync(path.join(folder, `${named}-${seed}.json.gz`), packed);
+          modeBytes += packed.length;
+          entry.seeds[seed] = crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16);
+        }));
         modeBrotliJobs.push({ name: `${named}-${seed}.json.br`, promise: brotliFromRaw(raw) });
-        modeBytes += packed.length;
-        written[world] = {
-          preset: request,
-          at: `${named}-`,
-          seeds: { [seed]: crypto.createHash("sha256").update(packed).digest("hex").slice(0, 16) },
-        };
-        if (eyes) written[world].view = opening.view;
       }
       modes[mode] = written[world];
     }
+    await Promise.all(modeGzipJobs);
   } catch (error) {
     console.log(`::warning::the simulator pages' own worlds could not be baked (${error.message}); they wait for the engine`);
+    for (const job of modeGzipJobs) job.catch(() => {});
     for (const job of modeBrotliJobs) job.promise.catch(() => {});
     modeBrotliJobs.length = 0;
     for (const world of Object.values(written)) {
