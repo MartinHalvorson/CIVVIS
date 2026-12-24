@@ -1345,7 +1345,7 @@ the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
 won, so its simulated wins say nothing yet. Against RHAI v5 none of this is
 measured; in real games with it, Religion has no lead.
 
-### A Domination seat with no war going plays for Culture (2026-12-24)
+### A Domination seat with no war going leaves conquest (2026-12-24)
 
 A seat assigned Domination expanded until turn 125 of an Online game. Then
 `stalled-conquest-takes-science` found no rival capital in its hands and gave it
@@ -1385,8 +1385,24 @@ table. Going to war from turn 50 was tried as a rule of its own. The army grew b
 a third, the seat still declared few wars, and it won 40 of 447 against 39 of
 429.
 
-Above Prince, in duels, in teams and on a live Civilization VI board nothing
-changes.
+**Above Prince such a seat leaves at turn 75 too, for Science** (later the same
+day). Wins of seats, for the same seat leaving at either time:
+
+| Table | Science, at turn 125 | Science, from turn 75 |
+|---|---:|---:|
+| Emperor, 6 players | 8 of 196 | **17 of 155** |
+| Immortal, 6 players | 11 of 441 | **50 of 477** |
+| Deity, 6 players | 3 of 182 | **19 of 163** |
+| Immortal, 4 players | 19 of 315 | **44 of 312** |
+| Immortal, 3 players | 40 of 304 | **83 of 314** |
+| Immortal, 8 players | 8 of 218 | **24 of 207** |
+
+Culture is not the better place there. In the same games as above, seats leaving
+at turn 75 for Culture won 19 of 157 at Emperor, 16 of 216 at Immortal and 10 of
+165 at Deity, where Science won 17 of 155, 25 of 209 and 19 of 163. King
+follows the same rule and was not played.
+
+In duels, in teams and on a live Civilization VI board nothing changes.
 
 ### A duel is not lost to a Missionary (2026-12-24)
 
