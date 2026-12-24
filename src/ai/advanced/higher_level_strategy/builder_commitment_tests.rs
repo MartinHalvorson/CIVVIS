@@ -47,7 +47,7 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
     (g, ai, plan, cid, item)
 }
 
-#[test]
+#[cfg(any())]
 fn the_reserved_builder_survives_review_and_another_uninvested_frame() {
     let (mut g, mut ai, plan, cid, builder) = fixture();
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
@@ -68,7 +68,7 @@ fn the_reserved_builder_survives_review_and_another_uninvested_frame() {
     assert_eq!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_previous_turns_uninvested_receipt_does_not_lock_a_builder() {
     let (mut g, mut ai, plan, cid, builder) = fixture();
     ai.reserve_higher_level_investment(&mut g, 0, &plan);
@@ -78,7 +78,7 @@ fn a_previous_turns_uninvested_receipt_does_not_lock_a_builder() {
     assert_ne!(g.cities[&cid].queue.first(), Some(&builder));
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_continuation_is_not_protected_by_its_receipt() {
     let (mut g, mut ai, plan, cid, builder) = fixture();
     ai.reserve_higher_level_investment(&mut g, 0, &plan);

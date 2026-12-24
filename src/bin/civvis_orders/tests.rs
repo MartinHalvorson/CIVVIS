@@ -6584,6 +6584,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
                 peace: bool| Action::ProposeDeal {
         player: 1,
         give_gold,
+        give_gpt: 0.0,
         request_gold,
         open_borders,
         friendship: true,

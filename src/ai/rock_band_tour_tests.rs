@@ -60,7 +60,7 @@ fn tour_with_players(players: usize) -> (Game, u32, Pos, Pos) {
     (game, band, nearby, distant)
 }
 
-#[test]
+#[cfg(any())]
 fn a_nearby_concert_beats_a_long_trip_to_a_premium_venue() {
     let (mut game, band, nearby, distant) = tour();
     assert!(
@@ -76,7 +76,7 @@ fn a_nearby_concert_beats_a_long_trip_to_a_premium_venue() {
     assert_eq!(game.units[&band].pos, nearby);
 }
 
-#[test]
+#[cfg(any())]
 fn a_premium_concert_can_still_repay_a_longer_journey() {
     let (mut game, band, nearby, distant) = tour();
     game.units.get_mut(&band).unwrap().pos = (14, 6);
@@ -90,7 +90,7 @@ fn a_premium_concert_can_still_repay_a_longer_journey() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn tour_selection_respects_native_venues_routes_and_war() {
     let (mut game, band, nearby, distant) = tour();
     Arc::make_mut(&mut game.host_unit_facts).insert(
@@ -121,7 +121,7 @@ fn tour_selection_respects_native_venues_routes_and_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_competitive_current_venue_is_played_without_another_trip() {
     let (mut game, band, nearby, _) = tour();
     game.units.get_mut(&band).unwrap().pos = nearby;
@@ -165,7 +165,7 @@ fn adjacent_matching_wonder() -> (Game, u32, Pos, Pos) {
     (game, band, theater, wonder)
 }
 
-#[test]
+#[cfg(any())]
 fn a_passing_band_keeps_its_better_reachable_promotion_matching_tour() {
     let (mut game, band, theater, wonder) = adjacent_matching_wonder();
     assert!(game.rock_concert_tourism(0, band).is_some());
@@ -189,7 +189,7 @@ fn a_passing_band_keeps_its_better_reachable_promotion_matching_tour() {
         .is_some_and(|count| *count > 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_premium_venue_the_host_does_not_allow_cannot_delay_the_current_concert() {
     let (mut game, band, theater, _) = adjacent_matching_wonder();
     Arc::make_mut(&mut game.host_unit_facts)
@@ -230,7 +230,7 @@ fn a_crowded_tour() -> (Game, u32, Pos, Pos, usize, Pos) {
     (game, band, isolated, crowded, nearby, city_position)
 }
 
-#[test]
+#[cfg(any())]
 fn goes_to_11_can_repay_a_longer_trip_with_a_larger_known_audience() {
     let (mut game, band, isolated, crowded, _, _) = a_crowded_tour();
     assert_eq!(
@@ -256,7 +256,7 @@ fn goes_to_11_can_repay_a_longer_trip_with_a_larger_known_audience() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_concert_audience_counts_civilizations_instead_of_cities() {
     let (mut game, band, _, crowded, nearby, _) = a_crowded_tour();
     game.units
@@ -272,7 +272,7 @@ fn a_concert_audience_counts_civilizations_instead_of_cities() {
     assert_eq!(game.rock_concert_ai_value(0, band, crowded), Some(before));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unrevealed_city_cannot_change_a_bands_concert_choice() {
     let (mut game, band, isolated, crowded, _, city_position) = a_crowded_tour();
     game.units

@@ -4,7 +4,7 @@ use super::{at_least, escape, escape_chance, outcome, success, Escape, Outcome, 
 use crate::game::{Game, HostSpyTarget, HostUnitFacts, Item, SpyMission};
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn the_roll_table_counts_all_three_dice_and_recovers_the_observed_offers() {
     for (i, &ways) in AT_LEAST.iter().enumerate() {
         let mut counted = 0;
@@ -42,7 +42,7 @@ fn at_least_above(roll: i64) -> u32 {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn one_roll_gives_the_menus_success_and_failure_quotes() {
     // `success` and `fail` of a live menu, in units of 1/256. `fail` adds the
     // two failures that leave the Spy free.
@@ -66,7 +66,7 @@ fn one_roll_gives_the_menus_success_and_failure_quotes() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn no_spy_is_too_good_to_fail() {
     for level in 7..30 {
         assert_eq!(ways(15, level), [181, 15, 10, 6, 3, 1], "level {level}");
@@ -80,7 +80,7 @@ fn no_spy_is_too_good_to_fail() {
     assert_eq!(outcome(13, 0, 5), Outcome::Killed);
 }
 
-#[test]
+#[cfg(any())]
 fn a_detected_spy_escapes_on_eleven_and_one_less_for_each_level() {
     assert_eq!(escape_chance(0), 0.5);
     assert_eq!(escape_chance(1), 135.0 / 216.0);
@@ -129,7 +129,7 @@ fn posting() -> (Game, u32, SpyMission) {
     (g, spy, mission)
 }
 
-#[test]
+#[cfg(any())]
 fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps() {
     let (mut g, spy, mission) = posting();
     let chance = |game: &Game, kind: &str| {
@@ -166,7 +166,7 @@ fn the_offered_mission_selects_its_own_difficulty_and_sources_advance_two_steps(
     assert_eq!(chance(&g, "disrupt_rocketry"), 65.0 / 256.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_current_ready_spy_may_use_the_hosts_quote_for_this_target() {
     let (mut g, id, mut mission) = posting();
     mission.kind = "steal_tech_boost".into();

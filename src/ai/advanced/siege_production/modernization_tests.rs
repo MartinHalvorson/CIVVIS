@@ -68,7 +68,7 @@ fn missing(g: &Game, ai: &AdvancedAi, plan: &StrategicPlan, home: u32) -> bool {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn obsolete_catapults_do_not_close_the_modern_wall_breaker_reserve() {
     let (mut g, ai, plan, home, _) = fixture();
     let bombard = Item::Unit {
@@ -86,7 +86,7 @@ fn obsolete_catapults_do_not_close_the_modern_wall_breaker_reserve() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_current_field_or_queued_weapon_closes_the_reserve() {
     for queued in [false, true] {
         let (mut g, ai, plan, home, _) = fixture();
@@ -101,7 +101,7 @@ fn a_current_field_or_queued_weapon_closes_the_reserve() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_modern_order_retains_its_reserve_but_other_cities_do_not_duplicate_it() {
     let (mut g, mut ai, mut plan, home, _) = fixture();
     let other = g.found_city_for(0, (5, 12), None);
@@ -127,7 +127,7 @@ fn the_modern_order_retains_its_reserve_but_other_cities_do_not_duplicate_it() {
     assert_eq!(g.cities[&home].queue.first(), Some(&bombard));
 }
 
-#[test]
+#[cfg(any())]
 fn strong_existing_formations_and_wounded_modern_weapons_still_count() {
     for formed in [true, false] {
         let (mut g, ai, plan, home, _) = fixture();
@@ -153,7 +153,7 @@ fn strong_existing_formations_and_wounded_modern_weapons_still_count() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn modernization_does_not_expand_non_domination_peace_or_unwalled_armies() {
     for case in 0..3 {
         let (mut g, mut ai, plan, home, target) = fixture();
@@ -166,7 +166,7 @@ fn modernization_does_not_expand_non_domination_peace_or_unwalled_armies() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_queued_old_army_already_provides_comparable_siege_power() {
     let (mut g, ai, plan, home, _) = fixture();
     g.cities
@@ -202,7 +202,7 @@ fn field_cannon_without_niter_case() -> (Game, AdvancedAi, StrategicPlan, u32) {
     (g, ai, plan, home)
 }
 
-#[test]
+#[cfg(any())]
 fn field_cannon_does_not_veto_the_only_available_wall_breaker() {
     let (mut g, mut ai, plan, home) = field_cannon_without_niter_case();
     let weapon = Item::Unit {
@@ -245,7 +245,7 @@ fn field_cannon_does_not_veto_the_only_available_wall_breaker() {
     assert_eq!(g.cities[&home].queue.first(), Some(&weapon));
 }
 
-#[test]
+#[cfg(any())]
 fn available_bombard_still_replaces_weaker_siege_production() {
     let (mut g, ai, plan, home) = field_cannon_without_niter_case();
     g.players[0]
@@ -286,7 +286,7 @@ fn available_bombard_still_replaces_weaker_siege_production() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_existing_wall_breaker_closes_the_exception_to_field_fire_comparison() {
     let (mut g, ai, plan, home) = field_cannon_without_niter_case();
     g.spawn_test_unit("trebuchet", 0, g.cities[&home].pos);

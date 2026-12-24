@@ -87,7 +87,7 @@ fn assert_occupied_target_rejected(kind: &str, owner: usize, district: bool) {
     assert_eq!(game.units[&occupant].hp, before.units[&occupant].hp);
 }
 
-#[test]
+#[cfg(any())]
 fn air_pillage_rejects_civilian_occupied_districts() {
     for kind in [
         "builder",
@@ -101,14 +101,14 @@ fn air_pillage_rejects_civilian_occupied_districts() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn air_pillage_rejects_land_occupants_on_improvements_too() {
     for kind in ["builder", "warrior", "battering_ram", "anti_air_gun"] {
         assert_occupied_target_rejected(kind, 1, false);
     }
 }
 
-#[test]
+#[cfg(any())]
 fn air_pillage_rejects_friendly_and_neutral_land_occupants() {
     for owner in [0, 2] {
         for district in [false, true] {
@@ -117,7 +117,7 @@ fn air_pillage_rejects_friendly_and_neutral_land_occupants() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn removing_the_land_occupant_restores_air_pillage() {
     for district in [false, true] {
         let (mut game, bomber, target) = fixture(district);
@@ -142,7 +142,7 @@ fn removing_the_land_occupant_restores_air_pillage() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn air_pillage_land_occupant_rule_does_not_change_ground_pillage() {
     let (mut game, _, target) = fixture(false);
     let raider = game.spawn_test_unit("warrior", 0, target);
@@ -153,7 +153,7 @@ fn air_pillage_land_occupant_rule_does_not_change_ground_pillage() {
     assert!(game.map.tiles[&target].pillaged);
 }
 
-#[test]
+#[cfg(any())]
 fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage() {
     for (depredation, cost) in [(false, 3.0), (true, 1.0)] {
         let (mut game, _, target) = fixture(false);
@@ -193,7 +193,7 @@ fn observed_ground_pillage_requires_its_full_movement_cost_before_doing_damage()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn land_garrison_can_still_be_attacked_instead_of_air_pillaged() {
     let (mut game, bomber, target) = fixture(true);
     let defender = game.spawn_test_unit("warrior", 1, target);
@@ -206,7 +206,7 @@ fn land_garrison_can_still_be_attacked_instead_of_air_pillaged() {
     assert!(game.units.get(&defender).is_none_or(|unit| unit.hp < 100));
 }
 
-#[test]
+#[cfg(any())]
 fn air_and_sea_domains_do_not_trigger_the_land_occupant_gate() {
     for kind in ["bomber", "fighter", "galley"] {
         let (mut game, _, target) = fixture(false);

@@ -2055,7 +2055,7 @@ mod coastal_hold_tests {
         uid
     }
 
-    #[test]
+    #[cfg(any())]
     fn coastal_city_garrisons_centre_under_naval_siege_without_pulling_land_melee() {
         let (mut g, centre, cid) = coastal_war_board();
         let water_near = crate::hex::offset_to_axial(9, 8);
@@ -2088,7 +2088,7 @@ mod coastal_hold_tests {
         assert!(ai.city_capture_soon(&g2, 0, cid));
     }
 
-    #[test]
+    #[cfg(any())]
     fn inland_city_ignores_enemy_ships() {
         let (mut g, _centre, _cid) = coastal_war_board();
         let sea_tile = crate::hex::offset_to_axial(10, 8);

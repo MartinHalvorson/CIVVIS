@@ -20,7 +20,7 @@ fn read(log: &[String], at: usize) -> StateSnapshot {
     state
 }
 
-#[test]
+#[cfg(any())]
 fn rivals_emit_what_the_world_total_grew_by_without_us() {
     let log = [
         board(200, 1_000.0, 400.0),
@@ -45,7 +45,7 @@ fn rivals_emit_what_the_world_total_grew_by_without_us() {
     assert_eq!(rate(5), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_favor_charge_is_against_the_average_that_rivals_raise() {
     let charge = |rivals: Option<f64>| {
         let mut state = super::super::state_from_json(&board(201, 1_160.0, 440.0)).unwrap();

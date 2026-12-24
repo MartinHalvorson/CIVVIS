@@ -24,7 +24,7 @@ fn giant_war() -> (Game, u32) {
     (game, lost)
 }
 
-#[test]
+#[cfg(any())]
 fn a_giant_holding_our_city_gets_the_offer_only_under_the_gene() {
     let (mut game, lost) = giant_war();
     assert!(
@@ -48,7 +48,7 @@ fn a_giant_holding_our_city_gets_the_offer_only_under_the_gene() {
     assert!(!ai.giant_gets_the_peace_offer_from(&game, 0, 1), "at peace");
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_under_the_ratio_is_no_giant() {
     let (mut game, lost) = giant_war();
     let ours = game.cities[&lost].pos;

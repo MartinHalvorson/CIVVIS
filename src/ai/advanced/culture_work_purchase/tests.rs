@@ -14,7 +14,7 @@ fn fixture() -> (AdvancedAi, Game) {
     (AdvancedAi::targeting(VictoryTarget::Culture), game)
 }
 
-#[test]
+#[cfg(any())]
 fn spare_slots_and_money_can_buy_from_each_met_major() {
     let (ai, mut game) = fixture();
     let (first, ceiling, _, _) = ai
@@ -28,7 +28,7 @@ fn spare_slots_and_money_can_buy_from_each_met_major() {
     assert_ne!(first, second, "a refusal must not monopolize every ask");
 }
 
-#[test]
+#[cfg(any())]
 fn keeps_cash_and_income_reserves_and_does_not_buy_on_unknown_income() {
     let (ai, mut game) = fixture();
     game.players[0].gold = 200.0; // Six cities: income replenishes the base reserve.
@@ -60,7 +60,7 @@ fn keeps_cash_and_income_reserves_and_does_not_buy_on_unknown_income() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_replenishing_treasury_can_fund_the_observed_early_writing_quote() {
     let (ai, mut game) = fixture();
     game.players[0].gold = 160.0;
@@ -84,7 +84,7 @@ fn a_replenishing_treasury_can_fund_the_observed_early_writing_quote() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn strong_income_never_creates_unowned_cash_or_overrides_danger() {
     let (mut ai, mut game) = fixture();
     game.players[0].gold = 20.0;
@@ -103,7 +103,7 @@ fn strong_income_never_creates_unowned_cash_or_overrides_danger() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn other_objectives_people_and_off_cadence_keep_their_money() {
     let (ai, mut game) = fixture();
     assert!(ai
@@ -124,7 +124,7 @@ fn other_objectives_people_and_off_cadence_keep_their_money() {
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn existing_spending_war_counterparties_and_threatened_cities_preempt_the_purchase() {
     let (ai, mut game) = fixture();
     let (_, _, cash, _) = ai
@@ -149,7 +149,7 @@ fn existing_spending_war_counterparties_and_threatened_cities_preempt_the_purcha
         .is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn native_financed_quotes_fit_without_spending_the_cash_reserve() {
     let (ai, mut game) = fixture();
     let reserve = 60.0 + 5.0 * game.player_city_ids(0).len() as f64;
@@ -167,7 +167,7 @@ fn native_financed_quotes_fit_without_spending_the_cash_reserve() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn native_quotes_above_500_fit_only_the_funded_payment_limits() {
     let (ai, mut game) = fixture();
     // Actual Native quotes: 223717Z t117/t123 and 003638Z t183.

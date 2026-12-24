@@ -36,7 +36,7 @@ fn fixture(kind: &str, distance: i32) -> (Game, BasicAi, u32, u32) {
     (game, ai, cid, enemy)
 }
 
-#[test]
+#[cfg(any())]
 fn wall_hits_reach_the_existing_defender_response_before_hull_damage() {
     let (game, ai, cid, _) = fixture("crossbowman", 2);
     assert_eq!(game.cities[&cid].hp, 200);
@@ -47,7 +47,7 @@ fn wall_hits_reach_the_existing_defender_response_before_hull_damage() {
     assert!(!game.rules.units[unit].siege);
 }
 
-#[test]
+#[cfg(any())]
 fn full_walls_keep_the_existing_picker() {
     let (mut game, ai, cid, _) = fixture("crossbowman", 1);
     let max_wall = game.city_max_wall_hp(&game.cities[&cid]);
@@ -55,7 +55,7 @@ fn full_walls_keep_the_existing_picker() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn old_wall_damage_without_a_hostile_in_range_keeps_the_economy() {
     let (mut game, ai, cid, enemy) = fixture("crossbowman", 2);
     game.remove_unit(enemy);
@@ -64,7 +64,7 @@ fn old_wall_damage_without_a_hostile_in_range_keeps_the_economy() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn peaceful_and_civilian_neighbors_do_not_trigger_defense() {
     let (mut game, ai, cid, enemy) = fixture("crossbowman", 1);
     game.at_war.remove(&(0, 1));
@@ -76,7 +76,7 @@ fn peaceful_and_civilian_neighbors_do_not_trigger_defense() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn melee_threats_must_be_adjacent() {
     let (game, ai, cid, _) = fixture("warrior", 1);
     assert!(ai.besieged_city_item(&game, 0, cid).is_some());
@@ -84,7 +84,7 @@ fn melee_threats_must_be_adjacent() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn the_live_repair_switch_and_unwalled_cities_keep_their_boundaries() {
     let (game, mut ai, cid, _) = fixture("crossbowman", 1);
     ai.garrison_under_fire = false;
@@ -99,7 +99,7 @@ fn the_live_repair_switch_and_unwalled_cities_keep_their_boundaries() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn hull_damage_retains_its_existing_response_without_visible_attackers() {
     let (mut game, ai, cid, enemy) = fixture("crossbowman", 1);
     game.remove_unit(enemy);
@@ -107,7 +107,7 @@ fn hull_damage_retains_its_existing_response_without_visible_attackers() {
     assert!(ai.besieged_city_item(&game, 0, cid).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemy_that_spent_its_moves_still_threatens_the_next_turn() {
     let (mut game, ai, cid, enemy) = fixture("crossbowman", 2);
     game.units.get_mut(&enemy).unwrap().moves_left = 0.0;

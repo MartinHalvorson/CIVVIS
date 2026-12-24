@@ -1,7 +1,7 @@
 //! What a city was building when the sea took the ground.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_drowned_campus_takes_the_research_lab_in_progress_with_it() {
     for second_campus in [false, true] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);

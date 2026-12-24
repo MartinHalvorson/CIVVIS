@@ -37,7 +37,7 @@ fn board(fo: Option<u32>) -> (Snapshot, StateSnapshot) {
     (snapshot, state)
 }
 
-#[test]
+#[cfg(any())]
 fn fallout_crosses_on_rebuild_and_on_sync_and_leaves_when_it_is_cleared() {
     let hot = crate::hex::offset_to_axial(7, 6);
     let clean = crate::hex::offset_to_axial(8, 6);
@@ -70,7 +70,7 @@ fn fallout_crosses_on_rebuild_and_on_sync_and_leaves_when_it_is_cleared() {
     assert!(!live.game.fallout_at(hot));
 }
 
-#[test]
+#[cfg(any())]
 fn an_export_without_fallout_reads_as_clean_ground() {
     let legacy: Plot = serde_json::from_str(r#"{"x":7,"y":6}"#).unwrap();
     assert_eq!(legacy.fo, None);

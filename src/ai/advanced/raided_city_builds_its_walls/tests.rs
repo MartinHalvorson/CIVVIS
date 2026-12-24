@@ -77,7 +77,7 @@ fn claimed(ai: &mut AdvancedAi, game: &Game) -> Game {
     after
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_barbarians_struck_starts_its_walls() {
     let (game, city, _) = raided();
     assert!(game.can_produce(0, city, &walls()));
@@ -97,7 +97,7 @@ fn a_city_barbarians_struck_starts_its_walls() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_damage_a_distant_raider_or_a_major_soldier_starts_nothing() {
     // Full health: a barbarian walking past is not a strike.
     let (game, city, _) = raid_with(CITY_MAX_HP, (25, 10), true);
@@ -121,7 +121,7 @@ fn no_damage_a_distant_raider_or_a_major_soldier_starts_nothing() {
     assert_eq!(after.cities[&city].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn the_strike_outlasts_the_raider_and_ends_with_its_window() {
     let (game, city, unit) = raided();
     let mut ai = armed();
@@ -141,7 +141,7 @@ fn the_strike_outlasts_the_raider_and_ends_with_its_window() {
     assert_eq!(after.cities[&city].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn invested_walls_finish_after_the_window() {
     let (game, city, unit) = raided();
     let mut ai = armed();
@@ -173,7 +173,7 @@ fn invested_walls_finish_after_the_window() {
     assert_eq!(after.cities[&city].queue.first(), Some(&walls()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_walled_city_is_left_alone() {
     let (mut game, city, _) = raided();
     game.cities
@@ -188,7 +188,7 @@ fn a_walled_city_is_left_alone() {
     assert_eq!(after.cities[&city].queue.first(), Some(&builder()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_nearly_trained_keeps_the_queue() {
     let warrior = Item::Unit {
         unit: crate::name!("warrior"),

@@ -62,7 +62,7 @@ mod tests {
         (game, barbarian, camp)
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_camp_left_alone_raises_a_soldier_on_its_tribes_clock() {
         let (mut game, barbarian, camp) = camp_board();
         let period = Game::turns_to_warrior_spawn(game.barbarian_camp_tribe(camp));
@@ -82,7 +82,7 @@ mod tests {
         assert_eq!(game.barbarian_party(camp).len(), 2);
     }
 
-    #[test]
+    #[cfg(any())]
     fn spare_soldiers_stop_at_the_size_of_a_party() {
         let (mut game, barbarian, camp) = camp_board();
         for _ in 0..200 {

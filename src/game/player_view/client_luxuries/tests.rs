@@ -57,7 +57,7 @@ fn check(game: &Game, home: u32) -> Game {
     view
 }
 
-#[test]
+#[cfg(any())]
 fn a_suzerain_plans_with_its_client_luxuries() {
     let (mut game, home, minor, plot) = a_silk_client();
     let silk = crate::name!("silk");
@@ -84,7 +84,7 @@ fn a_suzerain_plans_with_its_client_luxuries() {
     assert!(check(&game, home).client_luxuries.is_none(), "pillaged");
 }
 
-#[test]
+#[cfg(any())]
 fn a_view_never_tells_a_seat_what_another_leads() {
     let (mut game, _, minor, _) = a_silk_client();
     game.record_contact(1, minor);

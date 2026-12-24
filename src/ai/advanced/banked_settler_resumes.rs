@@ -105,7 +105,7 @@ impl AdvancedAi {
     /// The claim. Puts a banked Settler back at the head of each idle queue
     /// that qualifies; see the module documentation.
     pub(super) fn claim_banked_settler(&mut self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
-        if !self.banked_settler_resumes {
+        if !self.banked_settler_resumes || self.post_peace_holds_extra_settlers(g, pid) {
             return;
         }
         let item = Self::early_settler_item();

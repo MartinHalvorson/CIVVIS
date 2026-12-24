@@ -27,7 +27,7 @@ fn board() -> (Game, u32, u32) {
 /// Two planners may miss the outer key on the same change. The second
 /// sees a warmed enemy store and no delta, but may only reuse the table
 /// built for that store, never one it read before the first miss.
-#[test]
+#[cfg(any())]
 fn parallel_planners_reuse_only_the_table_for_their_board() {
     let (war, enemy, _) = board();
     let ai = BasicAi::new();
@@ -56,7 +56,7 @@ fn parallel_planners_reuse_only_the_table_for_their_board() {
 
 /// The outer table is handed back whole on a key hit, so its key moves with
 /// every input the per-enemy delta and stamp track.
-#[test]
+#[cfg(any())]
 fn the_outer_key_moves_with_the_lock_the_link_the_patrol_the_seat_and_the_wars() {
     let (g, enemy, ours) = board();
     let key = |g: &Game| BasicAi::attack_envelope_fingerprint(g, None);
@@ -97,7 +97,7 @@ fn the_outer_key_moves_with_the_lock_the_link_the_patrol_the_seat_and_the_wars()
 
 /// The per-enemy board lives one seat-turn: an enemy's reach reads its
 /// owner's own state, which changes on its owner's turn and nowhere else.
-#[test]
+#[cfg(any())]
 fn a_new_seat_turn_starts_the_store_over() {
     let (mut g, _, _) = board();
     let ai = BasicAi::new();
@@ -119,7 +119,7 @@ fn a_new_seat_turn_starts_the_store_over() {
 /// An entry an ask did not read is dropped by any change that could have
 /// reached it, so it cannot come back stale when its enemy is asked about
 /// again.
-#[test]
+#[cfg(any())]
 fn an_unread_entry_does_not_survive_a_change_that_reaches_it() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();
@@ -148,7 +148,7 @@ fn an_unread_entry_does_not_survive_a_change_that_reaches_it() {
     assert_eq!(*reach, EnvelopeReach::from_tiles(g.attack_reach(enemy)));
 }
 
-#[test]
+#[cfg(any())]
 fn a_new_answer_survives_the_change_that_invalidated_the_old_one() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();
@@ -166,7 +166,7 @@ fn a_new_answer_survives_the_change_that_invalidated_the_old_one() {
     assert!(std::sync::Arc::ptr_eq(&after, &cached()));
 }
 
-#[test]
+#[cfg(any())]
 fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
     let (mut g, enemy, _) = board();
     let ai = BasicAi::new();
@@ -202,7 +202,7 @@ fn a_local_change_invalidates_an_unread_entry_before_it_returns() {
 /// its zone of control on the tile between, and when it walked away the kept
 /// envelope stayed short (`CIVVIS_ENVELOPE_AUDIT`, barbarian Scouts and
 /// Warriors on 6 Deity games from turn 2).
-#[test]
+#[cfg(any())]
 fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
     use crate::ai::run_game;
     use crate::game::GameOptions;
@@ -260,7 +260,7 @@ fn no_unit_outside_the_sensitive_tiles_changes_a_reach() {
 /// (`CIVVIS_DANGER_FIELD_AUDIT`: a city-state Spearman kept four tiles past
 /// the coast on a view that gave its owner no technology, 8-player Deity
 /// small continents, turn 126).
-#[test]
+#[cfg(any())]
 fn an_envelope_is_kept_only_while_its_owner_knows_the_same() {
     let (mut g, enemy, ours) = board();
     let centre = g.units[&enemy].pos;

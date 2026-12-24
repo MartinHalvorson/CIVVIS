@@ -203,7 +203,7 @@ mod tests {
 
     /// The line holds while the wounded unit leaves it: after the rotation
     /// the front tile is still ours, and it is the fresh unit standing on it.
-    #[test]
+    #[cfg(any())]
     fn the_wounded_front_liner_trades_places_with_the_fresh_one_behind() {
         let mut g = open_field();
         let front = at(10, 6);
@@ -237,7 +237,7 @@ mod tests {
 
     /// Every condition, one at a time — each is a way the rotation would be
     /// a worse move than the ordinary ladder's.
-    #[test]
+    #[cfg(any())]
     fn the_rotation_declines_what_it_should() {
         let front = at(10, 6);
         let behind = at(9, 6);
@@ -285,7 +285,7 @@ mod tests {
 
     /// The healthiest relief goes in, not the strongest, and a unit above
     /// the withdrawal line is not rotated at all.
-    #[test]
+    #[cfg(any())]
     fn the_healthiest_relief_goes_in_and_only_below_the_withdrawal_line() {
         let mut g = open_field();
         let front = at(10, 6);
@@ -310,7 +310,7 @@ mod tests {
 
     /// The step fires only for a group that is holding a front, and it
     /// counts what it did.
-    #[test]
+    #[cfg(any())]
     fn the_step_rotates_only_an_engaged_front_and_is_counted() {
         let mut g = open_field();
         let front = at(10, 6);

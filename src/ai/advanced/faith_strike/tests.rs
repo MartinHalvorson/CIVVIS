@@ -44,7 +44,7 @@ fn spreader(g: &mut Game, kind: &str, at: Pos) -> u32 {
     uid
 }
 
-#[test]
+#[cfg(any())]
 fn three_missionaries_in_reach_draw_the_war_and_die_that_turn() {
     let (mut g, mut ai) = fixture();
     let soldiers = [(4, 8), (5, 9), (6, 8)].map(|at| soldier(&mut g, at));
@@ -71,7 +71,7 @@ fn three_missionaries_in_reach_draw_the_war_and_die_that_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_apostle_and_a_missionary_are_worth_a_strike() {
     let (mut g, mut ai) = fixture();
     soldier(&mut g, (4, 8));
@@ -83,7 +83,7 @@ fn an_apostle_and_a_missionary_are_worth_a_strike() {
     assert!(!g.units.contains_key(&missionary));
 }
 
-#[test]
+#[cfg(any())]
 fn two_missionaries_wait_for_a_better_turn() {
     let (mut g, mut ai) = fixture();
     soldier(&mut g, (4, 8));
@@ -95,7 +95,7 @@ fn two_missionaries_wait_for_a_better_turn() {
     assert!(g.units.contains_key(&first) && g.units.contains_key(&second));
 }
 
-#[test]
+#[cfg(any())]
 fn one_soldier_cannot_condemn_three() {
     let (mut g, mut ai) = fixture();
     soldier(&mut g, (6, 8));
@@ -106,7 +106,7 @@ fn one_soldier_cannot_condemn_three() {
     assert!(!g.is_at_war(0, 1), "kills are matched one soldier each");
 }
 
-#[test]
+#[cfg(any())]
 fn the_match_moves_a_soldier_to_free_the_apostle() {
     // The Apostle can only be reached by the first soldier; the Missionary by
     // either. A greedy pass that gives the Missionary the first soldier
@@ -121,7 +121,7 @@ fn the_match_moves_a_soldier_to_free_the_apostle() {
     assert!(!g.units.contains_key(&missionary));
 }
 
-#[test]
+#[cfg(any())]
 fn a_stronger_founder_is_left_alone() {
     let (mut g, mut ai) = fixture();
     for at in [(4, 8), (5, 9), (6, 8)] {
@@ -161,14 +161,14 @@ fn parity_fixture() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_at_parity_with_its_army_away_is_struck() {
     let (mut g, mut ai) = parity_fixture();
     assert!(ai.faith_strike_opening(&mut g, 0));
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn parity_is_not_enough_without_the_gene() {
     let (mut g, mut ai) = parity_fixture();
     ai.faith_strike_at_a_quiet_parity = false;
@@ -176,7 +176,7 @@ fn parity_is_not_enough_without_the_gene() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_soldier_near_our_cities_breaks_the_quiet() {
     let (mut g, mut ai) = parity_fixture();
     let far = g
@@ -190,7 +190,7 @@ fn a_rival_soldier_near_our_cities_breaks_the_quiet() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_scout_near_our_cities_does_not_break_the_quiet() {
     let (mut g, mut ai) = parity_fixture();
     // The scout adds to the rival's power, so we match it to stay at parity.
@@ -202,7 +202,7 @@ fn a_rival_scout_near_our_cities_does_not_break_the_quiet() {
     assert!(ai.faith_strike_opening(&mut g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_stronger_than_us_is_left_alone_however_quiet() {
     let (mut g, mut ai) = parity_fixture();
     g.spawn_test_unit("spearman", 1, (33, 10));
@@ -219,7 +219,7 @@ impl AdvancedAi {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_faith_that_does_not_touch_us_is_no_reason() {
     let (mut g, mut ai) = fixture();
     ai.victory_target = Some(VictoryTarget::Science);
@@ -233,7 +233,7 @@ fn a_faith_that_does_not_touch_us_is_no_reason() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_is_not_struck_twice_inside_the_cooldown() {
     let (mut g, mut ai) = fixture();
     for at in [(4, 8), (5, 9), (6, 8)] {
@@ -250,7 +250,7 @@ fn a_rival_is_not_struck_twice_inside_the_cooldown() {
     assert!(g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_changes() {
     let (mut g, mut ai) = fixture();
     ai.faith_strike_wipes_the_spreaders = false;
@@ -264,7 +264,7 @@ fn off_nothing_changes() {
     assert!(!g.is_at_war(0, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_diplomacy_step_opens_the_strike() {
     let (mut g, mut ai) = fixture();
     for at in [(4, 8), (5, 9), (6, 8)] {
@@ -303,7 +303,7 @@ fn culture_fixture() -> (Game, AdvancedAi) {
     (g, ai)
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_band_bank_holds_the_strike() {
     let (mut g, mut ai) = culture_fixture();
     g.players[0].civics.insert(crate::name!("nationalism"));

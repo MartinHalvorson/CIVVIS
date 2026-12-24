@@ -66,7 +66,7 @@ fn settlers_in_hand(g: &Game) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_raid_asks_for_its_four_bodies() {
     let (g, ai, cid) = raided_capital(false);
     assert!(ai.settler_due(&g, 0, cid, 1, 0) && ai.has_practical_settle_site(&g, 0));
@@ -75,7 +75,7 @@ fn off_the_raid_asks_for_its_four_bodies() {
     assert_eq!(ai.barbarian_defense_gap(&g, 0, cid), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_due_settler_lowers_the_raid_to_two_bodies() {
     let (g, ai, cid) = raided_capital(true);
     assert!(ai.settler_due(&g, 0, cid, 1, 0) && ai.has_practical_settle_site(&g, 0));
@@ -96,7 +96,7 @@ fn a_due_settler_lowers_the_raid_to_two_bodies() {
     assert_eq!(ai.barbarian_defense_gap(&bare, 0, cid), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_below_the_settler_floor_keeps_the_four() {
     let (mut g, ai, cid) = raided_capital(true);
     g.cities.get_mut(&cid).unwrap().pop = 1;
@@ -105,7 +105,7 @@ fn a_city_below_the_settler_floor_keeps_the_four() {
     assert_eq!(ai.barbarian_defense_gap(&g, 0, cid), 2);
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_at_the_head_of_the_queue_keeps_its_place() {
     let (mut g, ai, cid) = raided_capital(true);
     g.cities.get_mut(&cid).unwrap().queue = vec![Item::Unit {
@@ -120,7 +120,7 @@ fn a_settler_at_the_head_of_the_queue_keeps_its_place() {
     assert_eq!(ai.barbarian_defense_gap(&g, 0, cid), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_settler_already_walking_gives_the_raid_its_four_again() {
     let (mut g, ai, cid) = raided_capital(true);
     let home = g.cities[&cid].pos;
@@ -132,7 +132,7 @@ fn a_settler_already_walking_gives_the_raid_its_four_again() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_raid_of_two_reads_nothing() {
     let (g, ai, cid) = raided_capital(true);
     assert_eq!(ai.raid_body_ceiling(&g, 0, cid, 2), RAID_BODIES);

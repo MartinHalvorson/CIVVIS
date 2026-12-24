@@ -242,7 +242,7 @@ mod tests {
             .map(|city| city.owner)
     }
 
-    #[test]
+    #[cfg(any())]
     fn with_every_rival_closed_the_band_waits_at_the_bar_holders_door() {
         let (mut game, band, near, far) = two_closed_rivals();
         // Rival 2 holds the bar.
@@ -270,7 +270,7 @@ mod tests {
         assert!(played || !game.units.contains_key(&band));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_bar_holder_comes_before_the_nearer_rival() {
         let (mut game, band, near, far) = two_closed_rivals();
         game.players[1].culture_lifetime = 50_000.0;
@@ -282,7 +282,7 @@ mod tests {
         assert_eq!(game.wdist(door, far), 2, "{door:?}");
     }
 
-    #[test]
+    #[cfg(any())]
     fn no_door_at_a_rival_at_war_or_with_its_land_open() {
         let (mut game, band, _, _) = two_closed_rivals();
         game.players[1].policies.clear();

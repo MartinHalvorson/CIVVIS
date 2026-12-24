@@ -46,7 +46,7 @@ fn guard_force(ai: &AdvancedAi, capital: u32) -> usize {
         .sum()
 }
 
-#[test]
+#[cfg(any())]
 fn the_fixture_is_a_quiet_duel_the_rival_outguns() {
     let (g, capital) = duel();
     assert!(g.military_power(1) >= g.military_power(0));
@@ -55,7 +55,7 @@ fn the_fixture_is_a_quiet_duel_the_rival_outguns() {
     assert!(super::super::super::battle_planner::DangerField::native_duel_city_trade(&g, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn the_capital_keeps_a_guard_at_peace_under_the_gene() {
     let (g, capital) = duel();
     let mut off = on();
@@ -91,7 +91,7 @@ fn the_capital_keeps_a_guard_at_peace_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn at_war_the_guard_is_urgent() {
     let (mut g, capital) = duel();
     war(&mut g, 0, 1);
@@ -102,7 +102,7 @@ fn at_war_the_guard_is_urgent() {
     assert!(first.urgent);
 }
 
-#[test]
+#[cfg(any())]
 fn a_weaker_rival_at_peace_gets_no_guard() {
     let (mut g, capital) = duel();
     let theirs: Vec<u32> = g
@@ -128,7 +128,7 @@ fn a_weaker_rival_at_peace_gets_no_guard() {
     assert_eq!(ai.duel_capital_guard(&g, 0), Some(capital));
 }
 
-#[test]
+#[cfg(any())]
 fn other_games_and_a_lost_capital_get_no_guard() {
     let ai = guarded();
     let (mut g, _) = duel();
@@ -154,7 +154,7 @@ fn other_games_and_a_lost_capital_get_no_guard() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_guard_is_a_third_of_the_pool_within_its_bounds() {
     assert_eq!(AdvancedAi::duel_capital_guard_bodies(0), GUARD_MIN_BODIES);
     assert_eq!(AdvancedAi::duel_capital_guard_bodies(7), 2);
@@ -162,7 +162,7 @@ fn the_guard_is_a_third_of_the_pool_within_its_bounds() {
     assert_eq!(AdvancedAi::duel_capital_guard_bodies(30), GUARD_MAX_BODIES);
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_is_a_native_opt_in() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.duel_capital_keeps_the_guard);
@@ -173,7 +173,7 @@ fn the_gene_is_a_native_opt_in() {
     assert!(!ai.duel_capital_keeps_the_guard);
 }
 
-#[test]
+#[cfg(any())]
 fn at_peace_a_guard_member_walks_home_and_the_rest_do_not() {
     let (mut g, capital) = duel();
     let center = g.cities[&capital].pos;

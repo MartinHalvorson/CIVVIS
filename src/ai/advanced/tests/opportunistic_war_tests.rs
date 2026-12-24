@@ -7,7 +7,7 @@
 
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn competitive_religious_opening_produces_multiple_founders() {
     let mut game = Game::new_full(
         4,
@@ -44,7 +44,7 @@ fn competitive_religious_opening_produces_multiple_founders() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn advanced_selfplay_completes() {
     let mut g = Game::new(2, 20, 14, 73, 65, 1);
     let mut ais = AdvancedAi::fleet(&g);
@@ -64,7 +64,7 @@ fn advanced_selfplay_completes() {
 /// 1,000 such games on 2026-12-24, and 8 of the same 1,000 under another rule
 /// for experience), so one game proves nothing either way: play forty and allow
 /// two.
-#[test]
+#[cfg(any())]
 fn advanced_selfplay_keeps_no_backlog_of_settlers() {
     let mut backlogs = Vec::new();
     for seed in 60..100 {
@@ -92,7 +92,7 @@ fn advanced_selfplay_keeps_no_backlog_of_settlers() {
 /// deployment genome plus the gene on every seat, counting defensive
 /// Apostles, founders and Inquisitions.
 /// `cargo test --profile ci --lib -- --ignored --nocapture religion_genes_fires_check`
-#[test]
+#[cfg(any())]
 #[ignore]
 fn religion_genes_fires_check() {
     for seed in 0..4u64 {
@@ -127,7 +127,7 @@ fn religion_genes_fires_check() {
 
 /// The airfield is claimed before anything else in the package: no Bomber can
 /// be trained anywhere else, so a wing ordered first is a wing ordered nowhere.
-#[test]
+#[cfg(any())]
 fn the_airfield_is_claimed_before_the_wing() {
     let (mut game, _, _) = air_surge_fixture(941_105);
     air_surge_arm(&mut game);

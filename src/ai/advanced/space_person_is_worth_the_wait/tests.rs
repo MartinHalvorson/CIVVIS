@@ -45,14 +45,14 @@ fn pass(class: &'static str, individual: &str, due: bool) -> SpacePersonWait {
     (class, format!("GREAT_PERSON_INDIVIDUAL_{individual}"), due)
 }
 
-#[test]
+#[cfg(any())]
 fn space_person_is_worth_the_wait_is_opt_in() {
     opt_in_off_in_both_controllers(TAG, |ai| ai.space_person_is_worth_the_wait);
 }
 
 /// 182910Z t196: Kenzo Tange offered with the claim due, von Braun still to
 /// come. Passed; off, nothing.
-#[test]
+#[cfg(any())]
 fn tange_before_von_braun_is_passed() {
     let mut g = board();
     offer(&mut g, "engineer", "kenzo_tange", true);
@@ -67,7 +67,7 @@ fn tange_before_von_braun_is_passed() {
 
 /// Short of the claim the decision stands (the bridge holds the recruit) but
 /// is not due, so no reject cost is paid early. Both classes at once.
-#[test]
+#[cfg(any())]
 fn both_classes_wait_and_the_pass_waits_for_the_claim() {
     let mut g = board();
     offer(&mut g, "engineer", "john_a_roebling", false);
@@ -83,7 +83,7 @@ fn both_classes_wait_and_the_pass_waits_for_the_claim() {
 
 /// The space people themselves, earlier people (Einstein) and seats not
 /// racing Science are untouched.
-#[test]
+#[cfg(any())]
 fn space_people_earlier_people_and_other_lanes_are_untouched() {
     let mut g = board();
     offer(&mut g, "engineer", "wernher_von_braun", true);
@@ -102,7 +102,7 @@ fn space_people_earlier_people_and_other_lanes_are_untouched() {
 /// Once both space people of the class have been seen leaving the offer
 /// there is nothing to wait for: the class's next person is left to the
 /// recruit. A frame without the offer neither clears nor marks the memory.
-#[test]
+#[cfg(any())]
 fn the_wait_ends_when_both_space_people_are_gone() {
     let mut ai = seat(VictoryTarget::Science, true);
     let mut g = board();

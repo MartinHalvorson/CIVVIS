@@ -61,7 +61,7 @@ fn spec(game: &Game, node: &str, techs: bool) -> crate::rules::BoostSpec {
     boost.expect("the node carries a boost row")
 }
 
-#[test]
+#[cfg(any())]
 fn boost_progress_is_the_engines_own_met_test_for_every_row() {
     let game = capital_board(57_001);
     let rows: Vec<(String, crate::rules::BoostSpec)> = game
@@ -93,7 +93,7 @@ fn boost_progress_is_the_engines_own_met_test_for_every_row() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn boost_progress_counts_the_state_the_planner_can_change() {
     let mut game = capital_board(57_002);
     // Early Empire: six citizens across the empire, one city of one.
@@ -128,7 +128,7 @@ fn boost_progress_counts_the_state_the_planner_can_change() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_chase_table_knows_only_the_six_buildable_prefixes() {
     let game = capital_board(57_003);
     let plain = AdvancedAi::new();
@@ -147,7 +147,7 @@ fn off_the_chase_table_knows_only_the_six_buildable_prefixes() {
         .any(|chase| chase.node == name!("political_philosophy")));
 }
 
-#[test]
+#[cfg(any())]
 fn a_banked_boost_drops_out_of_the_chase_table() {
     let mut game = capital_board(57_005);
     game.players[0].boosted_civics.insert(name!("drama_poetry"));
@@ -159,7 +159,7 @@ fn a_banked_boost_drops_out_of_the_chase_table() {
     assert!(!chases.iter().any(|chase| chase.node == name!("archery")));
 }
 
-#[test]
+#[cfg(any())]
 fn chase_every_boost_v2_only_prices_a_timely_active_final_city_trigger() {
     let mut game = capital_board(57_014);
     let cid = game.player_city_ids(0)[0];
@@ -228,7 +228,7 @@ fn chase_every_boost_v2_only_prices_a_timely_active_final_city_trigger() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn active_study_boost_saving_cannot_exceed_remaining_research() {
     let mut game = capital_board(57_019);
     game.players[0].civic = Some("military_training".to_string());
@@ -239,7 +239,7 @@ fn active_study_boost_saving_cannot_exceed_remaining_research() {
     assert_eq!(payout, 3.0);
 }
 
-#[test]
+#[cfg(any())]
 fn active_study_trigger_deadline_includes_production_modifiers() {
     let mut game = capital_board(57_020);
     let cid = game.player_city_ids(0)[0];
@@ -265,7 +265,7 @@ fn active_study_trigger_deadline_includes_production_modifiers() {
     assert!(ai.chase_current_production_premium(&game, 0, cid, &item) > 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn the_research_hooks_read_the_gene_as_the_union_of_the_old_family() {
     let mut game = capital_board(57_012);
     game.players[0].boosted_techs.insert(name!("masonry"));

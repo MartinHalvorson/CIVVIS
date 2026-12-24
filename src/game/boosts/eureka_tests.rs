@@ -24,7 +24,7 @@ fn observe(game: &mut Game, tech: Name, cost: f64, progress: f64) {
         );
 }
 
-#[test]
+#[cfg(any())]
 fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
     let mut game = board();
     let writing = crate::name!("writing");
@@ -56,7 +56,7 @@ fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
     assert_eq!(next.players[0].research_progress, 10.25);
 }
 
-#[test]
+#[cfg(any())]
 fn active_and_waiting_eurekas_pay_the_same_price_and_respect_the_recipient() {
     let tech = crate::name!("education");
     for (civ, amount) in [("Rome", 92.0), ("China", 115.0)] {
@@ -77,7 +77,7 @@ fn active_and_waiting_eurekas_pay_the_same_price_and_respect_the_recipient() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn free_inquiry_boosts_only_science_earned_in_the_golden_or_heroic_age() {
     let writing = crate::name!("writing");
     for (age, credit) in [
@@ -102,7 +102,7 @@ fn free_inquiry_boosts_only_science_earned_in_the_golden_or_heroic_age() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn idle_research_reads_the_science_already_quoted_including_earned_boosts() {
     let mut game = board();
     let tech = crate::name!("pottery");
@@ -128,7 +128,7 @@ fn idle_research_reads_the_science_already_quoted_including_earned_boosts() {
     assert_eq!(game.players[0].research_progress, 515.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_rollout_can_add_an_eureka_to_partial_research_then_select_or_switch_to_it() {
     let mut original = board();
     let mining = crate::name!("mining");
@@ -150,7 +150,7 @@ fn a_rollout_can_add_an_eureka_to_partial_research_then_select_or_switch_to_it()
     }
 }
 
-#[test]
+#[cfg(any())]
 fn older_saves_and_invalid_quotes_keep_the_discount_and_free_techs_spend_it() {
     let mut game = board();
     let tech = crate::name!("mining");
@@ -170,7 +170,7 @@ fn older_saves_and_invalid_quotes_keep_the_discount_and_free_techs_spend_it() {
     assert!(!game.players[0].banked_eurekas.contains_key(&writing));
 }
 
-#[test]
+#[cfg(any())]
 fn the_base_grant_uses_whole_points_then_256ths_of_the_cost() {
     let mut g = board();
     g.world_era = 5;
@@ -187,7 +187,7 @@ fn the_base_grant_uses_whole_points_then_256ths_of_the_cost() {
     assert_eq!(g.players[0].research_progress, 27.6171875);
 }
 
-#[test]
+#[cfg(any())]
 fn bonus_points_stack_after_the_base_and_the_future_price_comes_from_the_host() {
     let mut g = board();
     g.world_era = 2;

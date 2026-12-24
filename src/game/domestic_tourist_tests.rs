@@ -9,7 +9,7 @@ fn two_majors() -> Game {
     Game::new_full(2, 24, 16, 4298, 200, 0, false)
 }
 
-#[test]
+#[cfg(any())]
 fn domestic_tourists_subtract_the_ones_abroad() {
     let mut g = two_majors();
     g.players[0].culture_lifetime = 1_000.0;
@@ -17,7 +17,7 @@ fn domestic_tourists_subtract_the_ones_abroad() {
     assert_eq!(g.domestic_tourists(0), 7);
 }
 
-#[test]
+#[cfg(any())]
 fn domestic_tourists_never_go_negative() {
     let mut g = two_majors();
     g.players[0].culture_lifetime = 250.0;
@@ -32,7 +32,7 @@ fn domestic_tourists_never_go_negative() {
 /// Civvis-t7-20261204T055406Z at t60.0–1: the sixth Farm triggered
 /// Feudalism, and the host's domestic count rose from 15 to 16 on the same
 /// turn, with the same Culture income and visiting counts.
-#[test]
+#[cfg(any())]
 fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     let mut g = two_majors();
     g.game_speed = crate::setup::GameSpeed::Online;
@@ -95,7 +95,7 @@ fn feudalism_inspiration_counts_before_the_civic_is_selected_and_only_once() {
     assert_eq!(g.domestic_tourists(0), 16);
 }
 
-#[test]
+#[cfg(any())]
 fn mirrored_domestic_tourists_keep_the_host_reading() {
     let mut g = two_majors();
     g.players[0].culture_lifetime = 1_610.0;

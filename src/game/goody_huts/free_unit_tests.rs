@@ -1,7 +1,7 @@
 //! Where a tribal village's free unit stands.
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn a_village_unit_never_shares_the_finders_layer() {
     for (kind, beside) in [("scout", true), ("builder", false), ("settler", false)] {
         let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);

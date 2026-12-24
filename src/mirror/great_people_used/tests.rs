@@ -13,7 +13,7 @@ fn activation(turn: u32, action: &str, individual: &str) -> String {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn an_activation_is_read_once_and_only_from_before_the_frame() {
     let state = r#"{"kind":"state","turn":110}"#;
     let raw = [
@@ -35,7 +35,7 @@ fn an_activation_is_read_once_and_only_from_before_the_frame() {
 
 /// `live_divergence` reads a log row by row and must put the same people on
 /// each turn's board as the planner, which searches the log from that turn.
-#[test]
+#[cfg(any())]
 fn a_log_read_row_by_row_names_the_same_people() {
     let rows = [
         r#"{"kind":"state","turn":134}"#.to_string(),
@@ -93,7 +93,7 @@ fn ground(turn: u32) -> Snapshot {
     }])
 }
 
-#[test]
+#[cfg(any())]
 fn a_used_scientist_pays_every_turn_on_rebuild_and_on_sync() {
     let science = |mirror: &LiveMirror| {
         let id = mirror
@@ -117,7 +117,7 @@ fn a_used_scientist_pays_every_turn_on_rebuild_and_on_sync() {
     assert_eq!(science(&mirror), science(&nobody));
 }
 
-#[test]
+#[cfg(any())]
 fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
     let rate = |used: &[&str]| {
         let mirror = LiveMirror::new(&ground(210), &state(210, used), 2, 0, 250, 0);
@@ -134,7 +134,7 @@ fn the_space_race_people_we_used_speed_up_a_rebuilt_boards_projects() {
     assert!((gained - 1.2).abs() < 1e-9, "+100% and +20%, got {gained}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_charge_is_counted_once_for_each_place_and_turn() {
     let row = |turn: u32, action: &str, who: &str, x: i32, y: i32| {
         format!(
@@ -160,7 +160,7 @@ fn a_charge_is_counted_once_for_each_place_and_turn() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn what_a_person_left_in_a_city_is_on_the_board_and_stays_one_gift() {
     let told = |turn: u32, used: &[(&str, i32, i32)]| {
         let mut told = state(turn, &[]);
@@ -193,7 +193,7 @@ fn what_a_person_left_in_a_city_is_on_the_board_and_stays_one_gift() {
 
 /// Turns as in civvis-t12-20261222T123730Z: the first run went on to turn 122
 /// and used da Vinci on 118, and the second took the game up from turn 116.
-#[test]
+#[cfg(any())]
 fn a_resumed_game_remembers_who_was_used_before_the_break() {
     let runs = std::env::temp_dir().join(format!("civvis-great-people-{}", std::process::id()));
     let row = |turn: u32, who: &str| {

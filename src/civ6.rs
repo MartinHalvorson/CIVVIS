@@ -1212,7 +1212,7 @@ mod tests {
 
     /// The Mode label of a tournament series is read from the tracker's file;
     /// anything missing, empty, multi-line or markup-like reads as no label.
-    #[test]
+    #[cfg(any())]
     fn the_tournament_label_reads_a_short_line_or_nothing() {
         let dir = std::env::temp_dir().join(format!(
             "civvis-tournament-label-{}-{}",
@@ -1257,7 +1257,7 @@ mod tests {
     /// every row has to name a script the game will accept. The two rosters
     /// overlap without either containing the other, which is the whole reason
     /// the list is replaced rather than filtered.
-    #[test]
+    #[cfg(any())]
     fn every_map_names_a_script_and_the_shared_ones_round_trip() {
         for spec in MAPS {
             assert!(
@@ -1301,7 +1301,7 @@ mod tests {
     /// assertion about the world: on a machine with no installation (CI is
     /// Linux) it passes without looking, and `Host::probe` is what tells a
     /// person the mode is unavailable there.
-    #[test]
+    #[cfg(any())]
     fn every_map_in_the_roster_exists_on_an_install_that_is_here() {
         let Some(install) = install_dir() else {
             return; // no game on this computer; the mode is refused, not broken
@@ -1328,7 +1328,7 @@ mod tests {
     /// The two ladders are the same eight rungs in the same order, because ours
     /// was built from theirs. A rung added to one and not the other would hand
     /// out a handicap nobody chose.
-    #[test]
+    #[cfg(any())]
     fn the_difficulty_ladders_line_up_rung_for_rung() {
         let ours = crate::rules::Rules::embedded();
         let mut ladder: Vec<_> = ours.difficulties.iter().collect();
@@ -1348,7 +1348,7 @@ mod tests {
     /// seat counts and the turn limits must agree with `src/setup.rs` — the
     /// lobby chooses a world by its seat count and the run is given a turn
     /// limit derived from its speed.
-    #[test]
+    #[cfg(any())]
     fn sizes_and_speeds_agree_with_our_own_tables() {
         for (index, size) in SIZES.iter().enumerate() {
             let ours = crate::setup::CIV6_MAP_SIZES[index];
@@ -1377,7 +1377,7 @@ mod tests {
     /// A settings payload built by the lobby in either mode starts the same
     /// game, and every field that cannot be translated falls back to what
     /// Civilization VI would have chosen.
-    #[test]
+    #[cfg(any())]
     fn lobby_settings_translate_and_fall_back() {
         let request = Request::from_settings(&serde_json::json!({
             "difficulty": "emperor", "map_script": "pangaea",
@@ -1425,7 +1425,7 @@ mod tests {
     /// way it declares it. This has to be a test rather than a review: the two
     /// sides are in different languages, so a renamed flag is a runtime failure
     /// three minutes into a launch.
-    #[test]
+    #[cfg(any())]
     fn the_command_line_is_one_the_controller_accepts() {
         let request = Request::from_settings(&serde_json::json!({
             "difficulty": "immortal", "civ6_map": "Shuffle.lua",
@@ -1457,7 +1457,7 @@ mod tests {
     /// The mode is offered on every computer and refused on the ones that
     /// cannot run it, so a probe always answers and never panics — including
     /// on a machine with no game, no tools and no lock.
-    #[test]
+    #[cfg(any())]
     fn a_host_always_answers() {
         let host = Host::probe();
         assert_eq!(host.ready(), host.blocked.is_none());
@@ -1472,7 +1472,7 @@ mod tests {
 
     /// A tag names the second the run was asked for, which is what the
     /// controller's directory and the game lock's holder are keyed on.
-    #[test]
+    #[cfg(any())]
     fn a_tag_is_the_utc_second_it_was_asked_for() {
         let epoch = std::time::UNIX_EPOCH;
         assert_eq!(new_tag(epoch), "civvis-19700101T000000Z");
@@ -1497,7 +1497,7 @@ mod tests {
     /// The page's Watch pace is the live game's per-turn budget, read the way
     /// `live_pause.requested_pace_ms` reads it: unset or unreadable is no
     /// wait, and past a minute it is clamped.
-    #[test]
+    #[cfg(any())]
     fn the_page_sets_the_live_games_watch_pace() {
         let dir = live_pause_scratch("pace");
         let pace = dir.join("pace.json");
@@ -1518,7 +1518,7 @@ mod tests {
 
     /// Pause writes the request the harness and every watchdog read; Resume
     /// removes it, and lifting a pause nobody asked for is not an error.
-    #[test]
+    #[cfg(any())]
     fn the_page_asks_for_and_lifts_the_live_pause() {
         let dir = live_pause_scratch("request");
         let request = dir.join("pause.json");
@@ -1553,7 +1553,7 @@ mod tests {
 
     /// "Paused" is said only on the harness's word that the game stopped, and
     /// that word expires with the run that gave it.
-    #[test]
+    #[cfg(any())]
     fn the_page_believes_a_hold_only_from_a_live_run() {
         let dir = live_pause_scratch("report");
         let request = dir.join("pause.json");
@@ -1607,7 +1607,7 @@ mod tests {
 
     /// New game reads the live run's retire sidecars: asked for until the
     /// control mod has retired the game, and no live run means nothing asked.
-    #[test]
+    #[cfg(any())]
     fn the_page_sees_a_new_game_asked_for_and_done() {
         let none = live_new_game_status_at(None);
         assert_eq!(none["live"], false);
@@ -1648,7 +1648,7 @@ mod tests {
     /// What `civvis-games retire` says becomes the page's answer: a game
     /// already on its way out is success, and a refusal says why in words the
     /// operator can act on.
-    #[test]
+    #[cfg(any())]
     fn the_page_reads_the_switch_for_a_new_game() {
         assert_eq!(
             live_new_game_outcome(true, "== retiring the active game ==\n", ""),

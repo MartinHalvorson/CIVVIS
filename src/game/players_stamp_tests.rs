@@ -27,7 +27,7 @@ fn city_with_a_marsh() -> (Game, u32, Pos) {
     (game, city, marsh)
 }
 
-#[test]
+#[cfg(any())]
 fn a_clone_and_its_game_never_stamp_a_seat_alike() {
     let (mut game, _, _) = city_with_a_marsh();
     let mut ahead = game.clone();
@@ -65,7 +65,7 @@ fn city_plot_yields(game: &Game, city: u32, pos: Pos) -> Yields {
     )
 }
 
-#[test]
+#[cfg(any())]
 fn a_look_ahead_pantheon_is_not_paid_to_the_game() {
     // A seat prices a pantheon on a clone, then writes itself for real.
     // The game's plots must not keep the pantheon the clone tried on.

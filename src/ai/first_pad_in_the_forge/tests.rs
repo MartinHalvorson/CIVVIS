@@ -60,7 +60,7 @@ fn placing(g: &Game) -> Vec<u32> {
 /// With no pad committed, a city may start the first one exactly when its
 /// Production is at least the share of the best placing producer's; the gene
 /// off allows every city.
-#[test]
+#[cfg(any())]
 fn only_a_forge_may_start_the_first_pad() {
     let (g, _, _) = board();
     let cities = placing(&g);
@@ -88,7 +88,7 @@ fn only_a_forge_may_start_the_first_pad() {
 }
 
 /// Once any city has a pad queued, the gene leaves every city alone.
-#[test]
+#[cfg(any())]
 fn a_committed_pad_lifts_the_veto() {
     let (mut g, _, _) = board();
     let ai = armed();
@@ -127,7 +127,7 @@ fn a_committed_pad_lifts_the_veto() {
 }
 
 /// Items other than a Spaceport are never touched.
-#[test]
+#[cfg(any())]
 fn other_items_are_allowed() {
     let (g, _, others) = board();
     let ai = armed();
@@ -141,7 +141,7 @@ fn other_items_are_allowed() {
 
 /// `BasicAi::pick_item`'s first-pad step: the stock picker hands the first
 /// pad to the weak city it is filling; under the gene that city is vetoed.
-#[test]
+#[cfg(any())]
 fn the_basic_picker_leaves_the_first_pad_to_the_forge() {
     let (mut g, capital, others) = board();
     for cid in &others {

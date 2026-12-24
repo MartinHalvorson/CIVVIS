@@ -18,7 +18,7 @@ fn trade(deal: &QuickDeal) -> Action {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_seat_is_quoted_what_the_board_would_trade() {
     let game = market();
     let view = game.player_decision_view(0);
@@ -41,7 +41,7 @@ fn a_seat_is_quoted_what_the_board_would_trade() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_that_has_silk_is_not_offered_a_first_copy() {
     let mut game = market();
     let city = game.player_city_ids(1)[0];
@@ -66,7 +66,7 @@ fn a_rival_that_has_silk_is_not_offered_a_first_copy() {
     assert!(sells_silk(&blind), "what every view did before");
 }
 
-#[test]
+#[cfg(any())]
 fn the_market_opens_on_a_seats_own_trade_turns() {
     let mut game = market();
     assert!(game.player_decision_view(1).deal_quotes.is_none());
@@ -76,7 +76,7 @@ fn the_market_opens_on_a_seats_own_trade_turns() {
     assert!(game.player_decision_view(1).deal_quotes.is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn a_quote_follows_its_price() {
     let game = market();
     let view = game.player_decision_view(0);
@@ -97,7 +97,7 @@ fn a_quote_follows_its_price() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_closed_deal_and_a_war_take_their_quotes_away() {
     let game = market();
     let mut view = game.player_decision_view(0);

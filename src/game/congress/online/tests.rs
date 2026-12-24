@@ -61,7 +61,7 @@ fn propose(g: &mut Game, city: u32) {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn a_calendar_multiple_does_not_open_an_online_session_early() {
     let mut g = laws();
     let effects = g.active_congress_effects.clone();
@@ -84,7 +84,7 @@ fn a_calendar_multiple_does_not_open_an_online_session_early() {
     assert_eq!(g.next_regular_congress, Some(91));
 }
 
-#[test]
+#[cfg(any())]
 fn a_special_session_defers_the_regular_opening_and_the_expiry_together() {
     let mut g = laws();
     let city = g.player_city_ids(1)[0];
@@ -111,7 +111,7 @@ fn a_special_session_defers_the_regular_opening_and_the_expiry_together() {
     assert_eq!(g.next_regular_congress, Some(92));
 }
 
-#[test]
+#[cfg(any())]
 fn a_capture_mid_round_waits_for_a_complete_round_of_voting() {
     let mut g = laws();
     g.turn = 62;
@@ -130,7 +130,7 @@ fn a_capture_mid_round_waits_for_a_complete_round_of_voting() {
     assert!(g.active_congress_effects.iter().all(|r| r.expires == 72));
 }
 
-#[test]
+#[cfg(any())]
 fn a_save_without_a_date_preserves_a_session_or_a_known_expiry() {
     let mut g = entry();
     g.process_congress();

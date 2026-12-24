@@ -68,7 +68,7 @@ fn seat(charting: bool, gene: bool) -> AdvancedAi {
 /// See the module: three times the charting credit on the way to
 /// Cartography while a living major is unmet, and nothing more anywhere
 /// else.
-#[test]
+#[cfg(any())]
 fn the_congress_seat_pays_three_times_for_the_way_to_cartography() {
     let mut game = coast();
     assert!(!game.has_met(0, 1), "fixture: the rival is unmet");

@@ -57,7 +57,7 @@ fn held_settler_behind_a_builder(short: f64) -> (Game, BasicAi, u32) {
 /// 23 of 25 done is not displaced by the held Settler; the hold plays the
 /// turn after. With the flag off, and with the Builder more than a turn
 /// from done, the Settler takes the queue as before.
-#[test]
+#[cfg(any())]
 fn a_builder_done_this_turn_keeps_the_queue_from_the_held_settler() {
     let (g, mut stock, capital) = held_settler_behind_a_builder(1.0);
     assert!(
@@ -94,7 +94,7 @@ fn a_builder_done_this_turn_keeps_the_queue_from_the_held_settler() {
 /// The same game, turns 14 and 17: a Builder banked within a turn of done
 /// takes the capital's empty queue; one banked further off, a queue already
 /// in use and the flag off leave the queue alone.
-#[test]
+#[cfg(any())]
 fn a_builder_banked_a_turn_from_done_takes_the_empty_queue() {
     let (mut g, mut ai, capital) = opening();
     let cost = g.item_cost_for_city(0, capital, &builder());

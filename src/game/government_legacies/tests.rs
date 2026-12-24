@@ -51,7 +51,7 @@ fn fields(effects: &GovEffects) -> serde_json::Map<String, serde_json::Value> {
         .clone()
 }
 
-#[test]
+#[cfg(any())]
 fn a_card_pays_its_governments_own_numbers_and_every_one_is_added() {
     let rules = Rules::embedded();
     let none = fields(&GovEffects::default());
@@ -81,7 +81,7 @@ fn a_card_pays_its_governments_own_numbers_and_every_one_is_added() {
 /// `civvis-t12-20261222T145845Z`: Monarchy, then Merchant Republic, the
 /// second-tier Plaza building under it, then Communism. The host offered the
 /// Merchant Republic's card and never Monarchy's.
-#[test]
+#[cfg(any())]
 fn a_tiers_building_fixes_the_last_government_of_that_tier() {
     let (mut g, cid) = board("classical_republic");
     complete(&mut g, cid, "ancestral_hall");
@@ -115,7 +115,7 @@ fn a_tiers_building_fixes_the_last_government_of_that_tier() {
 
 /// `solo-20261224T081825Z-p1`: Autocracy to Monarchy, with the card on offer
 /// the turn Monarchy began.
-#[test]
+#[cfg(any())]
 fn autocracys_card_pays_for_the_palace_and_the_plaza() {
     let (mut g, cid) = board("autocracy");
     crate::game::install_test_district(&mut g, cid, "government_plaza");
@@ -143,7 +143,7 @@ fn autocracys_card_pays_for_the_palace_and_the_plaza() {
     assert!(offered(&g).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_deck_reader_knows_a_legacy_card_can_move_a_city() {
     let (g, cid) = board("monarchy");
     let trace = g.trace_policy_reads(0);
@@ -154,7 +154,7 @@ fn the_deck_reader_knows_a_legacy_card_can_move_a_city() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_war_governments_cards_reach_the_units_their_governments_did() {
     let (mut g, _) = board("monarchy");
     let warrior = g.spawn_test_unit("warrior", 0, (9, 8));

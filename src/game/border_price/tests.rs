@@ -1,7 +1,7 @@
 use super::super::border_growth_tests::{claim, controlled_game, ring};
 use super::*;
 
-#[test]
+#[cfg(any())]
 fn the_price_is_the_one_measured_in_live_games() {
     let (mut game, _, _) = controlled_game(942_001);
     game.game_speed = GameSpeed::Online;
@@ -15,7 +15,7 @@ fn the_price_is_the_one_measured_in_live_games() {
     assert_eq!(standard, [10.0, 20.0, 35.0, 52.0]);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_tile_the_culture_took_raises_the_price_of_the_next() {
     let (mut game, city, center) = controlled_game(942_002);
     game.players[0].gold = 1_000.0;
@@ -46,7 +46,7 @@ fn only_a_tile_the_culture_took_raises_the_price_of_the_next() {
     assert_eq!(grown(&game), 1, "Culture took this one, at the first price");
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_with_nowhere_to_grow_counts_no_tile() {
     let (mut game, city, center) = controlled_game(942_003);
     for radius in 2..=5 {

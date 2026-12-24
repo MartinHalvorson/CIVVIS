@@ -8645,11 +8645,12 @@ fn translate(
         Action::ProposeDeal {
             player,
             give_gold,
+            give_gpt,
             request_gold,
             peace: false,
             alliance: Some(kind),
             ..
-        } if *give_gold <= 0.0 && *request_gold <= 0.0 => {
+        } if *give_gold <= 0.0 && *give_gpt <= 0.0 && *request_gold <= 0.0 => {
             let verb = civ6_alliance_type(kind)?;
             Some(Order {
                 kind: "alliance",
@@ -8668,12 +8669,13 @@ fn translate(
         Action::ProposeDeal {
             player,
             give_gold,
+            give_gpt,
             request_gold,
             open_borders: false,
             friendship: true,
             peace: false,
             alliance: None,
-        } if *give_gold <= 0.0 && *request_gold <= 0.0 => Some(Order {
+        } if *give_gold <= 0.0 && *give_gpt <= 0.0 && *request_gold <= 0.0 => Some(Order {
             kind: "friendship",
             subject: host_player_target(mirror_state, state, *player),
             verb: Some("DECLARE_FRIEND".to_string()),

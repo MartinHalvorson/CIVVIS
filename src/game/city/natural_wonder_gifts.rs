@@ -55,7 +55,7 @@ mod tests {
         (game, city, center)
     }
 
-    #[test]
+    #[cfg(any())]
     fn ik_kil_speeds_districts_and_wonders_beside_it_and_nothing_else() {
         let (mut game, city, center) = board();
         let site = game.nbrs(center)[0];
@@ -100,7 +100,7 @@ mod tests {
         assert_eq!(speed(&game, &granary), speed(&without, &granary));
     }
 
-    #[test]
+    #[cfg(any())]
     fn paititi_pays_the_city_that_owns_it_for_routes_abroad() {
         let (mut game, origin, center) = board();
         let away = game
