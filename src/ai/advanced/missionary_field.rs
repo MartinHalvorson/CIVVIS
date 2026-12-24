@@ -295,7 +295,10 @@ impl AdvancedAi {
             };
         }
         let threats = self.religious_field_threats(g, pid, uid);
-        if threats.is_empty() {
+        // A unit pressing the last rival (`apostle_army/last_rival.rs`) walks
+        // its route here too: the ordinary step prices soldiers as if they
+        // could attack it, and turned the wave round.
+        if threats.is_empty() && self.condemners_of(g, pid, uid, false).is_empty() {
             return ReligiousMarchContext {
                 apostle,
                 field_active: false,

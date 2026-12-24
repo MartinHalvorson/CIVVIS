@@ -150,6 +150,9 @@ mod native_yongle_lijia;
 mod palace_makes_room_for_the_music;
 #[path = "civvis_orders/peace_priority.rs"]
 mod peace_priority;
+/// The war and the peace that the planner's report asks for.
+#[path = "civvis_orders/planned_war_and_peace.rs"]
+mod planned_war_and_peace;
 /// The one-turn leases a reply renews for the mod's combat policies.
 #[path = "civvis_orders/policy_leases.rs"]
 mod policy_leases;
@@ -6640,92 +6643,14 @@ fn decide(
         ));
     }
 
-    if let Some(report) = &plan {
-        note_bits.push(format!(
-            "plan strategy={} victory={:?} target_player={:?} desired_cities={}",
-            report.strategy, report.victory_target, report.target_player, report.desired_cities
-        ));
-        // ⚠⚠ RETRACTED AS A DEFAULT, AND THE REASON IS A LOST GAME.
-        //
-        // This used to declare war whenever CIVVIS's PLAN named a target, on the
-        // reasoning that a plan rebuilt every turn never gets far enough to log a
-        // `DeclareWar` of its own. But `plan_report().target_player` is who CIVVIS
-        // would PREFER to fight, not "declare now" — CIVVIS's own gating had declined,
-        // and overriding a decline is me making the decision, which is exactly what
-        // this architecture exists to stop.
-        //
-        // Measured cost on run civvis-20260730T120107Z: three forced declarations
-        // (t48, t144, t217) with an army of 2-6 units, the empire ground from 3 cities
-        // to 2 to none, and the run ended on the DEFEAT screen at ~t220 with score 161
-        // against 892. Being conquered on SETTLER is the strongest possible evidence
-        // that the wars were not CIVVIS's idea.
-        //
-        // Kept behind `--war-from-plan` because it is the right diagnostic when plan
-        // continuity is broken — but with the persistent mirror, CIVVIS should reach
-        // its own declaration, and if it does not that is information, not a gap to fill.
-        let already = orders.iter().any(|o| o.kind == "war");
-        if arm.war_from_plan && !already {
-            if let Some(seat) = report.target_player {
-                if let Some(rival) = civvis::mirror::host_rival_for_seat(
-                    state,
-                    seat,
-                    civvis::mirror::modeled_major_player_count(&mirror_state.game),
-                ) {
-                    if !rival.at_war {
-                        orders.push(Order {
-                            kind: "war",
-                            subject: Some(rival.player as i64),
-                            verb: Some("DECLARE".to_string()),
-                            pos: None,
-                        });
-                        note_bits.push(format!("war_from_plan={}", rival.player));
-                    }
-                }
-            }
-        }
-        // ★ PEACE RIDES THE REPORT, NOT THE LOG — and unlike the retracted
-        // war-from-plan above this is NOT the bridge upgrading a preference:
-        // the planner DECIDED to offer (it journals "Offering peace" and
-        // applies `ProposeDeal { peace: true }`). What declines is CIVVIS's
-        // internal MODEL of the rival — winning, so the deal never reaches the
-        // applied-action log — but on a mirrored game that answer belongs to
-        // the real Civilization VI rival. Run civvis-20260801T221459Z: 106
-        // offer decisions from t118, zero orders, the losing war unexitable.
-        for seat in &report.peace_offers {
-            if let Some(rival) = civvis::mirror::host_rival_for_seat(
-                state,
-                *seat,
-                civvis::mirror::modeled_major_player_count(&mirror_state.game),
-            ) {
-                let subject = rival.player as i64;
-                let already = orders
-                    .iter()
-                    .any(|o| o.kind == "peace" && o.subject == Some(subject));
-                if rival.at_war && !already {
-                    let routed = report.peace_routed.contains(seat);
-                    let cap = peace_tribute_cap(state, routed);
-                    // `peace-asks-a-city`: `y` 1 asks the agent to add the
-                    // rival's nearest cedable town to the first ask.
-                    let ask_city = !routed && report.peace_asks_city.contains(seat);
-                    orders.push(Order {
-                        kind: "peace",
-                        subject: Some(subject),
-                        verb: Some("MAKE_PEACE".to_string()),
-                        pos: Some((cap, i32::from(ask_city))),
-                    });
-                    note_bits.push(format!("peace_from_plan={}", rival.player));
-                    if ask_city {
-                        note_bits.push(format!("peace_city_ask={}", rival.player));
-                    }
-                    if cap > 0 {
-                        note_bits.push(format!("peace_tribute_cap={cap}"));
-                    }
-                }
-            }
-        }
-    } else {
-        note_bits.push("plan=none".to_string());
-    }
+    planned_war_and_peace::append_planned_war_and_peace(
+        plan.as_ref(),
+        arm.war_from_plan,
+        state,
+        mirror::modeled_major_player_count(&mirror_state.game),
+        &mut orders,
+        &mut note_bits,
+    );
 
     match append_aid_gift_order(state, &mut orders) {
         None => note_bits.push("aid_gift=1".to_string()),

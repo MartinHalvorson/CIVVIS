@@ -4102,6 +4102,10 @@ impl Game {
                 }
             }
         }
+        // `GameOptions::ai_luxury_sale_pct`: every quote stands unless set.
+        if self.ai_luxury_sale_pct.is_some() {
+            deals.retain(|deal| self.luxury_sale_stands(viewer, deal));
+        }
         deals.sort_by_shared(|left, right| {
             right
                 .my_value

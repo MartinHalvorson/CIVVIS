@@ -1387,6 +1387,7 @@ impl Game {
             ai_late_science_pct: self.ai_late_science_pct,
             ai_yield_curve: self.ai_yield_curve,
             ai_space_tech_floor: self.ai_space_tech_floor,
+            ai_luxury_sale_pct: self.ai_luxury_sale_pct,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
             ai_contests_diplomacy: self.ai_contests_diplomacy,
