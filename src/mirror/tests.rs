@@ -69,6 +69,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         i: false,
         fw: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
@@ -85,6 +86,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 
@@ -1749,8 +1751,62 @@ fn the_landmass_is_civ6s_and_the_generated_cliffs_are_gone() {
         .count();
     assert_eq!(
         cliffs, 0,
-        "Civilization VI exposes no cliff accessor, so a cliff on this board can \
-             only have been invented by the map generator"
+        "no plot here reports a cliff, so one on this board can only have been \
+             invented by the map generator"
+    );
+}
+
+/// The cliffs on the board are the ones Civilization VI exported: on the right
+/// edge, only where the shore is known, and across the seam of the map too.
+#[test]
+fn the_cliffs_on_the_board_are_the_ones_civ6_exported() {
+    // West of the cliff (1): the water is EAST. North-east of it (4): SOUTH-WEST.
+    let mut hill = plot(5, 6, "TERRAIN_GRASS_HILLS");
+    hill.cf = 1 | 4 | 16;
+    // The seam: column 19 of 20, water across it in column 0.
+    let mut seam = plot(19, 8, "TERRAIN_PLAINS_HILLS");
+    seam.cf = 1;
+    let chunks = vec![TilesChunk {
+        turn: 8,
+        width: 20,
+        height: 20,
+        chunk: 1,
+        plots: vec![
+            hill,
+            plot(6, 6, "TERRAIN_COAST"),
+            plot(4, 5, "TERRAIN_COAST"),
+            plot(5, 5, "TERRAIN_COAST"),
+            seam,
+            plot(0, 8, "TERRAIN_COAST"),
+        ],
+    }];
+    let snapshot = Snapshot::from_chunks(&chunks);
+    let game = rebuild_game(&snapshot, 4, 7);
+    let at = crate::hex::offset_to_axial;
+    let cliff = |a: (i32, i32), b: (i32, i32)| game.map.has_cliff_edge(at(a.0, a.1), at(b.0, b.1));
+    assert!(
+        cliff((5, 6), (6, 6)),
+        "west of the cliff: water to the east"
+    );
+    assert!(cliff((6, 6), (5, 6)), "and the same from the water");
+    assert!(cliff((5, 6), (4, 5)), "north-east of it: water south-west");
+    assert!(
+        !cliff((5, 6), (5, 5)),
+        "no flag to the south-east, no cliff"
+    );
+    assert!(
+        cliff((19, 8), (0, 8)),
+        "the map's seam is an edge like any other"
+    );
+    let edges: usize = game
+        .map
+        .tiles
+        .values()
+        .map(|tile| tile.cliff_edges.iter().filter(|edge| **edge).count())
+        .sum();
+    assert_eq!(
+        edges, 6,
+        "three cliffs, held from both sides; the flag towards a hidden plot adds none"
     );
 }
 
@@ -1905,6 +1961,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             i: false,
             fw: Some(true),
             rv: 0,
+            cf: 0,
             ri: false,
             ct: None,
             cl: -1,
@@ -1921,6 +1978,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             vis: false,
             flooded: None,
             submerged: None,
+            fo: None,
         }],
     }];
     let snapshot = Snapshot::from_chunks(&chunks);
@@ -5656,6 +5714,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -5672,6 +5731,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -5799,6 +5859,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -5815,6 +5876,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -6477,9 +6539,11 @@ fn met_city_state_is_an_actor_instead_of_anonymous_blocked_land() {
 /// been exported per plot with no phase to read it against, so the Flood
 /// Barrier price, the clean-power premium and the flooding of the bands
 /// were all priced at phase 0 on every live turn. The flooded bands are
-/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5).
+/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5),
+/// and rise N comes at level N + 1: of 32 logged games that saw the 1 m band
+/// flood, 31 saw it on the very turn the level read 3.
 #[test]
-fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
+fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it_names() {
     let mut one = plot(6, 7, "TERRAIN_PLAINS");
     one.cl = 0;
     let mut two = plot(7, 7, "TERRAIN_PLAINS");
@@ -6496,7 +6560,7 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     let mut state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 3,
+            level: 4,
             co2_ours: Some(1_200.0),
             co2_total: Some(9_000.0),
             storm_pct: Some(12.5),
@@ -6513,10 +6577,10 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     };
     let recon = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
     assert_eq!(recon.game.climate_phase, 3);
-    assert_eq!(recon.game.players[0].co2_emissions, 1_200.0);
+    assert_eq!(recon.game.players[0].co2_emissions, 1_200_000.0);
     assert_eq!(
         recon.game.global_co2_emissions(),
-        9_000.0,
+        9_000_000.0,
         "the world's CO2 is the host's total, not ours alone"
     );
     assert_eq!(
@@ -6527,11 +6591,11 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
             .and_then(|climate| climate.sea_level_turns),
         Some(17)
     );
-    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 2");
-    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 3");
+    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 3");
+    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 4");
     assert!(
         !flooded(&recon.game, 8, 7),
-        "the 3 m band waits for level 5"
+        "the 3 m band waits for level 6"
     );
 
     // The same on the live path; a later export without the key leaves it.
@@ -6542,6 +6606,20 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     mirror.sync(&snapshot, &state, 0);
     assert_eq!(mirror.game.climate_phase, 3);
     assert!(flooded(&mirror.game, 7, 7));
+
+    // Past the last rise the level climbs on; the phase does not.
+    for (level, phase) in [(0, 0), (1, 0), (2, 1), (8, 7), (37, 7)] {
+        let state = StateSnapshot {
+            turn: 30,
+            climate: Some(StateClimate {
+                level,
+                ..StateClimate::default()
+            }),
+            ..StateSnapshot::default()
+        };
+        let board = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+        assert_eq!(board.game.climate_phase, phase, "level {level}");
+    }
 
     // And an export that never carried it is the pre-industrial board it was.
     let bare = rebuild_from_state(
@@ -6589,7 +6667,7 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 2,
+            level: 3,
             ..StateClimate::default()
         }),
         cities: vec![
@@ -7300,7 +7378,7 @@ fn dormant_free_cities_does_not_turn_kabul_into_a_turn_one_enemy() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         0,
         "an empty Firaxis Free Cities placeholder must consume no city-state seat"
@@ -7382,7 +7460,7 @@ fn a_city_state_met_later_uses_a_seat_reserved_by_the_lobby() {
             .game
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         2
     );
@@ -12854,6 +12932,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -12870,6 +12949,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13404,6 +13484,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -13420,6 +13501,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13613,6 +13695,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 i: false,
                 fw: None,
                 rv: 0,
+                cf: 0,
                 ri: false,
                 ct: None,
                 cl: -1,
@@ -13629,6 +13712,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -13749,10 +13833,12 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
 /// A rival's wonder plot is named from the turn its foundation is placed.
 /// While one of our cities has work in the same wonder and the host still
 /// offers it, nobody has built it: live `civvis-t12-20261220T164154Z` dropped a
-/// Statue of Liberty at 545 of 620 for fourteen turns.
+/// Statue of Liberty at 545 of 620 for fourteen turns. A wonder that pays
+/// Diplomatic Victory points is open while the host offers it, work or no work:
+/// live `civvis-20261224T030320Z` lost on 19 points with a Potala Palace on offer.
 #[test]
 fn a_rivals_foundation_does_not_end_our_own_wonder() {
-    let board = |ours: Option<StateMenuItem>, producing: Option<&str>| {
+    let board_with = |wonder: &str, ours: Option<StateMenuItem>, producing: Option<&str>| {
         let mut plots: Vec<Plot> = (0..16)
             .flat_map(|x| (0..16).map(move |y| plot(x, y, "TERRAIN_GRASS")))
             .collect();
@@ -13770,7 +13856,7 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
                     tile.o = 3;
                     tile.d = Some("DISTRICT_WONDER".to_string());
                     tile.dc = Some(true);
-                    tile.wo = Some("BUILDING_PYRAMIDS".to_string());
+                    tile.wo = Some(wonder.to_string());
                 }
                 _ => {}
             }
@@ -13808,15 +13894,17 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
         });
         rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
     };
-    let offered = |work: Option<f64>| {
+    let board = |ours, producing| board_with("BUILDING_PYRAMIDS", ours, producing);
+    let offer = |wonder: &str, work: Option<f64>| {
         Some(StateMenuItem {
-            t: "BUILDING_PYRAMIDS".to_string(),
+            t: wonder.to_string(),
             c: 220.0,
             p: 3.0,
             pr: work,
             ..StateMenuItem::default()
         })
     };
+    let offered = |work| offer("BUILDING_PYRAMIDS", work);
     // Ours in production, or paused with work in it: the race is open.
     assert!(!board(offered(Some(0.0)), Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
     assert!(!board(offered(Some(190.0)), Some("UNIT_WARRIOR")).wonder_built("pyramids"));
@@ -13824,6 +13912,15 @@ fn a_rivals_foundation_does_not_end_our_own_wonder() {
     assert!(board(offered(Some(0.0)), None).wonder_built("pyramids"));
     assert!(board(offered(None), None).wonder_built("pyramids"));
     assert!(board(None, Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    // Points on offer are open with no work of ours in them, until withdrawn.
+    for (kind, name) in [
+        ("BUILDING_STATUE_LIBERTY", "statue_of_liberty"),
+        ("BUILDING_MAHABODHI_TEMPLE", "mahabodhi_temple"),
+        ("BUILDING_POTALA_PALACE", "potala_palace"),
+    ] {
+        assert!(!board_with(kind, offer(kind, None), None).wonder_built(name));
+        assert!(board_with(kind, None, None).wonder_built(name));
+    }
 }
 
 #[test]
@@ -14168,6 +14265,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     i: false,
                     fw: None,
                     rv: 0,
+                    cf: 0,
                     ri: false,
                     ct: None,
                     cl: -1,
@@ -14184,6 +14282,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -14799,13 +14898,15 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         ..StateSnapshot::default()
     };
     let new_deal = Name::new("new_deal");
+    let five_year_plan = Name::new("five_year_plan");
     let legacy = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
-    assert!(legacy.game.available_policies(0).contains(&new_deal));
+    assert!(legacy.game.available_policies(0).contains(&five_year_plan));
     state.available_policies = Some(vec![
         "POLICY_COLLECTIVIZATION".into(),
         "POLICY_HOST_ONLY_UNKNOWN".into(),
     ]);
     let mut mirror = LiveMirror::new(&snapshot, &state, 4, 1, 250, 0);
+    assert!(!mirror.game.available_policies(0).contains(&five_year_plan));
     assert!(!mirror.game.available_policies(0).contains(&new_deal));
     assert!(mirror
         .game
@@ -14817,7 +14918,7 @@ fn native_policy_choices_replace_temporary_restrictions_without_affecting_rivals
         .is_err());
     mirror.game.players[1].civics = mirror.game.players[0].civics.clone();
     assert!(
-        mirror.game.available_policies(1).contains(&new_deal),
+        mirror.game.available_policies(1).contains(&five_year_plan),
         "native slate belongs only to the mirrored seat"
     );
 

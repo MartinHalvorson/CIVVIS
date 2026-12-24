@@ -42,10 +42,7 @@ impl AdvancedAi {
             .cities
             .values()
             .filter(|city| {
-                city.is_capital
-                    && city.owner == pid
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
+                city.is_capital && city.owner == pid && g.players[city.original_owner].is_major()
             })
             .count();
         let faith = FaithTally::read(g, pid, &rivals(g, pid));
@@ -93,7 +90,7 @@ impl AdvancedAi {
         let leading_score = g
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| g.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);
@@ -125,6 +122,17 @@ impl AdvancedAi {
             .into_iter()
             .filter_map(|target| learned_clock::readings(g, pid, target, yields, &seat))
             .map(|readings| json!([readings.regime.name(), readings.values]))
+            .collect();
+        // What a regime is taught from on a board where the seat is read by
+        // another: the Science road as its reported figures alone read it,
+        // of a seat whose launch city is on the board.
+        let parts = learned_clock::ScienceParts::read(g, pid, yields.science);
+        let taught: Vec<Value> = (!parts.stages.is_empty())
+            .then(|| learned_clock::unseen_science(g, pid, &parts, &seat))
+            .flatten()
+            .map(|readings| readings.seated(&seat))
+            .map(|readings| json!([readings.regime.name(), readings.values]))
+            .into_iter()
             .collect();
         let fitted: Vec<Value> = roads
             .into_iter()
@@ -159,6 +167,7 @@ impl AdvancedAi {
             "met": met.len(),
             "rivals": rivals.len(),
             "readings": readings,
+            "taught": taught,
             "fitted": fitted,
             "science": probe_science(g, pid, yields.science),
             "culture": probe_culture(g, pid, &met, &rivals),

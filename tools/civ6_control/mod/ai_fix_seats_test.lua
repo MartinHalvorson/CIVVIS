@@ -221,95 +221,6 @@ turn(9); assert(seats[9].now == EDUCATION, "an idle seat is put on the path")
 env.ExposedMembers.CivvisTech, seats[7].now = nil, CYBER
 assert(turn(7):find("^error") and seats[7].now == CYBER, "no answer from the game: said, and no order")
 
--- Lever n: direct civic progression (`Civics.lua`). Seats holding `n` follow the
--- mod's civic orders; seats without `n` keep the AI's own choices.
-local cNames = { "CODE_OF_LAWS", "CRAFTSMANSHIP", "FOREIGN_TRADE", "EARLY_EMPIRE", "STATE_WORKFORCE",
-	"MYSTICISM", "DRAMA_POETRY", "THEOLOGY", "POLITICAL_PHILOSOPHY", "GAMES_RECREATION",
-	"DEFENSIVE_TACTICS", "FEUDALISM", "NAVAL_TRADITION" }
-local cCosts = { 20, 40, 40, 70, 70, 50, 110, 120, 110, 110, 175, 300, 220 }
-local C_LAW, C_CRAFT, C_TRADE, C_EMPIRE, C_STATE, C_MYST, C_DRAMA, C_THEO, C_PP, C_GAMES, C_DEF, C_FEUD, C_NAVAL =
-	1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13
-local cBefore = {
-	[C_CRAFT] = { C_LAW }, [C_TRADE] = { C_LAW }, [C_EMPIRE] = { C_TRADE }, [C_STATE] = { C_CRAFT },
-	[C_MYST] = { C_TRADE }, [C_DRAMA] = { C_EMPIRE }, [C_THEO] = { C_DRAMA, C_MYST },
-	[C_PP] = { C_EMPIRE, C_STATE }, [C_GAMES] = { C_STATE }, [C_DEF] = { C_GAMES, C_PP },
-	[C_FEUD] = { C_DEF }, [C_NAVAL] = { C_DEF },
-}
-local cRows, cPrereqs = {}, {}
-for i, name in ipairs(cNames) do
-	local row = { Index = i, CivicType = "CIVIC_" .. name, Cost = cCosts[i] }
-	cRows[i], cRows[row.CivicType] = row, row
-	for _, pre in ipairs(cBefore[i] or {}) do
-		cPrereqs[#cPrereqs + 1] = { Civic = row.CivicType, PrereqCivic = "CIVIC_" .. cNames[pre] }
-	end
-end
-local cInfo = {
-	Technologies = info.Technologies, TechnologyPrereqs = info.TechnologyPrereqs,
-	Civics = setmetatable({}, { __index = cRows, __call = each(cRows) }), CivicPrereqs = each(cPrereqs),
-}
-local function civicPlayer(now, has)
-	local own = {}
-	for _, i in ipairs(has) do own[i] = true end
-	return { now = now, has = own,
-		HasCivic = function(p, i) return p.has[i] == true end,
-		GetProgressingCivic = function(p) return p.now end,
-		CanProgress = function(p, i)
-			if p.has[i] then return false end
-			for _, pre in ipairs(cBefore[i] or {}) do if not p.has[pre] then return false end end
-			return true
-		end,
-		SetProgressingCivic = function(p, i)
-			assert(p:CanProgress(i), "illegal civic order in lever screen: " .. cNames[i])
-			p.now = i
-		end }
-end
-local cSaved, cExposed = {}, {}
-local cEvents = { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
-local cBase = { C_LAW, C_CRAFT, C_TRADE, C_EMPIRE, C_STATE, C_MYST, C_DRAMA }
-local cSeats = {
-	[1] = civicPlayer(C_THEO, cBase),
-	[2] = civicPlayer(C_THEO, cBase),
-	[3] = civicPlayer(C_MYST, { C_LAW, C_TRADE }),
-}
-local cEnv = setmetatable({
-	cfg = { AiFixSeats = "", AiFixLevers = ";1=n;2=a;3=n;" },
-	ExposedMembers = cExposed,
-	GameEvents = cEvents,
-	GameInfo = cInfo,
-	GameConfiguration = { GetValue = function() return nil end },
-	Players = setmetatable({}, { __index = function(_, id) return {
-		IsMajor = function() return id < 20 end,
-		GetID = function() return id end,
-		GetTechs = function() return nil end,
-		GetCulture = function() return cSeats[id] end,
-		GetProperty = function(_, key) return (cSaved[id] or {})[key] end,
-		SetProperty = function(_, key, value) cSaved[id] = cSaved[id] or {}; cSaved[id][key] = value end,
-	} end }),
-}, { __index = _G })
-do
-	local pub = assert(loadstring(publish)); setfenv(pub, cEnv); pub()
-	local run = assert(loadstring(script)); setfenv(run, cEnv); run()
-end
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_PP and cSaved[1].CivvisTrialCivicOrders == "set 1 kept 0 lost 0",
-	"lever n steers off Theology onto Political Philosophy")
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSaved[1].CivvisTrialCivicOrders == "set 1 kept 1 lost 0", "standing civic order is kept")
-cSeats[1].now = C_THEO
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_PP and cSaved[1].CivvisTrialCivicOrders == "set 2 kept 1 lost 1",
-	"a dropped civic order is counted and re-issued")
-cSeats[1].has[C_PP], cSeats[1].now = true, C_THEO
-cEvents.PlayerTurnStartComplete.call(1)
-assert(cSeats[1].now == C_GAMES and cSaved[1].CivvisTrialCivicOrders == "set 3 kept 2 lost 1",
-	"a finished civic order counts as kept and advances toward Feudalism")
-cEvents.PlayerTurnStartComplete.call(2)
-assert(cSeats[2].now == C_THEO and (cSaved[2] or {}).CivvisTrialCivicOrders == nil,
-	"without lever n civics stay the AI's own choice")
-cEvents.PlayerTurnStartComplete.call(3)
-assert(cSeats[3].now == C_MYST and cSaved[3].CivvisTrialCivicOrders == "set 0 kept 0 lost 0",
-	"lever n leaves cheap Ancient Era civics alone")
-
 -- Lever o: a city of four citizens favours production; smaller ones go on growing.
 local fSaved, fEvents = {}, { CivvisTrialLever = event(), PlayerTurnStartComplete = event() }
 local function town(size) return { size = size, orders = 0,
@@ -319,7 +230,7 @@ local function town(size) return { size = size, orders = 0,
 		SetFavoredYield = function(_, yield, on) assert(yield == 1 and on == true); c.favoured, c.orders = true, c.orders + 1 end } end } end
 local towns = { [1] = { town(4), town(3) }, [2] = { town(9) } }
 local fEnv = setmetatable({ cfg = { AiFixSeats = "", AiFixLevers = ";1=o;2=a;" }, ExposedMembers = {}, GameEvents = fEvents,
-	GameInfo = cInfo, GameConfiguration = { GetValue = function() return nil end }, YieldTypes = { PRODUCTION = 1 },
+	GameInfo = info, GameConfiguration = { GetValue = function() return nil end }, YieldTypes = { PRODUCTION = 1 },
 	Players = setmetatable({}, { __index = function(_, id) return {
 		IsMajor = function() return true end, GetID = function() return id end,
 		GetTechs = function() return nil end,
@@ -341,7 +252,7 @@ assert(fSaved[1].CivvisTrialOrders:match("; focus (.*)") == "cities 2 set 1 kept
 fEvents.PlayerTurnStartComplete.call(2)
 assert(not towns[2][1].favoured and not fSaved[2].CivvisTrialOrders:find("focus"), "without lever o a city is left alone")
 
--- Read the actual turn reporter against the properties written by the lever script.
+-- The turn row carries what the lever script wrote, in a screen game only.
 do
 	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-\nend\n)"))
 	local context = setmetatable({
@@ -355,12 +266,131 @@ do
 		context.CivvisSelfPlay.measure(result, { GetProperty = function(_, key) return properties[key] end })
 		return result
 	end
-	assert(measure(true, cSaved[1]).civic_orders == "set 3 kept 2 lost 1", "the seat's last civic counters")
-	assert(measure(true, cSaved[2] or {}).civic_orders == nil, "no invented reading for the other seats")
-	assert(measure(true, cSaved[3]).civic_orders == "set 0 kept 0 lost 0", "a reported zero is still a reading")
-	assert(measure(false, cSaved[1]).civic_orders == nil, "no lever readings outside the screen")
-	local both = measure(true, { CivvisTrialCivicOrders = "error: civic", CivvisTrialOrders = "set 1 kept 5 lost 0" })
-	assert(both.civic_orders == "error: civic" and both.orders == "set 1 kept 5 lost 0", "keep errors apart")
+	assert(measure(true, fSaved[1]).orders == fSaved[1].CivvisTrialOrders, "the seat's last orders")
+	assert(measure(true, {}).orders == nil, "no invented reading for the other seats")
+	assert(measure(false, fSaved[1]).orders == nil, "no lever readings outside the screen")
+end
+
+-- Government decisions can be logged one slot at a time. Check what actually
+-- survived until the next turn row, once, on each side of a private trial.
+do
+	local code = assert(agent:match("(function CivvisSelfPlay%.measure%(row, player%).-function CivvisSelfPlay%.turnRow%(%)%s*.-\nend\n)"))
+	local calls, sampled, tick, deck, gov, anarchy, envoys, suzerain = {}, {}, 20, {0, -1, 7}, 0, false, 0, 1
+	local function minor(id)
+		return { GetID = function() return id end, GetInfluence = function()
+			assert(id ~= 12, "a city-state the player has not met")
+			return { GetSuzerain = function() if id == 10 then return suzerain end; return 3 end }
+		end }
+	end
+	local function player(id)
+		return {
+			GetScore = function() return 24 end,
+			IsHuman = function()
+				calls[id] = (calls[id] or 0) + 1
+				if id == 4 then return nil end
+				return id == 2
+			end,
+			GetCulture = function()
+				sampled[id] = (sampled[id] or 0) + 1
+				return {
+					GetNumPolicySlots = function() return #deck end,
+					GetSlotPolicy = function(_, i) return deck[i+1] end,
+					GetCurrentGovernment = function() return gov end,
+					IsInAnarchy = function() return anarchy end,
+				}
+			end,
+			GetInfluence = function() return { GetTokensToGive = function() return envoys end } end,
+			GetDiplomacy = function() return { HasMet = function(_, other) return other ~= 12 end } end,
+		}
+	end
+	local out
+	local context = setmetatable({
+		try = function(fn) return fn() end,
+		cfg = { FiraxisSelfPlay = true, AiFixTrial = true, AiFixSeats = "1" },
+		Players = { [0] = player(0), player(1), player(2), player(3), player(4) },
+		PlayerManager = { GetAliveMinors = function() return {minor(10), minor(11), minor(12)} end },
+		GameInfo = {
+			Policies = { [0] = { PolicyType = "POLICY_RAJ" }, [7] = { PolicyType = "POLICY_LIMES" } },
+			Governments = {
+				[0] = { GovernmentType = "GOVERNMENT_CHIEFDOM" },
+				[3] = { GovernmentType = "GOVERNMENT_CLASSICAL_REPUBLIC" },
+				[6] = { GovernmentType = "GOVERNMENT_MERCHANT_REPUBLIC" },
+				[8] = { GovernmentType = "GOVERNMENT_COMMUNISM" },
+				[12] = { GovernmentType = "GOVERNMENT_SYNTHETIC_TECHNOCRACY" },
+			},
+		},
+		Game = { GetCurrentGameTurn = function() return tick end, GetLocalPlayer = function() return 0 end },
+		turnsPlayed = 0,
+		CivvisSelfPlay = { seat = 0, lastTurn = 0, majors = function()
+			local rows = {}
+			for i = 0, 4 do rows[i+1] = {player = i} end
+			return rows
+		end },
+		emit = function(kind, event)
+			assert(kind == "turn" and event.self_play and event.turn == tick)
+			out = event.majors
+		end,
+	}, { __index = _G })
+	local chunk = assert(loadstring(code)); setfenv(chunk, context); chunk()
+	local function sample()
+		tick = tick + 1
+		assert(context.CivvisSelfPlay.turnRow())
+		assert(not context.CivvisSelfPlay.turnRow(), "duplicate tick")
+		return out[2]
+	end
+	local first = sample()
+	assert(first.fix_cards == "POLICY_RAJ,-,POLICY_LIMES", "the active slots, including a vacancy and policy ID zero")
+	assert(first.fix_gov == "GOVERNMENT_CHIEFDOM" and first.fix_anarchy == false, "government ID zero and non-anarchy")
+	assert(first.fix_envoys == 0 and first.fix_suzerains == 1, "the rival has spent its Envoys")
+	assert(out[4].fix_suzerains == 1 and out[4].fix_cards == first.fix_cards
+		and out[4].fix_gov == "GOVERNMENT_CHIEFDOM" and out[4].fix_anarchy == false, "comparison seats too")
+	assert(not calls[0] and not sampled[2] and not sampled[4] and sampled[1] == 1 and sampled[3] == 1)
+	for _, i in ipairs({1, 3, 5}) do
+		assert(out[i].fix_cards == nil and out[i].fix_gov == nil and out[i].fix_anarchy == nil
+			and out[i].fix_envoys == nil and out[i].fix_suzerains == nil)
+	end
+	-- Track Tier 0 -> 1 -> 2 -> 3 -> 4 upgrades cleanly without Anarchy.
+	for _, tier in ipairs({{3, "GOVERNMENT_CLASSICAL_REPUBLIC"}, {6, "GOVERNMENT_MERCHANT_REPUBLIC"},
+		{8, "GOVERNMENT_COMMUNISM"}, {12, "GOVERNMENT_SYNTHETIC_TECHNOCRACY"}}) do
+		gov, anarchy = tier[1], false
+		local upgraded = sample()
+		assert(upgraded.fix_gov == tier[2] and upgraded.fix_anarchy == false, "active government " .. tier[2])
+	end
+	-- Anarchy reports "-" for active government (-1) and true for fix_anarchy.
+	deck, gov, anarchy, envoys, suzerain = {7}, -1, true, 2, -1
+	local inAnarchy = sample()
+	assert(inAnarchy.fix_cards == "POLICY_LIMES" and inAnarchy.fix_gov == "-" and inAnarchy.fix_anarchy == true
+		and inAnarchy.fix_envoys == 2 and inAnarchy.fix_suzerains == 0)
+	-- No active government without Anarchy still reports "-" and false.
+	gov, anarchy = -1, false
+	local noGov = sample()
+	assert(noGov.fix_gov == "-" and noGov.fix_anarchy == false)
+	-- Unknown government index and non-boolean/nil anarchy are omitted without breaking other fields.
+	deck, gov, anarchy, envoys, suzerain = {0, 99}, 99, nil, nil, nil
+	local unknown = sample()
+	assert(unknown.fix_cards == nil and unknown.fix_gov == nil and unknown.fix_anarchy == nil
+		and unknown.fix_envoys == nil and unknown.fix_suzerains == nil,
+		"omit incomplete decks, unknown governments and unavailable counts")
+	deck, gov, anarchy, envoys = {7, -1}, 8, "bad", -1
+	local partial = sample()
+	assert(partial.fix_cards == "POLICY_LIMES,-" and partial.fix_gov == "GOVERNMENT_COMMUNISM"
+		and partial.fix_anarchy == nil and partial.fix_envoys == nil and partial.fix_suzerains == nil,
+		"each reading stands on its own")
+	deck, gov, anarchy = {0, 99}, 3, false
+	local govOnly = sample()
+	assert(govOnly.fix_cards == nil and govOnly.fix_gov == "GOVERNMENT_CLASSICAL_REPUBLIC"
+		and govOnly.fix_anarchy == false, "failed deck read does not discard government read")
+	-- Outside a private self-play trial, none of the trial telemetry runs.
+	deck, gov, anarchy, envoys, suzerain = {0}, 0, false, 0, 1
+	calls, sampled = {}, {}
+	context.cfg.AiFixTrial = nil
+	local off = sample()
+	assert(off.fix_cards == nil and off.fix_gov == nil and off.fix_anarchy == nil and not next(calls),
+		"downloaded build comparison")
+	context.cfg.AiFixTrial, context.cfg.FiraxisSelfPlay = true, false
+	local normal = sample()
+	assert(normal.fix_cards == nil and normal.fix_gov == nil and normal.fix_anarchy == nil and not next(calls),
+		"ordinary game")
 end
 
 print("AI fix seat checks passed")

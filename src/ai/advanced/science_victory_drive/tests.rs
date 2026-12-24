@@ -985,3 +985,85 @@ fn pingala_prefers_the_launch_city_once_a_pad_stands() {
     assert_eq!(ai.science_drive_governor_bonus(&g, "magnus", ours), 0.0);
     assert_eq!(ai.science_drive_governor_bonus(&g, "pingala", theirs), 0.0);
 }
+
+#[test]
+fn assigned_science_drive_prioritizes_chemistry_after_industrialization() {
+    let (mut g, ours, _) = board();
+    give_techs(&mut g, 0, 30);
+    g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.remove(&crate::name!("chemistry"));
+    g.players[0].techs.remove(&crate::name!("electricity"));
+    g.players[0].techs.remove(&crate::name!("rocketry"));
+    g.cities
+        .get_mut(&ours)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+
+    assert_eq!(
+        ai.science_drive_tech_bonus(&g, 0, "chemistry"),
+        SCIENCE_DRIVE_CHEMISTRY_TECH
+    );
+    assert_eq!(
+        ai.science_drive_tech_bonus(&g, 0, "electricity"),
+        0.0,
+        "Chemistry path leads ahead of Electricity once Industrialization and a University stand"
+    );
+}
+
+#[test]
+fn assigned_science_drive_prices_labs_and_penalizes_power_drains() {
+    let (mut g, ours, theirs) = board();
+    g.cities.get_mut(&theirs).unwrap().owner = 0;
+    // Place cities within Factory regional range so a second Factory is redundant.
+    let origin = g.cities[&ours].pos;
+    let nearby = (origin.0 + 3, origin.1);
+    g.cities.get_mut(&theirs).unwrap().pos = nearby;
+    let site = flat_site(&mut g, theirs);
+    g.map.tiles.get_mut(&site).unwrap().district = Some(crate::name!("campus"));
+    g.cities
+        .get_mut(&theirs)
+        .unwrap()
+        .districts
+        .insert(crate::name!("campus"), site);
+    g.cities
+        .get_mut(&ours)
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    g.world_era = SCIENCE_DRIVE_PRODUCTION_ERA;
+    g.players[0].gold = 200.0;
+    g.players[0].gold_per_turn = 25.0;
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    assert_eq!(ai.science_drive().and_then(|d| d.launch_city), Some(ours));
+
+    let lab = Item::Building {
+        building: crate::name!("research_lab"),
+    };
+    let stock_exchange = Item::Building {
+        building: crate::name!("stock_exchange"),
+    };
+    let factory = Item::Building {
+        building: crate::name!("factory"),
+    };
+    assert!(
+        ai.science_drive_production_bonus(&g, 0, theirs, &lab) >= 1_000.0,
+        "Research Labs get high assigned-drive priority"
+    );
+    assert!(
+        ai.science_drive_production_bonus(&g, 0, theirs, &stock_exchange) < -1_000.0,
+        "Stock Exchanges are penalized so they do not steal Coal from Research Labs"
+    );
+    assert!(
+        ai.science_drive_production_bonus(&g, 0, theirs, &factory) < -1_000.0,
+        "Redundant non-launch Factories already covered by a Factory within 6 tiles are penalized"
+    );
+}

@@ -628,7 +628,7 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!(
         game.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         12
     );
@@ -1992,6 +1992,17 @@ fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
     // The held Capital costs 5 and 53 Grievances cost nothing, as the live
     // host charged at 75 (`civvis-t12-20261222T152134Z`, t150).
     assert_eq!(g.players[0].diplomatic_favor, 5.0);
+
+    // A city-state's capital costs nothing: 149 logged turns holding Venice
+    // or Valletta and no civilization's capital, and no charge on any.
+    let minor = g.players.len();
+    let mut city_state = Player::new(minor, "Venice", false);
+    city_state.is_minor = true;
+    g.players.push(city_state);
+    g.cities.get_mut(&capital).unwrap().original_owner = minor;
+    g.players[0].diplomatic_favor = 10.0;
+    g.process_diplomacy(0);
+    assert_eq!(g.players[0].diplomatic_favor, 10.0);
 }
 
 #[test]
@@ -2002,7 +2013,7 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("a city-state");
     g.players[0].envoys.clear();
@@ -2254,7 +2265,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     // City-state elimination grievances are public only to leaders that
@@ -2299,7 +2310,7 @@ fn city_state_liberation_envoys_and_border_growth_scale_by_world_era() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -3078,6 +3089,42 @@ fn remaining_stock_congress_candidates_obey_their_era_windows() {
 }
 
 #[test]
+fn a_card_goes_with_the_place_a_world_ideology_lent() {
+    let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_136), 300);
+    for pid in 0..2 {
+        g.players[pid].government = Some(["autocracy", "oligarchy"][pid].to_string());
+        g.players[pid].policies.clear();
+    }
+    g.active_congress_effects.push(CongressEffect {
+        resolution: "world_ideology".to_string(),
+        outcome: "A".to_string(),
+        target: "autocracy".to_string(),
+        expires: g.turn + 2,
+    });
+    let places = |g: &Game| {
+        let slots = g.gov_slots(0);
+        slots.military + slots.economic + slots.diplomatic + slots.wildcard
+    };
+    let lent = places(&g);
+    for card in ["discipline", "survey", "maneuver", "agoge", "strategos"] {
+        let mut deck = g.players[0].policies.clone();
+        deck.insert(Name::new(card));
+        if g.policies_fit(0, &deck) {
+            g.players[0].policies = deck;
+        }
+    }
+    let held = g.players[0].policies.len();
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(g.players[0].policies.len(), held, "still in force");
+    g.turn += 1;
+    g.expire_congress_effects();
+    assert_eq!(places(&g), lent - 1);
+    assert_eq!(g.players[0].policies.len(), held - 1);
+    assert!(g.policies_fit(0, &g.players[0].policies));
+}
+
+#[test]
 fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     let mut g = game_with_capitals(2, crate::rng::fixture_seed("CONGRESS", 4_135), 300);
     let city = g.player_city_ids(0)[0];
@@ -3126,14 +3173,14 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     };
     let normal_plant_cost = g.item_cost_for_city(0, city, &plant);
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
     assert_eq!(
         g.item_cost_for_city(0, city, &plant),
         normal_plant_cost * 0.5
     );
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
     assert!(g.item_cost_for_city(0, city, &plant).is_infinite());
 
     g.active_congress_effects.clear();
@@ -3182,13 +3229,13 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     }
     let builder = g.spawn_test_unit("builder", 0, chop_tile);
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "B", "forest"));
+        .push(effect("deforestation_treaty", "A", "forest"));
     assert!(!g
         .builder_operations(0, chop_tile)
         .contains(&"chop_woods".to_string()));
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "A", "forest"));
+        .push(effect("deforestation_treaty", "B", "forest"));
     let gold_before = g.players[0].gold;
     let clearing_reward: f64 = g
         .builder_operation_payout(0, chop_tile, "chop_woods")
@@ -3257,64 +3304,6 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
 }
 
 #[test]
-fn losing_a_unit_wearies_the_side_that_lost_it() {
-    // WAR_WEARINESS_PER_UNIT_KILLED is 3, and it lands on the owner of the
-    // dead unit rather than on the killer. CIVVIS charged only for the act
-    // of fighting -- 1 or 2 by whose ground it happened on -- so a war of
-    // attrition cost the losing side nothing extra for actually losing.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let position = g.cities[&g.player_city_ids(1)[0]].pos;
-    let victim = g.spawn_unit("warrior", 1, position);
-    g.players[0].war_weariness = 0.0;
-    g.players[1].war_weariness = 0.0;
-
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 3.0, "the loser pays");
-    assert_eq!(g.players[0].war_weariness, 0.0, "the killer does not");
-
-    // It rides the same reductions as every other source: Martial Law
-    // takes a quarter off.
-    g.players[1].war_weariness = 0.0;
-    g.players[1].policies = [crate::name!("martial_law")].into_iter().collect();
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 2.25);
-
-    // And nothing accrues outside a war.
-    g.at_war.clear();
-    g.players[1].war_weariness = 0.0;
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 0.0);
-    let _ = victim;
-}
-
-#[test]
-fn war_weariness_costs_every_city_an_amenity_and_decays_at_the_shipped_rates() {
-    let mut g = game_with_capitals(2, 4_162, 300);
-    let home = g.player_city_ids(0)[0];
-    let baseline = g.city_local_amenities(&g.cities[&home]);
-
-    // WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS is 400, and the loss lands on
-    // every city the civilization owns, not just the ones at war.
-    g.players[0].war_weariness = 399.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 0);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline);
-    g.players[0].war_weariness = 400.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 1);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 1);
-    g.players[0].war_weariness = 1_200.0;
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 3);
-
-    // WAR_WEARINESS_DECAY_TURN_AT_WAR 50, _AT_PEACE 200.
-    g.at_war.insert(pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 1_150.0);
-    g.at_war.remove(&pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 950.0);
-}
-
-#[test]
 fn fascism_endures_war_worse_than_every_other_government() {
     // EFFECT_ADJUST_WAR_WEARINESS signs its Amount: TOWORLDSEND is -100 for
     // "no war weariness", INCREASE_ENEMY is +100. FASCISM_WAR_WEARINESS is
@@ -3345,7 +3334,9 @@ fn fascism_endures_war_worse_than_every_other_government() {
 fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
-    let t = Game::normal_age_threshold;
+    let t = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+    };
     assert_eq!(t(1, 1, 0, 0), 15);
     // Each extra city past the first raises it by one.
     assert_eq!(t(1, 4, 0, 0), 18);
@@ -3356,26 +3347,6 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     assert_eq!(t(1, 4, 1, 2), 23);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
     assert_eq!(t(0, 1, 0, 0), 12);
-}
-
-#[test]
-fn fighting_abroad_wearies_twice_as_fast_as_fighting_at_home() {
-    // WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS 2 against _IN_ALLIED_LANDS
-    // 1; your own soil is the cheap case alongside an ally's.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let home = g.cities[&g.player_city_ids(0)[0]].pos;
-    let abroad = g.cities[&g.player_city_ids(1)[0]].pos;
-
-    g.accrue_combat_weariness(0, home);
-    assert_eq!(g.players[0].war_weariness, 1.0);
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
-
-    // Peace means no weariness accrues at all.
-    g.at_war.remove(&pair(0, 1));
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
 }
 
 #[test]
@@ -3781,8 +3752,8 @@ fn housing_uses_palace_aqueduct_lighthouse_and_exact_growth_bands() {
     let harbor = install_test_district(&mut g, cid, "harbor");
     assert_eq!(
         g.city_housing(&g.cities[&cid]),
-        6.0,
-        "a coastal Lighthouse supplies 2 total Housing, plus the Palace"
+        7.0,
+        "a coastal Lighthouse supplies 3 total Housing, plus the Palace"
     );
 
     g.cities

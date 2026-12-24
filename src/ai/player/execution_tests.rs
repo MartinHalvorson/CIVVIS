@@ -153,6 +153,7 @@ fn rejected_peace_offer_preserves_builder_work_and_the_armys_shot() {
     let rejected = Action::ProposeDeal {
         player: 2,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: false,
         friendship: false,
@@ -209,6 +210,7 @@ fn rejected_access_proposal_creates_no_access_and_keeps_the_armys_shot() {
     let rejected = Action::ProposeDeal {
         player: 2,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: true,
         friendship: false,
@@ -460,6 +462,8 @@ fn a_seat_is_never_refused_the_same_city_site_twice() {
         })
         .unwrap()
         .pos;
+    // They have met: a first meeting would show us the city.
+    game.record_contact(0, 1);
     game.found_city_for(1, hidden, None);
     let mut ai = AdvancedAi::new();
     ai.enable_live_bridge_universe();

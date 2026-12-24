@@ -155,7 +155,7 @@ impl AdvancedAi {
             return Vec::new();
         };
         if !self.army_upgrade_materials
-            || self.active_victory_target(g) != Some(VictoryTarget::Domination)
+            || !self.conquest_or_duel_tally_seat(g, pid)
             || !player.gold.is_finite()
             || !player.gold_per_turn.is_finite()
         {

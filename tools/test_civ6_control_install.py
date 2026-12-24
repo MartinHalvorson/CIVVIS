@@ -3411,3 +3411,86 @@ class CompanionModAndModinfoIntegrityTest(unittest.TestCase):
         self.assertIsNone(cb.find("./Properties/LoadOrder"))
         uf = tree_ws.find("./InGameActions/ReplaceUIScript[@id='CivvisHotseatViewUnitFlagManager']")
         self.assertEqual(uf.findtext("./Properties/LoadOrder"), str(install.HOTSEAT_LOAD_ORDER))
+
+
+class WindowsNonAdminFallbackTest(unittest.TestCase):
+    """On Windows, a non-admin user cannot write into `Program Files (x86)\\...\\DLC`
+    without UAC elevation. `install()` must never invoke macOS Finder (`osascript`)
+    and must fall back cleanly to the user-writable `Documents\\...\\Mods` folder."""
+
+    PERSON = {"RunTag": "win-p", "RequireHarness": True, "HarnessRun": "win-p", "HotseatSeats": [1]}
+    UNATTENDED = {"RunTag": "win-u", "Play": True}
+
+    def setUp(self) -> None:
+        scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(scratch.cleanup)
+        self.root = Path(scratch.name)
+        self.dlc = self.root / "ProgramFiles" / "DLC" / install.MOD_NAME
+        self.user_mods = self.root / "Documents" / "Mods"
+        self.win_user = self.user_mods / install.MOD_NAME
+        self.dlc.parent.mkdir(parents=True)
+        self.drops = Mock()
+
+    def _write_fake(self, refuse: set[Path]):
+        def writer(target: Path, config: dict) -> None:
+            if target in refuse:
+                target.mkdir(parents=True, exist_ok=True)
+                raise PermissionError(13, "Access is denied", str(target))
+            target.mkdir(parents=True, exist_ok=True)
+            (target / "CivvisControl.modinfo").write_text("<Mod/>")
+            (target / "config.json").write_text(json.dumps(config))
+        return writer
+
+    def test_non_admin_windows_falls_back_to_user_mods_without_finder(self) -> None:
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod", side_effect=self._write_fake({self.dlc})), \
+             patch.object(install, "_drop_mod_index", self.drops), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")), \
+             patch.object(install, "_finder_delete",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            landed = install.install(self.PERSON)
+            self.assertEqual(landed, self.win_user)
+            self.assertFalse(self.dlc.exists(), "empty refused DLC directory cleaned up")
+            self.assertTrue(install.mod_present())
+            self.assertEqual(install.install_dir(), self.win_user)
+            self.assertEqual(install.installed_config()["RunTag"], "win-p")
+            self.assertEqual(self.drops.call_count, 1)
+            self.assertTrue(install.uninstall())
+            self.assertFalse(self.win_user.exists())
+            self.assertEqual(self.drops.call_count, 2)
+
+    def test_existing_locked_dlc_copy_refuses_duplicate_in_user_mods(self) -> None:
+        self.dlc.mkdir(parents=True)
+        (self.dlc / "CivvisControl.modinfo").write_text("<Mod/>")
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod", side_effect=self._write_fake({self.dlc})), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            with self.assertRaises(PermissionError) as raised:
+                install.install(self.PERSON)
+        self.assertIn("duplicate mods", str(raised.exception))
+        self.assertNotIn("Finder", str(raised.exception))
+        self.assertFalse(self.win_user.exists())
+
+    def test_windows_both_refused_raises_windows_message_never_finder(self) -> None:
+        with patch.object(install.env, "on_windows", return_value=True), \
+             patch.object(install.env, "scanned_user_mods_dir", return_value=None), \
+             patch.object(install.env, "windows_fallback_mods_dir", return_value=self.user_mods), \
+             patch.object(install.env, "assets_dir", return_value=self.dlc.parent.parent), \
+             patch.object(install, "_write_mod",
+                          side_effect=self._write_fake({self.dlc, self.win_user})), \
+             patch.object(install, "_finder_replace",
+                          side_effect=AssertionError("called macOS Finder on Windows")):
+            with self.assertRaises(PermissionError) as raised:
+                install.install(self.PERSON)
+        msg = str(raised.exception)
+        self.assertIn("Controlled Folder Access", msg)
+        self.assertNotIn("Finder", msg)
+        self.assertNotIn("System Settings", msg)

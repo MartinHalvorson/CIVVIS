@@ -14,6 +14,46 @@
 use super::*;
 use crate::shared_sort::SharedSort;
 
+#[cfg(test)]
+mod excluded_work_tests;
+#[cfg(test)]
+mod unit_class_tests;
+
+/// Whom the training buildings teach: the unit classes that carry
+/// `ABILITY_BARRACKS_TRAINED_UNIT_XP`, or `ABILITY_STABLE_TRAINED_UNIT_XP` and
+/// the Ordu's. The Armory's and the Military Academy's carry both lists.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum TrainingClass {
+    /// Melee, anti-cavalry and ranged.
+    Foot,
+    /// Light and heavy cavalry, and siege.
+    HorseOrSiege,
+}
+
+impl TrainingClass {
+    fn of(kind: Name, spec: &crate::rules::UnitSpec) -> Option<Self> {
+        if spec.class != "military" || spec.domain.is_some() {
+            return None;
+        }
+        match kind.as_str() {
+            // `CLASS_RANGED` or `CLASS_MELEE` beside the class they promote in.
+            "ranger" | "warakaq" | "nihang" => return Some(Self::Foot),
+            // `CLASS_MONGOLIAN_KESHIG` is on the Ordu's list alone.
+            "keshig" => return Some(Self::HorseOrSiege),
+            // Neither carries a class that is taught.
+            "giant_death_robot" | "war_cart" => return None,
+            _ => {}
+        }
+        match spec.promotion_class.as_str() {
+            // `CLASS_RANGED_CAVALRY` is on none of the lists.
+            "ranged" if spec.cavalry => None,
+            "melee" | "anti_cavalry" | "ranged" => Some(Self::Foot),
+            "light_cavalry" | "heavy_cavalry" | "siege" => Some(Self::HorseOrSiege),
+            _ => None,
+        }
+    }
+}
+
 impl Game {
     pub(super) fn apply_wonder_completion_effects(
         &mut self,
@@ -55,15 +95,21 @@ impl Game {
         if treasury_pct != 0.0 {
             self.players[pid].gold *= 1.0 + treasury_pct / 100.0;
         }
-        if effect("free_great_prophet") > 0.0
-            && self.players[pid].religion.is_none()
-            && !self.players[pid].prophet_pending
-            && self.religions_founded() < self.max_religions()
-        {
-            self.receive_great_prophet(pid);
-            self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-            self.dedication_trigger(pid, "great_person", 1);
-            bump(&mut self.players[pid], "great_people");
+        if effect("free_great_prophet") > 0.0 {
+            if self.great_person_class_earnable(pid, "prophet") {
+                self.receive_great_prophet(pid);
+                self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
+                self.dedication_trigger(pid, "great_person", 1);
+                bump(&mut self.players[pid], "great_people");
+            }
+            // `STONEHENGE_ALTERNATE_GRANT_APOSTLE`, for whoever can earn no
+            // Prophet any more, the one just received included.
+            let has_a_religion = self.players[pid].religion.is_some()
+                || self.city_religion(&self.cities[&cid]).is_some();
+            if has_a_religion && !self.great_person_class_earnable(pid, "prophet") {
+                let center = self.cities[&cid].pos;
+                self.place_new_unit("apostle", pid, center);
+            }
         }
         if effect("ancient_classical_tech_boosts") > 0.0 {
             let boosts: Vec<Name> = self
@@ -111,12 +157,12 @@ impl Game {
             ("spearman", "free_spearmen"),
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
-            ("settler", "free_settlers"),
         ] {
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);
             }
         }
+        self.apply_wonder_granted_promotions(pid, spec);
 
         let free_canals = effect("free_adjacent_canals") as usize;
         if free_canals > 0 {
@@ -220,6 +266,46 @@ impl Game {
         }
     }
 
+    /// Take out of `cid`'s queue every building that `built`, which now stands
+    /// there, rules out: a Barracks once a Stable is bought. What was spent on
+    /// it is lost, and the next item goes on from its own banked Production.
+    fn drop_work_excluded_by(&mut self, cid: u32, built: Name) {
+        let excluded: Vec<Item> = self.cities[&cid]
+            .queue
+            .iter()
+            .filter(|item| match item {
+                Item::Building { building } => {
+                    self.rules.buildings.get(building).is_some_and(|spec| {
+                        spec.excludes
+                            .iter()
+                            .any(|other| self.building_is_family(built, *other))
+                    })
+                }
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        if excluded.is_empty() {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let active = city
+            .queue
+            .first()
+            .is_some_and(|item| excluded.contains(item));
+        city.queue.retain(|item| !excluded.contains(item));
+        for item in &excluded {
+            city.production_progress
+                .remove(&Self::item_progress_key(item));
+        }
+        if active {
+            city.production = match city.queue.first().cloned() {
+                Some(next) => Self::take_saved_item_progress(city, &next),
+                None => 0.0,
+            };
+        }
+    }
+
     /// Complete an item and report any already-processed cities whose
     /// infrastructure upkeep changed as an empire-wide side effect. Ordinary
     /// items are local; only a wonder needs the defensive before/after census.
@@ -297,6 +383,37 @@ impl Game {
         );
     }
 
+    /// The Venetian Arsenal's second ship: `VENETIAN_ARSENAL_EXTRANAVALMELEE`,
+    /// `_EXTRANAVALRANGED` and `_EXTRANAVALCARRIER`, and no row for raiders.
+    fn arsenal_copies(&self, pid: usize, unit: Name) -> bool {
+        let spec = &self.rules.units[unit];
+        spec.domain.as_deref() == Some("sea")
+            && spec.promotion_class != "naval_raider"
+            && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
+    }
+
+    /// `EFFECT_GRANT_YIELD_PER_UNIT_COST`: a share of what a unit that is not a
+    /// civilian cost. The Basilikoi Paides pays 25% as Science in its city, and
+    /// Ambiorix (`TRAIT_GRANT_CULTURE_UNIT_TRAINED`) 20% as Culture in all of
+    /// his. The cost is this game speed's, which is what the city paid.
+    fn pay_for_a_trained_unit(&mut self, pid: usize, cid: u32, item: &Item) {
+        let science_pct = self.city_building_effect(
+            &self.cities[&cid],
+            crate::name!("science_per_unit_cost_pct"),
+        );
+        let culture_pct = if self.has_ability(pid, "hallstatt_culture") {
+            20.0
+        } else {
+            0.0
+        };
+        if science_pct > 0.0 || culture_pct > 0.0 {
+            let cost = self.item_cost(item);
+            let player = &mut self.players[pid];
+            player.research_overflow += cost * science_pct / 100.0;
+            player.civic_overflow += cost * culture_pct / 100.0;
+        }
+    }
+
     pub(super) fn complete_item(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
         match item {
             Item::Formation { unit, formation } => {
@@ -314,14 +431,8 @@ impl Game {
                     .strategic_resource_commitments
                     .remove(&Self::item_progress_key(item));
                 self.apply_training_district_effects(cid, placed);
-                let science_pct = self.city_building_effect(
-                    &self.cities[&cid],
-                    crate::name!("science_per_unit_cost_pct"),
-                );
-                self.players[pid].research_overflow += self.item_cost(item) * science_pct / 100.0;
-                if self.rules.units[unit].domain.as_deref() == Some("sea")
-                    && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units")) > 0.0
-                {
+                self.pay_for_a_trained_unit(pid, cid, item);
+                if self.arsenal_copies(pid, *unit) {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.set_unit_formation(second, *formation);
                         self.apply_training_district_effects(cid, second);
@@ -363,17 +474,10 @@ impl Game {
                     self.rules.units[unit].class.as_str(),
                     "military" | "support"
                 ) {
-                    let science_pct = self.city_building_effect(
-                        &self.cities[&cid],
-                        crate::name!("science_per_unit_cost_pct"),
-                    );
-                    self.players[pid].research_overflow +=
-                        self.rules.units[unit].cost * science_pct / 100.0;
+                    self.pay_for_a_trained_unit(pid, cid, item);
                 }
-                let extra_copy = self.has_scythian_training_copy(pid, *unit)
-                    || (self.rules.units[unit].domain.as_deref() == Some("sea")
-                        && self.empire_wonder_effect(pid, crate::name!("duplicate_naval_units"))
-                            > 0.0);
+                let extra_copy =
+                    self.has_scythian_training_copy(pid, *unit) || self.arsenal_copies(pid, *unit);
                 if extra_copy {
                     if let Some(second) = self.place_new_unit(unit, pid, pos) {
                         self.apply_training_district_effects(cid, second);
@@ -413,6 +517,7 @@ impl Game {
                 {
                     city.reactor_age = 0;
                 }
+                self.drop_work_excluded_by(cid, *building);
                 self.note_dedicated_building(pid, building, &spec);
                 self.note_building_completed_moments(pid, building);
                 // GOV_ADD_SPY_UNIT is a one-time grant in the completing
@@ -423,12 +528,7 @@ impl Game {
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
-                    if matches!(
-                        building.as_str(),
-                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
-                    ) {
-                        self.players[pid].tier_one_legacy_unlocked = true;
-                    }
+                    self.earn_government_legacy(pid, spec.government_tier);
                     *self.players[pid]
                         .counters
                         .entry("district_governor_titles".to_string())
@@ -467,6 +567,9 @@ impl Game {
                             u.xp = u.xp.max(Self::promotion_threshold(u.level));
                         }
                     }
+                }
+                if let Some(district) = spec.district {
+                    self.emancipation_raises_a_unit(pid, cid, district);
                 }
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("entertainment_complex"))
@@ -541,6 +644,7 @@ impl Game {
                 // it never reaches this path.
                 self.dedication_trigger(pid, "district", 1);
                 self.note_district_completed_moments(pid, district, *pos);
+                self.launch_from_dockyard(pid, district, *pos);
                 if self.district_is_family(district, crate::name!("aerodrome")) {
                     self.dedication_trigger(pid, "aerodrome", 1);
                 }
@@ -586,6 +690,8 @@ impl Game {
                         self.share_team_technology_boost(pid, "apprenticeship");
                     }
                 }
+                self.send_convert_apostle(pid, cid, *district);
+                self.emancipation_raises_a_unit(pid, cid, *district);
                 let warrior_monk_bomb =
                     self.players[pid]
                         .religion
@@ -599,7 +705,7 @@ impl Game {
                         && self.district_is_family(district, crate::name!("holy_site"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
-                    || (self.players[pid].civ == "Gaul" && spec.specialty)
+                    || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos);
                 }
@@ -662,10 +768,13 @@ impl Game {
                     }
                 }
                 self.apply_wonder_completion_effects(pid, cid, wonder, *pos, &spec);
+                self.wonder_teaches_china(pid, wonder);
                 true
             }
             Item::Repair { repair, pos } => {
-                if repair == "district" {
+                if repair == "district" && *pos == self.cities[&cid].pos {
+                    self.cities.get_mut(&cid).unwrap().center_pillaged = false;
+                } else if repair == "district" {
                     self.map.tiles.get_mut(pos).unwrap().pillaged = false;
                     if let Some(mut state) = self.defending_district_state(cid, *pos) {
                         state.hp = 100;
@@ -701,6 +810,15 @@ impl Game {
                     return true;
                 }
                 let spec = self.rules.projects[project].clone();
+                if spec.resource_cost > 0.0 {
+                    // Spent when the project was opened; the next one of a
+                    // repeatable project pays again.
+                    self.cities
+                        .get_mut(&cid)
+                        .unwrap()
+                        .strategic_resource_commitments
+                        .remove(&Self::item_progress_key(item));
+                }
                 // The score the project declares only means something while a
                 // competition CIVVIS runs itself is open; a mirrored one is
                 // counted by the host and must not be counted twice.
@@ -869,15 +987,15 @@ impl Game {
             self.units.get_mut(&uid).unwrap().bonus_moves += movement;
         }
         let city = &self.cities[&cid];
-        let mut xp_pct = if matches!(
-            spec.promotion_class.as_str(),
-            "melee" | "anti_cavalry" | "ranged"
-        ) {
-            self.city_building_effect(city, crate::name!("melee_anti_cavalry_ranged_xp_pct"))
-        } else if spec.cavalry || spec.siege {
-            self.city_building_effect(city, crate::name!("cavalry_siege_xp_pct"))
-        } else {
-            0.0
+        let schooling = TrainingClass::of(self.units[&uid].kind, &spec);
+        let mut xp_pct = match schooling {
+            Some(TrainingClass::Foot) => {
+                self.city_building_effect(city, crate::name!("melee_anti_cavalry_ranged_xp_pct"))
+            }
+            Some(TrainingClass::HorseOrSiege) => {
+                self.city_building_effect(city, crate::name!("cavalry_siege_xp_pct"))
+            }
+            None => 0.0,
         };
         if spec.domain.as_deref() == Some("air") {
             xp_pct += self.city_building_effect(city, crate::name!("air_unit_xp_pct"));
@@ -885,7 +1003,13 @@ impl Game {
         if spec.domain.as_deref() == Some("sea") && spec.class == "military" {
             xp_pct += self.city_building_effect(city, crate::name!("naval_unit_xp_pct"));
         }
-        if spec.domain.as_deref().is_none() && spec.class == "military" {
+        // `CLASS_SIEGE` and `CLASS_HETAIROI` are on the Basilikoi Paides' list
+        // beside the Barracks' three.
+        if spec.siege || self.units[&uid].kind == "hetairoi" {
+            xp_pct += self.city_building_effect(city, crate::name!("hetairoi_siege_xp_pct"));
+        }
+        // The Armory and the Military Academy teach both classes and nobody else.
+        if schooling.is_some() {
             xp_pct += self.city_building_effect(city, crate::name!("all_land_unit_xp_pct"));
         }
         let cavalry_movement = if spec.cavalry {

@@ -3,10 +3,17 @@
 from __future__ import annotations
 
 import argparse
+import datetime
 import io
 import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
@@ -14,6 +21,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_civvis_climb as climb  # noqa: E402
+import civ6_hotseat as hotseat  # noqa: E402
 import civ6_play  # noqa: E402
 import scoreboard_scheduler as sched  # noqa: E402
 
@@ -25,11 +33,12 @@ def _make_cell(elo: float, margin: float, games: int, wins: int, *, bound: str =
     return cell
 
 
-def _sample_scoreboard() -> dict:
+def _sample_scoreboard(snapshot_utc: str | None = None) -> dict:
     """Realistic snapshot matching `.civvis-scoreboard-live.json` schema."""
+    stamp = snapshot_utc or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
     cols = ["continents6", "continents6_no_diplo", "continents6_no_diplo_religion", "pangaea2_domination"]
     return {
-        "columns": [{"key": c, "games": 500, "rated": 500, "days": 30, "to": "2026-12-22T20:55:32Z", "self": None} for c in cols],
+        "columns": [{"key": c, "games": 500, "rated": 500, "days": 30, "to": stamp, "self": None} for c in cols],
         "baseline": 4,
         "days": 30,
         "rows": [
@@ -303,6 +312,587 @@ class ScoreboardSchedulerRankingTest(unittest.TestCase):
             with redirect_stderr(io.StringIO()):
                 self.assertEqual(sched.main(["--scoreboard", str(path), "--column", "not_a_col"]), 2)
                 self.assertEqual(sched.main(["--scoreboard", str(path), "--min-cheat", "99"]), 1)
+
+
+class PolicyConductorAndValidationTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.board = _sample_scoreboard()
+
+    def test_validate_and_merge_policy_preserves_host_keys_and_clears_block_schedule(self):
+        ranked = sched.score_scoreboard(self.board, single_player_only=True)
+        chosen = ranked[0]
+        block = "\n".join(sched.policy_lines(chosen)) + "\n"
+        parsed = sched.validate_policy_block(block)
+        self.assertEqual(parsed["CIVVIS_SEAT_VICTORY_MIX"], chosen.recommended_victory)
+        self.assertEqual(parsed["CIVVIS_SEAT_RIVAL_MODS"], chosen.opponent_mod)
+
+        existing = "\n".join([
+            "# Operator host settings",
+            "CIVVIS_TAG_PREFIX=civvis-t10-",
+            "CIVVIS_SEAT_LEADER=random",
+            "CIVVIS_LANE_FORCE=0",
+            "CIVVIS_SEAT_DIFFICULTY_SCHEDULE=blocks",
+            "CIVVIS_SEAT_DIFFICULTY_MIX=DIFFICULTY_PRINCE:50,DIFFICULTY_DEITY:50",
+            "CIVVIS_SEAT_MAP=Pangaea.lua",
+            "CIVVIS_SEAT_MAP_SIZE=MAPSIZE_DUEL",
+            "CIVVIS_SEAT_PLAYERS=2",
+            "CIVVIS_SEAT_VICTORY_MIX=domination",
+            "CIVVIS_VICTORIES_OFF=VICTORY_TECHNOLOGY",
+            "CIVVIS_SEAT_RIVAL_MODS=",
+            "# Scoreboard scheduler pick: old pick",
+            "# Status: old status",
+        ]) + "\n"
+
+        with tempfile.TemporaryDirectory() as tmp:
+            policy_file = Path(tmp) / "policy"
+            policy_file.write_text(existing, encoding="utf-8")
+            applied = sched.apply_policy_atomically(policy_file, block)
+            self.assertEqual(applied, parsed)
+            updated = policy_file.read_text(encoding="utf-8")
+
+            # Unrelated operator keys & comments remain intact.
+            self.assertIn("# Operator host settings", updated)
+            self.assertIn("CIVVIS_TAG_PREFIX=civvis-t10-", updated)
+            self.assertIn("CIVVIS_SEAT_LEADER=random", updated)
+            self.assertIn("CIVVIS_LANE_FORCE=0", updated)
+            # Stale block schedule & old conductor header lines are cleared.
+            self.assertNotIn("CIVVIS_SEAT_DIFFICULTY_SCHEDULE", updated)
+            self.assertNotIn("old pick", updated)
+            self.assertNotIn("old status", updated)
+            # Every managed key appears exactly once and parses cleanly via operator_seat.
+            for key in sched.CONDUCTOR_MANAGED_KEYS:
+                self.assertEqual(updated.count(f"{key}="), 1, key)
+
+            warnings: list[str] = []
+            ns = argparse.Namespace(
+                leader="LEADER_TRAJAN", difficulty="DIFFICULTY_DEITY", victory="science",
+                map="Continents.lua", map_size="MAPSIZE_SMALL", players=None, rival_mods=[],
+                load_save=None,
+            )
+            seat_applied = climb.operator_seat(ns, path=policy_file, warn=warnings.append)
+            self.assertEqual(len(warnings), 1, warnings)
+            self.assertEqual(seat_applied["leader"], "random")
+            self.assertEqual(seat_applied["victory"], chosen.recommended_victory)
+            self.assertEqual(
+                civ6_play.victories_off_policy(policy_file),
+                list(sched.COLUMN_SPECS[chosen.column]["victories_off"]),
+            )
+
+    def test_validate_policy_block_rejects_malformed_or_unsafe_content_without_mutating(self):
+        valid = "\n".join(sched.policy_lines(
+            sched.score_scoreboard(self.board, single_player_only=True)[0]
+        )) + "\n"
+
+        def replace_key(key: str, new_val: str) -> str:
+            mutated, count = re.subn(
+                rf"^{re.escape(key)}=.*$", f"{key}={new_val}", valid, flags=re.MULTILINE
+            )
+            self.assertEqual(count, 1, f"expected {key} in valid policy")
+            return mutated
+
+        bad_cases = [
+            replace_key("CIVVIS_SEAT_MAP", "Continents.lua;rm -rf /"),
+            replace_key("CIVVIS_SEAT_PLAYERS", "99"),
+            replace_key("CIVVIS_SEAT_DIFFICULTY_MIX", "BOGUS"),
+            replace_key("CIVVIS_SEAT_VICTORY_MIX", "notalane"),
+            replace_key("CIVVIS_VICTORIES_OFF", "VICTORY_FAKE"),
+            replace_key("CIVVIS_SEAT_RIVAL_MODS", "../etc/passwd"),
+            "\n".join(line for line in valid.splitlines() if not line.startswith("CIVVIS_SEAT_MAP=")),
+            valid + "CIVVIS_UNKNOWN_KEY=1\n",
+            valid + "CIVVIS_SEAT_PLAYERS=6\n",
+            valid + "\x00",
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            policy_file = Path(tmp) / "policy"
+            original = "CIVVIS_SEAT_LEADER=LEADER_TRAJAN\n"
+            policy_file.write_text(original, encoding="utf-8")
+            for idx, bad in enumerate(bad_cases):
+                with self.subTest(case=idx):
+                    with self.assertRaises(ValueError):
+                        sched.apply_policy_atomically(policy_file, bad)
+                    self.assertEqual(policy_file.read_text(encoding="utf-8"), original)
+
+    def test_cli_apply_policy_updates_atomically_and_rejects_bad_scoreboard(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_path = root / "board.json"
+            policy_path = root / "policy"
+            board_path.write_text(json.dumps(self.board), encoding="utf-8")
+            policy_path.write_text("CIVVIS_TAG_PREFIX=civvis-t9-\n", encoding="utf-8")
+
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("# Scoreboard scheduler pick:", out.getvalue())
+            content = policy_path.read_text(encoding="utf-8")
+            self.assertIn("CIVVIS_TAG_PREFIX=civvis-t9-", content)
+            self.assertIn("CIVVIS_SEAT_VICTORY_MIX=", content)
+            # No leftover temp files in directory.
+            self.assertEqual(sorted(p.name for p in root.iterdir()), ["board.json", "policy"])
+
+            # Corrupt scoreboard fails without mutating policy.
+            before = content
+            board_path.write_text("{broken", encoding="utf-8")
+            with redirect_stderr(io.StringIO()):
+                rc_bad = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc_bad, 2)
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), before)
+
+    def test_supervisor_scoreboard_conductor_is_strictly_opt_in_and_atomic(self):
+        if not shutil.which("zsh"):
+            self.skipTest("requires zsh")
+        repo = Path(__file__).resolve().parent.parent
+        supervisor = (repo / "tools" / "ops" / "civvis-game-supervisor.sh").read_text(encoding="utf-8")
+
+        def slice_block(begin: str, end: str) -> str:
+            i = supervisor.index(begin)
+            return supervisor[i:supervisor.index(end, i)]
+
+        conductor_fn = slice_block("# >>> scoreboard conductor\n", "# <<< scoreboard conductor\n")
+        conductor_call = slice_block(
+            "  # >>> scoreboard conductor boundary\n",
+            "  # <<< scoreboard conductor boundary\n",
+        )
+        # Ensure the boundary hook actually lives inside the main loop before DIFFICULTY resolution.
+        self.assertLess(
+            supervisor.index("# >>> scoreboard conductor boundary"),
+            supervisor.index("DIFFICULTY=$EXPLICIT_DIFFICULTY"),
+        )
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_file = root / "scoreboard.json"
+            policy_file = root / "policy"
+            optin_file = root / "conductor-auto"
+            sup_log = root / "sup.log"
+            board_file.write_text(json.dumps(self.board), encoding="utf-8")
+            initial_policy = "CIVVIS_TAG_PREFIX=civvis-t10-\nCIVVIS_SEAT_LEADER=random\n"
+            policy_file.write_text(initial_policy, encoding="utf-8")
+
+            def run_zsh(extra_env: dict[str, str], *, forbid_python: bool = False) -> subprocess.CompletedProcess:
+                lines = [
+                    "set -u",
+                    f"HEAD_REPO={repo}",
+                    f"REPO={repo}",
+                    f"SUP={sup_log}",
+                    'say() { print -r -- "say $*" }',
+                ]
+                if forbid_python:
+                    lines.append('python3() { print "UNEXPECTED_PYTHON3"; return 99 }')
+                lines += [conductor_fn, conductor_call]
+                env = {
+                    **os.environ,
+                    "CIVVIS_VERIFICATION_POLICY": str(policy_file),
+                    "CIVVIS_SCOREBOARD_CONDUCTOR_FILE": str(optin_file),
+                    "CIVVIS_SCOREBOARD_LIVE_FILE": str(board_file),
+                }
+                env.pop("CIVVIS_SCOREBOARD_CONDUCTOR_AUTO", None)
+                env.update(extra_env)
+                return subprocess.run(
+                    ["zsh", "-c", "\n".join(lines)],
+                    capture_output=True, text=True, check=True, timeout=15, env=env,
+                )
+
+            # 1. Default (no env var, no control file): strictly OFF, zero python3 forks, policy untouched.
+            res_default = run_zsh({}, forbid_python=True)
+            self.assertEqual(res_default.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), initial_policy)
+
+            # 2. Control file containing "off" or "0": stays OFF.
+            optin_file.write_text("off\n", encoding="utf-8")
+            res_file_off = run_zsh({}, forbid_python=True)
+            self.assertEqual(res_file_off.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), initial_policy)
+
+            # 3. Control file present (empty or "1"), but explicit env kill-switch =0: stays OFF.
+            optin_file.write_text("1\n", encoding="utf-8")
+            res_kill = run_zsh({"CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "0"}, forbid_python=True)
+            self.assertEqual(res_kill.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), initial_policy)
+
+            # 4. Capture-free lane ignores conductor even when opted in.
+            res_cf = run_zsh({"CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1", "CAPTURE_FREE": "1"}, forbid_python=True)
+            self.assertEqual(res_cf.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), initial_policy)
+
+            # 5. Opt-in via control file: calls scoreboard_scheduler, updates policy atomically, logs pick.
+            res_file_on = run_zsh({})
+            self.assertIn("say scoreboard conductor: selected", res_file_on.stdout)
+            self.assertIn("EIG=", res_file_on.stdout)
+            updated = policy_file.read_text(encoding="utf-8")
+            self.assertIn("CIVVIS_TAG_PREFIX=civvis-t10-", updated)
+            self.assertIn("CIVVIS_SEAT_LEADER=random", updated)
+            self.assertIn("CIVVIS_SEAT_VICTORY_MIX=", updated)
+            self.assertNotIn("--firaxis-cheat-level", updated)
+
+            # 6. Opt-in via env var (without control file) works the same way.
+            optin_file.unlink()
+            policy_file.write_text(initial_policy, encoding="utf-8")
+            res_env_on = run_zsh({"CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1"})
+            self.assertIn("say scoreboard conductor: selected", res_env_on.stdout)
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_file.read_text(encoding="utf-8"))
+
+            # 7. Corrupt scoreboard leaves existing policy untouched and logs cleanly.
+            saved = policy_file.read_text(encoding="utf-8")
+            board_file.write_text("{corrupt", encoding="utf-8")
+            res_corrupt = run_zsh({"CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1"})
+            self.assertIn("keeping existing policy", res_corrupt.stdout)
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 8. Freshness guard: stale snapshot refuses overwrite when opted in; stays off when opted out.
+            stale_board = _sample_scoreboard("2020-01-01T00:00:00Z")
+            board_file.write_text(json.dumps(stale_board), encoding="utf-8")
+            res_stale_off = run_zsh({"CIVVIS_SCOREBOARD_MAX_AGE_S": "3600"}, forbid_python=True)
+            self.assertEqual(res_stale_off.stdout.strip(), "")
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            res_stale_on = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "3600",
+            })
+            self.assertIn("scoreboard snapshot stale", res_stale_on.stdout)
+            self.assertIn("keeping existing policy", res_stale_on.stdout)
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 9. Invalid CIVVIS_SCOREBOARD_MAX_AGE_S fails closed without mutating policy.
+            res_bad_age = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "notanumber",
+            }, forbid_python=True)
+            self.assertIn("invalid CIVVIS_SCOREBOARD_MAX_AGE_S", res_bad_age.stdout)
+            self.assertEqual(policy_file.read_text(encoding="utf-8"), saved)
+
+            # 10. CIVVIS_SCOREBOARD_MAX_AGE_S=0 explicitly disables freshness guard.
+            policy_file.write_text(initial_policy, encoding="utf-8")
+            res_age_zero = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "0",
+            })
+            self.assertIn("say scoreboard conductor: selected", res_age_zero.stdout)
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_file.read_text(encoding="utf-8"))
+
+            # 11. CIVVIS_SCOREBOARD_REFRESH_CMD refreshes a stale/missing snapshot and applies cleanly.
+            policy_file.write_text(initial_policy, encoding="utf-8")
+            board_file.unlink()
+            fresh_json = json.dumps(_sample_scoreboard())
+            refresher = root / "refresh_board.py"
+            refresher.write_text(
+                "import os, pathlib, sys\n"
+                f"pathlib.Path(os.environ['CIVVIS_SCOREBOARD_PATH']).write_text({fresh_json!r}, encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            res_refreshed = run_zsh({
+                "CIVVIS_SCOREBOARD_CONDUCTOR_AUTO": "1",
+                "CIVVIS_SCOREBOARD_MAX_AGE_S": "3600",
+                "CIVVIS_SCOREBOARD_REFRESH_CMD": f"{shlex.quote(sys.executable)} {shlex.quote(str(refresher))}",
+            })
+            self.assertIn("say scoreboard conductor: selected", res_refreshed.stdout)
+            self.assertTrue(board_file.is_file())
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_file.read_text(encoding="utf-8"))
+
+
+class ScoreboardFreshnessGuardTest(unittest.TestCase):
+    def test_stale_mtime_and_stale_embedded_timestamp_refuse_apply_policy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_path = root / "board.json"
+            policy_path = root / "policy"
+            original = "CIVVIS_TAG_PREFIX=civvis-t10-\nCIVVIS_SEAT_LEADER=LEADER_TRAJAN\n"
+            policy_path.write_text(original, encoding="utf-8")
+
+            # Case 1: Fresh embedded timestamp, but file mtime is 48 hours old -> fail closed.
+            board_path.write_text(json.dumps(_sample_scoreboard()), encoding="utf-8")
+            old_mtime = time.time() - 48 * 3600
+            os.utime(board_path, (old_mtime, old_mtime))
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("file mtime", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # Case 2: Brand-new file mtime, but embedded columns[].to is 48 hours old -> fail closed.
+            old_iso = datetime.datetime.fromtimestamp(
+                time.time() - 48 * 3600, datetime.timezone.utc
+            ).strftime("%Y-%m-%dT%H:%M:%SZ")
+            board_path.write_text(json.dumps(_sample_scoreboard(old_iso)), encoding="utf-8")
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("columns[].to", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # Case 3: Top-level generated_utc overrides older column watermarks when fresh.
+            fresh_iso = datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+            board_with_gen = _sample_scoreboard(old_iso)
+            board_with_gen["generated_utc"] = fresh_iso
+            board_path.write_text(json.dumps(board_with_gen), encoding="utf-8")
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("# Scoreboard scheduler pick:", out.getvalue())
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+            # Case 4: --max-scoreboard-age-s 0 explicitly disables the freshness guard.
+            policy_path.write_text(original, encoding="utf-8")
+            board_path.write_text(json.dumps(_sample_scoreboard(old_iso)), encoding="utf-8")
+            os.utime(board_path, (old_mtime, old_mtime))
+            with redirect_stdout(io.StringIO()):
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "0",
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, 0)
+            self.assertIn("CIVVIS_SEAT_DIFFICULTY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+    def test_stdin_without_embedded_timestamp_fails_closed_when_enforced(self):
+        unstamped = _sample_scoreboard()
+        for col in unstamped["columns"]:
+            col.pop("to", None)
+        info = sched.inspect_scoreboard_freshness("-", unstamped, max_age_s=3600, now=1_700_000_000.0)
+        self.assertFalse(info["fresh"])
+        self.assertTrue(any("no file mtime or embedded timestamp" in r for r in info["reasons"]))
+
+    def test_refresh_cmd_recovers_stale_and_fails_closed_on_error_or_persistent_staleness(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            board_path = root / "board.json"
+            policy_path = root / "policy"
+            original = "CIVVIS_TAG_PREFIX=civvis-t10-\n"
+            policy_path.write_text(original, encoding="utf-8")
+
+            stale_iso = "2020-01-01T00:00:00Z"
+            board_path.write_text(json.dumps(_sample_scoreboard(stale_iso)), encoding="utf-8")
+            fresh_json = json.dumps(_sample_scoreboard())
+
+            # 1. Working refresh hook using {scoreboard} token updates snapshot and applies cleanly.
+            ok_script = root / "ok_refresh.py"
+            ok_script.write_text(
+                "import pathlib, sys\n"
+                f"pathlib.Path(sys.argv[1]).write_text({fresh_json!r}, encoding='utf-8')\n",
+                encoding="utf-8",
+            )
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", f"{shlex.quote(sys.executable)} {shlex.quote(str(ok_script))} {{scoreboard}}",
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                    "--json",
+                ])
+            self.assertEqual(rc, 0)
+            parsed = json.loads(out.getvalue())
+            self.assertTrue(parsed["scoreboard_freshness"]["fresh"])
+            self.assertTrue(parsed["scoreboard_freshness"]["refreshed"])
+            self.assertIn("CIVVIS_SEAT_VICTORY_MIX=", policy_path.read_text(encoding="utf-8"))
+
+            # 2. Failing refresh hook (exit 1) leaves policy untouched.
+            policy_path.write_text(original, encoding="utf-8")
+            board_path.write_text(json.dumps(_sample_scoreboard(stale_iso)), encoding="utf-8")
+            fail_cmd = f"{shlex.quote(sys.executable)} -c 'import sys; sys.stderr.write(\"boom\\n\"); sys.exit(7)'"
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", fail_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("exited 7", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+            # 3. No-op refresh hook (exits 0 but leaves snapshot stale) still fails closed.
+            noop_cmd = f"{shlex.quote(sys.executable)} -c 'pass'"
+            with redirect_stderr(io.StringIO()) as err:
+                rc = sched.main([
+                    "--scoreboard", str(board_path),
+                    "--max-scoreboard-age-s", "3600",
+                    "--refresh-cmd", noop_cmd,
+                    "--next-policy", "--single-player-only",
+                    "--apply-policy", str(policy_path),
+                ])
+            self.assertEqual(rc, sched.EXIT_STALE_SCOREBOARD)
+            self.assertIn("even after --refresh-cmd succeeded", err.getvalue())
+            self.assertEqual(policy_path.read_text(encoding="utf-8"), original)
+
+
+class HotseatBatchPlannerTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.board = _sample_scoreboard()
+
+    def test_hotseat_batch_covers_all_unrated_lv9_10_cells_ordered_by_fisher_info_per_hour(self):
+        steps = sched.plan_hotseat_batch(self.board)
+        # 4 columns x 2 levels (Lv 9 ★★★★★, Lv 10 ★★★★★★) = 8 unrated cells.
+        self.assertEqual(len(steps), 8)
+        self.assertTrue(all(s.difficulty_level in (9, 10) for s in steps))
+        self.assertTrue(all(s.firaxis_cheat_level in (5, 6) for s in steps))
+        self.assertTrue(all(s.status_before == "unplayed" for s in steps))
+        # Every (column, level) pair covered exactly once in first 8 games.
+        covered = {(s.column, s.difficulty_level) for s in steps}
+        self.assertEqual(len(covered), 8)
+        # Strictly non-increasing Fisher info/hr across all 8 unrated cells.
+        fi_rates = [s.fisher_info_per_hour for s in steps]
+        self.assertEqual(fi_rates, sorted(fi_rates, reverse=True))
+        # On the realistic sample board, continents6 Lv 9 (~1988 Elo vs 1990-Elo
+        # MoonshotMaven) has far higher Bayesian Fisher info/hr than a massive
+        # ~787-Elo mismatch on pangaea2_domination Lv 10.
+        self.assertEqual(steps[0].column, "continents6")
+        self.assertEqual(steps[0].difficulty_level, 9)
+        self.assertGreater(steps[0].fisher_info_per_hour, steps[-1].fisher_info_per_hour)
+
+        # At equal Elo parity across all 4 columns, 2P Duel domination (10m/game
+        # + 2P Plackett-Luce p(1-p) peak) strictly leads on Fisher info/hr, while
+        # 24m 6P Continents (no diplo/rel) ranks last.
+        cols = list(sched.COLUMN_SPECS)
+        equal_board = {
+            "columns": [{"key": c, "games": 100, "rated": 100} for c in cols],
+            "baseline": 4,
+            "days": 30,
+            "rows": [
+                {
+                    "kind": "agent", "id": "jack", "name": "JackOfAllTrades", "note": "Balanced", "cheat": 0,
+                    "elo": {c: _make_cell(2000.0, 350, 100, 50) for c in cols},
+                },
+                {
+                    "kind": "level", "level": 4, "name": "Firaxis AI", "note": "Lv 4 Prince", "cheat": 0,
+                    "elo": {c: _make_cell(1000.0, 0, 30, 30, baseline=True) for c in cols},
+                },
+                {
+                    "kind": "level", "level": 8, "name": "Firaxis AI", "note": "Lv 8 Deity", "cheat": 4,
+                    "elo": {c: _make_cell(1800.0, 350, 100, 30) for c in cols},
+                },
+            ],
+        }
+        eq_steps = sched.plan_hotseat_batch(equal_board)
+        self.assertEqual(len(eq_steps), 8)
+        self.assertEqual(eq_steps[0].column, "pangaea2_domination")
+        self.assertEqual(eq_steps[1].column, "pangaea2_domination")
+        self.assertEqual(eq_steps[-1].column, "continents6_no_diplo_religion")
+
+    def test_sequential_posterior_update_and_budget_and_filters(self):
+        # 12 games: first 8 cover every unrated cell, games 9..12 allocate to highest
+        # marginal Fisher info/hr with shrunk posterior variance.
+        steps12 = sched.plan_hotseat_batch(self.board, games=12)
+        self.assertEqual(len(steps12), 12)
+        self.assertEqual(len({(s.column, s.difficulty_level) for s in steps12[:8]}), 8)
+        self.assertTrue(all(s.status_before == "planned" and s.prior_games >= 1 for s in steps12[8:]))
+        # Repeated cell has strictly smaller expected_margin_drop than its first scheduled game.
+        first_by_key = {(s.column, s.difficulty_level): s for s in steps12[:8]}
+        for extra in steps12[8:]:
+            orig = first_by_key[(extra.column, extra.difficulty_level)]
+            self.assertLess(extra.expected_margin_drop, orig.expected_margin_drop)
+
+        # Budget hours caps total estimated minutes cleanly.
+        budgeted = sched.plan_hotseat_batch(self.board, budget_hours=1.0)
+        self.assertGreaterEqual(len(budgeted), 2)
+        self.assertLessEqual(sum(s.est_minutes for s in budgeted), 60.0 + 1e-9)
+
+        # Min-cheat=6 filters to Lv 10 (★★★★★★) only across 4 columns.
+        lv10_only = sched.plan_hotseat_batch(self.board, min_cheat=6)
+        self.assertEqual(len(lv10_only), 4)
+        self.assertTrue(all(s.difficulty_level == 10 and s.firaxis_cheat_level == 6 for s in lv10_only))
+
+        # Partially rated board: remaining 0-game cells always rank ahead of already-played cells.
+        partial = json.loads(json.dumps(self.board))
+        partial["rows"].append({
+            "kind": "level", "level": 9, "name": "Firaxis AI", "note": "Lv 9", "cheat": 5,
+            "elo": {
+                "pangaea2_domination": _make_cell(2250.0, 460, 4, 1),
+                "continents6": None,
+                "continents6_no_diplo": None,
+                "continents6_no_diplo_religion": None,
+            },
+        })
+        unrated_plan = sched.plan_hotseat_batch(partial, unrated_only=True)
+        self.assertEqual(len(unrated_plan), 7)
+        self.assertFalse(any(s.column == "pangaea2_domination" and s.difficulty_level == 9 for s in unrated_plan))
+
+    def test_emitted_hotseat_commands_validate_against_civ6_hotseat_cli(self):
+        steps = sched.plan_hotseat_batch(self.board, games=8)
+        for step in steps:
+            self.assertEqual(step.command[:2], ("python3", "tools/civ6_hotseat.py"))
+            argv = list(step.command[2:])
+            # Validate flags directly with civ6_hotseat.py's argument parser & level validators
+            # without touching Civ VI (use --status early exit check + cheat level validation).
+            self.assertIn("--civvis-seats", argv)
+            self.assertIn("--firaxis-cheat-level", argv)
+            self.assertIn("--fast-turns", argv)
+            # Parse & validate every option value against hotseat's own helpers.
+            idx = lambda flag: argv[argv.index(flag) + 1]
+            players = int(idx("--players"))
+            civvis_seats = int(idx("--civvis-seats"))
+            cheat_levels = hotseat.read_agent_cheat_levels(idx("--firaxis-cheat-level"))
+            ns = argparse.Namespace(
+                players=players,
+                civvis_seats=civvis_seats,
+                firaxis_seats=0,
+                difficulty=idx("--difficulty"),
+                firaxis_cheat_level=cheat_levels,
+                agent_cheat_level=None,
+            )
+            self.assertIn(idx("--difficulty"), civ6_play.LADDER)
+            self.assertIn(idx("--speed"), hotseat.SPEED_TURNS)
+            self.assertIn(idx("--agents"), hotseat.AGENT_LANES)
+            raised = hotseat.firaxis_cheat_levels(ns)
+            self.assertEqual(len(raised), players - civvis_seats)
+            self.assertTrue(all(lvl == step.firaxis_cheat_level for lvl in raised.values()))
+            if "--victories-off" in argv:
+                for vic in idx("--victories-off").split(","):
+                    self.assertIn(vic, civ6_play.VICTORY_TYPES)
+
+    def test_cli_hotseat_batch_and_hotseat_plan_text_and_json(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "board.json"
+            path.write_text(json.dumps(self.board), encoding="utf-8")
+
+            with redirect_stdout(io.StringIO()) as out:
+                rc = sched.main(["--scoreboard", str(path), "--hotseat-batch", "--games", "4"])
+            self.assertEqual(rc, 0)
+            text = out.getvalue()
+            self.assertIn("Hot Seat Lv 9/10 Unrated Cell Planner", text)
+            self.assertIn("★★★★★", text)
+            self.assertIn("python3 tools/civ6_hotseat.py", text)
+            self.assertIn("--firaxis-cheat-level", text)
+            self.assertIn("--fast-turns", text)
+
+            # --hotseat-plan alias + --json + --no-fast-turns.
+            with redirect_stdout(io.StringIO()) as out_json:
+                rc_json = sched.main([
+                    "--scoreboard", str(path), "--hotseat-plan",
+                    "--games", "3", "--no-fast-turns", "--json",
+                ])
+            self.assertEqual(rc_json, 0)
+            parsed = json.loads(out_json.getvalue())
+            self.assertEqual(parsed["total_games"], 3)
+            self.assertEqual(len(parsed["schedule"]), 3)
+            self.assertGreater(parsed["estimated_hours"], 0.0)
+            for item in parsed["schedule"]:
+                self.assertIn("fisher_info_per_hour", item)
+                self.assertIn("shell_command", item)
+                self.assertNotIn("--fast-turns", item["command"])
 
 
 if __name__ == "__main__":

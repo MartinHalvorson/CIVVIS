@@ -115,6 +115,7 @@ person-facing install" in docs/CIV6_COMPUTER_CONTROL.md).
 from __future__ import annotations
 
 import argparse
+import codecs
 import hashlib
 import json
 import math
@@ -680,17 +681,45 @@ def default_max_turns(speed: str) -> int:
     return SPEED_TURNS.get(speed, 500)
 
 
-def mod_path(path: Path) -> str:
+def mod_path(path: Path | str, *, windows: bool | None = None) -> str:
     """A path as the mod will put it into SQL (`OrdersDb`, its ATTACH target).
 
     ⚠ The mod's `sqlSafe` (CivvisControlAgent.lua) strips every apostrophe and
     every backslash, so a Windows path would reach ATTACH as
     `C:Usersnamecivvis-civ6-runs...` and the mod would open some other file.
-    Windows and SQLite both accept forward slashes, so on Windows it goes in
-    with those; elsewhere it is `str(path)`, as it always was. A path holding an
-    apostrophe cannot be attached on any system (`civvis_hotseat_app` doctor).
+    Windows and SQLite both accept forward slashes (including paths with spaces
+    such as `C:/Temp/civvis runs/orders.sqlite`, quoted inside `ATTACH DATABASE
+    '...' AS civvis`), so on Windows every backslash becomes a forward slash;
+    elsewhere it is `str(path)`, as it always was. A path holding an apostrophe
+    cannot be attached on any system (`orders_db_path_error`, `doctor`).
     """
-    return path.as_posix() if os.name == "nt" else str(path)
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    return raw.replace("\\", "/") if on_win else raw
+
+
+def orders_db_path_error(path: Path | str, *, windows: bool | None = None) -> str | None:
+    """Return an explicit warning/error when `path` cannot survive the mod's
+    SQLite `ATTACH DATABASE '...'` path handling, or None when it is safe.
+
+    Spaces (e.g. `C:\\Temp\\civvis runs`) are safe because the mod quotes the
+    path in single quotes and converts Windows backslashes to forward slashes.
+    Apostrophes (`'`) are stripped by `sqlSafe` in `CivvisControlAgent.lua` and
+    must be rejected with clear `CIVVIS_HOTSEAT_RUNS` guidance.
+    """
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    normalized = mod_path(path, windows=on_win)
+    example = r"C:\Temp\civvis-runs" if on_win else "~/civvis-runs"
+    if "'" in raw:
+        return (f"{raw} contains an apostrophe ('), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a path without "
+                f"apostrophes (for example {example})")
+    if "\\" in normalized:
+        return (f"{raw} contains a backslash (\\), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a plain path "
+                f"(for example {example})")
+    return None
 
 
 def shipped_mod_genes(args: argparse.Namespace, settings: argparse.Namespace) -> list[str]:
@@ -1063,6 +1092,42 @@ def resolve_orders_bin(requested: str | None) -> Path | None:
         if path.is_file() and os.access(path, os.X_OK):
             return path
     return None
+
+
+def engine_blocked(binary: Path, run=None) -> str | None:
+    """Why this computer does not run the decider, for a person; None when it does.
+
+    macOS and Windows can refuse a downloaded program, or kill it as it starts. The
+    harness went on without one: every CIVVIS seat then waited for an answer on every
+    turn and played on the mod's few own rules, and nothing said so. Started with no
+    arguments the decider prints its usage and exits (4 ms). A slow start is no
+    refusal, and neither is an exit code of its own.
+
+    ⚠ The window shows the last line, and reads "permission denied" and its like as
+    Civ VI's folder being locked (`civvis_play_app.failure_kind`): not in these words.
+    """
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        code = (run or subprocess.run)([str(binary)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=WARM_TIMEOUT_S, **extra).returncode
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as error:
+        why = f"error {getattr(error, 'winerror', None) or error.errno}"
+    else:
+        # Killed by a signal, or a Windows status like 0xC0000022.
+        if 0 <= code < 0xC0000000:
+            return None
+        why = f"stopped at once, signal {-code}" if code < 0 else f"stopped at once, 0x{code:08X}"
+    if sys.platform == "darwin":
+        ask = ("Open System Settings, Privacy & Security, and allow CIVVIS there if it is listed. "
+               "If not, download CIVVIS again.")
+    elif os.name == "nt":
+        ask = ("Open Windows Security, Virus & threat protection, Protection history, and allow "
+               f"{binary.name} there if it is listed. If not, download CIVVIS again.")
+    else:
+        ask = f"Try it by hand: {binary}"
+    return f"This computer did not run {binary.name}, the program that decides CIVVIS's moves ({why}). {ask}"
 
 
 #: Seconds a warm-up launch (`warm_binary`) may take before it is given up.
@@ -2956,6 +3021,7 @@ class Journal:
 
     def __init__(self, path: Path, *, skip_state: bool = True):
         self.path, self.offset, self.partial = path, 0, ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.skip_state = skip_state
 
     def read(self) -> list[dict]:
@@ -2965,19 +3031,22 @@ class Journal:
             return []
         if size < self.offset:
             self.offset, self.partial = 0, ""
+            self._decoder.reset()
         if size == self.offset:
             return []
         try:
-            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
+            with self.path.open("rb") as handle:
                 handle.seek(self.offset)
-                chunk = handle.read()
-                self.offset = handle.tell()
+                raw = handle.read()
+                self.offset += len(raw)
         except OSError:
             return []
+        chunk = self._decoder.decode(raw, final=False)
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
         out = []
-        for line in lines:
+        for raw_line in lines:
+            line = raw_line.rstrip("\r")
             if self.skip_state and ('"kind":"state"' in line or '"kind": "state"' in line
                                     or '"kind":"tiles"' in line or '"kind": "tiles"' in line):
                 continue
@@ -4794,6 +4863,7 @@ class ModdingLog:
         self.follower = None if path else watch.LogFollower(self.path)
         self.opened_wall = time.time()
         self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.block: dict | None = None
 
     def _stat(self) -> tuple[int, int | None]:
@@ -4808,6 +4878,7 @@ class ModdingLog:
         moved = self.follower.moved() if self.follower is not None else None
         if moved is not None:
             self.path, self.partial = moved, ""
+            self._decoder.reset()
             self.offset, self.inode = self._stat()
             try:
                 if self.path.stat().st_mtime >= self.opened_wall:
@@ -4818,13 +4889,15 @@ class ModdingLog:
         if inode != self.inode or size < self.offset:
             # Civ VI starts a fresh log each launch.
             self.offset, self.inode, self.partial = 0, inode, ""
+            self._decoder.reset()
         chunk = ""
         if size > self.offset:
             try:
-                with self.path.open("r", errors="replace") as handle:
+                with self.path.open("rb") as handle:
                     handle.seek(self.offset)
-                    chunk = handle.read()
-                    self.offset = handle.tell()
+                    raw = handle.read()
+                    self.offset += len(raw)
+                chunk = self._decoder.decode(raw, final=False)
             except OSError:
                 chunk = ""
         if chunk:
@@ -4834,7 +4907,8 @@ class ModdingLog:
         if chunk and self.block is not None:
             self.block["at"] = self.clock()  # still being written
         done = []
-        for raw in lines:
+        for raw_line in lines:
+            raw = raw_line.rstrip("\r")
             match = self.LINE.match(raw.strip())
             text = (match.group(1) if match else raw).strip()
             if text == "Stage: Configure Content":
@@ -5130,9 +5204,8 @@ def run_manual(args: argparse.Namespace) -> int:
     run_dir = RUN_ROOT / args.tag
     orders_db = run_dir / "orders.sqlite"
     # The path as the mod is handed it (`mod_path`): forward slashes on Windows.
-    if "'" in str(orders_db) or "\\" in mod_path(orders_db):
-        print(f"{run_dir} has a quote or a backslash in it, which the game cannot open its "
-              "orders database through: set CIVVIS_HOTSEAT_RUNS to a plain path", file=sys.stderr)
+    if path_error := orders_db_path_error(orders_db):
+        print(path_error, file=sys.stderr)
         return 2
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "stop.json").unlink(missing_ok=True)
@@ -5175,6 +5248,9 @@ def run_manual(args: argparse.Namespace) -> int:
         if binary is None:
             log("no civvis_orders binary found; pass --orders-bin or build one "
                 "(cargo build --release --locked --bin civvis_orders)")
+            return 4
+        if (blocked := engine_blocked(binary)) is not None:
+            log(blocked)
             return 4
         binary = freeze_binary(binary, run_dir)
         live_genome(args, binary, run_dir, log)
@@ -6021,9 +6097,8 @@ def run(args: argparse.Namespace) -> int:
     log = Log(run_dir / "hotseat.log")
     orders_db = (Path(attach_config["OrdersDb"]) if attach_config
                  else run_dir / "orders.sqlite")
-    if "'" in str(orders_db) or "\\" in mod_path(orders_db):
-        log(f"{orders_db} has a quote or a backslash in it, which the game cannot open its "
-            "orders database through: set CIVVIS_HOTSEAT_RUNS to a plain path")
+    if path_error := orders_db_path_error(orders_db):
+        log(path_error)
         return 2
     if not gamelock.acquire(args.tag, require_verification_intent=False,
                             honour_operator_halt=False):
@@ -6061,6 +6136,9 @@ def run(args: argparse.Namespace) -> int:
                 "(heavy.sh 4 cargo build --release --locked --bin civvis_orders)")
             return 4
         if not args.attach:
+            if (blocked := engine_blocked(binary)) is not None:
+                log(blocked)
+                return 4
             binary = freeze_binary(binary, run_dir)
         elif (run_dir / ORDERS_NAME).is_file():
             binary = run_dir / ORDERS_NAME

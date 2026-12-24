@@ -46,6 +46,12 @@ static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
 #[global_allocator]
 static GLOBAL: pools::Pooled<std::alloc::System> = pools::Pooled::new(std::alloc::System);
 
+pub(crate) use civvis_foundation::fast_map;
+pub use civvis_foundation::{
+    effect_map, explored_set, fractal, hex, idmap, name, reasoning, rng, shared_sort, specmap,
+    sphere, think, Pos,
+};
+
 pub mod action_space;
 pub mod actionlog;
 pub mod ai;
@@ -54,24 +60,17 @@ pub mod chaos_monkey;
 pub mod city_states;
 pub mod civ6;
 pub mod doctrine;
-pub mod effect_map;
 pub mod elo;
 pub mod evolve;
-pub mod explored_set;
-pub(crate) mod fast_map;
-pub mod fractal;
 pub mod game;
-pub mod hex;
 pub mod historical_scenarios;
 pub mod historical_terrain;
 /// Rival chairs that fight like the live host: the harness switch
 /// `--rival-host-tactics` and the census that reads any opponent's tactics.
 pub mod host_tactics;
-pub mod idmap;
 pub mod leader_roster;
 pub mod mapgen;
 pub mod mirror;
-pub mod name;
 pub mod obs;
 pub mod odds;
 pub mod parallel;
@@ -83,16 +82,11 @@ pub mod mods;
 pub mod pedia;
 #[cfg(any(test, target_arch = "wasm32"))]
 mod pools;
-pub mod reasoning;
-pub mod rng;
 pub mod rules;
 pub mod server;
 pub mod setup;
-pub mod shared_sort;
 pub mod simultaneous;
 pub mod skirmish;
-pub mod specmap;
-pub mod sphere;
 pub mod strategic;
 pub mod strategies;
 pub mod trade_decider;
@@ -100,8 +94,6 @@ pub mod trafalgar;
 pub mod validate;
 pub mod valuenet;
 pub mod world;
-
-pub type Pos = (i32, i32);
 
 #[cfg(test)]
 mod tests;

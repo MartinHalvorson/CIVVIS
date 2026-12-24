@@ -132,49 +132,6 @@ class TheReading(unittest.TestCase):
         self.assertEqual((won["games"], won["won"]), (8, 8))
         self.assertAlmostEqual(won["expected"], 4.0)
 
-    def test_civic_orders_count_each_seat_once_and_keep_unreported_separate(self) -> None:
-        a, b, c = [seat for seat, letters in screen.deal(0).items() if "n" in letters]
-
-        def measures(turn, seat, major):
-            if seat == a and turn > 1:
-                major["civic_orders"] = "set 1 kept 0 lost 0" if turn < 10 else "set 2 kept 4 lost 1"
-            if seat == b:
-                major["civic_orders"] = "set 0 kept 0 lost 0"
-            if seat == c:
-                major["orders"] = "set 1 kept 1 lost 0"  # Technology orders only.
-            return major
-
-        data = game(0, edit=measures)
-        result = screen.report([data, game(1, build=next(iter(levers.EARLIER))), game(1, ending=False)])
-        self.assertEqual(result["civic_orders"], {
-            "seats": 3, "recorded": 2, "changed": 1, "missing": 1, "invalid": 0,
-            "set": 2, "kept": 4, "lost": 1,
-        })
-        self.assertIn("2 of 3 seats", screen.show(result))
-        self.assertIn("4 kept", screen.show(result))
-        # Count the last observation of a seat that later left the game.
-        del data["turns"][100][a]
-        self.assertEqual(screen.report([data])["civic_orders"], result["civic_orders"])
-
-    def test_civic_errors_and_reset_counters_are_reported_without_selecting_games(self) -> None:
-        a, b = [seat for seat, letters in screen.deal(1).items() if "n" in letters]
-
-        def measures(turn, seat, major):
-            if seat in (a, b):
-                major["civic_orders"] = "set 1 kept 5 lost 0"
-            if seat == a and turn == 23:
-                major["civic_orders"] = "error: unavailable"
-            if seat == b and turn == 24:
-                major["civic_orders"] = "set 1 kept 4 lost 0"
-            return major
-
-        result = screen.report([game(1, edit=measures)])
-        self.assertEqual(result["counted"], 1)
-        self.assertEqual(result["civic_orders"]["invalid"], 2)
-        self.assertEqual(result["civic_orders"]["recorded"], 0)
-        self.assertEqual(result["wins"], screen.report([game(1)])["wins"])
-        self.assertIn("2 invalid", screen.show(result))
-
     def test_games_that_do_not_count_say_why(self) -> None:
         def never(turn, seat, major):
             return {**major, "levers": None}
@@ -237,14 +194,11 @@ class TheMod(unittest.TestCase):
         beyond = levers.orders().split("local Game = ", 1)[1].split("local function beyond", 1)[1].split("\nend\n")[0]
         self.assertIn("local function beyond" + beyond, shipped["CivvisReport.lua"])
 
-    def test_the_civic_orders_are_the_shipped_ones(self) -> None:
-        shipped = rivals.files()
-        rule = (Path(rivals.__file__).parent / "Civics.lua").read_text(encoding="utf-8")
-        self.assertIn(rule, shipped["CivvisRivals.lua"])
-        self.assertIn(rule.replace("CivvisRivalsBeyondCivics", "CivvisTrialBeyondCivics"), levers.civic_orders())
-        self.assertIn("n", levers.LEVERS)
-        for earlier_build, skipped in levers.EARLIER.items():
-            self.assertIn("n", skipped, f"earlier build {earlier_build} had no civic lever")
+    def test_no_civic_lever(self) -> None:
+        # Lever n never reached the game. Earlier builds dealt it, so it still reads as one nobody held.
+        self.assertNotIn("n", levers.LEVERS)
+        for build, idle in levers.EARLIER.items():
+            self.assertIn("n", idle, build)
 
     def test_the_published_mod_carries_no_lever(self) -> None:
         for name, text in rivals.files().items():

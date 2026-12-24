@@ -27,10 +27,41 @@ fn an_activation_is_read_once_and_only_from_before_the_frame() {
         activation(110, "activated", "CHARLES_DARWIN"),
     ]
     .join("\n");
-    let used = |end| names(&through(Path::new(RUN), &raw, end));
+    let used = |end| names(&through(Path::new(RUN), &raw, end).0);
     let then = used(raw.find(state).unwrap());
     assert_eq!(then.into_iter().collect::<Vec<_>>(), [EINSTEIN]);
     assert_eq!(used(raw.len()).len(), 2);
+}
+
+/// `live_divergence` reads a log row by row and must put the same people on
+/// each turn's board as the planner, which searches the log from that turn.
+#[test]
+fn a_log_read_row_by_row_names_the_same_people() {
+    let rows = [
+        r#"{"kind":"state","turn":134}"#.to_string(),
+        r#"{"kind":"gp","turn":135,"action":"activated","individual":"GREAT_PERSON_INDIVIDUAL_NIKOLA_TESLA","x":34,"y":13}"#
+            .to_string(),
+        r#"{"kind":"state","turn":136}"#.to_string(),
+        activation(150, "activated", "ALBERT_EINSTEIN"),
+        r#"{"kind":"state","turn":151}"#.to_string(),
+    ];
+    let raw = rows.join("\n");
+    let mut reader = UsedGreatPeople::before(Path::new(RUN), &raw);
+    let mut people = Vec::new();
+    for (row, line) in rows.iter().enumerate() {
+        reader.observe(line);
+        if !line.contains("state") {
+            continue;
+        }
+        let mut by_row = state_from_json(&rows[row]).unwrap();
+        let mut by_search = by_row.clone();
+        reader.record_on(&mut by_row);
+        through(Path::new(RUN), &raw, raw.find(&rows[row]).unwrap()).record_on(&mut by_search);
+        assert_eq!(by_row.great_people_used, by_search.great_people_used);
+        assert_eq!(by_row.great_people_used_at, by_search.great_people_used_at);
+        people.push(by_row.great_people_used.len());
+    }
+    assert_eq!(people, [0, 1, 2]);
 }
 
 /// A Campus with all three buildings at (1, 1), and who has been used.
@@ -120,7 +151,7 @@ fn a_charge_is_counted_once_for_each_place_and_turn() {
     .join("\n");
     let at = crate::hex::offset_to_axial;
     assert_eq!(
-        places(&through(Path::new(RUN), &raw, raw.len())),
+        places(&through(Path::new(RUN), &raw, raw.len()).0),
         [
             ("nikola_tesla".to_string(), at(18, 30)),
             ("john_a_roebling".to_string(), at(19, 29)),
@@ -185,7 +216,7 @@ fn a_resumed_game_remembers_who_was_used_before_the_break() {
     let third_log = write("game-cont2", &third);
     let known = |log: &Path, rows: &[String]| {
         let raw = rows.join("\n");
-        let used = names(&through(log, &raw, raw.len()));
+        let used = names(&through(log, &raw, raw.len()).0);
         used.into_iter().collect::<Vec<_>>()
     };
     assert_eq!(

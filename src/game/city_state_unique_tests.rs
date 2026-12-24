@@ -3,7 +3,7 @@ use crate::ai::{AdvancedAi, BasicAi, GrandStrategy};
 use crate::name::Name;
 use crate::setup::GameSpeed;
 
-fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
+pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
     let mut game = Game::new_full(players, 28, 18, seed, 300, 0, false);
     let mut cities = Vec::new();
     for pid in 0..players {
@@ -53,7 +53,7 @@ fn install_alliance(game: &mut Game, first: usize, second: usize, kind: &str, le
     game.players[second].alliances.insert(first, alliance);
 }
 
-fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
+pub(super) fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
     let center = game.cities[&city_id].pos;
     let position = game.cities[&city_id]
         .owned_tiles
@@ -662,6 +662,15 @@ fn carthage_mohenjo_daro_and_auckland_modify_their_native_systems() {
         game.city_housing(&game.cities[&city]),
         housing_without + 3.0,
     );
+    // A live board's own answer for the plot does not take the bonus away.
+    Arc::make_mut(&mut game.observed_fresh_water).insert(center, false);
+    assert_close(
+        game.city_housing(&game.cities[&city]),
+        housing_without + 3.0,
+    );
+    let index = game.map.tiles.index_of(center).unwrap();
+    assert!(game.city_site_water_indexed(center, index, true).0);
+    assert!(!game.city_site_water_indexed(center, index, false).0);
 
     let water = game.cities[&city]
         .owned_tiles
@@ -1817,7 +1826,7 @@ fn holy_cities_press_four_times_and_jerusalem_makes_every_holy_site_one() {
     assert_close(gained(&mut game), 2.0);
     let jerusalem = add_city_state(&mut game, "Jerusalem");
     make_suzerain(&mut game, 0, jerusalem);
-    assert_close(gained(&mut game), 8.0);
+    assert_close(gained(&mut game), 4.0);
 }
 
 #[test]
@@ -2545,4 +2554,33 @@ fn a_city_state_type_read_after_the_cheaper_test_answers_the_same() {
     assert_eq!(compared, 6 * 3 * 3);
     assert!(suzerainties > 0, "no Suzerainty was ever counted");
     assert!(paying > 0, "no Envoy ever paid");
+}
+
+/// 158 of 158 live city-turns with a resource under the City Center left it
+/// out of Johannesburg's count, 2026-12-24.
+#[test]
+fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
+    let (mut game, cities) = game_with_capitals(1, 89_011);
+    let city = cities[0];
+    let center = game.cities[&city].pos;
+    let owned: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
+    for at in &owned {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let minor = add_city_state(&mut game, "Johannesburg");
+    let paid = |game: &Game| {
+        let mut suzerain = game.clone();
+        make_suzerain(&mut suzerain, 0, minor);
+        suzerain.city_yields(city).production - game.city_yields(city).production
+    };
+    let none = paid(&game);
+    game.map.tiles.get_mut(&center).unwrap().resource = Some(crate::name!("wheat"));
+    assert_eq!(paid(&game), none);
+    let field = owned.into_iter().find(|at| *at != center).unwrap();
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.resource = Some(crate::name!("wheat"));
+    tile.improvement = Some(crate::name!("farm"));
+    assert_eq!(paid(&game), none + 1.0);
 }

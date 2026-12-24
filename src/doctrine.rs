@@ -2334,11 +2334,7 @@ pub fn harvest_engagements(seed: u64, setup: &Harvest) -> Vec<Engagement> {
                 if !g.players[a].alive || !g.players[b].alive || !g.is_at_war(a, b) {
                     continue;
                 }
-                if majors_only
-                    && [a, b]
-                        .iter()
-                        .any(|seat| g.players[*seat].is_barbarian || g.players[*seat].is_minor)
-                {
+                if majors_only && [a, b].iter().any(|seat| !g.players[*seat].is_major()) {
                     continue;
                 }
                 if taken

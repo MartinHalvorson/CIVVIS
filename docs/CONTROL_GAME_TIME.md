@@ -117,6 +117,7 @@ A day is the UTC day a game ended on.
 | The green line | The reading as it stood each day (`lately`): the middle game of the days the reading counted then, every game once, so its last point is the reading. Like the day's own line it stops where a stretch has no games. |
 | Faster than by hand | The seconds of a game played by hand (`data/performance/speedup_timeline.json`, its first stop) over the reading's middle game. |
 | When the record began | The same three over the first seven days of the record. |
+| No faster since | The first day of the weeks, back from the newest game, in which no week was slower than the weeks after it (`control_times.still`), and the fastest and slowest of those weeks at their medians. A week is slower when its median is more than 5 parts in a hundred over theirs and a rank-sum test puts it beyond luck (2.5 standard errors). Said from three weeks up, for a game and for a turn. |
 | Where the time goes | The middle setup, play and ending of the reading's clocked games, shown from three of them. While fewer games are clocked than the reading holds, the line says how many it is drawn from (`split_games`): the parts of a few games do not add up to the middle game of them all. |
 
 Percentiles are nearest rank on the games themselves, as the page's
@@ -129,22 +130,47 @@ the end of our turn before to the end of this one, and has three parts:
 
 | Part | From | To | Seconds a turn |
 | --- | --- | --- | --- |
-| Civilization VI plays the other seats | Our turn ends (`end_turn_wait`) | Our units have their moves again (`moves_restored`) | 2.24 |
-| Civilization VI carries out CIVVIS's orders | The rest: the orders, the deals and dialogs, and the next board written out | | 1.19 |
+| Civilization VI plays the other seats | Our turn ends (the mod's last row before `end_turn_wait`) | Our units have their moves again (`moves_restored`) | 2.45 |
+| Civilization VI carries out CIVVIS's orders | The rest: the orders, the deals and dialogs, and the next board written out | | 0.97 |
 | CIVVIS decides | A board is out (`state`) | Its orders are back (`orders`) | 0.37 |
 
-Measured on 2026-12-23 on 69 games of December 11 to 22: the games of the
+Measured on 2026-12-24 on 69 games of December 11 to 22: the games of the
 reading that are one run by the harness's clock, 99% of their turns. Each
 figure is the mean over games of each game's own mean, so a long game counts
-once. The other seats' share was 51% to 66% in eight games of ten.
+once. The other seats' share was 55% to 72% in eight games of ten.
 
 So a CIVVIS that decided at once would shorten a turn by a tenth. The other
-seats' part grows from 0.3 s in the first 25 turns to 3.9 s from turn 176.
+seats' part grows from 1.1 s in the first 25 turns to 4.0 s from turn 176.
+
+Civilization VI can tell the mod that our turn is over long after the mod
+asked for its end, with the other seats already playing. Until 2026-12-24 the
+turn was taken to end when it was told, which gave our orders 1.05 s a turn in
+the first 25 turns (0.27) and the other seats 0.31 (1.09). In 16 games of
+2026-12-23, turns 2 to 75, the wait and the other seats' part came to the same
+sum whether the game told it at once or a second late. There is no idle second
+of ours to save there.
+
+How long the other seats take depends on what plays them. The same three parts
+over turns 1 to 150, on up to ten games at each of Lv 4 to Lv 8, the levels
+counting alike:
+
+| The other seats played by | Games | Their seats | Our orders | CIVVIS decides |
+| --- | --- | --- | --- | --- |
+| Civilization VI's own AI | 49 | 1.87 | 0.67 | 0.31 |
+| Real Strategy v2.3.1 | 49 | 2.11 | 0.72 | 0.31 |
+| AI+ (2019-03-15) | 50 | 2.03 | 0.81 | 0.33 |
+| RHAI v3.2.8 | 48 | 2.17 | 0.75 | 0.31 |
+| RHAI v5.222 Beta | 45 | 3.23 | 0.97 | 0.32 |
+
+From December 13 nearly every game was against a mod, and from December 20
+against RHAI v5: that is why a game takes longer since, and not CIVVIS. So the
+games against a mod are a line of their own on the chart, and in no other
+figure.
 
 `tools/turn_split.py --record` takes the reading again, from the recordings on
 the `ledger` branch, into `data/performance/turn_split.json`. It is a
-measurement with its days on it, not worked out at each publish: the 69
-recordings are half a gigabyte.
+measurement with its days on it, not worked out at each publish: the 285
+recordings are a gigabyte.
 
 ## How it reaches the page
 

@@ -24,17 +24,51 @@ local info = {
     Buildings = rows("BuildingType", {
         {BuildingType = "BUILDING_LIBRARY"}, {BuildingType = "BUILDING_UNIVERSITY"}, {BuildingType = "BUILDING_MADRASA"},
         {BuildingType = "BUILDING_RESEARCH_LAB"}, {BuildingType = "BUILDING_WORKSHOP"}, {BuildingType = "BUILDING_FACTORY"},
-        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_AMPHITHEATER"},
+        {BuildingType = "BUILDING_COAL_POWER_PLANT"}, {BuildingType = "BUILDING_FOSSIL_FUEL_POWER_PLANT"}, {BuildingType = "BUILDING_POWER_PLANT"},
+        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_STAVE_CHURCH"},
+        {BuildingType = "BUILDING_AMPHITHEATER"}, {BuildingType = "BUILDING_MUSEUM_ART"}, {BuildingType = "BUILDING_MUSEUM_ARTIFACT"},
+        {BuildingType = "BUILDING_BROADCAST_CENTER"},
+        {BuildingType = "BUILDING_CONSULATE"}, {BuildingType = "BUILDING_CHANCERY"},
+        {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_STABLE", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_ARMORY", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_MILITARY_ACADEMY", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_HANGAR", PrereqDistrict = "DISTRICT_AERODROME"},
+        {BuildingType = "BUILDING_AIRPORT", PrereqDistrict = "DISTRICT_AERODROME"},
         {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}, {BuildingType = "BUILDING_ORACLE", IsWonder = true},
-        {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true},
-        {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"}, {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
-    BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"}}),
+        {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true}, {BuildingType = "BUILDING_FLOOD_BARRIER"},
+        {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0},
+        {BuildingType = "BUILDING_PALACE"},
+        {BuildingType = "BUILDING_GOV_WIDE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_TALL", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CONQUEST", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_FAITH", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CITYSTATES", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_SPIES", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_QUEENS_BIBLIOTHEQUE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_SCIENCE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_CULTURE", PrereqDistrict = "DISTRICT_GOVERNMENT"},
+        {BuildingType = "BUILDING_GOV_MILITARY", PrereqDistrict = "DISTRICT_GOVERNMENT"}}),
+    BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
+        {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
+    Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
-        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
+        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_HOLY_SITE"}, {DistrictType = "DISTRICT_LAVRA"},
+        {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_DIPLOMATIC_QUARTER"},
+        {DistrictType = "DISTRICT_AERODROME"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
+        {DistrictType = "DISTRICT_GOVERNMENT", PrereqCivic = "CIVIC_STATE_WORKFORCE", MaxPerPlayer = 1},
         {DistrictType = "DISTRICT_SPACEPORT"}}),
-    DistrictReplaces = rows("CivUniqueDistrictType", {{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
+    DistrictReplaces = rows("CivUniqueDistrictType", {
+        {CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"},
+        {CivUniqueDistrictType = "DISTRICT_LAVRA", ReplacesDistrictType = "DISTRICT_HOLY_SITE"},
+    }),
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
         {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_HOLY_SITE", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_THEATER", SpaceRace = false},
+        {ProjectType = "PROJECT_CARBON_RECAPTURE", SpaceRace = false},
+        {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
         {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
@@ -47,10 +81,19 @@ local info = {
         {Row = 2, ImprovementType = "IMPROVEMENT_LUMBER_MILL", FeatureType = "FEATURE_FOREST"}}),
     Terrains = rows("TerrainType", {{TerrainType = "TERRAIN_PLAINS"}, {TerrainType = "TERRAIN_PLAINS_HILLS"}, {TerrainType = "TERRAIN_DESERT"}}),
     Features = rows("FeatureType", {{FeatureType = "FEATURE_FLOODPLAINS"}, {FeatureType = "FEATURE_FOREST"}}),
-    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"}}),
-    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}}),
-    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
+    Technologies = rows("TechnologyType", {{TechnologyType = "TECH_MINING"}, {TechnologyType = "TECH_MACHINERY"},
+        {TechnologyType = "TECH_APPRENTICESHIP"}, {TechnologyType = "TECH_ROCKETRY"}}),
+    Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
+    Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
+    GreatPersonIndividuals = {},
+    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}, YIELD_FAITH = {Index = 15}},
 }
+for name, row in pairs({TURING = {"SCIENTIST", "MODERN"}, AMMAL = {"SCIENTIST", "ATOMIC"}, STEPHANIE_KWOLEK = {"SCIENTIST", "INFORMATION"},
+    JANE_DREW = {"ENGINEER", "ATOMIC"}, ROBERT_GODDARD = {"ENGINEER", "MODERN"}, SERGEI_KOROLEV = {"ENGINEER", "ATOMIC"},
+    WERNHER_VON_BRAUN = {"ENGINEER", "INFORMATION"}}) do
+    info.GreatPersonIndividuals[name] = {GreatPersonIndividualType = "GREAT_PERSON_INDIVIDUAL_" .. name,
+        GreatPersonClassType = "GREAT_PERSON_CLASS_" .. row[1], EraType = "ERA_" .. row[2]}
+end
 local function find(name)
     for kind, list in pairs({BUILDING = info.Buildings, DISTRICT = info.Districts, PROJECT = info.Projects, UNIT = info.Units}) do
         if list[name] then return list[name], kind end
@@ -82,12 +125,25 @@ local function city(id, spec)
     for _, name in ipairs(spec.can or {}) do can[find(name).Hash], ever[find(name).Hash] = true, true end
     for _, name in ipairs(spec.ever or {}) do ever[find(name).Hash] = true end
     for _, name in ipairs(spec.has or {}) do
-        districts[#districts+1] = {GetType = constant(find(name).Index), IsComplete = constant(not spec.open)}
+        districts[#districts+1] = {GetType = constant(find(name).Index), IsComplete = constant(not spec.open),
+            GetX = spec.site and constant(spec.site * 10), GetY = spec.site and constant(spec.site * 10 + 1)}
     end
     local function done(index, list) for name, amount in pairs(spec.done or {}) do if list[name] and list[name].Index == index then return amount end end return 0 end
-    return {spec = spec, GetID = constant(id), GetDistricts = constant({Members = function() return ipairs(districts) end}),
+    local owned = {Members = function() return ipairs(districts) end}
+    if spec.pillaged ~= nil then
+        function owned:IsPillaged(index)
+            assert(index == info.Districts.DISTRICT_SPACEPORT.Index)
+            return spec.pillaged
+        end
+    end
+    return {spec = spec, GetID = constant(id), GetDistricts = constant(owned),
+        GetBuildings = constant({HasBuilding = function(_, index)
+            for _, name in ipairs(spec.built or {}) do if info.Buildings[name].Index == index then return true end end
+            return false
+        end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
+            GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
@@ -96,12 +152,15 @@ local function city(id, spec)
                     assert(hash.MilitaryFormationType == "one unit", "a unit is asked for with its formation")
                     hash = hash.UnitType
                 end
-                if first == true then return ever[hash] == true end
+                if first == true then return ever[hash] == true and not spec.repairOnly end
                 assert(first == false and second == true, "the panel's second question")
-                return can[hash] == true, {}
+                return can[hash] == true, {reasons = spec.reasons}
             end})}
 end
 
+info.Terrains.TERRAIN_COAST = info.Terrains.TERRAIN_COAST or {TerrainType = "TERRAIN_COAST", Index = 77}
+info.Yields.YIELD_GOLD = {Index = 14}
+info.Buildings.BUILDING_STATUE_LIBERTY.PrereqCivic = "CIVIC_CIVIL_ENGINEERING"
 -- The orders by city: a name, and for a district "NAME tile".
 local function direct(cities, options)
     options = options or {}
@@ -111,35 +170,75 @@ local function direct(cities, options)
     for i, charges in ipairs(options.crew or {}) do
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
-    crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)}
-    local player = {GetID = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
+    for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
+    local function major(id, points)
+        return {GetID = constant(id), GetTeam = constant(options.team == id and 1 or id),
+            GetStats = constant({GetDiplomaticVictoryPoints = constant(points or 0)}),
+            GetCities = constant({Members = function() return ipairs(options.liberty == id and {city(1, {built = {"BUILDING_STATUE_LIBERTY"}})} or {}) end})}
+    end
+    local player = {GetID = constant(1), GetTeam = constant(1), GetCities = constant({GetCount = constant(options.count or #cities), Members = function() return ipairs(list) end}),
         GetUnits = constant({Members = function() return ipairs(crew) end}),
+        GetReligion = constant({GetReligionTypeCreated = constant(options.faith and info.Religions[options.faith].Index or -1)}),
         GetTechs = constant({HasTech = function(_, index) return (options.knows or {})[info.Technologies[index].TechnologyType] == true end}),
         GetCulture = constant({HasCivic = function(_, index) return (options.knows or {})[info.Civics[index].CivicType] == true end}),
-        GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end}),
-        GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end})}
+        GetStats = constant({GetNumProjectsAdvanced = function(_, index) return (options.flown or {})[info.Projects[index].ProjectType] and 1 or 0 end,
+            GetDiplomaticVictoryPoints = constant(options.own or 0)}),
+        GetDiplomacy = constant({IsAtWarWith = function(_, id) assert(id ~= 1, "never asks about itself") return options.war == id end,
+            HasMet = function(_, id) return options.unmet ~= id end})}
     local speeds = options.speed == false and {} or {[-27] = {CostMultiplier = options.speed or 50}}
     local env = setmetatable({GameInfo = setmetatable({GameSpeeds = speeds}, {__index = info}),
         GameConfiguration = {GetStartTurn = constant(options.start or 1), GetGameSpeedType = constant(-27)},
-        Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(options.turn or 60)},
+        Players = {[1] = player}, GlobalParameters = {DIPLOMATIC_VICTORY_POINTS_REQUIRED = 20},
+        Game = {GetCurrentGameTurn = constant(options.turn or 60), IsVictoryEnabled = function(name)
+                if name == "VICTORY_TECHNOLOGY" then return options.space ~= false end
+                assert(name == "VICTORY_DIPLOMATIC")
+                return options.votes ~= false
+            end,
+            GetGreatPeople = options.people and constant({GetTimeline = constant(options.people)})},
         eligible = constant(options.eligible ~= false), CityOperationTypes = OPERATIONS, CityOperationResults = {PLOTS = "plots"},
-        PlayerManager = {GetAliveMajors = constant({{GetID = constant(0)}, {GetID = constant(1)}, {GetID = constant(2)}})},
+        CityCommandResults = {FAILURE_REASONS = "reasons"},
+        DirectionTypes = {NUM_DIRECTION_TYPES = 6}, PlayerManager = {GetAliveMajors = constant({major(0), major(1, 19), major(2, options.points)})},
         MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = "one unit"},
-        Map = {GetCityPlots = constant({GetPurchasedPlots = function(_, town)
+        TerrainManager = options.low and {
+            GetCoastalLowlandType = function(p) return options.low[p:GetIndex()] or -1 end,
+            IsProtected = function(p) return (options.protected or {})[p:GetIndex()] == true end},
+        Map = {GetPlot = function(x, y)
+            assert(y == x + 1)
+            return {GetIndex = constant(x / 10)}
+        end, GetAdjacentPlot = function(x, y, direction)
+            assert(y == x + 1 and direction >= 0 and direction < 6)
+            local adj = (options.neighbors or {})[x / 10]
+            if adj then
+                local side = adj[direction]
+                if not side then return nil end
+                local dt = side.district and (type(side.district) == "string" and info.Districts[side.district].Index or side.district) or -1
+                return {GetOwner = constant(side.owner or 1), GetDistrictType = constant(dt),
+                    IsWater = constant(side.water or false), IsImpassable = constant(side.impassable or false)}
+            end
+            local side = (options.coast or {})[x / 10]
+            if not side or direction ~= 4 then return nil end
+            return {GetTerrainType = constant(side.land and 1 or info.Terrains.TERRAIN_COAST.Index), GetOwner = constant(side.owner or 1),
+                GetDistrictType = constant(side.district or -1), GetFeatureType = constant(side.feature or -1), GetResourceType = constant(side.resource or -1)}
+        end, GetCityPlots = constant({GetPurchasedPlots = function(_, town)
             local own = {}
             for i, tile in ipairs(town.spec.land or {}) do own[i] = plot(tile) end
             return own
         end}), GetPlotByIndex = function(index)
             if index > 100 then return plots[index] end
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
-                GetAdjacencyYield = function(_, owner, town, district, yield)
+                GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
-                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13}
+                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
+                        DISTRICT_HARBOR = 14, DISTRICT_HOLY_SITE = 15, DISTRICT_LAVRA = 15}
                     return yield == (wanted[info.Districts[district].DistrictType] or 11) and tiles[index] or 99
                 end}
         end},
         CityManager = {
             GetOperationTargets = function(town, kind, params)
+                if params.building then
+                    assert(kind == "build" and info.Buildings[params.building].BuildingType == "BUILDING_STATUE_LIBERTY")
+                    return {plots = town.spec.shore}
+                end
                 assert(kind == "build" and params.district)
                 return town.spec.tiles and {plots = town.spec.tiles} or {}
             end,
@@ -152,15 +251,21 @@ local function direct(cities, options)
                     or info.Units[hash] and params.unit)
                 local name = row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType
                 if params.x then
-                    assert(params.district and params.y == params.x + 1)
+                    assert((params.district or params.building) and params.y == params.x + 1 and not town.spec.placed)
                     name = name .. " " .. params.x / 10
-                else assert(not params.district or town.spec.placed) end
+                else assert(not params.district and params.building ~= info.Buildings.BUILDING_STATUE_LIBERTY.Hash or town.spec.placed) end
                 orders[town:GetID()] = name
             end},
         read = function(object, method, fallback, ...) if object[method] then return object[method](object, ...) end return fallback end}, {__index = _G})
-    local run = assert(loadstring(text .. "return directCities"))
-    setfenv(run, env)
-    run()(1, options.lane or "moonshot", options.job, options.support)
+    -- Turns that share a `match` share what the script remembers between them.
+    local match = options.match or {}
+    match.env = env
+    if not match.run then
+        local script = assert(loadstring(text .. "return directCities"))
+        setfenv(script, setmetatable({}, {__index = function(_, name) return match.env[name] end}))
+        match.run = script()
+    end
+    match.run(1, options.lane or "moonshot", options.job, options.support)
     return orders
 end
 local function gets(spec, options, want)
@@ -214,10 +319,115 @@ gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
 gets({can = {LIBRARY}}, {support = "SETTLE"}, LIBRARY)
 gets({can = {LIBRARY}}, {eligible = false}, nil)
 
+-- One Temple for a rival that has founded a religion: without it no Apostles, and
+-- no Inquisition. It comes before the schools, and only where work can wait.
+local TEMPLE, FAITH = "BUILDING_TEMPLE", "RELIGION_BUDDHISM"
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH}, TEMPLE)
+gets({can = {LIBRARY, "BUILDING_STAVE_CHURCH"}}, {faith = FAITH}, "BUILDING_STAVE_CHURCH")
+gets({can = {LIBRARY, TEMPLE}}, nil, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = "RELIGION_PANTHEON"}, LIBRARY)
+gets({can = {LIBRARY}, ever = {TEMPLE}}, {faith = FAITH}, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, count = 3, turn = 44}, LIBRARY)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, support = "GUARD"}, nil)
+gets({can = {LIBRARY, TEMPLE}}, {faith = FAITH, eligible = false}, nil)
+gets({now = "UNIT_SETTLER", can = {TEMPLE}}, {faith = FAITH}, nil)
+gets({now = WALLS, can = {TEMPLE}}, {faith = FAITH}, TEMPLE)
+gets({now = "UNIT_WARRIOR", can = {TEMPLE}}, {faith = FAITH, war = 2}, nil)
+for _, other in ipairs({{built = {TEMPLE}}, {built = {"BUILDING_STAVE_CHURCH"}}, {now = TEMPLE}}) do
+    local towns = direct({{can = {LIBRARY, TEMPLE}}, other}, {faith = FAITH, count = 5})
+    assert(towns[1] == LIBRARY and not towns[2], "one Temple is enough")
+end
+local towns = direct({{can = {LIBRARY, TEMPLE}, pace = 10}, {can = {LIBRARY, TEMPLE}, pace = 20}, {now = "BUILDING_GRANARY", can = {TEMPLE}, pace = 30}},
+    {faith = FAITH, count = 5})
+assert(towns[1] == LIBRARY and towns[2] == TEMPLE and not towns[3], "in the most productive city that is free")
+towns = direct({{can = {LIBRARY, TEMPLE}, pace = 20}, {can = {LIBRARY, TEMPLE}, pace = 10}}, {faith = FAITH, count = 5})
+assert(towns[1] == TEMPLE and towns[2] == LIBRARY, "whatever the order of the cities")
+towns = direct({{can = {"DISTRICT_SPACEPORT", TEMPLE}, tiles = {1}, pace = 20}, {can = {LIBRARY}, pace = 10}}, {faith = FAITH, count = 5, job = "PORT"})
+assert(towns[1] == "DISTRICT_SPACEPORT 1", "not in the city that builds the Spaceport")
+
+-- A rival eight points from a diplomatic win: the project that scores in a World
+-- Congress competition comes before work that can wait, in half of the cities.
+local AID = "PROJECT_SEND_AID"
+gets({can = {LIBRARY, AID}}, {points = 12}, AID)
+gets({can = {LIBRARY, "PROJECT_TRAIN_ATHLETES"}}, {points = 12}, "PROJECT_TRAIN_ATHLETES")
+gets({now = WALLS, can = {LIBRARY, AID}}, {points = 12}, AID)
+gets({now = "BUILDING_GRANARY", can = {AID}}, {points = 12}, nil)
+gets({can = {LIBRARY, AID}}, {points = 11}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, unmet = 2}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, team = 2}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, votes = false}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, support = "GUARD"}, nil)
+gets({can = {LIBRARY, AID}}, {points = 12, job = "LASER"}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {points = 12, count = 3, turn = 44}, LIBRARY)
+local function aid(pace, now) return {now = now, can = {LIBRARY, AID}, pace = pace} end
+local crews = direct({aid(10), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
+assert(crews[2] == AID and crews[4] == AID, "the two most productive of five")
+assert(crews[1] == LIBRARY and crews[3] == LIBRARY and crews[5] == LIBRARY, "the others go on")
+crews = direct({aid(10, AID), aid(40), aid(20), aid(30), aid(5)}, {points = 12})
+assert(not crews[1] and crews[2] == AID and crews[4] == LIBRARY, "one that is at it counts, and stays")
+
+-- From eight points the Statue of Liberty is worth more to a rival than a school. One
+-- city builds it, the one that is done first, where the game offers a plot.
+local LIBERTY, HARBOR = "BUILDING_STATUE_LIBERTY", "DISTRICT_HARBOR"
+local KNOWS = {CIVIC_CIVIL_ENGINEERING = true}
+local function shore(pace, now, done) return {now = now, can = {LIBRARY, LIBERTY}, shore = {7}, pace = pace, done = {[LIBERTY] = done}} end
+local function race(more) more.points, more.knows = more.points or 8, more.knows or KNOWS return more end
+gets(shore(10), race({}), LIBERTY .. " 7")
+gets(shore(10, WALLS), race({}), LIBERTY .. " 7")
+gets(shore(10, "BUILDING_GRANARY"), race({}), nil)
+gets(shore(10), race({points = 7}), LIBRARY)
+gets(shore(10), race({own = 8}), LIBRARY)
+gets(shore(10), race({unmet = 2}), LIBRARY)
+gets(shore(10), race({votes = false}), LIBRARY)
+gets(shore(10), race({support = "GUARD"}), nil)
+gets(shore(10), race({knows = {CIVIC_FEUDALISM = true}}), LIBRARY)
+gets(shore(10), race({liberty = 2}), LIBRARY)
+gets(shore(10), race({liberty = 0}), LIBRARY)
+gets(shore(9), race({}), LIBRARY) -- 34 turns
+gets(shore(9, nil, 30), race({}), LIBERTY .. " 7") -- 30 turns, some of it was done before
+gets(shore(9), race({speed = 100}), LIBERTY .. " 7") -- on Standard speed it may take twice as long
+gets({can = {LIBRARY, LIBERTY}, shore = {}, pace = 12}, race({}), LIBRARY)
+crews = direct({shore(12), shore(30), shore(20)}, race({count = 5}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY .. " 7" and crews[3] == LIBRARY, "one city, the fastest")
+crews = direct({shore(30), shore(12, LIBERTY)}, race({count = 5}))
+assert(crews[1] == LIBRARY and not crews[2], "one that is under way is enough")
+-- It stands beside a Harbor. Without one that comes first, next to open coast, and
+-- only where both are done in time: here 200 and 300 Production.
+local function bay(pace, now) return {now = now, can = {LIBRARY, HARBOR}, tiles = {1, 2, 3}, pace = pace} end
+local OPEN = {[2] = {}, [1] = {}}
+gets(bay(17), race({coast = OPEN}), HARBOR .. " 2")
+gets(bay(17, WALLS), race({coast = OPEN}), HARBOR .. " 2")
+gets(bay(16), race({coast = OPEN}), LIBRARY)
+gets(bay(17), race({points = 7, coast = OPEN}), LIBRARY)
+gets(bay(17), race({knows = {CIVIC_FEUDALISM = true}, coast = OPEN}), LIBRARY)
+gets(bay(17), race({liberty = 2, coast = OPEN}), LIBRARY)
+gets(bay(17), race({coast = {}}), LIBRARY)
+for _, side in ipairs({{land = true}, {owner = 2}, {district = 3}, {feature = 0}, {resource = 5}}) do
+    gets(bay(17), race({coast = {[1] = side, [2] = side, [3] = side}}), LIBRARY)
+end
+crews = direct({bay(40), shore(12), bay(18, HARBOR)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBRARY and not crews[3], "a Harbor under way comes first")
+crews = direct({bay(40), shore(12), bay(60)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBRARY and crews[3] == HARBOR .. " 2", "8 turns for both beat 25 for the Statue alone")
+-- What the game's own auction took a city off is taken up again, in its old place.
+local function again(town) town.placed, town.shore, town.tiles = true, nil, nil return town end
+gets(again(shore(10, WALLS, 40)), race({}), LIBERTY)
+gets(again(shore(9)), race({}), LIBRARY)
+crews = direct({shore(40), again(shore(10))}, race({count = 5}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY, "never a second place for it")
+crews = direct({again(shore(10)), shore(40)}, race({count = 5}))
+assert(crews[1] == LIBERTY and crews[2] == LIBRARY, "whichever city comes first")
+gets(again(bay(17)), race({coast = OPEN}), HARBOR)
+crews = bay(14) crews.placed, crews.tiles, crews.done = true, nil, {[HARBOR] = 80}
+gets(crews, race({coast = OPEN}), HARBOR) -- 120 and 300 left
+crews = direct({bay(18), shore(12)}, race({count = 5, coast = OPEN}))
+assert(crews[1] == LIBRARY and crews[2] == LIBERTY .. " 7", "25 turns beat 28")
+
 -- With a ship in flight the stations that speed it up come before anything.
 local ORBITAL, GROUND = "PROJECT_ORBITAL_LASER", "PROJECT_TERRESTRIAL_LASER"
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL, LIBRARY}}, {job = "LASER"}, ORBITAL)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER"}, GROUND)
+gets({can = {GROUND, TEMPLE}}, {job = "LASER", faith = FAITH}, GROUND)
 gets({now = ORBITAL, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = GROUND, can = {GROUND, LIBRARY}}, {job = "LASER"}, nil)
 gets({now = "BUILDING_TEMPLE", can = {GROUND, ORBITAL}}, {job = "LAUNCH"}, nil)
@@ -257,6 +467,96 @@ race({port, {can = {PORT, LIBRARY}, tiles = {1}, pace = 20}}, {job = "LAUNCH"}, 
 race({weak, strong}, {job = "LAUNCH", flown = {[EARTH] = true, [MOON] = true}}, {LIBRARY, LIBRARY})
 gets({now = "BUILDING_TEMPLE", can = {GROUND, LIBRARY}}, {job = "LASER", support = "GUARD"}, GROUND)
 gets({can = {LIBRARY}}, {job = "LASER", support = "GUARD"}, nil)
+
+-- A pillaged Spaceport cannot launch or set the time a new site has to beat.
+-- Repair the district on its existing plot if the city can resume production.
+local broken = {has = {PORT}, pillaged = true, placed = true, can = {PORT, EARTH}, repairOnly = true,
+    done = {[PORT] = 150}, pace = 18}
+gets(broken, {job = "PORT"}, PORT)
+gets(broken, {job = "CAMPUS"}, nil)
+gets(broken, {job = "LAUNCH", eligible = false}, nil)
+-- Repair costs 50 here. At 18 Production the program takes 14 turns, versus 20
+-- in the working port. The working city launches while the faster city repairs.
+race({port, broken}, {job = "LAUNCH"}, {EARTH, PORT})
+race({weak, broken}, {job = "PORT"}, {LIBRARY, PORT})
+-- At exactly three turns saved, leave the work to the running port.
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 162}}},
+    {job = "LAUNCH"}, {EARTH, nil})
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 163}}},
+    {job = "LAUNCH"}, {EARTH, PORT})
+race({weak, {has = {PORT}, pillaged = true, placed = true, now = PORT, done = {[PORT] = 150}, pace = 18}},
+    {job = "PORT"}, {LIBRARY, nil})
+-- A launch that was stopped goes on after the repair if that is sooner than a new start
+-- in the working port: here that takes 5 turns. The repair takes 2, the rest of the launch 1.
+local quick = {has = {PORT}, can = {EARTH}, pace = 20}
+local function stopped(made, extra)
+    local city = {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 20, done = {[PORT] = 160, [EARTH] = made}}
+    for key, value in pairs(extra or {}) do city[key] = value end
+    return city
+end
+race({quick, stopped(80)}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(60)}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(40)}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(nil)}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {now = PORT})}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {now = "UNIT_WARRIOR"})}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {reasons = {"Flooded"}})}, {job = "LAUNCH"}, {EARTH, nil})
+-- On the turn of the damage Civ VI reports the Spaceport as not started, and the city is
+-- idle just then. A repair takes a quarter of the cost: 3 turns here.
+race({quick, stopped(80, {done = {[EARTH] = 80}})}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(60, {done = {[EARTH] = 60}})}, {job = "LAUNCH"}, {EARTH, nil})
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 18}}, {job = "LAUNCH"}, {EARTH, PORT})
+-- Only for the launch that comes next.
+race({quick, stopped(80, {can = {PORT}})}, {job = "LAUNCH", flown = {[EARTH] = true}}, {nil, nil})
+-- Repaired, it launches there.
+race({quick, stopped(80, {pillaged = false, can = {EARTH}})}, {job = "LAUNCH"}, {nil, EARTH})
+-- No permission to repair, no placed plot, or a flooded location. Try the next
+-- city instead of treating the unusable port as a very fast launch site.
+race({weak, {has = {PORT}, pillaged = true, placed = true, ever = {PORT}, pace = 80}}, {job = "PORT"}, {PORT .. " 1", nil})
+race({weak, {has = {PORT}, pillaged = true, can = {PORT}, tiles = {3}, pace = 80}}, {job = "PORT"}, {PORT .. " 1", nil})
+race({weak, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, reasons = {"Flooded"}, pace = 80}},
+    {job = "RESEARCH"}, {PORT .. " 1", nil})
+for _, current in ipairs({EARTH, ORBITAL, "UNIT_WARRIOR", "UNIT_SETTLER", "BUILDING_FLOOD_BARRIER", "BUILDING_STATUE_LIBERTY"}) do
+    gets({has = {PORT}, pillaged = true, placed = true, now = current, can = {PORT}}, {job = "LAUNCH", war = 2}, nil)
+end
+gets({has = {PORT}, pillaged = true, placed = true, now = "UNIT_WARRIOR", can = {PORT}}, {job = "LAUNCH"}, nil)
+gets({has = {PORT}, pillaged = false, placed = true, can = {EARTH, PORT}}, {job = "LAUNCH"}, EARTH)
+gets({has = {PORT}, pillaged = true, placed = true, can = {PORT}, now = WALLS}, {job = "RESEARCH"}, PORT)
+
+-- A Gathering Storm Spaceport can flood halfway through a launch. Prefer safe
+-- sites and use a gap between launches for a barrier at an existing low port.
+local BARRIER = "BUILDING_FLOOD_BARRIER"
+local coast = {job = "PORT", low = {[2] = 0, [3] = 0, [4] = 2}}
+gets({can = {PORT}, tiles = {2, 4, 1}}, coast, PORT .. " 1")
+gets({can = {PORT}, tiles = {2, 4}}, coast, PORT .. " 4")
+gets({can = {PORT}, tiles = {3, 2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2}}, coast, PORT .. " 2")
+gets({can = {PORT}, tiles = {2, 1}}, {job = "PORT", low = {[2] = 0}, protected = {[2] = true}}, PORT .. " 2")
+gets({can = {CAMPUS}, tiles = {1, 2}}, coast, CAMPUS .. " 2")
+local waiting = {has = {PORT}, site = 2, now = "UNIT_WARRIOR", can = {BARRIER, LIBRARY}}
+gets(waiting, {job = "RESEARCH", low = coast.low}, BARRIER)
+gets(waiting, {job = "LAUNCH", low = coast.low, war = 2}, nil)
+gets(waiting, {job = "LAUNCH", low = coast.low, support = "GUARD"}, nil)
+gets(waiting, {job = "LAUNCH"}, LIBRARY)
+gets(waiting, {job = "LAUNCH", low = {}}, LIBRARY)
+gets(waiting, {job = "LAUNCH", low = coast.low, protected = {[2] = true}}, LIBRARY)
+gets(waiting, {job = "CAMPUS", low = coast.low}, LIBRARY)
+gets({has = {PORT}, site = 2, ever = {BARRIER}, can = {LIBRARY}}, coast, LIBRARY)
+gets({has = {PORT}, site = 2, open = true, can = {BARRIER, LIBRARY}}, coast, LIBRARY)
+gets({has = {PORT}, can = {BARRIER, LIBRARY}}, coast, LIBRARY)
+for _, now in ipairs({BARRIER, EARTH, ORBITAL, "UNIT_SETTLER", "BUILDING_STATUE_LIBERTY"}) do
+    gets({has = {PORT}, site = 2, now = now, can = {BARRIER, LIBRARY}}, coast, nil)
+end
+gets(waiting, {job = "RESEARCH", low = coast.low, eligible = false}, nil)
+-- Older rulesets have no barrier, even if the UI supplies the terrain methods.
+local flood = info.Buildings[BARRIER]
+info.Buildings[BARRIER] = nil
+gets({can = {PORT}, tiles = {2, 1}}, coast, PORT .. " 2")
+gets({has = {PORT}, site = 2, can = {LIBRARY}}, coast, LIBRARY)
+info.Buildings[BARRIER] = flood
+gets({has = {PORT}, site = 2, can = {EARTH, BARRIER}}, coast, EARTH)
+gets({has = {PORT}, site = 2, can = {ORBITAL, BARRIER}}, {job = "LASER", low = coast.low}, ORBITAL)
+race({{has = {PORT}, site = 2, can = {BARRIER, EARTH}, pace = 6}, port}, coast, {BARRIER, EARTH})
 
 -- A Builder for every three tiles of bare land that citizens work.
 local BUILDER = "UNIT_BUILDER"
@@ -306,7 +606,223 @@ race({{can = {BUILDER, LIBRARY}, land = {FIELD, FIELD}}, {can = {BUILDER, LIBRAR
 -- The city that races for space is not sent for one.
 race({{has = {PORT}, can = {EARTH, BUILDER}, land = bare}, {can = {BUILDER, LIBRARY}, land = {FIELD}}}, {job = "LAUNCH"}, {EARTH, BUILDER})
 
+-- From Apprenticeship until Rocketry the city that is to launch gets its Workshop, Factory,
+-- power plant and Industrial Zone before work that can wait, after the schools.
+local SHOP, FACTORY, PLANT, ZONE = "BUILDING_WORKSHOP", "BUILDING_FACTORY", "BUILDING_COAL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"
+local function early(more)
+    more = more or {}
+    more.count, more.lane = more.count or 5, more.lane or "holy"
+    more.knows = more.knows or {TECH_APPRENTICESHIP = true}
+    return more
+end
+local strong, weak = {now = "UNIT_WARRIOR", can = {SHOP}, pace = 30}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = 20}
+for _, lane in ipairs({"holy", "tourist", "swing", "siege", "score", "moonshot"}) do
+    race({weak, strong}, early({lane = lane}), {nil, SHOP})
+end
+race({strong, weak}, early(), {SHOP, nil})
+gets({now = "UNIT_WARRIOR", can = {FACTORY, PLANT}}, early(), FACTORY)
+gets({now = "UNIT_WARRIOR", can = {PLANT}}, early(), PLANT)
+gets({now = "UNIT_WARRIOR", can = {ZONE}, tiles = {1, 2, 4}}, early(), ZONE .. " 2")
+gets({now = "UNIT_WARRIOR", can = {LIBRARY, SHOP}}, early(), LIBRARY)
+gets({now = UNIVERSITY, can = {SHOP}}, early(), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({war = 2}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({support = "GUARD"}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({count = 3, turn = 44}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({space = false}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({knows = {}}), nil)
+gets({now = "UNIT_WARRIOR", can = {SHOP}}, early({knows = {TECH_APPRENTICESHIP = true, TECH_ROCKETRY = true}}), nil)
+-- An Industrial Zone counts a quarter more.
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 24}, {now = "UNIT_WARRIOR", can = {FACTORY}, has = {ZONE}, pace = 20}}, early(), {nil, FACTORY})
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 26}, {now = "UNIT_WARRIOR", can = {FACTORY}, has = {ZONE}, pace = 20}}, early(), {SHOP, nil})
+-- The others train the Builders, and one it has begun makes way, but only for such work.
+race({{can = {BUILDER, SHOP}, land = bare, pace = 30}, {can = {BUILDER, LIBRARY}, land = bare}}, early(), {SHOP, BUILDER})
+gets({now = BUILDER, can = {SHOP}}, early(), SHOP)
+gets({now = BUILDER, can = {WALLS}}, early(), nil)
+gets({now = BUILDER, can = {SHOP}}, early({knows = {}}), nil)
+-- It stays the one until another makes half as much again, or it is lost.
+local match = {}
+local function later(first, second, want)
+    race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = first}, {now = "UNIT_WARRIOR", can = {SHOP}, pace = second}}, early({match = match}), want)
+end
+later(30, 20, {SHOP, nil})
+later(20, 30, {SHOP, nil})
+later(20, 31, {nil, SHOP})
+later(29, 20, {nil, SHOP})
+race({{now = "UNIT_WARRIOR", can = {SHOP}, pace = 5}}, early({match = match}), {SHOP})
+
+-- In the space race a city with nothing better to do earns Great People: Scientists
+-- where it has a Campus, and otherwise Engineers, but only those who help a launch.
+local GRANTS, WORKS = "PROJECT_ENHANCE_DISTRICT_CAMPUS", "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE"
+local function offer(name, owner) return {Individual = name, Claimant = owner} end
+local late, koro = {offer("AMMAL")}, {offer("SERGEI_KOROLEV", -1)}
+gets({can = {GRANTS, WORKS}}, {people = late}, GRANTS)
+gets({can = {WORKS}}, {people = late}, nil)
+gets({can = {WORKS}}, {people = koro}, WORKS)
+gets({can = {GRANTS}}, {people = koro}, nil)
+gets({can = {GRANTS, WORKS}}, {people = {offer("SERGEI_KOROLEV"), offer("STEPHANIE_KWOLEK")}}, GRANTS)
+for _, name in ipairs({"ROBERT_GODDARD", "WERNHER_VON_BRAUN"}) do gets({can = {WORKS}}, {people = {offer(name)}}, WORKS) end
+for _, list in ipairs({{}, {offer("TURING")}, {offer("JANE_DREW")}, {offer("STEPHANIE_KWOLEK", 3)}, {offer("SERGEI_KOROLEV", 0)}, {{}}}) do
+    gets({can = {GRANTS, WORKS}}, {people = list}, nil)
+end
+gets({can = {GRANTS, WORKS}}, {}, nil)
+-- With a Spaceport to build or a launch ahead the Science alone is worth it.
+for _, job in ipairs({"PORT", "LAUNCH", "RESEARCH"}) do gets({can = {GRANTS, WORKS}}, {job = job}, GRANTS) end
+gets({can = {GRANTS}}, {job = "INDUSTRY"}, nil)
+gets({can = {GRANTS}}, {job = "INDUSTRY", people = late}, GRANTS)
+-- Not for another plan, not while it must defend itself, not once laser stations count.
+gets({can = {GRANTS}}, {people = late, lane = "tourist"}, nil)
+gets({can = {GRANTS}}, {people = late, support = "GUARD"}, nil)
+gets({can = {GRANTS}}, {people = late, job = "LASER"}, nil)
+-- After schools and Builders, instead of what can wait, and only when it can start.
+gets({can = {GRANTS, LIBRARY}}, {people = late}, LIBRARY)
+gets({can = {GRANTS, BUILDER}, land = bare}, {people = late}, BUILDER)
+gets({ever = {GRANTS}}, {people = late}, nil)
+for _, now in ipairs({WALLS, "BUILDING_ORACLE", "DISTRICT_ENCAMPMENT"}) do gets({now = now, can = {GRANTS}}, {people = late}, GRANTS) end
+for _, now in ipairs({"BUILDING_GRANARY", "UNIT_SETTLER", "DISTRICT_HARBOR", "BUILDING_STATUE_LIBERTY", EARTH}) do
+    gets({now = now, can = {GRANTS}}, {people = late}, nil)
+end
+-- A project under way is finished, also the other one.
+gets({now = GRANTS, can = {GRANTS}}, {people = late}, nil)
+gets({now = WORKS, can = {GRANTS, WORKS}}, {people = late}, nil)
+-- Soldiers wait in peace when there is one for every city.
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5}, GRANTS)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 4}, nil)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 5, war = 2}, nil)
+gets({now = "UNIT_WARRIOR", can = {GRANTS}}, {people = late, army = 4, crew = {3, 3}}, nil)
+-- The city that launches goes on with it, the others help.
+race({port, {can = {GRANTS}}, {can = {WORKS}}}, {job = "LAUNCH", people = koro}, {EARTH, GRANTS, WORKS})
+
 -- Every city gets its own order.
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})
 assert(all[1] == LIBRARY and all[2] == nil and all[3] == CAMPUS .. " 3")
+
+-- Schools come first for every opening, since most rivals end up in the space race: a Campus before
+-- an Industrial Zone, a Holy Site or a Diplomatic Quarter, and those are left to Civ VI's own choice.
+for _, lane in ipairs({"moonshot", "tourist", "holy", "swing", "siege", "score"}) do
+    for _, job in ipairs({"FOUND", "INDUSTRY", "SIEGE", "CONGRESS"}) do
+        for _, other in ipairs({"DISTRICT_INDUSTRIAL_ZONE", "DISTRICT_HOLY_SITE", "DISTRICT_DIPLOMATIC_QUARTER"}) do
+            gets({can = {other, CAMPUS}, tiles = {1}}, {lane = lane, job = job}, CAMPUS .. " 1")
+            gets({can = {other}, tiles = {1}}, {lane = lane, job = job}, nil)
+        end
+        -- In peace soldiers and Encampments wait for a school whatever the opening.
+        for _, now in ipairs({"UNIT_WARRIOR", "DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS"}) do
+            gets({now = now, can = {LIBRARY}}, {lane = lane, job = job}, LIBRARY)
+        end
+    end
+    -- Nothing but Settlers and Civ VI's own orders before the fourth city, not even a Holy Site.
+    gets({can = {"DISTRICT_HOLY_SITE", CAMPUS}, tiles = {1}}, {lane = lane, job = "FOUND", count = 1, turn = 15}, nil)
+end
+
+-- 7. Government Plaza (`DISTRICT_GOVERNMENT`) + Tier 1-3 Plaza buildings.
+local PLAZA = "DISTRICT_GOVERNMENT"
+local WIDE, TALL, CONQUEST = "BUILDING_GOV_WIDE", "BUILDING_GOV_TALL", "BUILDING_GOV_CONQUEST"
+local FAITH_GOV, CITYSTATES, SPIES, BIBLIO = "BUILDING_GOV_FAITH", "BUILDING_GOV_CITYSTATES", "BUILDING_GOV_SPIES", "BUILDING_QUEENS_BIBLIOTHEQUE"
+local ROYAL, MUSEUM, WAR_DEPT = "BUILDING_GOV_SCIENCE", "BUILDING_GOV_CULTURE", "BUILDING_GOV_MILITARY"
+
+-- Placement: 1 per empire, in capital (Palace +25% bonus) or much stronger production city,
+-- preferring tiles next to existing specialty districts, then open owned land.
+gets({can = {PLAZA, LIBRARY}, tiles = {3, 1, 2}}, {lane = "moonshot"}, PLAZA .. " 1")
+gets({can = {PLAZA, LIBRARY}, tiles = {1, 2, 3, 4}}, {lane = "moonshot", neighbors = {
+    [1] = {[0] = {water = true}, [1] = {impassable = true}},
+    [2] = {[0] = {}, [1] = {}, [2] = {}}, -- 3 open owned land tiles (score 3)
+    [3] = {[0] = {district = "DISTRICT_CAMPUS"}}, -- 1 specialty district (score 4)
+    [4] = {[0] = {district = "DISTRICT_SEOWON"}, [1] = {district = "DISTRICT_THEATER"}}, -- 2 specialty districts (score 8)
+}}, PLAZA .. " 4")
+-- Foreign districts do not count toward adjacency benefit.
+gets({can = {PLAZA, LIBRARY}, tiles = {1, 2}}, {lane = "moonshot", neighbors = {
+    [1] = {[0] = {owner = 2, district = "DISTRICT_CAMPUS"}, [1] = {owner = 2, district = "DISTRICT_THEATER"}},
+    [2] = {[0] = {district = "DISTRICT_LAVRA"}},
+}}, PLAZA .. " 2")
+-- Capital (BUILDING_PALACE) beats a slightly stronger non-capital; a far stronger city still wins.
+race({{can = {PLAZA, LIBRARY}, built = {"BUILDING_PALACE"}, tiles = {1}, pace = 20},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 24}}, {lane = "moonshot"}, {PLAZA .. " 1", LIBRARY})
+race({{can = {PLAZA, LIBRARY}, built = {"BUILDING_PALACE"}, tiles = {1}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 20}}, {lane = "moonshot"}, {LIBRARY, PLAZA .. " 2"})
+-- When the strongest city has no tile left, fall back to the next eligible city.
+race({{can = {PLAZA, LIBRARY}, tiles = {}, pace = 30}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 15}},
+    {lane = "moonshot"}, {LIBRARY, PLAZA .. " 2"})
+
+-- 1-per-empire exclusivity: never place a second Government Plaza anywhere.
+race({{now = PLAZA, can = {LIBRARY}, pace = 10}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}},
+    {lane = "moonshot"}, {nil, LIBRARY})
+race({{has = {PLAZA}, can = {LIBRARY}, pace = 10}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}},
+    {lane = "moonshot"}, {LIBRARY, LIBRARY})
+-- Resume an interrupted placed Plaza on its own tile, never starting a second one elsewhere.
+race({{has = {PLAZA}, open = true, placed = true, can = {PLAZA, LIBRARY}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}}, {lane = "moonshot"}, {PLAZA, LIBRARY})
+race({{placed = true, now = "UNIT_SETTLER", can = {PLAZA}, pace = 10},
+    {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 30}}, {lane = "moonshot"}, {nil, LIBRARY})
+
+-- Priority guards: opening, GUARD, LASER, Spaceport, Spaceport Flood Barrier, Statue of Liberty, war, canWait.
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {count = 3, turn = 44}, LIBRARY)
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {support = "GUARD"}, nil)
+gets({can = {PLAZA, GROUND}, tiles = {1}}, {job = "LASER"}, GROUND)
+gets({can = {PLAZA, LIBRARY}, tiles = {1}}, {eligible = false}, nil)
+gets({ever = {PLAZA}, can = {LIBRARY}, tiles = {1}}, nil, LIBRARY)
+gets({now = WALLS, can = {PLAZA}, tiles = {1}}, nil, PLAZA .. " 1")
+gets({now = "BUILDING_ORACLE", can = {PLAZA}, tiles = {1}}, nil, PLAZA .. " 1")
+gets({now = "UNIT_SETTLER", can = {PLAZA}, tiles = {1}}, nil, nil)
+gets({now = "BUILDING_GRANARY", can = {PLAZA}, tiles = {1}}, nil, nil)
+gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {war = 2}, nil)
+gets({now = "UNIT_WARRIOR", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, PLAZA .. " 1")
+gets({now = "DISTRICT_ENCAMPMENT", can = {PLAZA}, tiles = {1}}, {lane = "siege"}, PLAZA .. " 1")
+race({{can = {PORT, PLAZA}, tiles = {1}, pace = 30}, {can = {PLAZA, LIBRARY}, tiles = {2}, pace = 15}},
+    {job = "PORT"}, {PORT .. " 1", PLAZA .. " 2"})
+gets({has = {PORT, PLAZA}, site = 2, can = {BARRIER, WIDE}}, {job = "RESEARCH", low = coast.low}, BARRIER)
+gets({has = {PLAZA}, can = {LIBERTY, WIDE}, shore = {7}, pace = 12}, {points = 8, knows = KNOWS}, LIBERTY .. " 7")
+
+-- All 6 specialties: Tier 1, Tier 2, Tier 3 lane selection and mutual exclusion.
+local allT1 = {WIDE, TALL, CONQUEST, LIBRARY}
+local allT2 = {FAITH_GOV, CITYSTATES, SPIES, LIBRARY}
+local allT2WithSweden = {BIBLIO, FAITH_GOV, CITYSTATES, SPIES, LIBRARY}
+local allT3 = {ROYAL, MUSEUM, WAR_DEPT, LIBRARY}
+local laneGovPlan = {
+    moonshot = {WIDE, SPIES, SPIES, ROYAL},
+    tourist = {WIDE, SPIES, BIBLIO, MUSEUM},
+    holy = {TALL, FAITH_GOV, FAITH_GOV, MUSEUM},
+    swing = {WIDE, CITYSTATES, CITYSTATES, ROYAL},
+    siege = {CONQUEST, SPIES, SPIES, WAR_DEPT},
+    score = {WIDE, SPIES, BIBLIO, MUSEUM},
+}
+for lane, want in pairs(laneGovPlan) do
+    gets({has = {PLAZA}, can = allT1}, {lane = lane, count = 5}, want[1])
+    gets({has = {PLAZA}, built = {want[1]}, can = allT2}, {lane = lane, count = 5}, want[2])
+    gets({has = {PLAZA}, built = {want[1]}, can = allT2WithSweden}, {lane = lane, count = 5}, want[3])
+    gets({has = {PLAZA}, built = {want[1], want[2]}, can = allT3}, {lane = lane, count = 5}, want[4])
+    -- Once all 3 tiers are built, fall through to normal buildings.
+    gets({has = {PLAZA}, built = {want[1], want[2], want[4]}, can = {WIDE, SPIES, ROYAL, LIBRARY}}, {lane = lane}, LIBRARY)
+end
+-- Wide empires (>= 8 cities) switch Tier 1 to Audience Chamber (`BUILDING_GOV_TALL`), except `siege`.
+for _, lane in ipairs({"moonshot", "tourist", "swing", "score"}) do
+    gets({has = {PLAZA}, can = allT1}, {lane = lane, count = 8}, TALL)
+end
+gets({has = {PLAZA}, can = allT1}, {lane = "siege", count = 8}, CONQUEST)
+gets({has = {PLAZA}, can = allT1}, {lane = "holy", count = 4}, TALL)
+
+-- Tier mutual exclusion and prerequisite ordering: any built Tier N satisfies Tier N,
+-- and missing Tier N never skips ahead to Tier N+1.
+gets({has = {PLAZA}, built = {TALL}, can = {WIDE, SPIES}}, {lane = "moonshot"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE}, can = {CONQUEST, SPIES}}, {lane = "siege"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE, BIBLIO}, can = {SPIES, ROYAL}}, {lane = "moonshot"}, ROYAL)
+gets({has = {PLAZA}, built = {WIDE, FAITH_GOV}, can = {CITYSTATES, ROYAL}}, {lane = "swing"}, ROYAL)
+gets({has = {PLAZA}, built = {}, can = {SPIES, ROYAL, LIBRARY}}, {lane = "moonshot"}, LIBRARY)
+gets({has = {PLAZA}, built = {WIDE}, can = {ROYAL, LIBRARY}}, {lane = "moonshot"}, LIBRARY)
+-- Never re-order or cancel a Plaza building already under construction (even a non-preferred one).
+for _, inProgress in ipairs({WIDE, TALL, CONQUEST, SPIES, ROYAL}) do
+    gets({has = {PLAZA}, now = inProgress, can = {WIDE, SPIES, ROYAL, LIBRARY}}, {lane = "moonshot"}, nil)
+end
+
+-- Base Game (`RULESET_STANDARD`): `DISTRICT_GOVERNMENT` is absent -> graceful no-op, zero Lua errors.
+local savedPlaza = info.Districts[PLAZA]
+info.Districts[PLAZA] = nil
+gets({can = {LIBRARY}, tiles = {1}}, {lane = "moonshot"}, LIBRARY)
+gets({can = {CAMPUS}, tiles = {1, 2}}, {lane = "moonshot"}, CAMPUS .. " 2")
+info.Districts[PLAZA] = savedPlaza
+-- Rise & Fall (`RULESET_EXPANSION_1`): `BUILDING_QUEENS_BIBLIOTHEQUE` is absent -> falls back cleanly to SPIES.
+local savedBiblio = info.Buildings[BIBLIO]
+info.Buildings[BIBLIO] = nil
+gets({has = {PLAZA}, built = {WIDE}, can = {SPIES, LIBRARY}}, {lane = "tourist"}, SPIES)
+gets({has = {PLAZA}, built = {WIDE}, can = {SPIES, LIBRARY}}, {lane = "score"}, SPIES)
+info.Buildings[BIBLIO] = savedBiblio
+
 print("ok: city orders")

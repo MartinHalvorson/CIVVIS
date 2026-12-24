@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""A turn is drawn in two pictures, and the globe turns in both.
+"""A turn is drawn in two pictures, a heavy one in three, and the globe turns in each.
 
 Every turn the exhibition plays is still shown in one complete picture before
-the next is asked for (docs/SPECTATOR_DEPLOY.md): the second. What is checked
+the next is asked for (docs/SPECTATOR_DEPLOY.md): the last. What is checked
 here is the page's own frame loop, driven a refresh at a time: which turns are
-taken in two, that none is acknowledged before its panels are drawn, that a
+taken in two or three, that none is acknowledged before its panels are drawn, that a
 world let go of in between is not completed, and that the globe is owed a
 picture in each refresh that has room for one.
 """
@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import unittest
 
-APP = (Path(__file__).resolve().parents[1] / "web" / "assets" / "app.js").read_text(encoding="utf-8")
+ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
+APP = (ASSETS / "app.js").read_text(encoding="utf-8")
+DEBUGGER = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
 
 
 def cut(begin, end):
@@ -39,11 +41,16 @@ let state = {seed: 1, turn: 0}, specPending = null, specRestUntil = 0, lastSpecF
 let turnGivesWayUntil = 0, lastIdleDraw = 0, lastMiniDraw = 0, dragOwesPaint = false, renderOwesMapPaint = false, drawCost = 2;
 const HAND_TURN_WAIT = 2, HAND_TURN_WAIT_MS = 400, HAND_ON_CAMERA_MS = 150, SPEC = true;
 const handOnCamera = () => false, samePausedSnapshot = () => false, heldFinishedWorld = () => 0, adoptTiles = () => {};
-let MAP = 20, PANELS = 20, turn = 0;
+let MAP = 11, SIDES = 0, PANELS = 10, turn = 0;
 const paint = (what, ms) => { if (broken === what) throw new Error(what); said.push(what); clock += ms; };
-const draw = () => paint('map', MAP), drawMini = () => {}, drawPlayerHud = () => paint('panels', PANELS), drawSide = () => {}, drawSoloHud = () => {};
+const draw = () => paint('map', MAP), drawMini = () => { minis++; }, drawSoloHud = () => { solos++; }, drawSide = () => paint('side', SIDES);
+const drawPlayerHud = () => { if (!trackerIsDrawn) drawVictoryTracker(); paint('panels', PANELS); }, drawVictoryTracker = () => { trackers++; };
+let minis = 0, solos = 0, trackers = 0, kept = [], away = false;
+const mapFocusIsKept = () => true, mapFocusBounds = () => 'bounds', mapFocusWorldIn = bounds => 'ground in ' + bounds, reframeIfMapFocusBoundsChanged = (...was) => kept.push(was.join());
+const phonePanelsAway = () => away;
 const drawUbar = () => {}, drawQuickDeals = () => {}, drawCaptureChoice = () => {}, refreshTileTip = () => {};
-const gameFinished = st => !!st.over, finishTurnPicture = st => said.push('turn ' + st.turn + ' complete');
+const gameFinished = st => !!st.over;
+let finishTurnPicture = st => said.push('turn ' + st.turn + ' complete');
 const specFetch = () => { asked++; said.push('ask'); specPending = {seed: 1, turn: ++turn, ...give}; };
 let give = {};
 // The end of the page's own `render`, for a turn of a world already on screen.
@@ -52,16 +59,17 @@ const render = st => {
   const newWorld = st.seed !== state.seed, viewChanged = !!st.viewChanged; state = st;
 """
 STAGE += cut("  if (mapFirst && SPEC", "\n") + r"""
-  drawPlayerHud(); draw(); finishTurnPicture(st);
+  drawSoloHud(); drawSide(); drawPlayerHud(); draw(); drawMini(); finishTurnPicture(st);
 };
-""" + function("paintTurnMapFirst") + function("paintTurnPanels")
+""" + function("paintTurnMapFirst") + function("paintTurnSides") + function("paintTurnPanels")
 # A refresh: the loop's own frame, then the globe's, as `animTick` reads its clock.
 STAGE_END = r"""
 let globes = 0;
+const settled = () => { while (panelsOwed) refresh(); };
 const refresh = (ms = 16.7) => {
   const now = clock; said = []; next(now);
   if (now - lastIdleDraw > 15) { globes++; lastIdleDraw = now; clock += drawCost; }
-  clock = Math.max(clock, now + ms); return said.join(', ');
+  clock = Math.max(clock, now + ms); return said.join(', ').replace('side, panels', 'panels');
 };
 """
 
@@ -104,10 +112,30 @@ const whole = why => { refresh(); refresh(); refresh(); const did = refresh(); a
 const settle = () => { while (panelsOwed) refresh(); };
 refresh(); refresh(); refresh();
 drawCost = 30; settle(); whole('a globe that costs as much as a third of the turn'); drawCost = 2;
-window.CIVVIS_PAGE_MODE = 'fronts'; settle(); whole('another page draws on what render leaves'); window.CIVVIS_PAGE_MODE = 'watch';
+window.CIVVIS_PAGE_MODE = 'strange'; settle(); whole('another page draws on what render leaves'); window.CIVVIS_PAGE_MODE = 'watch';
 give = {over: true}; settle(); whole('a finished world'); give = {viewChanged: true}; settle(); whole('another view'); give = {};
 settle(); refresh(); refresh(); settle();
 assert.match(refresh(), /^map$/, 'and a watched world is again');
+""")
+
+    def test_three_fronts_adds_its_panel_to_the_complete_picture(self):
+        """Its news is what changed since the last frame, so each turn is read once, and before the next is asked for."""
+        start = DEBUGGER.index("  const finishPicture = finishTurnPicture;\n")
+        panel = DEBUGGER[start:DEBUGGER.index("\n  };\n", start) + len("\n  };\n")]
+        self.run_page("window.CIVVIS_PAGE_MODE = 'fronts';\n"
+                      "const frontsRead = () => said.push('news'), frontsDraw = () => paint('fronts', 3);\n" + panel + r"""
+MAP = PANELS = 8;
+assert.equal(refresh(), 'panels, map, turn 1 complete, news, fronts, ask', 'a whole picture has it');
+for (let i = 2; i < 20; i++) {
+  assert.equal(refresh(), 'map');
+  assert.equal(refresh(), `panels, turn ${i} complete, news, fronts, ask`);
+}
+MAP = 20; SIDES = 12; PANELS = 14; do refresh(); while (turnCost < 40 || panelsOwed);
+assert.equal(refresh(), 'map'); assert.equal(refresh(), 'side');
+assert.match(refresh(), /^panels, turn \d+ complete, news, fronts, ask$/, 'and the last of three');
+console.error = () => said.push('told'); broken = 'fronts';
+assert.equal(refresh(), 'map'); assert.equal(refresh(), 'side');
+assert.match(refresh(), /^panels, turn \d+ complete, news, told, ask$/, 'a panel that fails does not hold the turn');
 """)
 
     def test_a_world_let_go_of_in_between_is_not_completed(self):
@@ -122,7 +150,7 @@ assert.equal(panelsOwed, null, 'a whole picture since then has the panels');
     def test_panels_that_fail_ask_for_the_world_again_and_whole(self):
         self.run_page(r"""
 refresh(); assert.equal(refresh(), 'map');
-broken = 'panels'; assert.equal(refresh(), 'ask'); assert.equal(tileStore, null);
+broken = 'panels'; assert.equal(refresh(), 'side, ask'); assert.equal(tileStore, null);
 broken = ''; assert.match(refresh(), /map/);
 """)
 
@@ -136,7 +164,45 @@ on.click(); assert.equal(refresh(), 'panels, turn 2 complete, ask', 'and the tur
     def test_what_turns_take_from_a_hand_counts_both_pictures(self):
         self.run_page(r"""
 refresh(); refresh(); refresh();
-assert.equal(turnCost, 40); assert.ok(turnGivesWayUntil >= clock - 16.7 - 2 + 80 - 1);
+assert.equal(turnCost, 21); assert.ok(turnGivesWayUntil >= clock - 16.7 - 2 + 42 - 1);
+""")
+
+    def test_a_heavy_turn_takes_three_and_each_thing_is_drawn_once(self):
+        self.run_page(r"""
+MAP = 20; SIDES = 12; PANELS = 14; refresh();
+for (let i = 2; i < 40; i++) {
+  globes = minis = solos = trackers = 0; kept = [];
+  assert.equal(refresh(), 'map');
+  assert.deepEqual([globes, minis, turnCost], [0, 0, 20], 'the map alone');
+  assert.equal(refresh(), 'side', 'nothing is acknowledged, and nothing asked for');
+  assert.deepEqual([globes, minis, solos, trackers], [1, 1, 1, 1]);
+  assert.deepEqual(kept, ['bounds,ground in bounds'], 'the ground stays put where the tracker changes its size');
+  assert.equal(refresh(), `panels, turn ${i} complete, ask`);
+  assert.deepEqual([globes, minis, solos, trackers, Math.round(turnCost)], [2, 1, 1, 1, 46]);
+  assert.equal(trackerIsDrawn, false, 'whoever draws the standings next draws the tracker with them');
+}
+MAP = 6; SIDES = 0; PANELS = 6; settled(); refresh(); settled(); refresh(); settled();
+for (let i = 0; i < 4; i++) {
+  minis = solos = trackers = 0; assert.equal(refresh(), 'map'); assert.equal(minis, 1);
+  assert.match(refresh(), /^panels, turn/); assert.deepEqual([minis, solos, trackers], [1, 1, 1], 'two pictures again, and nothing left out');
+}
+""")
+
+    def test_three_pictures_let_go_of_broken_and_pressed_upon(self):
+        self.run_page(r"""
+MAP = 20; SIDES = 12; PANELS = 14;
+// To the first picture of a turn that takes three: the cost of the turn before says so.
+const begun = () => { settled(); do refresh(); while (!panelsOwed); settled(); assert.equal(refresh(), 'map'); };
+begun(); state = null; assert.equal(refresh(), 'ask', 'no world, no sides'); state = {seed: 1, turn: 3};
+begun(); assert.equal(refresh(), 'side'); state = null; assert.equal(refresh(), 'ask', 'nor its standings'); state = {seed: 1, turn: 3};
+begun(); broken = 'side'; assert.equal(refresh(), 'ask'); assert.equal(tileStore, null); assert.equal(panelsOwed, null); broken = '';
+begun(); assert.equal(refresh(), 'side');
+on.click(); assert.equal(refresh(), '', 'the picture after a press is its own');
+on.click(); assert.match(refresh(), /^panels, turn \d+ complete, ask$/);
+begun(); assert.equal(refresh(), 'side'); render({seed: 1, turn: 99}); assert.equal(panelsOwed, null);
+begun(); trackers = 0; render({seed: 1, turn: 100}); assert.equal(trackers, 1, 'a whole picture has its own tracker');
+window.CIVVIS_PHONE_STAGE = away = true;
+begun(); trackers = 0; assert.equal(refresh(), 'side'); assert.equal(trackers, 0, 'put away on a phone');
 """)
 
 
@@ -156,6 +222,11 @@ class TheRestOfThePage(unittest.TestCase):
         two = calls(function("paintTurnMapFirst")) + calls(function("paintTurnPanels"))
         self.assertEqual(sorted(one), sorted(two))
         self.assertEqual([call for call in one if call not in ("draw", "drawMini")], two[2:])
+        # Of three, the second draws what the other two leave out, and the tracker ahead of the standings.
+        self.assertIn("  draw(); if (!sidesOwed) drawMini();\n", function("paintTurnMapFirst"))
+        self.assertIn("  if (!sidesDrawn) { drawSoloHud(); drawSide(false); }\n", function("paintTurnPanels"))
+        self.assertIn("  if (!trackerIsDrawn) drawVictoryTracker();\n", function("drawPlayerHud"))
+        self.assertEqual(calls(function("paintTurnSides")), ["drawMini", "drawSoloHud", "drawSide", "drawVictoryTracker"])
 
     def test_a_turn_is_claimed_as_painted_in_one_place(self):
         self.assertEqual(APP.count("paintedFrame = {seed:st.seed, turn:st.turn,"), 1)
@@ -169,6 +240,17 @@ class TheRestOfThePage(unittest.TestCase):
         self.assertEqual(out[:2], [1, 1])
         self.assertAlmostEqual(out[2], 5 / 3)
         self.assertAlmostEqual(out[-1], 2, 2)
+
+    @unittest.skipUnless(shutil.which("node"), "needs node to run the viewer")
+    def test_one_costly_picture_does_not_put_turns_back_into_one_lump(self):
+        script = "let drawCost = 8, drawCosts = 0;" + cut("function noteDrawCost(", "\n") + \
+            "const play = (times, ...ms) => { let most = 0; for (let i = 0; i < times; i++) for (const one of ms) { noteDrawCost(one); most = Math.max(most, drawCost); } return most; };" \
+            "console.log(JSON.stringify([play(20, 4), play(1, 50, 4), play(20, 17, 4, 4), play(20, 40)]));"
+        steady, once, one_in_three, slow = json.loads(subprocess.run(["node", "-"], input=script, text=True, capture_output=True, check=True).stdout)
+        self.assertEqual(steady, 4)
+        self.assertLess(once, 5, "ground painted anew once, in 50 ms, is not what a picture costs")
+        self.assertLess(one_in_three, 9, "nor are the marks, one picture in three")
+        self.assertGreater(slow, 35, "a page whose every picture is slow is found out")
 
 
 if __name__ == "__main__":

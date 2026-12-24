@@ -94,7 +94,7 @@ impl AdvancedAi {
             .collect();
         bands.sort_by_key_shared(|(id, _)| *id);
         for (band, at) in bands {
-            if !g.units.contains_key(&band) {
+            if g.units.get(&band).is_none_or(|unit| unit.pos != at) {
                 continue;
             }
             let mut candidates: Vec<(i32, u32)> = g
@@ -124,7 +124,9 @@ impl AdvancedAi {
                     continue;
                 };
                 let owner = g.units[&band].owner;
-                if g.apply(pid, &step).is_err() || g.units.contains_key(&band) {
+                if g.apply(pid, &step).is_err()
+                    || g.units.get(&band).is_some_and(|unit| unit.pos == at)
+                {
                     continue;
                 }
                 hunters.insert(uid);
@@ -144,14 +146,15 @@ impl AdvancedAi {
     }
 
     /// The walk onto the band's tile, simulated: it must land there, the band
-    /// must be gone, and the hunter must not stand in reach of half its
-    /// health.
+    /// must be displaced (retreated to its nearest friendly city per
+    /// `CanRetreatWhenCaptured="True"`, or removed if its owner holds no city),
+    /// and the hunter must not stand in reach of half its health.
     fn band_hunt_step(g: &Game, pid: usize, uid: u32, band: u32, at: Pos) -> Option<Action> {
         let mut board = g.speculative_clone();
         let step = Action::MoveTo { unit: uid, to: at };
         if board.apply(pid, &step).is_err()
             || board.units.get(&uid).is_none_or(|unit| unit.pos != at)
-            || board.units.contains_key(&band)
+            || board.units.get(&band).is_some_and(|unit| unit.pos == at)
         {
             return None;
         }

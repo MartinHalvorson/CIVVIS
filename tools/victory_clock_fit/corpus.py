@@ -19,6 +19,8 @@ REGIME_ROAD = {
     "religion": "religious", "religion_open": "religious",
     "diplomacy": "diplomatic", "diplomacy_open": "diplomatic",
     "domination": "domination",
+    "science_unseen": "science",
+    "science_unmet": "science",
 }
 # The speed every clock is fitted at; see FITTED_TURN_LIMIT in learned_clock.rs.
 FITTED_TURN_LIMIT = 250.0
@@ -27,6 +29,13 @@ LOG_OFFSET = 3.0
 # against the fitted speed's (as a logarithm) and the difficulty's rung. `TABLE_READINGS` and
 # `Seat::read` in learned_clock.rs.
 SHAPE = ["seats", "pace", "level"]
+# And after the shape, the game's setup where a player can set it otherwise and how far the
+# seat is in what that asks of it: the era the game began in, how many sizes larger its map is
+# than its majors are dealt, the victory types a winner needs past one, the allies on the
+# seat's team, and the victory types the seat has finished short of winning.
+# `SETUP_READINGS` and `setup` in learned_clock.rs. Every one is nought in a game set up as
+# dealt.
+SETUP = ["start_era", "map_size_step", "victories_past_one", "allies", "banked"]
 LEVELS = ["settler", "chieftain", "warlord", "prince", "king", "emperor", "immortal", "deity"]
 # The shape the first fit was made at and a first visit to the site opens on.
 STOCK = (6, 250, "prince")
@@ -38,6 +47,12 @@ STOCK = (6, 250, "prince")
 DOMINATION = ["frac", "left", "cities", "score_share", "held", "remaining", "travel", "power",
               "edge", "power_share", "capture", "breach", "walls", "wars", "taken", "clock_flat",
               "alive"]
+# The readings of a Science road read from no city of the seat's (`unseen_science` in
+# learned_clock.rs), for games a build exported before it read them: they have no row of it.
+UNSEEN = ["frac", "left", "cities_reported", "score_share", "science", "known", "science_growth",
+          "done", "research_flat", "research_grown", "tree_flat", "tree_grown"]
+# ... and of a rival a mirror has not met (`unmet_science`): the turn, and nothing of the rival.
+UNMET = ["frac", "left"]
 # `Game::standard_duration(20)` at each speed: the turns the planner allows a capital.
 CAPITAL_TURNS = {"online": 14, "quick": 18, "standard": 20, "epic": 25, "marathon": 40}
 MAX_CLOCK_TURNS = 10_000.0
@@ -114,9 +129,22 @@ class Corpus:
         self.shown = []          # per sample: the clocks the exporting build would show; None
                                  # from a build that did not write them
         self.enabled = []        # per sample: road enabled in this game
+        self.crowned = []        # per sample: the seat's score is the top of the table, every
+                                 # living rival counted (`last_turn::tops_the_table`)
+        self.done = []           # per sample: by road, the turn the seat finished it short of
+                                 # winning (a game that asks more than one of its winner); -1
         self.rows = {name: {"sample": [], "x": []} for name in REGIME_ROAD}
+        # What a regime is taught from besides: its readings of a seat that another regime of
+        # the same road is read by (a probe's `taught`). A fit learns from these rows and
+        # gives none of them a clock.
+        self.taught = {name: {"sample": [], "x": []} for name in REGIME_ROAD}
+        self.unread = 0          # mirrored games left out for having no reading at all
 
     def add_file(self, path):
+        # A replay writes each game as it finishes, several at a time, so the order of its
+        # lines is the order of that run. Mirrored games are read in the order of their
+        # names instead: the same games make the same record however they were replayed.
+        mirrored = []
         with open(path) as handle:
             for line in handle:
                 line = line.strip()
@@ -126,16 +154,39 @@ class Corpus:
                     game = json.loads(line)
                 except json.JSONDecodeError:
                     continue            # a game cut short by a stopped export
-                self.add_game(game)
+                if game.get("source") == "host-replay":
+                    mirrored.append(game)
+                else:
+                    self.add_game(game)
+        for game in sorted(mirrored, key=lambda game: str(game.get("run", ""))):
+            self.add_game(game)
 
     def add_game(self, game):
-        if game.get("schema") == "civvis-odds-v1" and game.get("source") == "host-replay":
+        # A mirrored game is read as one set up as dealt, whatever its board: no fit reads a
+        # mirror's setup, and its header does not hold one.
+        mirrored = game.get("schema") == "civvis-odds-v1" and game.get("source") == "host-replay"
+        if mirrored and not game.get("samples"):
+            # A game of Civilization VI none of our seats sat in is recorded without its
+            # boards: the mirror has nothing to replay and the standings nothing to show. It
+            # is no game of the corpus, or every count of games would be padded with it.
+            self.unread += 1
+            return
+        if mirrored:
             game = hosted(game)
         if game.get("schema") != "civvis-clock-v2":
             raise SystemExit(f"unexpected schema {game.get('schema')!r}")
         # A build from before the shape was a reading left it out: it is the same for every
         # row of a game and is in the game's own header, so it is added here.
         names = game["reading_names"]
+        # A build from before the setup was a reading left that out too: the game's header
+        # has all of it but the roads a seat has banked, which only a game that asks more
+        # than one victory of its winner can have.
+        setupless = not all(regime[-len(SETUP):] == SETUP for regime in names.values())
+        if not setupless:
+            names = {regime: listed[:-len(SETUP)] for regime, listed in names.items()}
+        elif (game.get("required_victories") or 1) > 1:
+            raise SystemExit("a game that asks more than one victory of its winner, exported "
+                             "before the roads a seat had banked were read")
         shapeless = not all(regime[-len(SHAPE):] == SHAPE for regime in names.values())
         if shapeless:
             names = {regime: listed + SHAPE for regime, listed in names.items()}
@@ -143,6 +194,14 @@ class Corpus:
         marchless = "domination" not in names
         if marchless:
             names = dict(names, domination=DOMINATION + SHAPE)
+        # ... and one from before a Science road was read without a city of the seat's on
+        # the board has no row of that regime.
+        if "science_unseen" not in names:
+            names = dict(names, science_unseen=UNSEEN + SHAPE)
+        # ... and one from before a rival not met was read at all has no row of that one.
+        if "science_unmet" not in names:
+            names = dict(names, science_unmet=UNMET + SHAPE)
+        names = {regime: listed + SETUP for regime, listed in names.items()}
         if self.names is None:
             self.names = names
         elif self.names != names:
@@ -196,9 +255,26 @@ class Corpus:
         if self.pulse:
             self.games[-1]["pulse"] = np.array(game["pulse"], dtype=np.float32)
         table = shape(len(majors), pace, game["difficulty"])
+        made = self.games[-1]
+        # The setup as a seat reads it (`setup` in learned_clock.rs). The seats are dealt
+        # round the teams in turn: a seat's allies are the other seats of its turn, as many
+        # for every seat where the teams divide the table, and one more for the first teams
+        # where they do not.
+        teams = made["teams"]
+        allies = [float(sum(other % teams == seat % teams for other in range(len(majors))) - 1)
+                  if teams else 0.0 for seat in range(len(majors))]
+        dealt = [float(made["era"]), float(made["size"]), float(made["need"] - 1)]
+        # The turn each seat finished a road short of winning; the road the game was won by
+        # is the winner's own end, not one of these.
+        banked = np.full((len(majors), len(ROADS)), -1)
+        for pid, roads in (game.get("banked_on") or {}).items():
+            for road, turn in roads.items():
+                if road in ROAD and not (int(pid) == game.get("winner") and road == game["victory"]):
+                    banked[majors.index(int(pid)), ROAD[road]] = turn
         for sample in game["samples"]:
             turn = sample["turn"]
             for seat, probe in enumerate(sample["seats"]):
+                setup = dealt + [allies[seat], 0.0]
                 sid = len(self.sample["game"])
                 self.sample["game"].append(index)
                 self.sample["seat"].append(seat)
@@ -209,6 +285,16 @@ class Corpus:
                 self.sample["won"].append(majors[seat] in winners)
                 self.sample["alive"].append(bool(probe["alive"]))
                 self.enabled.append(enabled)
+                # The top score of the table: the seat's own against the best of every
+                # living rival's. A build from before the probe wrote the two is read by
+                # the forecaster's own Score clock, which the top score has once it has
+                # met every rival.
+                standing = probe.get("score")
+                top = (standing[0] >= max(standing[1], 1) if standing else
+                       any(road == "score" and remaining is not None
+                           for road, remaining, _ in probe["published"]))
+                self.crowned.append(bool(probe["alive"]) and bool(top))
+                self.done.append(banked[seat])
                 clocks = np.full(len(ROADS), np.nan)
                 for road, remaining, _ in probe["published"]:
                     if remaining is not None:
@@ -227,16 +313,38 @@ class Corpus:
                     self.shown.append(clocks)
                 else:
                     self.shown.append(None)
+                def whole(values):
+                    """A regime's readings with the table's shape and the setup at their end."""
+                    if shapeless:
+                        values = values + table
+                    if setupless:
+                        return values + setup
+                    if mirrored:
+                        return values[:-len(SETUP)] + setup
+                    if values[-len(SETUP):-1] != setup[:-1]:
+                        raise SystemExit(f"seed {game['seed']}: the setup the build read is not "
+                                         f"its header's: {values[-len(SETUP):]} for {setup}")
+                    return values
+
                 for regime, values in probe["readings"]:
                     self.rows[regime]["sample"].append(sid)
-                    self.rows[regime]["x"].append(values + table if shapeless else values)
+                    self.rows[regime]["x"].append(whole(values))
+                # A mirror reads a rival's Science road from the figures the game reports of
+                # it until it has found a city of the rival's that could launch. The same
+                # figures are read of every seat, and the regime learns from all of them. A
+                # board of the engine's own games shows every seat's cities: a seat there
+                # with no city to launch from is another seat, and teaches nothing.
+                if mirrored:
+                    for regime, values in probe.get("taught", ()):
+                        self.taught[regime]["sample"].append(sid)
+                        self.taught[regime]["x"].append(whole(values))
                 if marchless:
                     shared = next(values[:4] for regime, values in probe["readings"]
                                   if regime.startswith("diplomacy"))
                     values = domination(shared, probe["domination"], game["speed"], pace)
                     if values is not None:
                         self.rows["domination"]["sample"].append(sid)
-                        self.rows["domination"]["x"].append(values + table)
+                        self.rows["domination"]["x"].append(values + table + setup)
 
     def freeze(self):
         for key, values in self.sample.items():
@@ -245,20 +353,25 @@ class Corpus:
         self.fitted = np.array(self.fitted)
         self.shown = None if any(row is None for row in self.shown) else np.array(self.shown)
         self.enabled = np.array(self.enabled)
+        self.crowned = np.array(self.crowned, dtype=bool)
+        self.done = np.array(self.done).reshape(-1, len(ROADS))
         self.victory = np.array([ROAD.get(g["victory"], -1) for g in self.games])
         self.field = np.array([g["field"] for g in self.games])
         self.seed = np.array([g["seed"] for g in self.games])
         self.pool = np.array([g["pool"] for g in self.games])
         self.stock = np.array([(g["players"], g["pace"], g["difficulty"]) == STOCK for g in self.games])
+        # How many victory types a winner needs: one, but where the setup asks more.
+        self.need = np.array([g["need"] for g in self.games])
         # A game given a turn limit of its own is not one the engine publishes a fit for.
         self.own_limit = np.array([g["limit"] != g["pace"] for g in self.games])
         # Nor is one begun in a later era or on another size of map.
         self.own_setup = np.array([g["era"] != 0 or g["size"] != 0 or g["mercy"] or g["need"] > 1
                                    or g["teams"] > 0 for g in self.games])
-        for regime, rows in self.rows.items():
-            rows["sample"] = np.array(rows["sample"], dtype=int)
-            width = len(self.names[regime])
-            rows["x"] = np.array(rows["x"], dtype=float).reshape(-1, width)
+        for kind in (self.rows, self.taught):
+            for regime, rows in kind.items():
+                rows["sample"] = np.array(rows["sample"], dtype=int)
+                width = len(self.names[regime])
+                rows["x"] = np.array(rows["x"], dtype=float).reshape(-1, width)
         return self
 
     # --- what a fit needs -------------------------------------------------------------------
@@ -268,16 +381,24 @@ class Corpus:
     def regime(self, regime):
         """Rows of one regime a clock can learn from: the seat alive, the game still on, the road
         enabled. Returns sample ids, readings, the target, whether the target was observed (the
-        seat won by this road) and each row's game."""
+        seat won by this road) and each row's game. The rows the regime is only taught from
+        (`taught`) are among them, after the rows it gives a clock."""
         rows = self.rows[regime]
+        taught = getattr(self, "taught", {}).get(regime)
+        if taught is not None and len(taught["sample"]):
+            rows = {"sample": np.concatenate([rows["sample"], taught["sample"]]),
+                    "x": np.concatenate([rows["x"], taught["x"]])}
         sid = rows["sample"]
         road = ROAD[REGIME_ROAD[regime]]
         s = self.sample
-        keep = s["alive"][sid] & (s["turn"][sid] < s["end"][sid]) & self.enabled[sid, road]
-        sid, x = sid[keep], rows["x"][keep]
-        left = (s["end"][sid] - s["turn"][sid]) / self.stretch(sid)
+        # A road its seat finished short of winning ended on that turn, and was won then.
+        done = self.done[sid, road]
+        keep = (s["alive"][sid] & (s["turn"][sid] < s["end"][sid]) & self.enabled[sid, road]
+                & ((done < 0) | (s["turn"][sid] < done)))
+        sid, x, done = sid[keep], rows["x"][keep], done[keep]
+        left = (np.where(done >= 0, done, s["end"][sid]) - s["turn"][sid]) / self.stretch(sid)
         y = np.log(left + LOG_OFFSET)
-        obs = s["won"][sid] & (self.victory[s["game"][sid]] == road)
+        obs = (s["won"][sid] & (self.victory[s["game"][sid]] == road)) | (done >= 0)
         return sid, x, y, obs, s["game"][sid]
 
 

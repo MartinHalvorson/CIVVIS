@@ -1,0 +1,228 @@
+  /* fair-elo: begin
+     The site's one Elo table, on Home, Tournaments and ELO Rankings. Its
+     rules are this file, its markup `table.html` and its script `table.js`,
+     and `beta/elo_page.py` puts the three into each page that names them
+     when the site is built, so a change here is a change on every page. Until 2026-12-23 Home and
+     Tournaments each carried a copy and ELO Rankings had a table of its own
+     (operator: "we should use the format of the elo table on home rather
+     than the elo table under elo rankings. please replace the later table
+     and sync/link the 2 so there is no drift"). (Operator, 2026-12-08: "we should
+     have a noncheating elo
+     section on home as teh default and user can check cheating to include
+     the cheating as well (they can uncheck noncheating if they want) ... 4
+     cols"): one table, a row a player, a column each of the four kinds of
+     game, with the Scale of Cheating before them (2026-12-10: "add scale of
+     cheating to the tpo elo chart too. col before the maps"); over it a
+     switch between the games that rate it, Firaxis play or CIVVIS
+     self-play, and the checks that say which players are listed. A row is
+     tinted by what its player is. On a phone the four kinds of game
+     stand side by side as they do everywhere else. */
+  .fair-elo { display: grid; gap: 8px; min-width: 0; container: fair-elo / inline-size; }
+  .fair-elo[hidden] { display: none; }
+  .fair-elo-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin: 4px 2px 0; }
+  /* Under the heading, which play rates the table and who is listed. */
+  .fair-elo-scale { margin: 1px 0 0; color: var(--muted); font-size: 12px; line-height: 1.35; }
+  .fair-elo-scale:empty { display: none; }
+  /* The switch: Firaxis play or CIVVIS self-play, one pressed. */
+  .fair-elo-play { display: inline-flex; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.2); }
+  .fair-elo-play button { min-height: 30px; margin: 0; padding: 0 13px; border: 0; background: var(--panel); color: var(--muted); font: inherit; font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; transition: background 140ms ease, color 140ms ease; }
+  .fair-elo-play button + button { border-left: 1px solid var(--border); }
+  .fair-elo-play button:hover { background: var(--panel-raised); color: var(--text); }
+  .fair-elo-play button[aria-pressed="true"] { background: linear-gradient(180deg, #2e4d68 0%, #243c52 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(168, 216, 245, 0.22); }
+  .fair-elo-play button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .fair-elo-checks { display: flex; flex-wrap: wrap; gap: 6px 8px; margin: 0; padding: 0; border: 0; }
+  .fair-elo-checks label { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 11px 0 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 600; line-height: 1; cursor: pointer; user-select: none; transition: border-color 140ms ease, background 140ms ease, color 140ms ease; }
+  .fair-elo-checks label:hover { border-color: var(--border-strong); background: var(--panel-raised); color: var(--text); }
+  .fair-elo-checks label:has(input:checked) { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: color-mix(in srgb, var(--accent) 10%, var(--panel)); color: #fff; }
+  .fair-elo-checks label:has(input:focus-visible) { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .fair-elo-checks input { width: 15px; height: 15px; margin: 0; accent-color: var(--accent); cursor: pointer; }
+  .fair-elo-sub { margin: 0 2px; color: var(--faint); font-size: 12px; line-height: 1.45; }
+  .fair-elo-sub b { display: block; color: var(--text); font-size: 13px; font-weight: 600; }
+  /* The table's card. It is no wider than the block whatever the page
+     gives it to stand in, so a table wider than it scrolls inside it. */
+  .fair-elo-card { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 6px 8px 8px; }
+  .fair-elo-scroll { min-width: 0; overflow-x: auto; }
+  .fair-elo-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+  .fair-elo-table th, .fair-elo-table td { padding: 0 6px; white-space: nowrap; }
+  .fair-elo-table thead th { padding-top: 6px; padding-bottom: 7px; color: var(--muted); font-size: 11.5px; font-weight: 600; line-height: 1.25; text-align: right; vertical-align: bottom; }
+  .fair-elo-table thead th.is-ident { text-align: left; }
+  .fair-elo-table thead th[data-fair-col] { width: 17%; }
+  .fair-elo-table thead th small { display: block; color: var(--faint); font-size: 10.5px; font-weight: 400; }
+  .fair-elo-table thead th button { display: inline-block; margin: 0; padding: 2px 0; border: 0; background: none; color: inherit; font: inherit; text-align: inherit; cursor: pointer; transition: color 120ms ease; }
+  .fair-elo-table thead th button:hover, .fair-elo-table thead th[aria-sort] button { color: #fff; }
+  .fair-elo-table thead th button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .fair-elo-table thead th[aria-sort] button b { color: #fff; font-size: 12.5px; font-weight: 800; }
+  .fair-elo-table thead th[aria-sort] button b::after { content: " \25BE"; color: var(--accent); }
+  .fair-elo-table thead th[aria-sort] button small { color: color-mix(in srgb, var(--accent) 45%, var(--muted)); }
+  .fair-elo-table thead th button b { font-weight: 600; }
+  .fair-elo-table thead th button i { font-style: normal; }
+  .fair-elo-table .fair-elo-kinds { display: none; }
+  .fair-elo-table .fair-elo-kinds td { height: 0; border: 0; }
+  .fair-elo-table .fair-elo-kinds th { padding-bottom: 0; color: var(--text); text-align: center; }
+  .fair-elo-table .fair-elo-kinds span { display: block; padding-bottom: 3px; border-bottom: 1px solid var(--border-strong); }
+  .fair-elo-name span { white-space: nowrap; }
+  .fair-elo-name wbr { display: none; }
+  .fair-elo-table td { height: 32px; border-top: 1px solid color-mix(in srgb, var(--border) 82%, transparent); background: var(--fair-ink, transparent); }
+  .fair-elo-table tr.is-agent { --fair-ink: color-mix(in srgb, #74cbff 28%, transparent); }
+  .fair-elo-table tr.is-agent td.is-ident { color: #bfe9ff; }
+  .fair-elo-table tr.is-agent td.is-ident small { color: #96cde8; }
+  .fair-elo-table tr.is-level { --fair-ink: color-mix(in srgb, #f0be40 24%, transparent); }
+  .fair-elo-table tr.is-level td.is-ident { color: #f6dc8a; }
+  .fair-elo-table tr.is-level td.is-ident small { color: #d8c690; }
+  .fair-elo-table tr.is-mod { --fair-ink: color-mix(in srgb, #a78bfa 16%, transparent); }
+  .fair-elo-table tr.is-mod td.is-ident { color: #d8c8ff; }
+  .fair-elo-table tr.is-mod td.is-ident small { color: #b3a4d9; }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] { --fair-ink: color-mix(in srgb, #38c958 22%, transparent); }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] td.is-ident { color: #a3f0b3; }
+  .fair-elo-table tr.is-mod[data-mod="real-strategy"] td.is-ident small { color: #85c795; }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] { --fair-ink: color-mix(in srgb, #ff8826 26%, transparent); }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] td.is-ident { color: #ffc48a; }
+  .fair-elo-table tr.is-mod[data-mod="ai-plus"] td.is-ident small { color: #d9a87c; }
+  .fair-elo-table tr.is-person, .fair-elo-table tr.is-centaur { --fair-ink: color-mix(in srgb, var(--accent) 16%, transparent); }
+  .fair-elo-table .is-n { width: 1%; color: var(--faint); font-size: 11.5px; text-align: center; }
+  .fair-elo-table .fair-elo-medal {
+    position: relative; display: inline-grid; place-items: center;
+    width: 18px; height: 18px; margin-top: 3px; border-radius: 50%;
+    font-size: 10.5px; font-weight: 800; line-height: 1; vertical-align: middle;
+  }
+  .fair-elo-table .fair-elo-medal::before {
+    content: ""; position: absolute; top: -3px; left: 50%; width: 9px; height: 4px;
+    transform: translateX(-50%);
+    clip-path: polygon(0 0, 42% 0, 50% 65%, 58% 0, 100% 0, 74% 100%, 26% 100%);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold {
+    background: radial-gradient(circle at 32% 28%, #fff4b8 0%, #f5c542 45%, #b57c10 100%);
+    color: #2c1900; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.7), 0 0 0 1px #e2ab2c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-gold::before { background: #d64545; }
+  .fair-elo-table .fair-elo-medal.is-silver {
+    background: radial-gradient(circle at 32% 28%, #ffffff 0%, #d4dce6 48%, #7e8b9c 100%);
+    color: #141c24; box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.8), 0 0 0 1px #b6c2d1, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-silver::before { background: #3b7dd8; }
+  .fair-elo-table .fair-elo-medal.is-bronze {
+    background: radial-gradient(circle at 32% 28%, #f8cfa8 0%, #cd7f32 48%, #7d4212 100%);
+    color: #281002; box-shadow: inset 0 1px 1px rgba(255, 235, 210, 0.6), 0 0 0 1px #bc712c, 0 1px 2px rgba(0, 0, 0, 0.45);
+  }
+  .fair-elo-table .fair-elo-medal.is-bronze::before { background: #2f8f6b; }
+  .fair-elo-table .is-ident { position: sticky; left: 0; z-index: 1; min-width: 150px; color: var(--text); font-weight: 600; text-align: left; }
+  .fair-elo-table td.is-ident { background: linear-gradient(var(--fair-ink, transparent), var(--fair-ink, transparent)), var(--panel); }
+  .fair-elo-table thead th.is-ident { background: var(--panel); }
+  .fair-elo-table td.is-ident small { margin-left: 6px; color: var(--muted); font-size: 11px; font-weight: 400; }
+  .fair-elo-table .is-cheat { width: 1%; color: var(--muted); text-align: left; }
+  .fair-elo-table thead th.is-cheat { width: 5.4em; min-width: 5.4em; white-space: normal; }
+  .fair-elo-table td.is-cheat.is-on { color: #f0a59f; font-size: 11px; font-weight: 700; letter-spacing: 0; white-space: nowrap; }
+  .fair-elo-table td.is-cheat[title] { cursor: help; }
+  /* A player given no bonus says so, a little faint (operator 2026-12-13:
+     "add a somewhat faint (none) to the scale of cheating col for strategies
+     that don't cheat"). */
+  .fair-elo-table td.is-cheat.is-fair { color: color-mix(in srgb, var(--muted) 72%, transparent); font-size: 12px; white-space: nowrap; }
+  .fair-elo-table td.is-value { color: color-mix(in srgb, #fff 82%, var(--muted)); font-weight: 600; text-align: right; }
+  .fair-elo-table td.is-value small { display: inline-block; min-width: 2.9em; margin-left: 3px; color: var(--muted); font-size: 10.5px; font-weight: 400; text-align: left; }
+  /* A margin of error over 200 is white, as its figure is: the figures
+     still uncertain are the ones marked (operator 2026-12-10: "we should
+     highlight elo margins of error over 200 games in white too", and
+     2026-12-13, of the margins on many games that were white until then:
+     "right now we highlight the +- score uncertainty when under the limit,
+     we should highlight the over"); one of 200 or under stays grey. */
+  .fair-elo-table td.is-value small.is-unsure { color: #fff; }
+  .fair-elo-table td.is-value.is-cross { position: relative; font-style: italic; }
+  .fair-elo-table td.is-value.is-cross::after {
+    content: "↗"; position: absolute; top: 2px; right: 2px;
+    color: var(--accent); font-size: 8.5px; font-style: normal; line-height: 1; opacity: 0.72; pointer-events: none;
+  }
+  .fair-elo-table td.is-none { color: var(--faint); font-weight: 400; text-align: right; }
+  .fair-elo-table td.is-none::after { content: ""; display: inline-block; width: calc(2.9em + 3px); }
+  /* The active sort column stands in focus: ~50% larger, extra-bold hero
+     numerals framed inside a subtle accent spotlight lane, while the other
+     columns step back slightly so the ranked figures read at a glance. */
+  .fair-elo-table thead th.is-sorted {
+    border-radius: 4px 4px 0 0;
+    background-image: linear-gradient(180deg, color-mix(in srgb, var(--accent) 18%, transparent), color-mix(in srgb, var(--accent) 8%, transparent));
+    box-shadow: inset 0 2px 0 var(--accent), inset 1px 0 0 color-mix(in srgb, var(--accent) 26%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 26%, transparent);
+  }
+  .fair-elo-table td.is-sorted {
+    background-image: linear-gradient(color-mix(in srgb, var(--accent) 9%, transparent), color-mix(in srgb, var(--accent) 9%, transparent));
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  .fair-elo-table tbody tr:last-child td.is-sorted {
+    border-bottom: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+    border-radius: 0 0 4px 4px;
+  }
+  .fair-elo-table td.is-sorted.is-value {
+    color: #fff; font-size: 19.5px; font-weight: 800; letter-spacing: -0.02em; line-height: 1.1;
+    text-shadow: 0 1px 10px color-mix(in srgb, var(--accent) 28%, transparent);
+  }
+  .fair-elo-table td.is-sorted.is-value small { font-size: 11px; font-weight: 500; letter-spacing: 0; text-shadow: none; vertical-align: 0.08em; }
+  .fair-elo-table td.is-sorted.is-none { font-size: 15px; }
+  .fair-elo-table td.is-sorted.is-none::after { width: calc(2.9 * 11px + 3px); }
+  .fair-elo-table tbody tr:hover td { box-shadow: inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent); }
+  .fair-elo-table tbody tr:hover td.is-sorted {
+    box-shadow: inset 1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset -1px 0 0 color-mix(in srgb, var(--accent) 30%, transparent), inset 0 0 0 999px color-mix(in srgb, #fff 7%, transparent);
+  }
+  /* Under the table, what its marks say: only the marks that are on it. */
+  .fair-elo-key { display: flex; flex-wrap: wrap; gap: 2px 16px; margin: 2px 6px 0; padding: 0; color: var(--faint); font-size: 11.5px; line-height: 1.45; list-style: none; }
+  .fair-elo-key:empty { display: none; }
+  .fair-elo-key b { color: var(--muted); font-weight: 600; }
+  .fair-elo-empty { margin: 10px 8px; color: var(--muted); font-size: 13px; }
+  .fair-elo-empty[hidden] { display: none; }
+  /* A card with less room than the table's one line takes, the left column
+     of Tournaments or a tablet, lets a column's name take more lines and
+     its cells a little less padding, and a card under 774px a little less
+     again, so the four kinds of game stand side by side with nothing to
+     scroll wherever the card is 680px or more: Tournaments' on a 1280px
+     laptop is 690px. A name keeps the width of the figures under it, so it
+     never falls to a word a line. Home's page at its full width has the
+     room, and draws a name on one line. */
+  @container fair-elo (min-width: 680px) and (max-width: 1055px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 6px; }
+    .fair-elo-table thead th button { min-width: 8.5em; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th button small { white-space: normal; text-wrap: balance; }
+  }
+  @container fair-elo (min-width: 680px) and (max-width: 773px) {
+    .fair-elo-table th, .fair-elo-table td { padding: 0 3.5px; }
+    .fair-elo-table thead th button { min-width: 7em; }
+    .fair-elo-table thead th[aria-sort] button b { font-size: 12px; }
+    .fair-elo-table td.is-value small { min-width: 2.6em; margin-left: 2px; }
+    .fair-elo-table td.is-cheat.is-on { font-size: 10px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 17.5px; }
+  }
+  /* A phone, or any card too narrow for the table's one line. Until
+     2026-12-22 the four kinds of game were off its right edge, to be
+     scrolled to: a leaderboard of names with no rating in sight. Now each is
+     a narrow column, its margin of error under its figure, and the three on
+     Continents have that name once, over them. A player's note is under the
+     name, with its stars after it, which are the Scale of Cheating's column
+     everywhere else. */
+  @container fair-elo (max-width: 679px) {
+    .fair-elo-card { padding: 2px 4px 8px; }
+    .fair-elo-table { font-size: 12.5px; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 2px; }
+    .fair-elo-table .is-cheat { display: none; }
+    .fair-elo-table .is-ident { min-width: 0; white-space: normal; line-height: 1.25; }
+    .fair-elo-table td.is-ident small { display: block; margin-left: 0; font-size: 10.5px; }
+    .fair-elo-table td.is-ident small[data-stars]::after { content: " " attr(data-stars); color: #f0a59f; font-weight: 700; }
+    .fair-elo-name wbr { display: inline; }
+    .fair-elo-table .fair-elo-kinds { display: table-row; }
+    .fair-elo-table thead th { padding-top: 4px; font-size: 10.5px; }
+    .fair-elo-table thead th[data-fair-col] { width: 15.5%; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 10.5px; white-space: normal; }
+    .fair-elo-table thead th button b[data-phone]::before { content: attr(data-phone); }
+    .fair-elo-table thead th button i, .fair-elo-table thead th button small { display: none; }
+    .fair-elo-table thead th[aria-sort] button b::after { content: "\A0\25BE"; }
+    .fair-elo-table tbody td { height: 38px; }
+    .fair-elo-table td.is-value { line-height: 1.2; }
+    .fair-elo-table td.is-value small, .fair-elo-table td.is-sorted.is-value small { display: block; min-width: 0; margin-left: 0; font-size: 10.5px; text-align: right; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 15px; }
+    .fair-elo-table td.is-value.is-cross::after { top: auto; right: auto; bottom: 7px; left: 3px; }
+    .fair-elo-table td.is-none::after, .fair-elo-table td.is-sorted.is-none::after { content: none; }
+  }
+  /* The smallest phones. */
+  @container fair-elo (max-width: 339px) {
+    .fair-elo-table { font-size: 11.5px; }
+    .fair-elo-table th, .fair-elo-table td { padding: 0 1.5px; }
+    .fair-elo-table td.is-sorted.is-value { font-size: 13px; }
+    .fair-elo-table thead th button b, .fair-elo-table thead th[aria-sort] button b { font-size: 10px; }
+    .fair-elo-name span { white-space: normal; }
+  }
+  /* fair-elo: end */

@@ -258,6 +258,49 @@ fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
     assert_eq!(g.city_yields(capital).faith, before + 2.0);
 }
 
+/// civvis-t12-20261222T141223Z: Munich's Temple of Artemis and Great Bath each
+/// stood beside the City Center and paid 2, and its Stonehenge beside nothing.
+#[test]
+fn ludwigs_wonders_pay_two_culture_for_each_district_beside_them() {
+    let (mut g, capital, _) = two_cities("Germany", 6);
+    let home = g.cities[&capital].pos;
+    let row = LeaderYields::SwanKing;
+    let culture = |g: &Game| flat(g, row, capital).culture;
+    assert_eq!(g.leader_yields(0, row), None, "Frederick plays by default");
+    led_by(&mut g, "LEADER_LUDWIG");
+    assert_eq!(g.leader_yields(0, row), Some(row));
+
+    let beside = g.nbrs(home)[0];
+    let away = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&at| g.wdist(home, at) == 3 && g.wdist(beside, at) == 3)
+        .unwrap();
+    let without = g.city_yields(capital).culture;
+    for (name, at, paid) in [("great_bath", beside, 2.0), ("stonehenge", away, 2.0)] {
+        let wonders = &mut g.cities.get_mut(&capital).unwrap().wonders;
+        wonders.insert(Name::new(name), at);
+        assert_eq!(culture(&g), paid, "{name}");
+    }
+    assert!(g.city_yields(capital).culture >= without + 2.0);
+
+    // A district beside the Wonder counts as the City Center does, and a
+    // pillaged one does not.
+    let site = g
+        .nbrs(beside)
+        .into_iter()
+        .find(|&at| at != home && at != away)
+        .unwrap();
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    tile.owner_city = Some(capital);
+    assert_eq!(culture(&g), 4.0);
+    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(culture(&g), 2.0);
+}
+
 #[test]
 fn yongle_pays_by_the_citizen_from_ten() {
     let (mut g, capital, _) = two_cities("China", 6);
@@ -327,4 +370,25 @@ fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
         let paid = percent(&g, row, capital);
         assert_eq!((paid.production, paid.total()), (expected, expected));
     }
+}
+
+#[test]
+fn saladin_is_paid_a_tenth_more_in_a_city_with_his_worship_building() {
+    let (mut g, capital, second) = two_cities("Arabia", 6);
+    let row = LeaderYields::of_civ("Arabia").unwrap();
+    assert_eq!(g.leader_yields(0, row), Some(LeaderYields::Saladin));
+    g.players[0].religion = Some("Islam".to_string());
+    g.players[0]
+        .religion_beliefs
+        .push(crate::name!("cathedral"));
+    build(&mut g, capital, "holy_site", 0);
+    assert_eq!(percent(&g, row, capital), all_six(0.0));
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("cathedral"));
+    let paid = percent(&g, row, capital);
+    assert_eq!((paid.science, paid.culture, paid.faith), (10.0, 10.0, 10.0));
+    assert_eq!((paid.food, paid.production, paid.gold), (0.0, 0.0, 0.0));
+    assert_eq!(percent(&g, row, second), all_six(0.0));
+    led_by(&mut g, "LEADER_SALADIN_ALT");
+    assert_eq!(g.leader_yields(0, row), None);
 }

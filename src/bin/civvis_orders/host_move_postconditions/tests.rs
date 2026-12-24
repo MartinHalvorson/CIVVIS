@@ -461,3 +461,57 @@ fn movement_postcondition_does_not_verify_other_verbs() {
         Verdict::Verified
     );
 }
+
+#[test]
+fn builder_and_settler_with_same_turn_work_verify_while_standalone_and_automated_stay_strict() {
+    let mut builder = fixture((15, 7), (16, 6));
+    builder.before.units[0].kind = "UNIT_BUILDER".into();
+    let mut native = callback();
+    native["unit_kind"] = json!("UNIT_BUILDER");
+    let log = arrival_log(&[ledger_seat(), wake(0), native]);
+    let move_order = builder.orders[0].clone();
+
+    // Standalone Builder MOVE_TO remains excluded.
+    assert!(!log.reached(&builder, &move_order, std::slice::from_ref(&move_order)));
+
+    // Paired with a same-turn IMPROVE:* (consuming its last charge): verified.
+    let improve = IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("IMPROVE:IMPROVEMENT_MINE".into()),
+        pos: Some((16, 6)),
+    };
+    assert!(log.reached(
+        &builder,
+        &move_order,
+        &[move_order.clone(), improve.clone()]
+    ));
+
+    // Paired with host-retargeted IMPROVE_AUTOMATED: still rejected.
+    let automated = IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("IMPROVE_AUTOMATED".into()),
+        pos: None,
+    };
+    assert!(!log.reached(
+        &builder,
+        &move_order,
+        &[move_order.clone(), improve, automated]
+    ));
+
+    // Settler paired with FOUND_CITY verifies; standalone Settler stays rejected.
+    let mut settler = fixture((15, 7), (16, 6));
+    settler.before.units[0].kind = "UNIT_SETTLER".into();
+    let mut settler_cb = callback();
+    settler_cb["unit_kind"] = json!("UNIT_SETTLER");
+    let settler_log = arrival_log(&[ledger_seat(), wake(0), settler_cb]);
+    let found = IssuedOrder {
+        kind: "unit".into(),
+        subject: Some(131073),
+        verb: Some("FOUND_CITY".into()),
+        pos: Some((16, 6)),
+    };
+    assert!(!settler_log.reached(&settler, &move_order, std::slice::from_ref(&move_order)));
+    assert!(settler_log.reached(&settler, &move_order, &[move_order.clone(), found]));
+}

@@ -49,8 +49,8 @@ function liveClockReading() {
     hundredths: two(Math.floor(ms / 10) % 100),
   };
 }
-// The time a finished game took, for the second line of its result card
-// (operator 2026-12-23: "Turn N (dot symbol) 9.86s"): the clock's own reading,
+// The time a finished game took, for the first line of its result card
+// (operator 2026-12-23: "maybe have turn|time on top"): the clock's own reading,
 // so the card and the plate never disagree, with the unit a bare number under a
 // minute needs. Null when this page did not time the whole game.
 function liveClockResult() {
@@ -175,6 +175,10 @@ function restoreLiveClock(st) {
 // attribute is not one of the changes it follows, so the fraction can move
 // with every painted frame.
 //
+// Printed text that changes is still laid out again, and a layout starts at the
+// document unless a box on the way up is sealed. So the fraction has a sealed
+// box of its own (`.live-fraction` in index.html): nothing past it is laid out.
+//
 // The seconds are words, and the fitter answered each one with a pass of its
 // own, once a second between turns. A masthead changed every second is never
 // still, so the fitter's rule for a page that is never still fitted all of it
@@ -197,7 +201,8 @@ function paintLiveClock() {
   if (!value) return;
   const {text, hundredths} = liveClockReading();
   if (value.textContent !== text) value.textContent = text;
-  if (value.dataset.hundredths !== hundredths) value.dataset.hundredths = hundredths;
+  const fraction = value.nextElementSibling?.firstElementChild;
+  if (fraction && fraction.dataset.hundredths !== hundredths) fraction.dataset.hundredths = hundredths;
 }
 setInterval(paintLiveClock, 500);
 // The awaited engine has answered. A world is on screen by then or it is not:

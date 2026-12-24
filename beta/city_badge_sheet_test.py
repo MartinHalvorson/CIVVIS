@@ -35,7 +35,7 @@ const context = (scale = 1.25) => {
     drawImage(canvas, ...box) { did.push({what: "stamp", canvas: canvases.indexOf(canvas), box, alpha: g.globalAlpha}); }};
   return g;
 };
-const document = {createElement: () => { const c = {width: 0, height: 0, context: context(), getContext() { return this.context; }}; canvases.push(c); return c; }};
+const document = {createElement: () => { const c = {width: 0, height: 0, context: context(), getContext(kind, asked) { this.inMemory = !!asked?.willReadFrequently; return this.context; }}; canvases.push(c); return c; }};
 const drawCityIcon = (g, x, y, r, color, outline, minor, capital) =>
   g.did.push({what: "icon", x, y, r, color, minor, capital, at: g.at, alpha: g.globalAlpha, blur: g.shadowBlur, away: g.shadowOffsetX});
 let cx = context();
@@ -112,6 +112,17 @@ class EveryPageStampsItsCities(unittest.TestCase):
         self.assertEqual(said(steps), [False, 0])
         self.assertEqual(said(steps, '"memory"'), [True, 1])
 
+    def test_the_minimaps_badges_have_a_sheet_in_memory_as_it_is(self):
+        # The minimap is painted in memory: a badge from a sheet on the graphics processor would be read back for it.
+        out = said("const mini = context(), on = (ctx, color) => drawPlanetMiniCityStamp(ctx, 40, 50, 2.35, color, '#f8edca', false, true);"
+                   "const first = [major(), on(mini, '#c03030'), on(mini, '#c03030'), on(mini, '#30c030'), major(140)];"
+                   "const kinds = [...cityMiniBadgeSheet.places.keys()].map(k => k[0]); let n = 0; while (!cityMiniBadgeSheet.wiped && n < 9999) on(mini, '#' + n++);"
+                   "console.log(JSON.stringify({first, kinds, inMemory: canvases.map(c => c.inMemory), from: [...new Set(mini.did.filter(d => d.what === 'stamp').map(d => d.canvas))],"
+                   "page: cx.did.filter(d => d.what === 'stamp').map(d => d.canvas), left: cityBadgeSheet.places.size, rows: cityBadgeSheet.shelves.size, wiped: cityBadgeSheet.wiped,"
+                   "same: canvases.indexOf(cityBadgeSheet.canvas) + ' ' + canvases.indexOf(cityMiniBadgeSheet.canvas)}))", '"slow"')
+        self.assertEqual(out, {"first": [True] * 5, "kinds": ["m", "m"], "inMemory": [False, True], "from": [1], "page": [0, 0],
+                               "left": 1, "rows": 1, "wiped": 0, "same": "0 1"})
+
     def test_a_lean_page_keeps_its_smaller_sheet_and_pictures(self):
         out = said("major(); console.log(JSON.stringify({side: canvases[0].width, made: canvases[0].context.did.filter(d => d.what === 'icon')}));", '"memory"')
         self.assertEqual(out["side"], 512)
@@ -143,6 +154,18 @@ class EveryPageStampsItsCities(unittest.TestCase):
         self.assertEqual([out["big"], out["none"], out["all"]], [False, 0, True])
         self.assertGreaterEqual(out["wiped"], 1)
         self.assertEqual(out["clears"], [[0, 0, 1024, 1024]] * out["wiped"])
+
+    def test_a_full_sheet_the_overlay_is_to_stamp_from_is_wiped_with_the_next_frame(self):
+        out = said("let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === cityBadgeSheet; }"
+                   "const told = [], ask = i => told.push([major(100, 60, '#0000' + (10 + i)), cityBadgeSheet.wiped]);"
+                   "let room = 0; for (; room < 40 && !cityBadgeSheet.full; room++) { ask(room); held = true; }"
+                   "ask(0); ask(room + 1); held = false; ask(0); held = true; ask(1);"
+                   "console.log(JSON.stringify({told, room, full: cityBadgeSheet.full}));")
+        fit = out["room"] - 1
+        self.assertGreater(fit, 1)
+        # All that fit; one that does not is painted by the page; one that is there is stamped; another is painted.
+        self.assertEqual(out["told"], [[True, 0]] * fit + [[False, 0], [True, 0], [False, 0], [True, 1], [True, 1]])
+        self.assertFalse(out["full"])
 
     def test_the_wonders_sheet_says_its_side(self):
         # `cityBadgeSheetPlace` and `wipeCityBadgeSheet` serve it too, and go by the sheet's own side.

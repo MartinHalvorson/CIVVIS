@@ -23,7 +23,9 @@
 //! setup can: on another size of map than its majors are dealt, from a later
 //! era, or to a turn limit that is not its speed's. `--mercy-rule` (the odds
 //! that end it), `--required-victories` and `--teams` (how many, the seats
-//! dealt round them in turn) play it under the setup's other rules.
+//! dealt round them in turn) play it under the setup's other rules; where a
+//! winner needs more than one victory type, `banked_on` holds the turn each
+//! seat finished each of its roads.
 //!
 //! Fields (`--field`):
 //! - `site`: the world a first visit to civvis.ai opens on, six majors on a
@@ -33,7 +35,8 @@
 //!   city-states, barbarians at Deity), every seat an independent draw of the
 //!   screenable genes around the deployment genome and a target from the
 //!   screen's mix, and the screen's cycle of victory masks.
-use civvis::ai::{AdvancedAi, Ai, BasicAi, VictoryTarget};
+use civvis::ai::player::{parse_targets, target_for, TRAINING_TARGETS};
+use civvis::ai::{AdvancedAi, Ai, BasicAi};
 use civvis::game::{Action, Game, GameOptions, VictoryConditions};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapPoles, MapScript, MapSize, MapTopology};
@@ -98,18 +101,8 @@ fn screen_seat(seed: u64, seat: usize) -> AdvancedAi {
             }
         }
     }
-    let mix = [
-        None,
-        Some(VictoryTarget::Science),
-        Some(VictoryTarget::Culture),
-        Some(VictoryTarget::Religion),
-        Some(VictoryTarget::Diplomacy),
-        Some(VictoryTarget::Domination),
-        Some(VictoryTarget::Score),
-    ];
-    if let Some(target) = civvis::ai::player::target_for(seed, seat, &mix) {
-        ai.retarget(target);
-    }
+    let mix = parse_targets(TRAINING_TARGETS).expect("the standard mix");
+    target_for(seed, seat, &mix).give(&mut ai);
     ai.enable_tournament_ballots();
     ai
 }
@@ -226,7 +219,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(BasicAi::new())
                     } else {
                         let mut ai = AdvancedAi::new();
@@ -238,7 +231,7 @@ fn main() {
             let seats: Vec<usize> = game
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.is_major())
                 .map(|p| p.id)
                 .collect();
             let table = civvis::strategies::table(seats.len(), game.seed);
@@ -275,7 +268,7 @@ fn main() {
                 .players
                 .iter()
                 .map(|p| -> Box<dyn Ai + Send> {
-                    if p.is_minor || p.is_barbarian {
+                    if !p.is_major() {
                         Box::new(AdvancedAi::new())
                     } else {
                         seat += 1;
@@ -288,7 +281,7 @@ fn main() {
         let majors: Vec<usize> = game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         game.set_fog_memory(ais.iter().any(|ai| ai.uses_player_observation()));
@@ -296,6 +289,10 @@ fn main() {
         let mut pulse: Vec<Vec<Value>> = vec![Vec::new(); majors.len()];
         let mut samples = Vec::new();
         let mut observed_turn = None;
+        let mut banked_on: std::collections::BTreeMap<
+            usize,
+            std::collections::BTreeMap<String, u32>,
+        > = std::collections::BTreeMap::new();
         // Nanoseconds spent publishing a table's clocks and on the forecaster
         // alone, and the frames timed.
         let mut timing = (0u128, 0u128, 0u32);
@@ -357,9 +354,21 @@ fn main() {
                 }
             }
             let pid = game.current;
+            let turn = game.turn;
             ais[pid].take_turn(&mut game, pid);
             if game.winner.is_none() && game.current == pid {
                 game.apply(pid, &Action::EndTurn).expect("end turn");
+            }
+            // Where a winner needs more than one victory type, the turn a
+            // seat finished each of its roads.
+            for (seat, types) in game.victories_won.iter() {
+                for road in types {
+                    banked_on
+                        .entry(*seat)
+                        .or_default()
+                        .entry(road.clone())
+                        .or_insert(turn);
+                }
             }
         }
         let victories = game.effective_victory_conditions();
@@ -381,6 +390,7 @@ fn main() {
                 .len(),
             "winner": game.winner,
             "banked": game.victories_won,
+            "banked_on": banked_on,
             "map": game.map_script.id(),
             "difficulty": game.difficulty,
             "victories": VictoryConditions::NAMES

@@ -97,7 +97,7 @@ shipped `Modifiers` rows (#2375):
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING`, +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
 | `HIGH_DIFFICULTY_COMBAT_SCALING`, base −1 then +1/rung in XML | `ai_combat_strength` 1/2/3/4, from native previews |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING`, +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
-| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, as both a Eureka and an Inspiration set ✅ |
+| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, defined but attached to nobody in Gathering Storm | none ✅ since 2026-12-23 (was `ai_era_boosts` 1/2/3/4) |
 
 Native combat previews establish **+1, +2, +3 and +4** from King to Deity, one more at each than the literal scaled-row projection. Deity's captured text and totals are in [the first readback](fidelity/native-deity-combat-2026-11-05.json); the [second](fidelity/native-difficulty-combat-2026-12-23.json) has every reading of 51 games from Prince (+0) to Deity, 3,687 of them, with no exception at any rung. The projector applies the calibration only to these five rungs and the unchanged source-row form. Its generic raw XML calculation remains visible, and no new waiver is added.
 

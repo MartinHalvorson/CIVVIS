@@ -133,15 +133,20 @@ class WhenARecordIsUsed(unittest.TestCase):
         self.profile.write_bytes(b"\xfflprofi\x81")
         Path(f"{self.profile}.json").write_text(json.dumps({"compiler": compiler, "commit": "a" * 40, "seeds": [1, 2], "ran": 14092}))
 
-    def publish(self, inline='-C "llvm-args=-inline-threshold=3000"', profile=None):
-        """The lines of `beta/publish.sh` that ask, as they are written."""
-        start = PUBLISH.index("guide_args=()\n")
-        lines = PUBLISH[start:PUBLISH.index("\n\n", start)]
-        script = (f'set -euo pipefail\nrepo_root="{ROOT}"; engine_profile="{self.profile if profile is None else profile}"; '
-                  f'inline_args=({inline})\n{lines}\nprintf "[%s]" ${{guide_args[@]+"${{guide_args[@]}}"}}\n')
-        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, env=self.env, timeout=60)
+    def publish(self, scale=12, profile=None, say="guide_args"):
+        """The lines of `beta/publish.sh` that ask, and choose the inline limits, as they are written."""
+        start = PUBLISH.index('inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"\n')
+        lines = PUBLISH[start:PUBLISH.index("engine_build=(cargo", start)]
+        script = (f'set -euo pipefail\nrepo_root="{ROOT}"; engine_profile="{self.profile if profile is None else profile}"\n'
+                  f'{lines}\nprintf "[%s]" ${{{say}[@]+"${{{say}[@]}}"}}\n')
+        ran = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60,
+                             env={**self.env, "CIVVIS_WASM_INLINE_SCALE": str(scale)})
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return ran.stdout, ran.stderr
+
+    def limits(self, **how) -> dict[str, int]:
+        words = self.publish(say="inline_args", **how)[0]
+        return {name: int(value) for name, value in re.findall(r"\[-C\]\[llvm-args=-([a-z-]+)=(\d+)\]", words)}
 
     def test_one_this_compiler_made_is_handed_over_whole(self):
         self.keep()
@@ -156,12 +161,31 @@ class WhenARecordIsUsed(unittest.TestCase):
         self.assertEqual(words, "[]")
         self.assertIn("made by another compiler", said)
         self.keep()
-        self.assertEqual(self.publish(inline="")[0], "[]")                     # LLVM's own inliner: not what was measured
+        self.assertEqual(self.publish(scale=1)[0], "[]")                     # LLVM's own inliner: not what was measured
         self.assertEqual(self.publish(profile="")[0], "[]")
         self.profile.write_bytes(b"")
         self.assertEqual(self.publish()[0], "[]")
         Path(f"{self.profile}.json").write_text("{")
         self.assertEqual(self.publish()[0], "[]")
+
+    def test_calls_are_opened_up_less_only_with_a_record(self):
+        # The low limits were measured with a record, which knows the calls worth opening up.
+        llvm = {"inline-threshold": 250, "inlinehint-threshold": 325, "inlinecold-threshold": 45,
+                "locally-hot-callsite-threshold": 525, "inline-cold-callsite-threshold": 45,
+                "hot-callsite-threshold": 250, "inline-instr-cost": 5, "inline-call-penalty": 25}
+        without = {name: value * 12 for name, value in llvm.items()}
+        self.assertEqual(self.limits(), without)
+        self.assertEqual(self.limits(profile=""), without)                    # as the build that makes the record is
+        self.keep(RUSTC.replace("1.100.1", "1.101.0"))
+        self.assertEqual(self.limits(), without)
+        self.keep()
+        guided = self.limits()
+        self.assertEqual(set(guided), set(without))
+        lower = {name for name in without if guided[name] < without[name]}
+        self.assertEqual(lower, {"inline-threshold", "inlinehint-threshold", "inlinecold-threshold",
+                                 "locally-hot-callsite-threshold", "inline-cold-callsite-threshold"})
+        self.assertEqual({name: guided[name] for name in set(without) - lower}, {name: without[name] for name in set(without) - lower})
+        self.assertEqual(self.limits(scale=1), {})
 
 
 class TheJobsAgree(unittest.TestCase):

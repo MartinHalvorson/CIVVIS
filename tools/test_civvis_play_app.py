@@ -1733,6 +1733,34 @@ class ResumeAndPolishTest(unittest.TestCase):
             self.assertEqual(window.truncate_label("Eleanor of Aquitaine · France", 15),
                              "Eleanor of Aqu…")
 
+    def test_first_run_guidance_and_signing_manifest_label(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            manifest = Path(temporary) / "bundle.json"
+            manifest.write_text(json.dumps({
+                "built_utc": "2026-12-24T03:00:00Z",
+                "revision": "abcdef1234",
+                "platform": "macos-arm64",
+                "signing": "notarized",
+            }), encoding="utf-8")
+            self.assertEqual(window.bundle_signing_state(manifest), "notarized")
+            self.assertEqual(
+                window.bundle_info_line(manifest),
+                "CIVVIS bundle (2026-12-24, rev abcdef12, macos-arm64, notarized)",
+            )
+        self.assertIn("Open Anyway", window.first_run_guidance("darwin", signed=False))
+        self.assertIn("without a Gatekeeper block", window.first_run_guidance("darwin", signed=True))
+        self.assertIn("SmartScreen", window.first_run_guidance("win32", signed=False))
+        self.assertIn("Authenticode verified", window.first_run_guidance("win32", signed=True))
+
+        with mock.patch.object(window.sys, "platform", "win32"):
+            perm = window.derive(
+                window.Snapshot(install="C:/Steam/Civ6"),
+                window.Want(failure="PermissionError: Access is denied"),
+            )
+        self.assertEqual(perm.phase, "permission")
+        self.assertIn("Controlled Folder Access", perm.body)
+        self.assertIn("Run as administrator", perm.body)
+
 
 if __name__ == "__main__":
     unittest.main()

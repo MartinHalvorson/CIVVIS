@@ -35,6 +35,9 @@ local function constant(value) return function() return value end end
 local function group(items)
     return {Members=function() return ipairs(items) end}
 end
+-- Rich, and cities that make enough: workshop_focus_test.lua has the other cases.
+local treasury = {GetGoldBalance=constant(500), GetGoldYield=constant(50), GetTotalMaintenance=constant(20)}
+local citizens = {IsYieldFavored=constant(false), SetFavoredYield=function() error("no button needed") end}
 local function player(id, human, minor)
     local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, opinions={}, stats={}, tech={}, culture={}}
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
@@ -51,6 +54,7 @@ local function player(id, human, minor)
     function p:GetStats() return self.stats end
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
+    function p:GetTreasury() return treasury end
     return p
 end
 
@@ -63,10 +67,13 @@ local function world(mode, multiplayer, hotseat)
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
-    local gc = {IsAnyMultiplayer=constant(multiplayer), IsHotseat=constant(hotseat),
+    -- The gameplay context has the mode value. Only the UI has IsHotseat.
+    h.hotseat = hotseat
+    local gc = {IsAnyMultiplayer=constant(multiplayer),
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
         if key == "CIVVIS_LINEUP" then return h.mode end
+        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
         if key == "GAME_HANDICAP" then return h.difficulty end
         return 0
@@ -97,7 +104,7 @@ local function world(mode, multiplayer, hotseat)
     function game:GetProperty(key) return h.properties[key] end
     local env = setmetatable({Players=players, PlayerConfigurations=configs, PlayerManager={GetAliveMajors=constant(majors)},
         GameInfo=info, GameConfiguration=gc, Game=game, GlobalParameters={}, DefenseTypes={DISTRICT_GARRISON=0},
-        ExposedMembers={}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
+        ExposedMembers={}, YieldTypes={PRODUCTION=1, GOLD=2}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
@@ -115,7 +122,8 @@ local function world(mode, multiplayer, hotseat)
     function h:next() self.turn = self.turn + 1 self:start(1) end
     function h:addCity(queue)
         local city = {GetPopulation=constant(3), GetX=constant(1), GetY=constant(1),
-              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)})}
+              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)}),
+              GetCitizens=constant(citizens), GetYield=constant(30)}
         table.insert(self.p.cities,city)
         return city
     end
@@ -149,6 +157,28 @@ assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
+-- Hot Seat starts with two people and four computers. A mode switch must
+-- never turn on decisions for a person, a Firaxis seat or a network game.
+local function checkHotSeat()
+    for _, mode in ipairs({"mixed", "split", "firaxis"}) do
+        for _, hotseat in ipairs({true, false}) do
+            local row = world(mode, true, hotseat)
+            row.players[1].IsHuman = constant(true)
+            for id = 0, 5 do
+                row:start(id)
+                local expected = hotseat and id >= 2 and (mode == "mixed" or (mode == "split" and id % 2 == 0))
+                assert(row:active(id, "WORKS") == expected)
+                assert((next(row.players[id].properties) ~= nil) == expected)
+            end
+        end
+    end
+    local unknown = world("mixed", true, false)
+    unknown.env.GameConfiguration.GetValue = function() return nil end
+    unknown:load()
+    unknown:start(1)
+    assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
+end
+checkHotSeat()
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -368,6 +398,26 @@ duel:next()
 for key in pairs(ids) do duel:active(1,key) end
 assert(scans==1, "one observation across every SQL callback")
 
+-- A plan that fails leaves the same record as an order that fails. A condition only
+-- reads, so the start of the turn writes it, once.
+do
+    local row, said = world("jack"), {}
+    local kept = row.p.properties
+    row.env.print=function(...) said[#said+1]=table.concat({...}," ") end
+    row.env.ExposedMembers.CivvisRivalsObserve=function() error("no such look\nstack traceback: ...") end
+    assert(row:active(1,"SCORE") or row:active(1,"CAMPUS") or row:active(1,"FOUND") or row:active(1,"WORKS"))
+    assert(kept.CivvisRivalsFault1==nil and #said==0,"a condition writes nothing")
+    row:start(1)
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not observe from the interface: [^\n]*no such look$"),kept.CivvisRivalsFault1)
+    assert(kept.CivvisRivalsMemory1,"it plans from what the game script sees")
+    row:start(1)
+    assert(#said==1,"said once a turn")
+    row.env.ExposedMembers.CivvisRivalsObserve=function() return {} end
+    row:next()
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not plan: "),kept.CivvisRivalsFault1)
+    assert(#said==2 and said[2]:find("could not plan 1",1,true))
+end
+
 -- A rival's cities get their orders once a turn, from the interface, with its plan.
 do
     local row, calls = world("jack"), {}
@@ -509,6 +559,8 @@ local function spaceMilestones()
     row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=8}
     row.info.Projects.PROJECT_LAUNCH_MARS_BASE = {Index=10}
     row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION = {Index=11}
+    local cards
+    row.env.ExposedMembers.CivvisRivalsCards = function(id, job) if id == 1 then cards = job end end
     row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
     row.p.districts = {{GetType=constant(4)}}
     row:addCity()
@@ -518,10 +570,12 @@ local function spaceMilestones()
         row.tech, row.project = i-1,i
         row:next()
         assert(row:active(1,"RESEARCH") and not row:active(1,"DENY_SPACE"))
+        assert(cards == "RESEARCH")
         assert(not row:active(1,"LASER") and not row:active(1,"LAUNCH"))
         row.tech = i
         row:next()
         assert(row:active(1,i==11 and "LASER" or "LAUNCH") and not row:active(1,"RESEARCH"))
+        assert(cards == (i==11 and "LASER" or "LAUNCH"))
     end
     row.p.stats.GetDiplomaticVictoryPoints=constant(18)
     row:addCity(202)
@@ -582,9 +636,9 @@ local function availableCapacity()
     local row = world("tourist")
     row.turn=140
     row:addCity(124)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(2),GetNumOutgoingRoutes=constant(1)})
     assert(not row:active(1,"TRADE"), "a trader is already being built")
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),CountOutgoingRoutes=constant(1)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(3),GetNumOutgoingRoutes=constant(1)})
     row:next()
     assert(row:active(1,"TRADE"))
     row.info.Units[4]={UnitType="UNIT_TRADER"}
@@ -615,7 +669,7 @@ local function spyMenus()
     row.p.met[3]=true
     row.players[3].stats.GetNumProjectsAdvanced=constant(1)
     row.p.GetSpyCapacity=constant(2)
-    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),CountOutgoingRoutes=constant(0)})
+    row.p.GetTrade=constant({GetOutgoingRouteCapacity=constant(1),GetNumOutgoingRoutes=constant(0)})
     row.env.MilitaryFormationTypes={STANDARD_MILITARY_FORMATION=0}
     local first,second=row:addCity():GetBuildQueue(),row:addCity():GetBuildQueue()
     local checks,wrong=0,0
@@ -955,19 +1009,6 @@ local function checkPhases()
 end
 checkPhases()
 
--- One session of the World Congress can be worth six points to a leader: save
--- favor to vote with from twelve of twenty on.
-do
-    local row=world("moonshot")
-    row.p.met[3]=true
-    row:addCity()
-    for points=11,12 do
-        row.players[3].stats.GetDiplomaticVictoryPoints=constant(points)
-        row:next()
-        assert(row:active(1,"DENY_VOTE")==(points==12))
-    end
-end
-
 -- Everybody turns on whoever is about to win: no new friendship from a third of
 -- the civilizations won over, war from half, by a seat that can carry it.
 local function checkRunaway()
@@ -997,6 +1038,7 @@ local function checkRunaway()
     local feared=row.p.opinions
     local wary,wars=follow(1,2)
     assert(not wary and wars==0 and #feared==0,"a religion at home only threatens nobody")
+    row.p.met[3],row.p.met[4]=nil,nil -- far away, and counted all the same
     wary,wars=follow(1,2,3)
     assert(wary and wars==0 and #feared==1 and feared[1]=="CIVVIS_FEARS_L2","two of six: no friendship, no war yet")
     allowed=nil
@@ -1004,14 +1046,13 @@ local function checkRunaway()
     assert(wary and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
     assert(#feared==1,"one opinion lasts")
     allowed="SURPRISE_WAR"
-    row.p.stats.GetMilitaryStrength=constant(49)
-    assert(select(2,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
-    row.p.stats.GetMilitaryStrength=constant(60)
     row.p.atWar[5]=true
     assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
     row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
     assert(select(2,follow(1,1,3))==0 and asked==1,"a founder that has lost its own cities is one short")
-    -- Losing its own cities to it counts like anybody else's.
+    -- Losing its own cities to it counts like anybody else's. A weak rival goes too:
+    -- at peace nothing stops the Missionaries.
+    row.p.stats.GetMilitaryStrength=constant(1)
     assert(select(2,follow(1,1,2,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
     assert(select(2,follow(1,1,2,3))==1,"one declaration is enough")
     assert(#feared==2,"a win that is near is feared again after ten turns")
@@ -1072,8 +1113,94 @@ local function checkRunaway()
     s.atWar,s.outmatched=nil,nil
     s.strength,s.rivals[3],s.rivals[2]=100,190,80
     assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
+    -- A religion that leads in half of the civilizations: strength no longer counts.
+    s.tourId,s.rivalTour,s.enabled.holy=nil,nil,true
+    s.faithId,s.faithWon,s.majors,s.strength=3,2,6,1
+    assert(h.plan(s,old).fears==3 and not h.plan(s,old).attacks,"a third is a warning")
+    s.faithWon=3
+    assert(h.plan(s,old).attacks==3,"half is war for the weakest")
+    s.cities=2
+    assert(not h.plan(s,old).attacks,"not with two cities")
+    s.cities,s.bankrupt=4,true
+    assert(not h.plan(s,old).attacks,"nor without Gold")
+    s.bankrupt,s.launched=nil,true
+    assert(not h.plan(s,old).attacks,"nor with its own ship on the way")
+    s.launched,s.atWar,s.outmatched=nil,true,true
+    assert(not h.plan(s,old).attacks,"nor beside a war it is losing")
+    s.atWar,s.outmatched,s.launchedId=nil,nil,2
+    assert(not h.plan(s,old).attacks,"against a ship strength still counts")
+    s.launchedId,s.faithWon=3,2
+    assert(h.plan(s,old).urgent and not h.plan(s,old).attacks,"also when a religion follows from far behind")
 end
 checkRunaway()
+
+-- Rocketry opens the space race to every seat, whatever it was dealt, unless it is
+-- about to win another way.
+local function checkRocketry()
+    local row=world("moonshot")
+    local h=row
+    row:addCity()
+    for id=2,5 do row.p.met[id]=true end
+    row:next()
+    local s={mode="mixed",enabled={moonshot=true,tourist=true,holy=true,swing=true,siege=true},duel=false,seat=1,seed=0,
+        seats=5,age=210,era=5,goal=20,sites=3,theaters=4,tourism=200,culture=90,science=20,campuses=1,spaceports=0,dvp=0,
+        favor=0,troops=9,founded=true,majors=6,faithOwn=1,tourOwn=0.4}
+    for _,lane in ipairs({"holy","tourist","swing","siege"}) do
+        local old={lane=lane,opening=lane,since=200}
+        s.rocketry=nil
+        assert(h.choose(s,old)==lane,"no rocket, no change: "..lane)
+        s.rocketry=true
+        assert(h.choose(s,old)=="moonshot","with Rocketry at once: "..lane)
+        s.enabled.moonshot=nil
+        assert(h.choose(s,old)==lane,"not without a Science Victory: "..lane)
+        s.enabled.moonshot=true
+        s.mode=lane
+        assert(h.choose(s,old)==lane,"a player who asked for this kind of opponent gets it: "..lane)
+        for _,mode in ipairs({"split","strong","jack"}) do
+            s.mode=mode
+            assert(h.choose(s,old)=="moonshot",mode..": "..lane)
+        end
+        s.mode="mixed"
+    end
+    local function stays(lane,key,below,from)
+        local was=s[key]
+        s[key]=below
+        assert(h.choose(s,{lane=lane,opening=lane,since=200})=="moonshot",lane.." is not near enough")
+        s[key]=from
+        assert(h.choose(s,{lane=lane,opening=lane,since=200})==lane,lane.." finishes first")
+        assert(h.choose(s,{lane="siege",opening="siege",since=200})=="moonshot","only the plan it is on")
+        s[key]=was
+    end
+    stays("holy","faithOwn",3,4)
+    stays("tourist","tourOwn",0.69,0.7)
+    stays("swing","dvp",13,14)
+    s.majors=nil
+    assert(h.choose(s,{lane="holy",opening="holy",since=200})=="moonshot","no count of followers, no exception")
+    -- Its own standings: the ranking counts the followers of a religion everywhere,
+    -- the rest is of met civilizations only.
+    local function faith(id,which) row.players[id].GetReligion=constant({GetReligionInMajorityOfCities=constant(which),
+        GetReligionTypeCreated=constant(-1)}) end
+    for id=1,5 do faith(id,id<=3 and 1 or 2) end
+    row.p.culture.GetTouristsTo=constant(60)
+    row.players[3].culture.GetStaycationers=constant(99)
+    local seen=h.observe(1,1)
+    assert(seen.faithOwn==3,"itself and two others: "..tostring(seen.faithOwn))
+    assert(seen.tourOwn==0.6,"against the most who stay at home: "..tostring(seen.tourOwn))
+    row.p.met[3]=nil
+    seen=h.observe(1,1)
+    assert(seen.faithOwn==3 and seen.tourOwn>0.6,"no other number of a civilization it has not met")
+    assert(not h.observe(1,nil).faithOwn,"no religion of its own")
+    -- A rival's religion is counted the same way, once its founder is known.
+    row.faiths={{Religion=2,Founder=4}}
+    for id=2,5 do row.p.met[id]=nil end
+    assert(not h.observe(1,1).faithId,"nobody knows whose religion it is")
+    row.p.met[4]=true
+    seen=h.observe(1,1)
+    assert(seen.faithId==4 and seen.faithWon==2,"its founder and one it has never met")
+    row.p.met[4],row.p.met[5]=nil,true
+    assert(not h.observe(1,1).faithId,"a follower is not the founder")
+end
+checkRocketry()
 
 -- Two ships on their way: the one that arrives first is the one to stop, whoever
 -- launched first and in whatever order the players are listed.
@@ -1177,11 +1304,61 @@ local function reportUI(row)
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
+    ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert(row.env.ExposedMembers.CivvisRivalsObserve)
     assert(controls.RivalsButton.parent)
     return buttons, controls, chart, ctx, events, lua
 end
+
+-- Read the same decision through the game condition and the open playbook.
+-- The report should explain the latest entry even when an older alert remains.
+local function checkWarnings()
+    local function known(row)
+        row.open=true
+        row.players[0].met[1]=true
+        local buttons,controls=reportUI(row)
+        return function(key,expected,phrase)
+            row:next()
+            assert(row:active(1,key)==expected,key)
+            buttons.RivalsButton()
+            assert(controls.Title.text=="Known empire 1")
+            assert((controls.Summary.text:find(phrase,1,true)~=nil)==expected,controls.Summary.text)
+            buttons.Close()
+        end
+    end
+
+    -- Save favor from twelve of twenty points on. The margin also holds
+    -- when a ruleset uses a different victory target.
+    for _,goal in ipairs({20,24}) do
+        local row=world("moonshot")
+        row.env.GlobalParameters.DIPLOMATIC_VICTORY_POINTS_REQUIRED=goal
+        row:load()
+        row:addCity()
+        row.p.met[3]=true
+        local check=known(row)
+        for _,gap in ipairs({9,8,4,9}) do
+            row.players[3].stats.GetDiplomaticVictoryPoints=constant(goal-gap)
+            check("DENY_VOTE",gap<=8,"within eight points")
+        end
+    end
+
+    -- The two cities can follow different religions. Neither outside
+    -- religion by itself has a sixth of this empire's twelve cities.
+    local row=world("holy")
+    row.info.Religions[3]={Pantheon=false}
+    row.faiths={{Religion=1,Founder=1},{Religion=2,Founder=3},{Religion=3,Founder=4}}
+    for _=1,12 do row:addCity() end
+    local check=known(row)
+    row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(2)})
+    local warning="one in six cities follows a rival religion"
+    check("DENY_FAITH",false,warning)
+    row.p.cities[2].GetReligion=constant({GetMajorityReligion=constant(3)})
+    check("DENY_FAITH",true,warning)
+    row.p.cities[1].GetReligion=constant({GetMajorityReligion=constant(1)})
+    check("DENY_FAITH",false,warning)
+end
+checkWarnings()
 
 local function screen()
     local row=world("tourist")
@@ -1223,7 +1400,8 @@ local function screen()
     row.off={}
     buttons.Previous()
     assert(controls.Title.text=="SiegeTheDay")
-    assert(controls.Caption.text:find("Create Game → Choose AI"))
+    -- The Mac report font draws a box for a right arrow. Use its existing divider.
+    assert(controls.Caption.text == "Playbook guide   /   Create Game   /   Choose AI")
     buttons.Close()
     row.open=true
     buttons.RivalsButton()
@@ -1297,6 +1475,8 @@ local function handoff()
     local seat,reads=0,0
     row.env.Game.GetLocalPlayer=function() return seat end
     row.players[4].IsHuman=constant(true)
+    row:start(1)
+    assert(row:active(1,"WORKS"))
     row.players[0].met[1],row.players[4].met[3]=true,true
     for id=0,5 do
         row.players[id].GetProperty=function(p,key)
@@ -1313,6 +1493,7 @@ local function handoff()
         assert(ctx.hidden and controls.Report.hidden)
         row.open=true
         buttons.RivalsButton()
+        assert(controls.Connection.text=="Mixed AI Strategies   /   Connected")
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()

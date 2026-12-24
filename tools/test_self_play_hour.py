@@ -27,6 +27,7 @@ from unittest import mock
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_ladder  # noqa: E402
+import self_play_hold  # noqa: E402
 import self_play_hour  # noqa: E402
 
 BATCH = "20261123T202653Z-b999"
@@ -210,6 +211,32 @@ class TheChartsOfAnHour(unittest.TestCase):
                                                   "diplomatic+religious": {"science": {"99": 1, "201": 1}}})
         # In turn order, as a reader of the ledger expects them.
         self.assertEqual(list(got["endings"]["science"]), ["99", "201"])
+
+    def test_the_seats_are_told_apart_by_the_victories_the_games_allowed(self):
+        """An early third city is worth twice as much where the Diplomatic
+        victory is off: the sets added together are of no game played."""
+        start = self_play_hour.mark(self.state, now=1000.0)
+        marks = dict(civ=["Rome", "Inca", "Inca", "Maya", "Rome", "Gaul"], city_two_turn=[12, 14, None, 12, 20, 14],
+                     city_three_turn=[20, 25, None, 30, 41, 22], founded_religion=[True, False, False, True, False, False])
+        self.tournament.finish(BATCH, self.game(1, 180, "diplomatic", 5, **marks))
+        self.tournament.finish(BATCH, self.game(2, 201, "science", 0, victories_off=[["diplomatic"]] * 6, **marks))
+        got = self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=4600.0))
+        self.assertEqual(list(got["seats_allowed"]), ["diplomatic", "none"])
+        self.assertEqual(got["seats_allowed"]["diplomatic"], {
+            "seats": 6, "city2": {"0": [1, 0], "12": [2, 1], "14": [2, 0], "20": [1, 0]},
+            "city3": {"0": [1, 0], "20": [1, 1], "22": [1, 0], "25": [1, 0], "30": [1, 0], "41": [1, 0]},
+            "religion": {"0": [4, 0], "1": [2, 1]}, "civs": {"Gaul": [1, 0], "Inca": [2, 0], "Maya": [1, 0], "Rome": [2, 1]}})
+        # Together they are the hour's own tallies.
+        for field in ("city2", "city3", "religion", "civs"):
+            total: dict = {}
+            for held in got["seats_allowed"].values():
+                for key, (seats, wins) in held[field].items():
+                    total[key] = [total.get(key, [0, 0])[0] + seats, total.get(key, [0, 0])[1] + wins]
+            self.assertEqual(total, got[field])
+        # An hour of games that all allow every victory has one set, its own.
+        start = self_play_hour.mark(self.state, now=4600.0)
+        self.tournament.finish(BATCH, self.game(3, 180, "science", 5, **marks))
+        self.assertNotIn("seats_allowed", self_play_hour.charts(self.state, start, self_play_hour.mark(self.state, now=8200.0)))
 
     def test_a_batch_of_another_table_and_rows_without_a_win_are_left_out(self):
         self.tournament.play(NEXT)
@@ -531,53 +558,53 @@ class TheReservedHour(unittest.TestCase):
 
     def test_hold_lifecycle_is_atomic_pid_safe_and_fails_open_on_expiry_or_crash(self):
         # Absent hold fails open.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1000.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1000.0))
         self.assertEqual(self_play_hour.hold_status(self.hold), 1)
 
         # Acquire writes atomically and active_hold / hold-status see it.
-        payload = self_play_hour.acquire_hold(
+        payload = self_play_hold.acquire_hold(
             self.hold, ttl_seconds=600.0, host="mbp-m5-max-128",
             state_dir=self.root, minutes=60.0, pid=os.getpid(), now=1000.0,
         )
-        self.assertEqual(payload["schema"], self_play_hour.HOLD_SCHEMA)
+        self.assertEqual(payload["schema"], self_play_hold.HOLD_SCHEMA)
         self.assertEqual(payload["expires_epoch"], 1600.0)
-        self.assertIsNotNone(self_play_hour.active_hold(self.hold, now=1599.0))
+        self.assertIsNotNone(self_play_hold.active_hold(self.hold, now=1599.0))
         with mock.patch.object(self_play_hour.time, "time", return_value=1200.0), \
              redirect_stdout(io.StringIO()) as out:
             self.assertEqual(self_play_hour.main(["hold-status", "--hold-file", str(self.hold)]), 0)
         self.assertIn(f"pid {os.getpid()}", out.getvalue())
 
         # Expired TTL fails open immediately so verification can never wedge.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1600.0))
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=2000.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1600.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=2000.0))
 
         # Dead holder PID fails open even before expiry.
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0, alive=lambda _p: False))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1200.0, alive=lambda _p: False))
 
         # Another live holder cannot clobber an active hold; a dead one CAN be reclaimed.
         with self.assertRaises(RuntimeError):
-            self_play_hour.acquire_hold(
+            self_play_hold.acquire_hold(
                 self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: True,
             )
-        reclaimed = self_play_hour.acquire_hold(
+        reclaimed = self_play_hold.acquire_hold(
             self.hold, ttl_seconds=600.0, pid=os.getpid() + 1, now=1200.0, alive=lambda _p: False,
         )
         self.assertEqual(reclaimed["pid"], os.getpid() + 1)
 
         # Release refuses to delete another PID's hold, and removes only its own.
-        self.assertFalse(self_play_hour.release_hold(self.hold, pid=os.getpid()))
+        self.assertFalse(self_play_hold.release_hold(self.hold, pid=os.getpid()))
         self.assertTrue(self.hold.is_file())
-        self.assertTrue(self_play_hour.release_hold(self.hold, pid=os.getpid() + 1))
+        self.assertTrue(self_play_hold.release_hold(self.hold, pid=os.getpid() + 1))
         self.assertFalse(self.hold.exists())
 
         # Malformed JSON fails open.
         self.hold.write_text("{corrupt", encoding="utf-8")
-        self.assertIsNone(self_play_hour.active_hold(self.hold, now=1200.0))
+        self.assertIsNone(self_play_hold.active_hold(self.hold, now=1200.0))
 
     def test_refresh_hold_extends_only_own_hold(self):
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=300.0, pid=os.getpid(), now=1000.0)
-        self.assertIsNone(self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid() + 1, now=1100.0))
-        refreshed = self_play_hour.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid(), now=1100.0)
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=300.0, pid=os.getpid(), now=1000.0)
+        self.assertIsNone(self_play_hold.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid() + 1, now=1100.0))
+        refreshed = self_play_hold.refresh_hold(self.hold, ttl_seconds=900.0, pid=os.getpid(), now=1100.0)
         self.assertIsNotNone(refreshed)
         self.assertEqual(refreshed["expires_epoch"], 2000.0)
 
@@ -624,7 +651,7 @@ class TheReservedHour(unittest.TestCase):
         seen_during_watch = []
 
         def fake_watch(*args, **kwargs):
-            seen_during_watch.append(self_play_hour.active_hold(self.hold) is not None)
+            seen_during_watch.append(self_play_hold.active_hold(self.hold) is not None)
             start = self_play_hour.mark(state, now=1000.0)
             end = self_play_hour.mark(state, now=1060.0)
             return start, end, [{"civ6": False, "load": 4.0, "workers": 14, "running": 12, "cores": 11.8}]
@@ -679,7 +706,7 @@ class TheReservedHour(unittest.TestCase):
         repo = Path(__file__).resolve().parent.parent
 
         # Active live hold: stops prebuild, waits, resets stall counter, skips launch.
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=600.0, pid=os.getpid())
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=600.0, pid=os.getpid())
         script = "\n".join([
             "set -u",
             f"HEAD_REPO={repo}",
@@ -704,7 +731,7 @@ class TheReservedHour(unittest.TestCase):
         self.assertIn("launch_reached=1", lines)
 
         # Absent hold: fast-path without spawning python3, proceeds to launch.
-        self_play_hour.release_hold(self.hold)
+        self_play_hold.release_hold(self.hold)
         done_free = subprocess.run(["zsh", "-c", script.replace(
             "for _ in 1; do",
             'python3() { print "unexpected-python3"; return 1 }\nfor _ in 1; do',
@@ -712,7 +739,7 @@ class TheReservedHour(unittest.TestCase):
         self.assertEqual(done_free.stdout.splitlines(), ["launch", "launch_reached=0"])
 
         # Expired hold: fails open and proceeds to launch.
-        self_play_hour.acquire_hold(self.hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+        self_play_hold.acquire_hold(self.hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
         done_expired = subprocess.run(["zsh", "-c", script], capture_output=True, text=True, check=True, timeout=10)
         self.assertEqual(done_expired.stdout.splitlines(), ["launch", "launch_reached=0"])
 

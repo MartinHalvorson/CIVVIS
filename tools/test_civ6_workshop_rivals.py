@@ -63,13 +63,17 @@ class RivalsBuild(unittest.TestCase):
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
         # Choosing what to research or progress is a move every player has.
-        # Those are the only gameplay orders the script gives, each in one
+        # Those are the only orders on it the script gives, each in one
         # place, and only for a technology or civic the game says this rival
         # can take now. Everything else that changes a game (yields, units,
         # technologies, civics, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID"})
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
+                                        "SetFavoredYield"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # And the yield buttons of its own cities' panel, on and off (Focus.lua).
+        self.assertEqual(re.findall(r"citizens:SetFavoredYield\(YieldTypes\.(\w+), \w+\)", gameplay), ["GOLD", "PRODUCTION"])
+        self.assertEqual(changes.count("SetFavoredYield"), 2)
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
         self.assertEqual(changes.count("AttachModifierByID"), 1)
@@ -80,14 +84,19 @@ class RivalsBuild(unittest.TestCase):
         self.assertRegex(gameplay, r"local war = warOrder\(player:GetID\(\), target\)\n"
                                    r"    if war then diplo:DeclareWarOn\(target, war, true\) end")
         self.assertIn("diplo.IsDiplomaticActionValid", (self.content / "CivvisReport.lua").read_text(encoding="utf-8"))
-        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs\)\n"
+        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs, choice and choice\.lastPoint\)\n"
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
-        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), lane, culture\)\n"
+        self.assertIn("if techs:CanResearch(point.Index) then return point.Index end", chosen)
+        self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), culture, .*\)\n"
                                    r"    if order then culture:SetProgressingCivic\(order\) end")
         chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
-        self.assertIn("and culture:CanProgress(index) and", chosen_civic)
+        self.assertIn("and civicOpen(id, index) and", chosen_civic)
+        self.assertIn("if civicOpen(id, point.Index) then return point.Index end", chosen_civic)
+        # The game script has no such call: asking it there switched every order off.
+        code = re.sub(r"--.*", "", (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8"))
+        self.assertNotIn("CanProgress", code)
         civics_data = json.loads((rivals.DATA / "civics.json").read_text(encoding="utf-8"))
         known_civics = {"CIVIC_" + key.upper() for key in civics_data}
         referenced = set(re.findall(r'"(CIVIC_[A-Z0-9_]+)"', (rivals.SOURCE / "Civics.lua").read_text(encoding="utf-8")))
@@ -109,6 +118,9 @@ class RivalsBuild(unittest.TestCase):
     def test_choose_ai_is_a_basic_game_option_separate_from_difficulty(self):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
+        directions = mod.findtext("Properties/Description")
+        self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
+        self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript("""
@@ -144,6 +156,12 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
             self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            # A leader's votes hold for every computer player: only for all-CIVVIS games.
+            votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
+            rule, = mod.findall("./ActionCriteria/Criteria")
+            self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
+            self.assertEqual({tuple(x.text for x in match) for match in rule},
+                             {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
 
@@ -245,6 +263,7 @@ class RivalsBuild(unittest.TestCase):
                              "Modding Framework - Applying Components",
                              "Applying Component - CivvisRivalsStrategies (UpdateDatabase)",
                              "UpdateDatabase - Loading CivvisPriorities.sql",
+                             "UpdateDatabase - Loading CivvisVotes.sql",
                              "Applying Component - CivvisRivalsAI (AddGameplayScripts)",
                              "Applying Component - CivvisRivalsReport (AddUserInterfaces)",
                              "Modding Framework - Finished Apply Components"))
@@ -271,9 +290,10 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        (self.stage / "Lua.log").write_text("CIVVIS AI fix could not plan 2 1 test", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "AI fix error"):
-            verify.verify(self.content, logs=self.stage)
+        for failure in ("could not plan 2 test", "could not direct cities 2 test", "could not go to war 2 test"):
+            (self.stage / "Lua.log").write_text(f"CIVVIS AI fix {failure}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "AI fix error"):
+                verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
             verify.verify(self.content, logs=self.stage)
@@ -292,6 +312,17 @@ class RivalsBuild(unittest.TestCase):
         self.ai.write_text(self.header + self.record + "9, 0, CIVVIS_FOUND, Following\n", encoding="utf-8")
         self.assertEqual(verify.subscription(self.stage)["native_seats"], [0, 1])
 
+    def leaders_vote(self, on):
+        line = "UpdateDatabase - Loading CivvisVotes.sql\n"
+        self.modding.write_text(self.mod if on else self.mod.replace(line, ""), encoding="utf-8")
+
+    def test_leaders_votes_load_for_civvis_opponents_only(self):
+        self.log_fixture()
+        verify.subscription(self.stage)
+        self.leaders_vote(False)
+        with self.assertRaisesRegex(ValueError, "no CivvisVotes"):
+            verify.subscription(self.stage)
+
     def test_combined_ai_requires_the_right_computers_on_both_sides(self):
         self.log_fixture()
         with self.assertRaisesRegex(ValueError, "two computer"):
@@ -305,6 +336,9 @@ class RivalsBuild(unittest.TestCase):
             verify.subscription(self.stage, expect_ai="split")
         both = civvis + "8, 4, STRATEGY_EARLY_EXPLORATION, Following\n"
         self.ai.write_text(both, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "votes of original Firaxis"):
+            verify.subscription(self.stage, expect_ai="split")
+        self.leaders_vote(False)
         self.cli("check-subscription", "--item", "12345", "--logs", self.stage, "--expect-ai", "split")
         self.assertEqual(verify.subscription(self.stage, expect_ai="split")["firaxis_seats"], [4])
         with self.assertRaisesRegex(ValueError, "computer seats"):
@@ -321,6 +355,9 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Firaxis.*1"):
             verify.subscription(self.stage, expect_ai="firaxis")
         self.ai.write_text(self.header + "5, 1, STRATEGY_RAPID_EXPANSION, Following\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "votes of original Firaxis"):
+            verify.subscription(self.stage, expect_ai="firaxis")
+        self.leaders_vote(False)
         self.cli("verify", self.content, "--logs", self.stage, "--expect-ai", "firaxis")
         receipt = verify.subscription(self.stage, expect_ai="firaxis")
         self.assertEqual(receipt["native_following"], [])
@@ -476,7 +513,7 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
         CREATE TABLE StrategyConditions(StrategyType PRIMARY KEY, ConditionFunction, StringValue, ThresholdValue);
         CREATE TABLE AiListTypes(ListType PRIMARY KEY);
-        CREATE TABLE AiLists(ListType PRIMARY KEY, System);
+        CREATE TABLE AiLists(ListType PRIMARY KEY, System, LeaderType);
         CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
         CREATE TABLE AiFavoredItems(ListType, Item, Value, Favored DEFAULT 1, PRIMARY KEY(ListType, Item));
         CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
@@ -499,6 +536,24 @@ class NativeLists(unittest.TestCase):
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','OP_SETTLE',1);
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
     """
+
+    def test_every_leader_votes_against_whoever_leads(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            votes = rivals.files()["CivvisVotes.sql"]
+            db.executescript(votes)
+            for table in ("AiListTypes", "AiLists"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,), "no World Congress, no list")
+            db.executemany("INSERT INTO Types(Type) VALUES (?)",
+                           [("WC_RES_DIPLOVICTORY",), ("WC_RES_WORLD_RELIGION",), ("WC_RES_LUXURY",)])
+            db.executescript(votes)
+            # A trial build's rows go in beside the published ones.
+            db.executescript(rivals.trial_files()["CivvisTrialVotes.sql"])
+            for name in ("CIVVIS", "CIVTRY"):
+                self.assertEqual(db.execute("""
+                    SELECT LeaderType, System, Item, Favored FROM AiLists JOIN AiListTypes USING(ListType)
+                    JOIN AiFavoredItems USING(ListType) WHERE ListType = ? ORDER BY Item""", (name + "_LEADER_VOTES",)).fetchall(),
+                    [("TRAIT_LEADER_MAJOR_CIV", "Resolutions", "WC_RES_" + item, 0) for item in ("DIPLOVICTORY", "WORLD_RELIGION")])
 
     def test_a_ruleset_gets_no_list_without_an_item(self):
         with closing(sqlite3.connect(":memory:")) as db:

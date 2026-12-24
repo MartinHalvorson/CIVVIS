@@ -41,12 +41,15 @@ fn plan_on(city: Option<u32>) -> StrategicPlan {
 /// G409's shape: a Spanish band three tiles from a cavalry of ours, at war.
 #[test]
 fn a_band_in_reach_is_run_down() {
-    let (mut g, mut ai, _) = fixture();
+    let (mut g, mut ai, rival_city) = fixture();
     let band = g.spawn_test_unit("rock_band", 1, (16, 12));
     let hunter = g.spawn_test_unit("cavalry", 0, (13, 12));
     let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &BTreeSet::new());
     assert_eq!(hunters, BTreeSet::from([hunter]));
-    assert!(!g.units.contains_key(&band), "the band is gone");
+    assert_eq!(
+        g.units[&band].pos, g.cities[&rival_city].pos,
+        "the band retreats to its owner's nearest friendly city"
+    );
     assert_eq!(g.units[&hunter].pos, (16, 12));
     assert_eq!(g.players[0].counters.get("band_hunt:killed"), Some(&1));
 }
@@ -55,7 +58,7 @@ fn a_band_in_reach_is_run_down() {
 fn both_hunts_reserve_the_army_for_enabled_victories() {
     for use_early_hunt in [false, true] {
         for culture_enabled in [false, true] {
-            let (mut g, mut ai, _) = fixture();
+            let (mut g, mut ai, rival_city) = fixture();
             g.victory_conditions = crate::game::VictoryConditions::parse(if culture_enabled {
                 "domination,culture,score"
             } else {
@@ -73,9 +76,10 @@ fn both_hunts_reserve_the_army_for_enabled_victories() {
             let moves = g.units[&hunter].moves_left;
             let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &BTreeSet::new());
             assert_eq!(hunters.contains(&hunter), culture_enabled);
-            assert_eq!(g.units.contains_key(&band), !culture_enabled);
+            assert_eq!(g.units[&band].pos == at, !culture_enabled);
             if culture_enabled {
                 assert_eq!(g.units[&hunter].pos, at);
+                assert_eq!(g.units[&band].pos, g.cities[&rival_city].pos);
             } else {
                 assert_eq!(g.units[&hunter].pos, start);
                 assert_eq!(g.units[&hunter].moves_left, moves);
@@ -102,7 +106,7 @@ fn version_two_hunts_with_melee_bodies_only() {
         g.spawn_test_unit("trebuchet", 0, (13, 12));
         let cavalry = with_cavalry.then(|| g.spawn_test_unit("cavalry", 0, (11, 12)));
         let hunters = ai.plan_band_hunt(&mut g, 0, &plan_on(None), &BTreeSet::new());
-        (hunters, cavalry, g.units.contains_key(&band))
+        (hunters, cavalry, g.units[&band].pos == (15, 12))
     };
     let (hunters, _, standing) = run(false);
     assert!(hunters.is_empty(), "a siege gun is no hunter");
@@ -130,7 +134,7 @@ fn version_two_hunts_in_the_military_pass() {
         g.spawn_test_unit("cavalry", 0, (13, 12));
         ai.advanced_units(&mut g, 0, &plan_on(None));
         (
-            g.units.contains_key(&band),
+            g.units[&band].pos == (16, 12),
             g.players[0].counters.get("band_hunt:killed").copied(),
         )
     };

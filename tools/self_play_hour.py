@@ -61,7 +61,8 @@ one's, and both are read. A game is a seed, and its first row is the game.
   or not (`0`) and per civ (`civs`), the seats and their wins, `[seats,
   wins]`; and per victory, the games that ended on each turn (`endings`),
   the same again for each set of victories the games allowed
-  (`endings_allowed`, under the ones that were off) when a game had one off.
+  (`endings_allowed`, under the ones that were off) when a game had one off,
+  and with it the seats' tallies too (`seats_allowed`, from 2026-12-23).
   Only batches of the charts' own table (`SETUP`) count. Civ Analytics read
   its self-play seats off a snapshot rebuilt by hand on this machine, last
   on 2026-11-24, while the tournament played on: the hours keep the charts
@@ -110,6 +111,8 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_ladder  # noqa: E402
+from self_play_hold import (acquire_hold, active_hold, describe_hold, hold_path,  # noqa: E402
+                            refresh_hold, release_hold)
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -151,167 +154,11 @@ SETUP = {"speed": "online", "turns": 250, "players": 6, "map": "continents", "al
 #: looks for.
 CIV6 = ("Civ6_Exe_Child", "Civ6_Exe")
 
-#: Between-game hold file shared with `civvis-game-supervisor.sh` and
-#: `civ6_civvis_climb.py` during a `--reserved` benchmark hour. Carries PID
-#: and an explicit expiry timestamp so a crashed holder never permanently
-#: stalls live verification.
-HOLD_SCHEMA = "civvis_self_play_reserved/v1"
-HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
+#: How far past its own waits and minutes a reserved hour's hold runs.
 HOLD_TTL_BUFFER_SECONDS = 300.0
 DEFAULT_WAIT_CIV6_MINUTES = 90.0
 DEFAULT_WAIT_GOVERNOR_MINUTES = 6.0
 DEFAULT_WAIT_POLL_SECONDS = 15.0
-
-
-def hold_path(override: str | Path | None = None) -> Path:
-    """Path to the atomic between-game reserved-hour hold file."""
-    if override is not None and str(override).strip():
-        return Path(override).expanduser()
-    configured = os.environ.get(HOLD_FILE_ENV, "").strip()
-    if configured:
-        return Path(configured).expanduser()
-    return Path.home() / ".civvis-self-play-reserved.json"
-
-
-def _pid_alive(pid: int) -> bool:
-    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
-        return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        return True
-    except OSError:
-        return False
-    return True
-
-
-def read_hold(path: Path | None = None) -> dict | None:
-    """Read the raw hold payload, or `None` when absent, unreadable, or malformed."""
-    target = hold_path(path)
-    try:
-        data = json.loads(target.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    if not isinstance(data, dict):
-        return None
-    pid = data.get("pid")
-    expires = data.get("expires_epoch")
-    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
-            or isinstance(expires, bool) or not isinstance(expires, (int, float))
-            or not math.isfinite(expires)):
-        return None
-    return data
-
-
-def active_hold(path: Path | None = None, *, now: float | None = None, alive=_pid_alive) -> dict | None:
-    """Return the active reserved-hour hold iff its holder is alive and unexpired.
-
-    Fails open (returns `None`) when absent, unreadable, expired, or owned by a
-    dead PID so a crashed benchmark run can never wedge the verification lane.
-    """
-    data = read_hold(path)
-    if data is None:
-        return None
-    moment = time.time() if now is None else now
-    if moment >= float(data["expires_epoch"]):
-        return None
-    if not alive(int(data["pid"])):
-        return None
-    return data
-
-
-def describe_hold(hold: dict, *, now: float | None = None) -> str:
-    moment = time.time() if now is None else now
-    expires = float(hold["expires_epoch"])
-    left_min = max(0, int(round((expires - moment) / 60.0)))
-    until = str(hold.get("expires_utc") or utc(expires))
-    reason = str(hold.get("reason") or "reserved self-play benchmark hour")
-    return f"{reason} by pid {hold['pid']} until {until} ({left_min}m left)"
-
-
-def _atomic_write_json(path: Path, payload: dict) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
-    temporary: str | None = None
-    try:
-        with tempfile.NamedTemporaryFile(
-            "w", encoding="utf-8", dir=path.parent,
-            prefix=f".{path.name}.", suffix=".tmp", delete=False,
-        ) as handle:
-            temporary = handle.name
-            json.dump(payload, handle, indent=2, sort_keys=True)
-            handle.write("\n")
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-    except OSError:
-        if temporary:
-            Path(temporary).unlink(missing_ok=True)
-        raise
-
-
-def acquire_hold(
-    path: Path | None = None, *, ttl_seconds: float, host: str = "", state_dir: Path | None = None,
-    minutes: float = 60.0, pid: int | None = None, now: float | None = None, alive=_pid_alive,
-    reason: str = "reserved self-play benchmark hour",
-) -> dict:
-    """Atomically claim the between-game reserved-hour hold with a TTL fail-safe."""
-    if not real(ttl_seconds):
-        raise ValueError("ttl_seconds must be a positive finite number")
-    target = hold_path(path)
-    owner = os.getpid() if pid is None else pid
-    moment = time.time() if now is None else now
-    existing = active_hold(target, now=moment, alive=alive)
-    if existing is not None and int(existing["pid"]) != owner:
-        raise RuntimeError(f"reserved self-play hold already active ({describe_hold(existing, now=moment)})")
-    expires = moment + float(ttl_seconds)
-    payload = {
-        "schema": HOLD_SCHEMA,
-        "pid": owner,
-        "host": host,
-        "state_dir": str(state_dir) if state_dir is not None else "",
-        "minutes": round(float(minutes), 1),
-        "started_epoch": moment,
-        "started_utc": utc(moment),
-        "expires_epoch": expires,
-        "expires_utc": utc(expires),
-        "reason": reason,
-    }
-    _atomic_write_json(target, payload)
-    return payload
-
-
-def refresh_hold(
-    path: Path | None = None, *, ttl_seconds: float, pid: int | None = None, now: float | None = None,
-) -> dict | None:
-    """Extend our own hold's TTL while a reserved hour is actively running."""
-    if not real(ttl_seconds):
-        return None
-    target = hold_path(path)
-    owner = os.getpid() if pid is None else pid
-    held = read_hold(target)
-    if held is None or int(held["pid"]) != owner:
-        return None
-    moment = time.time() if now is None else now
-    expires = moment + float(ttl_seconds)
-    updated = {**held, "expires_epoch": expires, "expires_utc": utc(expires)}
-    _atomic_write_json(target, updated)
-    return updated
-
-
-def release_hold(path: Path | None = None, *, pid: int | None = None) -> bool:
-    """Release the hold only if it still belongs to `pid` (never clobber another holder)."""
-    target = hold_path(path)
-    owner = os.getpid() if pid is None else pid
-    held = read_hold(target)
-    if held is None or int(held["pid"]) != owner:
-        return False
-    try:
-        target.unlink()
-    except FileNotFoundError:
-        return False
-    return True
 
 
 def governor_civ6_lingering(state_dir: Path) -> bool:
@@ -498,6 +345,11 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
     # 2026-12-12 deals three sets in turn, and Diplomatic, off in two of the
     # three, ends 30% of all of them and 89% of those that allow it.
     allowed: dict[str, dict[str, dict[str, int]]] = {}
+    # And the seats: over the same 500 deals a third city by turn 40 was worth
+    # 1.4 in log odds with Diplomatic off and 0.6 with every victory allowed
+    # (2026-12-23), and a religion 0.5, 0.7 or 1.1 by the set. A seat of a
+    # batch that deals one set only is in the tallies above alone.
+    apart: dict[str, dict] = {}
     masked = False
     games: set = set()
     seats = 0
@@ -531,23 +383,25 @@ def charts(state_dir: Path, start: dict, end: dict) -> dict | None:
                 "religion": ("1" if row["founded_religion"] else "0") if isinstance(row.get("founded_religion"), bool) else None,
                 "civs": row.get("civ") if isinstance(row.get("civ"), str) and row.get("civ") else None,
             }
+            dealt = apart.setdefault("+".join(row.get("victories_off") or []) or "none", {"seats": 0})
+            dealt["seats"] += 1
             for field, value in marks.items():
                 if value is not None:
-                    tally = tallies[field].setdefault(value, [0, 0])
-                    tally[0] += 1
-                    tally[1] += won
+                    for tally in (tallies[field].setdefault(value, [0, 0]), dealt.setdefault(field, {}).setdefault(value, [0, 0])):
+                        tally[0] += 1
+                        tally[1] += won
     if not seats and not allowed:
         return None
-    if not recorded:
-        del tallies["city2"], tallies["city3"]
-    out: dict = {"seats": seats}
-    for field, tally in tallies.items():
-        if tally:
-            out[field] = dict(sorted(tally.items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+    # In turn order, and civs by name.
+    placed = lambda held: {field: dict(sorted(held[field].items(), key=lambda item: (int(item[0]), item[0]) if field in ("city2", "city3") else (0, item[0])))
+                           for field in tallies if held.get(field) and (recorded or field not in ("city2", "city3"))}
+    out: dict = {"seats": seats, **placed(tallies)}
     if allowed:
         out["endings"] = in_order(allowed.values())
     if masked:
         out["endings_allowed"] = {off: in_order([held]) for off, held in sorted(allowed.items())}
+        if apart:
+            out["seats_allowed"] = {off: {"seats": held["seats"], **placed(held)} for off, held in sorted(apart.items())}
     return out
 
 

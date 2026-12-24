@@ -26,13 +26,14 @@ import urllib.request
 
 import elo_page
 import home_rankings
+import page_slot
 import research_page
 import tournaments_page
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
-PAGE = (BETA / "tournaments.html").read_text(encoding="utf-8")
+PAGE = elo_page.with_scoreboard((BETA / "tournaments.html").read_text(encoding="utf-8"))
 LANDING = (BETA / "landing.html").read_text(encoding="utf-8")
 VIEWER = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
 PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
@@ -211,6 +212,34 @@ class TournamentsPage(unittest.TestCase):
         # A start that is not a date is shown as it is, and no end stays none.
         self.assertEqual(tournaments_page.plain("settler-old"), "settler-old")
         self.assertIsNone(tournaments_page.plain(None))
+        # A game with explicit clocked seconds (e.g. a reloaded -cont run) uses
+        # its clocked play time instead of full wall span across the reload gap.
+        reloaded = [("civvis-20261120T230000Z", {"utc": "2026-11-21T09:00:00Z", "seconds": 900})]
+        self.assertEqual(tournaments_page.durations(reloaded), ("10h 00m", "15m"))
+        # An unclocked -cont run spanning > 4h across crash/reload downtime counts
+        # in wall time only, not play time: alone, how long it was played is not
+        # known, and beside a timed game it adds nothing.
+        unclocked_cont = [("civvis-20261120T230000Z", {"tag": "civvis-20261120T230000Z-cont1", "utc": "2026-11-21T09:00:00Z"})]
+        self.assertEqual(tournaments_page.durations(unclocked_cont), ("10h 00m", ""))
+        self.assertEqual(tournaments_page.durations(unclocked_cont + reloaded), ("10h 00m", "15m"))
+        # Indefinite (series_size=None) series trim results to the latest 100
+        # and emit results_offset so the UI preserves accurate game numbering.
+        many = [
+            run(f"civvis-t99-20261120T{i // 60:02d}{i % 60:02d}00Z", "win" if i % 2 == 0 else "defeat",
+                "CIVILIZATION_ROME", i % 60,
+                victory="VICTORY_SCIENCE" if i % 2 == 0 else None,
+                utc=f"2026-11-20T{1 + i // 60:02d}:{i % 60:02d}:00Z")
+            for i in range(115)
+        ]
+        indef = tournaments_page.record(
+            many,
+            [{"name": "Ongoing", "conditions": "Lv 8 6P Continents Online",
+              "start": "civvis-t99-", "indefinite": True, "match": MATCH}],
+            ["Rome"],
+        )["running"][0]
+        self.assertEqual(indef["games"], 115)
+        self.assertEqual(len(indef["results"]), 100)
+        self.assertEqual(indef["results_offset"], 15)
 
     def test_a_series_carries_its_games_in_the_order_played(self):
         first, second = self.record()["finished"][0], self.record()["running"][0]
@@ -319,6 +348,43 @@ class TournamentsPage(unittest.TestCase):
         self.assertNotIn("mods", tested["benchmark"])
         self.assertEqual(tested["benchmark"]["levels"][0]["games"], 6)
         self.assertEqual(len(asked), 1)
+
+    def test_the_games_against_our_own_mod_are_a_series_found_by_the_mod(self):
+        # Operator 2026-12-24: "Add them as a series". They carry plain tags,
+        # which no definition owns, beside games against other mods that do too.
+        spec = {"name": "Bench", "conditions": "c", "start": "civvis-t7-", "end": "civvis-t8-", "indefinite": True, "match": MATCH}
+        tested = {"name": "Ours", "description": "Ours", "conditions": "c", "since": "2026-11-21", "mods": ["fix", "fix-trial"], "indefinite": True}
+        rows = [run(f"civvis-20261121T10{i:02d}00Z", "win" if i < 4 else "rival_victory", "CIVILIZATION_ROME" if i < 5 else "CIVILIZATION_MALI", i) for i in range(7)]
+        rows.append(run("civvis-20261121T100000Z-cont1", "win", "CIVILIZATION_ROME", 9))
+        before = run("civvis-20261119T100000Z", "win", "CIVILIZATION_ROME", 0, utc="2026-11-19T10:30:00Z")
+        said = {row["tag"]: ["fix-trial"] for row in rows}
+        said[rows[0]["tag"]] = ["fix"]                       # the published build, then the trial: one game
+        said[rows[6]["tag"]] = ["rhai-5"]                    # a plain tag too, and another's mod
+        said[before["tag"]] = ["fix"]                        # before the series began
+        modding = lambda tags: {tag: said[tag] for tag in tags if tag in said}
+        read = lambda rows, tested: tournaments_page.record(rows, [spec], ["Rome", "Mali"], modding=modding, tested=tested)
+        record = read([before, *rows], tested)
+        ours = record["mod_test"]
+        self.assertEqual((ours["id"], ours["description"], ours["games"], ours["wins"], ours["losses"]), (None, "Ours", 6, 4, 2))
+        self.assertEqual((ours["size"], ours["end"], ours["resting"]), (None, None, False))
+        # Its civs are picked, so one that played most of the games is told.
+        self.assertEqual(ours["note"], "Rome played 5 of the 6 games, so this is not an even draw of civs")
+        # It is no tournament and has no number, and counts in no total.
+        self.assertEqual((record["running"], record["finished"], record["totals"]["games"]), ([], [], 0))
+        # Left for something else, it is paused.
+        later = [run(f"civvis-t12-20261121T12{i:02d}00Z", "win", "CIVILIZATION_ROME", 0, utc=f"2026-11-21T12:{i:02d}:30Z") for i in range(tournaments_page.RESTING_GAMES)]
+        self.assertTrue(read(rows + later, tested)["mod_test"]["resting"])
+        # Without a definition, or a game of it, there is none.
+        self.assertIsNone(read(rows, None)["mod_test"])
+        self.assertIsNone(read(rows, {**tested, "mods": ["nobody"]})["mod_test"])
+
+    def test_the_definition_of_our_own_mod_s_games_names_its_builds(self):
+        import ai_mods
+
+        defined = json.loads((ROOT / "data" / "tournaments.json").read_text(encoding="utf-8"))
+        self.assertEqual(sorted(defined["mod_test"]["mods"]), sorted(ai_mods.OWN_BUILDS))
+        # Beside the tournaments, so nothing that walks them counts it.
+        self.assertFalse([spec for spec in defined["tournaments"] if spec.get("mods")])
 
     def test_a_kind_of_game_is_compared_with_itself_over_time(self):
         # The chart set the benchmark's 17% at Lv 8 over kinds played weeks
@@ -775,9 +841,8 @@ class TournamentsPage(unittest.TestCase):
         # Since 2026-12-13 the table is a copy of Home's, its scoreboard
         # (operator: "change the elo table in tournaments to be a copy of the
         # elo table on home/"): the title that table's script writes, who is
-        # listed, the way to ELO Rankings, and the block itself, which
-        # `beta/elo_table_test.py` holds to Home's byte for byte. From
-        # 2026-11-28 it was the one table ELO Rankings shows.
+        # listed, the way to ELO Rankings, and the block itself, from the one
+        # source all three pages take it from (`beta/elo_table_test.py`).
         section = record[record.index('id="tour-elo"'):]
         section = section[:section.index("</section>")]
         self.assertIn('<h2 class="rank-title" id="tour-elo-title" data-fair-title>ELO Leaderboard: Civ 6 no-cheat AI</h2>', section)
@@ -1416,7 +1481,7 @@ class Drawn(unittest.TestCase):
         }
         page = cls.stage / "index.html"
         filled_page = elo_page.fill(tournaments_page.fill(PAGE, record), elo_record())
-        filled_page = home_rankings.fill(filled_page, bench_slot, home_rankings.BENCHMARK_SLOT)
+        filled_page = page_slot.fill(home_rankings.BENCHMARK_SLOT, filled_page, bench_slot)
         page.write_text(filled_page, encoding="utf-8")
         cls.address = page.as_uri()
         # The row of tournaments, on a page of its own: five that have
@@ -1661,7 +1726,7 @@ class Drawn(unittest.TestCase):
         # top of the right, over the benchmark; its table drawn, Home's
         # scoreboard (operator 2026-12-13: "change the elo table in
         # tournaments to be a copy of the elo table on home/";
-        # `beta/elo_table_test.py` holds what it says, and to Home's copy).
+        # `beta/elo_table_test.py` holds what it says).
         self.rows(1500)
         drawn = self.dev.evaluate("""(() => { const card = document.getElementById('tour-elo');
           const box = id => document.getElementById(id).getBoundingClientRect();
@@ -1847,6 +1912,26 @@ class Drawn(unittest.TestCase):
         self.assertEqual(drawn["sub"], "In the order they were played, the first on the left. Last game finished 2026-12-16 12:33; "
                          "2 games outside the tournaments since, through 2026-12-22 17:55.")
 
+    def test_our_mod_s_games_lead_the_page_until_the_agents_leave_them(self):
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        for resting in (False, True):
+            record = copy.deepcopy(self.many)
+            record["mod_test"] = {**copy.deepcopy(record["running"][-1]), "id": None, "description": "Our mod", "name": "Our mod", "resting": resting, "last": "2026-12-24 03:17"}
+            page = self.stage / f"mod-{resting}.html"
+            page.write_text(elo_page.fill(tournaments_page.fill(PAGE, record), elo_record()), encoding="utf-8")
+            for width in (1500, 390):
+                self.rows(width, page.as_uri())
+                drawn = self.dev.evaluate("""(() => { const box = document.getElementById('tour-mod'), top = (id) => document.getElementById(id).getBoundingClientRect().top;
+                  return {title: box.querySelector('.tour-title').textContent, sub: box.querySelector('[data-sub]').textContent, first: top('tour-mod') < Math.min(top('tour-elo'), top('tour-scheduled')),
+                    last: top('tour-mod') > top('tour-tournaments'), over: document.documentElement.scrollWidth - document.documentElement.clientWidth}; })()""")
+                said = "Paused; the last game finished 2026-12-24 03:17" if resting else "The newest games the agents have played; the last finished 2026-12-24 03:17"
+                self.assertEqual(drawn, {"title": "Our mod", "sub": said + ". They count in no tournament, rating or benchmark on this page.",
+                                         "first": not resting, "last": resting, "over": 0}, (resting, width))
+        # A record without one draws none.
+        self.rows(1500)
+        self.assertTrue(self.dev.evaluate("document.getElementById('tour-mod').hidden"))
+
     def test_settings_open_under_the_results_and_the_row_makes_room(self):
         many = copy.deepcopy(self.many)
         many["running"][-1]["hyperparameters"] = [["Games", "Indefinite"], ["AI level", "Lv 8 Deity"]]
@@ -1857,7 +1942,11 @@ class Drawn(unittest.TestCase):
           const box = card.querySelector('.tour-hyper-box'), names = box.querySelector('dl');
           const shut = [box.open, box.offsetHeight, reel.offsetHeight];
           box.querySelector('summary').click();
-          await new Promise((done) => setTimeout(done, 200));
+          // The row's height eases to its new one over 0.2 s, and starts to a frame or two after the press.
+          for (let still = 0; still < 6;) {
+            await new Promise((done) => requestAnimationFrame(done));
+            still = reel.getAnimations().length ? 0 : still + 1;
+          }
           return {shut, open: [box.open, box.offsetHeight, reel.offsetHeight], text: names.innerText,
             last: card.querySelector('.tour-body').lastElementChild === box}; })()""")
         self.assertEqual((drawn["shut"][0], drawn["open"][0]), (False, True))
@@ -1865,7 +1954,13 @@ class Drawn(unittest.TestCase):
         grew = drawn["open"][1] - drawn["shut"][1]
         self.assertLess(drawn["shut"][1], 30)
         self.assertGreater(grew, 40)
-        self.assertLess(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
+        # Four heights, each rounded to a whole pixel (`offsetHeight`), so the
+        # two differences may stand two pixels apart with nothing amiss. Held
+        # to under two, this failed on main (run 51411569986) and twice on a
+        # pull request that touched another page, each time "2 not less than 2",
+        # and once at three (run 51419103817): it was read 0.2 s after the press,
+        # while the row was still on its way.
+        self.assertLessEqual(abs(drawn["open"][2] - drawn["shut"][2] - grew), 2)
         self.assertIn("Lv 8 Deity", drawn["text"])
         self.assertTrue(drawn["last"])
         self.assertEqual(self.dev.console, [])

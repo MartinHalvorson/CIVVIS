@@ -23,7 +23,10 @@ fn strained_launch(city: &StateCity) -> bool {
         "PROJECT_TERRESTRIAL_LASER",
         "PROJECT_ORBITAL_LASER",
     ];
-    let deficit = city.amenities_needed - city.amenities;
+    let Some((amenities, needed)) = city.amenity_ledger() else {
+        return false;
+    };
+    let deficit = needed - amenities;
     // One turn of work is not the case this buys. Unknown values, including
     // native -1 sentinels, must not masquerade as a material yield penalty.
     city.producing
@@ -31,9 +34,6 @@ fn strained_launch(city: &StateCity) -> bool {
         .is_some_and(|name| LAUNCH_PROJECTS.contains(&name))
         && city.production_turns.is_finite()
         && city.production_turns > 1.0
-        && city.amenities.is_finite()
-        && city.amenities >= 0.0
-        && city.amenities_needed.is_finite()
         && deficit >= 2.0
         && city.amenities_war_weariness.is_finite()
         && city.amenities_war_weariness >= deficit
@@ -218,6 +218,16 @@ mod tests {
     }
 
     #[test]
+    fn amenities_below_zero_still_measure_the_strain() {
+        let (retries, refusals) = refusal(5, None, "peace_declined");
+        let mut state = board();
+        state.cities[0].amenities = -1.0;
+        state.cities[0].amenities_war_weariness = 8.0;
+        state.cities[0].happiness_yield_mult = -40.0;
+        assert!(price_retry(&mut [peace()], &state, &retries, &refusals).is_some());
+    }
+
+    #[test]
     fn requires_measured_recoverable_weariness_rather_than_any_bad_happiness() {
         let (retries, refusals) = refusal(5, None, "peace_declined");
         let baseline = board();
@@ -235,6 +245,7 @@ mod tests {
             {
                 let mut s = baseline.clone();
                 s.cities[0].amenities = -1.0;
+                s.cities[0].amenities_needed = -1.0;
                 s
             },
             {

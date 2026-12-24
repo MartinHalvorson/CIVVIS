@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -223,6 +224,21 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertIn("HotseatHumanSeats = { 0 },", closer)
         frontend = (out / "CivvisControlConfig.xml").read_text()
         self.assertIn("<DefaultValue>DIFFICULTY_KING</DefaultValue>", frontend)
+
+    def test_every_hotseat_install_repairs_the_notification_list(self) -> None:
+        """Civ VI empties the list at every change of the local player, and leaves
+        every second entry with a destroyed button (NotificationPanel_Civvis.lua)."""
+        config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        name = f"{install.HOTSEAT_NOTIFICATIONS}.lua"
+        self.assertTrue(name.startswith("NotificationPanel_"), "the shipped panel loads it by this prefix")
+        for humans in (config["HotseatHumanSeats"], []):
+            out = self.install({**config, "HotseatHumanSeats": humans})
+            tree = ET.parse(out / "CivvisControl.modinfo")
+            self.assertEqual(1, [f.text for f in tree.findall("Files/File")].count(name))
+            self.assertEqual([name], [f.text for f in tree.findall(
+                "InGameActions/ImportFiles[@id='CivvisHotseatNotifications']/File")])
+            self.assertTrue((out / name).is_file())
+        self.assertNotIn(name, (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
 
     def test_quick_deals_wraps_only_person_facing_hotseat_trade_contexts(self) -> None:
         config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
@@ -1035,6 +1051,46 @@ class LiveGenomeTest(unittest.TestCase):
             run, _ = self.decider((2, "civvis-orders: --with treatment(s) x already ship in the "
                                       "deployment genome; name at least one\n"))
             self.assertEqual(hotseat.armed_treatments(Path("/bin/x"), ["x"], Path(tmp), run)["with"], [])
+
+    def test_a_decider_the_system_does_not_run_is_said_and_nothing_else_is(self) -> None:
+        def ends(code):
+            return lambda *_, **__: argparse.Namespace(returncode=code)
+
+        def raises(error):
+            def run(*_, **__):
+                raise error
+            return run
+        for runs in (ends(2), ends(0), ends(101), raises(subprocess.TimeoutExpired("x", 1))):
+            self.assertIsNone(hotseat.engine_blocked(Path("/bin/civvis_orders"), runs))
+        import civvis_play_app as window
+        for run, why in ((ends(-9), "stopped at once, signal 9"), (ends(0xC0000022), "stopped at once, 0xC0000022"),
+                         (raises(PermissionError(13, "Permission denied")), "error 13"),
+                         (raises(OSError(8, "Exec format error")), "error 8")):
+            said = hotseat.engine_blocked(Path("/bin/civvis_orders"), run)
+            self.assertIn(why, said)
+            # The window shows this line as it is, and not the advice for a locked mod folder.
+            self.assertEqual(window.failure_kind(said), "other")
+            self.assertEqual(window.last_line("[06:01:02] ready\n" + said + "\n"), said)
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for the decider")
+    def test_no_game_is_set_up_for_a_decider_that_does_not_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decider = root / "civvis_orders"
+            decider.write_text("#!/bin/sh\nkill -9 $$\n")
+            decider.chmod(0o755)
+            places = {"CIV6_INSTALL": "install", "CIV6_USER_DIR": "user", "CIVVIS_GAME_LOCK_DIR": "game.lock",
+                      "CIVVIS_OPERATOR_HALT_FILE": "halt.json", "CIVVIS_HOTSEAT_RUNS": "runs",
+                      "CIVVIS_PLAYER_MODS_DIR": "player-mods"}
+            for name in ("install", "user"):
+                (root / name).mkdir()
+            done = subprocess.run(
+                [sys.executable, str(Path(hotseat.__file__)), "--manual-lobby", "--orders-bin", str(decider)],
+                env={**os.environ, "CIVVIS_SCREEN_FREE": "1", **{k: str(root / v) for k, v in places.items()}},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 4, done.stdout[-600:] + done.stderr[-600:])
+            self.assertIn("did not run civvis_orders, the program that decides", done.stdout)
+            self.assertEqual(list((root / "install").rglob("*")), [], "no mod is installed for it")
 
     def test_every_seats_worker_and_the_mod_play_the_live_arms(self) -> None:
         command = hotseat.brain_command(Path("/r/hs-p2"), Path("/r/o.sqlite"), Path("/r/civvis_orders"),
@@ -4610,6 +4666,70 @@ class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):
             with hotseat.closing(hotseat.sqlite3.connect(str(db))) as check:
                 self.assertEqual(check.execute("SELECT COUNT(*) FROM ready").fetchone()[0], 0)
                 self.assertEqual(check.execute("SELECT frame FROM orders").fetchall(), [(998,)])
+
+
+class WindowsPathAndLogParityTest(unittest.TestCase):
+    def test_mod_path_forward_slashes_and_sqlite_attach_with_spaces(self) -> None:
+        win_spaced = r"C:\Temp\civvis runs\hotseat-1\orders.sqlite"
+        self.assertEqual(
+            hotseat.mod_path(win_spaced, windows=True),
+            "C:/Temp/civvis runs/hotseat-1/orders.sqlite",
+        )
+        self.assertIsNone(hotseat.orders_db_path_error(win_spaced, windows=True))
+
+        # Real SQLite ATTACH with a space in the path and single-quote SQL framing
+        # exactly as `CivvisControlAgent.lua` issues it.
+        with tempfile.TemporaryDirectory(prefix="civvis runs ") as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            with hotseat.closing(hotseat.sqlite3.connect(str(db_path))) as seed:
+                seed.execute("CREATE TABLE ready (run TEXT)")
+                seed.execute("INSERT INTO ready VALUES ('hs-p1')")
+                seed.commit()
+            sql_path = hotseat.mod_path(db_path, windows=True)
+            self.assertNotIn("\\", sql_path)
+            self.assertIn("civvis runs ", sql_path)
+            with hotseat.closing(hotseat.sqlite3.connect(":memory:")) as conn:
+                conn.execute(f"ATTACH DATABASE '{sql_path}' AS civvis")
+                self.assertEqual(conn.execute("SELECT run FROM civvis.ready").fetchall(), [("hs-p1",)])
+
+    def test_orders_db_path_error_warns_explicitly_on_apostrophes(self) -> None:
+        win_err = hotseat.orders_db_path_error(r"C:\Temp\O'Connor\orders.sqlite", windows=True)
+        self.assertIsNotNone(win_err)
+        self.assertIn("apostrophe", win_err)
+        self.assertIn("CIVVIS_HOTSEAT_RUNS", win_err)
+        self.assertIn(r"C:\Temp\civvis-runs", win_err)
+
+        mac_err = hotseat.orders_db_path_error("/tmp/O'Connor/orders.sqlite", windows=False)
+        self.assertIsNotNone(mac_err)
+        self.assertIn("apostrophe", mac_err)
+        self.assertIn("CIVVIS_HOTSEAT_RUNS", mac_err)
+
+    def test_journal_and_modding_log_parse_windows_crlf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            events = root / "events.jsonl"
+            events.write_bytes(
+                b'{"kind":"hotseat_turn","turn":1,"player":0,"human":true}\r\n'
+                b'{"kind":"hotseat_turn","turn":1,"player":1,"human":false}\r\n'
+            )
+            journal = hotseat.Journal(events)
+            read = journal.read()
+            self.assertEqual([e["player"] for e in read], [0, 1])
+            self.assertEqual(journal.read(), [])
+
+            modlog = root / "Modding.log"
+            modlog.write_bytes(b"")
+            reader = hotseat.ModdingLog(modlog)
+            modlog.write_bytes(
+                b"[1.0] Stage: Configure Content\r\n"
+                b"[1.1] Game Mode: HOTSEAT\r\n"
+                b"[1.2] Applying Component - CivvisControlAgentUI (AddUserInterfaces)\r\n"
+                b"[1.3] Stage: Initializing a new game\r\n"
+            )
+            blocks = reader.poll()
+            self.assertEqual(len(blocks), 1)
+            self.assertEqual(blocks[0]["mode"], "HOTSEAT")
+            self.assertTrue(blocks[0]["civvis"])
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
 import home_rankings  # noqa: E402
+import pages_draw_test  # noqa: E402
 import performance_page  # noqa: E402
 import speedup_timeline  # noqa: E402
 
@@ -895,6 +896,12 @@ class Pace(unittest.TestCase):
         self.assertEqual(speedup_timeline.weekly(points[:1]), speedup_timeline.pace(points[:1]))
         self.assertEqual(speedup_timeline.weekly([]), speedup_timeline.pace([]))
 
+    def test_hours_that_stand_still_say_since_when(self):
+        points = [{"taken": f"2026-12-{day:02d}", "seconds": 40.0 if day < 8 else 10.0 + day % 3} for day in range(1, 31) for _ in range(2)]
+        self.assertEqual(speedup_timeline.weekly(points)["still"], "2026-12-10")
+        # Under three weeks of it are no word of a rest.
+        self.assertNotIn("still", speedup_timeline.weekly(points[:40]))
+
 
 class Following(unittest.TestCase):
     LEDGER = {
@@ -1606,6 +1613,22 @@ class Rented(unittest.TestCase):
         self.assertEqual((whole["rows"][0]["machines"], scaled["rows"][0]["machines"]), ("67", "84"))
         self.assertEqual(scaled["rows"][0]["machines_sum"], "997,600 ÷ 12,000 = 83.1, in whole machines")
 
+    def test_measured_scaling_uses_active_workers_when_fewer_than_machine_cores(self):
+        # 8 games/min on 8 workers inside a 10-core machine (one core = 60 s):
+        # per-worker scaling is 100%, not 80% for two intentionally idle cores.
+        cloud = json.loads(json.dumps(self.CLOUD))
+        cloud[0]["scaling"] = "measured"
+        gpm = {"runs": [{"taken": "2026-11-22", "games_per_minute": 8.0, "workers": 8, "machine": {"cores": 10, "chip": "Test Chip"}}]}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            (root / "data/performance").mkdir(parents=True)
+            (root / speedup_timeline.LEDGER).write_text(json.dumps(self.ledger(cloud=cloud)), encoding="utf-8")
+            (root / "data/performance/games_per_minute.json").write_text(json.dumps(gpm), encoding="utf-8")
+            (root / speedup_timeline.PROCESSORS).write_text(json.dumps(Processors.LISTED), encoding="utf-8")
+            scaled = speedup_timeline.worked(root)["cloud"]
+        self.assertEqual((scaled["scaling"], scaled["scaling_sum"]), ("100%", "8 games a minute ÷ (8 workers × 60 s ÷ 60 s)"))
+        self.assertAlmostEqual(done_again(scaled["scaling_sum"]), 1.0)
+
     def test_a_goal_already_reached_rents_nothing_and_an_estimate_may_have_no_spot_price(self):
         ledger = self.ledger(goals=[{"key": "near", "times": 2000}], cloud=[self.CLOUD[1]])
         cloud = self.both(ledger)[0]["cloud"]
@@ -1807,6 +1830,10 @@ class History(unittest.TestCase):
                          [("2026-08-01", 2000, 5), ("2026-08-02", 1800, 8), ("2026-12-05", 480, 60)])
         pace = row["lines"][0]["pace"]
         self.assertEqual((pace["times"], pace["days"], pace["readings"]), ("4x", 120, 3))
+        self.assertNotIn("still", pace)
+        # Where the record says the games have got no faster, so does the chart.
+        _, _, rested = self.patched({**self.RECORD, "still": {"game": {"since": "2026-11-11", "low": 700, "high": 800}, "turn": None}}, ledger)
+        self.assertEqual(next(row for row in rested["rows"] if row["key"] == "control")["lines"][0]["pace"]["still"], "2026-11-11")
         self.assertEqual(row["now"], {"time": "8.3 min"})
         # A clone without the record shows the reading written down.
         for record in (None, {}, {"week": {"to": "2026-12-05", "games": 0, "p": [0, 0, 0]}}):
@@ -1888,6 +1915,36 @@ class History(unittest.TestCase):
         self.assertEqual(tournament, ["self_play"])
         with tempfile.TemporaryDirectory() as scratch:
             self.assertIsNone(speedup_timeline.history(pathlib.Path(scratch)))
+
+    def test_the_charts_say_a_pace_that_is_over_is_over(self):
+        def line(kind: str, points: list[tuple[str, float]], **more) -> dict:
+            made = [{"taken": taken, "seconds": seconds, "time": speedup_timeline.clock(seconds)} for taken, seconds in points]
+            return {"kind": kind, "points": made, "pace": {**speedup_timeline.pace(made), **more}}
+
+        once = line("readings", [("2026-11-24", 549), ("2026-11-24", 331.9)])
+        once["points"][0]["worked"] = True
+        old, new = [("2026-10-15", 600), ("2026-11-22", 90)], [("2026-11-22", 57), ("2026-12-22", 5)]
+        rows = [
+            {"key": "control", "now": {"time": "13.5 min"}, "lines": [line("days", [("2026-08-01", 2400), ("2026-12-22", 800)], still="2026-11-11")]},
+            {"key": "firaxis_self_play", "now": {"time": "5.5 min"}, "lines": [once]},
+            {"key": "self_play", "now": {"time": "5 s"}, "lines": [line("readings", new), line("tournament", old)]},
+        ]
+        dev = pages_draw_test.browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"history": {"rows": rows}}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            pages_draw_test.opened(dev, page.as_uri(), 1280)
+            said, moves = json.loads(dev.evaluate("""JSON.stringify([[...document.querySelectorAll(".perf-trend-pace")].map((p) => p.innerText.trim()),
+                [...document.querySelectorAll(".perf-trend-plot path")].map((path) => (path.getAttribute("d").match(/L/g) || []).length)])"""))
+        self.assertEqual(said, [
+            "3x faster in 20 weeks, no faster since Nov 11.",
+            "Timed once, on Nov 24. Ring: the estimate before it.",
+            "Benchmark: 11x faster in 4 weeks, halving every 9 days.",
+            # It ended a month before the chart does.
+            "Tournament batch, median: 6.7x faster in 5 weeks to Nov 22.",
+        ])
+        # An estimate and the timing that replaced it are not joined.
+        self.assertEqual(moves[1:], [0, 1, 1])
 
 
 class Gap(unittest.TestCase):
@@ -2348,7 +2405,7 @@ class Page(unittest.TestCase):
         # page's first part, over the computer control chart and the tables
         # that work its figures out.
         parts = re.findall(r'<section class="res-section" id="([\w-]+)"', PAGE)
-        self.assertEqual(parts[:3], ["perf-line", "perf-control", "perf-speedup"])
+        self.assertEqual(parts[:4], ["perf-line", "perf-control", "perf-history", "perf-speedup"])
         record = PAGE.index('<div class="res-record" id="perf-record" hidden>')
         self.assertLess(record, PAGE.index('<section class="res-section" id="perf-line"'))
         # The tables' link to the line is to this page's own part.

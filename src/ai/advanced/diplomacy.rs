@@ -44,8 +44,7 @@ impl AdvancedAi {
             || !board.host_observed.is_empty()
             || board.is_arena()
             || !board.players[pid].alive
-            || board.players[pid].is_minor
-            || board.players[pid].is_barbarian
+            || !board.players[pid].is_major()
             || board
                 .cities
                 .values()
@@ -123,6 +122,31 @@ impl AdvancedAi {
         }
     }
 
+    /// Calibrated Gold tribute reservation price for an incoming peace offer
+    /// from a `denied_partner` in a non-Domination, non-denial, non-breach
+    /// war.
+    ///
+    /// Live Deity ledger (`origin/ledger`, 2026-12-20..24, 35 logs, 28
+    /// verified accepted peaces): 27 of 28 were accepted by rivals stronger
+    /// than our seat (median 5.1x military), with accepted lump-Gold-only
+    /// deals at 10-15 Gold and peace-counter Gold equivalents (`gold + 30*gpt`)
+    /// of median 31 Gold by turn 60 (max 60) and median 60 Gold after turn 60
+    /// (p75 60, max 90), paid from treasuries of median 54-60 Gold (most
+    /// accepted offers paying `1-2` GPT over 30 turns). `incoming_deal_value`
+    /// prices `give_gold + give_gpt * deal_turns` against this era-scaled
+    /// reservation (15 Gold in Ancient, +10/era, capped at 60 Gold).
+    /// Shipped Civ VI gates war duration on
+    /// `GlobalParameters.DIPLOMACY_WAR_MIN_TURNS` (10) and
+    /// `DIPLOMACY_PEACE_MIN_TURNS` (10)
+    /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:248,260`), runs
+    /// multi-turn Gold deals for 30 turns
+    /// (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`), and clears
+    /// war weariness on `WAR_WEARINESS_DECAY_PEACE_DECLARED` (2000, `:617`),
+    /// rather than requiring 260+ Gold from an early-game target.
+    pub(super) fn denied_peace_tribute_price(g: &Game) -> f64 {
+        (15.0 + 10.0 * (g.world_era as f64)).min(60.0)
+    }
+
     pub(super) fn incoming_deal_value(
         &self,
         g: &Game,
@@ -151,8 +175,21 @@ impl AdvancedAi {
                 || g.is_at_war(pid, partner)
                 || self.rival_victory_pressure(g, partner).progress >= 78);
 
-        let mut value = deal.give_gold - deal.request_gold;
+        let deal_turns = g.diplomatic_deal_turns() as f64;
+        let offered_gold = deal.give_gold + deal.give_gpt * deal_turns;
+        let mut value = offered_gold - deal.request_gold;
         if deal.peace {
+            let active_conquest_hold = !self.battlefront_observation
+                || offered_gold <= deal.request_gold
+                || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                || self.rival_victory_pressure(g, partner).progress >= 78
+                || self.domination_front_crushed(g, pid, partner)
+                || self.domination_siege_is_progressing(g, pid, partner, plan)
+                || self.domination_siege_train_mobilizing(g, pid, partner, plan)
+                || self.sieges.iter().any(|(cid, siege)| {
+                    siege.stage == super::siege_train::SiegeStage::Take
+                        && g.cities.get(cid).is_some_and(|city| city.owner == partner)
+                });
             value += if my_power < partner_power * 0.85 || fatigued {
                 320.0
             } else if denied_partner {
@@ -161,7 +198,14 @@ impl AdvancedAi {
                 // an overwhelmingly stronger attacker into Recovery for one
                 // assessment window; keep refusing its active target's white
                 // peace until the army is actually outmatched or fatigued.
-                -260.0
+                // Realistic Gold tribute in a non-Domination, non-denial,
+                // non-breach war uses the era-scaled price calibrated against
+                // live Deity accepted peaces rather than the 260 Gold wall.
+                if active_conquest_hold {
+                    -260.0
+                } else {
+                    -Self::denied_peace_tribute_price(g)
+                }
             } else if plan.strategy == GrandStrategy::Recovery {
                 320.0
             } else {
@@ -387,6 +431,14 @@ impl AdvancedAi {
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
+                // Quoted the whole market, a seat in another lane spent its
+                // Gold on Great Works, passage and Favor. Those pay a Culture
+                // seat, which trades above. See `player_view/deal_quotes.rs`.
+                .filter(|deal| {
+                    !g.has_deal_quotes(pid)
+                        || deal.direction == "sell"
+                        || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
@@ -481,14 +533,11 @@ impl AdvancedAi {
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
-                    && other.civics.contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
-                    && !other
-                        .alliances
-                        .values()
-                        .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
+                    && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
                         .get(&other.id)
@@ -596,6 +645,7 @@ impl AdvancedAi {
                     &Action::ProposeDeal {
                         player: partner,
                         give_gold: 0.0,
+                        give_gpt: 0.0,
                         request_gold: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
@@ -633,7 +683,7 @@ impl AdvancedAi {
     pub(super) fn congress_diplomatic_leader(g: &Game) -> Option<usize> {
         g.players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .max_by_key(|player| (player.dvp, std::cmp::Reverse(player.id)))
             .map(|player| player.id)
     }
@@ -921,7 +971,7 @@ impl AdvancedAi {
                                 .players
                                 .iter()
                                 .filter(|player| {
-                                    player.alive && !player.is_minor && !player.is_barbarian
+                                    player.alive && player.is_major()
                                 })
                                 .map(|player| inventory(player.id))
                                 .collect();
@@ -964,8 +1014,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                                     && player.government.as_deref() == Some(target)
                             })
                             .count() as f64;
@@ -1009,8 +1058,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1058,8 +1106,7 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| queued(player.id))
                             .sum::<f64>();
@@ -1071,17 +1118,17 @@ impl AdvancedAi {
                             _ => "oil_power_plant",
                         };
                         match (outcome, target) {
-                            ("A", candidate) if candidate == preferred => {
+                            ("B", candidate) if candidate == preferred => {
                                 270.0 + 160.0 * own_queued
                             }
-                            ("A", _) => 90.0 + 160.0 * own_queued,
-                            ("B", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
+                            ("B", _) => 90.0 + 160.0 * own_queued,
+                            ("A", "coal_power_plant") if strategy == GrandStrategy::Diplomacy => {
                                 180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", candidate) if candidate == preferred => {
+                            ("A", candidate) if candidate == preferred => {
                                 -180.0 + 120.0 * rival_queued - 180.0 * own_queued
                             }
-                            ("B", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
+                            ("A", _) => 35.0 + 120.0 * rival_queued - 180.0 * own_queued,
                             _ => 0.0,
                         }
                     }
@@ -1103,13 +1150,12 @@ impl AdvancedAi {
                             .filter(|player| {
                                 player.id != pid
                                     && player.alive
-                                    && !player.is_minor
-                                    && !player.is_barbarian
+                                    && player.is_major()
                             })
                             .map(|player| owned_copies(player.id))
                             .sum::<f64>();
                         match outcome {
-                            "A" => {
+                            "B" => {
                                 65.0
                                     + 35.0 * own_copies
                                     + if strategy == GrandStrategy::Expansion {
@@ -1118,10 +1164,10 @@ impl AdvancedAi {
                                         0.0
                                     }
                             }
-                            "B" if strategy == GrandStrategy::Culture && target == "forest" => {
+                            "A" if strategy == GrandStrategy::Culture && target == "forest" => {
                                 165.0 + 5.0 * (own_copies + rival_copies)
                             }
-                            "B" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
+                            "A" => 20.0 + 5.0 * rival_copies - 20.0 * own_copies,
                             _ => 0.0,
                         }
                     }
@@ -1365,9 +1411,10 @@ impl AdvancedAi {
         }
         let held = g.players.get(pid)?.envoys_free;
         let active_campaign = plan.target_player == Some(other);
-        let hostile_suzerain = g.players.get(other).is_some_and(|player| {
-            player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-        });
+        let hostile_suzerain = g
+            .players
+            .get(other)
+            .is_some_and(|player| player.alive && player.is_major());
         if held <= 0 || active_campaign || !hostile_suzerain {
             return None;
         }
@@ -1376,9 +1423,7 @@ impl AdvancedAi {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && !minor.is_free_city
+                    && minor.is_city_state()
                     && g.has_met(pid, minor.id)
                     && g.is_at_war(pid, minor.id)
                     && !g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -1389,13 +1434,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
@@ -1572,6 +1611,7 @@ impl AdvancedAi {
                 // redeclare as soon as the mandatory treaty expires.
                 self.peace_until = g.turn.saturating_add(30);
                 self.major_war_since = None;
+                self.note_post_peace_treaty(g, pid, from);
             }
         }
         self.vote_in_congress(g, pid, plan.strategy);
@@ -1644,8 +1684,7 @@ impl AdvancedAi {
                 .filter(|other| {
                     other.id != pid
                         && other.alive
-                        && !other.is_minor
-                        && !other.is_barbarian
+                        && other.is_major()
                         && g.has_met(pid, other.id)
                         && !g.is_at_war(pid, other.id)
                         && Some(other.id) != denied_partner
@@ -1745,7 +1784,8 @@ impl AdvancedAi {
             };
             // `the-giant-gets-the-peace-offer`: the war we are losing outright
             // is offered peace too. See `advanced/giant_peace.rs`.
-            let outmatched = outmatched || self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let giant_peace = self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let outmatched = outmatched || giant_peace;
             // An explicit Science seat has no offensive use for a war it did
             // not appoint. Let a threatened city seek a truce before the
             // ordinary power threshold, but let the other side decide.
@@ -1866,9 +1906,31 @@ impl AdvancedAi {
                 }
                 // Tribute needs a rout or a breached home city with an
                 // observed taker. Other reasons still give white peace,
-                // including the ordinary board policy. See the report flag.
-                if (!self.war_policy_via_board && outmatched) || home_front_truce.is_some() {
+                // including an ordinary board-policy offer in an even war.
+                // Under `war-policy-via-board` (live default), restore rout
+                // classification whenever `giant_peace` fires or we are
+                // severely outmatched (`<0.62x`) while cities are falling, a
+                // founded city is already held by the rival, or the board's
+                // peace clause fired against a >=2.5x rival.
+                let rival_holds_our_city = g
+                    .cities
+                    .values()
+                    .any(|city| city.owner == *other && city.original_owner == pid);
+                let board_routed = self.war_policy_via_board
+                    && (giant_peace
+                        || (my_power < g.military_power(*other) * 0.62
+                            && (Self::our_cities_falling(g, pid)
+                                || rival_holds_our_city
+                                || ((outmatched || unchosen_peace.is_some())
+                                    && g.military_power(*other) >= 2.5 * my_power.max(1.0)))));
+                if (!self.war_policy_via_board && outmatched)
+                    || board_routed
+                    || home_front_truce.is_some()
+                {
                     self.peace_routed.insert(*other);
+                    if self.battlefront_observation {
+                        self.post_peace_stronger_wars.insert(*other);
+                    }
                 }
                 // `peace-asks-a-city`: a white offer made from strength asks
                 // the rival to cede a town. See `PEACE_CITY_ASK_RATIO`. Not
@@ -1948,11 +2010,13 @@ impl AdvancedAi {
                     unchosen_peace.is_some(),
                     home_front_truce.is_some(),
                 );
+                let (give_gold, give_gpt) = self.peace_tribute_offer(g, pid, *other);
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
-                        give_gold: 0.0,
+                        give_gold,
+                        give_gpt,
                         request_gold,
                         open_borders: false,
                         friendship: false,
@@ -2464,9 +2528,7 @@ impl AdvancedAi {
             .iter()
             .filter_map(|minor| {
                 if !minor.alive
-                    || !minor.is_minor
-                    || minor.is_barbarian
-                    || minor.is_free_city
+                    || !minor.is_city_state()
                     || !g.has_met(pid, minor.id)
                     || !g.is_at_war(pid, minor.id)
                     || g.at_war.contains(&(pid.min(minor.id), pid.max(minor.id)))
@@ -2477,9 +2539,7 @@ impl AdvancedAi {
                 let owner = g.players.get(suzerain)?;
                 if suzerain == pid
                     || !owner.alive
-                    || owner.is_minor
-                    || owner.is_barbarian
-                    || owner.is_free_city
+                    || !owner.is_major()
                     || campaign_owns_suzerain(suzerain)
                 {
                     return None;
@@ -2488,13 +2548,7 @@ impl AdvancedAi {
                 let rival = g
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != pid
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && !player.is_free_city
-                    })
+                    .filter(|player| player.id != pid && player.alive && player.is_major())
                     .map(|player| g.envoys_at(player.id, minor.id))
                     .max()
                     .unwrap_or_default();
@@ -2651,6 +2705,11 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
+                        let suzerain_mult_bonus = if !shared_from_partner {
+                            self.envoy_suzerain_multiplier_bonus(g, pid, minor.id, strategy)
+                        } else {
+                            0.0
+                        };
                         let price = |(placements, count, yields): (i64, i64, Yields)| {
                             let economic = self.yield_value(yields, strategy) * 14.0;
                             let capture = !ours && count >= 3 && count > rival;
@@ -2660,7 +2719,7 @@ impl AdvancedAi {
                             // unique prize pay only on a reachable takeover
                             // or defense, and a shared prize is not bought twice.
                             let political = if (capture || defend) && !shared_from_partner {
-                                (alignment + unique_alignment) * 10
+                                ((alignment + unique_alignment) * 10
                                     + if capture {
                                         denial
                                             + (suzerain_prize
@@ -2669,18 +2728,21 @@ impl AdvancedAi {
                                                 * needed
                                     } else {
                                         0
-                                    }
+                                    }) as f64
+                                    + suzerain_mult_bonus
                             } else {
-                                0
+                                0.0
                             };
-                            ((economic + political as f64) / placements as f64).round() as i64
+                            ((economic + political) / placements as f64).round() as i64
                         };
                         let dividend = g
                             .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(price)
                             .max();
-                        let saved = dividend.unwrap_or(0);
+                        let saved = dividend
+                            .unwrap_or(0)
+                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy));
                         // `saved-envoys-work-the-takeover`: exactly `saved`
                         // with the gene off.
                         self.saved_envoy_work_score(
@@ -3650,6 +3712,51 @@ impl AdvancedAi {
             ask
         } else {
             0.0
+        }
+    }
+
+    /// `(give_gold, give_gpt)` tribute attached to a routed peace retry in
+    /// simulation, matching the live bridge's bounded tribute contract
+    /// (`CivvisTrade.peaceAffordable`, `25%` lump cap, `300` total Gold equiv
+    /// over `diplomatic_deal_turns()`, keeping net GPT non-negative). Even
+    /// turns offer white peace first so a willing rival ends the war for free;
+    /// odd turns attach tribute when routed. When lump treasury alone falls
+    /// below `denied_peace_tribute_price`, modern controllers combine lump
+    /// Gold with affordable whole-number GPT (`1-3` GPT on low-treasury
+    /// `17-60` Gold seats); frozen `legacy()` retains its `25` lump-only
+    /// floor and never offers GPT.
+    pub(crate) fn peace_tribute_offer(&self, g: &Game, pid: usize, other: usize) -> (f64, f64) {
+        if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
+            return (0.0, 0.0);
+        }
+        let lump = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
+        if !self.battlefront_observation {
+            return if lump >= 25.0 {
+                (lump, 0.0)
+            } else {
+                (0.0, 0.0)
+            };
+        }
+        let target = Self::denied_peace_tribute_price(g);
+        if lump >= target && lump >= 10.0 {
+            return (lump, 0.0);
+        }
+        let deal_turns = g.diplomatic_deal_turns().max(1) as f64;
+        let avail_gpt = g.available_deal_gpt(pid).floor().max(0.0);
+        let max_gpt_by_budget = ((300.0 - lump).max(0.0) / deal_turns).floor();
+        let max_gpt_by_cash = (g.players[pid].gold - lump).floor().max(0.0);
+        let max_gpt = avail_gpt.min(max_gpt_by_budget).min(max_gpt_by_cash);
+        if max_gpt >= 1.0 {
+            let shortfall = (target - lump).max(0.0);
+            let gpt = (shortfall / deal_turns).ceil().clamp(1.0, max_gpt);
+            let needed_lump = (target - gpt * deal_turns).max(0.0).ceil();
+            let final_lump = lump.min(needed_lump);
+            return (final_lump, gpt);
+        }
+        if lump >= 10.0 {
+            (lump, 0.0)
+        } else {
+            (0.0, 0.0)
         }
     }
 }

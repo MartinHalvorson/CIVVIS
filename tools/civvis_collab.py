@@ -27,7 +27,7 @@ import subprocess
 import sys
 import tempfile
 import time
-from typing import Any, Dict, Iterable, List, Optional, Sequence, Set, Tuple
+from typing import Any, Dict, FrozenSet, Iterable, List, Optional, Sequence, Set, Tuple
 import urllib.error
 import urllib.request
 
@@ -1698,23 +1698,15 @@ def missing_live_game_citation(
     return [LIVE_GAME_CITATION_NOTICE.format(why=why)]
 
 
-def check_pr_action(event_path: Path, token: str, repository: str) -> int:
-    # A sibling in tools/, which is sys.path[0] whenever this script runs from
-    # the repository. Not at module level: see the note below the imports.
-    import commit_identity
+#: What two pull requests are compared on: for each other one that shares a
+#: path with this one, the lines it rewrites, and the numbers it coordinates with.
+OtherEdits = Tuple[Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]], Dict[int, Set[int]]]
 
-    event = json.loads(event_path.read_text(encoding="utf-8"))
-    if "pull_request" not in event:
-        print("collaboration policy: non-PR event, nothing to validate")
-        return 0
 
-    current = dict(event["pull_request"])
-    current["headRefName"] = current.get("head", {}).get("ref", "")
-    current["isDraft"] = current.get("draft", False)
-    number = int(current["number"])
-    ranges = pr_file_ranges(repository, number, token)
-    files = sorted(ranges)
-    subjects = pr_commit_subjects(repository, number, token)
+def edits_of_other_prs(
+    repository: str, number: int, files: Sequence[str], token: str
+) -> OtherEdits:
+    """The open pull requests that share a path with `number`'s `files`."""
     others = [
         other
         for other in github_pages(f"/repos/{repository}/pulls?state=open", token)
@@ -1740,6 +1732,27 @@ def check_pr_action(event_path: Path, token: str, repository: str) -> int:
             other_coordination[other_number] = split_coordination(
                 other_claims.get("coordinated", "")
             )
+    return other_ranges, other_coordination
+
+
+def check_pr_action(event_path: Path, token: str, repository: str) -> int:
+    # A sibling in tools/, which is sys.path[0] whenever this script runs from
+    # the repository. Not at module level: see the note below the imports.
+    import commit_identity
+
+    event = json.loads(event_path.read_text(encoding="utf-8"))
+    if "pull_request" not in event:
+        print("collaboration policy: non-PR event, nothing to validate")
+        return 0
+
+    current = dict(event["pull_request"])
+    current["headRefName"] = current.get("head", {}).get("ref", "")
+    current["isDraft"] = current.get("draft", False)
+    number = int(current["number"])
+    ranges = pr_file_ranges(repository, number, token)
+    files = sorted(ranges)
+    subjects = pr_commit_subjects(repository, number, token)
+    other_ranges, other_coordination = edits_of_other_prs(repository, number, files, token)
     advisories: List[str] = []
     errors = validate_pr(
         current,
@@ -1857,6 +1870,26 @@ READ_SECONDS = 180.0
 def failed_on_the_wire(result: "subprocess.CompletedProcess[str]") -> bool:
     """Whether a failed `gh` read never got an answer (`WIRE_FAILURE`)."""
     return bool(result.returncode) and bool(WIRE_FAILURE.search(result.stderr or ""))
+
+
+def require_sign_in(root: Path) -> None:
+    """Stop unless `gh` is signed in to GitHub.
+
+    `gh auth status` asks GitHub's REST side, and calls every refusal "the
+    token in keyring is invalid", the hour's 5,000 REST requests being used up
+    too. On 2026-12-24 a `ship` ended on that with a good token, a finished
+    pull request and 4,291 of the hour's GraphQL requests left, the ones it
+    waits and merges with. `rate_limit` costs no request: it answers a good
+    token however many are left, and refuses a bad one.
+    """
+    status = run(("gh", "auth", "status"), cwd=root, check=False)
+    if not status.returncode:
+        return
+    if run(("gh", "api", "rate_limit"), cwd=root, check=False).returncode:
+        detail = (status.stderr or status.stdout or "").strip()
+        raise CommandError(f"gh auth status failed ({status.returncode}): {detail}")
+    print("GitHub refused `gh auth status`, but the sign-in is good: this hour's REST "
+          "requests are probably used up. Going on.", flush=True)
 
 
 def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
@@ -2290,6 +2323,68 @@ def ship_pr_errors(pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def branch_file_rows(repo: Path) -> List[Dict[str, Any]]:
+    """What this branch changes, as GitHub lists a pull request's files: a
+    name, and the patch from its first `@@` (none for a binary file)."""
+    text = git(repo, "-c", "core.quotepath=off", "-c", "diff.noprefix=false",
+               "-c", "diff.mnemonicPrefix=false", "diff", "-M", "--no-color", "--no-ext-diff",
+               "--unified=3", "origin/main...HEAD")
+    rows: List[Dict[str, Any]] = []
+    in_patch = False
+    for line in text.split("\n"):
+        if line.startswith("diff --git a/"):
+            # Until a line below says better: a new mode or a binary has none.
+            rows.append({"filename": line.rsplit(" b/", 1)[-1], "patch": None})
+            in_patch = False
+        elif not rows:
+            continue
+        elif in_patch or line.startswith("@@ "):
+            in_patch = True
+            rows[-1]["patch"] = line if rows[-1]["patch"] is None else rows[-1]["patch"] + "\n" + line
+    return rows
+
+
+def what_github_knows(repo: Path, pr: Dict[str, Any]) -> Dict[str, Any]:
+    """The rest of what `validate_pr` compares: this branch's lines, and those
+    of the other open pull requests that share a file with it.
+
+    ★ THE ONE QUESTION `ship` LEFT TO THE CHECK WAS THE ONE THAT STOPPED THE
+    MOST. In the 48 hours to 2026-12-24 12:55Z the ownership check refused a
+    pull request already marked ready 60 times, and 57 of those were only
+    this: "edits collide with PR #N on the same lines", on 51 pull requests.
+    The answer is one number in the description, and from the red check to the
+    next green one took 23 minutes on average and 8 at the median, because
+    `ship` had exited and its author was elsewhere. Asked here it takes three
+    or four seconds and some ten requests, with the author at hand.
+
+    A file whose patch GitHub does not give (too large) is compared whole by
+    the check, so it is here. When GitHub cannot be asked this is empty, and
+    the check is what says it.
+    """
+    try:
+        token = (run(("gh", "auth", "token"), cwd=repo, check=False).stdout or "").strip()
+        rows = branch_file_rows(repo)
+        if not token or not rows:
+            return {}
+        number = int(pr["number"])
+        ranges = file_ranges_of(rows)
+        for row in pr_file_rows(REPOSITORY, number, token):
+            if not row.get("patch") and str(row["filename"]) in ranges:
+                ranges[str(row["filename"])] = None
+        other_ranges, other_coordination = edits_of_other_prs(
+            REPOSITORY, number, sorted(ranges), token)
+    except Exception as exc:  # noqa: BLE001 - asking must never be what stops a ship
+        print(f"note: could not ask whose lines this task shares ({exc}); the check will",
+              file=sys.stderr)
+        return {}
+    return {
+        "ranges": ranges,
+        "other_ranges": other_ranges,
+        "other_coordination": other_coordination,
+        "added_lines": {str(row["filename"]): patch_added_lines(row["patch"] or "") for row in rows},
+    }
+
+
 def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     """What the required check would refuse about this pull request as a
     finished one, as far as this worktree can know it.
@@ -2311,9 +2406,8 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
     commits' subjects. Asked as a pull request that is ready, because that is
     what `ship` is about to make it.
 
-    What the check knows and this does not is left to the check: the other
-    open pull requests' lines (the overlap rule), and who GitHub would credit
-    for the commits.
+    That includes the other open pull requests' lines (`what_github_knows`).
+    Who GitHub would credit for the commits is left to the check.
     """
     files = git(repo, "diff", "--name-only", "-M", "origin/main...HEAD").splitlines()
     subjects = git(repo, "log", "--format=%s", "origin/main..HEAD").splitlines()
@@ -2321,6 +2415,7 @@ def ship_policy_errors(repo: Path, pr: Dict[str, Any]) -> List[str]:
         {**pr, "isDraft": False},
         files=[name for name in files if name],
         commit_subjects=[subject for subject in subjects if subject],
+        **what_github_knows(repo, pr),
     )
 
 
@@ -2396,6 +2491,17 @@ def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
         if error not in errors:
             errors.append(error)
     return errors
+
+
+def layout_errors(repo: Path) -> List[str]:
+    """What the gate would refuse in the layout of this task's Rust, asked of
+    the gate's own tool before anything is sent (`rust_quality.layout_advice`)."""
+    try:
+        import rust_quality  # a sibling in tools/; see the note below the imports
+    except ImportError:
+        return []
+    advice = rust_quality.layout_advice(repo)
+    return [advice] if advice else []
 
 
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
@@ -3187,34 +3293,20 @@ def failed_on_older_main(repo: Path, pr: Dict[str, Any]) -> bool:
 
 
 def merge_current_main(repo: Path) -> bool:
-    """Integrate a newly advanced main and type-check the merged result.
+    """Integrate a newly advanced main, and leave compiling it to the gate.
 
-    This used to rerun the entire `cargo test --profile ci --locked` suite —
-    several local minutes per ship whenever the trunk had moved, duplicating
-    the full CI gate that runs on the pushed result minutes later anyway. The
-    author already validated the branch before shipping (AGENTS.md), and the
-    exact merged tree is what CI tests and auto-merge gates on. What a clean
-    auto-merge can still break locally is names and types drifting under the
-    diff, and `cargo check` catches that whole class in a fraction of the
-    time. A conflicted merge never reaches this path — it raises above, and
-    resolving plus revalidating it is on the author.
-
-    The type-check is skipped when nothing the task changes can reach the Rust
-    build. The merged tree then compiles exactly what `main` compiles, which
-    `main`'s own gate checks, and `cargo check` here was a cold build of the
-    whole crate (in a task worktree that never built it, on a laptop, several
-    minutes and about a gigabyte of `target/`) to learn nothing. The question
-    is asked of `tools/ci_scope.py`, the classifier the hosted gate uses to
-    skip Rust for the same changes, so the two cannot disagree about which
-    paths those are.
-
-    ★ It is skipped, and says so, on a machine with no `cargo` to run. On
-    2026-12-13 a `ship` from a shell without one on its PATH merged `main`,
-    then died in a traceback (`FileNotFoundError: 'cargo'`) with the merge
-    commit made and not pushed. The second `ship` went through, because by
-    then the branch held `main` and this function had nothing to do: the
-    check had never been needed to ship, only to learn of a type error a few
-    minutes before the gate's own build of the same tree reports it.
+    Once this ran the whole `cargo test` here, and from 2026-08 to 2026-12 a
+    `cargo check` of the merged result, for the names and types a clean merge
+    can still break. ★ THE GATE READS THE SAME TREE FOR THE SAME THING AT ONCE:
+    `rust-warnings` has its answer about two minutes after the push, nothing
+    merges without it, and `ship` stops on it by name. Here the check was a
+    build from nothing in nearly every task worktree: 33 to 123 s in the eight
+    ships timed on the fleet's fastest machine, longer on its laptops, and
+    half a gigabyte of `target/` each. It was there to save a failure its gate
+    run, and none of the thirty or so ships whose output was still on that
+    machine had been stopped by it. In the 24 hours to 2026-12-24 12:40Z five
+    gate runs, on four branches, had a tree that did not compile: it had
+    stopped none of those either.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -3227,50 +3319,7 @@ def merge_current_main(repo: Path) -> bool:
     if merged.returncode:
         settle_merge_conflict(repo, (merged.stderr or merged.stdout or "").strip())
     git(repo, "diff", "--check", "origin/main...")
-    if not task_changes_rust_inputs(repo):
-        print(
-            "nothing this task changes can reach the Rust build "
-            "(tools/ci_scope.py); no type-check needed"
-        )
-    elif shutil.which("cargo") is None:
-        print(
-            "no `cargo` on this shell's PATH to type-check the merged result with; "
-            "the gate's build of it is the check"
-        )
-    else:
-        print("type-checking the merged result")
-        run(
-            ("cargo", "check", "--locked"),
-            cwd=repo,
-            capture=False,
-        )
     return True
-
-
-def task_changes_rust_inputs(repo: Path) -> bool:
-    """Whether the task's changes against `main` can affect the Rust build.
-
-    Compares the two trees, as the hosted gate does: once `main` is merged
-    in, `origin/main..HEAD` is exactly what the task adds to it. Renames are
-    not detected, so a Rust file moved under `docs/` still reports the path
-    it left. Anything unreadable or empty answers yes.
-    """
-    # A sibling in tools/. Not at module level: see the note below the imports.
-    try:
-        import ci_scope
-    except ImportError:
-        return True
-
-    listed = run(
-        ("git", "-C", str(repo), "diff", "--no-renames", "--name-only", "-z",
-         "origin/main", "HEAD"),
-        check=False,
-    )
-    if listed.returncode:
-        return True
-    return ci_scope.requires_rust_gate(
-        [path for path in (listed.stdout or "").split("\0") if path]
-    )
 
 
 def local_deploy_root(repo: Path) -> Optional[Path]:
@@ -3485,12 +3534,14 @@ def merge_author_email() -> str:
     on every commit `main` gained (6,800 of them). The account's own noreply
     address, `<number>+<login>@users.noreply.github.com`, credits the same
     account and says nothing else. "" when GitHub cannot be asked who is
-    signed in; the merge then goes ahead as it always did.
+    signed in; the merge then goes ahead as it always did. Asked through
+    GraphQL, as the merge is, which has an hourly limit of its own.
     """
     global _MERGE_AUTHOR_EMAIL
     if _MERGE_AUTHOR_EMAIL is None:
         asked = subprocess.run(
-            ("gh", "api", "user", "--jq", '"\\(.id)+\\(.login)@users.noreply.github.com"'),
+            ("gh", "api", "graphql", "-f", "query={viewer{databaseId login}}", "--jq",
+             '.data.viewer | "\\(.databaseId)+\\(.login)@users.noreply.github.com"'),
             text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
         )
         answer = asked.stdout.strip() if asked.returncode == 0 else ""
@@ -3530,7 +3581,7 @@ def squash_merge_with_author(number: int, local_head: str,
     if not email:
         return None
     node = subprocess.run(
-        ("gh", "api", f"repos/{REPOSITORY}/pulls/{number}", "--jq", ".node_id"),
+        ("gh", "pr", "view", str(number), "--repo", REPOSITORY, "--json", "id", "--jq", ".id"),
         text=True, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, check=False,
     )
     if node.returncode or not node.stdout.strip():
@@ -3614,7 +3665,7 @@ def ship_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to ship a task")
-    run(("gh", "auth", "status"), cwd=root)
+    require_sign_in(root)
     branch = git(root, "symbolic-ref", "--quiet", "--short", "HEAD", check=False)
     if not BRANCH_RE.fullmatch(branch):
         raise CommandError("ship must run from this task's conforming agent branch")
@@ -3629,11 +3680,6 @@ def ship_task(args: argparse.Namespace) -> int:
         check=False,
     ).returncode == 0:
         raise CommandError("the task has no file changes relative to main")
-
-    pr = current_pr(root)
-    errors = ship_errors(root, pr, branch)
-    if errors:
-        raise CommandError("; ".join(errors))
 
     budget = max(1.0, args.timeout_seconds)
     deadline = time.monotonic() + budget
@@ -3662,6 +3708,11 @@ def ship_task(args: argparse.Namespace) -> int:
             time.sleep(LIMIT_WAIT_SECONDS)
             # Time in which nothing could be seen is not time the checks took.
             deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
+
+    pr = look()
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
+    if errors:
+        raise CommandError("; ".join(errors))
 
     def rest(names: List[str]) -> None:
         """Leave the checks being waited for alone until the next look."""
@@ -4184,8 +4235,10 @@ def fetch_main(repo: Path) -> None:
     raise last_error
 
 
-#: The longest the walk of `main`'s whole history may take before the mending
-#: gives up for this time. It takes a quarter of a second on 7,600 commits.
+#: The longest one walk of `main`'s history may take before the mending gives
+#: up for this time. On 9,102 commits (2026-12-24) the commits alone take 0.2
+#: seconds in any clone. Every tree and file takes 0.7 in a whole clone, and
+#: this limit in one that fetches files when it needs them (`blob:none`).
 MEND_SECONDS = 120.0
 
 
@@ -4208,6 +4261,9 @@ def mend_cut_history(repo: Path) -> int:
 
     Mended only when it costs nothing and cannot be wrong:
 
+    - an entry of the `shallow` file is one of `main`'s own commits, asked of
+      the commits alone. The fetch of the `ledger` branch leaves an entry in
+      a clone that reads it, so most calls end here;
     - the walk of `origin/main` with the `shallow` file ignored
       (`GIT_SHALLOW_FILE` names an empty one) finds every commit, tree and
       file on disk. A clone that is shallow because somebody made it so has
@@ -4235,23 +4291,24 @@ def mend_cut_history(repo: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="civvis-mend-") as raw:
         nothing = Path(raw) / "shallow"
         nothing.write_text("", encoding="utf-8")
-        try:
-            walk = subprocess.run(
-                ["git", "-C", str(repo), "rev-list", "--objects", "--missing=print", main],
-                env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
-                capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+
+        def walk(*options: str) -> Optional[List[str]]:
+            try:
+                done = subprocess.run(
+                    ["git", "-C", str(repo), "rev-list", *options, main],
+                    env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
+                    capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            return None if done.returncode else done.stdout.split("\n")
+
+        on_main = {commit for commit in walk() or () if commit}
+        if not on_main.intersection(cuts):
             return 0
-    if walk.returncode:
-        return 0
-    seen = walk.stdout.split("\n")
-    if any(line.startswith("?") for line in seen):
+        seen = walk("--objects", "--missing=print")
+    if seen is None or any(line.startswith("?") for line in seen):
         return 0  # Shallow on purpose: the history is not here to show.
-    on_main = {line for line in seen if len(line) == 40}  # Commits have no path after them.
-    mine = [cut for cut in cuts if cut in on_main]
-    if not mine:
-        return 0
     lock = shallow.with_name("shallow.lock")
     try:
         held = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)
@@ -4483,11 +4540,28 @@ def bootstrap_command(args: argparse.Namespace) -> int:
     return 0
 
 
+def dirty_main_note(dirty: Dict[str, Any]) -> str:
+    """What `start` says when the management worktree could not be updated.
+
+    Until 2026-12-24 it stopped there. One computer's `main` had held twelve
+    uncommitted files since 2026-12-14, so every agent on it was refused, and
+    they started tasks with private copies of this file instead, one of them
+    three fixes behind. The files are still nobody's to discard."""
+    return (
+        f"note: {dirty['files']} uncommitted file(s) in the main checkout, "
+        f"{dirty['path']}, so it is not being updated. This task starts from the "
+        "fetched origin/main all the same; those files are left as they are, and so "
+        "are this computer's background services, which run out of that checkout. "
+        "The files are on this disk only until somebody runs "
+        "`python3 tools/civvis_worktree_audit.py --rescue` or commits them to a branch."
+    )
+
+
 def start_task(args: argparse.Namespace) -> int:
     root = repo_root()
     if not shutil.which("gh"):
         raise CommandError("GitHub CLI 'gh' is required to publish the draft claim")
-    run(("gh", "auth", "status"), cwd=root)
+    require_sign_in(root)
 
     configured_machine = git(root, "config", "--get", "civvis.machine", check=False)
     machine = args.machine or configured_machine
@@ -4561,22 +4635,27 @@ def start_task(args: argparse.Namespace) -> int:
               "fleet account (this clone only; the machine's own identity is untouched)")
     install_push_guard(root)
     report = refresh_repository(root, wait_seconds=30.0)
+    dirty_main = report.get("main_dirty")
     failure = (
         report.get("fetch_error")
-        or report.get("main_update_error")
+        or (None if dirty_main else report.get("main_update_error"))
         or report.get("skipped")
     )
     if failure:
         raise StartSyncError(
             "cannot start from a synchronized origin/main: " + str(failure)
         )
+    if dirty_main:
+        print(dirty_main_note(dirty_main))
     mend_cut_history(root)
     # Every managed service, not the two that existed when this line was
     # written: a host bootstrapped before a service was added never got it, and
     # the ladder keeper was missing from a Civilization VI seat for that reason.
     # Repairs are quiet — this runs on every task, and a launcher that reports
     # three green services on every start is a launcher nobody reads.
-    install_managed_services(root)
+    # Not past a dirty main: services run out of that checkout, and it is stale.
+    if not dirty_main:
+        install_managed_services(root)
     shared = None
     if args.plain:
         git(root, "worktree", "add", "-b", branch, str(worktree), "origin/main")
@@ -4755,11 +4834,59 @@ def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
 
 #: The workflows whose runs on a push to `main` say whether `main` itself is
 #: sound.
-MAIN_WORKFLOWS = ("collaboration-policy.yml", "tests.yml")
+MAIN_WORKFLOWS = ("tests.yml",)
+
+
+#: The step of the Rust gate that is skipped on a push which changed nothing
+#: Rust reads, and how many of `main`'s newest runs are read past such pushes.
+RUST_TESTED_BY = ("rust-warnings", "The crate compiles without warnings")
+RUST_RUNS_READ = 8
+
+
+def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
+    """The jobs of one workflow run, or None when GitHub did not say."""
+    status, listed = gh_api_optional(f"repos/{REPOSITORY}/actions/runs/{run_id}/jobs?per_page=100")
+    jobs = [] if status else (listed or {}).get("jobs") or []
+    return jobs or None
+
+
+def tested_rust(jobs: List[Dict[str, Any]]) -> bool:
+    """Whether this run of the gate built the crate at all."""
+    job_name, step_name = RUST_TESTED_BY
+    return not any(
+        step.get("name") == step_name and step.get("conclusion") == "skipped"
+        for job in jobs if job.get("name") == job_name
+        for step in job.get("steps") or []
+    )
+
+
+def rust_red_on_main(runs: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
+    """The run that last tested Rust on `main` and the Rust jobs that failed
+    in it, or `(None, [])` when they passed or cannot be read.
+
+    ★ A GREEN RUN MAY HAVE TESTED NO RUST. A merge that changes nothing Rust
+    reads does not run the suite again (`.github/actions/rust-gate-scope`), so
+    its run is green on a `main` whose tests a merge before it broke. `runs`
+    is newest first, and the first one that built the crate has the answer.
+    """
+    for run_ in runs:
+        if run_.get("conclusion") not in ("success", "failure"):
+            continue
+        jobs = run_jobs_or_none(run_.get("id"))
+        if jobs is None:
+            return None, []
+        if not tested_rust(jobs):
+            continue
+        rust = {name for name, gate in FOLDED_CHECKS.items() if gate == "cargo-test" and name.startswith("rust-")}
+        failed = [job for job in jobs
+                  if job.get("conclusion") == "failure" and job.get("name") in {*rust, "cargo-test"}]
+        return (run_, failed) if failed else (None, [])
+    return None, []
 
 
 def red_on_main() -> List[str]:
-    """One line for each of `main`'s own runs that failed, newest run only.
+    """One line for each of `main`'s own runs that failed: the newest run,
+    and for the Rust suite the newest that ran it (`rust_red_on_main`).
 
     ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
     edited on `main` directly, and the checks that read it hold a pull request
@@ -4775,21 +4902,25 @@ def red_on_main() -> List[str]:
     """
     lines: List[str] = []
     for workflow in MAIN_WORKFLOWS:
+        rust = workflow == "tests.yml"
         status, listed = gh_api_optional(
             f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
-            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page=1"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={RUST_RUNS_READ if rust else 1}"
         )
         runs = [] if status else (listed or {}).get("workflow_runs") or []
-        if not runs or runs[0].get("conclusion") != "failure":
+        if not runs:
             continue
         newest = runs[0]
-        status, listed = gh_api_optional(
-            f"repos/{REPOSITORY}/actions/runs/{newest.get('id')}/jobs?per_page=100"
-        )
-        failed = []
-        for job in ([] if status else (listed or {}).get("jobs") or []):
-            if job.get("conclusion") != "failure":
+        if newest.get("conclusion") == "failure":
+            jobs = [job for job in run_jobs_or_none(newest.get("id")) or [] if job.get("conclusion") == "failure"]
+        elif rust and newest.get("conclusion") == "success":
+            newest, jobs = rust_red_on_main(runs)
+            if newest is None:
                 continue
+        else:
+            continue
+        failed = []
+        for job in jobs:
             steps = [step.get("name") for step in job.get("steps") or []
                      if step.get("conclusion") == "failure"]
             failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
@@ -5393,6 +5524,21 @@ def main_worktree(repo: Path) -> Path:
     )
 
 
+class DirtyMainError(CommandError):
+    """The management worktree holds uncommitted files, so it is not updated.
+
+    The one failure of that update a new task can start past: the task is made
+    from the fetched `origin/main`, and nothing reads the management worktree's
+    commit or writes to its files."""
+
+    def __init__(self, path: Path, files: int) -> None:
+        super().__init__(
+            f"refusing to force-update dirty main management worktree: {path}"
+        )
+        self.path = path
+        self.files = files
+
+
 def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     """Align the clean management worktree to the exact fetched main revision.
 
@@ -5409,9 +5555,7 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
         "--untracked-files=all",
     )
     if dirty:
-        raise CommandError(
-            f"refusing to force-update dirty main management worktree: {path}"
-        )
+        raise DirtyMainError(path, len(dirty.splitlines()))
 
     before = git(path, "rev-parse", "HEAD")
     result = {
@@ -5455,31 +5599,59 @@ def force_update_main_worktree(repo: Path, origin_main: str) -> Dict[str, str]:
     return result
 
 
+#: `git status` runs at once over the worktrees of one clone. Each already reads
+#: its files on several threads, so a few are enough.
+STATUS_AT_ONCE = 6
+
+
+def branch_distances(repo: Path, origin_main: str) -> Dict[str, Tuple[int, int]]:
+    """How far every local branch is ahead of and behind `origin_main`, by its
+    full ref name, in one walk of the history. Empty from a git older than
+    2.41, which does not know the field."""
+    listed = git(repo, "for-each-ref", f"--format=%(refname) %(ahead-behind:{origin_main})", "refs/heads",
+                 check=False)
+    distances: Dict[str, Tuple[int, int]] = {}
+    for line in listed.splitlines():
+        words = line.split(" ")
+        if len(words) == 3 and words[1].isdigit() and words[2].isdigit():
+            distances[words[0]] = (int(words[1]), int(words[2]))
+    return distances
+
+
 def worktree_freshness(repo: Path, origin_main: str) -> List[Dict[str, Any]]:
-    rows: List[Dict[str, Any]] = []
-    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
-    for registration in registrations:
+    """Every worktree of this clone: its commit, whether it is dirty, and how
+    far it is from `origin_main`.
+
+    ★ ONE QUESTION FOR ALL OF THEM, NOT THREE FOR EACH. This asked git for the
+    commit, the status and the distance of every worktree in turn: 97 of them
+    took 57 of the 99 seconds of a `start` on 2026-12-24, every start and
+    every five-minute refresh, and all of it with the refresh's lock held, so
+    the next `start` on that computer waited too. The listing has the commits
+    already and one walk has every branch's distance. Only the status has to
+    be asked for one by one, and those do not wait for each other.
+    """
+    distances = branch_distances(repo, origin_main)
+
+    def read(registration: Dict[str, str]) -> Dict[str, Any]:
         path_text = registration.get("worktree", "")
-        branch = registration.get("branch", "").removeprefix("refs/heads/")
-        row: Dict[str, Any] = {"path": path_text, "branch": branch or "detached"}
-        if "prunable" in registration or not Path(path_text).exists():
-            row["prunable"] = True
-            rows.append(row)
-            continue
+        ref = registration.get("branch", "")
+        row: Dict[str, Any] = {"path": path_text, "branch": ref.removeprefix("refs/heads/") or "detached"}
         path = Path(path_text)
-        row["head"] = git(path, "rev-parse", "HEAD")
+        if "prunable" in registration or not path.exists():
+            row["prunable"] = True
+            return row
+        row["head"] = registration.get("HEAD") or git(path, "rev-parse", "HEAD")
         row["dirty"] = bool(git(path, "status", "--porcelain", check=False))
-        counts = git(
-            path,
-            "rev-list",
-            "--left-right",
-            "--count",
-            f"HEAD...{origin_main}",
-        ).split()
-        row["ahead"] = int(counts[0])
-        row["behind"] = int(counts[1])
-        rows.append(row)
-    return rows
+        if ref in distances:
+            row["ahead"], row["behind"] = distances[ref]
+        else:
+            ahead, behind = git(path, "rev-list", "--left-right", "--count", f"{row['head']}...{origin_main}").split()
+            row["ahead"], row["behind"] = int(ahead), int(behind)
+        return row
+
+    registrations = parse_worktrees(git(repo, "worktree", "list", "--porcelain"))
+    with concurrent.futures.ThreadPoolExecutor(max_workers=STATUS_AT_ONCE) as pool:
+        return list(pool.map(read, registrations))
 
 
 def refresh_managed_worker(repo: Path) -> None:
@@ -5705,6 +5877,46 @@ def index_packs(common: Path) -> Dict[str, Any]:
             report.pop("error", None)
             break
     return report
+
+
+#: How old the commit graph may be before a scheduled refresh adds to it.
+GRAPH_AFTER_SECONDS = 3600
+
+
+def index_commits(common: Path) -> Dict[str, Any]:
+    """Keep git's commit graph current, so a walk of the history reads one file
+    and not every commit out of its pack.
+
+    Git writes the graph when it collects garbage, and `gc.auto` is off here
+    (`MAINTAIN_PACK_THRESHOLD`), so it stayed as somebody last left it. On
+    2026-12-24 one Mac's was 27 days old: counting how far twelve worktrees
+    were from `main` took 11.0 s, and 1.3 s after the graph was written (17 s,
+    once). Every `log`, `merge-base`, `status -sb` and push on the computer
+    reads the same history. A later write adds a layer for the commits since,
+    in about a second.
+    """
+    info = common / "objects" / "info"
+    chain = info / "commit-graphs" / "commit-graph-chain"
+    lock = info / "commit-graphs" / "commit-graph-chain.lock"
+    try:
+        written = max((path.stat().st_mtime for path in (chain, info / "commit-graph") if path.is_file()), default=0.0)
+        if time.time() - written < GRAPH_AFTER_SECONDS:
+            return {}
+        if lock.exists() and time.time() - lock.stat().st_mtime > INDEX_LOCK_GRACE_SECONDS:
+            lock.unlink()
+    except OSError as error:
+        return {"error": str(error)}
+    try:
+        run(("git", "--git-dir", str(common), "commit-graph", "write", "--reachable", "--split", "--no-progress"))
+    except CommandError as error:
+        return {"error": str(error)}
+    try:
+        if chain.is_file():
+            # Nothing new to add leaves the file alone: ask again in an hour.
+            os.utime(chain, None)
+    except OSError:
+        pass
+    return {"written": True}
 
 
 def maintenance_state_path(repo: Path) -> Path:
@@ -5973,6 +6185,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
     indexed = index_packs(common) if scheduled else {}
+    graphed = index_commits(common) if scheduled else {}
     with FreshnessLock(root, wait_seconds=wait_seconds) as acquired:
         if not acquired:
             previous = read_freshness_state(root) or {}
@@ -5986,6 +6199,8 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         }
         if indexed:
             report["pack_index"] = indexed
+        if graphed:
+            report["commit_graph"] = graphed
         try:
             if fetch_ledger_without_logs(root):
                 exclude_ledger_from_default_fetch(root)
@@ -5998,6 +6213,9 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
         else:
             try:
                 report["main_update"] = force_update_main_worktree(root, origin_main)
+            except DirtyMainError as error:
+                report["main_update_error"] = str(error)
+                report["main_dirty"] = {"path": str(error.path), "files": error.files}
             except CommandError as error:
                 report["main_update_error"] = str(error)
             report["worktrees"] = worktree_freshness(root, origin_main)
@@ -6012,12 +6230,15 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
             # Heal the periodic ledger publisher on Civ VI seats too, so hosts
             # running games that nobody starts a collab task on still pick up
             # the scheduled catch-up automatically after origin/main updates.
-            if scheduled and ledger_publisher_source(root).is_file():
+            disabled = disabled_services() if scheduled else frozenset()
+            if (scheduled and LEDGER_PUBLISH_LABEL not in disabled
+                    and ledger_publisher_source(root).is_file()):
                 try:
                     install_ledger_publish_service(root)
                 except CommandError as error:
                     report["ledger_publish_service_error"] = str(error)
-            if scheduled and sys.platform == "darwin" and cache_prune_source(root).is_file():
+            if (scheduled and sys.platform == "darwin" and CACHE_PRUNE_LABEL not in disabled
+                    and cache_prune_source(root).is_file()):
                 try:
                     install_cache_prune_service(root)
                 except CommandError as error:
@@ -7047,15 +7268,48 @@ MANAGED_SERVICES: Tuple[Tuple[str, str, str], ...] = (
 )
 
 
+def managed_service_label(function: str, repo: Path) -> str:
+    """The launchd label of the job a `MANAGED_SERVICES` installer keeps."""
+    return {
+        "install_freshness_service": lambda: freshness_service_label(repo_root(repo)),
+        "install_memory_guard": lambda: MEMGUARD_LABEL,
+        "install_cache_prune_service": lambda: CACHE_PRUNE_LABEL,
+        "install_ladder_supervisor": lambda: LADDER_WATCHDOG_LABEL,
+        "install_ledger_publish_service": lambda: LEDGER_PUBLISH_LABEL,
+        "install_spectator_service": lambda: SPECTATOR_LABEL,
+    }[function]()
+
+
+def disabled_services() -> FrozenSet[str]:
+    """Labels this Mac's user has switched off (`launchctl disable`).
+
+    launchd refuses to load one, so repairing it can only rewrite its plist and
+    then fail the task: on 2026-12-24 `start` pointed two services that had been
+    switched off at a scratch clone and stopped on "launchd would not load".
+    Empty off macOS, and when launchd does not answer."""
+    if sys.platform != "darwin":
+        return frozenset()
+    try:
+        answer = run(("launchctl", "print-disabled", f"gui/{os.getuid()}"))
+    except CommandError:
+        return frozenset()
+    return frozenset(re.findall(r'^\s*"([^"\n]+)" => (?:disabled|true)\s*$', answer.stdout or "", re.M))
+
+
 def install_managed_services(repo: Path) -> List[Tuple[str, str, List[Path]]]:
     """Install or repair every managed service. Idempotent, and cheap when green.
 
     Each installer already returns without touching launchd when its plist is
     unchanged and its job is loaded, which is what makes this safe to run on
     every `start` — the freshness service has been called that way all along.
+    One the user has switched off is left exactly as it is.
     """
     results: List[Tuple[str, str, List[Path]]] = []
+    disabled = disabled_services()
     for name, function, absent in MANAGED_SERVICES:
+        if disabled and managed_service_label(function, repo) in disabled:
+            results.append((name, "switched off in launchd on this computer, left as it is", []))
+            continue
         produced = globals()[function](repo)
         if produced is None:
             paths: List[Path] = []

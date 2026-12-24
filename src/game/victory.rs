@@ -270,7 +270,7 @@ impl Game {
         let all_majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|candidate| !candidate.is_minor && !candidate.is_barbarian)
+            .filter(|candidate| candidate.is_major())
             .map(|candidate| candidate.id)
             .collect();
         let living_majors: Vec<usize> = all_majors
@@ -477,7 +477,7 @@ impl Game {
         let leading_score = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| self.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);
@@ -525,7 +525,7 @@ impl Game {
     pub(super) fn victory_eligible(&self, pid: usize) -> bool {
         self.players
             .get(pid)
-            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| p.alive && p.is_major())
     }
 
     /// Whether this world can be won this way at all.
@@ -621,6 +621,59 @@ impl Game {
         self.check_domination();
     }
 
+    /// Who owns each of `units`, asked before something that may kill them.
+    pub(super) fn owners_of(&self, units: &[u32]) -> Vec<(u32, usize)> {
+        units
+            .iter()
+            .filter_map(|uid| self.units.get(uid).map(|unit| (*uid, unit.owner)))
+            .collect()
+    }
+
+    /// [`Self::on_unit_lost`] for the owner of every unit in `stood` that is
+    /// gone: units killed by something other than a soldier, which is a blast,
+    /// its fallout, a flood or a storm. Those deaths used to ask nobody, so a
+    /// civilization whose last Settler died of one stayed in the game for good
+    /// with no city and no unit.
+    pub(super) fn lost_among(&mut self, stood: Vec<(u32, usize)>) {
+        let owners: BTreeSet<usize> = stood
+            .into_iter()
+            .filter(|(uid, _)| !self.units.contains_key(uid))
+            .map(|(_, owner)| owner)
+            .collect();
+        for owner in owners {
+            self.on_unit_lost(owner);
+        }
+    }
+
+    /// Whether `pid` is a civilization already out of a world played to its
+    /// last one, where a liberated city would bring it back. The Favor for
+    /// that buys nothing there, and the AIs took it all the same: two empires
+    /// revived three dead rivals ten times in 300 turns, and the war between
+    /// them had not ended after 400 (seed 112, 2026-12-24).
+    pub(super) fn stays_out(&self, pid: usize) -> bool {
+        let player = &self.players[pid];
+        self.plays_to_the_last_civ() && !player.alive && player.is_major()
+    }
+
+    /// Retire every civilization a world played to its last one has left
+    /// without a city, however it lost the last. Asked at every turn boundary,
+    /// so no way of losing one can leave the war waiting on nobody. Does
+    /// nothing in any other world.
+    pub(super) fn retire_the_cityless(&mut self) {
+        if !self.plays_to_the_last_civ() {
+            return;
+        }
+        for pid in 0..self.players.len() {
+            // The survivor is crowned the moment one side is left.
+            if self.is_finished() {
+                return;
+            }
+            if self.players[pid].is_major() {
+                self.check_elimination(pid);
+            }
+        }
+    }
+
     pub(super) fn check_elimination(&mut self, pid: usize) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
@@ -655,6 +708,10 @@ impl Game {
                 return;
             }
             self.players[pid].alive = false;
+            self.active_trade_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
+            self.pending_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
             self.sync_war_log();
             self.check_last_civ_standing();
             return;
@@ -665,14 +722,24 @@ impl Game {
         if self.cities.values().any(|c| c.owner == pid) {
             return;
         }
-        if self
-            .units
-            .values()
-            .any(|u| u.owner == pid && u.kind == "settler")
+        // A Settler can found the next city, so it keeps a civilization in the
+        // game. A world played to its last civilization is past founding: there
+        // the last city is the end. One Settler adrift at sea used to hold such
+        // a world open for 37 turns with nothing else to its name, in sight of
+        // five enemies (seed 5, 2026-12-24).
+        if !self.plays_to_the_last_civ()
+            && self
+                .units
+                .values()
+                .any(|u| u.owner == pid && u.kind == "settler")
         {
             return;
         }
         self.players[pid].alive = false;
+        self.active_trade_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
+        self.pending_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
@@ -698,7 +765,7 @@ impl Game {
         let majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         if majors.len() < 2 {
@@ -896,6 +963,12 @@ impl Game {
         }
         if mode == PlayOnMode::LastCivStanding {
             self.open_the_final_war();
+            // Whoever had only a Settler left is out already, and that can
+            // leave one side: the world ends where it stands.
+            self.retire_the_cityless();
+            if self.is_finished() {
+                return true;
+            }
         }
         // A decided game stopped mid-turn: whoever is up has to be given their
         // turn again, or the extension opens on a seat that cannot act.
@@ -932,7 +1005,7 @@ impl Game {
         let mut living = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id);
         let first = living.next()?;
         living
@@ -946,7 +1019,7 @@ impl Game {
         let civs: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         for (index, first) in civs.iter().copied().enumerate() {

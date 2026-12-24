@@ -503,14 +503,28 @@ class ThePublishJobCarriesIt(unittest.TestCase):
                 self.assertLess(build, save)
                 took = job[restore:build]
                 # The newest engine kept for exactly this revision, whichever lane built it.
-                self.assertIn(f"          path: engines/{lane}\n", took)
+                self.assertIn("          path: engines/kept\n", took)
                 self.assertIn(f"          key: publish-engine-${{{{ steps.lanes.outputs.{output} }}}}-\n", took)
                 self.assertIn(f"          restore-keys: publish-engine-${{{{ steps.lanes.outputs.{output} }}}}-\n", took)
                 kept = job[save:save + 400]
-                self.assertIn(f"          path: engines/{lane}\n", kept)
+                self.assertIn("          path: engines/kept\n", kept)
                 self.assertIn(f"          key: publish-engine-${{{{ steps.lanes.outputs.{output} }}}}-${{{{ github.run_id }}}}\n", kept)
-                self.assertIn(f'--engine-cache "$PWD/engines/{lane}"', job[build:save])
+                self.assertIn('--engine-cache "$PWD/engines/kept"', job[build:save])
                 self.assertIn(f"        id: {lane}\n", job[build:save])
+
+    def test_the_promoted_lane_can_find_the_engine_the_test_lane_kept(self):
+        """A cache is found by its key AND its path. The two lanes had a
+        directory each, so a promotion never found the engine /test had
+        built, and compiled it again every time (2026-12-14 to 12-23)."""
+        job = self.job()
+        paths = re.findall(r"uses: actions/cache/(?:restore|save)@v4\n        with:\n          path: (\S+)\n", job)
+        self.assertEqual([path for path in paths if path != "engine-profile"], ["engines/kept"] * 4)
+        # One directory, so the first lane's engine is gone from it before the
+        # second lane's is looked for, and is not kept again with it.
+        emptied = job.index("        run: rm -rf engines/kept\n")
+        self.assertLess(job.index("        if: steps.stable.outputs.built == 'true'\n"), emptied)
+        self.assertLess(emptied, job.index("        id: engine-test\n"))
+        self.assertEqual(job.count("rm -rf engines"), 1)
 
     def test_the_lanes_are_resolved_before_any_engine_is_looked_for(self):
         job = self.job()

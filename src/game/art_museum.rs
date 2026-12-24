@@ -38,7 +38,8 @@ fn art_types(artist: &str) -> Option<[&'static str; 3]> {
     })
 }
 
-/// Whether this person's works carry twice the Tourism of their kind.
+/// Whether this person's works carry twice the Tourism of their kind. The host
+/// spells Valmiki's name `LOC_GREAT_PERSON_INDIVIDUAL_VALMIKIY_NAME`.
 fn doubles_tourism(person: &str) -> bool {
     matches!(
         person,
@@ -48,6 +49,7 @@ fn doubles_tourism(person: &str) -> bool {
             | "kamal_ud_din_behzad"
             | "rumi"
             | "valmiki"
+            | "valmikiy"
             | "wassily_kandinsky"
     )
 }

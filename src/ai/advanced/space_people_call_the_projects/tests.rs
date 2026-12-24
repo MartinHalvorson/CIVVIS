@@ -351,3 +351,72 @@ fn robert_goddard_calls_logistics_at_industrialization_and_yields_to_higher_tier
     let call = scientist().space_person_called(&g, 0, &plan()).unwrap();
     assert_eq!(call.individual, "carl_sagan");
 }
+
+#[test]
+fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics() {
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCIIDLE", 94_201, 1);
+    let cid = ranked[0];
+    g.turn = 115;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.insert(crate::name!("education"));
+    for &id in &ranked {
+        g.cities.get_mut(&id).unwrap().queue.clear();
+    }
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("university"));
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    let p = plan();
+
+    // While fewer than 3 core Industrial Zones stand and `cid` can place one,
+    // keep the queue open for industry rather than jumping early into CRG.
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        None,
+        "core Industrial Zones come before Campus Research Grants"
+    );
+
+    // Once core Industrial Zones, Workshop and Factory are in place, a mature
+    // idle Campus city runs Campus Research Grants instead of falling through
+    // to filler.
+    for &id in ranked.iter().take(3) {
+        crate::game::install_test_district(&mut g, id, "industrial_zone");
+        g.cities
+            .get_mut(&id)
+            .unwrap()
+            .buildings
+            .extend([crate::name!("workshop"), crate::name!("factory")]);
+        g.cities.get_mut(&id).unwrap().queue.clear();
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("campus_research_grants")
+        }),
+        "mature idle Campus city past Industrialization runs Campus Research Grants"
+    );
+
+    // When a dark Research Lab stands in an IZ city without fuel for a plant,
+    // Industrial Zone Logistics powers the Lab immediately for 0 Coal.
+    g.players[0].techs.insert(crate::name!("chemistry"));
+    g.cities
+        .get_mut(&cid)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    g.cities.get_mut(&cid).unwrap().queue.clear();
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&cid].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("industrial_zone_logistics")
+        }),
+        "dark Research Lab with active IZ and no fuel runs Industrial Zone Logistics"
+    );
+}

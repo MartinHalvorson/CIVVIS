@@ -101,18 +101,10 @@ impl Game {
     /// roster does not know (a mod's own city-state) falls back to Trade,
     /// which is the only type whose bonus needs no matching building tier.
     pub fn cs_type<'a>(&'a self, civ: &str) -> &'a str {
-        if Arc::strong_count(&self.rules) > 1 {
-            let cache = CachedCityStateTypes::get(&self.rules);
-            return cache.by_name.get(civ).copied().map_or("trade", |idx| {
-                self.rules.city_states.roster[idx].kind.as_str()
-            });
-        }
-        self.rules
-            .city_states
-            .roster
-            .iter()
-            .find(|seat| seat.name == civ)
-            .map_or("trade", |seat| seat.kind.as_str())
+        let cache = CachedCityStateTypes::get(&self.rules);
+        cache.by_name.get(civ).copied().map_or("trade", |idx| {
+            self.rules.city_states.roster[idx].kind.as_str()
+        })
     }
 
     /// The seven `ADJUST_DISTRICT_PRODUCTION` rows every city-state carries:
@@ -123,7 +115,7 @@ impl Game {
         let Some(player) = self
             .players
             .get(pid)
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
         else {
             return 0.0;
         };
@@ -156,24 +148,14 @@ impl Game {
     /// Both fields must come from the first matching row, even when a mod
     /// lists a city-state more than once.
     fn city_state_type_and_bonus(&self, civ: &str) -> Option<(&str, &str)> {
-        let seat = if Arc::strong_count(&self.rules) > 1 {
-            let idx = CachedCityStateTypes::get(&self.rules)
-                .by_name
-                .get(civ)
-                .copied()?;
-            let seat = &self.rules.city_states.roster[idx];
-            if !seat.implemented {
-                return None;
-            }
-            seat
-        } else {
-            self.rules
-                .city_states
-                .roster
-                .iter()
-                .find(|seat| seat.name == civ)
-                .filter(|seat| seat.implemented)?
-        };
+        let idx = CachedCityStateTypes::get(&self.rules)
+            .by_name
+            .get(civ)
+            .copied()?;
+        let seat = &self.rules.city_states.roster[idx];
+        if !seat.implemented {
+            return None;
+        }
         Some((&seat.kind, seat.bonus.as_deref()?))
     }
 
@@ -240,10 +222,7 @@ impl Game {
         self.players
             .iter()
             .filter(move |minor| {
-                minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
-                    && self.suzerain_of(minor.id) == Some(pid)
+                minor.alive && minor.is_city_state() && self.suzerain_of(minor.id) == Some(pid)
             })
             .map(|minor| self.cs_type(&minor.civ))
     }
@@ -265,8 +244,7 @@ impl Game {
             .iter()
             .filter(|minor| {
                 minor.alive
-                    && minor.is_minor
-                    && !minor.is_barbarian
+                    && minor.is_city_state()
                     && self.cs_type(&minor.civ) == kind
                     && self.suzerain_of(minor.id) == Some(pid)
             })
@@ -295,7 +273,7 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonders.contains_key(&crate::name!("kilwa_kisiwani")) {
+        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
             self.rules.wonders["kilwa_kisiwani"]
                 .effects
                 .get("suzerain_type_city_bonus_pct")
@@ -627,7 +605,7 @@ impl Game {
                         let bits = self
                             .players
                             .iter()
-                            .filter(|seat| seat.alive && seat.is_minor && !seat.is_barbarian)
+                            .filter(|seat| seat.alive && seat.is_city_state())
                             .fold(0, |bits, seat| bits | mask(&seat.civ));
                         self.query_memo
                             .city_state_names_stable
@@ -810,7 +788,7 @@ impl Game {
             > self
                 .players
                 .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian && player.id != pid)
+                .filter(|player| player.is_major() && player.id != pid)
                 .map(|player| self.envoys_at(player.id, minor))
                 .max()
                 .unwrap_or(0);
@@ -887,44 +865,34 @@ impl Game {
         if let Some(price) = quote.flatten() {
             return Some(price);
         }
-        let building_discount = if Arc::strong_count(&self.rules) > 1 {
-            let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
-            if disc_buildings.is_empty() {
-                0.0
-            } else {
-                self.cities.with_ids_for_owner(pid, |cids| {
-                    let mut total = 0.0;
-                    for &cid in cids {
-                        let c = &self.cities[&cid];
-                        if c.buildings.is_empty() {
-                            continue;
-                        }
-                        let has_pillaged = !c.pillaged_buildings.is_empty();
-                        for &b in &c.buildings {
-                            if let Some(&(_, value)) =
-                                disc_buildings.iter().find(|&&(db, _)| db == b)
+        let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
+        let building_discount = if disc_buildings.is_empty() {
+            0.0
+        } else {
+            self.cities.with_ids_for_owner(pid, |cids| {
+                let mut total = 0.0;
+                for &cid in cids {
+                    let c = &self.cities[&cid];
+                    if c.buildings.is_empty() {
+                        continue;
+                    }
+                    let has_pillaged = !c.pillaged_buildings.is_empty();
+                    for &b in &c.buildings {
+                        if let Some(&(_, value)) = disc_buildings.iter().find(|&&(db, _)| db == b) {
+                            if !(has_pillaged && c.pillaged_buildings.contains(&b))
+                                && self.building_district_is_active(c, b)
                             {
-                                if !(has_pillaged && c.pillaged_buildings.contains(&b))
-                                    && self.building_district_is_active(c, b)
-                                {
-                                    total += value;
-                                }
+                                total += value;
                             }
                         }
                     }
-                    total
-                })
-            }
-        } else {
-            self.empire_building_sum(pid, |building| {
-                building
-                    .effects
-                    .get("levy_discount_pct")
-                    .copied()
-                    .unwrap_or(0.0)
+                }
+                total
             })
         };
-        let discount = building_discount + self.civ_effect(pid, crate::name!("levy_discount_pct"));
+        let discount = building_discount
+            + self.civ_effect(pid, crate::name!("levy_discount_pct"))
+            + self.leader_levy_discount_pct(pid);
         Some(base * (1.0 - discount / 100.0).max(0.0))
     }
 
@@ -961,8 +929,7 @@ impl Game {
                 self.cities.values().any(|enemy| {
                     enemy.owner != pid
                         && self.players[enemy.owner].alive
-                        && !self.players[enemy.owner].is_minor
-                        && !self.players[enemy.owner].is_barbarian
+                        && self.players[enemy.owner].is_major()
                         && self.is_at_war(pid, enemy.owner)
                         && self.wdist(city.pos, enemy.pos) <= 6
                 })
@@ -1119,7 +1086,7 @@ impl Game {
         let state = self
             .players
             .get(minor)
-            .filter(|state| state.alive && state.is_minor && !state.is_barbarian)?;
+            .filter(|state| state.alive && state.is_city_state())?;
         let current = self.envoys_at(pid, minor);
         let threshold = [1, 3, 6]
             .into_iter()
@@ -1170,7 +1137,7 @@ impl Game {
         let rival = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+            .filter(|p| p.is_major() && p.id != pid)
             .map(|p| self.envoys_at(p.id, minor))
             .max()
             .unwrap_or(0);
@@ -1457,7 +1424,7 @@ impl Game {
         let mut h1: u64 = 0xcbf2_9ce4_8422_2325;
         let mut h2: u64 = 0x517c_c1b7_2722_0a95;
         for p in self.players.iter() {
-            if p.is_minor && !p.is_barbarian && p.alive {
+            if p.is_city_state() && p.alive {
                 minor_alive_mask |= 1u64 << p.id;
                 let id_u64 = p.id as u64;
                 h1 = (h1 ^ id_u64).wrapping_mul(0x0100_0000_01b3);
@@ -1480,7 +1447,7 @@ impl Game {
         let compute = || {
             let mut masks = [0u64; 6];
             for p in self.players.iter() {
-                if p.is_minor && !p.is_barbarian && p.alive {
+                if p.is_city_state() && p.alive {
                     masks[cs_kind_index(self.cs_type(&p.civ))] |= 1u64 << p.id;
                 }
             }
@@ -1706,7 +1673,7 @@ impl Game {
             let Some(state) = self.players.get(minor) else {
                 return;
             };
-            if !state.is_minor || state.is_barbarian || !state.alive || self.is_at_war(pid, minor) {
+            if !state.is_city_state() || !state.alive || self.is_at_war(pid, minor) {
                 return;
             }
             let kind = self.cs_type(&state.civ);
@@ -1798,7 +1765,7 @@ impl Game {
         for state in self
             .players
             .iter()
-            .filter(|state| state.is_minor && !state.is_barbarian && state.alive)
+            .filter(|state| state.is_city_state() && state.alive)
             .filter(|state| !self.is_at_war(pid, state.id))
         {
             yields.add(self.envoy_type_yields_for_count(

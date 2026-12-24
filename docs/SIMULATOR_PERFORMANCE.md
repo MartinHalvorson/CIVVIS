@@ -38,6 +38,52 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a globe gets the short cuts flat maps had
+
+civvis.ai plays on a globe and the tournament on a flat cylinder. Many of the
+engine's fast paths were written for the tournament and ask first whether the
+map is flat, so the site took the long way round each time. Two are open to a
+globe now.
+
+- **A unit asks only the enemies near enough about a tile.** Whether a unit
+  should retreat depends on who can strike the tile it stands on. On a flat
+  map only enemies within a bound of moves and range were worked out; on a
+  globe, every enemy at war with the seat was. The bound is a count of steps,
+  and a globe's distance is one too, so it holds there unchanged
+  (`ReachRuler`, `src/ai/attack_envelopes.rs`).
+- **The rings around a city are walked once.** Loyalty is felt nine tiles out
+  and settlers look for land eleven and twelve away, past the six rings the
+  globe keeps for every tile. Each asking searched outward again. A centre's
+  rings out to twelve are now kept from the first walk, for at most 4,096
+  centres of 1.4 KB (`KeptRings`, `crates/civvis-foundation/src/sphere.rs`).
+
+Counted with `civvis site-bench` for 100 turns on `mbp-m5-max-128`, both arms
+at once and built alike (thin LTO off, 16 codegen units), on a busy host. Every
+pair, over six seeds, played the same game and wrote the same documents:
+
+| | Instructions | Cycles |
+|---|---:|---:|
+| Nearby enemies only | -1.7% | -2.0% |
+| Kept rings, on top of it | -1.3% | -1.1% |
+| Both, as merged (three seeds, twice) | **-3.0%** | **-3.1%** |
+
+The browser's own module, both from `wasm-qualify`, in Node 25, by the main
+thread's processor time (`process.threadCpuUsage`, which a busy host does not
+stretch as it does the clock): turns 1 to 100 of three seeds, twice, take
+**2.3%** less in a new process and **3.3%** less in one that has played a game
+already. The new module was ahead in all 12 pairs.
+
+Flat maps pay nothing, but the first version did. It asked which kind of board
+it was on at every enemy and cost a flat game 0.17% of its instructions; the
+board is asked for once now, outside the walk (`ReachRuler::any_reaching`), and
+15 pairs read -0.1%. A 60-turn site game with `CIVVIS_ENVELOPE_AUDIT` set, which
+works every kept reach out again and compares, reported nothing.
+
+Two things for whoever reads `site-bench` next. Its checkpoints, which hash the
+save and the document, are 9% of what it counts and no visitor pays for them.
+And the globe is not what makes the site dearer than the tournament: dealt the
+same way on a flat map, the site's game costs 7% less, no more.
+
 ## 2026-12-22: a volley is fired before the rest of the turn is planned
 
 A seat's turn opens with a finishing pass: the shots that will kill a wounded
@@ -5612,3 +5658,38 @@ engines at once so that the machine's load falls on both. Seeds 5150, 8 and
 
 Faster in 15 pairs of 15, and every pair played the same game. A native build
 does not use the writer: only the browser writes this document every turn.
+
+## 2026-12-23 — what a city can buy is priced once for its menu
+
+Every order a player gives is answered with the state, and the state lists
+every legal action. Late in a game a fifth of the engine's time for that
+answer went on what the player's cities could buy: `push_city_purchase_actions`
+asked for the price of each unit, at each of three sizes, in each of two
+currencies, and each asking worked out again what the empire has unlocked,
+what the city is discounted and whether it can build the unit at all.
+
+The agents' purchase menu (`legal_purchase_actions`) has long worked those out
+once for the empire and once for the city. The list is taken from it now, and
+the producible items are put between its blocks as before, so the actions and
+their order are the same.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f240977ecc` (run 51498538549) and
+the change (`92e6d03d04`, run 51498524532), both holding the same saved game in
+one node process on the 4 GB Windows laptop, asked turn about, 60 pairs each:
+
+| the answer to an order | before | after | pair by pair |
+| --- | ---: | ---: | ---: |
+| turn 51 | 17.1 ms | 14.2 ms | -20% |
+| turn 76 | 19.8 ms | 16.2 ms | -24% |
+| turn 101 | 26.6 ms | 24.3 ms | -13% |
+| turn 126 | 23.5 ms | 18.9 ms | -19% |
+| turn 101, the old engine against itself | 25.5 ms | 25.5 ms | -1% |
+
+The two engines gave the same 114 answers to the same orders and ends of turn
+from the saves of turns 76 and 126, and wrote the same games at the end.
+`city_menu_tests` keeps the old way and compares the two lists over boards of a
+played game: as played, with everything researched, with formations, a religion,
+a golden theocracy, governors who open districts, refused items, a host's own
+menu and all of it together, each poor, comfortable and rich.

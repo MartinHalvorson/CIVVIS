@@ -110,7 +110,9 @@ DIFF_LINES = 8
 
 def engine_id() -> str | None:
     """What the readings are a function of, or None when it is not committed."""
-    parts = ("src", "data", "Cargo.lock")
+    parts = ["src", "data", "Cargo.lock"]
+    if (REPO / "crates").is_dir():
+        parts.insert(1, "crates")
 
     def git(*args: str) -> subprocess.CompletedProcess:
         return subprocess.run(["git", "-C", str(REPO), *args],
@@ -138,27 +140,39 @@ def is_stopwatch(note: str) -> bool:
 def censuses() -> list[dict[str, str]]:
     """Every ignored test whose reason says it is a census, with where it lives."""
     found = []
-    for path in sorted((REPO / "src").rglob("*.rs")):
-        lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
-        for index, line in enumerate(lines):
-            note = CENSUS_NOTE.search(line)
-            if not note:
-                continue
-            for ahead in lines[index + 1:index + 4]:
-                name = TEST_NAME.match(ahead)
-                if name:
-                    found.append({
-                        "test": name.group(1),
-                        "file": str(path.relative_to(REPO)),
-                        "line": index + 1,
-                        "note": note.group(1).strip(),
-                    })
-                    break
+    roots: list[tuple[Path, str | None]] = [(REPO / "src", None)]
+    crates_dir = REPO / "crates"
+    if crates_dir.is_dir():
+        for crate_dir in sorted(crates_dir.iterdir()):
+            crate_src = crate_dir / "src"
+            if crate_src.is_dir():
+                roots.append((crate_src, crate_dir.name))
+    for root, package in roots:
+        for path in sorted(root.rglob("*.rs")):
+            lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
+            for index, line in enumerate(lines):
+                note = CENSUS_NOTE.search(line)
+                if not note:
+                    continue
+                for ahead in lines[index + 1:index + 4]:
+                    name = TEST_NAME.match(ahead)
+                    if name:
+                        entry = {
+                            "test": name.group(1),
+                            "file": str(path.relative_to(REPO)),
+                            "line": index + 1,
+                            "note": note.group(1).strip(),
+                        }
+                        if package:
+                            entry["package"] = package
+                        found.append(entry)
+                        break
     return found
 
 
-def run_one(test: str, timeout: float) -> dict[str, object]:
+def run_one(test: str, timeout: float, package: str | None = None) -> dict[str, object]:
     """One census, run alone so its output is unambiguously its own."""
+    pkg_args = ["-p", package] if package else []
     done = subprocess.run(
         # ⚠ NOT `--exact`. That wants the full module path
         # (`ai::advanced::tests::belief_pressure_census`), and passing the bare
@@ -166,7 +180,7 @@ def run_one(test: str, timeout: float) -> dict[str, object]:
         # "running 0 tests" and exits 0, so the census records an empty reading
         # and looks like a census that printed nothing. Substring matching on a
         # unique test name is what is wanted here.
-        ["cargo", "test", "--profile", "ci", "--locked", "--lib", "--",
+        ["cargo", "test", *pkg_args, "--profile", "ci", "--locked", "--lib", "--",
          "--ignored", "--nocapture", "--test-threads=1", test],
         cwd=REPO, capture_output=True, text=True, timeout=timeout, check=False,
     )
@@ -231,7 +245,12 @@ def believe(entry: dict, timeout: float) -> dict[str, object]:
     """
     for attempt in (1, 2):
         try:
-            reading = run_one(entry["test"], timeout)
+            package = entry.get("package")
+            reading = (
+                run_one(entry["test"], timeout, package)
+                if package
+                else run_one(entry["test"], timeout)
+            )
         except subprocess.TimeoutExpired:
             reading = {"ok": False, "output": [f"timed out after {timeout:g}s"]}
         if reading["ok"] or attempt == 2:

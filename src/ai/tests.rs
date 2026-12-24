@@ -239,6 +239,49 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
+/// choice taken goes on to Divine Spark and God of the Forge, as live rivals
+/// do, and takes Fertility Rites only when nothing else is left.
+#[test]
+fn a_rival_chair_leaves_fertility_rites_until_nothing_else_is_left() {
+    let mut chair = BasicAi::new();
+    chair.pursue_religion = true;
+    chair.enable_expansion_pantheon();
+    chair.fertility_rites_last = true;
+    let chosen = |taken: &dyn Fn(&str) -> bool| {
+        let mut game = Game::new_full(2, 30, 18, 6_101, 200, 0, false);
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let roster: Vec<Name> = game.rules.beliefs.pantheon.keys().copied().collect();
+        for belief in roster.into_iter().filter(|belief| taken(belief.as_str())) {
+            std::sync::Arc::make_mut(&mut game.blocked_pantheons).insert(belief);
+        }
+        chair.research_with_government(&mut game, 0, false, None);
+        game.players[0].pantheon.as_deref().map(str::to_string)
+    };
+    let first = ["religious_settlements", "divine_spark", "god_of_the_forge"];
+    for (held, belief) in first.iter().enumerate() {
+        assert_eq!(
+            chosen(&|name| first[..held].contains(&name)).as_deref(),
+            Some(*belief)
+        );
+    }
+    assert_ne!(
+        chosen(&|name| first.contains(&name)).as_deref(),
+        Some("fertility_rites")
+    );
+    assert_eq!(
+        chosen(&|name| name != "fertility_rites").as_deref(),
+        Some("fertility_rites")
+    );
+}
+
 /// ★★★★ THE BOOK'S SETTLER SLOT IS HELD FOR THE HOST'S FLOOR, NOT BURNED.
 /// See `opening_settler_waits`: with a Settler at the head of the book and
 /// the capital still at population 1, the shipped book fails the
@@ -467,7 +510,7 @@ fn live_policy_counterfactuals_replay_serially_on_workers() {
 /// exactly the set of paths the board happens to open.
 #[test]
 fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
-    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_018);
+    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_019);
     let mut game = Game::new_full(4, 44, 30, seed, 300, 6, true);
     game.set_fog_memory(false);
     let mut ais: Vec<AdvancedAi> = game.players.iter().map(|_| AdvancedAi::new()).collect();
@@ -1050,7 +1093,7 @@ fn baseline_envoys_skip_an_unmet_city_state_and_reach_a_known_one() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);
@@ -3127,6 +3170,35 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
         Some(Item::Wonder { .. })
     ));
 
+    // The dearest Wonder the Engineer's own charges finish, not the cheapest.
+    let taken = available.cities[&city].queue[0].clone();
+    let Item::Wonder { wonder, .. } = &taken else {
+        unreachable!()
+    };
+    let (board, city) = activation_board();
+    let charge = 175.0 * 2.0;
+    let covers = |item: &Item| {
+        let Item::Wonder { wonder, .. } = item else {
+            return false;
+        };
+        let early = if board.wonder_era(wonder.as_str()) <= 1 {
+            2.0
+        } else {
+            1.0
+        };
+        board.item_cost_for_city(0, city, item) <= board.game_speed.scale(charge * early)
+    };
+    let dearest = board
+        .producible_items(0, city)
+        .into_iter()
+        .filter(covers)
+        .map(|item| board.item_cost_for_city(0, city, &item))
+        .fold(0.0, f64::max);
+    let cheapest = BasicAi::cheapest_available_wonder(&board, 0, city).unwrap();
+    assert!(covers(&taken), "{wonder} is paid for by the charges");
+    assert_eq!(board.item_cost_for_city(0, city, &taken), dearest);
+    assert!(dearest > board.item_cost_for_city(0, city, &cheapest));
+
     let (mut refused, city) = activation_board();
     std::sync::Arc::make_mut(&mut refused.blocked_wonders)
         .entry(city)
@@ -3175,11 +3247,26 @@ fn a_live_wonder_engineer_does_not_cycle_through_host_rejected_wonders() {
     );
     at_war.at_war.insert((0, 1));
     at_war.at_war.insert((1, 0));
+    for unit in at_war.units.keys().copied().collect::<Vec<_>>() {
+        at_war.remove_unit(unit);
+    }
+    let home = at_war.cities[&war_city].pos;
+    let mut behind = at_war.clone();
+    at_war.spawn_test_unit("warrior", 0, home);
+    let beside = at_war.nbrs(home)[0];
+    at_war.spawn_test_unit("warrior", 1, beside);
     assert!(
         !ai.prioritize_live_great_person_activation(&mut at_war, 0),
-        "wonder-rushing Great Engineers must not start a brand-new wonder during a major war"
+        "no brand-new wonder in a city with an enemy at its gates"
     );
     assert!(at_war.cities[&war_city].queue.is_empty());
+
+    // The same war with no enemy near the city: the Engineer is put to use.
+    assert!(ai.prioritize_live_great_person_activation(&mut behind, 0));
+    assert!(matches!(
+        behind.cities[&war_city].queue.first(),
+        Some(Item::Wonder { .. })
+    ));
 }
 
 #[test]
@@ -3468,7 +3555,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     assert_eq!(BasicAi::minor_military_budget(&g, minor), 3);
@@ -5842,7 +5929,7 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture has one city-state");
     let minor_city = game.player_city_ids(minor)[0];
@@ -5889,7 +5976,9 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("the clear home tile is a legal capital");
     let contact = *ray.last().expect("twenty-tile ray");
-    game.cities.get_mut(&minor_city).unwrap().pos = contact;
+    let city = game.cities.get_mut(&minor_city).unwrap();
+    city.pos = contact;
+    city.owned_tiles = vec![contact];
     game.map.tiles.get_mut(&contact).unwrap().owner_city = Some(minor_city);
     for player in game.players.iter_mut() {
         player.met.clear();
@@ -7230,7 +7319,7 @@ fn safe_healing_targets_share_clones_and_refresh_every_board_input() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture seats one city-state");
     // Keep the identical table on every board below. That makes every
@@ -8221,7 +8310,7 @@ fn explore_commit_sweeps_more_ground() {
                             minors_met[slot] += game
                                 .players
                                 .iter()
-                                .filter(|p| p.is_minor && !p.is_barbarian && game.has_met(0, p.id))
+                                .filter(|p| p.is_city_state() && game.has_met(0, p.id))
                                 .count() as f64;
                             majors_met[slot] += game
                                 .players
@@ -8389,9 +8478,7 @@ fn a_developed_empire_with_most_city_states_unmet_adds_exactly_one_third_scout()
     let minors = game
         .players
         .iter()
-        .filter(|player| {
-            player.alive && player.is_minor && !player.is_barbarian && !player.is_free_city
-        })
+        .filter(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .collect::<Vec<_>>();
     assert_eq!(minors.len(), 6, "the fixture needs six city-states");

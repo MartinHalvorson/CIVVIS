@@ -159,17 +159,38 @@ fi
 # module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
 # same world hash.
 inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
+[[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
+  || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
+
+# What a record of games (below) adds to the build. No record, or another
+# compiler's, is no reason not to publish. It was measured with the inline
+# costs scaled and is only used with them.
+guide_args=()
+if [ -n "$engine_profile" ] && [ "$inline_scale" != 1 ]; then
+  while IFS= read -r word; do guide_args+=("$word"); done \
+    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
+fi
+
+# LLVM's -O3 values: threshold, hint, cold callee, locally hot call site and
+# cold call site.
+inline_limits=(inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45
+  locally-hot-callsite-threshold=525 inline-cold-callsite-threshold=45)
+# With a record the calls worth opening up are known, and the rest only make
+# functions larger, which a browser compiles whole. Measured 2026-12-24
+# together with the splitting in tools/engine_profile.py (GUIDED), and only
+# with a record: docs/VIEWER_SMOOTHNESS.md, "Cold code kept out of hot
+# functions". Twice the scale (24) made the engine 6% slower.
+if [ "${#guide_args[@]}" -gt 0 ]; then
+  inline_limits=(inline-threshold=30 inlinehint-threshold=75 inlinecold-threshold=5
+    locally-hot-callsite-threshold=250 inline-cold-callsite-threshold=5)
+fi
 inline_args=()
 if [ "$inline_scale" != 1 ]; then
-  [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
-    || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
-  # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
-  # site, cold call site, cost of an instruction and of a call in the callee.
-  # The hot call site's (3000) is read only with a profile, which has its own
-  # way of weighing a hot call: here it is an ordinary call's.
-  for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
-      hot-callsite-threshold=250 locally-hot-callsite-threshold=525 \
-      inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
+  # The hot call site's limit (LLVM's is 3000) is read only with a record,
+  # which has its own way of weighing a hot call: here it is an ordinary
+  # call's. The last two are the cost of an instruction and of a call.
+  for knob in "${inline_limits[@]}" hot-callsite-threshold=250 \
+      inline-instr-cost=5 inline-call-penalty=25; do
     inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
   done
 fi
@@ -188,14 +209,6 @@ if [ -n "$profile_out" ]; then
   python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"
   exit
 fi
-# No profile, or another compiler's, is no reason not to publish. It was
-# measured with the inline costs above and is only used with them.
-guide_args=()
-if [ -n "$engine_profile" ] && [ "${#inline_args[@]}" -gt 0 ]; then
-  while IFS= read -r word; do guide_args+=("$word"); done \
-    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
-fi
-
 rm -rf "$out"
 mkdir -p "$out"
 
@@ -232,6 +245,30 @@ else
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
 
+# Cache the post-processed engine bundle (wasm-opt + branch hints + brotli +
+# gzip + functions.map) beside raw engine_cache so cache-hit publishes skip
+# ~95-110s of deterministic post-processing and compression.
+engine_post_dir=""
+engine_post_hit=0
+if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
+  post_key="$(python3 "$repo_root/tools/engine_cache.py" --post-key "$raw_wasm" 2>/dev/null || true)"
+  if [ -n "$post_key" ]; then
+    engine_post_dir="$(cd "$engine_cache" && pwd)/post-$post_key"
+    printf '%s\n' "$engine_post_dir" > "$scratch/engine-post-dir"
+    if [ -f "$engine_post_dir/civvis.wasm" ] \
+        && { [ -z "$symbols_out" ] || [ -f "$engine_post_dir/functions.map" ] || ! command -v wasm-opt >/dev/null; }; then
+      echo "==> reusing post-processed engine from cache (post-${post_key:0:12})"
+      cp "$engine_post_dir/civvis.wasm" "$out/civvis.wasm"
+      if [ -n "$symbols_out" ] && [ -f "$engine_post_dir/functions.map" ]; then
+        cp "$engine_post_dir/functions.map" "$symbols_out/functions.map"
+      fi
+      engine_post_hit=1
+      : > "$scratch/engine-post-hit"
+    fi
+  fi
+fi
+
+if [ "$engine_post_hit" = 0 ]; then
 if command -v wasm-opt >/dev/null; then
   echo "==> shrinking the module"
   # -O3 keeps the optimiser aimed at speed: this module simulates whole games,
@@ -255,14 +292,38 @@ if command -v wasm-opt >/dev/null; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
-    python3 "$repo_root/tools/site_wasm_symbols.py" \
-      "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
   else
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
   cp "$raw_wasm" "$out/civvis.wasm"
+fi
+
+# Which of its branches a game hardly ever takes, for the browser's own
+# compiler: 5 to 6% less engine time in Chrome and Safari, the same games
+# (tools/engine_hints.mjs). They are places in the finished file, so nothing
+# may rewrite the module after this. An engine without them is as good a one,
+# only slower, and is published.
+# --- the rare branches: tools/test_engine_hints.py runs from here ---
+if [ "${CIVVIS_ENGINE_HINTS:-1}" = 0 ]; then
+  echo "   CIVVIS_ENGINE_HINTS=0: the engine does not say which branches are rare"
+elif ! command -v node >/dev/null; then
+  echo "   node is not installed; the engine does not say which branches are rare"
+else
+  echo "==> counting which branches a game hardly ever takes"
+  if node "$repo_root/tools/engine_hints.mjs" "$out/civvis.wasm" "$scratch/hinted.wasm"; then
+    mv "$scratch/hinted.wasm" "$out/civvis.wasm"
+  else
+    echo "::warning::the engine's rare branches could not be counted; it is published without them and takes a browser some 5% longer (tools/engine_hints.mjs)"
+  fi
+fi
+# --- to here ---
+fi
+if [ -n "$symbols_out" ]; then
+  # Of the module as it is published: what it records is its sha256.
+  python3 "$repo_root/tools/site_wasm_symbols.py" \
+    "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
 fi
 
 # The engine's largest functions, named when the function map was kept. A
@@ -409,7 +470,11 @@ if [ "$commit" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then pinned_elsewhe
 fill_cache="$scratch/fill-cache"
 mkdir -p "$fill_cache"
 
-fill() {
+fill_queue="$scratch/fill-queue"
+mkdir -p "$fill_queue"
+fill_pages=()
+
+fill_run_one() {
   local script="$source_tree/beta/$1" page="$2"
   if [ ! -f "$script" ]; then
     echo "   $short has no beta/$1; ${page#"$out"/} keeps the slot it came with"
@@ -423,36 +488,71 @@ fill() {
   fi
 }
 
+# Enqueue `(script, page)` per target page so all independent pages can run
+# concurrently in two cache-warming waves after page setup finishes.
+fill() {
+  local script="$1" page="$2" key
+  key="$(printf '%s' "${page#"$out"/}" | tr '/' '_')"
+  if [ ! -f "$fill_queue/$key" ]; then
+    fill_pages+=("$key")
+  fi
+  printf '%s\t%s\n' "$script" "$page" >> "$fill_queue/$key"
+}
+
+run_page_queue() {
+  local key="$1" script page
+  while IFS=$'\t' read -r script page; do
+    [ -n "$script" ] || continue
+    fill_run_one "$script" "$page" || return 1
+  done < "$fill_queue/$key"
+}
+
+run_queued_fills() {
+  local wave1=() wave2=() key pid pids=()
+  # Wave 1 warms shared fill_cache records with disjoint scripts (home,
+  # interpretability, civ-analytics, win-analytics/research, performance);
+  # Wave 2 runs all remaining pages concurrently against the warm cache.
+  local warm_keys=(
+    "$(printf '%s' "${home_at}/index.html" | tr '/' '_')"
+    "$(printf '%s' "${interpretability_at}/index.html" | tr '/' '_')"
+    "$(printf '%s' "${civs_at}/index.html" | tr '/' '_')"
+    "$(printf '%s' "${research_at}/index.html" | tr '/' '_')"
+    "$(printf '%s' "${performance_at}/index.html" | tr '/' '_')"
+  )
+  for key in "${fill_pages[@]+${fill_pages[@]}}"; do
+    local is_warm=0 wk
+    for wk in "${warm_keys[@]}"; do
+      if [ "$key" = "$wk" ]; then is_warm=1; break; fi
+    done
+    if [ "$is_warm" = 1 ]; then wave1+=("$key"); else wave2+=("$key"); fi
+  done
+  for key in "${wave1[@]+${wave1[@]}}"; do
+    run_page_queue "$key" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]+${pids[@]}}"; do
+    wait "$pid" || return 1
+  done
+  pids=()
+  for key in "${wave2[@]+${wave2[@]}}"; do
+    run_page_queue "$key" &
+    pids+=($!)
+  done
+  for pid in "${pids[@]+${pids[@]}}"; do
+    wait "$pid" || return 1
+  done
+}
+
 if [ -f "$landing_page" ]; then
   mkdir -p "$out/$home_at"
   cp "$landing_page" "$out/$home_at/index.html"
-  # The home page carries six videos (its fastest game from
-  # data/performance/fastest_game_videos.json, written into `home-videos`),
-  # and older pinned revisions also carried the Firaxis Civ 6 AI benchmark or
-  # rankings slots filled here; a page without a slot is left as it is.
   fill home_rankings.py "$out/$home_at/index.html"
-  # At the top of Home stands the ELO Leaderboard: ELO Rankings' own record,
-  # written by the same script into a slot of the same name; a revision whose
-  # home page has no such slot is left as it is.
   fill elo_page.py "$out/$home_at/index.html"
-  # Under the ELO Leaderboard stand the four game-count rows (CIVVIS
-  # self-play games, Firaxis Single Player Benchmarking, Firaxis Hotseat Testing and
-  # Dev Playtesting): General's own record, written by the same script into a
-  # slot of the same name; a revision whose home page has no such slot is
-  # left as it is.
   fill general_page.py "$out/$home_at/index.html"
   pages+=("$home_at")
 else
   without+=(home)
 fi
-# General, the first page under Charts/ since 2026-12-20 (the last until
-# then): how many games are played through
-# time — CIVVIS self-play games, Firaxis Single Player Benchmarking, Firaxis
-# Hotseat Testing, and Dev Playtesting — counted off the lane's self-play reports
-# and the run/hotseat/people ledgers as of the build (`beta/general_page.py`).
-# A revision without the page is published without it. It is placed before
-# every other page of Charts/ because the router opens a folder (`/charts`)
-# at the first page the lane lists in it, and Charts/ opens General.
 if [ -f "$general_page" ]; then
   mkdir -p "$out/$general_at"
   cp "$general_page" "$out/$general_at/index.html"
@@ -461,47 +561,17 @@ if [ -f "$general_page" ]; then
 else
   without+=(general)
 fi
-# The Tournaments page (running, scheduled and finished series of the
-# verification games), a page of Charts/ since 2026-12-20 and at
-# charts/tournaments in a revision from then on, is filled the same way: the definitions in the lane's
-# data/tournaments.json, the games from the run ledger. A tournament
-# scheduled on main is listed on /test at once and on the front page when it
-# is promoted.
 if [ -f "$tournaments_page" ]; then
   mkdir -p "$out/$tournaments_at"
   cp "$tournaments_page" "$out/$tournaments_at/index.html"
   fill tournaments_page.py "$out/$tournaments_at/index.html"
-  # Its ELO Rankings table over the benchmark is ELO Rankings' own record
-  # (operator 2026-11-27: "lets copy the player straegies table over to
-  # tournaments"), written by the same script into a slot of the same name;
-  # a revision whose page has no such slot is left as it is.
   fill elo_page.py "$out/$tournaments_at/index.html"
-  # Its self-play tournaments (operator 2026-12-10: "add to a section in
-  # auto-tourneys for self-play, as opposed to the Firaxis play") are read
-  # off the lane's own reports under docs/gene_screens, into a slot of
-  # their own; a revision whose page has no such slot is left as it is.
   fill self_play_page.py "$out/$tournaments_at/index.html"
-  # At the bottom of Tournaments stands the Firaxis Civ 6 AI benchmark: win
-  # rate by level (moved from Home on 2026-12-13), written into its
-  # `home-benchmark` slot from the run ledger; older revisions without the
-  # slot are left as they are.
   fill home_rankings.py "$out/$tournaments_at/index.html"
   pages+=("$tournaments_at")
 else
   without+=(tournaments)
 fi
-# AI Insights (what the Civ games show about AI at large, an insight at a
-# time; the first was the games against Civilization VI's own AI ending sooner
-# at each level from Lv 5 to Lv 8) was the first page under Charts/ from
-# 2026-11-24 (operator: "the old ai interpretability should be in the process
-# of being renamed civ ai interpretability. we want a new ai insights"), and
-# so the page /charts opened: the worker opens a folder's first page in the
-# lane's list. On 2026-12-04 its one chart moved to Unreviewed Gen AI Charts
-# without its title and notes (operator: "move ai inishgt chart into
-# unreviewed gen ai charts. scra the title and notes"), and the page left the
-# tree. A revision from before then still has it and links it, so its lane
-# carries it as it did; main's is published without it, and /charts opens
-# Civ AI Interpretability there.
 if [ -f "$insights_page" ]; then
   mkdir -p "$out/$insights_at"
   cp "$insights_page" "$out/$insights_at/index.html"
@@ -510,15 +580,6 @@ if [ -f "$insights_page" ]; then
 else
   without+=(ai-insights)
 fi
-# The Civ AI Interpretability page (the steps of one turn in order, the plan the
-# seats write down through a game, and every gene with what it is worth in
-# wins) is the second page under Charts/, and was the first from 2026-11-24
-# (operator: "move ai interpretablity to the top of the charts/ then civ
-# analytics, win analytics. elo rankings.. civvis performanc") until AI
-# Insights was put over it later that day. It is
-# filled the same way, from the lane's source (the turn's steps, the gene
-# ranking) and the lane's snapshot of the seats' plans in
-# data/interpretability/: the agent as it is in the revision the lane plays.
 if [ -f "$interpretability_page" ]; then
   mkdir -p "$out/$interpretability_at"
   cp "$interpretability_page" "$out/$interpretability_at/index.html"
@@ -527,10 +588,6 @@ if [ -f "$interpretability_page" ]; then
 else
   without+=(interpretability)
 fi
-# Civ Analytics, the third under Charts/ (operator 2026-11-23: "add another
-# page: Civ Analytics. First can be the civ records (pulled from win
-# analytics), then early build order"): both off the run ledger, the tree of build
-# orders as Win Analytics' script reads it.
 if [ -f "$civs_page" ]; then
   mkdir -p "$out/$civs_at"
   cp "$civs_page" "$out/$civs_at/index.html"
@@ -539,30 +596,15 @@ if [ -f "$civs_page" ]; then
 else
   without+=(civ-analytics)
 fi
-# Win Analytics, the fourth page under Charts/ and the first until 2026-11-24
-# (when in the game each victory type lands, in self-play and against the
-# Deity AI; `beta/research.html`, by the name the page had first), is filled the same way: the self-play games
-# from the lane's snapshot in data/research/, the Deity games from the run
-# ledger.
 if [ -f "$research_page" ]; then
   mkdir -p "$out/$research_at"
   cp "$research_page" "$out/$research_at/index.html"
   fill research_page.py "$out/$research_at/index.html"
-  # The two rankings stood on this page from 2026-11-22 until they moved to
-  # ELO Rankings and Civ Analytics on 2026-11-23. A page of a revision that
-  # still has their slot is filled as it was; one without it is left as it is.
   fill home_rankings.py "$out/$research_at/index.html"
   pages+=("$research_at")
 else
   without+=(research)
 fi
-# ELO Rankings, the fifth page under Charts/ (operator 2026-11-23: "add
-# that to a new page: Charts/ELO Rankings. this should be after win
-# analytics in the ordering"): the Civ AI Agents by Elo and Civilization
-# VI's own AI at Lv 4 to Lv 8, now and over time. Filled the same way: the
-# agents from the lane's own data/strategy_elo.json and the history of its
-# fits, the Firaxis levels from the benchmark games on the run ledger, so
-# they move with every finished game.
 if [ -f "$elo_page" ]; then
   mkdir -p "$out/$elo_at"
   cp "$elo_page" "$out/$elo_at/index.html"
@@ -571,12 +613,6 @@ if [ -f "$elo_page" ]; then
 else
   without+=(elo-rankings)
 fi
-# The Performance page (how long a game takes with CIVVIS at the controls of
-# Civilization VI, day by day; the fastest game on video; how long a
-# self-play game takes at five percentiles, and game time batch by batch) is
-# CIVVIS's own page in the site list. It is filled the same way: the computer
-# control games from the run ledger, the rest from the lane's record videos
-# and the lane's snapshot of the games' times in data/performance/.
 if [ -f "$performance_page" ]; then
   mkdir -p "$out/$performance_at"
   cp "$performance_page" "$out/$performance_at/index.html"
@@ -585,35 +621,16 @@ if [ -f "$performance_page" ]; then
 else
   without+=(performance)
 fi
-# Unreviewed Gen AI Charts, the last page under Charts/ (operator 2026-11-26:
-# "please add another chart to the end of charts/ called random ai charts.
-# please move all the ai generated charts that i havent approved of or we
-# have discussed to here"): the charts an agent added to the other pages on
-# its own, each moved here with its markup and its drawing. Their figures
-# are the same records the pages they came from are filled with, by the same
-# scripts, written into slots of the same names here: each script fills its
-# own slot and leaves a page without one as it is, so a chart reads exactly
-# what it read where it was. The first is AI Insights' chart, since 2026-12-04
-# (operator: "move ai inishgt chart into unreviewed gen ai charts. scra the
-# title and notes"): `insights_page.py` fills its `insights-data` slot here.
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")
 else
   without+=(unreviewed-gen-ai-charts)
 fi
-# Project Chronology, the last page under Charts/ (operator 2026-11-28: "add
-# a project chronology to charts/ at the end for now. post the important
-# milestones along a timeline. show the progress we've made. ai capability,
-# simulator performance, new features, other"). Its milestones are a file
-# somebody keeps, `data/chronology.json`, read from the lane's own revision
-# and written into the page's slot (`beta/chronology_page.py`): nothing is
-# read off the ledger, so the page is the same on every publish of a
-# revision. A revision without the page is published without it.
 if [ -f "$chronology_page" ]; then
   mkdir -p "$out/$chronology_at"
   cp "$chronology_page" "$out/$chronology_at/index.html"
@@ -622,6 +639,7 @@ if [ -f "$chronology_page" ]; then
 else
   without+=(project-chronology)
 fi
+run_queued_fills
 # Battle CIVVIS AI in Civ 6: how to play the CIVVIS AI agents in your own
 # copy of Civilization VI, set up step by step for Mac and Windows
 # (operator 2026-12-03: "the online page should have instruction on how to
@@ -671,10 +689,27 @@ engine_pid=""
 # then, that was a wait at the end of each lane with the other cores idle.
 # Now the viewer is assembled and the openings baked beside it. Written
 # outside the lane until it is whole.
+engine_post_dir=""
+[ -f "$scratch/engine-post-dir" ] && engine_post_dir="$(cat "$scratch/engine-post-dir")"
 engine_br_pid=""
 if command -v brotli >/dev/null; then
-  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
-  engine_br_pid=$!
+  if [ -n "$engine_post_dir" ] && [ -f "$scratch/engine-post-hit" ] && [ -f "$engine_post_dir/civvis.wasm.br" ]; then
+    cp "$engine_post_dir/civvis.wasm.br" "$scratch/civvis.wasm.br" > "$scratch/engine-br.log" 2>&1 &
+    engine_br_pid=$!
+  else
+    brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
+    engine_br_pid=$!
+  fi
+fi
+engine_gz_pid=""
+if command -v gzip >/dev/null; then
+  if [ -n "$engine_post_dir" ] && [ -f "$scratch/engine-post-hit" ] && [ -f "$engine_post_dir/civvis.wasm.gz" ]; then
+    cp "$engine_post_dir/civvis.wasm.gz" "$scratch/civvis.wasm.gz" 2>"$scratch/engine-gz.log" &
+    engine_gz_pid=$!
+  else
+    gzip -9 -n -c "$out/civvis.wasm" > "$scratch/civvis.wasm.gz" 2>"$scratch/engine-gz.log" &
+    engine_gz_pid=$!
+  fi
 fi
 
 # The gate travels *inside* the deployed directory. See beta/_worker.js for
@@ -922,7 +957,12 @@ preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
 # the first visit after every deploy. The links are read by the browser,
 # with the page's first bytes, and by any other host that sends them ahead.
 shim_named = '\n<link rel="preload" href="shim.js" as="script">'
-page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
+# One script goes ahead of the shim: the one that asks for the page again when
+# a script of it was lost on the way, the shim too. A revision from before it
+# (the stable lane's, for a while) has the shim right after its <head>.
+lost = re.search(r'<head>\n<script data-lost-script>.*?</script>', page, re.DOTALL)
+top = lost.group(0) if lost else head
+page = page.replace(top, top + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 
 # The viewer's own scripts are at the end of the page, after ~380 KB of style,
 # so a browser learned of them only once the whole page had arrived (measured
@@ -1154,15 +1194,21 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 
-# Strip comments and whitespace from shim.js and worker.js right before
-# cache_bust.py carries worker.js into shim.js and versions both. Both files
-# are ~40-47% comments in source, and shim.js is the first render-blocking
-# <head> script every visitor waits on. Done after bake_openings.mjs and
-# engine_delta.mjs so their source markers remain intact when they run.
+# Strip comments, whitespace and redundant syntax from shim.js, and fully
+# minify worker.js right before cache_bust.py carries worker.js into shim.js
+# and versions both. shim.js keeps its identifier names intact so cache_bust.py
+# and verify.py can still locate WASM_URL, WORKER_URL, WORKER_SOURCE,
+# OPENING_BANK and ENGINE_DELTAS; worker.js exposes no named symbols to either
+# tool and rides inside shim.js as WORKER_SOURCE, so full minification shrinks
+# both files directly on the render-blocking <head> path. Done after
+# bake_openings.mjs and engine_delta.mjs so their source markers remain intact
+# when they run.
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
   shim_min="$(mktemp -d)"
   shim_before=$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')
-  npx --yes "$ESBUILD" "$out/shim.js" "$out/worker.js" --minify-whitespace --charset=utf8 \
+  npx --yes "$ESBUILD" "$out/shim.js" --minify-whitespace --minify-syntax --charset=utf8 \
+    --legal-comments=none --log-level=warning --outdir="$shim_min"
+  npx --yes "$ESBUILD" "$out/worker.js" --minify --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$shim_min"
   for script in shim.js worker.js; do
     [ -s "$shim_min/$script" ] \
@@ -1170,7 +1216,7 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
     mv "$shim_min/$script" "$out/$script"
   done
   rmdir "$shim_min"
-  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes without comments"
+  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes minified"
 fi
 
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
@@ -1209,30 +1255,51 @@ viewer_files() {
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
 page_files() {
-  local page
+  local page sidecar
   printf '%s\n' "$out/index.html"
   for page in ${pages[@]+"${pages[@]}"}; do
     [ ! -f "$out/$page/index.html" ] || printf '%s\n' "$out/$page/index.html"
+    for sidecar in "$out/$page"/*.json; do
+      [ ! -f "$sidecar" ] || printf '%s\n' "$sidecar"
+    done
   done
 }
 page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
-  br_pids=()
+  # Queue largest files first with a sliding worker window (`wait -n "${pids[@]}"`
+  # on bash 5.1+, batched `wait "${pids[@]}"` on older bash) so heavy chart pages
+  # and sidecar JSONs never sit behind tiny scripts, while leaving the background
+  # engine brotli/gzip PIDs untouched until their explicit waits.
+  pids=()
   while IFS= read -r file; do
-    [ "$file" != "$out/civvis.wasm" ] || continue
+    [ "$file" = "$out/civvis.wasm" ] && continue
     case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
     brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
-    br_pids+=($!)
-    if [ "${#br_pids[@]}" -ge "$jobs" ]; then
-      for pid in "${br_pids[@]}"; do wait "$pid"; done
-      br_pids=()
+    pids+=($!)
+    if [ "${#pids[@]}" -ge "$jobs" ]; then
+      if [ "${BASH_VERSINFO[0]:-0}" -gt 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; }; then
+        done_pid=""
+        wait -n -p done_pid "${pids[@]}"
+        alive=()
+        for pid in "${pids[@]}"; do
+          [ "$pid" = "$done_pid" ] || alive+=("$pid")
+        done
+        pids=("${alive[@]+"${alive[@]}"}")
+      else
+        wait "${pids[@]}"
+        pids=()
+      fi
     fi
-  done < <({ viewer_files; page_files; } | sort -u)
-  # The list is empty when the last batch was a full one, and the bash a Mac
-  # comes with (3.2) then stopped the script here, with 0 for its status.
-  for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+import os, sys
+paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
+paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
+for path in paths:
+    print(path)
+')
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
   page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
@@ -1247,10 +1314,29 @@ fi
 # where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
 # no time in it, so the same engine is the same copy.
 # --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
-if command -v gzip >/dev/null; then
+if [ -n "${engine_gz_pid:-}" ]; then
+  wait "$engine_gz_pid" || { cat "$scratch/engine-gz.log" >&2; echo "the engine's gzip copy could not be written" >&2; exit 1; }
+  mv "$scratch/civvis.wasm.gz" "$out/civvis.wasm.gz"
+elif command -v gzip >/dev/null; then
   gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
 fi
 # --- the engine's gzip copy: to here ---
+
+# Populate the post-processed engine cache atomically on a miss so subsequent
+# publishes of the same raw wasm skip wasm-opt, branch hints, brotli, and gzip.
+if [ -n "$engine_post_dir" ] && [ ! -f "$scratch/engine-post-hit" ]; then
+  post_stage="${engine_post_dir}.part.$$"
+  if mkdir -p "$post_stage" && cp "$out/civvis.wasm" "$post_stage/civvis.wasm"; then
+    [ -n "$symbols_out" ] && [ -f "$symbols_out/functions.map" ] && cp "$symbols_out/functions.map" "$post_stage/functions.map" || true
+    [ -f "$out/civvis.wasm.br" ] && cp "$out/civvis.wasm.br" "$post_stage/civvis.wasm.br" || true
+    [ -f "$out/civvis.wasm.gz" ] && cp "$out/civvis.wasm.gz" "$post_stage/civvis.wasm.gz" || true
+    if ! mv "$post_stage" "$engine_post_dir" 2>/dev/null; then
+      rm -rf "$post_stage"
+    fi
+  else
+    rm -rf "$post_stage"
+  fi
+fi
 
 # What the lane holds, by version: `versions.json`. A page asks for each file
 # by the sha256 of its bytes, and `_worker.js` tells a browser to keep such an

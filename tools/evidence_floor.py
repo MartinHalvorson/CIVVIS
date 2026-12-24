@@ -25,7 +25,7 @@ from __future__ import annotations
 import json
 import math
 import re
-from collections.abc import Iterable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 
 Z_BAR = 2.0
@@ -55,8 +55,29 @@ NOTE_READING = "z read from win and score share together"
 #: And of the guard: a ledger without it was decided by an earlier form of this
 #: rule, which this one cannot re-derive.
 NOTE_FORM = f"over {SHIPPED_SHARE:.0%} of the genome that shipped before stays on"
+#: ⭐ A TARGET MIX THAT IS READ WITH THE ONE BEFORE IT. A batch dealt another mix
+#: starts a fresh epoch, and every gene's evidence with it, because a gene is
+#: read over the plans its seats play. ProdMaxxer's plan joined the seven others
+#: on 2026-12-24 and they stay one epoch, because it moves no reading: with the
+#: seats of batch 20261224T150535Z-b9f9 that happened to play it (1,092 of
+#: 42,012) weighted up to the one in eight it is dealt now, the win effects of
+#: 828 genes moved by 0.61 of a batch's standard error, and by 0.62 with as many
+#: seats picked at random. None of the 60 genes past two standard errors changed
+#: sign. A mix not named here is an epoch of its own.
+SAME_EPOCH_MIXES = {
+    "civvis,science,culture,religion,diplomatic,domination,score,production":
+        "civvis,science,culture,religion,diplomatic,domination,score",
+}
 #: A batch report's name carries when the batch started.
 BATCH_START = re.compile(r"-(\d{8}T\d{6}Z)-[0-9a-f]{4}\.json$")
+
+
+def contract_of(profile: dict) -> tuple:
+    """The player and visibility contract a profile was played under. Batches
+    are read together only when these three legs agree."""
+    mix = profile.get("target_mix", "")
+    return (profile.get("player_contract", ""), SAME_EPOCH_MIXES.get(mix, mix),
+            profile.get("native_competitions", False))
 
 
 def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
@@ -68,17 +89,24 @@ def pooled(readings: list[tuple[float, float]]) -> tuple[float, float] | None:
     return sum(effect * w for effect, w in kept) / weight, math.sqrt(1.0 / weight)
 
 
-def published_reports(folder: Path, like: dict) -> Iterator[dict]:
+def published_reports(folder: Path, like: dict, absent: Iterable[Path] = (),
+                      bring: Callable[[], None] | None = None) -> Iterator[dict]:
     """The continuous batches in `folder` played under the contract of `like`,
-    the newest played first, each read only when it is asked for."""
-    def contract(report: dict) -> tuple:
-        profile = report.get("profile") or {}
-        return (profile.get("player_contract", ""), profile.get("target_mix", ""),
-                profile.get("native_competitions", False))
+    the newest played first, each read only when it is asked for.
 
-    dated = [(found.group(1), path) for path in folder.glob("*.json")
+    `absent` are the ones a sparse checkout left out, which `bring` puts there
+    (`tools/checkout_reports.py`): when the turn of one comes it is brought and
+    read, because a window that passed over it would be another window. The
+    caller hands them in, and this imports nothing for it: the site's builders
+    load this file by its path, with `tools/` on no path."""
+    def contract(report: dict) -> tuple:
+        return contract_of(report.get("profile") or {})
+
+    dated = [(found.group(1), path) for path in {*folder.glob("*.json"), *absent}
              if (found := BATCH_START.search(path.name))]
     for _, path in sorted(dated, reverse=True):
+        if bring is not None and not path.exists():
+            bring()
         report = json.loads(path.read_text(encoding="utf-8"))
         if contract(report) == contract(like):
             yield report

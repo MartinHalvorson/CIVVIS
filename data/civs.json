@@ -7,7 +7,7 @@
       "free_trading_posts": 1,
       "own_trading_post_route_gold": 1
     },
-    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS)",
+    "note": "Trajan's Column: every founded city starts with a free monument. All Roads Lead to Rome: every city starts with a Trading Post and a route earns +1 gold for each Roman city it passes through (TRAIT_FREE_TRADING_POSTS + TRAIT_GOLD_FROM_DOMESTIC_TRADING_POSTS). Veni, Vidi, Vici (Julius Caesar): 300 Gold for a city first conquered and for a barbarian camp, more with Metal Casting and Steel, and +5 Combat Strength against Barbarians",
     "agenda": "optimus_princeps",
     "traits": [
       "expansionist",
@@ -18,7 +18,7 @@
     "leader": "Cleopatra",
     "ability": "iteru",
     "unique_unit": "maryannu_chariot_archer",
-    "note": "Iteru: +15% production toward wonders in cities on a river",
+    "note": "Iteru: +15% production toward districts and wonders on a river",
     "agenda": "queen_of_the_nile",
     "traits": [
       "mediterranean"
@@ -60,7 +60,7 @@
     "leader": "Qin Shi Huang",
     "ability": "dynastic_cycle",
     "unique_unit": "crouching_tiger",
-    "note": "Dynastic Cycle: eurekas and inspirations give 50% (vs 40%); First Emperor: builders get +1 charge",
+    "note": "Dynastic Cycle: eurekas and inspirations give 50% (vs 40%), and a finished Wonder brings a random one of each of its era; First Emperor: builders get +1 charge",
     "agenda": "wonder_obsessed",
     "traits": [
       "cultural_major_civ",
@@ -99,7 +99,7 @@
     "leader": "Amanitore",
     "ability": "ta_seti",
     "unique_unit": "pitati_archer",
-    "note": "Ta-Seti: +50% production toward ranged units",
+    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience; Mines +1 Production over strategic resources and +2 Gold over bonus and luxury ones. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
     "agenda": "city_planner",
     "traits": [
       "science_major_civ"
@@ -149,7 +149,7 @@
   "England": {
     "leader": "Victoria",
     "ability": "workshop_of_the_world",
-    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges",
+    "note": "Workshop of the World: +20% production toward Industrial Zone buildings, powered buildings pay 4 more of each yield Power adds, +2 Iron and Coal a source, and Military Engineers twice as fast and with 2 more charges. Pax Britannica (Victoria): the first city on each foreign continent brings a melee unit and a Trade Route, and a Royal Navy Dockyard the strongest ship",
     "agenda": "sun_never_sets",
     "traits": [
       "expansionist"
@@ -157,19 +157,30 @@
     "effects": {
       "industrial_zone_building_production_pct": 20,
       "military_engineer_production_pct": 100
+    },
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 3,
+      "resource": [
+        "coal",
+        "iron"
+      ],
+      "resource_tier": 5
     }
   },
   "Germany": {
     "leader": "Frederick Barbarossa",
     "ability": "free_imperial_cities",
-    "note": "Free Imperial Cities: +20% production toward districts",
+    "note": "Free Imperial Cities: one more specialty district in every city than its Population allows",
     "agenda": "iron_crown",
     "traits": [
       "expansionist",
       "low_religious_preference"
     ],
-    "effects": {
-      "district_production_pct": 20
+    "start_bias": {
+      "river_tier": 5
     }
   },
   "Russia": {
@@ -190,7 +201,7 @@
   "Korea": {
     "leader": "Seondeok",
     "ability": "three_kingdoms",
-    "note": "Three Kingdoms: its yields beside a Seowon are not modelled yet; the Seowon is",
+    "note": "Three Kingdoms: +1 Food for a Farm and +1 Science for a Mine beside each Seowon; the Seowon is modelled",
     "agenda": "cheomseongdae",
     "traits": [
       "science_major_civ"
@@ -209,7 +220,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: its Farm and Luxury bonuses are not modelled yet; the Observatory is",
+    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center, and +1 Gold from each Farm; the Observatory is modelled",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -272,21 +283,28 @@
   "Phoenicia": {
     "leader": "Dido",
     "ability": "mediterranean_colonies",
-    "note": "Mediterranean Colonies: +50% production toward settlers",
+    "note": "Mediterranean Colonies: the Eureka of Writing from the start, and coastal cities it founded on the capital's continent are always loyal. Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza, and a Trade Route for the Plaza and for each building in it",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
+    "contextual_modifiers": [
+      "mediterranean_colonies_extra_sight",
+      "mediterranean_colonies_ignore_embark_disembark_cost"
+    ],
     "traits": [
       "expansionist",
       "mediterranean"
     ],
-    "effects": {
-      "settler_production_pct": 50
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 2
     }
   },
   "Byzantium": {
     "leader": "Basil II",
     "ability": "taxis",
-    "note": "Taxis: +3 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it",
+    "note": "Taxis: +3 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it; a Great Prophet point from each Holy Site",
     "agenda": "trial_by_combat",
     "unique_unit": "tagma",
     "traits": [
@@ -320,7 +338,7 @@
   "Gaul": {
     "leader": "Ambiorix",
     "ability": "hallstatt_culture",
-    "note": "Hallstatt Culture gives Mines +1 Culture.",
+    "note": "Hallstatt Culture gives Mines +1 Culture and a Culture Bomb of unowned land; Ambiorix earns 20% of a trained fighter's cost as Culture.",
     "agenda": "king_of_the_eburones",
     "traits": [
       "aggressive_military"
@@ -341,7 +359,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: its Great Work bonuses are not modelled yet; the Mbanza is",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled. Religious Convert (Mvemba): an Apostle of the city's religion with each Mbanza and Theater Square",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -376,7 +394,7 @@
   "Brazil": {
     "leader": "Pedro II",
     "ability": "amazon",
-    "note": "Amazon: its Rainforest adjacency is not modelled yet; the Street Carnival and Copacabana are",
+    "note": "Amazon: its Rainforest pays districts beside it and adds 1 Appeal in place of taking 1. Magnanimous: 20% of a Great Person's price comes back",
     "agenda": "patron_of_the_arts",
     "traits": [
       "cultural_major_civ"
@@ -392,10 +410,16 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: its mid-game wonder bonus is not modelled yet; the Chateau is",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
+    "contextual_modifiers": [
+      "unique_leader_add_spy_capacity"
+    ],
     "traits": [
       "cultural_major_civ"
-    ]
+    ],
+    "start_bias": {
+      "river_tier": 3
+    }
   },
   "Spain": {
     "leader": "Philip II",
@@ -404,10 +428,16 @@
     "effects": {
       "naval_formation_civic_mercantilism": 1
     },
-    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, plus current trade-economy bonuses",
+    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses",
     "traits": [
       "religious_major_civ"
-    ]
+    ],
+    "start_bias": {
+      "feature": [
+        "geothermal_fissure"
+      ],
+      "feature_tier": 3
+    }
   },
   "Portugal": {
     "leader": "João III",
@@ -415,9 +445,18 @@
     "unique_unit": "nau",
     "agenda": "navigators_school",
     "note": "Casa da India: open borders with every city-state",
+    "contextual_modifiers": [
+      "porta_do_cerco_extra_sight"
+    ],
     "traits": [
       "pursue_diplomatic_victory"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 1
+    }
   },
   "Netherlands": {
     "leader": "Wilhelmina",
@@ -426,16 +465,23 @@
     "effects": {
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +50% production toward Dams",
+    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers",
     "traits": [
       "pursue_diplomatic_victory"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 4,
+      "river_tier": 2
+    }
   },
   "Sweden": {
     "leader": "Kristina",
     "ability": "nobelinstitution",
     "agenda": "queens_bibliotheque",
-    "note": "Nobel Institution: brings the Nobel Prize competitions into the game",
+    "note": "Nobel Prize: brings the Nobel competitions into the game, a Great Scientist point from each University and a Great Engineer point from each Factory, and 50 Diplomatic Favor at Standard speed for a Great Person",
     "traits": [
       "science_major_civ"
     ]
@@ -444,10 +490,23 @@
     "leader": "Harald Hardrada",
     "ability": "knarr",
     "agenda": "last_viking_king",
-    "note": "Knarr: naval melee units can raid the coast",
+    "contextual_modifiers": [
+      "knarr_ignore_embark_disembark_cost"
+    ],
+    "note": "Knarr: Shipbuilding opens the ocean, and embarking costs no Movement. Thunderbolt of the North (Harald Hardrada): naval melee units raid the coast, at +50% production. Varangian Guard (the other Harald): levies cost 75% less, every unit 2 Gold less upkeep, and a levied unit's kill pays Faith, Science and Culture",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 3,
+      "feature": [
+        "forest"
+      ],
+      "feature_tier": 5
+    }
   },
   "Denmark": {
     "leader": "Margrete I",
@@ -467,7 +526,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: its Culture Bomb and policy slot are not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -477,14 +536,20 @@
     "ability": "pearl_of_the_danube",
     "agenda": "raven_king",
     "effects": {
-      "building_production_pct": 15,
       "levied_unit_combat_strength": 5,
       "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +15% production toward buildings. Raven King: levied units gain +2 movement and +5 combat strength.",
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength.",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "feature": [
+        "geothermal_fissure"
+      ],
+      "feature_tier": 5,
+      "river_tier": 3
+    }
   },
   "Austria": {
     "leader": "Maria Theresa",
@@ -713,7 +778,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
     "traits": [
       "expansionist"
     ]
@@ -784,19 +849,22 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "effects": {
-      "unit_production_pct": 15
-    },
-    "note": "Great Turkish Bombard: Siege units +5 combat strength against districts. Legacy unit production proxy: +15%",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "resource": [
+        "niter"
+      ],
+      "resource_tier": 5
+    }
   },
   "Arabia": {
     "leader": "Saladin",
     "ability": "house_of_wisdom",
     "agenda": "ayyubid_dynasty",
-    "note": "House of Wisdom: its bonuses for the last Great Prophet and for foreign cities of the faith are not modelled yet",
+    "note": "The Last Prophet: the last Great Prophet comes when the one before it is claimed, and each foreign city of its religion pays 1 Science. Righteousness of the Faith (Saladin the Vizier): his worship building costs a tenth of its Faith and adds 10% Science, Faith and Culture in his cities",
     "traits": [
       "religious_major_civ"
     ]
@@ -834,7 +902,7 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
     "traits": [
       "religious_major_civ"
     ]
@@ -884,7 +952,17 @@
     "note": "Aksumite Legacy, and Council of Ministers: +4 combat strength on Hills",
     "traits": [
       "religious_major_civ"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "desert",
+        "grassland",
+        "plains",
+        "tundra"
+      ],
+      "terrain_hills": true,
+      "terrain_tier": 2
+    }
   },
   "Axum": {
     "leader": "Ezana",
@@ -1054,7 +1132,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "note": "Dharma: its follower beliefs are not modelled yet; the Stepwell is",
+    "note": "Dharma: +1 Amenity in a city for each religion with a follower there; Missionaries have 2 more spreads and India's Trade Routes carry twice the religious pressure. Satyagraha (Gandhi): 5 Faith a turn for each founder of a religion at peace with India, and double war weariness for those who fight it. A city also has the follower belief of every religion with a follower there; the Stepwell is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1063,28 +1141,32 @@
     "leader": "Hojo Tokimune",
     "ability": "divine_wind",
     "agenda": "bushido",
-    "effects": {
-      "encampment_district_production_pct": 100,
-      "holy_site_district_production_pct": 100,
-      "theater_square_district_production_pct": 100
-    },
-    "note": "Divine Wind: +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
+    "note": "Divine Wind (Hojo Tokimune alone): +100% production toward Encampment, Holy Site, and Theater Square districts; +5 combat strength on the coast and in shallow water",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 3
+    }
   },
   "Mongolia": {
     "leader": "Genghis Khan",
     "ability": "yam_riders",
     "unique_unit": "keshig",
     "agenda": "horde",
-    "effects": {
-      "unit_production_pct": 15
-    },
-    "note": "Legacy unit production proxy: +15%. Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus.",
+    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus. Ortoo also leaves a Trading Post as a route starts, and a post is a level of visibility. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization.",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "resource": [
+        "horses"
+      ],
+      "resource_tier": 2
+    }
   },
   "Tibet": {
     "leader": "Songtsen Gampo",
@@ -1166,10 +1248,13 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: its Aqueduct bonuses are not modelled yet; the Prasat is",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
-    ]
+    ],
+    "start_bias": {
+      "river_tier": 3
+    }
   },
   "Siam": {
     "leader": "Ramkhamhaeng",
@@ -1226,19 +1311,31 @@
     "leader": "Abraham Lincoln",
     "ability": "founding_fathers",
     "agenda": "manifest_destiny",
-    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn.",
+    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn. Lincoln's Industrial Zones give +2 Amenities and +3 Loyalty each, and a melee unit with the district and with each building in it",
     "traits": [
       "expansionist"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "mountain"
+      ],
+      "terrain_tier": 3
+    }
   },
   "Canada": {
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "note": "Last Best West: its Tundra bonuses are not modelled yet; the Ice Hockey Rink is",
+    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production",
     "traits": [
       "pursue_diplomatic_victory"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "tundra"
+      ],
+      "terrain_tier": 1
+    }
   },
   "Pueblo": {
     "leader": "Popay",
@@ -1283,10 +1380,16 @@
     "leader": "Pachacuti",
     "ability": "terrace_farms",
     "agenda": "qhapaq_nan",
-    "note": "Terrace Farms: the Terrace Farm and the Qhapaq Nan are modelled; working Mountain tiles is not modelled yet",
+    "note": "Terrace Farms: the Terrace Farm, the Qhapaq Nan and working Mountain tiles are modelled",
     "traits": [
       "expansionist"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "mountain"
+      ],
+      "terrain_tier": 2
+    }
   },
   "Muisca": {
     "leader": "Nemequene",
@@ -1305,10 +1408,16 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "note": "Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
+    "note": "Toqui: a city with a Governor makes 5% more Production and Culture, 15% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "mountain"
+      ],
+      "terrain_tier": 3
+    }
   },
   "Argentina": {
     "leader": "Jose de San Martin",
@@ -1327,17 +1436,29 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "note": "Outback Stations: its appeal and war bonuses are not modelled yet; the Outback Station itself is",
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Its Production from being attacked and from liberating is not modelled yet",
     "traits": [
       "expansionist"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 2,
+      "resource": [
+        "cattle",
+        "horses",
+        "sheep"
+      ],
+      "resource_tier": 5
+    }
   },
   "Maori": {
     "leader": "Kupe",
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
     "traits": [
       "cultural_major_civ"
     ]
@@ -1361,7 +1482,7 @@
     "leader": "Poundmaker",
     "ability": "nihithaw",
     "agenda": "iron_confederacy",
-    "note": "Nihithaw: its early Trade Route is not modelled yet; the Mekewap is",
+    "note": "Nihithaw: Pottery brings a Trader and one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city; the Mekewap is modelled",
     "traits": [
       "expansionist",
       "pursue_diplomatic_victory"
@@ -1385,20 +1506,25 @@
     "leader": "Gitarja",
     "ability": "great_nusantara",
     "agenda": "archipelagic_state",
-    "note": "Great Nusantara: naval units can be bought with Faith; its Coast adjacency is not modelled yet",
+    "contextual_modifiers": [
+      "gitarja_religious_no_embark_disembark_cost"
+    ],
+    "note": "Great Nusantara: naval units can be bought with Faith, Entertainment Complexes on the coast give +1 Amenity, and every two Coast tiles beside a Campus, Holy Site, Theater Square or Industrial Zone pay 1",
     "traits": [
       "religious_major_civ"
-    ]
+    ],
+    "start_bias": {
+      "terrain": [
+        "coast"
+      ],
+      "terrain_tier": 2
+    }
   },
   "Macedon": {
     "leader": "Alexander",
     "ability": "hellenistic_fusion",
     "agenda": "short_life_of_glory",
-    "effects": {
-      "unit_production_pct": 20,
-      "unit_xp_pct": 25
-    },
-    "note": "Hellenistic Fusion: +20% production toward units and +25% combat experience",
+    "note": "Hellenistic Fusion: a conquered city that is not a Free City brings a Eureka for its Encampment and its Campus and an Inspiration for its Holy Site and its Theater Square. To World's End (Alexander): no war weariness, and every military unit heals when he takes a city with a World Wonder",
     "traits": [
       "aggressive_military"
     ]

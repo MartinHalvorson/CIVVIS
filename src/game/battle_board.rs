@@ -21,6 +21,7 @@ impl Game {
                 + self.vs_bonus(attacker.owner, defender.owner),
             self.unit_strength(defender, true) - 3.0 * defender.fortify_turns.clamp(0, 2) as f64
                 + self.matchup_bonus(did, attacker, false)
+                + self.ability_struck_in_melee(defender)
                 + self.vs_bonus(defender.owner, attacker.owner),
         ))
     }
@@ -76,7 +77,8 @@ impl Game {
             }
             + self.siege_trait_bonus(unit)
             + self.ground_strength(unit, city.pos)
-            + self.vs_bonus(unit.owner, city.owner);
+            + self.vs_bonus(unit.owner, city.owner)
+            + self.matchup_bonus_against_player(unit.owner, city.owner);
         if spec.ranged_strength > 0.0 && spec.domain.as_deref() != Some("sea") {
             ranged -= 17.0;
         }

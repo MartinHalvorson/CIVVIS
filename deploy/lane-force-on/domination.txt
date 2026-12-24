@@ -41,3 +41,10 @@ faith-bank-raises-the-chapel
 # (`advanced_power_cells`) and fielded Bomber/Jet Bomber wings reaching the
 # finishing capital (`advanced/capital_breach_reads_wing_and_robot.rs`).
 capital-breach-reads-wing-and-robot
+
+# A breached hostile city at <=50 HP calls nearby fit melee bodies to finish the
+# capture instead of letting it heal (`advanced/falling_city_takers.rs`). Paired
+# 2P Domination re-screen on top of DEPLOYMENT_GENOME (64 Deity + 64 King/Emperor):
+# +4 Domination wins (25 -> 29), +8 city captures (91 -> 99), score share +0.21 pp;
+# dropping it from the full live Domination genome lost a Deity Domination win.
+falling-city-calls-the-takers

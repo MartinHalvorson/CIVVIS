@@ -4,6 +4,31 @@ use civvis::mirror::{
     StateTradeRoute, StateUnit, TilesChunk,
 };
 
+/// The source of everything that writes an order: `civvis_orders.rs` and the
+/// modules beside it, so that an order moved into a module of its own is still
+/// seen. Left out are the tests, and `verification.rs`, whose `kind`s are
+/// verdicts.
+fn order_writers() -> String {
+    let bin = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/bin");
+    let mut source = include_str!("../civvis_orders.rs").to_string();
+    let mut folders = vec![bin.join("civvis_orders")];
+    while let Some(folder) = folders.pop() {
+        for entry in std::fs::read_dir(&folder).expect("the bridge's modules are readable") {
+            let path = entry.expect("a readable folder entry").path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            if name.ends_with(".rs") && !name.ends_with("tests.rs") && name != "verification.rs" {
+                source.push('\n');
+                source.push_str(&std::fs::read_to_string(&path).expect("a readable module"));
+            }
+        }
+    }
+    source
+}
+
 fn order(
     kind: &str,
     subject: Option<i64>,
@@ -1164,6 +1189,48 @@ fn a_friendship_is_verified_by_the_hosts_own_friendship_turn() {
 }
 
 #[test]
+fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
+    // civvis-20261224T012700Z: Macedon's friendship expired before the
+    // t72 request. The host already reported 72 while the rival was Neutral.
+    let rival = |state: &str| StateRival {
+        player: 1,
+        friendship_turn: Some(72),
+        diplomatic_state: Some(state.into()),
+        ..StateRival::default()
+    };
+    let mut before = frame(72);
+    before.rivals = vec![rival("DIPLO_STATE_NEUTRAL")];
+    let mut after = frame(73);
+    let friendship = order("friendship", Some(1), Some("DECLARE_FRIEND"), None);
+    let alliance = order("alliance", Some(1), Some("ALLIANCE_RESEARCH"), None);
+
+    for state in [
+        "DIPLO_STATE_UNFRIENDLY",
+        "DIPLO_STATE_NEUTRAL",
+        "DIPLO_STATE_FRIENDLY",
+    ] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(
+            check(&friendship, &before, &after, &[]),
+            failed("not_friends")
+        );
+        assert_eq!(check(&alliance, &before, &after, &[]), failed("not_allied"));
+    }
+    // A successful renewal can keep that very same date too.
+    for state in ["DIPLO_STATE_DECLARED_FRIEND", "DIPLO_STATE_ALLIED"] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(check(&friendship, &before, &after, &[]), Verdict::Verified);
+        assert_eq!(check(&alliance, &before, &after, &[]), Verdict::Verified);
+    }
+    after.rivals[0].diplomatic_state = None;
+    after.rivals[0].at_war = true;
+    assert_eq!(
+        check(&friendship, &before, &after, &[]),
+        failed("not_friends")
+    );
+}
+
+#[test]
 fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     let rival = |at_war: bool| StateRival {
         player: 2,
@@ -1740,6 +1807,10 @@ fn unit_states_are_read_back_from_the_unit() {
     ];
     after.trade_routes = vec![StateTradeRoute {
         trader: 5,
+        origin_x: 6,
+        origin_y: 6,
+        destination_x: 9,
+        destination_y: 9,
         ..StateTradeRoute::default()
     }];
 
@@ -1827,7 +1898,7 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     // above one. Both are read. Comments are stripped first — they quote
     // verbs, and they quote ordinary shouted words too ("ZERO captures"),
     // which a bare literal scan cannot tell apart.
-    let source = include_str!("../civvis_orders.rs");
+    let source = order_writers();
     let code: String = source
         .lines()
         .map(|line| match line.find("//") {
@@ -1957,8 +2028,6 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         issued.len() > 10,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
-    let mut before = frame(1);
-    before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let after = frame(2);
     let repair_evidence = [serde_json::json!({
         "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
@@ -1966,6 +2035,15 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     })];
     for verb in issued {
         let verb = verb.as_str();
+        // A Warrior cannot establish a route. Exercise the missing-route
+        // verdict with a genuine Trader and an empty destination board.
+        let kind = if verb == "TRADE_ROUTE" {
+            "UNIT_TRADER"
+        } else {
+            "UNIT_WARRIOR"
+        };
+        let mut before = frame(1);
+        before.units = vec![unit(1, kind, 1, 1)];
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
         // A lost unit says nothing about a charge-free repair. Probe the
         // explicit native refusal to exercise that verifier's branch.
@@ -2469,8 +2547,8 @@ fn native_war_type_permissions_reopen_only_the_exact_refused_type() {
 
 #[test]
 fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
-    // Discover, never list: every `kind: "..."` literal this file can emit.
-    let source = include_str!("../civvis_orders.rs");
+    // Discover, never list: every `kind: "..."` literal the bridge can emit.
+    let source = order_writers();
     let mut kinds: std::collections::BTreeSet<&str> = Default::default();
     // An `Order` literal is `kind: <expr>, subject: ...`; the expression is
     // a string literal or an `if` choosing between literals (`purchase` /
@@ -2478,7 +2556,8 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     // comparison operand (`== "faith"`) names a kind.
     for (index, _) in source.match_indices("kind: ") {
         let rest = &source[index + 6..];
-        let Some(end) = rest.find("subject:") else {
+        // Up to the next field, `subject: …` or the shorthand `subject,`.
+        let Some(end) = rest.find("subject") else {
             continue;
         };
         let expr = &rest[..end];
@@ -2509,29 +2588,27 @@ fn every_issued_order_kind_is_checked_or_declared_unverifiable() {
     before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let mut after = frame(2);
     after.units = before.units.clone();
+    // Some kinds are answered from a part of the board that a bare frame lacks:
+    // the dedications, the hotseat deals, and a plot the host has shown again.
+    after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
+    after.deals = Some(serde_json::json!({ "v": 1 }));
+    let shown_again: TilesChunk = serde_json::from_value(serde_json::json!({
+        "turn": 2, "width": 4, "height": 4,
+        "plots": [{ "x": 1, "y": 1, "vis": true, "o": 0, "oc": 1 }]
+    }))
+    .expect("a readable plot");
+    let tiles = Snapshot::from_chunks(&[shown_again]);
     for kind in kinds {
         if VERDICT_ROW_KINDS.contains(&kind) {
             continue;
         }
-        let probe = if kind == "unit" {
-            order("unit", Some(1), Some("MOVE_TO"), Some((1, 1)))
-        } else if kind == "dedication" {
-            order(
-                kind,
-                Some(1),
-                Some("COMMEMORATION_SCIENTIFIC"),
-                Some((1, 1)),
-            )
-        } else {
-            order(kind, Some(1), Some(""), Some((1, 1)))
+        let verb = match kind {
+            "unit" => "MOVE_TO",
+            "dedication" => "COMMEMORATION_SCIENTIFIC",
+            _ => "",
         };
-        let verdict = if kind == "dedication" {
-            let mut dedication_after = after.clone();
-            dedication_after.dedications = Some(vec!["COMMEMORATION_SCIENTIFIC".to_string()]);
-            check(&probe, &before, &dedication_after, &[])
-        } else {
-            check(&probe, &before, &after, &[])
-        };
+        let probe = order(kind, Some(1), Some(verb), Some((1, 1)));
+        let verdict = verify_order(&probe, before.turn, &before, &after, &tiles, &[]);
         assert!(
             (verdict != Verdict::Unverifiable) != unverifiable_kind(kind),
             "order kind {kind:?} is neither checked by `verify_order` nor listed in \
@@ -3226,4 +3303,248 @@ fn consumed_prophet_entering_belief_confirmation_verifies_religion_order() {
         check(&found, &before_confirm, &after_activated, &[]),
         failed("not_founded")
     );
+}
+
+#[test]
+fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival() {
+    // Mirrors native civvis-t12-20261222T154244Z t123/t125: our Galley steps
+    // onto an enemy UNIT_ROCK_BAND (CanRetreatWhenCaptured="True"), pushing it
+    // back to its owner's city at full HP while our Galley keeps moving.
+    let seat = civvis::mirror::Seat {
+        local_player: 0,
+        players: 6,
+        civ: "CIVILIZATION_OTTOMAN".into(),
+        leader: "LEADER_SULEIMAN".into(),
+        ..civvis::mirror::Seat::default()
+    };
+    let make_band = |x, y| {
+        let mut u = unit(17_235_975, "UNIT_ROCK_BAND", x, y);
+        u.player = 4;
+        u.hp = 100.0;
+        u
+    };
+    let mut before = frame(123);
+    before.seat = seat.clone();
+    before.units = vec![unit(4_259_880, "UNIT_GALLEY", 18, 8)];
+    before.hostiles = vec![make_band(18, 7)];
+
+    let mut same_turn_after = frame(123);
+    same_turn_after.frame = 1;
+    same_turn_after.seat = seat.clone();
+    same_turn_after.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    same_turn_after.hostiles = vec![make_band(19, 4)];
+
+    let mut next_turn = frame(124);
+    next_turn.seat = seat.clone();
+    next_turn.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    next_turn.hostiles = vec![make_band(19, 4)];
+
+    let capture = order("unit", Some(4_259_880), Some("CAPTURE"), Some((18, 7)));
+    let pending = PendingOrders {
+        turn: 123,
+        frame: 0,
+        orders: vec![
+            capture.clone(),
+            order("unit", Some(4_259_880), Some("MOVE_TO"), Some((16, 5))),
+        ],
+        before: before.clone(),
+    };
+
+    // 1. Same-turn displacement of the retreating Rock Band verifies CAPTURE
+    // even when the Rock Band remains visible at full HP in its home city.
+    let via_displacement = verify_orders_with_later_fortifications(
+        &pending,
+        &next_turn,
+        &Snapshot::from_chunks(&[]),
+        &[],
+        &pending.orders,
+        LaterOrderEvidence {
+            states: std::slice::from_ref(&same_turn_after),
+            fortified: &std::collections::BTreeSet::new(),
+            moved: &std::collections::BTreeSet::new(),
+            policy_deck: false,
+        },
+    );
+    assert_eq!(via_displacement[0].verdict, Verdict::Verified);
+
+    // 2. Native host_move arrival at (18, 7) also verifies CAPTURE even when
+    // the Galley kept sailing and no intermediate frame saw it at (18, 7).
+    let mut arrivals = host_move_postconditions::ArrivalLog::default();
+    let seat_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"seat"});
+    let wake_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"orders_peek_wake","turn":123,"frame":0});
+    let move_ev = serde_json::json!({
+        "ctx":"agent","run":"rb-test","kind":"host_move","turn":123,
+        "unit":4_259_880,"unit_kind":"UNIT_GALLEY","locally_visible":true,
+        "from_x":18,"from_y":8,"x":18,"y":7
+    });
+    arrivals.note_seat(&seat_ev);
+    arrivals.note(&wake_ev, "orders_peek_wake", Some(&seat));
+    arrivals.note(&move_ev, "host_move", Some(&seat));
+    assert!(arrivals.reached(&pending, &capture, &pending.orders));
+
+    // 3. Without same-turn displacement or arrival evidence, a Rock Band that
+    // merely walked away on the rival's own turn between t123 and t124 does not
+    // falsely verify a failed CAPTURE.
+    let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
+    assert_eq!(unverified[0].verdict, failed("not_captured"));
+}
+
+#[test]
+fn improve_verifies_on_improvement_replacement_started() {
+    // Live Khmer t160/t168 & England t134: removing a non-connecting
+    // improvement (`UNITOPERATION_REMOVE_IMPROVEMENT`) before building a Mine
+    // next turn emits `improvement_replacement_started` without spending a
+    // Builder charge on the clear turn.
+    let mut before = frame(160);
+    let mut builder = unit(500, "UNIT_BUILDER", 20, 15);
+    builder.build_charges = Some(3);
+    before.units = vec![builder.clone()];
+    let mut after = frame(161);
+    after.units = vec![builder];
+    let improve = order(
+        "unit",
+        Some(500),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((20, 15)),
+    );
+    let cleared_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let cleared_tiles = Snapshot::from_chunks(&[cleared_chunk]);
+    let started = event(
+        r#"{"kind":"improvement_replacement_started","turn":160,"unit":500,"x":20,"y":15,"resource":"RESOURCE_ALUMINUM","previous":"IMPROVEMENT_LUMBER_MILL","want":"IMPROVEMENT_MINE"}"#,
+    );
+    assert_eq!(
+        verify_order(
+            &improve,
+            160,
+            &before,
+            &after,
+            &cleared_tiles,
+            std::slice::from_ref(&started),
+        ),
+        Verdict::Verified
+    );
+    // If the old improvement is still sitting on the plot, replacement did not clear it.
+    let unchanged_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "im": "IMPROVEMENT_LUMBER_MILL", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let unchanged_tiles = Snapshot::from_chunks(&[unchanged_chunk]);
+    assert_eq!(
+        verify_order(&improve, 160, &before, &after, &unchanged_tiles, &[started]),
+        failed("no_improvement")
+    );
+}
+
+#[test]
+fn sibling_kill_marks_superseded_followup_strike_unverifiable() {
+    // Same-frame multi-attacker overkill: sibling unit 200 killed the enemy on
+    // (13, 11), so unit 100's follow-up ATTACK / RANGE_ATTACK has no enemy left
+    // and must grade Unverifiable rather than poisoning refusal strikes.
+    let mut before = frame(23);
+    before.seat.local_player = 0;
+    before.units = vec![
+        unit(100, "UNIT_WARRIOR", 12, 11),
+        unit(200, "UNIT_ARCHER", 11, 11),
+    ];
+    let mut enemy = unit(900, "UNIT_WARRIOR", 13, 11);
+    enemy.player = 63;
+    before.hostiles = vec![enemy];
+
+    let mut after = frame(24);
+    after.seat.local_player = 0;
+    after.units = before.units.clone();
+
+    let melee = order("unit", Some(100), Some("ATTACK"), Some((13, 11)));
+    let ranged = order("unit", Some(100), Some("RANGE_ATTACK"), Some((13, 11)));
+    let sibling_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":200,"player":0},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, std::slice::from_ref(&sibling_kill)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            std::slice::from_ref(&sibling_kill)
+        ),
+        Verdict::Unverifiable
+    );
+    // A targetless `range_attack_refused` after the sibling kill is also overkill.
+    let refused_after_kill = event(
+        r#"{"kind":"range_attack_refused","turn":23,"unit":100,"x":13,"y":11,"why":"can_start=false,no_reasons [p4r]"}"#,
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), refused_after_kill]
+        ),
+        Verdict::Unverifiable
+    );
+    // Explicit war refusal still fails even if a sibling fought there.
+    let war_refused = event(r#"{"kind":"war_refused","turn":23,"unit":100,"x":13,"y":11}"#);
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), war_refused]
+        ),
+        failed("would_declare_war")
+    );
+    // A foreign kill (player != local_player) does NOT excuse an unproven strike.
+    let foreign_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":777,"player":2},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, &[foreign_kill]),
+        failed("attacker_unproven")
+    );
+}
+
+#[test]
+fn consumed_builder_move_to_verifies_when_improved_on_destination() {
+    let mut before = frame(80);
+    let mut builder = unit(888, "UNIT_BUILDER", 10, 10);
+    builder.build_charges = Some(1);
+    before.units = vec![builder];
+    let after = frame(81);
+    let move_to = order("unit", Some(888), Some("MOVE_TO"), Some((11, 10)));
+    let improve = order(
+        "unit",
+        Some(888),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((11, 10)),
+    );
+    let pending = PendingOrders {
+        turn: 80,
+        frame: 0,
+        orders: vec![move_to.clone(), improve.clone()],
+        before,
+    };
+    let improved = event(r#"{"kind":"improved","turn":80,"x":11,"y":10,"im":"IMPROVEMENT_MINE"}"#);
+    let checks = verify_orders(
+        &pending,
+        &after,
+        &Snapshot::from_chunks(&[]),
+        &[improved],
+        &pending.orders,
+    );
+    assert_eq!(checks[0].verdict, Verdict::Verified);
+    assert_eq!(checks[1].verdict, Verdict::Verified);
 }

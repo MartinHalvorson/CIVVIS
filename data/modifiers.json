@@ -4,6 +4,16 @@
       "air_slots": 1
     }
   },
+  "alpine_ignore_hills_movement_penalty": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
+  "amphibious_bonus_ignore_shores": {
+    "effects": {
+      "ignore_shores": 1
+    }
+  },
   "breakthrough_additional_attack": {
     "effects": {
       "extra_attacks": 1
@@ -27,6 +37,11 @@
   "civic_award_two_influence_tokens": {
     "effects": {
       "free_envoys": 2
+    }
+  },
+  "civic_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
     }
   },
   "civic_mitigation_grant_diplovp": {
@@ -59,6 +74,11 @@
       "tourism_pct": 25
     }
   },
+  "ethiopian_oromo_cavalry_ignore_hills_movement_penalty": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
   "expert_marksman_additional_attack": {
     "effects": {
       "extra_attacks": 1
@@ -82,6 +102,76 @@
   "forward_observers_bonus_range": {
     "effects": {
       "range": 1
+    }
+  },
+  "gdr_aa_defense_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_aa_defense"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_armor_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_armor_upgrade"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_bonus_movement_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_bonus_movement"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gdr_siege_laser_upgrade": {
+    "collection": "player_units",
+    "promotions": [
+      "gdr_siege_laser"
+    ],
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_giant_death_robot"
+        }
+      ]
+    }
+  },
+  "gitarja_religious_no_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_religious_all"
+        }
+      ]
+    }
+  },
+  "gov_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
     }
   },
   "greatperson_ana_nzinga_active": {
@@ -109,9 +199,33 @@
       "aircraft_slots": 1
     }
   },
+  "khevsureti_ignore_hills": {
+    "effects": {
+      "hills_move_cost": 1
+    }
+  },
   "kilwa_three_influence_tokens": {
     "effects": {
       "envoys": 3
+    }
+  },
+  "knarr_ignore_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "any": [
+        {
+          "unit_tag": "class_all_combat_units"
+        },
+        {
+          "unit_tag": "class_landcivilian"
+        },
+        {
+          "unit_tag": "class_support"
+        }
+      ]
     }
   },
   "long_range_bonus_range": {
@@ -129,9 +243,54 @@
       "diplomatic_victory_points": 2
     }
   },
+  "mediterranean_colonies_extra_sight": {
+    "collection": "player_units",
+    "effects": {
+      "sight": 2
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_embarked": true
+        },
+        {
+          "unit_tag": "class_settler"
+        }
+      ]
+    }
+  },
+  "mediterranean_colonies_ignore_embark_disembark_cost": {
+    "collection": "player_units",
+    "effects": {
+      "ignore_shores": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_settler"
+        }
+      ]
+    }
+  },
+  "mod_ignore_terrain_cost": {
+    "effects": {
+      "ignore_terrain_cost": 1
+    }
+  },
   "mod_move_after_attacking": {
     "effects": {
       "move_after_attack": 1
+    }
+  },
+  "mont_st_michel_grant_martyr": {
+    "collection": "player_units",
+    "promotions": [
+      "martyr"
+    ]
+  },
+  "nagao_forest_movement": {
+    "effects": {
+      "woods_move_cost": 1
     }
   },
   "observation_increased_sight_range": {
@@ -139,9 +298,152 @@
       "sight": 1
     }
   },
+  "porta_do_cerco_extra_sight": {
+    "collection": "player_units",
+    "effects": {
+      "sight": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "unit_tag": "class_all_units"
+        }
+      ]
+    }
+  },
   "potala_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
+    }
+  },
+  "ranger_ignore_forest_movement_penalty": {
+    "effects": {
+      "woods_move_cost": 1
+    }
+  },
+  "redcoat_disembark": {
+    "effects": {
+      "ignore_shores": 1
+    }
+  },
+  "rockband_album_cover_art": {
+    "rock_band_level_district": {
+      "wonder": 1
+    }
+  },
+  "rockband_arena_rock": {
+    "rock_band_level_district": {
+      "entertainment_complex": 2
+    }
+  },
+  "rockband_arena_rock_carnival": {
+    "rock_band_level_district": {
+      "street_carnival": 2
+    }
+  },
+  "rockband_arena_rock_hippodrome": {
+    "rock_band_level_district": {
+      "hippodrome": 2
+    }
+  },
+  "rockband_glam_rock": {
+    "rock_band_level_district": {
+      "theater_square": 2
+    }
+  },
+  "rockband_glam_rock_acropolis": {
+    "rock_band_level_district": {
+      "acropolis": 2
+    }
+  },
+  "rockband_reggae_rock": {
+    "rock_band_level_district": {
+      "water_park": 2
+    }
+  },
+  "rockband_reggae_rock_carnival": {
+    "rock_band_level_district": {
+      "copacabana": 2
+    }
+  },
+  "rockband_space_rock_campus": {
+    "rock_band_level_district": {
+      "campus": 1
+    }
+  },
+  "rockband_space_rock_campus_modifier": {
+    "tourism_bomb_district": {
+      "campus": 500
+    }
+  },
+  "rockband_space_rock_level": {
+    "rock_band_level_district": {
+      "spaceport": 1
+    }
+  },
+  "rockband_space_rock_observatory": {
+    "rock_band_level_district": {
+      "observatory": 1
+    }
+  },
+  "rockband_space_rock_observatory_modifier": {
+    "tourism_bomb_district": {
+      "observatory": 500
+    }
+  },
+  "rockband_space_rock_seowon": {
+    "rock_band_level_district": {
+      "seowon": 1
+    }
+  },
+  "rockband_space_rock_seowon_modifier": {
+    "tourism_bomb_district": {
+      "seowon": 500
+    }
+  },
+  "rockband_space_rock_tourism_bomb": {
+    "tourism_bomb_district": {
+      "spaceport": 500
+    }
+  },
+  "rockband_surf_rock_cothon": {
+    "rock_band_level_district": {
+      "cothon": 1
+    }
+  },
+  "rockband_surf_rock_cothon_modifier": {
+    "tourism_bomb_district": {
+      "cothon": 500
+    }
+  },
+  "rockband_surf_rock_harbor": {
+    "rock_band_level_district": {
+      "harbor": 1
+    }
+  },
+  "rockband_surf_rock_harbor_modifier": {
+    "tourism_bomb_district": {
+      "harbor": 500
+    }
+  },
+  "rockband_surf_rock_level": {
+    "rock_band_level_improvement": {
+      "seaside_resort": 1
+    }
+  },
+  "rockband_surf_rock_royal_navy_dockyard": {
+    "rock_band_level_district": {
+      "royal_navy_dockyard": 1
+    }
+  },
+  "rockband_surf_rock_royal_navy_dockyard_modifier": {
+    "tourism_bomb_district": {
+      "royal_navy_dockyard": 500
+    }
+  },
+  "rockband_surf_rock_tourism_bomb": {
+    "tourism_bomb_improvement": {
+      "seaside_resort": 500
     }
   },
   "rutter_sight_bonus": {
@@ -189,9 +491,26 @@
       "tourism_pct": -10
     }
   },
+  "tech_grant_spy": {
+    "effects": {
+      "spy_capacity": 1
+    }
+  },
   "tech_seasteads_diplovp": {
     "effects": {
       "diplomatic_victory_points": 1
+    }
+  },
+  "unique_leader_add_spy_capacity": {
+    "effects": {
+      "spy_capacity": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "castles"
+        }
+      ]
     }
   },
   "wolfpack_additional_attack": {

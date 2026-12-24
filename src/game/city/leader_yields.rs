@@ -42,10 +42,18 @@ pub(super) enum LeaderYields {
     /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
     /// the Coast.
     Gitarja,
+    /// Ludwig, Swan King: 2 Culture from a Wonder for each district beside
+    /// it. [`Game::swan_king_tourism`] is the rest of the trait.
+    SwanKing,
+    /// Saladin, Righteousness of the Faith: +10% Science, Faith and Culture in
+    /// a city with his religion's worship building.
+    Saladin,
 }
 
 const MAYA_NEAR: i32 = 6;
 const FAITH_SHARE_ON_HILLS: f64 = 0.15;
+/// `LUDWIG_WONDER_ADJACENCY`, for each adjacent district.
+const SWAN_KING_CULTURE: f64 = 2.0;
 
 impl LeaderYields {
     /// The row `civ` may have. [`Game::leader_yields`] checks the leader.
@@ -62,6 +70,8 @@ impl LeaderYields {
             "Byzantium" => Self::Theodora,
             "England" => Self::AgeOfSteam,
             "Indonesia" => Self::Gitarja,
+            "Germany" => Self::SwanKing,
+            "Arabia" => Self::Saladin,
             _ => return None,
         })
     }
@@ -77,6 +87,8 @@ impl LeaderYields {
             Self::Theodora => Some(("LEADER_THEODORA", false)),
             Self::AgeOfSteam => Some(("LEADER_VICTORIA_ALT", false)),
             Self::Gitarja => Some(("LEADER_GITARJA", true)),
+            Self::SwanKing => Some(("LEADER_LUDWIG", false)),
+            Self::Saladin => Some(("LEADER_SALADIN", true)),
             Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
         }
     }
@@ -109,6 +121,11 @@ impl Game {
             LeaderYields::Theodora => ys.culture += self.holy_site_faith_adjacency(city),
             LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
             LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
+            LeaderYields::SwanKing => {
+                for &wonder in city.wonders.values() {
+                    ys.culture += self.swan_king_culture(city.owner, wonder);
+                }
+            }
             LeaderYields::Yongle if city.pop >= 10 => {
                 ys.science += citizens;
                 ys.culture += citizens;
@@ -185,6 +202,11 @@ impl Game {
                 ];
                 pct.production += 10.0 * steps.iter().filter(|built| **built).count() as f64;
             }
+            LeaderYields::Saladin if self.has_own_worship_building(city) => {
+                pct.science += crate::game::leader_learning::WORSHIP_YIELD_PCT;
+                pct.faith += crate::game::leader_learning::WORSHIP_YIELD_PCT;
+                pct.culture += crate::game::leader_learning::WORSHIP_YIELD_PCT;
+            }
             _ => {}
         }
     }
@@ -206,9 +228,48 @@ impl Game {
         }
     }
 
+    /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
+    /// it counts as a district, as it does for every other adjacency.
+    fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
+        let (_, neighbors) = self.district_neighbors_at(at);
+        SWAN_KING_CULTURE * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+    }
+
+    /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
+    /// district each pay their Culture adjacency again as Tourism. Lists the
+    /// tiles that pay and how much.
+    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(Pos, f64)> {
+        let row = LeaderYields::SwanKing;
+        if !self.owns_civ_unique(pid, "Germany")
+            || self.leader_yields(pid, row).is_none()
+            || !self.players[pid].techs.contains(&crate::name!("castles"))
+        {
+            return Vec::new();
+        }
+        let mut sites = Vec::new();
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            sites.extend(
+                city.wonders
+                    .values()
+                    .map(|&at| (at, self.swan_king_culture(pid, at))),
+            );
+            for &(district, ref positions) in &city.districts.0 {
+                for &at in positions {
+                    if self.district_is_active(city, district, at) {
+                        let paid = self.district_yields_for_city(city, district, at, None);
+                        sites.push((at, paid.culture));
+                    }
+                }
+            }
+        }
+        sites.retain(|&(_, tourism)| tourism > 0.0);
+        sites
+    }
+
     /// Titles of the Governor established in `city`: the appointment and each
     /// promotion. `GovernorState::promotions` leaves the appointment out.
-    fn city_governor_titles(&self, city: &City) -> usize {
+    pub(in crate::game) fn city_governor_titles(&self, city: &City) -> usize {
         self.players[city.owner]
             .governor_roster
             .iter()
@@ -223,7 +284,7 @@ impl Game {
 
     /// The Faith adjacency of the city's Holy Site as its cards leave it: the
     /// host paid Khmer 12 Food beside 12 Faith under Scripture.
-    fn holy_site_faith_adjacency(&self, city: &City) -> f64 {
+    pub(in crate::game) fn holy_site_faith_adjacency(&self, city: &City) -> f64 {
         let mut faith = 0.0;
         for &(district, ref positions) in &city.districts.0 {
             if !self.district_is_family(district, crate::name!("holy_site")) {

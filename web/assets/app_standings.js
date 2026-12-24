@@ -161,7 +161,7 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // 2026-11-26: "we might need to have expand on hover explanations. keep the
 // explanations short and simple though").
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  cities:"How many cities this civ holds.",
+  cities:"How many cities this civ holds. ✕ means it lost its capital.",
   loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
   housing:"Average spare housing per city. Near 0 or below, cities grow slowly.",
@@ -229,22 +229,120 @@ addEventListener("scroll", hideHudExplain, true);
 // cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
 // like we do in the player hud").
 //
-// The headline is two lines since 2026-12-23 (operator: "top line is player
-// (civ) - victory type. second line is Turn N (dot symbol) 9.86s"): who won it
-// and as which civilization, and how, with the star in the winner's colour
-// between them; under it the turn and the live time the game took. A table that
-// names no players says the civilization alone, and a game this page did not
-// time whole says its turn alone.
+// The headline is two lines since 2026-12-23 (operator: "maybe have turn|time on
+// top. then player (civ) victory type"): the turn and the live time the game
+// took, parted by a bar that stands on the card's centre line ("lets use |
+// instead of dot on the turn and time line and have the | centered"); under
+// them how it was won, by which civilization and, after a small "played by",
+// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
+// Player"). A table that names no players says the civilization alone, and a
+// game this page did not time whole says its turn alone, with no bar.
 function watchedResultHeadline(st, winnerIds, verdict) {
-  const star = `<span class="winner-mark" aria-hidden="true">✦</span>`;
   const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
     const name = player.player_username || player.ai_username;
-    return name ? `${escapeAttr(name)} (${escapeAttr(player.civ)})` : escapeAttr(player.civ);
+    return escapeAttr(player.civ) + (name ? ` <small>played by</small> ${escapeAttr(name)}` : "");
   }).join(" + ");
-  const took = liveClockResult();
-  return `<strong class="winner-title"><span class="winner-who">${who}</span> ${star} ` +
-    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))}</span> ` +
-    `<span class="winner-turn">Turn ${reportedTurn(st)}${took ? ` · ${took}` : ""}</span></strong>`;
+  const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
+  const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
+  return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
+    `<span class="winner-who">${who}</span></strong>`;
+}
+
+// The line under it, over the table: the count to what happens next. Its words
+// are painted by render() and paintExhibitionCountdown(), app.js.
+function watchedResultCount() {
+  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
+}
+
+// Everything a watched result can be told, in one row under the table (operator,
+// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
+// pause, between game countdown dropdown"). `answers` is what this result has
+// before New game: One more turn and Charts after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses ("we should have the "next
+// action" be gold"): New game, or One more turn while it is left Always on.
+// Pause is gold beside it whichever that is ("pause can always be gold as that
+// is always an option for us"). It is the simulation's own pause: a paused
+// result stays up, and its count starts again on Unpause.
+function watchedResultMenu(st, answers = "") {
+  return `<span class="winner-actions winner-actions-sim">${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start a new game now.">New game</button>
+    <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
+      title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
+    ${finaleCountdownChoiceMarkup()}</span>`;
+}
+// One more turn, with its Always on inside the same box. The box is drawn
+// round the two, for a checkbox cannot stand inside a button.
+function oneMoreTurnMarkup(st) {
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="One more turn">
+    <button class="winner-again winner-playon" id="play-on-one-more-turn"
+      onclick="playOnPastVictory('last_civ_standing', false)"
+      title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+}
+// The gold moves with Always on, on a card already drawn.
+function markNextAction() {
+  const playsOn = playsOnByItself(state);
+  document.getElementById("play-on-box")?.classList.toggle("primary", playsOn);
+  document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
+}
+
+// Always on, inside One more turn's box (operator, 2026-12-24: "lets add a
+// "Always on" checkbox to the right of one more turn", "default off but can be
+// turned on", then "move always on cleanly inside the one more turn box").
+// With it on, the count under a result ends in One more turn
+// instead of a new game: the result is still shown for as long as Between
+// games says, so the box can be reached to turn it off again, and then the
+// same world plays on until one civilization remains. That last result, and a
+// draw, have no further turn, so after them the next game starts as ever.
+//
+// Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)
+// or the server's own stepper. The page keeps the choice in this browser,
+// tells a server process that has not heard it, and after that shows what the
+// server says, so two people watching one server see one setting.
+const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
+let alwaysPlayOn = false;
+try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
+let alwaysPlayOnHeardBy;
+let alwaysPlayOnTelling = 0;
+function playsOnByItself(st) {
+  return alwaysPlayOn && st.winner !== null && st.winner !== undefined &&
+    (st.last_civ_standing === null || st.last_civ_standing === undefined);
+}
+function alwaysPlayOnMarkup() {
+  return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+}
+function chooseAlwaysPlayOn(on) {
+  alwaysPlayOn = on;
+  try {
+    if (on) localStorage.setItem(ALWAYS_PLAY_ON_KEY, "1");
+    else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
+  } catch (e) {}
+  markNextAction();
+  paintExhibitionCountdown();
+  return tellAlwaysPlayOn();
+}
+// The answer is a whole state that says nothing new of the world on screen, so
+// it is not drawn; a server that could not be told is believed on its next one.
+async function tellAlwaysPlayOn() {
+  alwaysPlayOnTelling++;
+  try {
+    await fetchJSON("/pace", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({always_play_on: alwaysPlayOn})});
+  } catch (e) {} finally { alwaysPlayOnTelling--; }
+}
+function syncAlwaysPlayOn(st) {
+  if (typeof st?.always_play_on !== "boolean" || alwaysPlayOnTelling) return;
+  const server = st.server_instance ?? null, heard = alwaysPlayOnHeardBy === server;
+  alwaysPlayOnHeardBy = server;
+  if (st.always_play_on === alwaysPlayOn) return;
+  if (!heard && alwaysPlayOn) { tellAlwaysPlayOn(); return; }
+  alwaysPlayOn = st.always_play_on;
+  const box = document.getElementById("always-one-more-turn");
+  if (box) box.checked = alwaysPlayOn;
+  markNextAction();
 }
 
 // The figures of the standings the table carries, in its order, each under
@@ -274,6 +372,15 @@ const FINAL_STANDINGS_STATS = [
 //
 // A Tactics arena grants its economy and has no such figures, so its corner
 // card gets no table.
+//
+// The masthead's city count wears the same cross while the game is played
+// (operator, 2026-12-23: "we should use the X notation in the player hud for
+// when players lose their capital"), so the rule is one: a founder of a
+// capital who does not sit in it, from the masthead's `capitalIndex()` or the
+// table's own two sets.
+function lostItsCapital({founded, seat}, id) {
+  return founded.has(id) && !seat.has(id);
+}
 function finalStandingsMarkup(st, winnerIds) {
   if (!worldStandingsInPlay()) return "";
   const majors = st.players
@@ -286,13 +393,13 @@ function finalStandingsMarkup(st, winnerIds) {
     [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
   const rated = majors.some(player => playerHudEloValue(player) !== null);
   const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
-  const founded = new Set(), seated = new Set();
+  const founded = new Set(), seat = new Set();
   for (const city of st.cities || []) {
     if (!city.is_capital) continue;
     founded.add(city.original_owner);
-    if (city.owner === city.original_owner) seated.add(city.owner);
+    if (city.owner === city.original_owner) seat.add(city.owner);
   }
-  const lostCapital = player => founded.has(player.id) && !seated.has(player.id);
+  const lostCapital = player => lostItsCapital({founded, seat}, player.id);
   // A column that carries a mark on any row keeps the mark on every row,
   // unseen where it does not apply, so the figures under one head still end
   // on one line and every row is as tall as the next.
@@ -304,8 +411,7 @@ function finalStandingsMarkup(st, winnerIds) {
     (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
     `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
     FINAL_STANDINGS_STATS.map(([kind, label]) =>
-      `<th scope="col" title="${escapeAttr((PLAYER_HUD_HEAD_EXPLAIN[kind] || label) +
-        (kind === "cities" ? " ✕ means it lost its capital." : ""))}">${label}</th>`).join("");
+      `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
   const rows = majors.map((player, index) => {
     const won = winners.has(player.id);
     const name = player.player_username || player.ai_username || player.ai_name || "AI player";
@@ -612,8 +718,9 @@ function heldFinishedWorld(cur, next) {
   const left = Number(next.restart_in_ms ?? next.restart_in * 1000);
   if (!(left > 0) || cur.restart_in === undefined || !document.getElementById("respawn") ||
       next.ai_reasoning?.thoughts?.length || !samePaintedWorld(cur, next)) return 0;
-  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms"]) cur[name] = next[name];
+  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms", "always_play_on"]) cur[name] = next[name];
   updateBetweenGameCountdownControl(next);
+  syncAlwaysPlayOn(next);
   syncExhibitionCountdown(next);
   return Math.min(FINISHED_POLL_MS, left);
 }

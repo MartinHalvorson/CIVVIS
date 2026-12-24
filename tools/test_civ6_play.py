@@ -2846,6 +2846,24 @@ class NativeCrashRowTest(unittest.TestCase):
         with patch.object(civ6_play.os, "getloadavg", side_effect=OSError("unavailable")):
             self.assertIsNone(civ6_play.host_load())
 
+    def test_the_games_own_nice_level_is_read_from_the_process(self) -> None:
+        # A real process that lowered itself, as Civ VI does when its window is
+        # deactivated, not a stubbed reading.
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import os,sys; os.nice(6); print(os.nice(0), flush=True); sys.stdin.read()"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            level = int(child.stdout.readline())
+            self.assertEqual(civ6_play.game_nice(child.pid), level)
+            with patch.object(civ6_play.env, "game_pids", return_value=[child.pid]):
+                self.assertEqual(civ6_play.game_nice(), level)
+        finally:
+            child.communicate("")
+        # No game, or one that has just gone: unknown, never "nice 0".
+        with patch.object(civ6_play.env, "game_pids", return_value=[]):
+            self.assertIsNone(civ6_play.game_nice())
+        self.assertIsNone(civ6_play.game_nice(child.pid))
+
     def test_the_load_is_noted_only_beside_a_row_of_the_games(self) -> None:
         # The wedge watchdog reads the event file's mtime as the game's own
         # voice; a load row on a timer would keep a parked game looking alive.

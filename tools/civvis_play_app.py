@@ -413,6 +413,44 @@ def poll_interval(phase: str | None) -> float:
     return FAST_POLL_S if phase in FAST_POLL_PHASES else POLL_S
 
 
+def bundle_signing_state(path: Path | None = None) -> str | None:
+    """Signing mode recorded in `bundle.json` (e.g. `notarized`, `adhoc`,
+    `authenticode`, `unsigned`), or None when running from a checkout or an
+    older manifest that predates the field."""
+    manifest_path = BUNDLE_MANIFEST if path is None else path
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(manifest, dict):
+        return None
+    signing = str(manifest.get("signing") or "").strip()
+    return signing or None
+
+
+def first_run_guidance(platform_name: str | None = None, *,
+                       signed: bool | None = None) -> str:
+    """Clean macOS & Windows first-run guidance for signed vs unsigned builds."""
+    plat = sys.platform if platform_name is None else platform_name
+    if plat == "darwin":
+        if signed is True:
+            return ("Signed & notarized macOS build: opens directly after download without "
+                    "a Gatekeeper block.")
+        return ("Unsigned macOS build: if a browser download is stopped by Gatekeeper, "
+                "click Done, open System Settings -> Privacy & Security -> Open Anyway "
+                "(or install with the Terminal curl + ditto command on civvis.ai).")
+    if plat == "win32":
+        if signed is True:
+            return ("Signed Windows build (Authenticode verified): opens with a verified "
+                    "publisher; SmartScreen reputation builds as players run it.")
+        return ("Unsigned Windows build: if Windows SmartScreen warns on first open, "
+                "click More info -> Run anyway (or install with the PowerShell command "
+                "on civvis.ai).")
+    return "Running from a local checkout."
+
+
 def bundle_info_line(path: Path | None = None) -> str:
     """One short line identifying the running bundle build for Details."""
     manifest_path = BUNDLE_MANIFEST if path is None else path
@@ -427,7 +465,8 @@ def bundle_info_line(path: Path | None = None) -> str:
     built = str(manifest.get("built_utc") or "")[:10]
     rev = str(manifest.get("revision") or "")[:8]
     plat = str(manifest.get("platform") or "")
-    parts = [p for p in (built, f"rev {rev}" if rev else "", plat) if p]
+    signing = str(manifest.get("signing") or "").strip()
+    parts = [p for p in (built, f"rev {rev}" if rev else "", plat, signing) if p]
     return "CIVVIS bundle" + (f" ({', '.join(parts)})" if parts else "")
 
 
@@ -1289,11 +1328,12 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                         "CIVVIS comes back.", primary=("Try again", "play"),
                         secondary=("Open System Settings", "settings"), tone="warn")
         if kind == "permission":
-            return View("permission", "CIVVIS could not write into the game's folder",
-                        "Its mod goes into the Civilization VI folder inside your Steam "
-                        "library, and Windows refused the write. Close this window, "
-                        "right-click CIVVIS, choose Run as administrator, and press Play "
-                        "again.", primary=("Try again", "play"), tone="warn")
+            return View("permission", "CIVVIS could not write its mod folder",
+                        "Windows refused writes to both the Steam DLC folder and your "
+                        "Documents Mods folder (or an existing DLC copy is locked). Allow "
+                        "CIVVIS in Windows Security (Controlled Folder Access), or close "
+                        "this window, right-click CIVVIS, choose Run as administrator, and "
+                        "press Play again.", primary=("Try again", "play"), tone="warn")
         if kind == "busy":
             return View("busy", "CIVVIS is already running",
                         "Another CIVVIS is holding Civilization VI on this computer. Close "
@@ -3277,8 +3317,14 @@ class App:
                  if self.details_open else None)
         mods_text = mods_status_text(self.options.standard_mods, self.options.bbs,
                                      snapshot.mods_ready, steam_running=snapshot.steam)
-        note_text = self.note or ("  ".join(snapshot.mod_warnings[:2]) if snapshot.mod_warnings else "")
-        note_warn = not self.note and bool(snapshot.mod_warnings)
+        path_warning = (
+            f"Runs folder ({self.runs}) contains an apostrophe ('): set CIVVIS_HOTSEAT_RUNS "
+            f"to a path without apostrophes before pressing Play."
+            if "'" in str(self.runs) else ""
+        )
+        note_text = (self.note or path_warning
+                     or ("  ".join(snapshot.mod_warnings[:2]) if snapshot.mod_warnings else ""))
+        note_warn = not self.note and (bool(path_warning) or bool(snapshot.mod_warnings))
         saves_key = tuple((s.get("name"), s.get("age"), s.get("auto")) for s in snapshot.recent_saves)
         around = ("   ·   ".join(marks), note_text, note_warn, lines, mods_text, saves_key)
         if around == self.around:
@@ -3294,7 +3340,10 @@ class App:
         else:
             self.message.pack_forget()
         if lines is not None:
-            body_text = "\n".join(lines) or "Nothing yet."
+            sig_state = bundle_signing_state()
+            signed = sig_state in ("notarized", "developer-id", "authenticode") if sig_state else None
+            default_detail = first_run_guidance(signed=signed) if FROZEN else "Nothing yet."
+            body_text = "\n".join(lines) or default_detail
             if body_text != self._last_details_text:
                 self._last_details_text = body_text
                 self.details.configure(state="normal")
@@ -3425,7 +3474,10 @@ class App:
                 if folder.name == "Civ6.app" and folder.parent.is_dir():
                     folder = folder.parent
                 looks_valid = any((folder / marker).exists() for marker in (
-                    "Civ6.app", "Base", "Assets", "DLC", "SidMeier'sCivilizationVI.exe"))
+                    "Civ6.app", "Base", "Assets", "DLC",
+                    "CivilizationVI.exe", "CivilizationVI_DX12.exe",
+                    Path("Base/Binaries/Win64Steam/CivilizationVI.exe"),
+                    Path("Base/Binaries/Win64Steam/CivilizationVI_DX12.exe")))
                 if not looks_valid:
                     self.note = ("That folder does not look like a Civilization VI install. "
                                  "Choose the folder containing Civ6.app or Base/.")

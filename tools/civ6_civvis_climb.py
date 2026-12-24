@@ -78,10 +78,11 @@ CLEANUP_OWNERSHIP_FILE = "cleanup-ownership.json"
 
 sys.path.insert(0, str(HERE))
 from civ6_control import rival_mods  # noqa: E402
-from civ6_control import (game_speed, gamelock, install, launcher,  # noqa: E402
+from civ6_control import (game_speed, gamelock, host_health, install, launcher,  # noqa: E402
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
+from civ6_env import pid_alive as process_running  # noqa: E402
 import computer_control as desktop_control  # noqa: E402
 # The objective list is not restated here. This launcher's `--victory` is
 # forwarded verbatim to `civ6_play.py --civvis-victory`, which forwards it
@@ -116,7 +117,7 @@ import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
 import live_screen  # noqa: E402
-import self_play_hour  # noqa: E402
+import self_play_hold  # noqa: E402
 
 #: Poll interval while waiting for retired helper processes (mirror / popup
 #: clearer) to exit after SIGTERM. Tighter than 0.25s so fast exits do not
@@ -1269,19 +1270,6 @@ def owned_mirror_pids() -> list[int]:
     return pids
 
 
-def process_running(pid: int) -> bool:
-    """Whether a process we previously found has not exited yet."""
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # It is still there; the normal signal path will name the permission
-        # problem rather than treating a live stale mirror as gone.
-        return True
-    return True
-
-
 def retire_mirror() -> list[int]:
     """Stop the old follower *and* its detached visible server.
 
@@ -1452,8 +1440,8 @@ def _tree_fingerprint(root: Path) -> str:
 
 def reserved_self_play_hold_description(path: Path | None = None) -> str | None:
     """Human-readable active reserved self-play hour hold, or None when clear."""
-    held = self_play_hour.active_hold(path)
-    return self_play_hour.describe_hold(held) if held is not None else None
+    held = self_play_hold.active_hold(path)
+    return self_play_hold.describe_hold(held) if held is not None else None
 
 
 def wait_for_reserved_self_play_hold(
@@ -1500,7 +1488,7 @@ def blocked_reason() -> str | None:
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
-    return None
+    return host_health.too_busy()
 
 
 def wake_steam() -> None:
@@ -2692,6 +2680,23 @@ def play_firaxis_self_play(args, logs: Path, request: dict) -> int | None:
     return status
 
 
+def attempt_decider_arm(
+    args, tag: str, binary: Path,
+) -> tuple[tuple[str, ...], tuple[str, ...], str | None, str | None]:
+    """Exact `(with_, without, victory, strategy)` arm the player command passes."""
+    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
+
+    def values(flag: str) -> tuple[str, ...]:
+        return tuple(command[i + 1] for i, word in enumerate(command) if word == flag)
+
+    return (
+        values("--civvis-with"),
+        values("--civvis-without"),
+        args.victory,
+        args.strategy,
+    )
+
+
 def check_attempt_decider(args, tag: str, binary: Path) -> bool:
     """Probe the frozen executable with the arm this attempt will actually play.
 
@@ -2702,15 +2707,11 @@ def check_attempt_decider(args, tag: str, binary: Path) -> bool:
     """
     import civ6_preflight
 
-    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
-
-    def values(flag):
-        return [command[i + 1] for i, word in enumerate(command) if word == flag]
-
+    with_, without, victory, strategy = attempt_decider_arm(args, tag, binary)
     report = civ6_preflight.Report()
     civ6_preflight.check_decider(
-        report, str(binary), with_=values("--civvis-with"),
-        without=values("--civvis-without"), victory=args.victory, strategy=args.strategy)
+        report, str(binary), with_=list(with_),
+        without=list(without), victory=victory, strategy=strategy)
     return not report.failures
 
 
@@ -4289,8 +4290,13 @@ def _main(resources: ExitStack) -> int:
     # `--cache-seal`: every live game is a one-attempt batch, so this runs at
     # every game boundary, and the codesign of Civ6.app was most of it. A valid
     # verdict is reused while the bundle's own files are unchanged.
+    # `--skip-decider`: `check_attempt_decider` below probes the exact frozen
+    # attempt binary with the actual victory lane and `--with`/`--without` arm
+    # (including live-screen dealt genes) via `civ6_preflight.check_decider`.
+    # Running the generic un-armed `--orders-bin` probe here spawned a duplicate
+    # `civvis_orders --serve` (~1.5-2 s) on every live game launch.
     preflight = run([sys.executable, str(HERE / "civ6_preflight.py"), "--skip-engine",
-                     "--cache-seal", "--orders-bin", str(orders_bin)], timeout=300.0)
+                     "--cache-seal", "--skip-decider"], timeout=300.0)
     print(preflight.rstrip(), flush=True)
     if "PREFLIGHT FAILED" in preflight:
         print("refusing to start a batch on a broken bridge; fix the failures above",
@@ -4334,6 +4340,7 @@ def _main(resources: ExitStack) -> int:
     started = 0         # iterations, for the log line only
     blocked_streak = 0
     batch_decider_sha = None
+    verified_decider_arms: set[tuple] = set()
 
     while played < args.attempts:
         # Respect any reserved self-play benchmark hour strictly between games
@@ -4428,10 +4435,19 @@ def _main(resources: ExitStack) -> int:
         # The bridge checkout and a supplied binary may be different trees.
         # Report the exact copied image that will drive every continuation.
         print(decider_provenance_line(attempt_bin, digest=attempt_sha), flush=True)
-        if not check_attempt_decider(args, tag, attempt_bin):
-            print("refusing to launch: the frozen decider rejected this attempt's arm",
-                  flush=True)
-            return 4
+        # Probe each `(binary_sha256, with_, without, victory, strategy)` tuple
+        # once per batch: single-attempt live runs probe the exact frozen binary
+        # and arm once (eliminating the duplicate preflight spawn), while
+        # multi-attempt batches skip redundant re-probes when the binary and arm
+        # are unchanged and still re-probe whenever a live-screen flip changes
+        # the dealt arm.
+        decider_arm_key = (attempt_sha, *attempt_decider_arm(args, tag, attempt_bin))
+        if decider_arm_key not in verified_decider_arms:
+            if not check_attempt_decider(args, tag, attempt_bin):
+                print("refusing to launch: the frozen decider rejected this attempt's arm",
+                      flush=True)
+                return 4
+            verified_decider_arms.add(decider_arm_key)
         print(f"\n=== attempt {attempt}/{args.attempts}  {tag}  code={code_rev} ===",
               flush=True)
         # The database path is as much part of a run as its event log.  SQLite

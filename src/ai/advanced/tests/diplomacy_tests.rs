@@ -224,7 +224,7 @@ fn banked_envoys_reclaim_a_nonobjective_hostile_suzerain_city_state() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .find(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .expect("fixture needs a city-state");
     game.turn = 80;
@@ -311,7 +311,7 @@ fn live_nobel_peace_envoys_price_an_affordable_suzerainty_favor_stream() {
         let minors: Vec<usize> = game
             .players
             .iter()
-            .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_city_state())
             .map(|player| player.id)
             .collect();
         assert_eq!(minors.len(), 2, "the fixture needs two city-states");
@@ -641,7 +641,7 @@ fn congress_strategy_contests_leaders_and_predicts_competitions() {
             ),
             GrandStrategy::Science,
         ),
-        Some("A:nuclear_power_plant".to_string())
+        Some("B:nuclear_power_plant".to_string())
     );
     assert_eq!(
         ai.congress_choice(
@@ -650,7 +650,7 @@ fn congress_strategy_contests_leaders_and_predicts_competitions() {
             &outcome_resolution("deforestation_treaty", &["forest"]),
             GrandStrategy::Expansion,
         ),
-        Some("A:forest".to_string())
+        Some("B:forest".to_string())
     );
 }
 
@@ -672,6 +672,7 @@ fn strategic_diplomacy_prices_incoming_deals_and_rejects_victory_leaders() {
         from: 1,
         to: 0,
         give_gold,
+        give_gpt: 0.0,
         request_gold,
         open_borders: false,
         friendship,
@@ -1137,6 +1138,41 @@ fn culture_quick_deals_buy_the_direction_that_increases_our_tourism() {
 }
 
 #[test]
+fn a_seat_quoted_the_market_leaves_passage_to_the_culture_lane() {
+    let mut game = Game::new_full(2, 18, 10, 79_004, 200, 0, false);
+    game.record_contact(0, 1);
+    game.turn = 6;
+    for pid in 0..2 {
+        game.players[pid].gold = 1_000.0;
+        game.players[pid]
+            .civics
+            .insert(crate::name!("early_empire"));
+    }
+    // Passage is already sold, so buying it is the only deal left.
+    game.players[0].open_borders_until.insert(1, 99);
+    game.board_written();
+    let buys = |mut board: Game, target| {
+        assert!(board
+            .quick_deals(0)
+            .iter()
+            .all(|deal| deal.item == "open_borders" && deal.direction == "buy"));
+        AdvancedAi::targeting(target).strategic_bilateral_trade(
+            &mut board,
+            0,
+            None,
+            GrandStrategy::Expansion,
+        );
+        board.has_open_borders(0, 1)
+    };
+    let view = game.player_decision_view(0);
+    assert!(view.has_deal_quotes(0));
+    assert!(buys(view.clone(), VictoryTarget::Culture));
+    assert!(!buys(view, VictoryTarget::Science));
+    // A board with no quotes trades as before.
+    assert!(buys(game, VictoryTarget::Science));
+}
+
+#[test]
 fn culture_quick_deals_buy_housed_great_works_and_preserve_our_own() {
     let mut game = Game::new_full(2, 20, 12, 79_005, 200, 0, false);
     // A quick deal is offered to a counterparty, so there has to be one.
@@ -1239,7 +1275,7 @@ fn pricing_the_suzerainty_wins_more_city_states_with_the_same_envoys() {
             let minors: Vec<usize> = g
                 .players
                 .iter()
-                .filter(|player| player.is_minor && !player.is_barbarian)
+                .filter(|player| player.is_city_state())
                 .map(|player| player.id)
                 .collect();
             for minor in &minors {
@@ -1288,7 +1324,7 @@ fn the_live_seat_banks_an_envoy_it_has_no_use_for() {
         let minors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .map(|player| player.id)
             .collect();
         assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1369,7 +1405,7 @@ fn live_envoy_bank_invests_the_pool_above_its_liquidity_reserve() {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1412,7 +1448,7 @@ fn live_envoy_bank_keeps_the_price_of_a_derived_war_reclaim() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .find(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture needs a city-state");
     game.record_contact(0, 1);
@@ -1445,7 +1481,7 @@ fn live_envoy_bank_spends_past_the_reserve_for_an_active_campaigns_suzerain() {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.alive && player.is_minor && !player.is_barbarian)
+        .filter(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(minors.len() >= 2, "the fixture needs two city-states");
@@ -1497,7 +1533,7 @@ fn live_envoys_reach_another_city_states_yield_tier_before_padding_a_secure_suze
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert!(city_states.len() >= 2, "the fixture needs two city-states");
@@ -1538,7 +1574,7 @@ fn live_envoys_still_defend_a_one_envoy_suzerainty_margin() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture needs a city-state");
     for player in 0..game.players.len() {
@@ -1568,7 +1604,7 @@ fn diplomatic_strategy_concentrates_envoys_into_a_suzerainty() {
     let city_states: Vec<usize> = g
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     for city_state in city_states {
@@ -1602,7 +1638,7 @@ fn envoy_strategy_prices_the_next_active_building_threshold_per_envoy() {
     let states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     let hattusa = states[0];
@@ -1631,7 +1667,7 @@ fn religious_envoys_prefer_yerevan_but_skip_a_bonus_shared_by_economic_alliance(
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(minors.len(), 2);
@@ -1672,7 +1708,7 @@ fn strategic_envoys_ignore_an_unmet_city_states_identity() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);
@@ -2469,4 +2505,290 @@ fn peace_reparations_extracts_gold_from_strength_and_falls_back_on_odd_turns() {
     assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, true), 0.0);
     ai.peace_routed.insert(1);
     assert_eq!(ai.peace_reparations_ask(&g, 0, 1, false, false), 0.0);
+}
+
+#[test]
+fn war_policy_via_board_restores_peace_routed_and_bounded_tribute_when_losing_cities() {
+    let mut g = Game::new_full(2, 24, 16, 7_851, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let home1 = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    g.spawn_test_unit("warrior", 0, home0);
+    for _ in 0..8 {
+        g.spawn_test_unit("swordsman", 1, home1);
+    }
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    // Seat 1 holds a city originally founded by seat 0 -> giant_peace triggers.
+    let lost = g.found_city_for(0, g.nbrs(home0)[0], None);
+    g.cities.get_mut(&lost).unwrap().owner = 1;
+    g.players[0].gold = 400.0;
+    g.turn = 41; // odd turn: retry attaches tribute
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_war_policy_via_board();
+    ai.enable_the_giant_gets_the_peace_offer();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    ai.advanced_diplomacy(&mut g, 0, &plan);
+    assert!(ai.peace_offers.contains(&1), "giant peace offers peace");
+    assert!(
+        ai.peace_routed.contains(&1),
+        "war_policy_via_board must still mark a rout for tribute peace"
+    );
+    let deal = g
+        .pending_deals
+        .iter()
+        .find(|d| d.from == 0 && d.to == 1 && d.peace)
+        .expect("simulated peace deal proposed");
+    assert_eq!(deal.give_gold, 100.0, "25% of 400 Gold on odd retry turn");
+    assert_eq!(deal.request_gold, 0.0);
+
+    // Even turn offers white peace first.
+    g.pending_deals.clear();
+    g.turn = 42;
+    ai.advanced_diplomacy(&mut g, 0, &plan);
+    let white = g
+        .pending_deals
+        .iter()
+        .find(|d| d.from == 0 && d.to == 1 && d.peace)
+        .expect("simulated white peace deal proposed");
+    assert_eq!(white.give_gold, 0.0);
+}
+
+#[test]
+fn calibrated_denied_partner_peace_tribute_accepts_realistic_offers_while_holding_conquest_and_legacy(
+) {
+    let mut g = Game::new_full(2, 24, 16, 7_853, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let home1 = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    for _ in 0..5 {
+        g.spawn_test_unit("swordsman", 0, home0);
+    }
+    g.spawn_test_unit("warrior", 1, home1);
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.world_era = 1; // Classical: calibrated price = 50 Gold
+    g.turn = 50;
+
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: Some(g.player_city_ids(1)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    let expires = g.turn + 5;
+    let peace_deal = |give_gold| DiplomaticDeal {
+        id: 1,
+        from: 1,
+        to: 0,
+        give_gold,
+        give_gpt: 0.0,
+        request_gold: 0.0,
+        open_borders: false,
+        friendship: false,
+        peace: true,
+        alliance: None,
+        defensive_pact: false,
+        joint_war_target: None,
+        promise: None,
+        demand: false,
+        expires,
+    };
+
+    let rival = AdvancedAi::new();
+    assert_eq!(AdvancedAi::denied_peace_tribute_price(&g), 25.0);
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(0.0), &plan) < 0.0,
+        "white peace from a denied partner is still rejected"
+    );
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(15.0), &plan) < 0.0,
+        "under-priced tribute below the Classical 25 Gold threshold is rejected"
+    );
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(30.0), &plan) >= 0.0,
+        "realistic Classical 30 Gold tribute is accepted when grievances are zero"
+    );
+
+    // Later eras scale up to the 60 Gold live median cap.
+    g.world_era = 5;
+    assert_eq!(AdvancedAi::denied_peace_tribute_price(&g), 60.0);
+    assert!(rival.incoming_deal_value(&g, 0, &peace_deal(45.0), &plan) < 0.0);
+    assert!(rival.incoming_deal_value(&g, 0, &peace_deal(60.0), &plan) >= 0.0);
+    g.world_era = 1;
+
+    // High grievances (e.g. if the offerer was the aggressor) still reject 60 Gold.
+    g.players[0].grievances.insert(1, 100.0);
+    assert!(
+        rival.incoming_deal_value(&g, 0, &peace_deal(60.0), &plan) < 0.0,
+        "grievances still raise the required tribute"
+    );
+    g.players[0].grievances.clear();
+
+    // Small early-game treasuries (60 Gold -> 15 Gold at 25%) emit tribute on
+    // modern controllers while frozen legacy() retains its 25 Gold floor.
+    let mut routed_ai = AdvancedAi::new();
+    routed_ai.peace_routed.insert(1);
+    g.players[0].gold = 60.0;
+    g.turn = 51;
+    assert_eq!(routed_ai.peace_tribute_offer(&g, 0, 1), (15.0, 0.0));
+    let mut legacy_routed = AdvancedAi::legacy();
+    legacy_routed.peace_routed.insert(1);
+    assert_eq!(legacy_routed.peace_tribute_offer(&g, 0, 1), (0.0, 0.0));
+    g.turn = 50;
+
+    // Active Domination seats, imminent Take sieges, urgent victory-denial wars,
+    // and frozen legacy() controllers all retain the -260 refusal wall.
+    let dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    assert!(
+        dom.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "Domination seat refuses 100 Gold tribute from its target"
+    );
+    let legacy = AdvancedAi::legacy();
+    assert!(
+        legacy.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "frozen legacy() keeps the historical -260 valuation"
+    );
+    let mut taking = AdvancedAi::new();
+    let target_city = g.player_city_ids(1)[0];
+    taking.sieges.insert(
+        target_city,
+        crate::ai::advanced::siege_train::Siege {
+            stage: crate::ai::advanced::siege_train::SiegeStage::Take,
+            taker: None,
+            entered: g.turn,
+            assessed: g.turn,
+            posts: Default::default(),
+            short_since: None,
+        },
+    );
+    assert!(
+        taking.incoming_deal_value(&g, 0, &peace_deal(100.0), &plan) < 0.0,
+        "a siege in Take stage refuses 100 Gold tribute"
+    );
+}
+
+#[test]
+fn low_treasury_routed_seat_offers_and_prices_peace_gpt_tribute() {
+    let mut g = Game::new_full(2, 24, 16, 7_859, 250, 0, false);
+    for pid in 0..2 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|u| g.units[u].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let home0 = g.cities[&g.player_city_ids(0)[0]].pos;
+    let home1 = g.cities[&g.player_city_ids(1)[0]].pos;
+    g.units.clear();
+    g.spawn_test_unit("warrior", 0, home0);
+    for _ in 0..6 {
+        g.spawn_test_unit("swordsman", 1, home1);
+    }
+    g.record_contact(0, 1);
+    g.at_war.insert((0, 1));
+    g.at_war.insert((1, 0));
+    g.world_era = 1; // Classical: denied_peace_tribute_price = 25 Gold
+    g.turn = 51; // odd retry turn
+    g.players[0].gold = 20.0;
+    g.players[0].gold_per_turn = 5.0;
+
+    // On Standard speed (30-turn deals), 20 Gold treasury + 5 GPT uses 1 GPT (= 30 Gold)
+    // and keeps the small treasury intact; frozen legacy() offers neither lump nor GPT.
+    let mut routed = AdvancedAi::new();
+    routed.peace_routed.insert(1);
+    assert_eq!(routed.peace_tribute_offer(&g, 0, 1), (0.0, 1.0));
+    let mut legacy = AdvancedAi::legacy();
+    legacy.peace_routed.insert(1);
+    assert_eq!(legacy.peace_tribute_offer(&g, 0, 1), (0.0, 0.0));
+
+    // On Online speed (20-turn deals), 20 Gold treasury + 5 GPT combines 5 lump + 1 GPT (= 25 Gold).
+    let mut online = g.clone();
+    online.game_speed = crate::setup::GameSpeed::Online;
+    assert_eq!(online.diplomatic_deal_turns(), 20);
+    assert_eq!(routed.peace_tribute_offer(&online, 0, 1), (5.0, 1.0));
+
+    // End-to-end diplomacy: seat 0 (losing a founded city -> giant_peace rout)
+    // proposes GPT peace from a 20 Gold treasury, and seat 1 (stronger
+    // denied_partner) values `give_gold + give_gpt * deal_turns` and accepts.
+    let lost = g.found_city_for(0, g.nbrs(home0)[0], None);
+    g.cities.get_mut(&lost).unwrap().owner = 1;
+    let mut seat0 = AdvancedAi::targeting(VictoryTarget::Science);
+    seat0.enable_war_policy_via_board();
+    seat0.enable_the_giant_gets_the_peace_offer();
+    let plan0 = StrategicPlan {
+        strategy: GrandStrategy::Recovery,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 3,
+        assessed_turn: g.turn,
+    };
+    seat0.advanced_diplomacy(&mut g, 0, &plan0);
+    let deal = g
+        .pending_deals
+        .iter()
+        .find(|d| d.from == 0 && d.to == 1 && d.peace)
+        .expect("low-treasury routed seat proposes peace deal");
+    assert_eq!(deal.give_gold, 0.0);
+    assert_eq!(deal.give_gpt, 1.0);
+
+    let rival = AdvancedAi::new();
+    let rival_plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(0),
+        target_city: Some(g.player_city_ids(0)[0]),
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: g.turn,
+    };
+    assert!(
+        rival.incoming_deal_value(&g, 1, deal, &rival_plan) >= 0.0,
+        "1 GPT * 30 turns = 30 Gold clears Classical 25 Gold tribute floor"
+    );
+    assert!(
+        AdvancedAi::legacy().incoming_deal_value(&g, 1, deal, &rival_plan) < 0.0,
+        "frozen legacy() still holds the -260 refusal wall on GPT peace offers"
+    );
+    assert!(
+        AdvancedAi::targeting(VictoryTarget::Domination).incoming_deal_value(
+            &g,
+            1,
+            deal,
+            &rival_plan
+        ) < 0.0,
+        "Domination seat still refuses GPT tribute from its campaign target"
+    );
 }

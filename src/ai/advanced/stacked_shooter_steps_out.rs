@@ -1,13 +1,13 @@
-//! `stacked-shooter-steps-out`: a City Center of ours on which a shooter
-//! shares the tile with another of our soldiers, while an enemy soldier is in
+//! `stacked-shooter-steps-out`: a City Center of ours where a crowded
+//! garrison blocks a shooter, while an enemy soldier is in
 //! sight nearby, keeps one shooter on the centre and steps every other soldier
 //! there onto the best free tile beside it, before the battle is planned. The
 //! shooters can then fire; stacked, none of them can.
 //!
 //! **The host rule.** Civilization VI puts a unit trained or bought in a
 //! city whose centre is already held onto the centre itself, and offers a
-//! shooter that shares a City Center with another of its owner's combat
-//! units no target. The engine models the refusal
+//! shooter on an overfull combat layer no target. A land unit and a ship
+//! occupy separate layers and can both fire. The engine models the refusal
 //! ([`Game::shooter_stacked_in_city`]: 657 of 746 such shots refused across
 //! 70 live logs of 2026-11-10, against 3% for a shooter alone on its tile),
 //! but nothing in the seat ever moved the second soldier out, and
@@ -38,9 +38,7 @@
 //! ## What the gene does
 //!
 //! At the start of our unit turn, before `shooters-man-the-capital` and the
-//! battle plan, for each City Center of ours that holds a shooter and another
-//! of our combat units (a ship in port counts: the engine's reading of the
-//! host rule counts any unit with strength),
+//! battle plan, for each City Center where a shooter is blocked by stacking,
 //! while a land soldier (no recon) of a power
 //! at war with us, barbarians included, stands in sight within
 //! [`STEP_OUT_THREAT_TILES`] tiles of it:
@@ -113,9 +111,8 @@ pub(super) struct StepOutEnemy {
 }
 
 impl AdvancedAi {
-    /// A combat unit of ours, land or sea: what shares a centre under the
-    /// engine's reading of the host rule (`Game::shooter_stacked_in_city`
-    /// counts any unit with strength, a Galley in port included).
+    /// A soldier that can step out on land or at sea. The engine checks
+    /// whether the centre actually needs clearing.
     pub(super) fn step_out_soldier(g: &Game, pid: usize, uid: u32) -> bool {
         g.units.get(&uid).is_some_and(|unit| {
             let spec = &g.rules.units[unit.kind];
@@ -365,7 +362,11 @@ impl AdvancedAi {
                 .filter(|uid| Self::step_out_soldier(g, pid, *uid))
                 .collect();
             soldiers.sort_unstable();
-            if soldiers.len() < 2 || !soldiers.iter().any(|uid| Self::step_out_shooter(g, *uid)) {
+            if soldiers.len() < 2
+                || !soldiers
+                    .iter()
+                    .any(|uid| Self::step_out_shooter(g, *uid) && g.shooter_stacked_in_city(*uid))
+            {
                 continue;
             }
             // Read two tiles past the threat radius: a tile beside the centre

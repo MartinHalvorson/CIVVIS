@@ -27,19 +27,31 @@ pub(crate) fn write(out: &mut Vec<u8>, value: &Value) -> serde_json::Result<()> 
             }
             out.push(b']');
         }
-        Value::Object(fields) => {
-            out.push(b'{');
-            for (at, (key, field)) in fields.iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                write_string(out, key)?;
-                out.push(b':');
-                write(out, field)?;
-            }
-            out.push(b'}');
-        }
+        Value::Object(_) => write_fields(out, value, |out, _, field| write(out, field))?,
     }
+    Ok(())
+}
+
+/// Write an object with `write_field` writing what each key holds. Anything
+/// but an object is written as [`write`] writes it.
+pub(crate) fn write_fields(
+    out: &mut Vec<u8>,
+    value: &Value,
+    mut write_field: impl FnMut(&mut Vec<u8>, &str, &Value) -> serde_json::Result<()>,
+) -> serde_json::Result<()> {
+    let Value::Object(fields) = value else {
+        return write(out, value);
+    };
+    out.push(b'{');
+    for (at, (key, field)) in fields.iter().enumerate() {
+        if at > 0 {
+            out.push(b',');
+        }
+        write_string(out, key)?;
+        out.push(b':');
+        write_field(out, key, field)?;
+    }
+    out.push(b'}');
     Ok(())
 }
 
@@ -109,7 +121,7 @@ fn write_number(out: &mut Vec<u8>, number: &Number) -> serde_json::Result<()> {
     serde_json::to_writer(out, number)
 }
 
-fn write_whole(out: &mut Vec<u8>, mut whole: u64) {
+pub(crate) fn write_whole(out: &mut Vec<u8>, mut whole: u64) {
     let mut digits = [0u8; 20];
     let mut at = digits.len();
     loop {

@@ -211,3 +211,45 @@ fn a_recovery_plan_keeps_its_land_defenders() {
         "an air unit is no Recovery defender"
     );
 }
+
+/// The duel lobby: only Conquest or the tally ends the game.
+fn conquest_or_tally(g: &mut Game) {
+    let lobby = &mut g.victory_conditions;
+    (lobby.domination, lobby.score) = (true, true);
+    (lobby.science, lobby.culture) = (false, false);
+    (lobby.religious, lobby.diplomatic) = (false, false);
+}
+
+/// `stalled-conquest-takes-science` turns a quiet duel to Score at a quarter
+/// of a normal game, before this gate's own start. The unit bill is the same
+/// one, so the gate must survive the change.
+#[test]
+fn a_duel_that_turns_to_the_tally_keeps_the_gate() {
+    let (mut g, plan, ours) = fixture();
+    let tank = unit("tank");
+    conquest_or_tally(&mut g);
+    let mut ai = on();
+    assert!(ai.upkeep_waits_for(&g, 0, ours[0], &tank, false, &plan));
+    ai.retarget(VictoryTarget::Score);
+    assert!(
+        ai.upkeep_waits_for(&g, 0, ours[0], &tank, false, &plan),
+        "the same duel, the same bill"
+    );
+    ai.retarget(VictoryTarget::Science);
+    assert!(!ai.upkeep_waits_for(&g, 0, ours[0], &tank, false, &plan));
+
+    // A Score seat that another victory could still beat was never covered.
+    ai.retarget(VictoryTarget::Score);
+    g.victory_conditions.science = true;
+    assert!(!ai.upkeep_waits_for(&g, 0, ours[0], &tank, false, &plan));
+}
+
+#[test]
+fn a_score_seat_among_more_than_two_majors_is_not_a_duel_seat() {
+    let mut g = Game::new_full(3, 24, 16, 366_402, 250, 0, false);
+    conquest_or_tally(&mut g);
+    let domination = AdvancedAi::targeting(VictoryTarget::Domination);
+    let score = AdvancedAi::targeting(VictoryTarget::Score);
+    assert!(domination.conquest_or_duel_tally_seat(&g, 0));
+    assert!(!score.conquest_or_duel_tally_seat(&g, 0));
+}

@@ -211,6 +211,13 @@ pub struct ObservedCityFaith {
     pub per_turn: f64,
 }
 
+/// How far a lost religious unit moves pressure, by theological combat or by
+/// condemnation: Civ VI's `RELIGION_SPREAD_RANGE_COMBAT_VICTORY` and
+/// `RELIGION_SPREAD_RANGE_UNIT_CAPTURE`. In 11 live games of 2026-12-23, 105
+/// kills each moved 250 in every seen city out to six tiles and none from
+/// seven.
+pub(super) const RELIGIOUS_COMBAT_RADIUS: i32 = 6;
+
 impl Game {
     /// What the host's banner showed of `religion` in city `cid`: its lifetime
     /// pressure and the lifetime pressure of every row together, the
@@ -674,6 +681,9 @@ impl Game {
         self.founder_belief_effect_named(founder, effect_name)
     }
 
+    /// What the beliefs of `city`'s majority religion add to `effect`, and in
+    /// India the follower beliefs of the other religions there
+    /// (`game/follower_beliefs.rs`).
     pub(super) fn city_religion_belief_effect(
         &self,
         city: &City,
@@ -685,16 +695,17 @@ impl Game {
         let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
             return 0.0;
         };
+        let minority = self.minority_follower_belief_effect(city, effect_name);
         let Some(religion) = self.city_religion(city) else {
-            return 0.0;
+            return minority;
         };
         let Some(founder) = self.religion_founder(religion) else {
-            return 0.0;
+            return minority;
         };
         if self.players[founder].religion_beliefs.is_empty() {
-            return 0.0;
+            return minority;
         }
-        self.founder_belief_effect_named(founder, effect_name)
+        self.founder_belief_effect_named(founder, effect_name) + minority
     }
 
     /// The map stores religious pressure rather than a separate follower
@@ -714,6 +725,9 @@ impl Game {
     /// Cross-Cultural Dialogue, Lay Ministry, Sacred Places).
     #[inline]
     pub(super) fn founder_belief_has_science_or_culture(&self, pid: usize) -> bool {
+        if self.is_paid_for_faith_abroad(pid) {
+            return true;
+        }
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return false;
         };
@@ -737,7 +751,15 @@ impl Game {
         })
     }
 
+    /// What its religion pays the player who founded it: the beliefs, and
+    /// Arabia's Science beside them.
     pub(super) fn founder_belief_yields(&self, pid: usize) -> Yields {
+        let mut paid = self.beliefs_pay_founder(pid);
+        paid.science += self.last_prophet_science(pid);
+        paid
+    }
+
+    fn beliefs_pay_founder(&self, pid: usize) -> Yields {
         let Some(religion) = self.players[pid].religion.as_deref() else {
             return Yields::default();
         };
@@ -967,9 +989,7 @@ impl Game {
         let awards: BTreeSet<(usize, usize)> = self
             .cities
             .values()
-            .filter(|city| {
-                self.players[city.owner].is_minor && !self.players[city.owner].is_barbarian
-            })
+            .filter(|city| self.players[city.owner].is_city_state())
             .filter_map(|city| {
                 let religion = self.city_religion(city)?;
                 let founder = self.religion_founder(religion)?;
@@ -1004,7 +1024,7 @@ impl Game {
     }
 
     pub(super) fn do_choose_pantheon(&mut self, pid: usize, belief: &str) -> Result<(), String> {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return Err("minor civilizations cannot choose pantheons".into());
         }
         if self.players[pid].pantheon.is_some() {
@@ -1226,6 +1246,9 @@ impl Game {
     /// Successive host banners at Évora (9 HP Apostle, +129) and Skedsmo
     /// (72 HP Translator, +576) show that damage costs one pressure per
     /// point before the foreign bonus. It does not reduce eviction.
+    /// A Proselytizer's 50% adds to the Apostle's 25%: other religions kept a
+    /// quarter of their pressure after all 41 such spreads in 9 live games of
+    /// 2026-12-23, and the game's text says 75%.
     pub(crate) fn religious_spread_effect(&self, unit: &Unit, foreign: bool) -> (f64, f64) {
         let damage = 100 - unit.hp.clamp(0, 100);
         let base = self.rules.units[unit.kind].religious_spread;
@@ -1240,7 +1263,7 @@ impl Game {
             _ => 0.0,
         };
         let promoted = self.promotion_effect(unit, crate::name!("rival_pressure_removed_pct"));
-        (pressure, eviction.max(promoted / 100.0))
+        (pressure, (eviction + promoted / 100.0).min(1.0))
     }
 
     pub(super) fn theological_strength(&self, unit: &Unit) -> f64 {
@@ -1258,6 +1281,8 @@ impl Game {
             .is_some_and(|city| city.owner == unit.owner)
         {
             strength += self.policy_effect(unit.owner, crate::name!("home_religious_strength"));
+            // `FRIENDLY_TERRITORY_COMBAT`: an Inquisitor's 35 at home.
+            strength += self.unit_effect(unit, "home_religious_strength");
         }
         strength += self.religious_combat_belief_bonus(unit);
         if let Some(city) = self
@@ -1361,7 +1386,7 @@ impl Game {
     /// It also takes the attacker's Holy Ground back out: in 346 previews
     /// from 2026-11-05 to 11-09 the term appears on 79 defenders and on no
     /// attacker, including attackers standing on their own faith's land.
-    pub(crate) fn theological_exchange_with_host_edge(
+    pub fn theological_exchange_with_host_edge(
         &self,
         uid: u32,
         target: Pos,
@@ -1489,6 +1514,9 @@ impl Game {
     /// on the water did. Each failure spent the unit's turn. An embarked unit
     /// can still fight onto land.
     pub(crate) fn theological_target_open(&self, uid: u32, target: Pos) -> bool {
+        if self.rival_apostle_passes(uid, target) {
+            return false;
+        }
         let unit = &self.units[&uid];
         let water_fight = self.is_embarked(unit)
             && self
@@ -1502,6 +1530,13 @@ impl Game {
             && self.can_pay_melee_entry(uid, target)
     }
 
+    /// Whether this kind of unit may open a theological fight. Missionaries and
+    /// Gurus can only be struck ("Only Apostles and Inquisitors may initiate
+    /// theological combat", Civilopedia).
+    pub(super) fn starts_theological_combat(kind: Name) -> bool {
+        matches!(kind.as_str(), "apostle" | "inquisitor")
+    }
+
     pub(super) fn do_theological_attack(
         &mut self,
         pid: usize,
@@ -1509,8 +1544,7 @@ impl Game {
         target: Pos,
     ) -> Result<(), String> {
         let attacker = self.own_unit(pid, uid)?;
-        if !matches!(attacker.kind.as_str(), "apostle" | "inquisitor") || attacker.moves_left <= 0.0
-        {
+        if !Self::starts_theological_combat(attacker.kind) || attacker.moves_left <= 0.0 {
             return Err("unit cannot initiate theological combat".into());
         }
         if self.wdist(attacker.pos, target) != 1 {
@@ -1571,7 +1605,7 @@ impl Game {
                 Some((&attacker_religion, attacker.owner)),
                 &defender_religion,
                 target,
-                10,
+                RELIGIOUS_COMBAT_RADIUS,
                 250.0,
             );
         }
@@ -1585,7 +1619,7 @@ impl Game {
                 Some((&defender_religion, defender.owner)),
                 &attacker_religion,
                 attacker.pos,
-                10,
+                RELIGIOUS_COMBAT_RADIUS,
                 250.0,
             );
         }

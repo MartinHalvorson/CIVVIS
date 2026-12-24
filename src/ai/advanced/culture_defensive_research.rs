@@ -592,15 +592,7 @@ impl AdvancedAi {
         }
         // Preserve the Culture recovery warning and give a recovering
         // Domination empire the same chance to unlock its first defenses.
-        if plan.strategy == GrandStrategy::Recovery
-            && g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-        {
+        if plan.strategy == GrandStrategy::Recovery && g.at_war_with_a_major(pid) {
             return Some(masonry);
         }
         // Research and construction need lead time. A visible land attacker

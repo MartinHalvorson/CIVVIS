@@ -518,18 +518,7 @@ impl Game {
         wall_hp: i32,
     ) -> f64 {
         let city = &self.cities[&cid];
-        let strongest_built = self.players[city.owner]
-            .counters
-            .get("strongest_unit_built")
-            .map(|value| *value as f64)
-            .unwrap_or_else(|| {
-                self.units
-                    .values()
-                    .filter(|unit| unit.owner == city.owner)
-                    .map(|unit| self.rules.units[unit.kind].strength)
-                    .fold(20.0, f64::max)
-            });
-        let mut strength = (strongest_built - 10.0).max(10.0);
+        let mut strength = self.militia_or_garrison_strength(city.owner, pos);
         if wall_hp > 0 && !city.buildings.is_empty() {
             strength += 3.0
                 * city
@@ -545,8 +534,8 @@ impl Game {
         }
         strength += self.policy_effect(city.owner, crate::name!("city_defense"));
         strength += self.city_state_envoy_strength(city.owner);
-        let damaged = (10.0 - hp.clamp(0, 100) as f64 / 10.0).round();
-        (strength - damaged).max(0.0)
+        strength += self.handicap_combat_strength(city.owner);
+        (strength - super::district_wounds(hp, 100)).max(0.0)
     }
 
     pub(in crate::game) fn district_under_siege(&self, owner: usize, position: Pos) -> bool {
@@ -1112,7 +1101,7 @@ impl Game {
     }
 
     #[inline]
-    fn district_neighbors_at(
+    pub(super) fn district_neighbors_at(
         &self,
         dpos: Pos,
     ) -> (
@@ -1656,12 +1645,33 @@ impl Game {
                     family,
                     names,
                     None,
-                    detail,
+                    detail.as_deref_mut(),
                     &mut paid,
                 );
             }
+            if let Some(appeal) = self.appeal_adjacency(pid, family, dpos) {
+                Self::pay_appeal_adjacency(appeal, detail, &mut paid);
+            }
         }
         paid
+    }
+
+    /// Add Australia's Appeal line, with its row in the ledger if one is kept.
+    fn pay_appeal_adjacency(
+        paid: Yields,
+        detail: Option<&mut Vec<AdjacencySource>>,
+        adj: &mut Yields,
+    ) {
+        adj.add(paid);
+        if let Some(detail) = detail {
+            detail.push(AdjacencySource {
+                source: "appeal".to_string(),
+                count: 1,
+                percent: 0.0,
+                yields: paid,
+                raw: paid,
+            });
+        }
     }
 
     /// Base adjacency of a placed district, excluding the final percentage
@@ -2325,6 +2335,9 @@ impl Game {
                     &mut adj,
                 );
             }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                adj.add(paid);
+            }
             if summary.mountains > 0
                 && (family == names.commercial_hub
                     || family == names.industrial_zone
@@ -2567,6 +2580,9 @@ impl Game {
                     detail.as_deref_mut(),
                     &mut adj,
                 );
+            }
+            if let Some(paid) = self.appeal_adjacency(pid, family, tile.pos) {
+                Self::pay_appeal_adjacency(paid, detail.as_deref_mut(), &mut adj);
             }
             if summary.mountains > 0
                 && (family == names.commercial_hub
