@@ -637,6 +637,8 @@ result screen shows it with **Pause**, which keeps the result up until
   first where a soldier can walk in behind them, and never where they cost more
   of our own army than they win. The nearest soldiers take every city standing
   open, and those the war has left behind march to the nearest rival.
+  A civilization that loses its last city is out at once, even with a Settler
+  left, and liberating a city does not bring one back.
   City-states and Free Cities do not count, and a team left together counts as
   one. **Restart sim** still ends it early. The button is not offered when one
   civilization is already left.

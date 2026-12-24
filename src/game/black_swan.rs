@@ -379,6 +379,7 @@ impl Game {
             .iter()
             .flat_map(|position| self.units_at(*position))
             .collect();
+        let stood = self.owners_of(&exposed);
         let mut victims: BTreeSet<usize> = exposed
             .iter()
             .filter_map(|uid| self.units.get(uid))
@@ -433,6 +434,7 @@ impl Game {
             let excess = self.chronicle.nuclear_strikes.len() - STRIKES_KEPT;
             self.chronicle.nuclear_strikes_mut().drain(..excess);
         }
+        self.lost_among(stood);
         strike
     }
 
