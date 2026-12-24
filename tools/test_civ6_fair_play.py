@@ -113,7 +113,9 @@ class FairPlay(unittest.TestCase):
         # alone; what a rival wants from the person is PROPOSED, for them to answer.
         mark = code(MOD / "CivvisSoloMark.lua")
         self.assertEqual(re.findall(r"DealProposalAction\.(\w+), ([\w.]+)", mark),
-                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "seat")])
+                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "seat"),
+                          # Asks what a rival thinks of the person's own waiting offer; it settles nothing.
+                          ("INSPECT", "me")])
         # Never one meant for the person: `trade` alone settles, and only what `nextAsk` hands it.
         self.assertEqual(mark.count("nextAsk("), 2, "its definition and `trade`")
         self.assertIn("local ask = nextAsk(open);", mark)
