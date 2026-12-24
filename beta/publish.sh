@@ -728,7 +728,10 @@ if [ -z "$repository" ]; then
     | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#(\.git)?/?$##' || true)"
 fi
 case "$repository" in
-  */*) sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_worker.js" > "$out/_worker.js" ;;
+  */*)
+    sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_worker.js" > "$out/_worker.js"
+    sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_redirects" > "$out/_redirects"
+    ;;
   *)
     # A scratch clone with no GitHub origin (the tests make them). The handler
     # answers 404 at /github while it still holds its placeholder.
@@ -739,6 +742,14 @@ esac
 # Its very existence switches Pages from single-page-app fallback (unknown
 # path -> the front page, 200) to honest 404s. See the comment inside it.
 cp "$repo_root/beta/404.html" "$out/404.html"
+# Which addresses run the handler at all. Every run counts against the free
+# plan's 100,000 a day, and a file Pages sends by itself counts for nothing, so
+# what a page left open or a crawler asks for without end is kept from the
+# handler: each lane's build.json, the forwards to the repository
+# (`_redirects`, written above) and what only scanners ask for. `_headers` says
+# on those what the handler says on the rest.
+cp "$repo_root/beta/_routes.json" "$out/_routes.json"
+cp "$repo_root/beta/_headers" "$out/_headers"
 
 # The viewer, copied and then made lane-relative. Each substitution is
 # checked, because a silently unmatched one publishes a page whose strategic
