@@ -53,7 +53,8 @@ def race(games: list[dict], levels: tuple[int, ...]) -> dict | None:
         held = [game for game in aimed if game["level"] == level]
         read = [game for game in held if game["ours"] is not None and game["theirs"] is not None]
         told = len(read) >= FEWEST
-        rows.append({"level": level, "games": len(held), "won": sum(game["won"] for game in held), "read": len(read),
+        rows.append({"level": level, "games": len(held), "won": sum(game["won"] for game in held),
+                     "won_culture": sum(game.get("won_culture", False) for game in held), "read": len(read),
                      "ours": quarters([game["ours"] for game in read]) if told else None,
                      "theirs": quarters([game["theirs"] for game in read]) if told else None})
     hardest = [game for game in games if game["level"] == max(levels) and game["theirs"] is not None]

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""What a pull request changes, for a test that is only worth running then.
+"""What a change touches, for a test that is only worth running then.
 
 Almost every test in `beta/` is quick and runs on every change. A few are
 not: they open a browser and play something through, minutes of a hosted
@@ -27,8 +27,17 @@ file in `CIVVIS_CHANGED_PATHS` (`published-build` in
 developer's machine, on a push to `main` and on a scheduled run, or with a
 file that cannot be read, nothing is known and every test runs. A test may
 be skipped because its subject is unchanged, never because the question
-could not be asked; and `main` plays everything on every push, so a
-dependency nobody listed still shows there within minutes of landing.
+could not be asked; and `main` runs it on every push, so a dependency nobody
+listed still shows there within minutes of landing.
+
+The two tests that take minutes ask with `on_a_push_too=True`. A push to
+`main` has a list as well, `CIVVIS_PUSHED_PATHS`, and they stand down on it
+too, but for one push in sixteen, which has none: there a dependency nobody
+listed shows within hours. It is a second name so that no other test stands
+down on a push by accident. The README is edited on `main` with no pull
+request, and an engine that no longer draws an older world is a warning on a
+pull request: both count on `main` to fail, on every push, until it is
+repaired.
 """
 
 from __future__ import annotations
@@ -37,12 +46,14 @@ import os
 import pathlib
 
 ENV = "CIVVIS_CHANGED_PATHS"
+ON_A_PUSH = "CIVVIS_PUSHED_PATHS"
 
 
-def changed(environ=None) -> list[str] | None:
-    """The paths the pull request under test changes, or None if unknown."""
+def changed(environ=None, name: str = ENV) -> list[str] | None:
+    """The paths the pull request under test changes, or None if unknown.
+    With `ON_A_PUSH`, those a push to `main` does."""
     environ = os.environ if environ is None else environ
-    named = environ.get(ENV, "").strip()
+    named = environ.get(name, "").strip()
     if not named:
         return None
     try:
@@ -60,8 +71,9 @@ def touches(path: str, inputs: tuple[str, ...]) -> bool:
     )
 
 
-def untouched(*inputs: str, environ=None) -> bool:
-    """True only when it is known that the pull request changes none of them.
+def untouched(*inputs: str, on_a_push_too: bool = False, environ=None) -> bool:
+    """True only when it is known that the pull request changes none of them,
+    or, for a test that asks `on_a_push_too`, that the push does not.
 
     A directory is named with its closing slash (`beta/chess/`); anything
     else is one file.
@@ -69,6 +81,8 @@ def untouched(*inputs: str, environ=None) -> bool:
     if not inputs:
         raise ValueError("name what the test runs on")
     paths = changed(environ)
+    if paths is None and on_a_push_too:
+        paths = changed(environ, ON_A_PUSH)
     if paths is None:
         return False
     return not any(touches(path, inputs) for path in paths)

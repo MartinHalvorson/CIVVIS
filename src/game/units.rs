@@ -287,7 +287,8 @@ impl Game {
                     .collect()
             })
             .unwrap_or_default();
-        if record_lifetime {
+        if record_lifetime && !self.visibility_suppressed && self.planning_role == PlanningRole::Off
+        {
             if let Some(unit) = self
                 .units
                 .get(&uid)

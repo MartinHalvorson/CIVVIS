@@ -34,32 +34,35 @@ and no number a tool can print; the one table below is a dated snapshot.
   work is fidelity against real Civilization VI (`docs/FIDELITY.md`).
 - **The live seat plays real Civilization VI, and Deity is the front line.**
   One CIVVIS agent against five Firaxis AI on 6P Continents at Online speed,
-  played one game at a time by one live host. It has won at every level, wins
-  most games up to Emperor, and at Lv 8 Deity wins about one game in five,
-  barely above the one in six an even seat would. The Settler-to-Deity ladder
-  the 2026-08-17 roadmap below was climbing is done; making Deity a winning
-  level is the work.
-- **How Deity is lost.** Most losses are a rival's Science victory late in
-  the game; a rival's Culture victory and our own elimination in the middle
-  game make up most of the rest. Our wins are Religious and Diplomatic, and
-  they land before the rival Science clock does. Our score is about half the
-  best rival's even in the games we win: we win with a smaller empire.
+  played one game at a time by one live host. It has won at every level, and at
+  Lv 8 Deity it wins about one game in four, above the one in six an even seat
+  would. The Settler-to-Deity ladder the 2026-08-17 roadmap below was climbing
+  is done; making Deity a winning level is the work.
+- **How Deity is lost depends on the AI across the table** (read 2026-12-24
+  over the games since 12-13; `live_status.py` prints it by opponent). Against
+  RHAI we win almost nothing, and most losses are our own elimination in the
+  middle game: its armies are several times ours by turn 80. RHAI made nearly
+  all of our eliminations, so work on early defence is work against RHAI.
+  Against the other AIs taken together we win more than an even seat would, and
+  most losses are a rival's Science victory late in the game. Our wins are
+  mostly Diplomatic, then Science and Religious; the Diplomatic and Religious
+  ones land before the rival Science clock does. Our score is little more than
+  half the best rival's even in the games we win: we win with a smaller empire.
 - **What the measurements say about themselves.** The gene screen prices
   genes at Prince with all six seats ours (`docs/GENE_SCREEN.md`), and
   `data/strategy_elo.json`'s 4-player simulation rates our best agent below
   its own sim Emperor and far below its sim Deity. The live seat beats the
   Firaxis Emperor most games, so the simulator's difficulty scale does not
   describe live play, and a gene priced there has not been priced for Deity.
-- **The live seat's armed genome is not the repository's.** `deploy/live-force-on.txt`
-  (read by `tools/ops/civvis-game-supervisor.sh` at every batch, and what
-  `codemap.py --gene` reports as "armed live") has not changed since
-  2026-11-06. Every finished run's `summary.json` on the ledger branch
-  records the `forced` list it was launched with, and that list has grown
-  almost daily since: the live host plays a larger list the repository does
-  not hold. The verified-head launcher clears `CIVVIS_WITH` and
-  `CIVVIS_WITH_FILE`, which leaves the supervisor's local override,
-  `~/.civvis-live-force-on` on the live host, as the place genes are really
-  armed. `tools/live_status.py` prints the played list against the file.
+- **The live seat's armed genome is not always the repository's.**
+  `deploy/live-force-on.txt` (read by `tools/ops/civvis-game-supervisor.sh` at
+  every batch, and what `codemap.py --gene` reports as "armed live") changes
+  most days. A live host can add rules of its own in
+  `~/.civvis-live-force-on`, and does: the verified-head launcher clears
+  `CIVVIS_WITH` and `CIVVIS_WITH_FILE` and leaves that file. Every finished
+  run's `summary.json` on the ledger branch records the `forced` list it was
+  launched with, and `tools/live_status.py` prints the newest played list
+  against the file. Read it there before saying what a live game plays.
 - **The opt-in pile.** Most registry rows are opt-in genes that no live game
   has played and no screen at Deity has priced; `live_status.py` counts them.
 

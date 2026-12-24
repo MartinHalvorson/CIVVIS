@@ -1990,9 +1990,7 @@ pub(crate) fn vision_avalanche(mut key: u64) -> u64 {
 /// ray's bitset.  Entries themselves are immutable after installation.
 #[derive(Clone, Default)]
 struct VisionCacheEntries {
-    units: Vec<u32>,
-    keys: Vec<u64>,
-    seen: Vec<SharedSight>,
+    by_unit: crate::fast_map::FastMap<u32, (u64, SharedSight)>,
 }
 
 /// What each unit could see, the last time anybody asked.
@@ -3916,27 +3914,20 @@ impl VisionCache {
             self.reset(stamp);
             return None;
         }
-        let entries = self.entries.as_ref();
-        let slot = entries.units.binary_search(&uid).ok()?;
-        (entries.keys[slot] == key).then(|| &entries.seen[slot])
+        self.entries
+            .by_unit
+            .get(&uid)
+            .filter(|(k, _)| *k == key)
+            .map(|(_, seen)| seen)
     }
 
     fn put_shared(&mut self, stamp: u64, uid: u32, key: u64, seen: SharedSight) {
         if self.stamp != stamp {
             self.reset(stamp);
         }
-        let entries = Arc::make_mut(&mut self.entries);
-        match entries.units.binary_search(&uid) {
-            Ok(slot) => {
-                entries.keys[slot] = key;
-                entries.seen[slot] = seen;
-            }
-            Err(slot) => {
-                entries.units.insert(slot, uid);
-                entries.keys.insert(slot, key);
-                entries.seen.insert(slot, seen);
-            }
-        }
+        Arc::make_mut(&mut self.entries)
+            .by_unit
+            .insert(uid, (key, seen));
     }
 
     /// Fold worker-local sight answers back into the authoritative cache.
@@ -3946,7 +3937,7 @@ impl VisionCache {
     /// sight sources can legitimately leave it untouched). An unchanged worker
     /// still points at the authoritative table, so it needs no merge at all;
     /// a worker that derived a missing ray has its own copy-on-write table,
-    /// which is folded in stable ID order through `put`.
+    /// which is folded through `put_shared`.
     fn merge_current(&mut self, other: VisionCache, stamp: u64) {
         if other.stamp != stamp {
             return;
@@ -3955,14 +3946,10 @@ impl VisionCache {
             self.reset(stamp);
         }
         if !Arc::ptr_eq(&self.entries, &other.entries) {
-            for ((unit, key), seen) in other
-                .entries
-                .units
-                .iter()
-                .zip(&other.entries.keys)
-                .zip(&other.entries.seen)
-            {
-                self.put_shared(stamp, *unit, *key, seen.clone());
+            let entries = Arc::make_mut(&mut self.entries);
+            entries.by_unit.reserve(other.entries.by_unit.len());
+            for (&unit, (key, seen)) in &other.entries.by_unit {
+                entries.by_unit.insert(unit, (*key, seen.clone()));
             }
         }
         if let Some(wonders) = other.built_wonders {
@@ -5308,7 +5295,11 @@ impl Clone for VisibilityBatch {
 }
 
 fn bump(p: &mut Player, key: &str) {
-    *p.counters.entry(key.to_string()).or_insert(0) += 1;
+    if let Some(v) = p.counters.get_mut(key) {
+        *v += 1;
+    } else {
+        p.counters.insert(key.to_string(), 1);
+    }
 }
 
 // ------------------------------------------------------------------ entities
@@ -11418,8 +11409,9 @@ pub struct HostMirror {
     /// Civilization VI stacks one civilian per plot and a Great Person is a
     /// civilian, so a Builder or Settler cannot end a move on one — exactly as
     /// this engine treats a plot holding a friendly unit of the same class — and
-    /// a foreign Great Person blocks every unit, at war or not (Firaxis
-    /// captures no Great Person; live King civvis-20261004T160213Z). On
+    /// a foreign Great Person blocks every unit but a religious one, at war or
+    /// not (Firaxis captures no Great Person; live King
+    /// civvis-20261004T160213Z). Religious units hold a layer of their own. On
     /// run `civvis-20260816T003229Z` the founded, zero-charge Prophet stood on
     /// (7,25) beside the capital from turn 73 to the end; a Builder with two
     /// charges left was ordered `MOVE_TO (7,25)` on 25 consecutive turns
@@ -19904,27 +19896,95 @@ impl Game {
 
     fn record_kill(&mut self, pid: usize, weapon: Option<&str>, victim: &Unit) {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
-        bump(&mut self.players[pid], "kills");
-        if let Some(kind) = weapon {
-            *self.players[pid]
-                .counters
-                .entry(format!("kill_with:{kind}"))
-                .or_insert(0) += 1;
-        }
-        *self.players[pid]
-            .counters
-            .entry(format!("kill_kind:{}", victim.kind))
-            .or_insert(0) += 1;
-        // The loss side of the same ledger. Only `kills` and `barbs_killed`
-        // existed, so a game could say what an empire took from the
-        // barbarians but never what the barbarians took from it. Free Cities
-        // also carry `is_barbarian`; a revolt's garrison is not a raider, so
-        // it is excluded here.
-        if self.players[pid].is_barbarian && !self.players[pid].is_free_city {
-            bump(&mut self.players[victim.owner], "lost_to_barbarians");
+        if !self.visibility_suppressed {
+            bump(&mut self.players[pid], "kills");
+            if let Some(kind) = weapon {
+                let mut key = String::with_capacity("kill_with:".len() + kind.len());
+                key.push_str("kill_with:");
+                key.push_str(kind);
+                if let Some(v) = self.players[pid].counters.get_mut(&key) {
+                    *v += 1;
+                } else {
+                    self.players[pid].counters.insert(key, 1);
+                }
+            }
+            {
+                let vkind = victim.kind.as_str();
+                let mut key = String::with_capacity("kill_kind:".len() + vkind.len());
+                key.push_str("kill_kind:");
+                key.push_str(vkind);
+                if let Some(v) = self.players[pid].counters.get_mut(&key) {
+                    *v += 1;
+                } else {
+                    self.players[pid].counters.insert(key, 1);
+                }
+            }
+            // The loss side of the same ledger. Only `kills` and `barbs_killed`
+            // existed, so a game could say what an empire took from the
+            // barbarians but never what the barbarians took from it. Free Cities
+            // also carry `is_barbarian`; a revolt's garrison is not a raider, so
+            // it is excluded here.
+            if self.players[pid].is_barbarian && !self.players[pid].is_free_city {
+                bump(&mut self.players[victim.owner], "lost_to_barbarians");
+            }
+        } else if !self.players[pid].is_barbarian && !self.players[pid].is_minor {
+            // Speculative search branches (`visibility_suppressed == true`) skip
+            // pure telemetry counters so hypothetical kills do not trigger
+            // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
+            // the kill triggers that can unlock a pending boost.
+            if let Some(kind) = weapon {
+                let pending = match kind {
+                    "slinger" => {
+                        let t = crate::name!("archery");
+                        !self.players[pid].techs.contains(&t)
+                            && !self.players[pid].boosted_techs.contains(&t)
+                    }
+                    "spearman" => {
+                        let t = crate::name!("military_tactics");
+                        !self.players[pid].techs.contains(&t)
+                            && !self.players[pid].boosted_techs.contains(&t)
+                    }
+                    "musketman" => {
+                        let t = crate::name!("square_rigging");
+                        !self.players[pid].techs.contains(&t)
+                            && !self.players[pid].boosted_techs.contains(&t)
+                    }
+                    "knight" => {
+                        let t = crate::name!("military_science");
+                        !self.players[pid].techs.contains(&t)
+                            && !self.players[pid].boosted_techs.contains(&t)
+                    }
+                    "quadrireme" => {
+                        let c = crate::name!("naval_tradition");
+                        !self.players[pid].civics.contains(&c)
+                            && !self.players[pid].boosted_civics.contains(&c)
+                    }
+                    _ => false,
+                };
+                if pending {
+                    bump(&mut self.players[pid], &format!("kill_with:{kind}"));
+                }
+            }
+            if victim.kind == crate::name!("fighter") {
+                let t = crate::name!("guidance_systems");
+                if !self.players[pid].techs.contains(&t)
+                    && !self.players[pid].boosted_techs.contains(&t)
+                {
+                    bump(&mut self.players[pid], "kill_kind:fighter");
+                }
+            }
         }
         if self.players[victim.owner].is_barbarian {
-            bump(&mut self.players[pid], "barbs_killed");
+            let need_barbs = !self.visibility_suppressed || {
+                let t = crate::name!("bronze_working");
+                !self.players[pid].is_barbarian
+                    && !self.players[pid].is_minor
+                    && !self.players[pid].techs.contains(&t)
+                    && !self.players[pid].boosted_techs.contains(&t)
+            };
+            if need_barbs {
+                bump(&mut self.players[pid], "barbs_killed");
+            }
         } else {
             // Every Dedication that pays for kills excludes Barbarians.
             if self.rules.units[victim.kind].domain.as_deref() == Some("sea") {

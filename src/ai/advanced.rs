@@ -5792,14 +5792,9 @@ pub struct AdvancedAi {
     /// fielded Bomber/Jet Bomber air wings reaching the target city. See
     /// `advanced/capital_breach_reads_wing_and_robot.rs`. Opt-in.
     capital_breach_reads_wing_and_robot: bool,
-    /// `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a met
-    /// major rival's city within ten tiles of its capital in the opening takes
-    /// Science. See `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-    /// Opt-in.
-    culture_lane_hands_over_to_a_near_rival: bool,
     /// `deity-culture-lane-takes-science`: at Deity a Culture seat takes
     /// Science on its first turn. See
-    /// `advanced/culture_lane_hands_over_to_a_near_rival.rs`. Opt-in.
+    /// `advanced/deity_culture_lane_takes_science.rs`. Opt-in.
     deity_culture_lane_takes_science: bool,
     /// The seat chose `victory_target` itself (`choose_early_victory`); no
     /// one assigned it. Read by `production-first`.
@@ -7388,6 +7383,11 @@ pub struct AdvancedAi {
     /// Campus is still claimed. See
     /// `advanced/outgrown_hold_lets_the_first_campus_through.rs`. Opt-in.
     outgrown_hold_lets_the_first_campus_through: bool,
+    /// `outgunned-seat-opens-armed`: where the difficulty hands our rivals 3 or
+    /// more Combat Strength, Oligarchy comes before Classical Republic and the
+    /// opening holds four Archers. See
+    /// `advanced/outgunned_seat_opens_armed.rs`. Off by default.
+    outgunned_seat_opens_armed: bool,
     // ---- append: p-r ------------------------------------------------
     /// Opt-in gene `royal-society-feeds-the-launch`: claims the Government
     /// Plaza chain through Royal Society for Science-committed seats, reserves
@@ -9737,9 +9737,6 @@ mod culture_drama_first;
 /// `advanced/culture_faith_patronizes_the_creators.rs`.
 mod culture_faith_patronizes_the_creators;
 mod culture_faith_sources;
-/// `culture-lane-hands-over-to-a-near-rival`: see
-/// `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-mod culture_lane_hands_over_to_a_near_rival;
 /// `culture-theater-buildings-pass-the-claims`: see
 /// `advanced/culture_theater_buildings_pass_the_claims.rs`.
 mod culture_theater_buildings_pass_the_claims;
@@ -9747,6 +9744,9 @@ mod culture_theater_buildings_pass_the_claims;
 mod culture_theater_first;
 /// `culture-road-takes-the-unique-first`: see `advanced/culture_unique_first.rs`.
 mod culture_unique_first;
+/// `deity-culture-lane-takes-science`: see
+/// `advanced/deity_culture_lane_takes_science.rs`.
+mod deity_culture_lane_takes_science;
 /// `diplo-match-point-beelines-the-points`; see
 /// `advanced/diplo_match_point_research.rs`.
 mod diplo_match_point_research;
@@ -10443,6 +10443,9 @@ mod nusantara_settles_the_shore;
 /// `one-upgrade-lifts-every-city`: see
 /// `advanced/one_upgrade_lifts_every_city.rs`.
 mod one_upgrade_lifts_every_city;
+/// `outgunned-seat-opens-armed`: see
+/// `advanced/outgunned_seat_opens_armed.rs`.
+mod outgunned_seat_opens_armed;
 mod peacetime_republic;
 mod revealed_launch_research;
 /// `satellite-holds-the-pad`: see `advanced/satellite_holds_the_pad.rs`.
@@ -14984,6 +14987,9 @@ impl AdvancedAi {
         // Republic while no major is at war with us. See
         // `advanced/peacetime_republic.rs`.
         let choice = self.peacetime_republic_choice(g, pid, choice);
+        // `outgunned-seat-opens-armed`: at Deity the Republic becomes Oligarchy.
+        // See `advanced/outgunned_seat_opens_armed.rs`.
+        let choice = self.armed_government_choice(g, pid, choice);
         if let Some(government) = choice
             .filter(|government| g.players[pid].government.as_deref() != Some(government.as_str()))
         {
@@ -23842,10 +23848,9 @@ impl AdvancedAi {
         // race takes Science before the turn reads its target. See
         // `advanced/religion_lane_hands_over.rs`.
         self.hand_over_a_lost_religion_lane(g, pid);
-        // `culture-lane-hands-over-to-a-near-rival`: a Culture seat with a
-        // rival city near its capital in the opening takes Science. See
-        // `advanced/culture_lane_hands_over_to_a_near_rival.rs`.
-        self.hand_over_a_threatened_culture_lane(g, pid);
+        // `deity-culture-lane-takes-science`: at Deity a Culture seat takes
+        // Science. See `advanced/deity_culture_lane_takes_science.rs`.
+        self.hand_over_the_deity_culture_lane(g);
         // `religion-seat-takes-the-faith-beliefs`: read by the founding in
         // `BasicAi`'s ancillary pass, after any hand-over above.
         self.base.founder_takes_the_faith_beliefs = self.founder_takes_the_faith_beliefs(g);
@@ -24951,6 +24956,9 @@ impl AdvancedAi {
         // Compare the route income against the actual outgoing deck,
         // including any stronger Campus card that just earned its seat.
         self.compare_route_income(g, pid);
+        // `outgunned-seat-opens-armed`: the opening's four Archers, after every
+        // other writer of the queues. Exact no-op with the gene off.
+        self.claim_opening_archer(g, pid);
         // `fresh-war-holds-the-home`: the majors at peace with us once our
         // own declarations are made. Exact no-op with the gene off.
         self.note_fresh_war_peace(g, pid);
