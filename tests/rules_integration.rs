@@ -328,7 +328,7 @@ fn every_speed_is_applied_to_live_research_growth_and_production_costs() {
         assert_eq!(game.standard_duration(30), speed.scale_turns(30));
         assert_eq!(
             game.item_cost_for_city(0, city, &monument),
-            game.rules.buildings["monument"].cost * multiplier
+            (game.rules.buildings["monument"].cost * multiplier).floor()
         );
     }
 

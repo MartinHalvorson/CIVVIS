@@ -465,7 +465,7 @@
     "effects": {
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers",
+    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers, and a Harbor claims the land around it",
     "traits": [
       "pursue_diplomatic_victory"
     ],
@@ -526,7 +526,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1248,7 +1248,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
     ],

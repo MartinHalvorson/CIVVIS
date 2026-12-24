@@ -161,7 +161,7 @@ impl Game {
 
     /// Whether one city rules out the other. Only the third ring needs
     /// geography. The inner two are always excluded.
-    pub(crate) fn founding_conflict(&self, a: Pos, b: Pos) -> bool {
+    pub fn founding_conflict(&self, a: Pos, b: Pos) -> bool {
         match self.wdist_capped(a, b, 3) {
             3 => !self.across_channel(a, b),
             d => d < 3,

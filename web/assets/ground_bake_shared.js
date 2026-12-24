@@ -185,7 +185,7 @@
     ctx.closePath();
   }
 
-  function appendPlanetPaintPath(ctx, cell, bleed) {
+  function appendPlanetPaintPath(ctx, cell, bleed, open) {
     const pad = bleed === undefined ? 0.8 : bleed;
     const {points, center} = cell;
     for (let index = 0; index < points.length; index++) {
@@ -198,7 +198,7 @@
       if (index) ctx.lineTo(x, y);
       else ctx.moveTo(x, y);
     }
-    ctx.closePath();
+    if (!open) ctx.closePath();
   }
 
   function planetCellInradius(cell) {
@@ -391,7 +391,7 @@
     const trace = (points, close) => {
       ctx.moveTo(points[0][0], points[0][1]);
       for (let i = 1; i < points.length; i++) ctx.lineTo(points[i][0], points[i][1]);
-      if (close) ctx.closePath();
+      if (close) ctx.lineTo(points[0][0], points[0][1]);
     };
     ctx.save();
     ctx.lineJoin = "round";
@@ -536,7 +536,7 @@
         : cs ? hierarchy.planetWashCityState : hierarchy.planetWashMajorStrategic);
       ctx.fillStyle = env.getPlayerColor(owner);
       ctx.beginPath();
-      for (const cell of list) appendPlanetPaintPath(ctx, cell, 0.22);
+      for (const cell of list) appendPlanetPaintPath(ctx, cell, 0.22, true);
       ctx.fill();
     }
     ctx.globalAlpha = 1;
@@ -823,7 +823,6 @@
         ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
         ctx.lineTo(bx + nx * foot, by + ny * foot);
         ctx.lineTo(ax + nx * foot, ay + ny * foot);
-        ctx.closePath();
       }
       ctx.fill();
 
@@ -834,7 +833,6 @@
         ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
         ctx.lineTo(bx + nx * depth, by + ny * depth);
         ctx.lineTo(ax + nx * depth, ay + ny * depth);
-        ctx.closePath();
       }
       ctx.fill();
 
@@ -845,7 +843,6 @@
         ctx.moveTo(ax, ay); ctx.lineTo(bx, by);
         ctx.lineTo(bx + nx * depth * 0.38, by + ny * depth * 0.38);
         ctx.lineTo(ax + nx * depth * 0.38, ay + ny * depth * 0.38);
-        ctx.closePath();
       }
       ctx.fill();
 
@@ -857,7 +854,6 @@
         ctx.lineTo(bx + nx * depth * 0.56, by + ny * depth * 0.56);
         ctx.lineTo(bx + nx * foot, by + ny * foot);
         ctx.lineTo(ax + nx * foot, ay + ny * foot);
-        ctx.closePath();
       }
       ctx.fill();
 
