@@ -47,7 +47,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, ForceGroup, u32, u32) {
         threatened_city: Some(frontier),
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, group, capital, frontier)
 }

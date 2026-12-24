@@ -30,10 +30,6 @@ impl AdvancedAi {
         if !self.districts_protect_seowon_science {
             return 0.0;
         }
-        // A Seowon's lost output is Campus output, irrespective of the
-        // district taking its neighbor. Honor the same expansion-phase
-        // Science pricing as a new Campus, not the intruding district's lane.
-        let lane = self.campus_pricing_lane("campus", lane);
         let Some(tile) = g.map.get(pos) else {
             return 0.0;
         };
@@ -196,41 +192,6 @@ impl AdvancedAi {
         }
         let turns = self.production_build_turns(g, pid, cid, item);
         loss * 60.0 / self.production_time_divisor(g, cid, item, turns)
-    }
-
-    /// A reserved district bypasses the scored menu. Keep its kind and city,
-    /// but let legal sites compete on the same production value when the
-    /// reservation would otherwise remove an owned Seowon's Science.
-    pub(super) fn seowon_protection_reserved_site(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: Item,
-        plan: &super::StrategicPlan,
-    ) -> Item {
-        let Item::District { district, pos } = &item else {
-            return item;
-        };
-        if self.seowon_site_loss_value(g, pid, *district, *pos, plan.strategy) <= 0.0 {
-            return item;
-        }
-        let district = *district;
-        let counts = self.counts(g, pid);
-        let mut best_score = self.production_value(g, pid, cid, &item, plan, &counts);
-        let mut best = item;
-        for pos in g.district_sites(cid, district) {
-            let candidate = Item::District { district, pos };
-            if !g.can_produce(pid, cid, &candidate) {
-                continue;
-            }
-            let score = self.production_value(g, pid, cid, &candidate, plan, &counts);
-            if score > best_score + 1e-9 {
-                best = candidate;
-                best_score = score;
-            }
-        }
-        best
     }
 
     /// The ordinary menu keeps two district sites ranked by their own yield.

@@ -18,7 +18,6 @@ fn expansion() -> (Game, Vec<u32>, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 12,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ids, ai, plan)
 }

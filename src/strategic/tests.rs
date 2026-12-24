@@ -219,7 +219,7 @@ fn learned_values_are_regularized_toward_score_share() {
     let total: i64 = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| game.score(player.id).max(0))
         .sum();
     let score_share = if total > 0 {
@@ -492,7 +492,8 @@ fn joint_comparator_reproduces_the_base_genome_lane_pass_after_a_doctrine_switch
 #[test]
 fn doctrine_search_runs_and_is_deterministic() {
     let play = || {
-        let mut g = Game::new(4, 28, 18, 31, 130, 2);
+        let seed = crate::rng::fixture_seed("DOCTRINESEARCH", 32);
+        let mut g = Game::new(4, 28, 18, seed, 130, 2);
         let mut strategic = StrategicAi::new();
         strategic.doctrine_search = true;
         strategic.horizon = 4;

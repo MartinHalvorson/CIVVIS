@@ -204,13 +204,7 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         if !self.commercial_hub_claims_a_peace_queue
             || !self.commercial_hub_in_the_strategic_queue
             // A Score seat too: see [`AdvancedAi::conquest_or_score_seat`].

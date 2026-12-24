@@ -107,7 +107,9 @@ off gene on only strictly above +3 wins per 10,000 total seats, and turns an
 on gene off only strictly below −3; "on" is the previous published ledger's
 `deployment_genome` (`--prior-ledger FILE` names an older one), recorded as
 `rules.prior_deployment_genome`, and `rules.hysteresis_held` names the genes
-kept on by the band alone.
+kept on by the band alone. `--evidence-floor` with it moves only the defaults
+the newest reports resolve (`tools/evidence_floor.py`); a batch publication
+always passes it.
 
 Deployment policy (mirrored in `src/ai/advanced/gene_ledger.rs`):
 
@@ -284,6 +286,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import _common
+
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 
@@ -346,13 +350,6 @@ class Gene:
         return self.universe_on or self.opt_in
 
 
-def _uncommented(text: str) -> str:
-    """`text` with `/* */` and `//` comments removed, so a tag mentioned in a
-    comment cannot join the table."""
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", text)
-
-
 def _table_body(text: str, name: str) -> str:
     """The body of `pub const <name>: … = &[ … ];`, brackets balanced."""
     start = text.index(f"pub const {name}")
@@ -369,7 +366,7 @@ def _table_body(text: str, name: str) -> str:
 
 def genes_from_text(text: str) -> list[Gene]:
     """Every row of `GENES` in `text`, in registry order."""
-    body = _uncommented(_table_body(text, "GENES"))
+    body = _common.strip_rust_comments(_table_body(text, "GENES"))
     rows = [Gene(tag, field, kind, toggle) for tag, field, kind, toggle, _ in ROW.findall(body)]
     if not rows:
         raise ValueError("genes.rs yielded no rows; the scrape broke rather than finding an empty registry")
@@ -410,7 +407,7 @@ def screenable_tags_from(read) -> list[str]:
     for path, name, offset in LEGACY_TABLES:
         if path not in cache:
             cache[path] = read(path)
-        found = re.findall(r'"([^"\\]*)"', _uncommented(_table_body(cache[path], name)))
+        found = re.findall(r'"([^"\\]*)"', _common.strip_rust_comments(_table_body(cache[path], name)))
         tags += found[offset::2] if offset else found
     return tags
 
@@ -797,41 +794,29 @@ def pinned_before_pricing(rules: dict) -> tuple[str, ...]:
 #: nothing on: the retained selection stays as it is and the next reselection
 #: reads them like any other gene.
 OPERATOR_DEFAULT_OFF = (
-    "age-closer",
     "band-plays-what-it-can-reach",
     "barbarian-bargain",
     "blind-objective-strength",
     "bombers-fly-on-a-small-stock",
     "bombers-open-the-siege-walls",
     "breaker-to-the-fastest",
-    "builder-before-the-army-3",
     "builder-supply-floor",
-    "campus-through-expansion",
     "capital-campaign-router",
     "capital-prey-opens-a-front-2",
     "chain-payback-window",
-    "coastal-city-sites",
     "commercial-hub-and-traders",
-    "conquest-opening-needs-the-production",
-    "counter-out-of-reach-takes-the-weak",
     "counterweight-from-the-first-convert",
-    "counterweight-spends-the-bank",
     "culture-seat-allies",
-    "diplomatic-lane-forecast",
     "domination-ignores-city-states",
-    "early-cities-keep-their-distance",
     "first-builder-reserve-2",
     "founder-defends-its-cities",
     "founder-keeps-two-sources",
-    "friendship-spares-the-prey",
     "lane-great-people",
     "launcher-war-fights-the-faster-racer",
     "launcher-war-ignores-the-edge",
     "naval-recon-2",
     "naval-threat-triage",
     "never-an-empty-queue-2",
-    "pass-picket",
-    "pingala-follows-research-2",
     "plant-reads-the-grid",
     "prod-tiles-call-the-builders",
     "quest-production",
@@ -841,19 +826,13 @@ OPERATOR_DEFAULT_OFF = (
     "recovery-keeps-a-winning-war",
     "recovery-needs-the-deficit",
     "research-alliance-first",
-    "research-building-catchup",
-    "science-denial-war",
-    "science-opening-band",
     "settle-sooner",
     "settler-before-the-navy",
     "settler-walk-deadline",
     "siege-is-progress-3",
     "siege-needs-a-breaker",
     "siege-target-needs-a-road",
-    "siege-tier-before-the-beeline",
-    "siege-tier-yields-to-the-bombers-2",
     "siege-train",
-    "siege-train-scales-with-walls",
     "tower-assault",
     "trade-production-to-launch",
     "walls-after-districts",
@@ -2087,6 +2066,43 @@ def retained_deployment_genome_from_batches(batches: list, tags: list[str],
     return tuple(sorted(selected))
 
 
+def floor_decides(args: argparse.Namespace) -> bool:
+    """Turn a hand-carried selection that says the evidence floor made it into
+    a reselection by the evidence floor, and say whether it did.
+
+    A publisher can hand this tool a finished genome to preserve, with a note
+    saying the floor chose it. #8454 landed that way on 2026-12-22: its note
+    read 3 reports where this tree reads 200,000 games, and it undid all six
+    flips #8451 had made twelve minutes before. One rule decides, this tree's.
+    """
+    import evidence_floor
+    note = getattr(args, "retained_selection_note", None) or ""
+    if not args.preserve_deployment_defaults or not note.startswith(evidence_floor.NOTE_HEAD):
+        return False
+    args.preserve_deployment_defaults, args.reselect_deployment_defaults = False, True
+    args.evidence_floor = True
+    args.retained_deployment_genome = args.retained_selection_note = None
+    return True
+
+
+def evidence_floored(ledger: dict, proposed: tuple[str, ...], prior: tuple[str, ...]
+                     ) -> tuple[tuple[str, ...], str]:
+    """`proposed` held to what the newest reports resolve, and the note the
+    ledger keeps about it. The rule is `tools/evidence_floor.py`."""
+    import checkout_reports
+    import evidence_floor
+    shown = ledger["reporting_batches"]
+    newest = json.loads((ROOT / shown[0]["path"]).read_text(encoding="utf-8")) if shown else {}
+    absent = checkout_reports.left_out(ROOT)
+    reports = evidence_floor.published_reports(
+        ROOT / "docs/gene_screens", newest, absent=[ROOT / name for name in absent],
+        bring=lambda: checkout_reports.bring(ROOT, absent))
+    tags = screenable_tags()
+    genome, why = evidence_floor.decide(
+        set(prior), set(proposed), reports, families_of(tags), frozenset(OPERATOR_DEFAULT_OFF))
+    return tuple(sorted(genome)), evidence_floor.note(why)
+
+
 def hysteresis_held(batches: list, tags: list[str],
                     selected: tuple[str, ...] | list[str]) -> list[str]:
     """The selected tags whose weighted average does not clear the turn-on
@@ -3223,16 +3239,20 @@ def science_pace_of(gene: dict) -> dict | None:
     `--analyze` writes `null` for a file whose rows predate the field (never a
     Δ of zero), and a source older than the field has no key at all; both read
     as None here, so the column stays blank rather than printing a zero.
+    A published batch leaves out what the gene's row already says
+    (`continuous_batch_scheduler.said_once`): the two counts, which are the
+    row's own, and `z`, which is `diff / se`.
     """
     pace = gene.get("science_pace")
     if not isinstance(pace, dict) or pace.get("diff") is None:
         return None
+    diff, se = float(pace["diff"]), None if pace.get("se") is None else float(pace["se"])
     return {
-        "diff": float(pace["diff"]),
-        "se": None if pace.get("se") is None else float(pace["se"]),
-        "z": float(pace.get("z") or 0.0),
-        "n_on": int(pace.get("n_on") or 0),
-        "n_off": int(pace.get("n_off") or 0),
+        "diff": diff,
+        "se": se,
+        "z": float(pace["z"] or 0.0) if "z" in pace else diff / se if se else 0.0,
+        "n_on": int(pace.get("n_on", gene.get("n_on")) or 0),
+        "n_off": int(pace.get("n_off", gene.get("n_off")) or 0),
     }
 
 
@@ -4161,6 +4181,11 @@ def _add_source_args(ap: argparse.ArgumentParser) -> None:
               "published selection (the checked-in ledger's, or --prior-ledger's)"),
     )
     ap.add_argument(
+        "--evidence-floor", action="store_true",
+        help=("with --reselect-deployment-defaults: move only the defaults the newest "
+              "reports resolve (tools/evidence_floor.py), what a batch publication runs"),
+    )
+    ap.add_argument(
         "--prior-ledger", metavar="FILE", default=None,
         help=("the previously published docs/gene_ledger.json whose deployment_genome is "
               "the 'currently on' state --reselect-deployment-defaults reads for its "
@@ -4311,6 +4336,9 @@ def main(argv=None) -> int:
         return 0
 
     # source / write
+    if floor_decides(args):
+        print("genes: the retained selection says the evidence floor decided it, so "
+              "tools/evidence_floor.py decides it here; the genome handed in is not used")
     current = json.loads(LEDGER_JSON.read_text()) if LEDGER_JSON.exists() else None
     recorded_reporting = reporting_batches_from_ledger(current) if current else []
     recorded_reporting_notes = reporting_batch_notes_from_ledger(current) if current else {}
@@ -4332,6 +4360,8 @@ def main(argv=None) -> int:
         raise SystemExit("--preserve-deployment-defaults needs an existing deployment genome")
     if args.reselect_deployment_defaults and current is None:
         raise SystemExit("--reselect-deployment-defaults needs an existing reporting ledger")
+    if getattr(args, "evidence_floor", False) and not args.reselect_deployment_defaults:
+        raise SystemExit("--evidence-floor requires --reselect-deployment-defaults")
     if args.prior_ledger is not None and not args.reselect_deployment_defaults:
         raise SystemExit("--prior-ledger requires --reselect-deployment-defaults")
     reporting = latest_reporting_batches(
@@ -4400,6 +4430,9 @@ def main(argv=None) -> int:
         retained_deployment_genome = retained_deployment_genome_from_batches(
             load_reporting_batches(ledger), screenable_tags(),
             prior_on=prior_deployment_genome or ())
+        if getattr(args, "evidence_floor", False):
+            retained_deployment_genome, retained_selection_note = evidence_floored(
+                ledger, retained_deployment_genome, prior_deployment_genome or ())
         ledger = rebuild(RETAINED_DEPLOYMENT_POLICY, retained_deployment_genome)
     LEDGER_JSON.write_text(render_json(ledger))
     REGISTRY_PATH.write_text(registry_with_block(render_rust(ledger)), encoding="utf-8")

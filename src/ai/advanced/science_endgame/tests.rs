@@ -20,6 +20,8 @@ fn board() -> (Game, u32, u32) {
     g.cities.get_mut(&cities[1]).unwrap().owner = 0;
     g.players[0].techs = g.rules.techs.keys().copied().collect();
     g.players[0].civics = g.rules.civics.keys().copied().collect();
+    // Two Lagrange stations at 30 Aluminum each.
+    aluminum(&mut g, 60.0);
     g.players[0]
         .science_projects
         .extend(LAUNCHES.into_iter().map(str::to_owned));
@@ -29,6 +31,12 @@ fn board() -> (Game, u32, u32) {
         production(&mut g, city, 50.0);
     }
     (g, cities[0], cities[1])
+}
+
+fn aluminum(g: &mut Game, held: f64) {
+    g.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), held);
 }
 
 fn pad(g: &mut Game, city: u32) -> Pos {
@@ -81,7 +89,6 @@ fn assigned_domination_never_resumes_a_completed_science_launch_chain() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
 
     assert!(!ai.science_endgame_committed(&g, 0));
@@ -297,13 +304,12 @@ fn project_power_for_a_finished_station_leaves_the_other_pad_free_to_accelerate(
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     ai.space_race_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(g.city_is_powered(&g.cities[&a]));
     assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&a].queue.first(), Some(&project(LOGISTICS)));
     assert!(!ai.science_endgame_queue_authoritative(&g, 0, b, &project(LOGISTICS)));
     g.host_laser_power_shortfalls.clear();
@@ -376,12 +382,31 @@ fn a_host_menu_starts_one_lagrange_station_a_turn() {
         [Some(project(LASERS[0])), Some(project(LASERS[1]))],
         "one Lagrange station, and the Terrestrial one for the other pad"
     );
+}
 
-    // A simulated game has no price for it: every pad takes the first form.
-    let (mut g, a, b) = board();
-    AdvancedAi::targeting(VictoryTarget::Science).science_production(&mut g, 0);
-    assert_eq!(g.cities[&a].queue.first(), Some(&project(LASERS[0])));
-    assert_eq!(g.cities[&b].queue.first(), Some(&project(LASERS[0])));
+/// `Project_ResourceCosts`: `PROJECT_ORBITAL_LASER` takes 30 Aluminum as it
+/// starts. A pad the stockpile cannot supply builds the Terrestrial station,
+/// which costs none, and a station in progress is never dropped for lack of
+/// the Aluminum it has already taken.
+#[test]
+fn pads_without_aluminum_for_a_lagrange_station_build_the_terrestrial_one() {
+    for (held, lagrange) in [(0.0, 0), (29.0, 0), (30.0, 1), (59.0, 1), (60.0, 2)] {
+        let (mut g, a, b) = board();
+        aluminum(&mut g, held);
+        let ai = AdvancedAi::targeting(VictoryTarget::Science);
+        for pass in 0..2 {
+            ai.science_production(&mut g, 0);
+            let heads = [a, b].map(|city| g.cities[&city].queue.first().cloned());
+            let of = |laser: &str| {
+                heads
+                    .iter()
+                    .filter(|head| **head == Some(project(laser)))
+                    .count()
+            };
+            assert_eq!(of(LASERS[0]), lagrange, "{held} Aluminum, pass {pass}");
+            assert_eq!(of(LASERS[1]), 2 - lagrange, "{held} Aluminum, pass {pass}");
+        }
+    }
 }
 
 #[test]
@@ -494,7 +519,6 @@ fn actual_research_dispatch_skips_old_optional_branches_for_the_launch() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     AdvancedAi::targeting(VictoryTarget::Science).advanced_research(&mut g, 0, &plan);
     assert_eq!(g.players[0].research.as_deref(), Some("smart_materials"));
@@ -602,7 +626,6 @@ fn completed_expedition_keeps_laser_sprint_without_victory_planning() {
             threatened_city: None,
             desired_cities: 2,
             assessed_turn,
-            rush: false,
         },
     );
     for city in [a, b] {
@@ -622,7 +645,6 @@ fn generic_production_keeps_a_fresh_laser_commitment() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn,
-        rush: false,
     };
 
     ai.space_race_production(&mut g, 0, &plan);
@@ -630,7 +652,7 @@ fn generic_production_keeps_a_fresh_laser_commitment() {
         assert_eq!(g.cities[&city].queue.first(), Some(&project(LASERS[0])));
     }
 
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     for city in [a, b] {
         assert_eq!(
             g.cities[&city].queue.first(),
@@ -659,6 +681,8 @@ fn completed_launch_hands_every_pad_to_lasers_on_the_next_decision() {
     assert!(g.players[0]
         .science_projects
         .contains("exoplanet_expedition"));
+    // The turn cut the stockpile to its capacity, which holds one station's.
+    aluminum(&mut g, 60.0);
     ai.science_production(&mut g, 0);
     for city in [a, b] {
         assert_eq!(g.cities[&city].queue.first(), Some(&project(LASERS[0])));
@@ -811,7 +835,6 @@ fn science_research_runs_ahead_of_launch_construction() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     for tech in [
         "satellites",

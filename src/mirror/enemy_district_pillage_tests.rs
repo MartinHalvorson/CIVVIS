@@ -80,7 +80,7 @@ fn enemy_district_repair_and_legacy_exports_restore_the_existing_state() {
     assert!(mirror.game.map.tiles[&target].pillaged);
     for value in [Some(false), None] {
         let (snapshot, _) = fixture(value);
-        apply_foreign_infrastructure(&mut mirror.game, &snapshot);
+        apply_foreign_infrastructure(&mut mirror.game, &snapshot, &Default::default());
         assert!(!mirror.game.map.tiles[&target].pillaged);
         assert_eq!(
             mirror.game.map.tiles[&target].district.as_deref(),

@@ -262,6 +262,7 @@ pub(crate) fn apply_terrain(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // network and not the generated one.
     apply_rivers(game, snapshot);
     apply_landmass(game, snapshot);
+    apply_cliffs(game, snapshot);
     // Called from here, and never separately, because a map and an explored set that
     // disagree is the defect this pair repairs — see `apply_explored`.
     apply_explored(game, snapshot);
@@ -391,7 +392,7 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot) {
     }
 }
 
-/// Which landmass each plot belongs to, how low it lies — and no invented cliffs.
+/// Which landmass each plot belongs to, how low it lies.
 ///
 /// The third sweep of the same defect as [`apply_rivers`]: a field `apply_terrain` does
 /// not write keeps whatever the map `Game::new` generated put there. Measured on the
@@ -418,26 +419,6 @@ pub(crate) fn apply_rivers(game: &mut crate::game::Game, snapshot: &Snapshot) {
 /// agree. ⚠ A newly revealed continent can therefore renumber the others — that is
 /// safe here because every consumer compares ids **within one reconstruction**, and the
 /// whole map is rebuilt from the snapshot on each sync anyway.
-///
-/// ## Cliffs are cleared, because they cannot be mirrored
-///
-/// ⚠ **There is no gameplay Lua accessor for cliffs.** `IsCliff` exists in this
-/// install only inside art definitions (`<m_ParamName text="IsCliff"/>`), never as a
-/// plot method, so unlike rivers there is nothing to export.
-///
-/// That leaves a choice between two fictions, and it is the same one `apply_terrain`
-/// faced over unseen ground: **the expensive fiction is the one that stops movement.**
-/// `Game::crosses_cliff` fires only on a land/water boundary and
-/// `unit_can_cross_cliff` gates movement on it, so an invented cliff **blocks
-/// embarkation** at a shoreline the real game lets a unit leave from. That is the
-/// precise shape of a failure already on the books — a seat whose world ends at the
-/// water, with `met` stuck at zero. A missing cliff, by contrast, only means CIVVIS may
-/// plan a crossing Civilization VI refuses, and the mod honours refusal, so it costs a
-/// turn rather than a permanently walled-in empire.
-///
-/// So they are cleared, and this comment is the record that it is a known gap rather
-/// than an oversight. If a cliff accessor ever appears, mirror them the way rivers are
-/// mirrored and delete this paragraph.
 pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) {
     // Sorted so the numbering is a function of the snapshot and nothing else.
     let mut names: Vec<&str> = snapshot
@@ -487,10 +468,35 @@ pub(crate) fn apply_landmass(game: &mut crate::game::Game, snapshot: &Snapshot) 
             Arc::make_mut(&mut game.observed_fresh_water).insert(pos, fresh);
         }
     }
+}
 
-    // Nothing can mirror these, so nothing may keep them. See above.
+/// The cliffs Civilization VI has, and none of the generated map's.
+///
+/// The flags name the plot's own side of the cliff exactly as the river flags do
+/// (`MountainsCliffs.lua:300` sets `SetWOfCliff` on the land plot whose EAST
+/// neighbour is water), so the bits land on the same edges as in [`apply_rivers`].
+///
+/// ⚠ Only a shore with both sides revealed can be written: `set_cliff_edge` asks
+/// which side is water. An invented cliff would shut units in, so a log without
+/// the field, or a shore half in the dark, stays open as before 2026-12-24.
+pub(crate) fn apply_cliffs(game: &mut crate::game::Game, snapshot: &Snapshot) {
     for tile in game.map.tiles.values_mut() {
         tile.cliff_edges = [false; 6];
+    }
+    for (x, y) in snapshot.revealed_positions() {
+        let Some(plot) = snapshot.plot((x, y)).filter(|plot| plot.cf != 0) else {
+            continue;
+        };
+        let pos = crate::hex::offset_to_axial(x, y);
+        for neighbour in game.map.neighbors(pos) {
+            let Some(direction) = game.map.direction_to(pos, neighbour) else {
+                continue;
+            };
+            let across = crate::hex::axial_to_offset(neighbour.0, neighbour.1);
+            if plot.cf & (1 << direction) != 0 && snapshot.plot(across).is_some() {
+                game.map.set_cliff_edge(pos, neighbour, true);
+            }
+        }
     }
 }
 
@@ -726,7 +732,7 @@ pub(super) fn apply_territory(
     let is_major = |seat: usize| {
         game.players
             .get(seat)
-            .is_some_and(|p| seat != 0 && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| seat != 0 && p.is_major())
     };
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {
@@ -954,7 +960,13 @@ pub(super) fn apply_territory(
             }
         }
     }
-    apply_foreign_infrastructure(game, snapshot);
+    // The host does not say which tiles were bought, so every tile past the
+    // founding seven is priced as one the city's Culture took.
+    for city in game.cities.values_mut() {
+        city.border_tiles_grown = city.owned_tiles.len().saturating_sub(7) as u32;
+    }
+    let still_open = wonders_still_open(&state.cities, &game.rules);
+    apply_foreign_infrastructure(game, snapshot, &still_open);
 }
 
 pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) {

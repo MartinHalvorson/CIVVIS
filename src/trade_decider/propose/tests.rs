@@ -146,9 +146,11 @@ fn the_person_is_asked_when_no_seat_offers_as_much_and_never_twice_with_the_same
         outcome: "rejected".to_string(),
         terms: first.terms.clone(),
     });
-    assert_eq!(
-        propose(&seat, &rivals(OTTOMAN_T32), &asked, &none(), true),
-        None
+    // (Seat 2 may still be asked: its passage, which it does not grant us.)
+    let later = propose(&seat, &rivals(OTTOMAN_T32), &asked, &none(), true);
+    assert!(
+        later.as_ref().is_none_or(|proposal| proposal.to != 0),
+        "{later:?}"
     );
 }
 
@@ -282,6 +284,29 @@ fn an_offer_turned_down_comes_back_higher() {
 }
 
 #[test]
+fn a_strategic_sale_must_fit_our_side_of_this_partners_trade_screen() {
+    let seller = canada();
+    let mut buyer = seen(CANADA_T32, 1);
+    let sells_horses = |rival: &StateRival| {
+        candidates(&seller, rival, &History::default())
+            .iter()
+            .any(|terms| terms.give == [strategic("RESOURCE_HORSES", STRATEGIC_LOT)])
+    };
+    // Older boards supply no catalogue. The seat can still make its usual offer.
+    buyer.our_tradeable_resources = None;
+    assert!(sells_horses(&buyer));
+    // An empty catalogue and a column with only a luxury are both known limits.
+    buyer.our_tradeable_resources = Some(BTreeMap::new());
+    assert!(!sells_horses(&buyer));
+    buyer.our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_HONEY".into(), 1)]));
+    assert!(!sells_horses(&buyer));
+    for (limit, allowed) in [(STRATEGIC_LOT - 1, false), (STRATEGIC_LOT, true)] {
+        buyer.our_tradeable_resources = Some(BTreeMap::from([("RESOURCE_HORSES".into(), limit)]));
+        assert_eq!(sells_horses(&buyer), allowed);
+    }
+}
+
+#[test]
 fn canada_sells_its_spare_horses_and_the_two_seats_settle_by_counter() {
     // Canada's 12 Horses rise 2 a turn toward the cap: 10 cost it nothing.
     // It asks the Ottomans 40 Gold, in what its board says they hold
@@ -350,4 +375,172 @@ fn canada_sells_its_spare_horses_and_the_two_seats_settle_by_counter() {
     let for_seller = terms.deal(&none()).unwrap();
     assert!(seller.net(&for_seller, None) > 0.0);
     assert!(buyer.net(&for_seller.mirrored(), None) > 0.0);
+}
+
+/// The Ottoman board at turn 32 read as a Culture seat's: its Tourism gains a
+/// quarter toward a civilization whose borders are open to it.
+fn ottoman_culture() -> Position {
+    Position::from_board(&board(OTTOMAN_T32), Some(VictoryTarget::Culture))
+}
+
+fn passage() -> BoardItem {
+    open_borders()
+}
+
+#[test]
+fn a_culture_seat_asks_a_seat_for_open_borders_and_the_seat_takes_the_swap() {
+    let seat = ottoman_culture();
+    let partner = seen(OTTOMAN_T32, 3);
+    assert_ne!(
+        partner.open_borders,
+        Some(true),
+        "the fixture grants no passage"
+    );
+    let swap = Terms {
+        give: vec![passage()],
+        get: vec![passage()],
+    };
+    let all = candidates(&seat, &partner, &History::default());
+    assert!(all.contains(&swap), "{all:?}");
+    assert!(
+        all.iter().any(|terms| terms.get == vec![passage()]
+            && !terms.give.is_empty()
+            && terms.give.iter().all(|item| item.gold_kind().is_some())),
+        "passage is also bought for Gold: {all:?}"
+    );
+    // The swap gains the Culture seat more than the margin.
+    let deal = swap.deal(&none()).expect("priced");
+    assert!(seat.net(&deal, Some(&partner)) >= margin(&seat, &deal, Some(&partner)));
+    assert_eq!(
+        swap.render().as_deref(),
+        Some("give=OPEN_BORDERS@30;get=OPEN_BORDERS@30")
+    );
+    // Canada answers from its own board: passage for passage is worth it.
+    let incoming = IncomingDeal {
+        from: 1,
+        from_kind: "civvis".to_string(),
+        id: 7,
+        pending_turns: 0,
+        terms: Terms {
+            give: swap.get.clone(),
+            get: swap.give.clone(),
+        },
+        counter_of: None,
+        round: Some(1),
+    };
+    assert_eq!(
+        answer(
+            &canada(),
+            &incoming,
+            Some(&seen(CANADA_T32, 1)),
+            &none(),
+            &Exchange::default()
+        ),
+        Some(Answer::Accept)
+    );
+}
+
+#[test]
+fn passage_already_held_is_not_asked_and_passage_already_granted_is_not_offered() {
+    let seat = ottoman_culture();
+    let mut partner = seen(OTTOMAN_T32, 3);
+    partner.open_borders = Some(true);
+    assert!(
+        !candidates(&seat, &partner, &History::default())
+            .iter()
+            .any(|terms| terms.get.contains(&passage())),
+        "their borders are already open to us"
+    );
+    partner.open_borders = None;
+    partner.open_borders_granted = Some(true);
+    let all = candidates(&seat, &partner, &History::default());
+    assert!(
+        !all.iter().any(|terms| terms.give.contains(&passage())),
+        "ours are already open to them: {all:?}"
+    );
+    assert!(all.iter().any(|terms| terms.get == vec![passage()]));
+}
+
+#[test]
+fn passage_is_not_asked_of_a_seat_whose_borders_are_not_closed_yet() {
+    let seat = ottoman_culture();
+    let mut partner = seen(OTTOMAN_T32, 3);
+    let mut asked = |enforces: Option<bool>| {
+        partner.enforces_borders = enforces;
+        candidates(&seat, &partner, &History::default())
+            .iter()
+            .any(|terms| terms.get.contains(&passage()))
+    };
+    assert!(!asked(Some(false)), "anyone may walk in without a treaty");
+    assert!(asked(Some(true)));
+    assert!(asked(None), "an older board does not say");
+}
+
+#[test]
+fn a_refused_passage_is_asked_again_for_more_gold() {
+    let seat = ottoman_culture();
+    let partner = seen(OTTOMAN_T32, 3);
+    let bought = |history: &History| -> i64 {
+        candidates(&seat, &partner, history)
+            .into_iter()
+            .filter(|terms| terms.get == vec![passage()] && !terms.give.contains(&passage()))
+            .map(|terms| gold_of(&terms.give, false) + 30 * gold_of(&terms.give, true))
+            .max()
+            .expect("a purchase")
+    };
+    let first = bought(&History::default());
+    let mut history = History::default();
+    history.turned_down.insert("OPEN_BORDERS".to_string(), 1);
+    assert!(bought(&history) > first);
+}
+
+#[test]
+fn a_culture_seat_sends_its_fellow_seats_the_passage_swap_before_its_luxury_ask() {
+    // The Religion reading of this board asks Canada for its Furs (gain over
+    // 50, the test above); the Culture reading sends a CIVVIS seat the
+    // passage swap first.
+    let seat = ottoman_culture();
+    let first = propose(
+        &seat,
+        &rivals(OTTOMAN_T32),
+        &ottoman_table(),
+        &none(),
+        false,
+    )
+    .expect("a proposal");
+    assert!([2, 3].contains(&first.to), "{first:?}");
+    assert!(passage_swap(&first.terms), "{first:?}");
+    // Both seats refused the swap: the luxury ask is back, to Canada.
+    let mut refused = ottoman_table();
+    for (id, with) in [(1, 2), (2, 3)] {
+        refused.outcomes.push(DealOutcome {
+            with,
+            id,
+            turn: 25,
+            outcome: "rejected".to_string(),
+            terms: first.terms.clone(),
+        });
+    }
+    let next =
+        propose(&seat, &rivals(OTTOMAN_T32), &refused, &none(), false).expect("the luxury ask");
+    assert!(!passage_swap(&next.terms), "{next:?}");
+    // The person is never sent the swap ahead of the rest.
+    let people = table(&[(0, "person")]);
+    let asked = propose(&seat, &rivals(OTTOMAN_T32), &people, &none(), true);
+    assert!(
+        asked
+            .as_ref()
+            .is_none_or(|proposal| !passage_swap(&proposal.terms)),
+        "{asked:?}"
+    );
+    // A seat of another lane ranks the swap by its gain, like the rest.
+    let religion = propose(
+        &ottoman(),
+        &rivals(OTTOMAN_T32),
+        &ottoman_table(),
+        &none(),
+        false,
+    )
+    .expect("a proposal");
+    assert!(!passage_swap(&religion.terms), "{religion:?}");
 }

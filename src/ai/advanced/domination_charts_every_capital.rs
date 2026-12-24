@@ -8,7 +8,7 @@
 //! first seen at a median turn 100, overseas ones at turn 146 (IQR 128-160),
 //! and all five were seen in 11 of 80 games. Rivals took 8 of 210 rival
 //! capitals from each other, so a Domination win takes every one itself,
-//! and `amphibious-siege-train-2` and `naval-crossing-keeps-going` need a
+//! and `amphibious-siege-train-3` and `naval-crossing-keeps-going` need a
 //! capital to sail for. The Religion seat had the same gap and
 //! `religion-seat-charts-the-rivals` measured it: Cartography at turns
 //! 79-113, the hull a build behind it, the hull losing its queue head to six
@@ -75,9 +75,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && (!g.has_met(pid, rival.id) || !Self::rival_capital_charted(g, pid, rival.id))
             })

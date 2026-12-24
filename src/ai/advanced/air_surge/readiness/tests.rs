@@ -153,81 +153,30 @@ fn an_immediate_home_threat_suspends_preparation() {
     assert!(!ai.air_surge_production(&mut g, 0));
 }
 
-fn deterrence_fixture() -> (Game, AdvancedAi, u32, u32, super::super::StrategicPlan) {
-    let (mut g, mut ai, field, other) = fixture();
-    crate::game::install_test_district(&mut g, field, "aerodrome");
-    g.record_contact(0, 1);
-    for pos in [(24, 12), (25, 12), (24, 13)] {
-        g.spawn_test_unit("tank", 1, pos);
-    }
-    ai.enable_peacetime_deterrence();
-    let plan = super::super::StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: Some(1),
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: g.turn,
-        rush: false,
-    };
-    assert!(ai.peacetime_deterrence_force_gap(&g, 0, &plan).is_some());
-    (g, ai, field, other, plan)
-}
-
 #[test]
-fn peacetime_deterrence_leaves_the_launch_wing_a_queue() {
-    let (mut g, mut ai, field, other, plan) = deterrence_fixture();
-    // This is the production order in take_turn_inner: deterrence runs first.
-    // The native turn212 board had an idle airfield and Aluminum8/+2, but
-    // this pass took its queue for a land unit before the air pass could run.
-    ai.redirect_repeatable_projects_for_force_gap(&mut g, 0, &plan);
-    assert!(g.cities[&field].queue.is_empty(), "keep the ready airfield");
-    assert!(matches!(
-        g.cities[&other].queue.first(),
-        Some(Item::Unit { .. })
-    ));
+fn frontier_threat_in_larger_empire_keeps_safe_interior_city_arming_air_readiness() {
+    let (mut g, mut ai, first, second) = fixture();
+    let interior = g.found_city_for(0, (2, 4), None);
+    g.at_war.insert((0, 1));
+    let pos = g.cities[&second].pos;
+    g.spawn_test_unit("modern_armor", 1, (pos.0 + 1, pos.1));
+    g.spawn_test_unit("modern_armor", 1, (pos.0, pos.1 + 1));
+    let threatened = ai
+        .threatened_city(&g, 0)
+        .expect("frontier city should be threatened");
+    assert_eq!(threatened, second);
+    assert!(ai.domination_air_readiness_active(&g, 0));
     assert!(ai.air_surge_production(&mut g, 0));
-    assert_eq!(
-        g.cities[&field].queue,
-        vec![Item::Unit {
-            unit: crate::name!("bomber")
-        }]
+    assert!(
+        g.cities[&second].queue.is_empty(),
+        "threatened frontier city must stay free for defense"
     );
-}
-
-#[test]
-fn deterrence_keeps_idle_queues_when_a_launch_bomber_cannot_be_reserved() {
-    for case in 0..8 {
-        let (mut g, mut ai, field, other, plan) = deterrence_fixture();
-        match case {
-            0 => g.players[0].strategic_resources.clear(),
-            1 => g.players[0].gold = 20.0,
-            2 => ai.disable_air_surge_2(),
-            3 => ai.retarget(VictoryTarget::Science),
-            4 => g.max_turns = g.turn + 1,
-            5 => {
-                g.cities.get_mut(&other).unwrap().queue = vec![
-                    Item::Unit {
-                        unit: crate::name!("bomber")
-                    };
-                    2
-                ];
-            }
-            6 => {
-                g.cities.get_mut(&field).unwrap().districts.clear();
-            }
-            7 => g.max_turns = g.turn + 60,
-            _ => unreachable!(),
-        }
-        let mut control = g.clone();
-        let mut no_air = ai.clone();
-        no_air.disable_air_surge_2();
-        no_air.air_surge = false;
-        no_air.redirect_repeatable_projects_for_force_gap(&mut control, 0, &plan);
-        ai.redirect_repeatable_projects_for_force_gap(&mut g, 0, &plan);
-        assert_eq!(
-            g.cities[&field].queue, control.cities[&field].queue,
-            "case {case}"
-        );
-    }
+    let queued_safe = [first, interior]
+        .into_iter()
+        .find(|cid| !g.cities[cid].queue.is_empty())
+        .expect("a safe interior city should queue the readiness Aerodrome");
+    assert!(matches!(
+        g.cities[&queued_safe].queue.first(),
+        Some(Item::District { district, .. }) if district == "aerodrome"
+    ));
 }

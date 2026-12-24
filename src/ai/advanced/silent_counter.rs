@@ -197,8 +197,9 @@ impl AdvancedAi {
             .find(|(blocker, _, _)| self.closed_border_blocker_is_weak(g, pid, *blocker))
     }
 
-    /// `racer-blocker-declares`: the front `road_blocker_front` names.
-    pub(super) fn racer_blocker_front(&self, g: &Game, pid: usize) -> Option<usize> {
+    /// `racer-blocker-declares`: the blocker whose closed borders shut the
+    /// land road to the racer.
+    pub(crate) fn racer_blocker_front(&self, g: &Game, pid: usize) -> Option<usize> {
         self.racer_road_blocker(g, pid)
             .map(|(blocker, _, _)| blocker)
     }
@@ -222,9 +223,6 @@ impl AdvancedAi {
             blocker: None,
         };
         if !self.campaign_target_legal(g, pid, rival) {
-            if self.siege_road_cuts_off(g, pid, rival) {
-                return clause("siege-road", "is stood down: its siege lost its road");
-            }
             if !g.has_met(pid, rival) {
                 return clause("unmet", "has no target: we have not met them");
             }

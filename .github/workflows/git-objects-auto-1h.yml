@@ -1,0 +1,89 @@
+name: git-objects-auto-1h
+
+# git-objects-auto-1h — keeps the files of a recent `main` where a job's
+# checkout finds them.
+#
+# A checkout without the evidence archives asks GitHub for some 3,770 files,
+# and GitHub takes 12 s to put that request together: writing the files takes
+# 0.6 s. Twelve jobs of a pull request did it, and with those on `main` it came
+# to 52 of the 588 hours that runners worked in the day before 2026-12-24.
+#
+# Nearly all of those files are the ones `main` had an hour ago. So this puts
+# them, as git objects, in the Actions cache (some 100 MB), and those jobs
+# begin with two things:
+#
+#   - `actions/cache/restore` brings the newest copy (2 s);
+#   - the checkout's `GIT_TEMPLATE_DIR` names the folder `template` below.
+#     `git init` copies a template into the new repository, and this one holds
+#     a single line, `objects/info/alternates`: git's own way to say "look
+#     there for objects too".
+#
+# The checkout then asks GitHub for what changed since: 2 s with this hour's
+# copy, 5 s with one that is 200 merges old. Git names every object by its
+# content, so an old copy can make a checkout slower and never wrong. With no
+# copy at all (none kept, or a download that stands still for a minute) the
+# checkout uses git's usual template and takes the 13 s it took before.
+#
+# `tools/test_ci_checkouts.py` holds the jobs to the two steps, and this
+# workflow to the paths they name.
+
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch: {}
+  # The first copy, when this file reaches `main` or changes there.
+  push:
+    branches: [main]
+    paths: [.github/workflows/git-objects-auto-1h.yml]
+
+permissions:
+  contents: read
+  # To delete the copies that a newer one replaces.
+  actions: write
+
+concurrency:
+  group: git-objects-auto-1h-${{ github.sha }}
+  cancel-in-progress: false
+
+jobs:
+  keep:
+    # A copy made on another branch is one only that branch can read.
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # What `repository-ratchets` and `collaboration-policy` check out:
+          # the ten others take less, and this is one copy for all twelve.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/gene_screens/*-standard-continuous-*.json
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+          persist-credentials: false
+      # Only objects are kept: no configuration, so no credentials.
+      - name: Lay the objects out for a template
+        run: |
+          kept="$HOME/git-objects"
+          mkdir -p "$kept/template/objects/info" "$kept/template/info"
+          mv .git/objects "$kept/objects"
+          echo "$kept/objects" > "$kept/template/objects/info/alternates"
+          # The checkout writes `.git/info/sparse-checkout` and expects the folder.
+          touch "$kept/template/info/exclude"
+          du -sm "$kept"
+      - uses: actions/cache/save@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-${{ github.run_id }}-${{ github.run_attempt }}
+      # The cache holds 10 GB for the whole repository. The newest two stay: a
+      # job that has just looked one up can still be downloading it.
+      - name: Delete the copies this one replaces
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=git-objects-&ref=refs/heads/main&sort=created_at&direction=desc&per_page=100" \
+            --jq '.actions_caches[2:][].id' | while read -r id; do
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || echo "::notice::copy $id is already gone"
+            done

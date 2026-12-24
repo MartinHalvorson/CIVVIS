@@ -161,7 +161,7 @@ function averageRow(key, label, value, name, signed = true, extra = "") {
 // 2026-11-26: "we might need to have expand on hover explanations. keep the
 // explanations short and simple though").
 const PLAYER_HUD_HEAD_EXPLAIN = {
-  cities:"How many cities this civ holds.",
+  cities:"How many cities this civ holds. ✕ means it lost its capital.",
   loyalty:"Average change in its cities' loyalty per turn. Below 0, cities slide toward breaking away.",
   population:"Citizens across all its cities.",
   housing:"Average spare housing per city. Near 0 or below, cities grow slowly.",
@@ -219,6 +219,239 @@ document.addEventListener("focusout", event => { if (hudExplainHead(event)) hide
 document.addEventListener("pointerdown", hideHudExplain, true);
 addEventListener("scroll", hideHudExplain, true);
 
+// ------------------------------------------------ a watched result's standings
+// The card a watched game ends on (operator, 2026-12-20: "lets refine the
+// between game screen. Turn N (symbol) Player (Civ) (symbol) Victory type.
+// game paused can be moved to be above this. below the line, lets list the
+// players in the final score order. we can place a box around the winner so
+// they stand out. cols can be Civ, Player, Start ELO, now ELO (if we are
+// using these games to update ELO), closest victory-turns, cities, prod, sci,
+// cul, tour, fpt, gpt, mil, suz, wonders, score. we can box the leading cols
+// like we do in the player hud").
+//
+// The headline is two lines since 2026-12-23 (operator: "maybe have turn|time on
+// top. then player (civ) victory type"): the turn and the live time the game
+// took, parted by a bar that stands on the card's centre line ("lets use |
+// instead of dot on the turn and time line and have the | centered"); under
+// them how it was won, by which civilization and, after a small "played by",
+// by whom (operator, 2026-12-24: "victory type - Civ (small text: played by)
+// Player"). A table that names no players says the civilization alone, and a
+// game this page did not time whole says its turn alone, with no bar.
+function watchedResultHeadline(st, winnerIds, verdict) {
+  const who = winnerIds.map(id => st.players[id]).filter(Boolean).map(player => {
+    const name = player.player_username || player.ai_username;
+    return escapeAttr(player.civ) + (name ? ` <small>played by</small> ${escapeAttr(name)}` : "");
+  }).join(" + ");
+  const took = liveClockResult(), turn = `Turn ${reportedTurn(st)}`;
+  const when = took ? `<span>${turn}</span> <span class="winner-bar" aria-hidden="true">|</span> <span>${took}</span>` : turn;
+  return `<strong class="winner-title"><span class="winner-turn">${when}</span> ` +
+    `<span class="winner-kind">${escapeAttr(verdict.replace(/ victory$/, ""))} -</span> ` +
+    `<span class="winner-who">${who}</span></strong>`;
+}
+
+// The line under it, over the table: the count to what happens next. Its words
+// are painted by render() and paintExhibitionCountdown(), app.js.
+function watchedResultCount() {
+  return `<span class="winner-countdown" id="respawn" role="timer"></span>`;
+}
+
+// Everything a watched result can be told, in one row under the table (operator,
+// 2026-12-24: "reorder the end game menu to: one more turn, charts, new game,
+// pause, between game countdown dropdown"). `answers` is what this result has
+// before New game: One more turn and Charts after a win, nothing after a draw.
+//
+// Gold is what happens next if nobody chooses ("we should have the "next
+// action" be gold"): New game, or One more turn while it is left Always on.
+// Pause is gold beside it whichever that is ("pause can always be gold as that
+// is always an option for us"). It is the simulation's own pause: a paused
+// result stays up, and its count starts again on Unpause.
+function watchedResultMenu(st, answers = "") {
+  return `<span class="winner-actions winner-actions-sim">${answers}
+    <button class="winner-again${playsOnByItself(st) ? "" : " primary"}" id="finale-new-game" onclick="startNewSimulation()"
+      title="Start a new game now.">New game</button>
+    <button class="primary winner-again" id="finale-pause" onclick="toggleSpecPause()"
+      title="Keep this result on screen. Nothing happens next until you unpause.">Pause</button>
+    ${finaleCountdownChoiceMarkup()}</span>`;
+}
+// One more turn, with its Always on inside the same box. The box is drawn
+// round the two, for a checkbox cannot stand inside a button.
+function oneMoreTurnMarkup(st) {
+  return `<span class="winner-playon-box${playsOnByItself(st) ? " primary" : ""}" id="play-on-box" role="group" aria-label="One more turn">
+    <button class="winner-again winner-playon" id="play-on-one-more-turn"
+      onclick="playOnPastVictory('last_civ_standing', false)"
+      title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}</span>`;
+}
+// The gold moves with Always on, on a card already drawn.
+function markNextAction() {
+  const playsOn = playsOnByItself(state);
+  document.getElementById("play-on-box")?.classList.toggle("primary", playsOn);
+  document.getElementById("finale-new-game")?.classList.toggle("primary", !playsOn);
+}
+
+// Always on, inside One more turn's box (operator, 2026-12-24: "lets add a
+// "Always on" checkbox to the right of one more turn", "default off but can be
+// turned on", then "move always on cleanly inside the one more turn box").
+// With it on, the count under a result ends in One more turn
+// instead of a new game: the result is still shown for as long as Between
+// games says, so the box can be reached to turn it off again, and then the
+// same world plays on until one civilization remains. That last result, and a
+// draw, have no further turn, so after them the next game starts as ever.
+//
+// Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)
+// or the server's own stepper. The page keeps the choice in this browser,
+// tells a server process that has not heard it, and after that shows what the
+// server says, so two people watching one server see one setting.
+const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
+let alwaysPlayOn = false;
+try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
+let alwaysPlayOnHeardBy;
+let alwaysPlayOnTelling = 0;
+function playsOnByItself(st) {
+  return alwaysPlayOn && st.winner !== null && st.winner !== undefined &&
+    (st.last_civ_standing === null || st.last_civ_standing === undefined);
+}
+function alwaysPlayOnMarkup() {
+  return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+}
+function chooseAlwaysPlayOn(on) {
+  alwaysPlayOn = on;
+  try {
+    if (on) localStorage.setItem(ALWAYS_PLAY_ON_KEY, "1");
+    else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
+  } catch (e) {}
+  markNextAction();
+  paintExhibitionCountdown();
+  return tellAlwaysPlayOn();
+}
+// The answer is a whole state that says nothing new of the world on screen, so
+// it is not drawn; a server that could not be told is believed on its next one.
+async function tellAlwaysPlayOn() {
+  alwaysPlayOnTelling++;
+  try {
+    await fetchJSON("/pace", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({always_play_on: alwaysPlayOn})});
+  } catch (e) {} finally { alwaysPlayOnTelling--; }
+}
+function syncAlwaysPlayOn(st) {
+  if (typeof st?.always_play_on !== "boolean" || alwaysPlayOnTelling) return;
+  const server = st.server_instance ?? null, heard = alwaysPlayOnHeardBy === server;
+  alwaysPlayOnHeardBy = server;
+  if (st.always_play_on === alwaysPlayOn) return;
+  if (!heard && alwaysPlayOn) { tellAlwaysPlayOn(); return; }
+  alwaysPlayOn = st.always_play_on;
+  const box = document.getElementById("always-one-more-turn");
+  if (box) box.checked = alwaysPlayOn;
+  markNextAction();
+}
+
+// The figures of the standings the table carries, in its order, each under
+// the head the masthead gives it. They are read from playerHudStats(), so a
+// figure here is the figure the masthead showed on the last turn.
+const FINAL_STANDINGS_STATS = [
+  ["cities", "Cities"], ["production", "Prod"], ["science", "Sci"], ["culture", "Cul"],
+  ["tourism", "Tour"], ["faith", "FPT"], ["gold", "GPT"], ["military", "Mil"],
+  ["suzerain", "Suz"], ["wonders", "Wonders"], ["score", "Score"],
+];
+
+// Every major civilization in the order of the final score, the winner's row
+// boxed, the highest figure of each column in a tile as the masthead has it
+// (ties included, none where the highest is zero).
+//
+// One rating column, not two: a rating is published (`data/strategy_elo.json`,
+// measured over pool tables) and a game watched here changes nobody's, so the
+// rating a player sat down with is the one it leaves with. The column is
+// there only where the table seats rated players.
+//
+// FPT carries the masthead's star for a civilization that founded a religion,
+// and Cities a red cross for one whose own capital stands under somebody else
+// (operator, 2026-12-20: "add a similar setup (maybe a red X) to the city col
+// denoting if a civ lost their capital", "red x can be normal text size. maybe
+// add a tad of space between the city and the X"). A captured capital keeps
+// `is_capital` and the `original_owner` that founded it.
+//
+// A Tactics arena grants its economy and has no such figures, so its corner
+// card gets no table.
+//
+// The masthead's city count wears the same cross while the game is played
+// (operator, 2026-12-23: "we should use the X notation in the player hud for
+// when players lose their capital"), so the rule is one: a founder of a
+// capital who does not sit in it, from the masthead's `capitalIndex()` or the
+// table's own two sets.
+function lostItsCapital({founded, seat}, id) {
+  return founded.has(id) && !seat.has(id);
+}
+function finalStandingsMarkup(st, winnerIds) {
+  if (!worldStandingsInPlay()) return "";
+  const majors = st.players
+    .filter(player => !player.is_minor && !player.is_barbarian && metPlayer(player))
+    .sort((a, b) => b.score - a.score || a.id - b.id);
+  if (!majors.length) return "";
+  const stats = new Map(majors.map((player, index) => [player.id, playerHudStats(player, index + 1)]));
+  const figure = (player, kind) => stats.get(player.id).find(([key]) => key === kind) || [kind, "", 0, ""];
+  const best = new Map(FINAL_STANDINGS_STATS.map(([kind]) =>
+    [kind, Math.max(...majors.map(player => Number(figure(player, kind)[2] || 0)))]));
+  const rated = majors.some(player => playerHudEloValue(player) !== null);
+  const bestElo = Math.max(...majors.map(player => playerHudEloValue(player) ?? -Infinity));
+  const founded = new Set(), seat = new Set();
+  for (const city of st.cities || []) {
+    if (!city.is_capital) continue;
+    founded.add(city.original_owner);
+    if (city.owner === city.original_owner) seat.add(city.owner);
+  }
+  const lostCapital = player => lostItsCapital({founded, seat}, player.id);
+  // A column that carries a mark on any row keeps the mark on every row,
+  // unseen where it does not apply, so the figures under one head still end
+  // on one line and every row is as tall as the next.
+  const anyFounded = majors.some(player => foundedReligionMarker(player));
+  const anyLost = majors.some(lostCapital);
+  const winners = new Set(winnerIds);
+  const tile = (leads, text) => leads ? `<b class="category-leader">${text}</b>` : `<b>${text}</b>`;
+  const head = `<th scope="col" class="final-civ">Civ</th><th scope="col" class="final-player">Player</th>` +
+    (rated ? `<th scope="col" title="The published Elo rating each player sat down with. A game watched here changes no rating.">Elo</th>` : ``) +
+    `<th scope="col" class="final-closest" title="The victory each civilization stood closest to, and the turns its planner put on it. The winner's is the victory it won, at 0 turns.">Closest victory</th>` +
+    FINAL_STANDINGS_STATS.map(([kind, label]) =>
+      `<th scope="col" title="${escapeAttr(PLAYER_HUD_HEAD_EXPLAIN[kind] || label)}">${label}</th>`).join("");
+  const rows = majors.map((player, index) => {
+    const won = winners.has(player.id);
+    const name = player.player_username || player.ai_username || player.ai_name || "AI player";
+    const elo = playerHudEloValue(player);
+    const closest = playerClosestVictory(player);
+    const tone = closest ? CLOSEST_VICTORY_PLAN_CLASS[closest.victory] || "" : "";
+    const cells = FINAL_STANDINGS_STATS.map(([kind]) => {
+      const [, , value, title, marker = ""] = figure(player, kind);
+      const leads = best.get(kind) !== 0 && Number(value || 0) === best.get(kind);
+      const mark = kind === "faith" && anyFounded
+        ? marker
+          ? `<span class="founded-religion-marker" title="Founded a religion" aria-label=", founded a religion">*</span>`
+          : `<span class="founded-religion-marker absent" aria-hidden="true">*</span>`
+        : kind === "cities" && anyLost
+        ? lostCapital(player)
+          ? `<span class="lost-capital-marker" title="Lost its capital" aria-label=", lost its capital">✕</span>`
+          : `<span class="lost-capital-marker absent" aria-hidden="true">✕</span>`
+        : ``;
+      return `<td class="final-stat ${kind}" title="${escapeAttr(title)}${leads ? " · Category leader" : ""}">` +
+        `${tile(leads, kind === "score" ? ribbonScore(value) : ribbonStat(value))}${mark}</td>`;
+    }).join("");
+    return `<tr class="${won ? "final-winner" : ""}${player.alive === false ? " final-dead" : ""}"` +
+      `${won ? ` aria-label="${escapeAttr(player.civ)}, the winner"` : ``}>` +
+      `<th scope="row" class="final-civ"><span class="final-jersey" style="background:${pcol(player.id)};color:${hudJerseyInk(player.id)}" ` +
+      `title="Score rank ${index + 1}${player.alive === false ? " · defeated" : ""}">${escapeAttr(player.civ)}</span>` +
+      // Under its civilization on a phone, where the Player column is not shown.
+      `<span class="final-name">${escapeAttr(name)}</span></th>` +
+      `<td class="final-player">${escapeAttr(name)}</td>` +
+      (rated ? `<td class="final-stat elo" title="${escapeAttr(playerEloTitle(player))}">` +
+        `${tile(elo !== null && elo === bestElo, playerEloLabel(player))}</td>` : ``) +
+      `<td class="final-closest" title="${escapeAttr(closestVictoryTitle(player))}">` +
+      (closest
+        ? `<span class="ai-plan${tone ? ` ${tone}` : ""}">${escapeAttr(titleCase(closest.victory))} ` +
+          `-${closestVictoryTurnsLabel(closest.turns)}</span>`
+        : "—") + `</td>${cells}</tr>`;
+  }).join("");
+  return `<div class="final-standings" role="region" aria-label="Final standings" tabindex="0">` +
+    `<table><thead><tr>${head}</tr></thead><tbody>${rows}</tbody></table></div>`;
+}
+
 // --------------------------------------------- a live game shows its standings
 // The mirror of a live Firaxis game ("Mode: Firaxis Civ VI Testing" on the
 // turn plate) shows the player standings and the victory tracker whatever
@@ -251,6 +484,95 @@ function showLiveStandings() {
   reframeCurrentMapFocus(priorFocus);
 }
 
+// ------------------------------------------------ a phone opens on the map
+//
+// The simulator's page on a phone (`html.phone-stage`; index.html's head says
+// which, and its styles say why) is the world and two bars. The strip over it
+// says the turn and who leads, and pauses; the bar under it opens the deck or
+// one of three panels: the standings, the victory tracker, the minimap. They
+// are the panels every page has, shown and hidden by the same flags, one at a
+// time because each takes the same ground. What a phone last had open is not
+// kept: it opens on the map.
+//
+// A panel put away is not drawn (`drawPlayerHud`, `drawMini`), which is the
+// other half of the reason. At 390 by 844 with the panels hidden and the
+// standings still being built, the page's own thread had 39% less to do.
+const PHONE_PANELS = ["players", "victory", "minimap"];
+// They are up only while they are read, and take what they need of the map.
+const PHONE_STANDINGS_SHARE = .66;
+// Whether this page is arranged so now. A game begun on it is played in Civ
+// VI's frame or in the debugger's, and each of those arranges itself.
+function phoneStage() {
+  return window.CIVVIS_PHONE_STAGE === true && !document.body.classList.contains("playing-solo");
+}
+function phonePanelsAway() {
+  return phoneStage() && !OVERLAY_VISIBILITY.players && !OVERLAY_VISIBILITY.victory &&
+    !hudOpenDossiers.length;
+}
+// `name`'s panel up and the others away, or all of them away.
+function showPhonePanel(name) {
+  const shown = PHONE_PANELS.find(panel => OVERLAY_VISIBILITY[panel]) || null;
+  if (shown && shown !== name) setOverlayVisibility(shown, false);
+  if (!name || shown === name) return;
+  if (!document.body.classList.contains("sidebar-hidden")) togglePanel(true, false);
+  setOverlayVisibility(name, true);
+  // It was not drawn while it was away.
+  if (name !== "minimap" && state) drawPlayerHud();
+}
+function syncPhoneButtons() {
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.setAttribute("aria-expanded", String(OVERLAY_VISIBILITY[button.dataset.phoneSheet] === true));
+}
+// The page went from a watched world to a played one, or back. A played one
+// reads these flags for its own panels, whose places are not a phone's.
+function settlePhoneStage() {
+  const watching = phoneStage();
+  for (const name of PHONE_PANELS) OVERLAY_VISIBILITY[name] = !watching;
+  playerHudMapShare = watching ? PHONE_STANDINGS_SHARE : PLAYER_HUD_DEFAULT_MAP_SHARE;
+  applyOverlayVisibility();
+}
+// Who the strip says is ahead: by win odds, as the standings' own column has
+// them, and by score in a world that gives no odds.
+function phoneLeader() {
+  const majors = state.players.filter(p =>
+    !p.is_minor && !p.is_barbarian && p.alive && metPlayer(p));
+  const rated = majors.filter(p => oddsValue(p.odds_now) !== null);
+  if (rated.length) return rated.reduce((best, p) => +p.odds_now > +best.odds_now ? p : best);
+  return majors.length ? majors.reduce((best, p) => p.score > best.score ? p : best) : null;
+}
+function drawPhoneBar() {
+  if (!state || !phoneStage()) return;
+  setTextIfChanged(document.getElementById("phone-turn"), `Turn ${reportedTurn()} / ${turnCapLabel()}`);
+  const leader = phoneLeader(), odds = leader ? oddsPct(leader.odds_now) : null;
+  setTextIfChanged(document.getElementById("phone-leader"),
+    !leader ? "" : odds === null ? `${leader.civ} leads` : leader.civ);
+  setTextIfChanged(document.getElementById("phone-odds"), odds === null ? "" : `${odds}%`);
+  const mark = document.getElementById("phone-leader-mark"), colour = leader ? pcol(leader.id) : "transparent";
+  if (mark.dataset.colour !== colour) { mark.dataset.colour = colour; mark.style.background = colour; }
+  const pause = document.getElementById("phone-pause"), says = specPaused ? "Resume simulation" : "Pause simulation";
+  setTextIfChanged(pause, specPaused ? "▶" : "⏸");
+  if (pause.getAttribute("aria-label") !== says) pause.setAttribute("aria-label", says);
+  if (pause.hidden === SPEC) pause.hidden = !SPEC;
+}
+if (window.CIVVIS_PHONE_STAGE) {
+  liveStandingsShown = true; // a live game opens none of them on a phone either
+  for (const button of document.querySelectorAll("[data-phone-sheet]"))
+    button.addEventListener("click", () => {
+      const name = button.dataset.phoneSheet;
+      showPhonePanel(OVERLAY_VISIBILITY[name] ? null : name);
+    });
+  document.getElementById("phone-pause").addEventListener("click", () => {
+    toggleSpecPause();
+    drawPhoneBar();
+  });
+  // The rows are shorter on a phone's side, and their height is kept by what
+  // the table is, which a turn of the phone does not change.
+  matchMedia("(orientation: landscape)").addEventListener("change", () => {
+    playerHudPitchKey = playerHudMetricsKey = null;
+    if (state) drawPlayerHud();
+  });
+}
+
 // ── The masthead's height, in whole rows ─────────────────────────────────
 // (carved out of app.js with the four-row default, operator 2026-12-06; six
 // rows since 2026-12-13).
@@ -272,12 +594,10 @@ function setTextIfChanged(el, text, title) {
 // Text node's last fitted value in a WeakMap (seeded by `patchHudChildren`
 // before its first write) so the observer needs no `characterDataOldValue`.
 const TABULAR_HUD_SELECTOR = ".ribbon-stat b, .turn-count, .victory-entry, [data-live-time], .diplomacy-rank, .diplomacy-elo-value, .diplomacy-elo-delta-value, .diplomacy-expected span";
-const TABULAR_HUD_NUMBER = /^[\s+\-\u2212]?\d[\d.,:/% ]*$/;
 const tabularHudLastValue = new WeakMap();
 function hudTextSameTabularShape(prev, next) {
   if (typeof prev !== "string" || typeof next !== "string") return false;
   if (next === prev) return true;
-  if (!TABULAR_HUD_NUMBER.test(prev) || !TABULAR_HUD_NUMBER.test(next)) return false;
   return prev.replace(/\d/g, "0") === next.replace(/\d/g, "0");
 }
 function noteHudTextBeforeWrite(node) {
@@ -295,17 +615,84 @@ function hudNumericTickKeepsShape(record) {
   if (typeof next === "string") tabularHudLastValue.set(target, next);
   return hudTextSameTabularShape(prev, next);
 }
+// The fitter sizes the victory tracker's headings and none of its paths, whose
+// rows change places on most turns, and nothing in the two logs of the side
+// panel: no `RESPONSIVE_TEXT_RULES` rule reaches in.
+function hudOutsideTheFitter(record) {
+  const target = record.target;
+  return Boolean((target?.closest ? target : target?.parentElement)?.closest?.(".victory-ribbon, .reason-list, .event-list"));
+}
+
+// ★★★ A SIZE THE STANDINGS HAVE HELD IS NOT MEASURED AGAIN. A cell's room is its
+// column's, so a figure that gains a digit, or two rows that change places, ask
+// for a size some cell of that column has had: 84 of 100 fits over a game
+// (2026-12-23), each of three layouts of the page. Kept for as long as the
+// panel's own size and tracks are (`responsiveTypeRootEpoch`); a page that comes
+// to rest is still fitted from nothing (`settleResponsiveType`).
+const hudFitsKnown = new WeakMap();
+function hudFitsOf(root) {
+  const epoch = responsiveTypeRootEpoch.get(root) || 0;
+  let known = hudFitsKnown.get(root);
+  if (known?.epoch !== epoch) hudFitsKnown.set(root, known = {epoch, fits:new Map(), columns:new Map()});
+  return known;
+}
+function hudFitPlace(element, root) {
+  // All the cell says, for the marks beside a name take their room from it.
+  const cell = root?.id === "playerhud" ? element.closest("[data-hud-col]") : null;
+  if (!cell) return null;
+  let place = `${element.textContent}|${cell.textContent}|${element.className}`.replace(/\d/g, "0");
+  for (let up = element.parentElement; up && up !== root; up = up.parentElement)
+    place += `|${up.className}|${up.dataset.hudCol || ""}`;
+  return place;
+}
+// A column fitted `together` has the size of its tightest cell: that size holds
+// for as long as the column holds the same cells, in whichever rows. Listed
+// once a pass (`fitResponsiveType` clears it): no cell's words change within one.
+const hudColumnsThisPass = new Map();
+function hudColumnCells(rule, root, targets) {
+  let cells = hudColumnsThisPass.get(rule);
+  if (cells === undefined) {
+    const places = [];
+    for (const [element, its] of targets) if (its === rule) places.push(hudFitPlace(element, root));
+    hudColumnsThisPass.set(rule, cells = places.sort().join("\n"));
+  }
+  return cells;
+}
+function rememberHudFit(element, fit, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return;
+  const known = hudFitsOf(root);
+  let fits = known.fits.get(fit.rule);
+  if (!fits) known.fits.set(fit.rule, fits = new Map());
+  fits.set(place, {css:fit.css, clipped:fit.clipped, box:fit.box});
+  if (fit.rule.together) known.columns.set(fit.rule, hudColumnCells(fit.rule, root, targets));
+}
+function recallHudFit(element, rule, root, targets) {
+  const place = hudFitPlace(element, root);
+  if (place === null) return false;
+  const known = hudFitsOf(root), fit = known.fits.get(rule)?.get(place);
+  if (!fit || (rule.together && known.columns.get(rule) !== hudColumnCells(rule, root, targets))) return false;
+  if (element.style.fontSize !== fit.css) element.style.fontSize = fit.css;
+  if (fit.clipped) element.dataset.fitClipped = "true";
+  else if ("fitClipped" in element.dataset) delete element.dataset.fitClipped;
+  responsiveTypeFits.set(element, {rule, text:element.textContent, look:element.className,
+                                   css:element.style.fontSize, clipped:fit.clipped, box:fit.box, epoch:known.epoch});
+  return true;
+}
 
 // A paused poll that returns the exact same unchanged world snapshot owes no
 // DOM rebuild or map repaint: skipping it stops idle paused frames from
 // churning Blink Oilpan DOM nodes, forced layouts, and minimap redraws.
 function samePausedSnapshot(cur, next) {
-  if (!cur || !next || cur.paused !== true || next.paused !== true) return false;
+  return cur?.paused === true && next?.paused === true &&
+    cur.restart_in === next.restart_in && samePaintedWorld(cur, next);
+}
+function samePaintedWorld(cur, next) {
   if (cur.seed !== next.seed || cur.turn !== next.turn ||
       stateFrameSequence(cur) !== stateFrameSequence(next)) return false;
   if (cur.winner !== next.winner || cur.victory_type !== next.victory_type ||
       cur.view_player !== next.view_player || cur.spectate !== next.spectate ||
-      cur.pace !== next.pace || cur.restart_in !== next.restart_in) return false;
+      cur.pace !== next.pace) return false;
   if (Array.isArray(next.map?.tiles) || (next.map?.tiles_changed?.length || 0) > 0) return false;
   if ((cur.players?.length || 0) !== (next.players?.length || 0) ||
       (cur.cities?.length || 0) !== (next.cities?.length || 0) ||
@@ -314,6 +701,28 @@ function samePausedSnapshot(cur, next) {
   return Boolean(paintedFrame && paintedFrame.seed === next.seed &&
                  paintedFrame.turn === next.turn &&
                  paintedFrame.sequence === stateFrameSequence(next));
+}
+
+// A finished world stands still too, but it is not paused: the count to the
+// next game runs, so every poll differed from the last by that number, and the
+// globe, the chart and every panel were painted again under the result for each
+// one, as fast as the page could ask (2026-12-22, docs/VIEWER_SMOOTHNESS.md).
+// The world is painted once. A later answer that brings nothing but the count
+// moves the count, and this returns how long to wait before asking again: never
+// past the end of the count, so the next game opens when it always did. Zero
+// means the answer has something to paint.
+const FINISHED_POLL_MS = 200;
+function heldFinishedWorld(cur, next) {
+  if (!cur || !next || !gameFinished(cur) || !gameFinished(next)) return 0;
+  if (cur.paused === true || next.paused === true) return 0;
+  const left = Number(next.restart_in_ms ?? next.restart_in * 1000);
+  if (!(left > 0) || cur.restart_in === undefined || !document.getElementById("respawn") ||
+      next.ai_reasoning?.thoughts?.length || !samePaintedWorld(cur, next)) return 0;
+  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms", "always_play_on"]) cur[name] = next[name];
+  updateBetweenGameCountdownControl(next);
+  syncAlwaysPlayOn(next);
+  syncExhibitionCountdown(next);
+  return Math.min(FINISHED_POLL_MS, left);
 }
 
 let playerHudMetricsKey = null;
@@ -375,7 +784,7 @@ function playerHudRowPitch() {
 // The height the seats take by default: a row each up to six, in whole rows
 // no taller than the map's share.
 function playerHudSeatHeight(seats, mapHeight) {
-  const room = Math.floor((mapHeight * PLAYER_HUD_DEFAULT_MAP_SHARE - playerHudChrome) /
+  const room = Math.floor((mapHeight * playerHudMapShare - playerHudChrome) /
     playerHudRowPitch());
   return playerHudContentHeight(Math.min(seats, PLAYER_HUD_DEFAULT_ROWS, Math.max(0, room)));
 }
@@ -441,7 +850,7 @@ function patchPlayerHudFast(root, parts) {
   const plate = root.querySelector("section.victory-turn");
   const ribbon = root.querySelector(".diplomacy-ribbon");
   if (!plate || !ribbon || ribbon.children.length !== parts.rowStrings.length) return false;
-  if (parts.turnPlate !== prev.turnPlate) {
+  if (parts.turnPlate !== prev.turnPlate && !hudWriteChanges(plate, parts.turnPlate, prev.turnPlate)) {
     const parsed = hudPatchParse(parts.turnPlate);
     const fresh = parsed.firstElementChild;
     if (!fresh || parsed.childElementCount !== 1 || fresh.nodeName !== plate.nodeName) {
@@ -449,6 +858,7 @@ function patchPlayerHudFast(root, parts) {
     }
     patchHudAttributes(plate, fresh);
     patchHudChildren(plate, fresh);
+    hudRemember(plate, parts.turnPlate);
   }
   if (prev.windowed !== parts.windowed) ribbon.classList.toggle("hud-windowed", parts.windowed);
   if (prev.rows !== parts.rows) setCssProp(ribbon.style, "--hud-rows", String(parts.rows));
@@ -456,6 +866,7 @@ function patchPlayerHudFast(root, parts) {
     const rowHtml = parts.rowStrings[i];
     if (rowHtml === prev.rowStrings[i]) continue;
     const live = ribbon.children[i];
+    if (live && hudWriteChanges(live, rowHtml, prev.rowStrings[i])) continue;
     const parsed = hudPatchParse(rowHtml);
     const fresh = parsed.firstElementChild;
     if (!live || !fresh || parsed.childElementCount !== 1 || fresh.nodeName !== live.nodeName) {
@@ -463,8 +874,176 @@ function patchPlayerHudFast(root, parts) {
     }
     patchHudAttributes(live, fresh);
     patchHudChildren(live, fresh);
+    hudRemember(live, rowHtml);
   }
   clearHudPatchTemplate();
   playerHudPartsCache.set(root, parts);
+  return true;
+}
+
+// ---------------------------------------------- a panel's changes, by its text
+// A turn changes some 200 of the 3,000 tags and runs of text the standings and
+// the victory tracker are written with, and their shape on one turn in fifty.
+// Reading all of it as HTML to find those was a tenth of a slow computer's turn
+// (2026-12-22, docs/VIEWER_SMOOTHNESS.md). So the markup is compared with the
+// markup before it as text, and what differs is written to the nodes it named.
+//
+// A part with a `data-key` is compared with the part that had its key, and
+// follows its key when the order changes, as in `patchHudChildren`. Whatever
+// this cannot be sure of (another shape, a menu, a node somebody else has
+// replaced) it leaves to that patch, whole, and has written none of it.
+const HUD_PART = "\0";
+const HUD_VOID_TAG = /^<(?:area|br|col|embed|hr|img|input|link|meta|source|track|wbr)\b/i;
+const HUD_OTHER_ENTITY = /&(?!(?:amp|lt|gt|quot|#39|nbsp);)/;
+const HUD_ENTITIES = {amp:"&", lt:"<", gt:">", quot:'"', "#39":"'", nbsp:"\u00a0"};
+const hudRemembered = new WeakMap();
+
+// The markup as a tree of its keyed parts: each with its own tags and text in
+// order, a mark where a part inside it stands, and those parts by key.
+function hudParts(markup) {
+  const part = () => ({tokens:[], parts:new Map(), order:[], live:null, nodes:[]});
+  const root = part(), open = [];
+  let at = root, depth = 0;
+  const pieces = markup.split(/(<[^>]*>)/);
+  for (let i = 0; i < pieces.length; i++) {
+    const piece = pieces[i];
+    if (!(i & 1)) { if (piece) at.tokens.push(piece); continue; }
+    if (piece[1] === "/") {
+      at.tokens.push(piece);
+      if (--depth === 0 && open.length) [at, depth] = open.pop();
+      continue;
+    }
+    const key = / data-key="([^"]*)"/.exec(piece)?.[1], ends = HUD_VOID_TAG.test(piece);
+    if (key !== undefined && i > 1) {
+      if (at.parts.has(key) || ends) return null;
+      const inner = part();
+      at.tokens.push(HUD_PART); at.parts.set(key, inner); at.order.push(key);
+      open.push([at, depth]);
+      at = inner; depth = 0;
+    }
+    at.tokens.push(piece);
+    if (!ends) depth++;
+  }
+  return depth === 0 && !open.length ? root : null;
+}
+function hudUnescaped(text) {
+  return text.includes("&") ? text.replace(/&(amp|lt|gt|quot|#39|nbsp);/g, (_, name) => HUD_ENTITIES[name]) : text;
+}
+const hudTagName = tag => /^<([^\s>\/]+)/.exec(tag)?.[1].toLowerCase();
+
+// Match a part to the nodes it stands for, starting at `node`: false when the
+// document holds anything the markup does not say.
+function hudMatch(part, node) {
+  const inside = [];
+  let next = node, asked = 0;
+  part.live = node; part.nodes.length = 0;
+  for (let i = 0; i < part.tokens.length; i++) {
+    const token = part.tokens[i];
+    if (token[0] === "<" && token[1] === "/") {
+      if (next || !inside.length) return false;
+      next = inside.pop().nextSibling;
+      continue;
+    }
+    if (!next) return false;
+    if (token === HUD_PART) {
+      const key = part.order[asked++];
+      if (next.nodeType !== 1 || next.getAttribute("data-key") !== key || !hudMatch(part.parts.get(key), next)) return false;
+      next = next.nextSibling;
+    } else if (token[0] === "<") {
+      if (next.nodeType !== 1 || next.localName !== hudTagName(token)) return false;
+      part.nodes[i] = next;
+      if (HUD_VOID_TAG.test(token)) next = next.nextSibling;
+      else { inside.push(next); next = next.firstChild; }
+    } else {
+      if (next.nodeType !== 3 || next.nodeValue !== hudUnescaped(token)) return false;
+      part.nodes[i] = next; next = next.nextSibling;
+    }
+  }
+  return !inside.length && (part.whole || !next);
+}
+function hudRemember(live, markup, within = false) {
+  const root = hudParts(markup);
+  // An element's own markup ends with it; what a panel holds ends with the panel.
+  const mark = part => { part.whole = true; part.parts.forEach(mark); };
+  if (root) { root.parts.forEach(mark); root.whole = !within; }
+  if (root && hudMatch(root, within ? live.firstChild : live)) hudRemembered.set(live, {markup, root});
+  else hudRemembered.delete(live);
+}
+
+// A masthead patched whole may have put other nodes where its rows' were.
+function hudForgetRows(root) {
+  for (const live of root.querySelectorAll("section.victory-turn, .diplomacy-ribbon > *")) hudRemembered.delete(live);
+}
+
+// What turns `was` into `now`, as writes to make: false when it takes more.
+function hudDifferences(was, now, writes, moves) {
+  if (was.tokens.length !== now.tokens.length || was.order.length !== now.order.length) return false;
+  for (let i = 0, run = 0, asked = 0; i <= was.tokens.length; i++) {
+    const a = was.tokens[i], b = now.tokens[i];
+    // Parts that stand side by side may change places, and only those.
+    if (a === HUD_PART && b === HUD_PART) { asked++; continue; }
+    if (asked > run) {
+      const before = was.order.slice(run, asked), after = now.order.slice(run, asked);
+      if (before.some((key, k) => key !== after[k])) {
+        const held = new Set(before);
+        if (!after.every(key => held.delete(key))) return false;
+        moves.push([before.map(key => was.parts.get(key).live), after.map(key => was.parts.get(key).live)]);
+      }
+      run = asked;
+    }
+    if (a === b) continue;
+    if (a === HUD_PART || b === HUD_PART) return false;
+    const node = was.nodes[i];
+    if (!node?.isConnected || HUD_OTHER_ENTITY.test(b)) return false;
+    if (a[0] !== "<" && b[0] !== "<") { writes.push([node, null, hudUnescaped(b)]); continue; }
+    if (a[0] !== "<" || b[0] !== "<" || a[1] === "/" || b[1] === "/") return false;
+    const name = hudTagName(b);
+    if (name !== hudTagName(a) || /^(?:select|option|input|textarea)$/.test(name)) return false;
+    const had = hudAttributes(a), has = hudAttributes(b);
+    if (!had || !has) return false;
+    writes.push([node, had, has]);
+  }
+  for (const [key, part] of now.parts) {
+    const held = was.parts.get(key);
+    if (!held?.live.isConnected || !hudDifferences(held, part, writes, moves)) return false;
+    part.live = held.live; part.nodes = held.nodes;
+  }
+  return true;
+}
+// A tag's attributes by name, or null for a tag written any other way than
+// `name="value"` and bare names: a quote left open is a `>` inside a value.
+function hudAttributes(tag) {
+  const named = new Map();
+  const odd = tag.slice(1 + hudTagName(tag).length, -1).replace(/\s+([^\s"'=<>\/]+)(?:="([^"]*)")?(?=\s|$)/g, (_, name, value) => {
+    if (!named.has(name)) named.set(name, value ?? "");
+    return "";
+  });
+  return odd.trim() ? null : named;
+}
+// Bring `live` from the markup it was last given to `markup`. False, with
+// nothing written, when it is not known to hold `before` or the change is one
+// of shape. `within` is for a panel given what it holds, not its own tag.
+function hudWriteChanges(live, markup, before = null, within = false) {
+  const held = hudRemembered.get(live);
+  if (!held || (before !== null && held.markup !== before)) return false;
+  const now = hudParts(markup), writes = [], moves = [];
+  if (!now || !hudDifferences(held.root, now, writes, moves)) return false;
+  now.live = held.root.live; now.nodes = held.root.nodes;
+  for (const [node, had, has] of writes) {
+    if (had === null) { noteHudTextBeforeWrite(node); node.nodeValue = has; continue; }
+    for (const [name, value] of has)
+      if (had.get(name) !== value) node.setAttribute(name, hudUnescaped(value));
+    for (const name of had.keys())
+      if (!has.has(name) && !HUD_PATCH_KEEPS.has(name)) node.removeAttribute(name);
+  }
+  for (const [before, after] of moves) {
+    const parent = before[0].parentNode;
+    let next = before.at(-1).nextSibling;
+    for (let i = after.length - 1; i >= 0; i--) {
+      if (after[i].nextSibling !== next) parent.insertBefore(after[i], next);
+      next = after[i];
+    }
+  }
+  hudRemembered.set(live, {markup, root:now});
   return true;
 }

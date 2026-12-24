@@ -21,7 +21,7 @@ favor-bought-before-congress
 adaptive-and-diplomat-monuments
 
 # Statue of Liberty finisher chain (+4 DVP stepping over the Congress wall).
-diplo-seat-statue-harbor
+# Its Harbor claim, diplo-seat-statue-harbor-2, is in deploy/live-force-on.txt.
 diplo-seat-statue-civic-first
 diplo-seat-statue-is-the-finisher
 diplo-wonder-takes-skyscrapers

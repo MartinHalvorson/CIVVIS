@@ -38,7 +38,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32, u32, Pos) {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert_eq!(g.wdist(base, g.cities[&objective].pos), 11);
     assert_eq!(g.unit_attack_range(bomber), 10);

@@ -37,9 +37,7 @@ impl AdvancedAi {
 
     /// An empire-wide Science weight cannot distinguish production in a
     /// launch city from production elsewhere. Price the marginal turns saved
-    /// at this route's origin, including work already invested and the local
-    /// project multiplier. Existing routes are already in city_yields, so
-    /// successive Traders see diminishing returns.
+    /// at this route's origin: see [`Self::route_turns_saved_premium`].
     pub(super) fn trade_production_to_launch_premium(
         &self,
         g: &Game,
@@ -47,14 +45,46 @@ impl AdvancedAi {
         origin: Option<u32>,
         yields: Yields,
     ) -> f64 {
-        if !self.trade_production_to_launch
-            || !g.victory_conditions.science
-            || yields.production <= 0.0
+        if !self.trade_production_to_launch || !g.victory_conditions.science {
+            return 0.0;
+        }
+        let Some(city) = origin else {
+            return 0.0;
+        };
+        let Some(item) = Self::city_building_spaceport_or_launch(g, pid, city) else {
+            return 0.0;
+        };
+        // Building the Spaceport itself has no space-project multiplier yet, so
+        // allow a wider standard horizon than an individual launch project.
+        let base_horizon = match item {
+            Item::District { .. } => 60.0,
+            _ => 30.0,
+        };
+        self.route_turns_saved_premium(g, pid, city, &item, yields, base_horizon)
+    }
+
+    /// Route value for each standard turn a route's Production takes off
+    /// `item`, the long build at the head of `cid`, including work already
+    /// invested and the local project multiplier. Existing routes are already
+    /// in `city_yields`, so successive Traders see diminishing returns. Zero
+    /// for a city of another player, one losing Loyalty or under attack, a seat
+    /// going broke, or a build that would not land within `base_horizon`
+    /// standard turns even with the route.
+    pub(super) fn route_turns_saved_premium(
+        &self,
+        g: &Game,
+        pid: usize,
+        cid: u32,
+        item: &Item,
+        yields: Yields,
+        base_horizon: f64,
+    ) -> f64 {
+        if yields.production <= 0.0
             || (g.players[pid].gold_per_turn < 0.0 && g.players[pid].gold < 100.0)
         {
             return 0.0;
         }
-        let Some(city) = origin.and_then(|id| g.cities.get(&id)) else {
+        let Some(city) = g.cities.get(&cid) else {
             return 0.0;
         };
         if city.owner != pid
@@ -63,21 +93,12 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let Some(item) = Self::city_building_spaceport_or_launch(g, pid, city.id) else {
-            return 0.0;
-        };
         let production = g.city_yields(city.id).production;
-        let multiplier = g.item_prod_mult(pid, city.id, Some(&item));
-        let remaining = g.item_remaining_cost_for_city(pid, city.id, &item);
+        let multiplier = g.item_prod_mult(pid, city.id, Some(item));
+        let remaining = g.item_remaining_cost_for_city(pid, city.id, item);
         if production <= 0.0 || multiplier <= 0.0 || remaining <= 0.0 {
             return 0.0;
         }
-        // Building the Spaceport itself has no space-project multiplier yet, so
-        // allow a wider standard horizon than an individual launch project.
-        let base_horizon = match item {
-            Item::District { .. } => 60.0,
-            _ => 30.0,
-        };
         let horizon = g.game_speed.scale(base_horizon).min(if g.max_turns > 0 {
             g.max_turns.saturating_sub(g.turn) as f64
         } else {
@@ -87,7 +108,7 @@ impl AdvancedAi {
         // model may not reproduce. Anchor there when available, and estimate
         // the new duration from the proportional change in origin production.
         let (without_route, with_route) = if let Some(turns) = g
-            .host_production_turns(city.id, &item)
+            .host_production_turns(city.id, item)
             .filter(|turns| turns.is_finite() && *turns > 0.0)
         {
             (

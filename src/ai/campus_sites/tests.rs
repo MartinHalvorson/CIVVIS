@@ -52,13 +52,11 @@ fn equal_sites_and_small_adjacency_gaps_can_move_outside_the_first_ring() {
             g.map.tiles.get_mut(&AT_RISK).unwrap().hills = true;
         }
         assert_eq!(
-            g.district_site_yields(crate::name!("campus"), AT_RISK)
-                .science,
+            g.district_yields(crate::name!("campus"), AT_RISK).science,
             near as f64
         );
         assert_eq!(
-            g.district_site_yields(crate::name!("campus"), SHELTERED)
-                .science,
+            g.district_yields(crate::name!("campus"), SHELTERED).science,
             far as f64
         );
         assert_eq!(pick(&g, cid), SHELTERED);

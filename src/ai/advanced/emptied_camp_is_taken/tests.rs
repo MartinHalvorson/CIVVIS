@@ -214,7 +214,6 @@ fn the_battle_plan_takes_the_empty_camp_before_its_positions() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 0,
-        rush: false,
     };
     for on in [true, false] {
         let (mut game, camp, warrior) = empty_camp_beside_a_warrior(91_215);

@@ -85,8 +85,8 @@ use super::city_campaign::NeighbourAppraisal;
 use super::siege_train::SiegeStage;
 use super::{
     AdvancedAi, BasicAi, ForceDomain, ForceGroup, ForcePosture, GrandStrategy, StrategicPlan,
-    UnitDoctrine, VictoryTarget, BASTION_PRESSURE, BELIEF_PRESSURE_HORIZON,
-    BORDER_PARITY_CONTACT_RADIUS, THREAT_RELIEF_RADIUS,
+    UnitDoctrine, VictoryTarget, BASTION_PRESSURE, BORDER_PARITY_CONTACT_RADIUS,
+    THREAT_RELIEF_RADIUS,
 };
 use crate::game::{effective_strength, Game};
 use crate::think;
@@ -98,8 +98,6 @@ mod native_breached_capital_clock;
 mod native_capital_siege_pair;
 mod native_duel_robot_pressure;
 mod recovery_capital_contact;
-/// `reserve-marches-to-the-short-defence`: see the module.
-mod reserve_marches_to_the_short_defence;
 
 /// A Defend row's requirement is the hostile strength within
 /// How far, in land steps, a siege rally is searched for from its force.
@@ -281,44 +279,6 @@ pub const DEFEND_MARGIN: f64 = 1.2;
 pub const BREAKER_GUNS_MAX: usize = 3;
 /// A Siege row's requirement is the campaign bill times this.
 pub const SIEGE_MARGIN: f64 = 1.25;
-/// `siege-ranged-floor`: the ranged bodies a Siege row asks for whatever its
-/// bill. The bill prices the defenders, not the city: live King
-/// 2026-10-03T115745Z sieged unwalled Pest on a bill of 31-79 with two to
-/// four bodies while ten held in reserve at home, landed one Archer shot a
-/// turn (11-14 damage, below the city's heal), and Pest walled at turn 78
-/// with the city at 183 of 200. Three shooters out-damage the heal.
-pub const SIEGE_RANGED_FLOOR: usize = 3;
-/// `siege-ranged-floor`: the field bodies a Siege row asks for, the shooters
-/// and a melee taker with a spare.
-pub const SIEGE_BODY_FLOOR: usize = 5;
-/// `capital-keeps-its-defender-3`: a stronger major's soldier this close to
-/// an early city at peace is a threat to it (the surprise armies of 11-05
-/// parked one to four tiles out before declaring).
-pub const SURPRISE_TILES: i32 = 4;
-
-/// `capital-keeps-its-defender-2`: a Defend force below this share of the
-/// local hostile strength holds its city instead of engaging in the field.
-pub const DEFEND_HOLD_RATIO: f64 = 0.5;
-
-/// `capital-keeps-its-defender-2`: the first this many cities we founded —
-/// the operator's early_city_lost restart reads the same three.
-pub const EARLY_CITIES: usize = 3;
-
-/// `capital-keeps-its-defender-2`: the first [`EARLY_CITIES`] cities `pid`
-/// founded and still holds — its own cities never captured, lowest id first
-/// (ids grow with founding).
-pub(super) fn early_cities(g: &Game, pid: usize) -> Vec<u32> {
-    let mut founded: Vec<u32> = g
-        .cities
-        .values()
-        .filter(|city| city.original_owner == pid && city.captured_from.is_none())
-        .map(|city| city.id)
-        .collect();
-    founded.sort_unstable();
-    founded.truncate(EARLY_CITIES);
-    founded.retain(|cid| g.cities[cid].owner == pid);
-    founded
-}
 
 /// A camp's requirement is its guard's strength times this.
 pub const CAMP_MARGIN: f64 = 1.5;
@@ -351,7 +311,7 @@ pub const CAMP_VALUE: f64 = 120.0;
 /// A Deter row is worth this share of the contact city.
 pub const DETER_SHARE: f64 = 0.3;
 /// Deter the strongest bordering major while our power is under this share
-/// of theirs — `border_parity`'s own ratio.
+/// of theirs — `BORDER_PARITY_RATIO`.
 pub const DETER_POWER_RATIO: f64 = 0.8;
 /// The arrival factor per turn late.
 pub const LATE_FACTOR: f64 = 0.7;
@@ -772,19 +732,6 @@ pub(super) fn breaker_guns_wanted(city: &crate::game::City) -> usize {
         .clamp(1, BREAKER_GUNS_MAX)
 }
 
-/// `breakers-stay-with-the-siege`: whether a walled Siege row on the board
-/// asks for guns. While one does, a siege gun is the walls' breaker and
-/// nothing else: a Defend, Relieve, Destroy, Escort or camp row takes it as
-/// strength and a body, and a gun is the weakest body there is. Live King
-/// civvis-20261005T024614Z (game 94) fielded Catapults at turn 103
-/// ("Reinforcing the campaign with catapult | the front at (11, 21) is 12
-/// tiles away") that went to the Guayaquil anvil and the heal rotations at
-/// (18-23, 29-31) while Lisbon's siege held for "a wall-breaker on its way".
-fn breaker_rows_ask(rows: &[Objective]) -> bool {
-    rows.iter()
-        .any(|row| row.kind == ObjectiveKind::Siege && row.requirement.siege > 0)
-}
-
 /// A unit's production cost at its hit points, in hammers.
 fn unit_value(g: &Game, uid: u32) -> f64 {
     let unit = &g.units[&uid];
@@ -987,7 +934,7 @@ impl AdvancedAi {
     /// Our field units: military and support, land and sea, not air, not a
     /// scout with somewhere to explore except one admitted for a capital
     /// hunt, not a guard bound to a settler, not a member of the crossing in
-    /// hand under `amphibious-siege-train-2`, not a Religion founder's
+    /// hand under `amphibious-siege-train-3`, not a Religion founder's
     /// charting ship.
     pub(super) fn board_pool(&self, g: &Game, pid: usize) -> Vec<u32> {
         // A free explorer can do the capital hunt itself. Excluding every
@@ -1000,7 +947,6 @@ impl AdvancedAi {
                 .player_unit_ids(pid)
                 .into_iter()
                 .filter(|uid| self.distance_scout_available(g, pid, *uid))
-                .filter(|uid| !self.amphibious_locked(*uid))
                 .filter(|uid| f64::from(g.units[uid].hp) > self.base.w.withdraw_hp + 10.0)
                 .min_by_key(|uid| (g.wdist(g.units[uid].pos, row.at), *uid)),
         });
@@ -1020,7 +966,6 @@ impl AdvancedAi {
                         && self.base.has_exploration_target(g, pid, *uid)
                         && capital_scout != Some(*uid))
                     && !self.guard_is_reserved_for_civilian(*uid)
-                    && !self.amphibious_locked(*uid)
                     && (unit.linked_to.is_none()
                         || super::siege_train::linked_support_carrier(g, *uid))
             })
@@ -1081,36 +1026,8 @@ impl AdvancedAi {
         (lost > 0.0).then_some(lost)
     }
 
-    /// `city-under-fire-ranks-first`: our city `cid` is under fire. It is
-    /// damaged (hit points or walls), the board has read it losing health
-    /// within the last three turns (`damage_rate` keeps a rate until the city
-    /// goes three turns unstruck), and an observed hostile soldier stands
-    /// within [`CAPITAL_DEFENSE_CONTACT`]. False with the gene off.
-    pub(super) fn city_under_fire(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        visible: &crate::world::TileBits,
-    ) -> bool {
-        if !self.city_under_fire_ranks_first {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid) else {
-            return false;
-        };
-        city.owner == pid
-            && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city))
-            && self
-                .objective_board_state
-                .damage_rate
-                .get(&cid)
-                .is_some_and(|rate| *rate > 0.0)
-            && self.capital_defense_contact(g, pid, city.pos, visible)
-    }
-
     /// Hostile military strength within `radius` of `at`, visible in the
-    /// turn-start frame, with the remembered term the belief arm adds.
+    /// turn-start frame.
     fn hostile_strength_near(
         &self,
         g: &Game,
@@ -1119,27 +1036,16 @@ impl AdvancedAi {
         radius: i32,
         visible: &crate::world::TileBits,
     ) -> f64 {
-        let seen: f64 = g
-            .units
+        g.units
             .values()
             .filter(|unit| unit.owner != pid && g.is_at_war(pid, unit.owner))
             .filter(|unit| g.rules.units[unit.kind].class == "military")
             .filter(|unit| g.wdist(unit.pos, at) <= radius)
             .filter(|unit| self.observed(g, pid, visible, unit))
             .map(|unit| effective_strength(g.unit_strength(unit, false), unit.hp))
-            .sum();
-        let remembered = if self.belief_pressure {
-            self.belief.remembered_hidden_military_threat(
-                g,
-                pid,
-                at,
-                radius,
-                BELIEF_PRESSURE_HORIZON,
-            )
-        } else {
-            0.0
-        };
-        seen + remembered
+            // From +0.0, as the sum with the memory term it once carried
+            // was: an empty `sum()` is -0.0.
+            .fold(0.0, |total, strength| total + strength)
     }
 
     /// Visible hostile military units clustered into forces: single linkage
@@ -1223,13 +1129,7 @@ impl AdvancedAi {
         if our_cities.is_empty() {
             return None;
         }
-        let at_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_barbarian
-                && !player.is_minor
-                && g.is_at_war(pid, player.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if at_war {
             return None;
         }
@@ -1242,8 +1142,7 @@ impl AdvancedAi {
             }
             let player = &g.players[owner];
             if !player.alive
-                || player.is_barbarian
-                || player.is_minor
+                || !player.is_major()
                 || g.same_team(pid, owner)
                 || !g.has_met(pid, owner)
             {
@@ -1297,21 +1196,16 @@ impl AdvancedAi {
             Self::campaign_strength_of(g, &army) / army.len() as f64
         };
         let bill = self.campaign_city_requirement(g, pid, cid, &appraisal, average_body);
-        let (ranged, bodies) = if self.siege_ranged_floor {
-            (SIEGE_RANGED_FLOOR, SIEGE_BODY_FLOOR)
-        } else {
-            (0, 0)
-        };
         ForceNeed {
             strength: bill.strength * SIEGE_MARGIN,
             melee: 1,
-            ranged,
+            ranged: 0,
             siege: if self.siege_needs_a_breaker {
                 breaker_guns_wanted(city)
             } else {
                 usize::from(city.wall_hp > 0)
             },
-            bodies,
+            bodies: 0,
         }
     }
 
@@ -1346,11 +1240,7 @@ impl AdvancedAi {
                 turn,
                 center: city.hp.max(0),
                 walls: city.wall_hp.max(0),
-                native_wall_capacity: if self.city_under_fire_ranks_first {
-                    g.observed_city_max_wall_hp.get(cid).copied()
-                } else {
-                    None
-                },
+                native_wall_capacity: g.observed_city_max_wall_hp.get(cid).copied(),
             };
             let health = sample.combined();
             let rate = self
@@ -1364,7 +1254,7 @@ impl AdvancedAi {
                 self.objective_board_state.damage_rate.remove(cid);
             }
             self.objective_board_state.city_health.insert(*cid, sample);
-            let danger = self.city_pressure_with_belief(g, pid, *cid, visible);
+            let danger = Self::city_pressure_with_visibility(g, pid, *cid, visible);
             // `capital-defense-holds`: a damaged city with a hostile beside it
             // keeps its row through the pressure gate, and a capital we hold
             // with a hostile beside it, damaged or pressed, is an urgent
@@ -1376,32 +1266,11 @@ impl AdvancedAi {
                 && (city.hp < super::CITY_MAX_HP || city.wall_hp < g.city_max_wall_hp(city));
             let contact = adjacent_contact
                 || (damaged && self.native_recovery_capital_contact(g, pid, plan, *cid, visible));
-            // `city-under-fire-ranks-first`: a city losing health with a
-            // hostile beside it keeps its row through the pressure gate. Off,
-            // `under_fire` reads false.
-            let under_fire = self.city_under_fire(g, pid, *cid, visible);
             let breached_capital = Self::native_breached_capital_has_taker(g, pid, *cid);
-            // `capital-keeps-its-defender-2`: an early city with a hostile
-            // soldier in relief range has its row before the pressure gate.
-            let early_defence =
-                self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3;
-            let early = early_defence && early_cities(g, pid).contains(cid);
-            let early_threat = early
-                && self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible) > 0.0;
-            // `capital-keeps-its-defender-3`: a stronger major's soldier
-            // parked within SURPRISE_TILES of an early city at peace.
-            let surprise = if early && self.capital_keeps_its_defender_3 {
-                self.surprise_strength_near(g, pid, *pos)
-            } else {
-                (0.0, 0.0)
-            };
-            let early_threat = early_threat || surprise.0 > 0.0;
             let capital_screen = screened_capital == Some(*cid);
             let guarded = duel_guard == Some(*cid);
             if danger < BASTION_PRESSURE
                 && !(contact && damaged)
-                && !under_fire
-                && !early_threat
                 && !capital_screen
                 && !breached_capital
                 && !guarded
@@ -1411,9 +1280,7 @@ impl AdvancedAi {
             let capital_under_attack =
                 city.is_capital && contact && (damaged || danger >= BASTION_PRESSURE);
             defended.insert(*cid);
-            // `capital-keeps-its-defender-3`: the parked strength counts.
-            let hostile = self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible)
-                + surprise.1;
+            let hostile = self.hostile_strength_near(g, pid, *pos, THREAT_RELIEF_RADIUS, visible);
             // `capital-defense-holds`: a damaged city answers for only the
             // share of its strength its hit points still hold. Bogota at 20
             // of 200 subtracted its full strength and asked for 24, two
@@ -1436,12 +1303,7 @@ impl AdvancedAi {
             };
             let deadline = match self.objective_board_state.damage_rate.get(cid) {
                 Some(rate) if *rate > 0.0 => {
-                    // `city-under-fire-ranks-first`: a city that falls before
-                    // our next turn is due in one turn, not two. Live Emperor
-                    // civvis-20261014T204453Z t51-52: Guayaquil at 32 and 20
-                    // of 200 read deadline 2, the same as Bogota untouched.
-                    let floor = if under_fire { 1 } else { DEFEND_DEADLINE_FLOOR };
-                    ((f64::from(health) / rate).ceil() as u32).max(floor)
+                    ((f64::from(health) / rate).ceil() as u32).max(DEFEND_DEADLINE_FLOOR)
                 }
                 _ => {
                     // Not yet hit: the turns the nearest hostile needs to
@@ -1483,11 +1345,7 @@ impl AdvancedAi {
                 land: true,
                 sea: false,
                 label: city.name.clone(),
-                urgent: breached_capital
-                    || capital_under_attack
-                    || under_fire
-                    || capital_screen
-                    || self.first_capital_defense_is_urgent(g, pid, *cid, plan),
+                urgent: breached_capital || capital_under_attack || capital_screen,
             });
             // Relieve: what the units within reach cannot supply.
             let local: f64 = pool
@@ -1675,7 +1533,7 @@ impl AdvancedAi {
             let Some(city) = g.cities.get(&cid) else {
                 continue;
             };
-            let state = if self.siege_train {
+            let state = if self.siege_train_on() {
                 match self.sieges.get(&cid).map(|siege| siege.stage) {
                     Some(SiegeStage::Stage) => RowState::Staging,
                     Some(SiegeStage::Invest) => RowState::Investing,
@@ -1834,27 +1692,20 @@ impl AdvancedAi {
                 urgent: false,
             });
         }
-
-        // ClearCamp: camps within reach of a city, early.
-        // `home-war-calls-off-the-camp`: no camp is chased while a major's
-        // army stands at a city whose Defend row is short. `false` with the
-        // gene off. See `advanced/home_war_calls_off_the_camp.rs`.
-        let home_war = self.home_war_calls_off_the_camps(g, pid, &rows, visible);
-        if !arena && !home_war && turn < g.standard_duration(CAMP_TURN_LIMIT) {
+        if !arena && turn < g.standard_duration(CAMP_TURN_LIMIT) {
             // `camps-close-the-age`: a seat a camp or two short of a Normal
             // Age raises every ClearCamp row, asks two bodies of each, and
             // dates them to the era's end. See `advanced/camps_close_the_age.rs`.
             let camp_age = self.camp_age_short(g, pid).is_some();
             // `camps-close-the-age-2`: the party brings a shooter and a wider
             // margin.
-            let camp_age_armed =
-                camp_age && (self.camps_close_the_age_2 || self.camps_close_the_age_3);
+            let camp_age_armed = camp_age && self.camps_close_the_age_3;
             let camp_age_deadline = camp_age.then(|| self.camp_age_deadline(g)).flatten();
             for camp in g.barb_camps.keys() {
                 let home = our_cities
                     .iter()
                     .any(|(_, pos)| g.wdist(*pos, *camp) <= CAMP_RADIUS);
-                if !home || self.base.camp_is_a_neighbours_problem(g, pid, *camp) {
+                if !home {
                     continue;
                 }
                 // `camp-stall-goes-home`: a party that stood beside this camp
@@ -2121,249 +1972,6 @@ impl AdvancedAi {
         rows
     }
 
-    /// `city-under-fire-ranks-first`: every Defend row of a city under fire
-    /// (see [`Self::city_under_fire`]) ahead of every other row, keeping the
-    /// ranked order within each group. The shipped order is value over
-    /// deadline, and both a quiet city's reach deadline and a burning city's
-    /// health deadline floor at two turns, so the larger city always won:
-    /// live Emperor civvis-20261014T204453Z t48-52, Defend Guayaquil (value
-    /// 160, the only city hit, 200 to 20 health) ranked under Defend Bogota
-    /// (463, untouched, no hostile within four) and Defend Quito (295), drew
-    /// no force or one body, and Guayaquil fell to Cardiff at t52 and was
-    /// razed. In 170 live runs from 10-13, 78 of 201 cities lost had their
-    /// Defend row under a manned row of an undamaged city in the last three
-    /// boards. Moving a Defend up keeps its Relieve after it and every urgent
-    /// defense above offense, so the dependency and urgency rules still hold.
-    fn city_under_fire_first(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &crate::world::TileBits,
-        rows: &mut Vec<Objective>,
-    ) {
-        let burning: BTreeSet<ObjectiveKey> = rows
-            .iter()
-            .filter_map(|row| match row.key {
-                ObjectiveKey::Defend(cid) if self.city_under_fire(g, pid, cid, visible) => {
-                    Some(row.key)
-                }
-                _ => None,
-            })
-            .collect();
-        if burning.is_empty() {
-            return;
-        }
-        let passed: Vec<String> = rows
-            .iter()
-            .take_while(|row| !burning.contains(&row.key))
-            .filter(|row| row.kind == ObjectiveKind::Defend)
-            .map(|row| row.label.clone())
-            .collect();
-        Self::rows_first(rows, &burning);
-        if passed.is_empty() {
-            return;
-        }
-        for row in rows.iter().filter(|row| burning.contains(&row.key)) {
-            let ObjectiveKey::Defend(cid) = row.key else {
-                continue;
-            };
-            let city = &g.cities[&cid];
-            let rate = self
-                .objective_board_state
-                .damage_rate
-                .get(&cid)
-                .copied()
-                .unwrap_or(0.0);
-            think!(self.journal(), Military, Decision,
-                "{} is under fire: its defense ranks first", row.label;
-                "city-under-fire-ranks-first: {} of {} health and {} of {} walls, losing {:.0} a turn with a hostile within {}; ahead of Defend {}",
-                city.hp.max(0), super::CITY_MAX_HP, city.wall_hp.max(0), g.city_max_wall_hp(city),
-                rate, CAPITAL_DEFENSE_CONTACT, passed.join(", "));
-        }
-    }
-
-    /// `capital-keeps-its-defender`: our capital's Defend row, when the board
-    /// has one, becomes urgent and ranks first. Live Lv 7 Immortal Standard
-    /// 11-04: in 4 of the 5 capitals lost before turn 100 the capital held no
-    /// soldier of ours within a tile for the 1-4 turns before it fell, while
-    /// its Defend row stood on the board unserved behind a secondary city
-    /// under fire, a settler's Escort and a Recon (190341Z t44: "Defend
-    /// Bogota, value 60, need 76, no force"). Urgency alone holds back only
-    /// offensive rows, and the allocation serves rows in rank order, so the
-    /// row must lead. Its Relieve follows it as before (a dependency). With
-    /// the gene off nothing is read.
-    pub(super) fn capital_defend_first(&mut self, g: &Game, pid: usize, rows: &mut Vec<Objective>) {
-        let Some(index) = rows.iter().position(|row| match row.key {
-            ObjectiveKey::Defend(cid) => g
-                .cities
-                .get(&cid)
-                .is_some_and(|city| city.owner == pid && city.is_capital),
-            _ => false,
-        }) else {
-            return;
-        };
-        rows[index].urgent = true;
-        if index == 0 {
-            return;
-        }
-        let passed: Vec<String> = rows[..index]
-            .iter()
-            .map(|row| format!("{} {}", row.kind.as_str(), row.label))
-            .collect();
-        let row = rows.remove(index);
-        let label = row.label.clone();
-        rows.insert(0, row);
-        think!(self.journal(), Military, Decision,
-            "{} keeps its defender: the capital's defense ranks first", label;
-            "capital-keeps-its-defender: ahead of {}", passed.join(", "));
-    }
-
-    /// `capital-keeps-its-defender-2`: the Defend rows of the first
-    /// [`EARLY_CITIES`] cities we founded go ahead of every other row,
-    /// urgent, ordered among themselves by risk — the visible hostile
-    /// strength in relief range over the city's own strength at its health,
-    /// highest first. Version one put the capital first and, at Deity under
-    /// the early_city_lost restart, stripped the second and third cities
-    /// that then fell while the capital never did.
-    pub(super) fn early_cities_defend_first(
-        &mut self,
-        g: &Game,
-        pid: usize,
-        visible: &crate::world::TileBits,
-        rows: &mut Vec<Objective>,
-    ) {
-        let early = early_cities(g, pid);
-        let mut lead: Vec<(f64, Objective)> = Vec::new();
-        let mut rest: Vec<Objective> = Vec::new();
-        for row in std::mem::take(rows) {
-            match row.key {
-                ObjectiveKey::Defend(cid) if early.contains(&cid) => {
-                    let city = &g.cities[&cid];
-                    let health = f64::from(city.hp.max(1)) / f64::from(super::CITY_MAX_HP);
-                    let own = (g.city_strength(cid) * health).max(1.0);
-                    let surprise = if self.capital_keeps_its_defender_3 {
-                        self.surprise_strength_near(g, pid, city.pos).1
-                    } else {
-                        0.0
-                    };
-                    let hostile =
-                        self.hostile_strength_near(g, pid, city.pos, THREAT_RELIEF_RADIUS, visible)
-                            + surprise;
-                    lead.push((hostile / own, row));
-                }
-                _ => rest.push(row),
-            }
-        }
-        if lead.is_empty() {
-            *rows = rest;
-            return;
-        }
-        lead.sort_by_shared(|(a, row_a), (b, row_b)| {
-            b.total_cmp(a).then_with(|| row_a.key.cmp(&row_b.key))
-        });
-        let order: Vec<String> = lead
-            .iter()
-            .map(|(risk, row)| format!("{} {risk:.2}", row.label))
-            .collect();
-        for (_, row) in &mut lead {
-            row.urgent = true;
-        }
-        *rows = lead.into_iter().map(|(_, row)| row).chain(rest).collect();
-        think!(self.journal(), Military, Decision,
-            "The early cities' defense ranks first: {}", order.join(", ");
-            "capital-keeps-its-defender-2: risk = hostile strength in relief range over the city's own at its health; losing any of the first {EARLY_CITIES} cities ends the game");
-    }
-
-    /// `capital-keeps-its-defender-3`: the visible soldiers of stronger
-    /// majors we are at peace with near `at` — `(within SURPRISE_TILES,
-    /// within THREAT_RELIEF_RADIUS)`, each as its effective strength. The
-    /// first reading gates an early city's Defend row; the second enters the
-    /// row's need and the early cities' risk. A major already at war with
-    /// us is the at-war reading's, not this one's.
-    pub(super) fn surprise_strength_near(&self, g: &Game, pid: usize, at: Pos) -> (f64, f64) {
-        let mut close = 0.0;
-        let mut relief = 0.0;
-        // `four-faces-bars-the-surprise`: the same list with the gene off.
-        for uid in self.base.surprise_soldiers(g, pid) {
-            let unit = &g.units[&uid];
-            if g.is_at_war(pid, unit.owner) {
-                continue;
-            }
-            let distance = g.wdist(unit.pos, at);
-            let strength = effective_strength(g.unit_strength(unit, false), unit.hp);
-            if distance <= SURPRISE_TILES {
-                close += strength;
-            }
-            if distance <= THREAT_RELIEF_RADIUS {
-                relief += strength;
-            }
-        }
-        (close, relief)
-    }
-
-    /// `capital-keeps-its-defender-2`: a Defend force below
-    /// [`DEFEND_HOLD_RATIO`] of the local hostile strength holds its city —
-    /// city strength, walls and the city's strike — instead of engaging the
-    /// threat in the field. Live Lv 8 Deity Korea (-af's trace): Defend
-    /// forces engaged at local strength 0.06-0.25 outside the city in four
-    /// early-city losses; 210549Z sent Yangsan's only unit five tiles out at
-    /// 0.15 and 0.06, and the empty city fell at turn 27. A Relieve force
-    /// still marches. Off on an arena (nothing stands still there).
-    pub(super) fn defend_holds_when_outclassed(
-        &self,
-        arena: bool,
-        kind: Option<ObjectiveKind>,
-        local_strength_ratio: f64,
-    ) -> bool {
-        (self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3)
-            && !arena
-            && kind == Some(ObjectiveKind::Defend)
-            && local_strength_ratio < DEFEND_HOLD_RATIO
-    }
-
-    /// Keep the last local melee body of an early city's existing Defend
-    /// force under version three. Urgency may move its surplus to another
-    /// city, but not erase the melee floor of a lower-ranked defense.
-    fn early_city_keeps_last_melee(
-        &self,
-        g: &Game,
-        pid: usize,
-        uid: u32,
-        force: &TaskForce,
-        facts: &BTreeMap<u32, UnitFacts>,
-    ) -> bool {
-        if !self.capital_keeps_its_defender_3 || g.is_arena() || force.domain != ForceDomain::Land {
-            return false;
-        }
-        let ObjectiveKey::Defend(cid) = force.objective_key else {
-            return false;
-        };
-        if !early_cities(g, pid).contains(&cid) {
-            return false;
-        }
-        let city = &g.cities[&cid];
-        let local_melee = |id: &u32| {
-            facts
-                .get(id)
-                .is_some_and(|unit| unit.melee && !unit.recon && g.wdist(unit.pos, city.pos) <= 1)
-        };
-        local_melee(&uid)
-            && !force
-                .units
-                .iter()
-                .any(|other| *other != uid && local_melee(other))
-    }
-
-    /// Move the rows keyed in `first` ahead of the rest, each group in its
-    /// existing order.
-    fn rows_first(rows: &mut Vec<Objective>, first: &BTreeSet<ObjectiveKey>) {
-        let (mut lead, rest): (Vec<Objective>, Vec<Objective>) = std::mem::take(rows)
-            .into_iter()
-            .partition(|row| first.contains(&row.key));
-        lead.extend(rest);
-        *rows = lead;
-    }
-
     /// Rank the rows: value over deadline, an urgent Defend above every
     /// offensive row, and no row above one it depends on.
     fn rank_rows(
@@ -2442,18 +2050,6 @@ impl AdvancedAi {
         let screened_capital = robot_threatened_capital.or(siege_pair);
         let mut rows = self.board_rows(g, pid, plan, &visible, &pool, screened_capital);
         Self::rank_rows(g, &mut rows, &pool, &facts);
-        if self.city_under_fire_ranks_first {
-            self.city_under_fire_first(g, pid, &visible, &mut rows);
-        }
-        // `capital-keeps-its-defender`: after every other reordering, so a
-        // secondary city under fire ranks behind the capital.
-        if self.capital_keeps_its_defender {
-            self.capital_defend_first(g, pid, &mut rows);
-        }
-        // `capital-keeps-its-defender-2`: the early cities first, by risk.
-        if self.capital_keeps_its_defender_2 || self.capital_keeps_its_defender_3 {
-            self.early_cities_defend_first(g, pid, &visible, &mut rows);
-        }
         // `safe-capital-yields-the-falling-city`: after the capital's
         // promotion, before the native screens (which still put a capital
         // they see threatened first). A no-op with the gene off.
@@ -2479,21 +2075,6 @@ impl AdvancedAi {
             .collect();
         for force in &mut forces {
             force.units.retain(|uid| pool_set.contains(uid));
-        }
-        // `breakers-stay-with-the-siege`: see `breaker_rows_ask`. A gun last
-        // turn's board sent elsewhere comes back to the pool for the siege.
-        let breakers_stay = self.breakers_stay_with_the_siege && breaker_rows_ask(&rows);
-        if breakers_stay {
-            for force in &mut forces {
-                if !matches!(
-                    force.objective_key,
-                    ObjectiveKey::Siege(_) | ObjectiveKey::Reserve
-                ) {
-                    force
-                        .units
-                        .retain(|uid| !facts.get(uid).is_some_and(|unit| unit.siege));
-                }
-            }
         }
         // Match forces to rows: by key, a Destroy by where it was aimed, the
         // Reserve always.
@@ -2615,21 +2196,9 @@ impl AdvancedAi {
                         }
                         if unit.recon
                             && row.kind != ObjectiveKind::Recon
-                            && ((row.requirement.strength > 0.0 && unit.strength < 15.0)
-                                // `early-conquest-opening`: the opening's eyes
-                                // take no fight at all. Live King
-                                // 2026-10-03T081800Z: a "Destroy 1 of scout"
-                                // row recruited our Scout at turns 5 and 28 --
-                                // non-lethal swings that left it at 42 and 10
-                                // health -- and no rival city was seen before
-                                // turn 67, past the opening's deadline.
-                                || self.early_conquest_opening)
+                            && (row.requirement.strength > 0.0 && unit.strength < 15.0)
                         {
                             // A scout is not a body for a fight.
-                            continue;
-                        }
-                        // See `breaker_rows_ask`.
-                        if breakers_stay && unit.siege && row.kind != ObjectiveKind::Siege {
                             continue;
                         }
                         let distance = g.wdist(unit.pos, row.at);
@@ -2649,13 +2218,6 @@ impl AdvancedAi {
                         {
                             continue;
                         }
-                        // `opening-force-keeps-its-members`: the same rule for
-                        // the undeclared opening's strike force, which has no
-                        // row of its own and gathers as the Reserve. Live King
-                        // civvis-20261004T070716Z (game 49) had all six bodies
-                        // by turn 30; a ClearCamp row and Destroy rows against
-                        // raiders kept four at home, and Kyoto's opening
-                        // released at turn 40 with two at the rally.
                         if !row.urgent
                             && matches!(
                                 row.kind,
@@ -2666,8 +2228,7 @@ impl AdvancedAi {
                             && distance > SIEGE_MEMBER_STRIKE_REACH
                             // `edge-unit-takes-the-soft-city`: its mustering
                             // force too. `false` with that gene off.
-                            && (self.conquest_force_member(*uid)
-                                || self.edge_unit_force_member(g, *uid))
+                            && self.edge_unit_force_member(g, *uid)
                         {
                             continue;
                         }
@@ -2703,12 +2264,6 @@ impl AdvancedAi {
                             }
                             let there = &forces[current];
                             if there.objective_key != ObjectiveKey::Reserve {
-                                // Native Korea 20261105T062514Z t33: urgent
-                                // Jinju took the capital's last Warrior; its
-                                // Defend row became "no force" and it fell t41.
-                                if self.early_city_keeps_last_melee(g, pid, *uid, there, &facts) {
-                                    continue;
-                                }
                                 // What the unit is worth where it stands: its
                                 // contribution to what its row would lack
                                 // without it.
@@ -2777,22 +2332,6 @@ impl AdvancedAi {
             if let Some(row) = rows.iter().find(|row| row.key == force.objective_key) {
                 force.aimed_at = row.at;
             }
-        }
-        // `reserve-marches-to-the-short-defence`: a Defend row still short
-        // takes the Reserve's soldiers from beyond six. Empty when off.
-        for (label, count) in self.reserve_marches_to_the_short_defence(
-            g,
-            &rows,
-            &pool,
-            &facts,
-            &mut forces,
-            &mut assignment,
-            &mut next_id,
-        ) {
-            think!(self.journal(), Military, Decision,
-                "The Reserve marches to Defend {label}";
-                "reserve-marches-to-the-short-defence: the row was short after the allocation, so {count} Reserve soldier(s) within {} tiles join it",
-                reserve_marches_to_the_short_defence::RESERVE_MARCH_REACH);
         }
         // On an arena nothing is coming and there is nothing to hold, so the
         // army is one force per domain, aimed at the top-ranked row — the
@@ -3204,7 +2743,7 @@ impl AdvancedAi {
         };
         let owner = g.cities.get(&cid)?.owner;
         let rival = g.players.get(owner)?;
-        if rival.is_minor || rival.is_barbarian || !g.is_at_war(pid, owner) {
+        if !rival.is_major() || !g.is_at_war(pid, owner) {
             return None;
         }
         if let Some(index) = forces
@@ -3233,15 +2772,6 @@ impl AdvancedAi {
         if let Some(row) = rows.iter().find(|row| row.kind == ObjectiveKind::Deter) {
             return row.at;
         }
-        // See `early-conquest-opening`: the strike force has no row of its own
-        // before the war, so it falls into the leftovers and held the Reserve
-        // at home -- live King 2026-10-01T022028Z had all six reserved bodies
-        // trained by turn 28 and released the opening on turn 40 "before the
-        // force ever assembled" with every one of them inside the home ring.
-        // While the opening gathers, the Reserve gathers at its rally.
-        if let Some(rally) = self.conquest_staging_rally(g) {
-            return rally;
-        }
         // `edge-unit-takes-the-soft-city`: the same while its force musters
         // at the soft city. `None` with the gene off.
         if let Some(rally) = self.edge_unit_staging_rally(g, pid) {
@@ -3252,11 +2782,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.has_met(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.has_met(pid, player.id)
             })
             .max_by(|a, b| {
                 g.military_power(a.id)
@@ -3553,7 +3079,7 @@ impl AdvancedAi {
                 hostile_seats.push(barb);
             }
         }
-        let objective_enemies = self.one_war_objective_enemies(g, plan.threatened_city, &enemies);
+        let objective_enemies = self.one_war_objective_enemies(&enemies);
         let arena = g.is_arena();
         let muster_radius = self.base.w.muster_radius.round().max(1.0) as i32;
         // Pre-filter observed hostile military units once outside the per-force
@@ -3664,13 +3190,6 @@ impl AdvancedAi {
                 (ForcePosture::Recover, force_medoid)
             } else {
                 match kind {
-                    Some(ObjectiveKind::Defend | ObjectiveKind::Relieve)
-                        if self.defend_holds_when_outclassed(arena, kind, local_strength_ratio) =>
-                    {
-                        // `capital-keeps-its-defender-2`: an outclassed
-                        // defence holds the city instead of sallying.
-                        (ForcePosture::Hold, objective)
-                    }
                     Some(ObjectiveKind::Defend | ObjectiveKind::Relieve) => {
                         // On an arena nothing stands still (the shipped
                         // ladder's own exception): the defence engages the
@@ -3693,7 +3212,7 @@ impl AdvancedAi {
                     }
                     Some(ObjectiveKind::Siege) => {
                         let stage = match force.objective_key {
-                            ObjectiveKey::Siege(cid) if self.siege_train => {
+                            ObjectiveKey::Siege(cid) if self.siege_train_on() => {
                                 self.sieges.get(&cid).map(|siege| siege.stage)
                             }
                             _ => None,
@@ -3887,7 +3406,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 3,
             assessed_turn: g.turn,
-            rush: false,
         }
     }
 
@@ -4437,23 +3955,6 @@ mod tests {
             .any(|group| group.objective == g.cities[&target].pos));
     }
 
-    /// `siege-ranged-floor`: the Siege row asks three shooters and five
-    /// bodies whatever its bill; off, the shipped requirement stands.
-    #[test]
-    fn the_ranged_floor_asks_three_shooters_of_a_siege() {
-        let mut g = flat_board(9, &[at(6, 8), at(20, 8)], false);
-        war(&mut g, 0, 1);
-        let target = city_of(&g, 1, at(20, 8));
-        let mut ai = on();
-        assert_eq!(ai.siege_requirement(&g, 0, target).ranged, 0);
-        assert_eq!(ai.siege_requirement(&g, 0, target).bodies, 0);
-        ai.enable_siege_ranged_floor();
-        let need = ai.siege_requirement(&g, 0, target);
-        assert_eq!(need.ranged, SIEGE_RANGED_FLOOR);
-        assert_eq!(need.bodies, SIEGE_BODY_FLOOR);
-        assert_eq!(need.melee, 1, "the taker stays");
-    }
-
     /// A Defend whose deadline is inside the relief time outranks a Siege of
     /// far higher value.
     #[test]
@@ -4563,74 +4064,6 @@ mod tests {
             far_row.requirement.bodies, 0,
             "a far camp keeps the plain rule"
         );
-    }
-
-    /// `home-war-calls-off-the-camp`: with a major's army at our capital and
-    /// its Defend row short, the board posts no ClearCamp row; off, it does.
-    /// Barbarian raiders alone at the capital never call the camp off.
-    #[test]
-    fn a_home_war_calls_off_the_camp() {
-        let board = |gene: bool, raiders: bool| {
-            let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
-            war(&mut g, 0, 1);
-            let home = city_of(&g, 0, at(6, 8));
-            let camp = at(12, 10);
-            g.barb_camps.insert(camp, g.turn);
-            let attacker = if raiders {
-                g.barb_pid.expect("barbarians")
-            } else {
-                1
-            };
-            for pos in [at(7, 8), at(7, 9), at(7, 7)] {
-                spawn(&mut g, "warrior", attacker, pos);
-            }
-            spawn(&mut g, "warrior", 0, at(11, 10));
-            let mut ai = on();
-            if gene {
-                ai.enable_home_war_calls_off_the_camp();
-            }
-            let plan = conquest(&g, None);
-            ai.rebuild_force_groups(&g, 0, &plan);
-            g.cities.get_mut(&home).unwrap().hp = 140;
-            g.cities.get_mut(&home).unwrap().last_attacked = g.turn;
-            g.turn += 1;
-            ai.rebuild_force_groups(&g, 0, &plan);
-            let defend = row(&ai, ObjectiveKey::Defend(home))
-                .expect("a Defend row")
-                .requirement
-                .strength;
-            assert!(defend > 0.0, "the Defend row is short");
-            row(&ai, ObjectiveKey::Camp(camp)).is_some()
-        };
-        assert!(board(false, false), "off, the camp keeps its row");
-        assert!(!board(true, false), "on, a major's army calls it off");
-        assert!(board(true, true), "raiders alone leave the camp row");
-    }
-
-    /// Under `early-conquest-opening` a Scout is never recruited for a
-    /// Destroy row, whatever its strength reads.
-    #[test]
-    fn the_opening_keeps_its_scout_out_of_destroy_rows() {
-        let assigned = |opening: bool| {
-            let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
-            let barb = g.barb_pid.expect("barbarians");
-            let enemy = spawn(&mut g, "scout", barb, at(10, 8));
-            let ours = spawn(&mut g, "scout", 0, at(9, 8));
-            g.units.get_mut(&ours).unwrap().hp = 100;
-            let mut ai = on();
-            if opening {
-                ai.enable_early_conquest_opening();
-            }
-            let plan = conquest(&g, None);
-            ai.rebuild_force_groups(&g, 0, &plan);
-            let _ = enemy;
-            ai.objective_board()
-                .forces
-                .iter()
-                .filter(|force| !matches!(force.objective_key, ObjectiveKey::Reserve))
-                .any(|force| force.units.contains(&ours))
-        };
-        assert!(!assigned(true), "the opening's scout takes no fight row");
     }
 
     /// A camp within nine of a city is a row before turn 100 and not after.
@@ -4806,13 +4239,4 @@ mod settler_hostage_tests;
 mod taken_settler_board_tests;
 
 #[cfg(test)]
-mod capital_defender_tests;
-
-#[cfg(test)]
-mod early_city_last_melee_tests;
-
-#[cfg(test)]
 mod camp_stall_tests;
-
-#[cfg(test)]
-mod reserve_march_tests;

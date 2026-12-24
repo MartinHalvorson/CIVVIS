@@ -153,6 +153,7 @@ impl AdvancedAi {
         plan: &StrategicPlan,
     ) -> bool {
         if !self.holdable_land_window(g)
+            || self.post_peace_holds_extra_settlers(g, pid)
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -180,7 +181,7 @@ impl AdvancedAi {
     /// 173 times on boards where no Settler was queued; Builders and soldiers
     /// still keep their queues.
     pub(super) fn holdable_land_may_displace(g: &Game, pid: usize, cid: u32) -> bool {
-        if Self::early_settler_may_displace(g, pid, cid) {
+        if Self::queue_head_may_give_way(g, pid, cid) {
             return true;
         }
         let Some(item @ Item::District { district, .. }) = g.cities[&cid].queue.first() else {
@@ -211,16 +212,6 @@ impl AdvancedAi {
                 > super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS
     }
 
-    /// The land soldier test shared by both soldier filters: a unit that can
-    /// fight on land and is not recon.
-    pub(super) fn holdable_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-    }
-
     /// What the seat can see that makes land unholdable: charted cities of
     /// living rival majors, visible land soldiers of majors fielding
     /// [`HOLDABLE_LAND_STRONG_RATIO`] times our power (at peace or not), and
@@ -231,9 +222,9 @@ impl AdvancedAi {
             return threats;
         };
         let major = |owner: usize| {
-            g.players.get(owner).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            g.players
+                .get(owner)
+                .is_some_and(|player| player.alive && player.is_major())
         };
         threats.rival_cities = g
             .cities
@@ -260,7 +251,7 @@ impl AdvancedAi {
         let visible = g.player_vision_frame(pid);
         for unit in g.units.values() {
             if unit.owner == pid
-                || !Self::holdable_land_soldier(g, unit)
+                || !g.rules.units[unit.kind].is_land_soldier()
                 || !g.sees(&visible, unit.pos)
                 || !g.unit_visible_to(unit.id, pid)
             {
@@ -304,7 +295,7 @@ impl AdvancedAi {
     /// `frontier_loyalty`, and no forecast at all otherwise.
     pub(super) fn holdable_land_loyalty_refuses(&self, g: &Game, pid: usize, site: Pos) -> bool {
         let science_targeted = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if self.base.loyalty_rate_alarm || science_targeted {
+        if science_targeted {
             self.settle_site_loyalty_verdict(g, pid, site).is_some()
         } else if self.frontier_loyalty {
             self.settle_site_frontier_loyalty_verdict(g, pid, site)
@@ -510,7 +501,11 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) {
-        if !self.holdable_land_window(g) || self.base.minor || self.base.barb {
+        if !self.holdable_land_window(g)
+            || self.base.minor
+            || self.base.barb
+            || self.post_peace_holds_extra_settlers(g, pid)
+        {
             return;
         }
         let city_ids = g.player_city_ids(pid);
@@ -549,13 +544,7 @@ impl AdvancedAi {
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // `no-city-limit`: a war or a Recovery stops the Settlers only while
         // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;
@@ -579,15 +568,6 @@ impl AdvancedAi {
         } else {
             self.holdable_land_outwaited(g)
         };
-        let opening_capital = self
-            .conquest_reservation_open(g)
-            .then(|| {
-                city_ids
-                    .iter()
-                    .copied()
-                    .find(|cid| g.cities[cid].is_capital)
-            })
-            .flatten();
         // `no-city-limit`: at war every visible enemy soldier makes a seat
         // unholdable and keeps the cities near it from training.
         let war_soldiers = if wide.is_some() && at_major_war {
@@ -616,14 +596,7 @@ impl AdvancedAi {
         let mut seat_miss: Option<String> = None;
         for &cid in &city_ids {
             let city = &g.cities[&cid];
-            let skip = if Some(cid) == opening_capital {
-                Some("reserved for the conquest opening")
-            } else if wide.is_some()
-                // `barbarian-front-keeps-the-settlers`: at peace with every
-                // major, only the threatened city itself. See
-                // `advanced/barbarian_front_keeps_the_settlers.rs`.
-                && self.no_city_limit_front_holds(g, pid, plan, cid)
-            {
+            let skip = if wide.is_some() && !Self::no_city_limit_city_is_clear(g, plan, cid) {
                 Some("at the threatened city")
             } else if Self::no_city_limit_war_at_the_gates(g, &war_soldiers, city.pos) {
                 Some("the war is at its gates")
@@ -648,11 +621,9 @@ impl AdvancedAi {
                 Some("a raider in its ring")
             } else if (outwaited.is_none()
                 && (self.science_campus_holds_repeat_settler(g, pid, cid, plan)
+                    || self.culture_queue_holds_settler(g, pid, cid, plan, n_cities)
                     || (core_is_settling_in_peace
                         && self.first_religion_temple_holds_queue(g, pid, cid, plan))
-                    // `score-seat-expands-hard`: the Ancestral Hall its claim
-                    // raised is not this claim's to displace either.
-                    || (self.score_expands_hard_now(g) && Self::score_expands_keeps_the_hall(g, cid))
                     // `score-seat-builds-the-bath`: nor is the Bath.
                     || self.score_bath_holds(g, pid, cid)
                     // `nearly-built-keeps-its-queue`: nor a build a few turns
@@ -671,14 +642,6 @@ impl AdvancedAi {
             if let Some(why) = skip {
                 if want_journal {
                     *passed.entry(why).or_default() += 1;
-                }
-                continue;
-            }
-            if core_is_settling_in_peace
-                && self.science_first_paid_university_holds_settler(g, pid, cid, plan, &city_ids)
-            {
-                if want_journal {
-                    *passed.entry("finishing its first University").or_default() += 1;
                 }
                 continue;
             }

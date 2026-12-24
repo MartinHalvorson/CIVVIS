@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import contextlib
 import io
+import json
 import os
 import re
 import subprocess
@@ -32,6 +33,8 @@ sys.path.insert(0, str(BETA))
 import run_tests as runner  # noqa: E402
 
 WORKFLOW = (REPO / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+#: What `published-build` runs, and `cargo-test` on a pull request without Rust.
+CHECKS = (REPO / ".github" / "actions" / "site-checks" / "action.yml").read_text(encoding="utf-8")
 
 PASSING = """
     import unittest
@@ -69,9 +72,8 @@ def result(name: str, returncode: int = 0) -> runner.Result:
 
 
 def step() -> str:
-    """The step of `published-build` that runs these, to the end of the job."""
-    job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-    return job.split("- name: The publish pipeline's own tests\n", 1)[1]
+    """The step that runs these, the last of the site's checks."""
+    return CHECKS.split("- name: The publish pipeline's own tests\n", 1)[1]
 
 
 def script_lines(text: str) -> list[str]:
@@ -348,6 +350,20 @@ class ARedRun(Fixture):
         self.assertEqual(len(warned), 1)
         self.assertIn("page_test.py failed beside the other test scripts and passed by itself", warned[0])
 
+    def test_a_slow_script_that_does_not_start_first_is_named(self):
+        """`lean_page_test.py` took 100 s from the day a test was added to it, started
+        in the middle of the run, and nothing said so."""
+        long = runner.SLOW_SECONDS
+        slow, known, quick = result("new_page_test.py"), result(runner.START_FIRST[0]), result("quick_test.py")
+        slow.seconds, known.seconds, quick.seconds = long, 3 * long, long - 1
+        said = []
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertTrue(runner.report([slow, known, quick], [], wall=1.0, jobs=2, say=said.append))
+        warned = [line for line in said if line.startswith("::warning::")]
+        self.assertEqual(len(warned), 1, said)
+        self.assertIn("new_page_test.py took 60 s", warned[0])
+        self.assertEqual(said[-1], "OK")
+
     def test_a_passing_script_is_never_run_twice(self):
         calls = []
         def run(name):
@@ -419,17 +435,35 @@ class HowManyAtATime(unittest.TestCase):
                 run_one.assert_called_once_with("a_test.py", beta=runner.BETA)
 
 
+class WhatItSays(Fixture):
+    """`--said`: what failed, for the gate when it runs these itself."""
+
+    def test_the_scripts_that_failed_are_written_when_all_have_run(self):
+        said = self.root / "said.json"
+        beta = tree(self.root, {"a_test.py": "raise SystemExit(1)\n", "b_test.py": "print('Ran 1 test')\n"})
+        self.assertEqual(self.run_main(beta, "--said", str(said))[0], 1)
+        self.assertEqual(json.loads(said.read_text()), {"failed": ["a_test.py"]})
+        self.assertEqual(self.run_main(beta, "b_test.py", "--said", str(said))[0], 0)
+        self.assertEqual(json.loads(said.read_text()), {"failed": []})
+
+    def test_a_run_that_found_nothing_to_run_says_nothing(self):
+        said = self.root / "said.json"
+        self.assertEqual(self.run_main(tree(self.root, {}), "--said", str(said))[0], 1)
+        self.assertFalse(said.exists())
+
+
 class TheWorkflowRunsIt(unittest.TestCase):
     def test_the_step_runs_the_runner_with_nothing_narrowing_it(self):
         lines = script_lines(step())
-        self.assertEqual(lines, ["run: python3 beta/run_tests.py"])
+        self.assertEqual(lines, ["shell: bash", 'run: python3 beta/run_tests.py --said "$RUNNER_TEMP/site-said.json"'])
 
     def test_the_loop_is_gone_and_no_other_step_runs_a_script_by_name(self):
         job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
+        job += CHECKS
         ran = [line for line in script_lines(job) if re.search(r"\bpython3\b", line)]
         self.assertNotIn("for script in", job)
         self.assertEqual([line for line in ran if "_test.py" in line or "test_" in line], [])
-        self.assertIn("run: python3 beta/run_tests.py", ran)
+        self.assertEqual(sum("beta/run_tests.py" in line for line in ran), 1)
 
     def test_a_hung_script_is_named_before_the_job_is_cut_off(self):
         """It is stopped, then run once more by itself. Both waits and the
@@ -447,9 +481,8 @@ class TheWorkflowRunsIt(unittest.TestCase):
     def test_the_step_is_still_told_what_the_pull_request_changes(self):
         """The runner hands its environment on, and the step before this one
         writes the list there (`beta/changed_paths_test.py` holds its place)."""
-        job = WORKFLOW.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-        self.assertLess(job.index('echo "CIVVIS_CHANGED_PATHS='),
-                        job.index("- name: The publish pipeline's own tests\n"))
+        self.assertLess(CHECKS.index('echo "CIVVIS_CHANGED_PATHS='),
+                        CHECKS.index("- name: The publish pipeline's own tests\n"))
 
 
 if __name__ == "__main__":

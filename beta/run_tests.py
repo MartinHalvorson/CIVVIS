@@ -31,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import fnmatch
+import json
 import os
 import signal
 import subprocess
@@ -52,17 +53,29 @@ PATTERNS = ("test_*.py", "*_test.py")
 #: The scripts that take longest, started first so that none of them is the
 #: last thing running on an otherwise idle machine. Order of starting only: a
 #: name missing here costs seconds, never a test. `beta/run_tests_test.py`
-#: fails on a name that no longer exists.
+#: fails on a name that no longer exists, and a run names a slow script that is
+#: missing (`SLOW_SECONDS`). The first two are long on `main` and on a change to
+#: their page; the others by six pull requests' runs of 2026-12-24.
 START_FIRST = (
     "wizard_chess_test.py",
     "debugger_test.py",
-    "self_play_page_test.py",
-    "general_page_test.py",
+    "random_page_test.py",
+    "pages_draw_test.py",
+    "interpretability_page_test.py",
     "shim_test.py",
+    "civs_page_test.py",
+    "self_play_page_test.py",
+    "publish_lanes_test.py",
+    "tournaments_page_test.py",
+    "general_page_test.py",
+    "homes_test.py",
     "elo_page_test.py",
     "engine_delta_test.py",
-    "homes_test.py",
 )
+
+#: A script that takes this long and is not in `START_FIRST` is named at the
+#: end of the run. One new test took 100 s of every run and nothing said so.
+SLOW_SECONDS = 60.0
 
 
 #: The most scripts to run side by side. See `scripts_at_a_time`.
@@ -203,6 +216,12 @@ def report(results: Sequence[Result], only_alone: Sequence[str], *,
         for result in sorted(results, key=lambda r: -r.seconds)[:10]))
     say(f"Ran {len(results)} scripts in {wall:.1f} s on {jobs} at a time; "
         f"one at a time they took {sum(result.seconds for result in results):.1f} s")
+    for result in results:
+        if result.seconds >= SLOW_SECONDS and result.name not in START_FIRST:
+            note = (f"{result.name} took {result.seconds:.0f} s and is not among the scripts "
+                    "that start first (START_FIRST in beta/run_tests.py): make it shorter, "
+                    "or name it there.")
+            say(f"::warning::{note}" if in_actions else f"warning: {note}")
     if failed:
         say("FAILED: " + ", ".join(result.name for result in failed))
         if in_actions:
@@ -241,6 +260,8 @@ def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
                         help="how many scripts to run at once")
     parser.add_argument("--list", action="store_true",
                         help="print the scripts that would run, and stop")
+    parser.add_argument("--said", type=Path, metavar="FILE",
+                        help="write which scripts failed to FILE, as JSON, when all have run")
     args = parser.parse_args(argv)
 
     names = start_order(select(test_scripts(beta), args.scripts))
@@ -265,6 +286,8 @@ def main(argv: list[str] | None = None, *, beta: Path = BETA) -> int:
         raise
     passed = report(results, only_alone,
                     wall=time.monotonic() - started, jobs=max(1, args.jobs))
+    if args.said:
+        args.said.write_text(json.dumps({"failed": [result.name for result in results if not result.passed]}), encoding="utf-8")
     return 0 if passed else 1
 
 

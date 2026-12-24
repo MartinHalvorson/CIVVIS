@@ -128,7 +128,6 @@ impl AdvancedAi {
             || plan.strategy == GrandStrategy::Recovery
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || self.war_plan.is_some()
             || self.live_war_economy_requires_recovery(g, pid, counts)
             || self.base.barbarian_local_alarm_for_controller(g, pid, cid)
         {

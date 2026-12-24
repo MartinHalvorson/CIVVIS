@@ -73,6 +73,35 @@ fn prices_follow_unlocks_and_valletta_without_a_majority_religion() {
     assert!(compare(&g, cid).1.is_empty());
 }
 
+/// `TRAIT_PURCHASE_COMMERCIAL_HUB_BUILDINGS_FAITH`, at the Suguba's price.
+#[test]
+fn mali_buys_the_sugubas_buildings_with_faith_and_no_others() {
+    let (mut g, cid) = capital();
+    g.players[0].civ = "Mali".to_string();
+    crate::game::install_test_district(&mut g, cid, "suguba");
+    crate::game::install_test_district(&mut g, cid, "campus");
+    let market = crate::name!("market");
+    assert!(
+        compare(&g, cid).1.is_empty(),
+        "nothing before its technology"
+    );
+    for tech in ["currency", "writing", "pottery"] {
+        g.players[0].techs.insert(Name::new(tech));
+    }
+    assert_eq!(compare(&g, cid).1, [market]);
+    // The city follows no religion, and pays 20% less in either currency.
+    let cost = g.item_cost_for_city(0, cid, &Item::Building { building: market });
+    let faith = g.building_purchase_cost(0, cid, "market", "faith").unwrap();
+    assert!(
+        (faith - cost * 2.0 * 0.8).abs() < 1e-9,
+        "{faith} for {cost}"
+    );
+    check_faith_sale(&mut g.clone(), cid, market, true);
+    check_faith_sale(&mut g.clone(), cid, crate::name!("library"), false);
+    g.players[0].civ = "Gaul".to_string();
+    assert!(compare(&g, cid).1.is_empty());
+}
+
 #[test]
 fn worship_and_jesuit_use_the_adopted_religion() {
     let (mut g, cid) = capital();

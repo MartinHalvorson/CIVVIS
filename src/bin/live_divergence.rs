@@ -70,6 +70,67 @@ struct Report {
     subsystems: BTreeMap<&'static str, Subsystem>,
 }
 
+/// Full Movement of our units: what the game reported against what the engine
+/// works out. Only units that have not moved this turn, since the Logistics
+/// card, roads and open ground count from where a unit began its turn.
+pub fn movement_pairs(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<Pair> {
+    let mut out = Vec::new();
+    for unit in &state.units {
+        let Some(live) = unit.max_moves.filter(|full| *full > 0.0) else {
+            continue;
+        };
+        let Some(uid) = mirror.uid_of.get(&unit.id) else {
+            continue;
+        };
+        if unit.moves + 1e-9 < live || !mirror.game.units.contains_key(uid) {
+            continue;
+        }
+        out.push(Pair {
+            turn: state.turn,
+            key: format!("{} at ({}, {})", unit.kind, unit.x, unit.y),
+            live,
+            sim: mirror.game.unit_turn_moves_model(*uid),
+        });
+    }
+    out
+}
+
+/// Our cities' yields on the board as the game reports it, against the model on
+/// that same board. The `city_*` pairs play a turn first, so growth and a moved
+/// citizen are in their errors; here only a rule can be.
+pub fn board_yield_pairs(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<(&'static str, Pair)> {
+    let game = &mirror.game;
+    let mut out = Vec::new();
+    for city in &state.cities {
+        let (Some(live), Some(cid)) = (city.yields.as_ref(), mirror.cid_of.get(&city.id)) else {
+            continue;
+        };
+        if game.cities.get(cid).is_none_or(|held| held.owner != 0) {
+            continue;
+        }
+        let model = game.city_yields_model(*cid);
+        for (name, live, sim) in [
+            ("board_science", live.science, model.science),
+            ("board_culture", live.culture, model.culture),
+            ("board_gold", live.gold, model.gold),
+            ("board_faith", live.faith, model.faith),
+            ("board_food", live.food, model.food),
+            ("board_production", live.production, model.production),
+        ] {
+            out.push((
+                name,
+                Pair {
+                    turn: state.turn,
+                    key: city.name.clone(),
+                    live,
+                    sim,
+                },
+            ));
+        }
+    }
+    out
+}
+
 /// What the engine says about the seat after its passive turn, keyed the way
 /// the live export keys the same things, so the pairing is pure arithmetic.
 #[derive(Default, Debug, Clone, PartialEq)]
@@ -339,12 +400,19 @@ pub fn combat_pairs(combats: &[LedgerCombat], mirror: &LiveMirror) -> Vec<Pair> 
             let did = board_id(&combat.defender)?;
             let attacker = game.units.get(&uid)?;
             let defender = game.units.get(&did)?;
-            let expected = match exact_strengths(game, combat, uid, did) {
-                Some((att, def)) => expected_damage(att, def),
-                None => expected_damage(
-                    game.unit_strength(attacker, false),
-                    game.unit_strength(defender, true),
-                ),
+            let faithful = |unit: &Unit| game.rules.units[unit.kind].class == "religious";
+            let expected = if faithful(attacker) && faithful(defender) {
+                // Neither has a Combat Strength; they fight with their faith's.
+                game.theological_exchange_with_host_edge(uid, defender.pos)?
+                    .0
+            } else {
+                match exact_strengths(game, combat, uid, did) {
+                    Some((att, def)) => expected_damage(att, def),
+                    None => expected_damage(
+                        game.unit_strength(attacker, false),
+                        game.unit_strength(defender, true),
+                    ),
+                }
             };
             // The host's ledger measures HP actually removed. A blow that
             // would deal 100 to a unit entering combat at 8 HP is recorded as
@@ -371,6 +439,10 @@ fn was_ranged_strike(game: &Game, combat: &LedgerCombat, attacker: &Unit, defend
     }
     if game.unit_ranged_strength(attacker) <= 0.0 {
         return false;
+    }
+    // An Archer has no other blow, however near it stands.
+    if !game.rules.units[attacker.kind].is_melee_capable() {
+        return true;
     }
     let (from, to) = match (combat.attacker_pos, combat.defender_pos) {
         (Some(a), Some(d)) => (
@@ -537,6 +609,31 @@ fn main() {
         );
     }
     report.subsystems.insert(
+        "unit_movement",
+        Subsystem {
+            unit: "Movement",
+            pairs: Vec::new(),
+            note: "full Movement of each unit of ours that has not moved yet, the game's `max_moves` vs the engine's own allowance on the same board",
+        },
+    );
+    for name in [
+        "board_science",
+        "board_culture",
+        "board_gold",
+        "board_faith",
+        "board_food",
+        "board_production",
+    ] {
+        report.subsystems.insert(
+            name,
+            Subsystem {
+                unit: "yield/turn",
+                pairs: Vec::new(),
+                note: "per-city yield at t, the game's vs `city_yields_model` on that same board, with no turn played",
+            },
+        );
+    }
+    report.subsystems.insert(
         "tourism",
         Subsystem {
             unit: "tourism/turn",
@@ -554,7 +651,13 @@ fn main() {
     );
 
     let mut seat: Option<mirror::Seat> = None;
+    // The climate last read on this turn and on the one before.
+    let mut climates: Vec<(u32, mirror::StateClimate)> = Vec::new();
     let mut snapshot = Snapshot::default();
+    // Without them the board lacks what they left behind, Tesla's Production
+    // and reach or Einstein's Science, and the report blames the model for it.
+    let mut great_people = mirror::UsedGreatPeople::before(std::path::Path::new(&path), &raw);
+    let mut eras = mirror::EraClock::default();
     let mut pending: Option<(StateSnapshot, Snapshot)> = None;
     let mut pending_combats: Vec<LedgerCombat> = Vec::new();
     // `(turn, unit)` of every `strike` the mod emitted with the verb
@@ -616,12 +719,24 @@ fn main() {
                 }
             }
             Some("deal_closed") | Some("peace_response") => deal_events += 1,
+            Some("gp") => great_people.observe(line),
             Some("state") => {
                 let Ok(mut state) = mirror::state_from_json(line) else {
                     continue;
                 };
                 if let Some(seat) = seat.as_ref() {
                     state.seat = seat.clone();
+                }
+                great_people.record_on(&mut state);
+                eras.record_on(&mut state);
+                // `state_from_events` reads this off the log for a live board.
+                climates.retain(|(turn, _)| *turn + 1 >= state.turn);
+                if let Some((turn, before)) = climates.iter().find(|(turn, _)| *turn < state.turn) {
+                    mirror::note_rivals_since(&mut state, *turn, before);
+                }
+                if let Some(climate) = state.climate.clone() {
+                    climates.retain(|(turn, _)| *turn != state.turn);
+                    climates.push((state.turn, climate));
                 }
                 report.frames += 1;
                 report.frame_turns.push(state.turn);
@@ -706,6 +821,10 @@ fn compare_turn(
     for pair in combat_pairs(combats, &mirror) {
         out.push(("combat_damage", pair));
     }
+    for pair in movement_pairs(prev, &mirror) {
+        out.push(("unit_movement", pair));
+    }
+    out.extend(board_yield_pairs(prev, &mirror));
     let seat = &mirror.game.players[0];
     let before = (
         seat.gold,
@@ -960,6 +1079,96 @@ mod tests {
         LiveMirror::new(&snapshot, &state, 4, 1, 250, 0)
     }
 
+    /// The engine's own Movement stands beside the game's, not the game's own
+    /// number read back, and a unit that has moved forms no pair.
+    #[test]
+    fn movement_is_the_engines_own_and_only_for_units_that_have_not_moved() {
+        let plots = (0..8)
+            .flat_map(|x| (0..8).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                serde_json::from_value::<mirror::Plot>(
+                    serde_json::json!({"x": x, "y": y, "t": "TERRAIN_GRASS"}),
+                )
+                .expect("a plot parses")
+            })
+            .collect();
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let unit = |id: i64, kind: &str, x: i32, moves: f64, full: Option<f64>| {
+            let mut unit = serde_json::json!({"id": id, "kind": kind, "x": x, "y": 3, "moves": moves, "hp": 100});
+            if let Some(full) = full {
+                unit["max_moves"] = serde_json::json!(full);
+            }
+            unit
+        };
+        let state = mirror::state_from_json(
+            &serde_json::json!({
+                "kind": "state", "turn": 8, "gold": 0, "faith": 0,
+                "science": 1.0, "culture": 1.0, "cities": [], "rivals": [], "hostiles": [],
+                "units": [
+                    unit(65536, "UNIT_TANK", 1, 9.0, Some(9.0)),
+                    unit(65537, "UNIT_WARRIOR", 3, 1.0, Some(2.0)),
+                    unit(65538, "UNIT_ARCHER", 5, 2.0, None),
+                ],
+            })
+            .to_string(),
+        )
+        .expect("the frame parses");
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        assert_eq!(
+            movement_pairs(&state, &mirror),
+            vec![Pair {
+                turn: 8,
+                key: "UNIT_TANK at (1, 3)".into(),
+                live: 9.0,
+                sim: 5.0,
+            }],
+            "a Tank on open ground has 5 here whatever the game said"
+        );
+    }
+
+    #[test]
+    fn board_yields_are_the_engines_own_and_not_the_corrected_ones() {
+        let plots = (0..8)
+            .flat_map(|x| (0..8).map(move |y| (x, y)))
+            .map(|(x, y)| {
+                serde_json::from_value::<mirror::Plot>(
+                    serde_json::json!({"x": x, "y": y, "t": "TERRAIN_GRASS"}),
+                )
+                .expect("a plot parses")
+            })
+            .collect();
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 8,
+            width: 8,
+            height: 8,
+            chunk: 1,
+            plots,
+        }]);
+        let mut rome = city(7, "Rome", 70.0, 100.0, None);
+        rome["x"] = serde_json::json!(3);
+        rome["y"] = serde_json::json!(3);
+        let state = frame(8, 0, 0, None, serde_json::json!([rome]));
+        let mirror = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+        let pairs = board_yield_pairs(&state, &mirror);
+        assert_eq!(pairs.len(), 6, "one per yield");
+        let science = &pairs[0];
+        assert_eq!(science.0, "board_science");
+        assert_eq!((science.1.turn, science.1.live), (8, 70.0));
+        assert!(
+            science.1.sim < 10.0,
+            "three Citizens do not earn 70, whatever the game said: {}",
+            science.1.sim
+        );
+        let corrected = mirror.game.city_yields(mirror.cid_of[&7]).science;
+        assert_eq!(corrected, 70.0, "the live board plans on the game's figure");
+    }
+
     fn ledger(damage: f64) -> LedgerCombat {
         LedgerCombat {
             turn: 8,
@@ -1052,6 +1261,42 @@ mod tests {
             shot,
             "by ledger positions"
         );
+        // Beside the defender and no verb joined: an Archer still shoots.
+        let mut point_blank = ledger(20.0);
+        point_blank.attacker_pos = Some((4, 3));
+        point_blank.defender_pos = Some((5, 3));
+        assert_eq!(
+            combat_pairs(&[point_blank], &mirror)[0].sim,
+            shot,
+            "point-blank"
+        );
+    }
+
+    #[test]
+    fn a_religious_fight_is_priced_by_faith_or_not_at_all() {
+        let mut mirror = fight("UNIT_APOSTLE", (3, 3), (4, 3));
+        let (uid, did) = (mirror.uid_of[&65536], mirror.foreign_uid_of[&131072]);
+        let row = |mirror: &LiveMirror| {
+            let pairs = combat_pairs(&[ledger(40.0)], mirror);
+            pairs.first().map(|pair| pair.sim)
+        };
+        let set = |mirror: &mut LiveMirror, unit: u32, kind: &str, religion: Option<&str>| {
+            let unit = mirror.game.units.get_mut(&unit).expect("on the board");
+            unit.kind = civvis::name::Name::new(kind);
+            unit.religion = religion.map(str::to_string);
+        };
+        set(&mut mirror, uid, "apostle", Some("islam"));
+        set(&mut mirror, did, "missionary", Some("taoism"));
+        let target = mirror.game.units[&did].pos;
+        let (dealt, received, _) = mirror
+            .game
+            .theological_exchange_with_host_edge(uid, target)
+            .expect("two faiths meet");
+        assert!(dealt > received, "an Apostle is the stronger preacher");
+        assert_eq!(row(&mirror), Some(dealt));
+        // The board does not know the other's faith: no row, and not a guess.
+        set(&mut mirror, did, "missionary", None);
+        assert_eq!(row(&mirror), None);
     }
 
     #[test]

@@ -105,7 +105,6 @@ fn staged_domination_denial() -> (Game, AdvancedAi, StrategicPlan) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(ai.campaign_staged_for_war(&g, 0, 1, (20, 12), true));
     assert!(ai.threatened_city(&g, 0).is_none());
@@ -147,31 +146,6 @@ fn domination_denial_keeps_peace_deadline_and_does_not_invent_a_declaration() {
         .expect("research survives a held war");
     assert_eq!(surge.declared_turn, None);
     assert_eq!(surge.appointed_turn, 140);
-}
-
-#[test]
-fn domination_denial_still_requires_a_solvent_staged_army() {
-    for blocker in ["treasury", "staging"] {
-        let (mut g, mut ai, plan) = staged_domination_denial();
-        match blocker {
-            "treasury" => {
-                ai.war_needs_a_treasury = true;
-                g.players[0].gold = 0.0;
-                g.players[0].gold_per_turn = -50.0;
-                assert!(!ai.war_is_affordable(&g, 0));
-            }
-            "staging" => {
-                for uid in g.player_unit_ids(0) {
-                    g.remove_unit(uid);
-                }
-                assert!(!ai.campaign_staged_for_war(&g, 0, 1, (20, 12), true));
-            }
-            _ => unreachable!(),
-        }
-        ai.advanced_diplomacy(&mut g, 0, &plan);
-        assert!(!g.is_at_war(0, 1), "{blocker}");
-        assert_eq!(ai.air_surge_plan.as_ref().unwrap().declared_turn, None);
-    }
 }
 
 #[test]
@@ -468,7 +442,6 @@ fn the_surge_keeps_the_plan_on_the_rivals_spaceport() {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: 200,
-        rush: false,
     };
 
     // No launch yet: the pad is an ordinary city and the surge takes the plan.

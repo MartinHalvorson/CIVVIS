@@ -48,7 +48,7 @@
 //!    [`super::hint_runs_the_claims::HINT_ATTACK_MEMORY`] turns and, while a
 //!    major is at war with us, away from the front (no hostile presses it:
 //!    the rear-city test), that can finish its Monument within
-//!    `CAPITAL_MONUMENT_MAX_STANDARD` standard turns, puts it at the head of
+//!    `MONUMENT_MAX_STANDARD` standard turns, puts it at the head of
 //!    an idle queue (unless a Settler is due there), of a Granary or of an
 //!    Aqueduct, and at peace with no hostile near, of a soldier: the
 //!    near-rival deterrent or a routine land unit. The displaced item keeps
@@ -83,7 +83,7 @@
 //!
 //! Grep the journal for `domination-seat-raises-its-culture:`.
 
-use super::capital_monument::{CAPITAL_MONUMENT_MAX_STANDARD, CAPITAL_MONUMENT_MIN_CITIES};
+use super::culture_monuments::{MONUMENT_MAX_STANDARD, MONUMENT_MIN_CITIES};
 use super::*;
 
 /// Citizens a city holds before it stops for its Monument: a newly founded
@@ -115,7 +115,7 @@ impl AdvancedAi {
         let memory = super::hint_runs_the_claims::HINT_ATTACK_MEMORY;
         if city.owner != pid
             || city.pop < DOMINATION_MONUMENT_MIN_POP
-            || g.player_city_ids(pid).len() < CAPITAL_MONUMENT_MIN_CITIES
+            || g.player_city_ids(pid).len() < MONUMENT_MIN_CITIES
             || plan.threatened_city == Some(cid)
             || (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= memory)
         {
@@ -127,17 +127,11 @@ impl AdvancedAi {
                 - g.item_invested_production(cid, &monument);
             remaining.max(0.0) / g.city_yields(cid).production.max(0.5)
         });
-        if turns > g.standard_duration(CAPITAL_MONUMENT_MAX_STANDARD) as f64 {
+        if turns > g.standard_duration(MONUMENT_MAX_STANDARD) as f64 {
             return None;
         }
         // The rear-city test last: it reads the hostiles in reach.
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let pressed = self.hint_city_in_reach_of_war(g, pid, cid);
         (!(at_major_war && pressed)).then_some((monument, turns, !at_major_war && !pressed))
     }
@@ -179,7 +173,6 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
         cid: u32,
-        plan: &StrategicPlan,
         item: &Item,
         army: bool,
     ) -> Option<String> {
@@ -204,7 +197,6 @@ impl AdvancedAi {
                     || matches!(spec.domain.as_deref(), Some("sea" | "air"))
                     || Self::queued_wall_breaker(g, item)
                     || self.first_capital_training_holds(g, pid, cid, item)
-                    || self.first_capital_land_recon_holds(g, pid, cid, plan, item)
                 {
                     return None;
                 }
@@ -217,12 +209,8 @@ impl AdvancedAi {
             }
             Item::Building { building } => {
                 let spec = g.rules.buildings.get(building)?;
-                // `claimed-granary-keeps-the-queue`: the bound claim's Granary
-                // keeps the head. Always false with that gene off.
-                (!spec.wonder
-                    && spec.replaces.unwrap_or(*building) == "granary"
-                    && !self.claimed_granary_holds(g, pid, cid, plan, item))
-                .then(|| "the Granary".to_string())
+                (!spec.wonder && spec.replaces.unwrap_or(*building) == "granary")
+                    .then(|| "the Granary".to_string())
             }
             Item::District { district, .. } => {
                 (g.district_family(*district) == "aqueduct").then(|| "the Aqueduct".to_string())
@@ -247,11 +235,6 @@ impl AdvancedAi {
         let n_cities = city_ids.len();
         let settlers = self.counts(g, pid).settlers;
         for cid in city_ids {
-            // `rear-cities-grow-through-the-war-hold`: under the war's hold,
-            // only a rear city.
-            if !self.claim_open_behind_the_front(cid) {
-                continue;
-            }
             let Some((monument, turns, army)) = self.domination_monument_item(g, pid, cid, plan)
             else {
                 continue;
@@ -264,12 +247,10 @@ impl AdvancedAi {
                 continue;
             }
             let passed = match &head {
-                Some(item) => {
-                    match self.domination_monument_passes(g, pid, cid, plan, item, army) {
-                        Some(passed) => format!("{passed} (it keeps its progress)"),
-                        None => continue,
-                    }
-                }
+                Some(item) => match self.domination_monument_passes(g, pid, cid, item, army) {
+                    Some(passed) => format!("{passed} (it keeps its progress)"),
+                    None => continue,
+                },
                 // An idle city with a Settler due leaves its queue to the
                 // Settler step.
                 None if self.base.settler_due(g, pid, cid, n_cities, settlers) => continue,

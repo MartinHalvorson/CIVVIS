@@ -65,7 +65,6 @@ fn fresh_diplomatic_opening() -> (Game, AdvancedAi, StrategicPlan, u32, Item) {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, capital, campus)
 }

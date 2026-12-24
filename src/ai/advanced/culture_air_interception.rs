@@ -18,7 +18,7 @@ impl AdvancedAi {
 
     fn culture_air_clock(&self, g: &Game, pid: usize, target: usize) -> Option<f64> {
         let rival = g.players.get(target)?;
-        if target == pid || !rival.alive || rival.is_minor || rival.is_barbarian {
+        if target == pid || !rival.alive || !rival.is_major() {
             return None;
         }
         let clock = g.culture_turns_to_victory(target)?;
@@ -62,7 +62,6 @@ impl AdvancedAi {
             && g.player_city_ids(pid).len() >= 2
             && self.culture_air_clock(g, pid, target).is_some()
             && self.campaign_target_legal(g, pid, target)
-            && self.war_is_affordable(g, pid)
             && self.treasury_can_carry_a_war(g, pid)
     }
 
@@ -240,7 +239,6 @@ impl AdvancedAi {
                 plan.strategy = GrandStrategy::Conquest;
                 plan.target_player = Some(target);
                 plan.target_city = Some(city);
-                plan.rush = false;
                 return;
             }
         }

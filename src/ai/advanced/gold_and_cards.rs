@@ -91,8 +91,8 @@
 //!    what a deficit would drain before it can be corrected: the Gold price
 //!    of the dearest land ranged unit some city can build now (the dearest
 //!    land melee unit failing that, [`FALLBACK_DEFENDER_PRICE`] failing
-//!    both) plus [`DEFICIT_COVER_TURNS`] turns of any recurring deficit,
-//!    never below `war_treasury_floor`'s appointed bill. It scales with the
+//!    both) plus [`DEFICIT_COVER_TURNS`] turns of any recurring deficit.
+//!    It scales with the
 //!    era through the defender's price and with insolvency through the
 //!    deficit; it does not scale with the number of cities, which is the
 //!    number that made the shipped reserve unreachable. A treasury at work
@@ -137,12 +137,6 @@ pub const BUILD_BOOST_SHARE: f64 = 0.5;
 /// The most card bonus the governor prices. Limes and a Maritime Industries
 /// Galley reach +100%; nothing is priced past a doubling.
 pub const BUILD_BOOST_CAP: f64 = 1.0;
-/// The card multiplier is clamped into this range when pricing a purchase, so
-/// an item a Congress treaty forbids building (multiplier 0) reads as a slow
-/// build rather than an infinite one.
-pub const PURCHASE_CARD_MULT_RANGE: (f64, f64) = (0.25, 4.0);
-/// How recently a city must have been struck for the native emergency.
-pub const EMERGENCY_RECENT_TURNS: u32 = 4;
 /// Version two only reacts while the damage is still fresh: this turn or the
 /// immediately preceding turn. A longer-lived scar belongs to version one's
 /// deliberately broader experiment.
@@ -160,10 +154,9 @@ pub const FALLBACK_DEFENDER_PRICE: f64 = 240.0;
 const GOLD_PER_PRODUCTION: f64 = 4.0;
 
 /// The working reserve: one emergency defender at `defender` Gold plus
-/// [`DEFICIT_COVER_TURNS`] turns of any recurring deficit in `gold_per_turn`,
-/// never below `war_floor`, the appointed war's upgrade bill.
-pub fn working_treasury_reserve_from(defender: f64, gold_per_turn: f64, war_floor: f64) -> f64 {
-    (defender + DEFICIT_COVER_TURNS * (-gold_per_turn).max(0.0)).max(war_floor)
+/// [`DEFICIT_COVER_TURNS`] turns of any recurring deficit in `gold_per_turn`.
+pub fn working_treasury_reserve_from(defender: f64, gold_per_turn: f64) -> f64 {
+    defender + DEFICIT_COVER_TURNS * (-gold_per_turn).max(0.0)
 }
 
 /// Whether a unit costing `maintenance` a turn leaves a recurring budget of
@@ -193,22 +186,6 @@ pub fn upgrade_floor_from(floor: f64, unit_upkeep: f64) -> f64 {
 }
 
 impl AdvancedAi {
-    /// `buy-what-cards-cannot-boost`: the card multiplier the purchase scorer
-    /// prices this item's build at. Exactly 1.0 while the gene is off.
-    pub(super) fn purchase_card_multiplier(
-        &self,
-        g: &Game,
-        pid: usize,
-        cid: u32,
-        item: &Item,
-    ) -> f64 {
-        if !self.buy_what_cards_cannot_boost {
-            return 1.0;
-        }
-        let (floor, ceiling) = PURCHASE_CARD_MULT_RANGE;
-        g.item_prod_mult(pid, cid, Some(item)).clamp(floor, ceiling)
-    }
-
     /// `build-what-cards-boost`: a positive governor value leans toward what
     /// the slotted deck makes cheap. Unchanged while the gene is off, and for
     /// any value at or below zero.
@@ -235,30 +212,7 @@ impl AdvancedAi {
     /// but the shared purchase and reserve paths deliberately ask this one
     /// family gate.
     pub(super) fn native_emergency_purchase_on(&self) -> bool {
-        self.native_emergency_purchase || self.native_emergency_purchase_2
-    }
-
-    /// `native-emergency-purchase`: whether this city has confirmed recent
-    /// damage. The attacker may already have moved outside the reconstructed
-    /// board, but the city damage and attack timestamp remain native evidence
-    /// that its defence must take priority. Version one intentionally retains
-    /// that broad scar-only rule for direct family comparison.
-    pub(super) fn native_city_emergency(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        if !self.native_emergency_purchase {
-            return false;
-        }
-        let Some(city) = g.cities.get(&cid).filter(|city| city.owner == pid) else {
-            return false;
-        };
-        if city.hp >= CITY_MAX_HP {
-            return false;
-        }
-        if city.last_attacked == 0
-            || g.turn.saturating_sub(city.last_attacked) > EMERGENCY_RECENT_TURNS
-        {
-            return false;
-        }
-        true
+        self.native_emergency_purchase_2
     }
 
     /// `native-emergency-purchase-2`: a damaged city is an emergency when
@@ -291,7 +245,7 @@ impl AdvancedAi {
 
     /// The native emergency signal selected by the active family member.
     pub(super) fn native_city_emergency_on(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.native_city_emergency(g, pid, cid) || self.native_city_emergency_2(g, pid, cid)
+        self.native_city_emergency_2(g, pid, cid)
     }
 
     /// The emergency's answer for a bleeding city: Walls if the city can raise
@@ -329,10 +283,8 @@ impl AdvancedAi {
         upgrade_floor_from(stock, g.unit_gold_maintenance(pid))
     }
 
-    /// `purchases-keep-the-upkeep-reserve`: the treasury a discretionary Gold
-    /// buy leaves, never below [`UPKEEP_RESERVE_TURNS`] turns of the empire's
-    /// unit bill -- the floor `upgrade_treasury_floor` keeps. `stock` comes
-    /// back unchanged while the gene is off.
+    /// The treasury a discretionary Gold buy leaves: `stock`, raised by the
+    /// upgrade bills the two genes below hold back.
     pub(super) fn purchase_upkeep_floor(&self, g: &Game, pid: usize, stock: f64) -> f64 {
         // `edge-unit-takes-the-soft-city`: the upgrade bill of the bodies
         // that upgrade into the edge unit is held back from every
@@ -346,16 +298,12 @@ impl AdvancedAi {
         // `advanced/capital_archers_before_the_surprise.rs`.
         let held = self
             .edge_upgrade_gold_held(g, pid)
-            .max(self.capital_archers_gold_held(g, pid));
-        let floor = if !self.purchases_keep_the_upkeep_reserve {
-            stock
-        } else {
-            upgrade_floor_from(stock, g.unit_gold_maintenance(pid))
-        };
+            .max(self.capital_archers_gold_held(g, pid))
+            .max(self.city_lift_upgrade_gold_held(g, pid));
         if held > 0.0 {
-            floor.max(held)
+            stock.max(held)
         } else {
-            floor
+            stock
         }
     }
 
@@ -363,17 +311,13 @@ impl AdvancedAi {
     /// given the plan's stock reserve. Returns `stock` untouched while the
     /// gene is off.
     pub(super) fn working_treasury_reserve(&self, g: &Game, pid: usize, stock: f64) -> f64 {
-        if !(self.treasury_at_work_2 || self.treasury_at_work_2_2) {
+        if !self.treasury_at_work_2 {
             return stock;
         }
         let defender = self
             .emergency_defender_price(g, pid)
             .unwrap_or_else(|| g.game_speed.scale(FALLBACK_DEFENDER_PRICE));
-        working_treasury_reserve_from(
-            defender,
-            g.players[pid].gold_per_turn,
-            self.war_treasury_floor(g, pid),
-        )
+        working_treasury_reserve_from(defender, g.players[pid].gold_per_turn)
     }
 
     /// `treasury-at-work-2`: whether buying `item` leaves the recurring budget
@@ -385,7 +329,7 @@ impl AdvancedAi {
         pid: usize,
         item: &Item,
     ) -> bool {
-        if !(self.treasury_at_work_2 || self.treasury_at_work_2_2) {
+        if !self.treasury_at_work_2 {
             return true;
         }
         let unit = match item {
@@ -408,9 +352,6 @@ impl AdvancedAi {
         pid: usize,
         plan: &StrategicPlan,
     ) -> f64 {
-        if self.threatened_city_reserve_2 {
-            return self.local_defender_gold_floor(g, pid, plan);
-        }
         if !self.threatened_city_reserve {
             return 0.0;
         }
@@ -499,15 +440,11 @@ impl AdvancedAi {
                 .map(|city| city.name.clone())
                 .unwrap_or_else(|| "the empire".to_string())
         };
-        if counts.builders == 0 && (self.treasury_at_work_2_2 || BasicAi::has_builder_work(g, pid))
-        {
+        if counts.builders == 0 && BasicAi::has_builder_work(g, pid) {
             let builder = Item::Unit {
                 unit: crate::name!("builder"),
             };
             for cid in &cities {
-                if self.treasury_at_work_2_2 && !self.treasury_builder_city_has_work(g, pid, *cid) {
-                    continue;
-                }
                 let Some(price) = g.unit_purchase_cost(pid, *cid, "builder", "gold") else {
                     continue;
                 };
@@ -526,11 +463,7 @@ impl AdvancedAi {
                 if self.journal().wants(crate::reasoning::Level::Decision) {
                     let name = city_name(g, *cid);
                     let left = g.players[pid].gold - reserve;
-                    let placement = if self.treasury_at_work_2_2 {
-                        "in the lowest-production eligible city with local Builder work"
-                    } else {
-                        "in the city producing the least"
-                    };
+                    let placement = "in the city producing the least";
                     think!(self.journal(), Economy, Decision,
                         "Buying a builder for {name}, the empire having none";
                         "{price:.0} Gold {placement}; {left:.0} left \
@@ -578,34 +511,7 @@ impl AdvancedAi {
         }
         false
     }
-
-    /// Locality is the city's owned tiles, not a forecast of a future route.
-    /// Repairs count even when no new improvement can be built. A recent
-    /// attack or current barbarian alarm keeps this civilian purchase away.
-    fn treasury_builder_city_has_work(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        let city = &g.cities[&cid];
-        if (city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4)
-            || self.base.barbarian_local_alarm_for_controller(g, pid, cid)
-        {
-            return false;
-        }
-        let _memo = g.query_memo();
-        city.owned_tiles.iter().any(|pos| {
-            let Some(tile) = g.map.get(*pos) else {
-                return false;
-            };
-            tile.owner_city == Some(cid)
-                && ((tile.pillaged && tile.improvement.is_some())
-                    || g.valid_improvements(pid, *pos)
-                        .iter()
-                        .any(|name| g.rules.improvements[name].builder_buildable))
-        })
-    }
 }
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-#[path = "purchase_upkeep_floor_tests.rs"]
-mod purchase_upkeep_floor_tests;

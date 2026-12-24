@@ -84,4 +84,21 @@ assert(records.seat.max_turns == -1, "nil native limit must stay unknown")
 Game.GetMaxGameTurns = nil
 survey()
 assert(records.seat.max_turns == -1, "missing native API must stay unknown")
-print("all native turn limit checks passed")
+
+-- The planner keeps major slots by original player id. After a save is
+-- loaded the seat survey runs again, including when two players have lost.
+assert(records.seat.players == 2, "an older host still reports its live count")
+PlayerManager.GetAliveMajorIDs = function() return { 1, 2, 4, 5 } end
+PlayerManager.GetWasEverAliveMajors = function() return { {}, {}, {}, {}, {}, {} } end
+survey()
+assert(records.seat.players == 6, "a reload must keep slots for Russia (4) and Greece (5)")
+PlayerManager.GetWasEverAliveMajors = function() return {} end
+survey()
+assert(records.seat.players == 4, "a partial roster cannot shrink the live count")
+PlayerManager.GetWasEverAliveMajors = function() error("unavailable") end
+survey()
+assert(records.seat.players == 4, "keep the live count if the original roster is unavailable")
+PlayerManager.GetAliveMajorIDs = nil
+survey()
+assert(records.seat.players == -1, "an unreadable roster stays unknown")
+print("all native turn limit and seat count checks passed")

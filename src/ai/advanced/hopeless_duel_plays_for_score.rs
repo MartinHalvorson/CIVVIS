@@ -5,7 +5,7 @@
 //! **Why (T11 Lv 8 Deity duels, 2 players, Pangaea, Conquest and Score only,
 //! 250 turns; the 14 duels since 2026-12-10T23:50Z).** 7 of the 14 were lost
 //! on SCORE at t251, and 6 of those 7 read the plan's target walls
-//! `hopeless-army-yields-the-queue` ("our best gun hits 7.4 a shot against
+//! hopeless ("our best gun hits 7.4 a shot against
 //! 90, and 6 cannot breach") for a run of 10+ turns past turn 114:
 //!
 //! | game | hopeless runs | score at t251 (us v rival) |
@@ -75,8 +75,7 @@ impl AdvancedAi {
         let city = plan.target_city.and_then(|cid| g.cities.get(&cid))?;
         let owner = g.players.get(city.owner)?;
         if city.owner == pid
-            || owner.is_minor
-            || owner.is_barbarian
+            || !owner.is_major()
             || !owner.alive
             || !(g.is_at_war(pid, city.owner)
                 || (plan.strategy == GrandStrategy::Conquest

@@ -43,7 +43,7 @@ fn walks(rules: &Rules, wm: &WorldMap, pos: Pos) -> bool {
 
 /// The Möbius Strip world is a strip of the size asked for, with small
 /// continents' share of ground on it, every seat on ground of its own, and no
-/// two capitals near each other by any way round, the seam included.
+/// two capitals near each other, over the sheet's ends included.
 #[test]
 fn a_mobius_strip_world_is_a_strip_with_every_seat_on_its_ground() {
     let rules = Rules::embedded();
@@ -80,11 +80,42 @@ fn a_mobius_strip_world_is_a_strip_with_every_seat_on_its_ground() {
     }
 }
 
-/// The world is for sailing round: its climates are scattered, so no ice cap
-/// stands on the seam, the sea goes over the seam, and the open water is one
-/// body that reaches both ends of the sheet.
+/// The band is opaque: each face has ground of its own. What lies behind a
+/// tile is the tile a lap on, upside down, and on every world some hundreds
+/// of tiles have land on one side of the band and sea on the other.
 #[test]
-fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
+fn the_two_sides_of_a_mobius_strip_have_ground_of_their_own() {
+    let rules = Rules::embedded();
+    for seed in SEEDS {
+        let (wm, _) = world(seed);
+        assert_eq!(wm.width % 2, 0, "half the columns to a side");
+        let lap = wm.width / 2;
+        let sea = |col: i32, row: i32| rules.is_water(&wm.tiles[&hex::offset_to_axial(col, row)]);
+        let mut land = [0; 2];
+        let mut differ = 0;
+        for row in 0..wm.height {
+            for col in 0..lap {
+                let (front, behind) = (sea(col, row), sea(col + lap, wm.height - 1 - row));
+                land[0] += i32::from(!front);
+                land[1] += i32::from(!behind);
+                differ += i32::from(front != behind);
+            }
+        }
+        let face = lap * wm.height;
+        assert!(
+            land.iter().all(|side| side * 100 >= face * 12),
+            "seed {seed}: {land:?} land tiles of {face} to a side"
+        );
+        assert!(differ * 4 >= face, "seed {seed}: {differ} of {face} differ");
+    }
+}
+
+/// The world is for sailing round: its climates are scattered, so no ice cap
+/// stands on the band's edge, and the open water is one body that goes the
+/// whole way round both sides, over the sheet's own ends and over the
+/// columns where one side becomes the other.
+#[test]
+fn the_sea_of_a_mobius_strip_goes_round_both_its_sides() {
     let rules = Rules::embedded();
     for seed in SEEDS {
         let (wm, _) = world(seed);
@@ -94,24 +125,13 @@ fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
                 .all(|tile| tile.feature.is_none_or(|feature| feature != "ice")),
             "seed {seed}: ice on a world with no poles"
         );
-        let sails = |pos: Pos| rules.is_water(&wm.tiles[&pos]);
         let column = |pos: Pos| hex::axial_to_offset(pos.0, pos.1).0;
-        let crossings = wm
+        let water: BTreeSet<Pos> = wm
             .tiles
             .keys()
             .copied()
-            .filter(|pos| column(*pos) == 0 && sails(*pos))
-            .flat_map(|pos| {
-                wm.neighbors(pos)
-                    .into_iter()
-                    .filter(|other| column(*other) == wm.width - 1)
-                    .collect::<Vec<_>>()
-            })
-            .filter(|pos| sails(*pos))
-            .count();
-        assert!(crossings >= 4, "seed {seed}: {crossings} sea crossings");
-
-        let water: BTreeSet<Pos> = wm.tiles.keys().copied().filter(|pos| sails(*pos)).collect();
+            .filter(|pos| rules.is_water(&wm.tiles[pos]))
+            .collect();
         let bodies = connected_components(&wm, &water);
         let largest = bodies.iter().max_by_key(|body| body.len()).unwrap();
         assert!(
@@ -120,8 +140,18 @@ fn the_sea_of_a_mobius_strip_goes_over_the_seam() {
             largest.len(),
             water.len()
         );
-        assert!(largest.iter().any(|pos| column(*pos) == 0));
-        assert!(largest.iter().any(|pos| column(*pos) == wm.width - 1));
+        for (first, second) in [(wm.width - 1, 0), (wm.width / 2 - 1, wm.width / 2)] {
+            let crossings = largest
+                .iter()
+                .filter(|pos| column(**pos) == first)
+                .flat_map(|pos| wm.neighbors(*pos))
+                .filter(|pos| column(*pos) == second && largest.contains(pos))
+                .count();
+            assert!(
+                crossings >= 2,
+                "seed {seed}: {crossings} into column {second}"
+            );
+        }
     }
 }
 

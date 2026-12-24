@@ -76,9 +76,7 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && g.has_met(pid, rival.id)
             })
@@ -267,6 +265,53 @@ impl AdvancedAi {
             .then_some(*cid)
     }
 
+    /// The original capitals Domination still needs: every major's capital,
+    /// ours included, that a city of ours does not hold. `None` where the
+    /// count is not the plain Domination one (teams, Require-N, a finished or
+    /// played-on game, Domination off).
+    fn domination_capitals_needed(g: &Game, pid: usize) -> Option<Vec<u32>> {
+        if g.players
+            .get(pid)
+            .is_none_or(|player| !player.alive || !player.is_major())
+            || g.players[pid].team.is_some()
+            || !g.effective_victory_conditions().domination
+            || g.effective_required_victories() > 1
+            || g.is_finished()
+            || g.played_on()
+        {
+            return None;
+        }
+        let majors: Vec<usize> = g
+            .players
+            .iter()
+            .filter(|player| player.is_major())
+            .map(|player| player.id)
+            .collect();
+        if majors.len() < 2 {
+            return None;
+        }
+        let mut needed = Vec::new();
+        for major in majors {
+            match g
+                .cities
+                .values()
+                .find(|city| city.is_capital && city.original_owner == major)
+            {
+                Some(capital) => {
+                    if capital.owner != pid {
+                        needed.push(capital.id);
+                    }
+                }
+                // A living major whose original capital we have never seen
+                // still holds a capital to take, so the count is unknown.
+                // `capture_completes_domination` reads it the same way.
+                None if g.players[major].alive => return None,
+                None => {}
+            }
+        }
+        Some(needed)
+    }
+
     pub(super) fn native_spotter_available(&self, g: &Game, pid: usize, uid: u32) -> bool {
         let Some(unit) = g.units.get(&uid) else {
             return false;
@@ -282,7 +327,6 @@ impl AdvancedAi {
             && !self.guard_is_bound_to_any_settler(uid)
             && !self.builder_guard_reserved(uid)
             && !self.guard_is_reserved_for_civilian(uid)
-            && !self.amphibious_locked(uid)
     }
 
     fn native_capital_observer_goal(&self, g: &Game, pid: usize, at: Pos) -> Option<(u32, Pos)> {

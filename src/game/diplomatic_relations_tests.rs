@@ -78,6 +78,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     let mut under_threshold = game_with_contacts(3, 91_108);
     under_threshold.native_competitions = true;
+    under_threshold.world_era = 2;
     under_threshold.add_grievances(target, attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN - 1.0);
     under_threshold
         .do_declare_war(attacker, target)
@@ -89,6 +90,7 @@ fn native_military_aid_request_requires_prewar_grievance_threshold() {
 
     let mut game = game_with_contacts(4, 91_109);
     game.native_competitions = true;
+    game.world_era = 2;
     let target_city = game.player_city_ids(target)[0];
     let member_city = game.player_city_ids(member)[0];
     game.add_grievances(target, attacker, MILITARY_AID_REQUEST_GRIEVANCES_MIN);
@@ -157,6 +159,10 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     let mut game = game_with_contacts(2, 91_101);
     game.players[0].gold = 100.0;
     game.players[1].gold = 0.0;
+    // A treasury counts toward military power, which an agenda can read;
+    // the host's figures are pinned so the mission is priced on its own.
+    std::sync::Arc::make_mut(&mut game.observed_military_power)
+        .extend([(0, 1_000.0), (1, 1_000.0)]);
     let visibility_before = game.diplomatic_visibility(0, 1);
     let recipient_opinion_before = game.relationship_opinion(1, 0);
     let sender_opinion_before = game.relationship_opinion(0, 1);
@@ -613,4 +619,50 @@ fn promises_and_demands_feed_the_retribution_and_grievance_ledgers() {
         restored.players[0].diplomatic_incidents, game.players[0].diplomatic_incidents,
         "the conduct that unlocks a future promise survives save/load"
     );
+}
+
+/// A conqueror holds a captured city until it decides, fills the place its
+/// Wonder gives, and may then raze it or free it.
+#[test]
+fn a_card_goes_with_the_wonder_of_a_captured_city_given_up() {
+    let mut game = game_with_contacts(4, 911_027);
+    let at = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|position| game.city_at(*position).is_none())
+        .unwrap();
+    let target = game.found_city_for(1, at, Some("Lhasa".to_string()));
+    let city = game.cities.get_mut(&target).unwrap();
+    city.pop = 4;
+    city.wonders.insert(crate::name!("potala_palace"), at);
+    game.capture_city(target, 2);
+    game.do_keep_city(2, target).unwrap();
+
+    // Classical Republic has one Diplomatic place and one wildcard.
+    game.players[0].government = Some("classical_republic".to_string());
+    let deck = |game: &Game| {
+        let mut deck: BTreeSet<Name> = BTreeSet::new();
+        for card in game.rules.policies.keys() {
+            deck.insert(*card);
+            if !game.policies_fit(0, &deck) {
+                deck.remove(card);
+            }
+        }
+        deck
+    };
+    game.players[0].policies = deck(&game);
+    let held = game.players[0].policies.len();
+    game.capture_city(target, 0);
+    game.players[0].policies = deck(&game);
+    assert_eq!(game.players[0].policies.len(), held + 1);
+
+    let mut razed = game.clone();
+    razed.do_raze_city(0, target).unwrap();
+    game.do_liberate_city(0, target).unwrap();
+    for after in [razed, game] {
+        assert_eq!(after.players[0].policies.len(), held);
+        assert!(after.policies_fit(0, &after.players[0].policies));
+    }
 }

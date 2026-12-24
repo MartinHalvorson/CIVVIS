@@ -38,6 +38,241 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: a globe gets the short cuts flat maps had
+
+civvis.ai plays on a globe and the tournament on a flat cylinder. Many of the
+engine's fast paths were written for the tournament and ask first whether the
+map is flat, so the site took the long way round each time. Two are open to a
+globe now.
+
+- **A unit asks only the enemies near enough about a tile.** Whether a unit
+  should retreat depends on who can strike the tile it stands on. On a flat
+  map only enemies within a bound of moves and range were worked out; on a
+  globe, every enemy at war with the seat was. The bound is a count of steps,
+  and a globe's distance is one too, so it holds there unchanged
+  (`ReachRuler`, `src/ai/attack_envelopes.rs`).
+- **The rings around a city are walked once.** Loyalty is felt nine tiles out
+  and settlers look for land eleven and twelve away, past the six rings the
+  globe keeps for every tile. Each asking searched outward again. A centre's
+  rings out to twelve are now kept from the first walk, for at most 4,096
+  centres of 1.4 KB (`KeptRings`, `crates/civvis-foundation/src/sphere.rs`).
+
+Counted with `civvis site-bench` for 100 turns on `mbp-m5-max-128`, both arms
+at once and built alike (thin LTO off, 16 codegen units), on a busy host. Every
+pair, over six seeds, played the same game and wrote the same documents:
+
+| | Instructions | Cycles |
+|---|---:|---:|
+| Nearby enemies only | -1.7% | -2.0% |
+| Kept rings, on top of it | -1.3% | -1.1% |
+| Both, as merged (three seeds, twice) | **-3.0%** | **-3.1%** |
+
+The browser's own module, both from `wasm-qualify`, in Node 25, by the main
+thread's processor time (`process.threadCpuUsage`, which a busy host does not
+stretch as it does the clock): turns 1 to 100 of three seeds, twice, take
+**2.3%** less in a new process and **3.3%** less in one that has played a game
+already. The new module was ahead in all 12 pairs.
+
+Flat maps pay nothing, but the first version did. It asked which kind of board
+it was on at every enemy and cost a flat game 0.17% of its instructions; the
+board is asked for once now, outside the walk (`ReachRuler::any_reaching`), and
+15 pairs read -0.1%. A 60-turn site game with `CIVVIS_ENVELOPE_AUDIT` set, which
+works every kept reach out again and compares, reported nothing.
+
+Two things for whoever reads `site-bench` next. Its checkpoints, which hash the
+save and the document, are 9% of what it counts and no visitor pays for them.
+And the globe is not what makes the site dearer than the tournament: dealt the
+same way on a flat map, the site's game costs 7% less, no more.
+
+## 2026-12-22: a volley is fired before the rest of the turn is planned
+
+A seat's turn opens with a finishing pass: the shots that will kill a wounded
+enemy. `ai::player` planned the whole turn behind those shots, fired them, and
+when one landed dropped the plan and made it again on the board the volley
+left. The volley now goes first and the turn is planned once, on what it did.
+Only the last frame of a turn still plans before it fires, because no frame is
+left to plan again. A volley opened 1,303 of 22,408 frames over nine games.
+
+| Fired first against planned first | Games | Result |
+|---|---:|---:|
+| Cycles per game, paired | 84 pairs of 3 | **-4.5% (standard error 0.9)** |
+| Instructions per game, paired | the same | -4.9% (1.0) |
+| Win rate, seats split within each game | 1,800 | +0.5 points (z +0.7) |
+| Score share, seats split within each game | 1,800 | -0.4% (z -0.6) |
+
+**The caches that are left all pay, or cost nothing.** The table below tried 22.
+Another 22 were switched off the same way (96 pairs of 3 games, identical
+games, standard error 0.12%). `BOARD_SETTLING_CACHE` saves 17%, and was held on
+so that its size would not blur the rest. Of the other 21, the largest savings
+are `UNIT_VISION_BUCKETS` 1.8%, `GP_MARKET_CACHE` 1.1% and `BOARD_ZONES_CACHE`
+1.1%, and none costs cycles beyond the error.
+
+## 2026-12-22: a replan keeps the production the frame before it chose
+
+`ai::player` plans a turn up to three times: again after new sight, a landed
+blow or a refused order. Each time it ran the production governor from the
+top, for the same cities with the same queues. That was a seventh of the time
+spent planning a turn again, and 94 in 100 of those replans ordered no
+production. The next frame now keeps the queues when the last one reached its
+ordinary orders, had no production refused and ended with the same cities, no
+queue is empty, and the frame has ordered only trades, deals or unit upgrades
+so far (`src/ai/advanced/standing_production.rs`). The live bridge still plans
+every frame in full.
+
+| Kept against planned again | Games | Result |
+|---|---:|---:|
+| Cycles per game, paired | 84 pairs of 3 | **-2.9% (standard error 1.1)** |
+| Instructions per game, paired | the same | -2.9% (1.2) |
+| Win rate, seats split within each game | 1,800 | +0.3 points (0.8) |
+| Score share, seats split within each game | 1,800 | +0.6% (z +0.9) |
+
+The games are not identical, so the speed reading carries the spread of game
+length. The split games were judged by a rule fixed before they ran: no loss
+in win rate or score share.
+
+An earlier version kept the purchases too and planned only the units. It lost
+2.4% of score (z -2.6 over 892 split games). Each purchase pass buys one thing
+and returns, so a seat makes its second and third purchase of a turn in the
+later frames.
+
+## 2026-12-22: how the tournament binary is built, on mbp-m5-pro-64
+
+Four ways to build the same `gene_screen`, each played against its control on
+the same seeds with both arms running at once, so that other load falls on
+both. Every pair played identical games. The first three rows differ from
+their control in one option only.
+
+| Build option | Control | Pairs x games | Instructions | Cycles (standard error) |
+|---|---|---:|---:|---:|
+| Profile-guided | plain release | 16 x 3 | -11.0% | -6.4% (0.17) |
+| `panic=abort` | plain `ci` | 18 x 3 | -1.2% | -1.4% (0.13) |
+| `panic=abort` | profile-guided | 15 x 3 | -2.9% | **-1.8% (0.09)** |
+| `-Ctarget-cpu=native` | plain `ci` | 18 x 3 | | +0.2% |
+
+`tools/continuous_batch_scheduler.py` now builds the pinned binary with a
+profile and `panic=abort` together. Only that build aborts. `Cargo.toml` is
+unchanged, because the server and `defence_replay` catch panics and must go on
+doing so. A batch loses nothing: a panicking game already ended its segment,
+and finished games are written straight to the file, with no buffer to flush.
+
+Two things that did not help: mimalloc 2 in place of 3 (+0.1% cycles, 0.21;
+15 x 3), and nine one-thread processes in place of nine threads of one process
+(four alternating rounds of 36 games; neither was faster in every round).
+
+## 2026-12-22: which of the board caches pay, counted in cycles
+
+The 2026-12-16 section below judged a cache by its instructions, because the
+cycles were too noisy to use. They are not when both arms run at the same
+time on the same seeds, and they tell a different story: a table that saves
+instructions can still lose, because reading it pushes something else out of
+the processor's own cache.
+
+Each of 22 thread-local caches got an off switch. 96 pairs of 3 tournament
+games (victory-mask rotation, seeds 20261145000000 on, `ci` profile,
+`mbp-m5-pro-64`, 8 processes at once, load 40) each played the build as it
+was against the same build with a random half of the switches off. A
+regression over the pairs gives every cache's own effect. All 96 pairs played
+identical games.
+
+| Cache turned off | Cycles (standard error) | Instructions |
+|---|---:|---:|
+| `CITY_YIELDS_BOARD_CACHE` | **-2.14%** (0.10) | -0.93% |
+| `TLS_RAYS_FROM` | **-0.63%** (0.09) | -0.07% |
+| `VISION_FRAME_TLS` | -0.32% (0.11) | -0.02% |
+| `LOYALTY_INDEX_CACHE` | -0.25% (0.11) | -0.01% |
+| `OWNER_TILE_YIELD_CTX_TLS` | -0.20% (0.11) | +0.17% |
+| `STRATEGIC_RATE_TLS` | -0.10% (0.09) | +0.26% |
+| `HOUSED_GW_PIECES_BOARD_CACHE` | -0.07% (0.09) | +0.07% |
+| `PRODUCIBLE_FAST_CACHE` | -0.05% (0.09) | -0.03% |
+| `CLOSED_BORDERS_BITS_CACHE` | -0.05% (0.10) | +0.02% |
+| `ZONE_CACHE` | +0.00% (0.10) | +0.24% |
+| `GW_SLOTS_BOARD_CACHE` | +0.03% (0.11) | +0.30% |
+| `HOUSED_GW_BOARD_CACHE` | +0.06% (0.10) | +0.18% |
+| `DISTRICT_YIELD_CACHE` | +0.08% (0.10) | +0.01% |
+| `TILE_DIFF_CACHE` | +0.14% (0.09) | +0.25% |
+| `PRODUCIBLE_ITEMS_BOARD_CACHE` | +0.16% (0.11) | +0.24% |
+| `BUILDER_CANDS_TLS` | +0.20% (0.10) | +0.26% |
+| `UNREACHABLE_COMPONENT_CACHE` | +0.23% (0.10) | +0.07% |
+| `EMPIRE_LUXURY_NAMES_TLS` | +0.24% (0.10) | +0.37% |
+| `LUXURY_ALLOC_BOARD_CACHE` | +0.25% (0.10) | +0.47% |
+| `ADJ_YIELD_MASK_TLS` | +0.40% (0.11) | +0.32% |
+| `ROUTE_CITY_MASK_CACHE` | +0.41% (0.10) | +0.86% |
+| `SETTLER_LENS_TLS` | **+1.00%** (0.09) | +0.81% |
+
+For every cache but the first, "off" still built the key it would have looked
+up, so removing one outright saves a little more than its row says. With 22
+rows, one near two standard errors is not evidence by itself.
+
+**The city-yields cache is gone.** Over 200,000 reads in three games it
+answered 28%. Every read built a key, at about 2.9 microseconds, and a miss
+then computed the yields, at about 8.8. Its table was 256 sets of eight
+entries for each worker thread. Removing it and its key, tile signatures,
+reconciliation and audit (3,060 lines) was read on its own afterwards:
+
+| Removed against kept | Games | Cycles | Instructions |
+|---|---:|---:|---:|
+| Tournament | 16 pairs of 3 | -2.3% (0.09) | -1.0% |
+| civvis.ai's world (`--workload site`, 120 turns) | 8 pairs | -2.0% [-2.8, -1.0] | -0.6% |
+
+The yields kept inside one read-only pass and across passes of one turn
+(`query_memo`, `keep_rival_yields`, `keep_own_yields`) are unchanged.
+
+**The two sight tables are gone as well.** `TLS_RAYS_FROM` (2,048 sets of four
+rays a thread) and `VISION_FRAME_TLS` (256 sets of eight whole frames) stood in
+front of tables every board already keeps for itself: rays by where they were
+cast, and each seat's last frame. The board's ray table now holds each ray
+already trimmed, so a hit does not scan its words again.
+
+| Removed against kept | Games | Cycles | Instructions |
+|---|---:|---:|---:|
+| Tournament | 18 pairs of 3 | -1.05% (0.12) | -0.3% |
+| civvis.ai's world (120 turns) | 8 pairs | -0.6% [-4.0, +1.1] | +0.1% |
+
+## 2026-12-16: seven speed changes that save 0.2% between them, and the count that shows it
+
+Between 2026-12-15 and 2026-12-16, 63 pull requests titled "Fast ..." or
+"Speed up ..." merged. They added 36,185 lines and deleted 11,924. Every one
+played the same games as its parent in the `paired-cost` job, and none quoted
+a speed measurement in its body. The job's own readings, compounded, say the
+63 together took between 2% (median pair) and 7% (pooled) off a turn. Most of
+them individually read inside the job's 1% noise floor, so nothing on the pull
+request said whether the new cache was worth keeping.
+
+Counting instructions settles it. `speed_ab.py` now prints them on a Mac
+(`/usr/bin/time -l`); a hosted runner is a virtual machine and has no such
+counter. The table is one `release` `gene_screen` of `main` at `14414d8e76`
+against the same commit with one pull request reverted, on tournament seeds
+91334000 onward with other work running (load average 12 to 17). Every game was
+identical.
+
+| Reverted | Net lines it had added | Games | Instructions without it, median [range] |
+|---|---:|---:|---:|
+| #8138 | 687 | 6 | -0.01% [-0.17, +0.04] |
+| #8130 | 173 | 8 | -0.05% [-0.17, +0.03] |
+| #8129 | 222 | 8 | -0.02% [-0.27, +0.02] |
+| #8128 | 241 | 8 | -0.05% [-0.39, +0.03] |
+| #8119 | 120 | 8 | +0.05% [-0.08, +0.20] |
+| #8118 | 652 | 6 | -0.06% [-0.27, +0.03] |
+| #8117 | 705 | 8 | +0.16% [+0.05, +0.20] |
+| #8107 | 1,390 | 8 | +1.73% [+1.22, +2.07] |
+
+Cycles moved by less than their own scatter in every row (single pairs ranged
+from -12% to +16%), which is why the seconds could not decide any of them.
+#8107 pays and stays. #8148 reverts the five largest of the other seven;
+#8119 and #8128 (361 lines) stay only because newer work landed on their lines
+the same evening.
+
+The five together were then read against `main` on 32 games, twice, with the
+arms swapped the second time. Taking them out costs 0.19% and 0.17% more
+instructions and 0.11% and 0.16% more cycles. User seconds said more, 1.65%
+pooled over the first 8 games and 0.36% over the other 24, at load 17 to 23.
+That is the price paid for 2,300 fewer lines.
+
+The profile of the same build is flat: after `memmove` (3.1%) and `memcmp`
+(1.7%) the largest function is 1.5% of the samples. Another cache in front of a
+1% function can save at most 1%. What is left to win is fewer calls from the
+planner, not a cheaper call.
+
 ## 2026-11-24: profile-guided optimization saves 3-5% of the clock in the release build
 
 The 2026-11-15 section below found PGO cut instructions by 9.8% but could not
@@ -5260,6 +5495,46 @@ old flood took 32 ms natively and the new one 4 ms, with the same rings.
   against 0.64 ms for a 637-tile region): the sources are spread over the
   region, so nearly every tile is on some source's front at every step, and a
   region about 40 across takes as many steps as there are sources to share.
+  Answered another way on 2026-12-23, in the next section.
+
+## 2026-12-23 — a region's centre is read from bearings, and proved with one search
+
+The middle of a region is the tile with the least weighted distance to 48
+sample tiles. The six-seat Continents world the site opens on asks for one
+some eighty times, and each asked for 48 searches of a third of the globe:
+36 of the 110 ms a first world took to make in the browser build's profile.
+
+The globe already kept exact distances from its twelve pentagons, as the
+pathfinder's estimate: two tiles are at least as far apart as any of those
+distances differ, and on one face of the solid exactly as far as the largest
+difference. Over the 239 regions of three opening worlds that floor was the
+distance for 99.5% of the pairs. So every tile of a region gets the sum of its
+floors, the lowest is measured with one real search, and the next only while
+its floor is under the best sum found. That took 1.2 searches a region on
+average, 7 at most, and the answer is proved, not guessed. Opposite pentagons
+say the same thing twice (what is nearer one is farther from the other), so a
+tile keeps six distances, side by side, and the pathfinder's estimate reads
+those in place of twelve far-apart rows.
+
+Two smaller things in the same first world: laying the lattice down asked 27
+hash lookups for every point, though two rhombi can only meet on an edge; and
+each tile's ring of 127 was sorted, where a bitmap read off gives the order.
+
+### Evidence
+
+Browser modules built by `beta/publish.sh` with the site's compiler (no
+`wasm-opt`), before and after, each making the opening world as the first
+request of a fresh node process, alternating, six seeds:
+
+| | before | after | middle of the pairs |
+| --- | ---: | ---: | ---: |
+| the first `POST /new`, 30 pairs | 270 ms | 226 ms | **−18.1%** |
+| a later `POST /new` | 102 ms | 64 ms | **−41.0%** |
+| instructions retired, whole process | 9.0 G | 7.7 G | −13.0% |
+| the first `POST /new` on this host's slow cores, 18 pairs | 399 ms | 374 ms | **−15.5%** |
+
+Every world is the same, on the globe, the tetrahedron and the flat map, and
+so are three whole games to turn 165, which cost 0.6% fewer instructions.
 
 ## 2026-11-21 — the browser build makes the world it is asked for, once
 
@@ -5351,3 +5626,70 @@ The host was at load 22 to 28, so the times are ranges:
 "The same" is the whole answer, byte for byte, at all thirteen stops, and
 the games reached the same scores. Where the time did not move, every card
 was one the bare empire asks about.
+
+## 2026-12-23 — a turn's document is written by its own writer, and tiles are marked by what can differ
+
+In the browser every turn ends as a document of about 350 KB, and writing it
+was about 3% of the engine's time. `serde_json` looks each byte of each
+string up in a table of what needs escaping and works each float's shortest
+text out from its bits. Here nearly every string needs no escaping and nearly
+every float has one decimal or none.
+
+- `obs::frame_text` writes the same text. It asks whether a string is plain
+  eight bytes at a time, writes a float of one decimal from its digits, and
+  hands whatever is not so plain to `serde_json`. Its tests compare 400,000
+  numbers and every character that needs escaping, at each place of a word.
+- `obs::tile_mark` tells which tiles changed by a hash of each. It hashed the
+  names of the tile's fields too, 3,242 times a turn, though marks are only
+  compared between documents of one type. It now hashes the values, and that
+  a value is null or skipped.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f8915d9b73` (run 51350813901) and
+the change (`d34839b421`, run 51350807820), a game of 165 turns in node, both
+engines at once so that the machine's load falls on both. Seeds 5150, 8 and
+11, five games each:
+
+| | time | the last turns | cycles | instructions |
+| --- | ---: | ---: | ---: | ---: |
+| the change, 15 pairs | -1.2% to -2.0% | -0.4% to -2.5% | -0.4% to -1.5% | -0.2% to -0.4% |
+| the old engine against itself, 6 pairs | -0.1% to +0.3% | -0.1% to +0.5% | -0.2% to +0.5% | -0.1% to +0.1% |
+
+Faster in 15 pairs of 15, and every pair played the same game. A native build
+does not use the writer: only the browser writes this document every turn.
+
+## 2026-12-23 — what a city can buy is priced once for its menu
+
+Every order a player gives is answered with the state, and the state lists
+every legal action. Late in a game a fifth of the engine's time for that
+answer went on what the player's cities could buy: `push_city_purchase_actions`
+asked for the price of each unit, at each of three sizes, in each of two
+currencies, and each asking worked out again what the empire has unlocked,
+what the city is discounted and whether it can build the unit at all.
+
+The agents' purchase menu (`legal_purchase_actions`) has long worked those out
+once for the empire and once for the city. The list is taken from it now, and
+the producible items are put between its blocks as before, so the actions and
+their order are the same.
+
+### Evidence
+
+Production modules from `wasm-qualify` for `f240977ecc` (run 51498538549) and
+the change (`92e6d03d04`, run 51498524532), both holding the same saved game in
+one node process on the 4 GB Windows laptop, asked turn about, 60 pairs each:
+
+| the answer to an order | before | after | pair by pair |
+| --- | ---: | ---: | ---: |
+| turn 51 | 17.1 ms | 14.2 ms | -20% |
+| turn 76 | 19.8 ms | 16.2 ms | -24% |
+| turn 101 | 26.6 ms | 24.3 ms | -13% |
+| turn 126 | 23.5 ms | 18.9 ms | -19% |
+| turn 101, the old engine against itself | 25.5 ms | 25.5 ms | -1% |
+
+The two engines gave the same 114 answers to the same orders and ends of turn
+from the saves of turns 76 and 126, and wrote the same games at the end.
+`city_menu_tests` keeps the old way and compares the two lists over boards of a
+played game: as played, with everything researched, with formations, a religion,
+a golden theocracy, governors who open districts, refused items, a host's own
+menu and all of it together, each poor, comfortable and rich.

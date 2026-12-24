@@ -64,7 +64,7 @@ impl Game {
     /// An unowned tile has no city, governor or empire modifiers. On a
     /// full-map pass one adjacent tile can contribute to six such readings.
     /// Compute that contribution once for this one immutable query scope.
-    pub(super) fn prepare_unowned_appeal(&self) {
+    pub(in crate::game) fn prepare_unowned_appeal(&self) {
         if !self.observed_appeal.is_empty() {
             return;
         }
@@ -125,6 +125,9 @@ impl Game {
             }
             if biosphere != 0 && (feature == names.jungle || feature == names.marsh) {
                 appeal += biosphere;
+            }
+            if feature == names.jungle {
+                appeal += self.amazon_appeal(adjacent);
             }
         }
 
@@ -199,6 +202,7 @@ impl Game {
             );
         }
         if let Some(city) = owner_city {
+            appeal += i32::from(city.keepsakes.appeal);
             if !city.wonders.is_empty() {
                 for wonder in city.wonders.keys() {
                     let effects = &self.rules.wonders[wonder].effects;

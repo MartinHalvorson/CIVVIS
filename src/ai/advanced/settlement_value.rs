@@ -293,16 +293,41 @@ struct CachedWorkTile {
     yields: Yields,
 }
 
-#[derive(Default)]
 struct SettlementWorkCache {
     tag: u32,
+    rules_ptr: usize,
+    rules_weak: std::sync::Weak<crate::rules::Rules>,
+    grid_weak: Option<crate::world::TileGridWeak>,
+    tiles_state_id: u64,
+    wonder_adj_on: bool,
+    russia_tundra_on: bool,
     entries: Vec<CachedWorkTile>,
 }
 
+const WORK_CACHE_POOL_CAP: usize = 8;
+
+impl Default for SettlementWorkCache {
+    fn default() -> Self {
+        Self {
+            tag: 0,
+            rules_ptr: 0,
+            rules_weak: std::sync::Weak::new(),
+            grid_weak: None,
+            tiles_state_id: 0,
+            wonder_adj_on: false,
+            russia_tundra_on: false,
+            entries: Vec::new(),
+        }
+    }
+}
+
 impl SettlementWorkCache {
-    fn begin_batch(&mut self, tile_count: usize) {
-        if self.entries.len() < tile_count {
+    fn bump_tag(&mut self, tile_count: usize) {
+        if self.entries.len() != tile_count {
+            self.entries.clear();
             self.entries.resize(tile_count, CachedWorkTile::default());
+            self.tag = 1;
+            return;
         }
         self.tag = self.tag.wrapping_add(1);
         if self.tag == 0 {
@@ -311,6 +336,129 @@ impl SettlementWorkCache {
             }
             self.tag = 1;
         }
+    }
+
+    fn prepare(&mut self, g: &Game, wonder_adj_on: bool, russia_tundra_on: bool) {
+        let tile_count = g.map.tiles.len();
+        let cur_rules_ptr = Arc::as_ptr(&g.rules) as usize;
+        let cur_state_id = g.map.tiles.state_id();
+        let same_mode = self.rules_ptr == cur_rules_ptr
+            && self.rules_weak.strong_count() > 0
+            && self.wonder_adj_on == wonder_adj_on
+            && self.russia_tundra_on == russia_tundra_on
+            && self.entries.len() == tile_count
+            && cur_state_id != 0
+            && self.tiles_state_id != 0;
+        if same_mode {
+            if self.tiles_state_id == cur_state_id
+                && self
+                    .grid_weak
+                    .as_ref()
+                    .is_some_and(|gw| gw.matches(&g.map.tiles))
+            {
+                return;
+            }
+            if self
+                .grid_weak
+                .as_ref()
+                .is_some_and(|gw| gw.same_shape(&g.map.tiles))
+            {
+                if let Some(writes) = g.map.tiles.single_writes_since_state(self.tiles_state_id) {
+                    if writes.len() <= 128 {
+                        let adj = g.map.cached_neighbor_indices();
+                        for &(_, _, pos_opt) in writes {
+                            let Some(pos) = pos_opt else {
+                                continue;
+                            };
+                            if let Some(idx) = g.map.tiles.index_of(pos) {
+                                self.entries[idx].tag = 0;
+                                let fallback_nbrs;
+                                let nbrs = match adj {
+                                    Some(a) => a[idx].as_slice(),
+                                    None => {
+                                        fallback_nbrs = g.map.neighbor_indices(idx);
+                                        fallback_nbrs.as_slice()
+                                    }
+                                };
+                                for &nb in nbrs {
+                                    self.entries[nb as usize].tag = 0;
+                                }
+                            }
+                        }
+                        self.grid_weak = Some(g.map.tiles.weak_token());
+                        self.tiles_state_id = cur_state_id;
+                        return;
+                    }
+                }
+            }
+        }
+        self.rules_ptr = cur_rules_ptr;
+        self.rules_weak = Arc::downgrade(&g.rules);
+        self.grid_weak = Some(g.map.tiles.weak_token());
+        self.tiles_state_id = cur_state_id;
+        self.wonder_adj_on = wonder_adj_on;
+        self.russia_tundra_on = russia_tundra_on;
+        self.bump_tag(tile_count);
+    }
+
+    fn with_for<R>(
+        g: &Game,
+        wonder_adj_on: bool,
+        russia_tundra_on: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let cur_rules_ptr = Arc::as_ptr(&g.rules) as usize;
+        let cur_state_id = g.map.tiles.state_id();
+        WORK_CACHE_POOL.with(|cell| match cell.try_borrow_mut() {
+            Ok(mut pool) => {
+                let pos = if cur_state_id != 0 {
+                    pool.iter()
+                        .position(|c| {
+                            c.rules_ptr == cur_rules_ptr
+                                && c.tiles_state_id == cur_state_id
+                                && c.wonder_adj_on == wonder_adj_on
+                                && c.russia_tundra_on == russia_tundra_on
+                                && c.grid_weak
+                                    .as_ref()
+                                    .is_some_and(|gw| gw.matches(&g.map.tiles))
+                        })
+                        .or_else(|| {
+                            pool.iter().position(|c| {
+                                c.rules_ptr == cur_rules_ptr
+                                    && c.wonder_adj_on == wonder_adj_on
+                                    && c.russia_tundra_on == russia_tundra_on
+                                    && c.tiles_state_id != 0
+                                    && c.grid_weak
+                                        .as_ref()
+                                        .is_some_and(|gw| gw.same_shape(&g.map.tiles))
+                                    && g.map
+                                        .tiles
+                                        .single_writes_since_state(c.tiles_state_id)
+                                        .is_some_and(|w| w.len() <= 128)
+                            })
+                        })
+                } else {
+                    None
+                };
+                if let Some(idx) = pos {
+                    if idx != 0 {
+                        pool[..=idx].rotate_right(1);
+                    }
+                } else if pool.len() < WORK_CACHE_POOL_CAP {
+                    pool.insert(0, Self::default());
+                } else {
+                    pool.rotate_right(1);
+                }
+                let cache = &mut pool[0];
+                cache.prepare(g, wonder_adj_on, russia_tundra_on);
+                f(cache)
+            }
+            Err(_) => {
+                let mut fallback = Self::default();
+                fallback.prepare(g, wonder_adj_on, russia_tundra_on);
+                f(&mut fallback)
+            }
+        })
     }
 }
 
@@ -323,13 +471,7 @@ struct ForecastScratch {
     fast_keys: Vec<(f64, u32, u16, u16)>,
 }
 
-type SettleValueScan<'a> = (
-    &'a SiteThreats<'a>,
-    Option<i32>,
-    f64,
-    FlatDist,
-    Option<usize>,
-);
+type SettleValueScan<'a> = (&'a SiteThreats<'a>, Option<i32>);
 
 impl ForecastScratch {
     const fn new() -> Self {
@@ -347,8 +489,8 @@ impl ForecastScratch {
 thread_local! {
     static FORECAST_SCRATCH: std::cell::RefCell<ForecastScratch> =
         const { std::cell::RefCell::new(ForecastScratch::new()) };
-    static WORK_CACHE_SCRATCH: std::cell::RefCell<SettlementWorkCache> =
-        const { std::cell::RefCell::new(SettlementWorkCache { tag: 0, entries: Vec::new() }) };
+    static WORK_CACHE_POOL: std::cell::RefCell<Vec<SettlementWorkCache>> =
+        const { std::cell::RefCell::new(Vec::new()) };
 }
 
 /// Compact summary of the settlement growth forecast for the hot static-value
@@ -387,16 +529,12 @@ pub(super) struct SiteThreats<'a> {
     /// Per-row bitmask of `posts` within radius 3 of row `r`.
     post_row_masks: Vec<u64>,
     support: Vec<Pos>,
-    barb_posts: Vec<Pos>,
     own_land_military: Vec<(Pos, i32)>,
     has_foreign_major_cities: bool,
     is_menelik: bool,
     has_closed_camp_stalls: bool,
-    contested_active: bool,
-    narrows_pass_tbl: Option<Arc<super::chokepoints::RulesPassableTable>>,
     border_queries: std::cell::Cell<u32>,
     foreign_border_counts: std::cell::OnceCell<Arc<Vec<u8>>>,
-    early_rival_cities: Vec<Pos>,
     napoleon_unfriendly_cities: Vec<(Pos, f64)>,
 }
 
@@ -1284,7 +1422,7 @@ impl AdvancedAi {
     /// of the settler's origin and of current unit positions. The caller adds
     /// live safety/support terms after retrieving this value from the atlas.
     pub(super) fn settlement_static_value_uncached(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             self.settlement_static_value_sharing(g, pid, pos, plots)
         })
     }
@@ -1304,7 +1442,7 @@ impl AdvancedAi {
         let mut other_len = 0usize;
         let mut other_overflow: Vec<Pos> = Vec::new();
         for c in g.cities.values() {
-            if c.owner != pid && !g.players[c.owner].is_barbarian {
+            if self.settlement_reads_city(g, pid, c) {
                 if other_overflow.is_empty() && other_len < other_stack.len() {
                     other_stack[other_len] = c.pos;
                     other_len += 1;
@@ -1325,22 +1463,27 @@ impl AdvancedAi {
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
+        let wonder_adj_on = self.wonder_adjacent_sites_on();
+        let russia_tundra_on = self.russia_settles_the_tundra
+            && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
         SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-            FORECAST_SCRATCH.with(|fcell| {
-                let mut forecast_scratch = fcell.borrow_mut();
-                self.settlement_static_value_sharing_with(
-                    g,
-                    pid,
-                    pos,
-                    plots,
-                    other_cities,
-                    flat_dist,
-                    rules_tbl,
-                    None,
-                    &wonder_prox,
-                    mohenjo_daro,
-                    &mut forecast_scratch,
-                )
+            SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
+                FORECAST_SCRATCH.with(|fcell| {
+                    let mut forecast_scratch = fcell.borrow_mut();
+                    self.settlement_static_value_sharing_with(
+                        g,
+                        pid,
+                        pos,
+                        plots,
+                        other_cities,
+                        flat_dist,
+                        rules_tbl,
+                        Some(work_cache),
+                        &wonder_prox,
+                        mohenjo_daro,
+                        &mut forecast_scratch,
+                    )
+                })
             })
         })
     }
@@ -1563,7 +1706,7 @@ impl AdvancedAi {
             let other_cities: Arc<Vec<Pos>> = Arc::new(
                 g.cities
                     .values()
-                    .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+                    .filter(|c| self.settlement_reads_city(g, pid, c))
                     .map(|c| c.pos)
                     .collect(),
             );
@@ -1583,37 +1726,46 @@ impl AdvancedAi {
                 states,
                 move |(game, ai), indices| {
                     let flat_dist = FlatDist::of(&game.map);
-                    let tile_count = game.map.tiles.len();
                     let wonder_prox = super::settling::board_wonder_proximity(&game);
                     let mohenjo_daro = game.mohenjo_daro_waters_every_city(pid);
-                    PlotAdjacencies::with_scratch(|plots| {
+                    let wonder_adj_on = ai.wonder_adjacent_sites_on();
+                    let russia_tundra_on = ai.russia_settles_the_tundra
+                        && game
+                            .players
+                            .get(pid)
+                            .is_some_and(|seat| seat.civ == "Russia");
+                    PlotAdjacencies::with_scratch_for(&game, pid, |plots| {
                         SettlementRulesTable::with_rules(&game.rules, |rules_tbl| {
-                            WORK_CACHE_SCRATCH.with(|cache_cell| {
-                                let mut work_cache = cache_cell.borrow_mut();
-                                work_cache.begin_batch(tile_count);
-                                FORECAST_SCRATCH.with(|fcell| {
-                                    let mut forecast_scratch = fcell.borrow_mut();
-                                    indices
-                                        .map(|index| {
-                                            let pos = worker_positions[index];
-                                            let value = ai.settlement_static_value_sharing_with(
-                                                &game,
-                                                pid,
-                                                pos,
-                                                plots,
-                                                &worker_cities,
-                                                flat_dist,
-                                                rules_tbl,
-                                                Some(&mut work_cache),
-                                                &wonder_prox,
-                                                mohenjo_daro,
-                                                &mut forecast_scratch,
-                                            );
-                                            (index, value)
-                                        })
-                                        .collect()
-                                })
-                            })
+                            SettlementWorkCache::with_for(
+                                &game,
+                                wonder_adj_on,
+                                russia_tundra_on,
+                                |work_cache| {
+                                    FORECAST_SCRATCH.with(|fcell| {
+                                        let mut forecast_scratch = fcell.borrow_mut();
+                                        indices
+                                            .map(|index| {
+                                                let pos = worker_positions[index];
+                                                let value = ai
+                                                    .settlement_static_value_sharing_with(
+                                                        &game,
+                                                        pid,
+                                                        pos,
+                                                        plots,
+                                                        &worker_cities,
+                                                        flat_dist,
+                                                        rules_tbl,
+                                                        Some(work_cache),
+                                                        &wonder_prox,
+                                                        mohenjo_daro,
+                                                        &mut forecast_scratch,
+                                                    );
+                                                (index, value)
+                                            })
+                                            .collect()
+                                    })
+                                },
+                            )
                         })
                     })
                 },
@@ -1625,7 +1777,7 @@ impl AdvancedAi {
         let mut other_len = 0usize;
         let mut other_overflow: Vec<Pos> = Vec::new();
         for c in g.cities.values() {
-            if c.owner != pid && !g.players[c.owner].is_barbarian {
+            if self.settlement_reads_city(g, pid, c) {
                 if other_overflow.is_empty() && other_len < other_stack.len() {
                     other_stack[other_len] = c.pos;
                     other_len += 1;
@@ -1644,17 +1796,14 @@ impl AdvancedAi {
             other_overflow.as_slice()
         };
         let flat_dist = FlatDist::of(&g.map);
-        let tile_count = g.map.tiles.len();
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
-        PlotAdjacencies::with_scratch(|plots| {
+        let wonder_adj_on = self.wonder_adjacent_sites_on();
+        let russia_tundra_on = self.russia_settles_the_tundra
+            && g.players.get(pid).is_some_and(|seat| seat.civ == "Russia");
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
-                WORK_CACHE_SCRATCH.with(|cache_cell| {
-                    let mut work_cache = cache_cell.borrow_mut();
-                    let use_cache = positions.len() > 1;
-                    if use_cache {
-                        work_cache.begin_batch(tile_count);
-                    }
+                SettlementWorkCache::with_for(g, wonder_adj_on, russia_tundra_on, |work_cache| {
                     FORECAST_SCRATCH.with(|fcell| {
                         let mut forecast_scratch = fcell.borrow_mut();
                         positions
@@ -1671,7 +1820,7 @@ impl AdvancedAi {
                                         other_cities,
                                         flat_dist,
                                         rules_tbl,
-                                        use_cache.then_some(&mut work_cache),
+                                        Some(work_cache),
                                         &wonder_prox,
                                         mohenjo_daro,
                                         &mut forecast_scratch,
@@ -1770,7 +1919,7 @@ impl AdvancedAi {
             can_annex: g.annexes_tiles_with_own_yields(pid),
             coastal: self.coastal_city_sites_on(),
             coastal_resources: self.coastal_city_sites_2,
-            fresh_water: self.fresh_water_prices_the_site,
+            fresh_water: false,
             nusantara: self.nusantara_settles_the_shore,
             tundra: self.russia_settles_the_tundra,
         }
@@ -1798,10 +1947,8 @@ impl AdvancedAi {
                 match ground.changed_plots(g, inputs, explored) {
                     Some(plots) => {
                         for plot in plots {
-                            g.map
-                                .for_each_disk(plot, SETTLEMENT_ATLAS_GROUND_REACH, |site| {
-                                    memo.scores.remove(&g.map.tiles, site);
-                                });
+                            memo.scores
+                                .remove_disk(&g.map, plot, SETTLEMENT_ATLAS_GROUND_REACH);
                         }
                     }
                     None => memo.scores.clear(),
@@ -1887,19 +2034,29 @@ impl AdvancedAi {
         score
     }
 
+    /// Whether a site's value counts `city` as a rival's: not ours, not a
+    /// barbarian's, and known to this seat. A fog-honest seat
+    /// (`battlefront_observation`; the frozen anchor reads every city) knows a
+    /// city on ground it has explored, as the live board does.
+    fn settlement_reads_city(&self, g: &Game, pid: usize, city: &crate::game::City) -> bool {
+        city.owner != pid
+            && !g.players[city.owner].is_barbarian
+            && (!self.battlefront_observation || g.players[pid].explored.contains(&city.pos))
+    }
+
     /// `CIVVIS_SETTLEMENT_ATLAS_AUDIT`: every value a restart kept is derived
     /// again on the board it is now asked about, and a difference panics.
     fn audit_settlement_atlas(&self, g: &Game, pid: usize, kept: &[(Pos, f64)]) {
         let other_cities: Vec<Pos> = g
             .cities
             .values()
-            .filter(|c| c.owner != pid && !g.players[c.owner].is_barbarian)
+            .filter(|c| self.settlement_reads_city(g, pid, c))
             .map(|c| c.pos)
             .collect();
         let flat_dist = FlatDist::of(&g.map);
         let wonder_prox = super::settling::board_wonder_proximity(g);
         let mohenjo_daro = g.mohenjo_daro_waters_every_city(pid);
-        PlotAdjacencies::with_scratch(|plots| {
+        PlotAdjacencies::with_scratch_for(g, pid, |plots| {
             SettlementRulesTable::with_rules(&g.rules, |rules_tbl| {
                 FORECAST_SCRATCH.with(|fcell| {
                     let mut forecast_scratch = fcell.borrow_mut();
@@ -1995,9 +2152,19 @@ impl AdvancedAi {
         visible: &TileBits,
     ) -> SiteThreats<'a> {
         let mut units = Vec::new();
+        let mut own_land_military = Vec::new();
         let mut war = crate::ai::WarMemo::new(g, pid);
         for unit in g.units.values() {
-            if unit.owner == pid || !g.sees(visible, unit.pos) {
+            if unit.owner == pid {
+                let spec = &g.rules.units[unit.kind];
+                if spec.class == "military"
+                    && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+                {
+                    own_land_military.push((unit.pos, unit.hp));
+                }
+                continue;
+            }
+            if !g.sees(visible, unit.pos) {
                 continue;
             }
             let at_war = war.at_war_with(unit.owner);
@@ -2043,63 +2210,19 @@ impl AdvancedAi {
                 effective_strength: std::cell::Cell::new(None),
             });
         }
-        let barb_posts: Vec<Pos> = g
-            .barb_camps
-            .keys()
-            .copied()
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| g.players[city.owner].is_barbarian)
-                    .map(|city| city.pos),
-            )
-            .collect();
-        let own_land_military: Vec<(Pos, i32)> = g
-            .units
-            .values()
-            .filter(|unit| {
-                unit.owner == pid && {
-                    let spec = &g.rules.units[unit.kind];
-                    spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("air" | "sea"))
+        let mut has_foreign_major_cities = false;
+        let mut support = Vec::new();
+        for city in g.cities.values() {
+            if city.owner == pid {
+                support.push(city.pos);
+            } else if let Some(owner) = g.players.get(city.owner) {
+                if !owner.is_barbarian && owner.alive && !owner.is_minor {
+                    if self.settlement_safety {
+                        has_foreign_major_cities = true;
+                    }
                 }
-            })
-            .map(|unit| (unit.pos, unit.hp))
-            .collect();
-        let has_foreign_major_cities = self.settlement_safety
-            && g.cities.values().any(|city| {
-                city.owner != pid
-                    && g.players
-                        .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
-            });
-        let support: Vec<Pos> = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| city.pos)
-            .collect();
-        let early_rival_cities = if self.early_cities_keep_their_distance
-            && support.len() < super::early_city_distance::EARLY_CITY_COUNT
-        {
-            if let Some(seat) = g.players.get(pid) {
-                g.cities
-                    .values()
-                    .filter(|city| {
-                        city.owner != pid
-                            && seat.explored.contains(&city.pos)
-                            && g.players.get(city.owner).is_some_and(|owner| {
-                                owner.alive && !owner.is_minor && !owner.is_barbarian
-                            })
-                    })
-                    .map(|city| city.pos)
-                    .collect()
-            } else {
-                Vec::new()
             }
-        } else {
-            Vec::new()
-        };
+        }
         let napoleon_unfriendly_cities = self.napoleon_unfriendly_cities(g, pid);
         let is_menelik = !support.is_empty()
             && g.players
@@ -2114,11 +2237,6 @@ impl AdvancedAi {
                 stall.closed_until.is_some_and(|until| g.turn < until)
                     && g.barb_camps.contains_key(camp)
             });
-        let contested_active = self.base.contested_land_first
-            && !self.base.minor
-            && !self.base.barb
-            && self.contested_land_frame(g, pid).posture;
-        let narrows_pass_tbl = self.prepare_narrows_for_scan(g, pid);
         let posts: Vec<(Pos, f64)> = Self::settlement_posts(g, pid, visible).collect();
         let flat_row_index = g.map.sphere().is_none()
             && matches!(
@@ -2167,16 +2285,12 @@ impl AdvancedAi {
             unit_row_masks,
             post_row_masks,
             support,
-            barb_posts,
             own_land_military,
             has_foreign_major_cities,
             is_menelik,
             has_closed_camp_stalls,
-            contested_active,
-            narrows_pass_tbl,
             border_queries: std::cell::Cell::new(0),
             foreign_border_counts: std::cell::OnceCell::new(),
-            early_rival_cities,
             napoleon_unfriendly_cities,
         }
     }
@@ -2275,12 +2389,6 @@ impl AdvancedAi {
             }
             value
         });
-        let contested = if threats.contested_active {
-            self.contested_land_front(g, pid, pos)
-                .map(|(_, credit)| credit)
-        } else {
-            None
-        };
         let safety = self.site_safety_penalty_for_scan(
             g,
             pid,
@@ -2289,23 +2397,9 @@ impl AdvancedAi {
             risk,
             distance,
             threats,
-            contested.is_some(),
             shared_border_counts,
         );
-        self.settle_value_with_safety_and_scan(
-            g,
-            pid,
-            pos,
-            base,
-            safety,
-            Some((
-                threats,
-                distance,
-                contested.unwrap_or(0.0),
-                flat_dist,
-                pos_idx,
-            )),
-        )
+        self.settle_value_with_safety_and_scan(g, pid, pos, base, safety, Some((threats, distance)))
     }
 
     fn settle_value_with_safety(
@@ -2329,105 +2423,24 @@ impl AdvancedAi {
         safety: f64,
         scan: Option<SettleValueScan<'_>>,
     ) -> f64 {
-        let flat_dist = match scan {
-            Some((_, _, _, fd, _)) => fd,
-            None => FlatDist::of(&g.map),
-        };
         value -= safety;
-        // `early-cities-keep-their-distance`: zero with the gene off and from
-        // the third city on. See `advanced/early_city_distance.rs`.
-        value -= match scan {
-            Some((threats, _, _, _, _)) => {
-                if !self.early_cities_keep_their_distance || threats.early_rival_cities.is_empty() {
-                    0.0
-                } else {
-                    threats
-                        .early_rival_cities
-                        .iter()
-                        .map(|&rival| {
-                            flat_dist.dist_capped(
-                                g,
-                                rival,
-                                pos,
-                                super::early_city_distance::EARLY_CITY_RIVAL_BUFFER,
-                            )
-                        })
-                        .min()
-                        .map_or(0.0, |distance| {
-                            f64::from(
-                                (super::early_city_distance::EARLY_CITY_RIVAL_BUFFER - distance)
-                                    .max(0),
-                            ) * super::early_city_distance::EARLY_CITY_TILE_PENALTY
-                        })
-                }
-            }
-            None => self.early_city_rival_penalty(g, pid, pos),
-        };
         // `capital-leaves-the-frost`: the first city's frozen ground. Zero
         // with the gene off and once the empire holds a city.
         value -= match scan {
-            Some((threats, _, _, _, _)) if !threats.support.is_empty() => 0.0,
+            Some((threats, _)) if !threats.support.is_empty() => 0.0,
             _ => self.frost_capital_penalty(g, pid, pos),
         };
         // `camp-stall-goes-home`: a camp the army gave up clearing. Zero
         // with the gene off. See `advanced/camp_stall_goes_home.rs`.
         value -= match scan {
-            Some((threats, _, _, _, _)) if !threats.has_closed_camp_stalls => 0.0,
+            Some((threats, _)) if !threats.has_closed_camp_stalls => 0.0,
             _ => self.camp_stall_site_penalty(g, pos),
         };
-        // `contested_land_first`: the ground between us and a neighbour,
-        // while the army can hold it. Zero with the gene off.
-        value += match scan {
-            Some((_, _, credit, _, _)) => credit,
-            None => self.contested_land_credit(g, pid, pos),
-        };
-        if self.defensible_sites {
-            value += match scan {
-                Some((threats, distance, _, _, _)) => {
-                    let camp_distance = threats
-                        .barb_posts
-                        .iter()
-                        .map(|&camp| flat_dist.dist_capped(g, pos, camp, 6))
-                        .min()
-                        .unwrap_or(20);
-                    let exposure = if camp_distance < 6 {
-                        (6 - camp_distance) as f64 * 7.0
-                    } else {
-                        0.0
-                    };
-                    let support_distance = distance.unwrap_or(0);
-                    let isolation = if support_distance > 6 {
-                        (support_distance - 6).min(6) as f64 * 5.0
-                    } else {
-                        0.0
-                    };
-                    -(exposure + isolation)
-                }
-                None => self.defensibility(g, pid, pos),
-            };
-        }
-        // `chokepoint-siting` / `canal-city`: the gates this city's own
-        // ground would hold, and the two seas its center would join. Both
-        // return 0.0 with their gene off. See `advanced/chokepoints.rs`.
-        match scan {
-            Some((threats, _, _, _, pos_idx)) => {
-                if let Some(pass_tbl) = threats.narrows_pass_tbl.as_deref() {
-                    let (choke, canal) =
-                        self.chokepoint_and_canal_bonus_synced(g, pid, pos, pos_idx, pass_tbl);
-                    value += choke;
-                    value += canal;
-                }
-            }
-            None => {
-                value += self.chokepoint_site_bonus(g, pid, pos);
-                value += self.canal_city_bonus(g, pid, pos);
-            }
-        }
         // `napoleon-camps-protect-each-other` and
         // `napoleon-camps-away-from-the-enemy`: zero with both off. See
         // `advanced/napoleon_campaign.rs`.
         value += match scan {
-            Some((threats, distance, _, _, _)) => self.napoleon_site_credit_for_scan(
+            Some((threats, distance)) => self.napoleon_site_credit_for_scan(
                 g,
                 pos,
                 distance,
@@ -2436,7 +2449,7 @@ impl AdvancedAi {
             None => self.napoleon_site_credit(g, pid, pos),
         };
         match scan {
-            Some((threats, _, _, _, _)) if !threats.is_menelik => value,
+            Some((threats, _)) if !threats.is_menelik => value,
             _ => value + Self::menelik_hill_site_credit(g, pid, pos),
         }
     }
@@ -2627,9 +2640,7 @@ impl AdvancedAi {
         // only by a unit standing ON it.
         let civilian_mover = uid.and_then(|unit| g.units.get(&unit)).is_some_and(|unit| {
             let civilian = g.rules.units[unit.kind].class != "military";
-            civilian
-                && (self.live_formationless_settler_shadow
-                    || (self.builder_barbarian_safety && unit.kind == "builder"))
+            civilian && self.live_formationless_settler_shadow
         });
         let escort_reach = if civilian_mover { 0 } else { 1 };
         // A stacked guard mirrors the settler's step (`stacked_guard_step`
@@ -2983,7 +2994,7 @@ impl AdvancedAi {
             counts: Arc<Vec<u8>>,
         }
         thread_local! {
-            static BORDER_CACHE: std::cell::RefCell<Vec<Option<ForeignBorderCache>>> =
+            static BORDER_CACHE: std::cell::RefCell<Vec<[Option<ForeignBorderCache>; 2]>> =
                 const { std::cell::RefCell::new(Vec::new()) };
         }
         let tiles_slice = g.map.tiles.values().as_slice();
@@ -2996,28 +3007,38 @@ impl AdvancedAi {
         let mut foreign_major_mask = 0u64;
         if can_cache {
             for p in g.players.iter() {
-                if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian {
+                if p.id != pid && p.alive && p.is_major() {
                     foreign_major_mask |= 1u64 << p.id;
                 }
             }
         }
         let cities_loc_stamp = g.cities.location_stamp();
 
-        // Fast check #1: identical `TileGrid` allocation (same decision view).
+        // Fast check #1: identical `TileGrid` allocation (authoritative or decision view).
         if can_cache {
             let hit = BORDER_CACHE.with(|cell| {
-                let slots = cell.borrow();
-                slots.get(pid).and_then(Option::as_ref).and_then(|entry| {
-                    (entry.tile_count == tile_count
-                        && entry.width == w
-                        && entry.height == h
-                        && entry.topology == topology
-                        && entry.has_sphere == has_sphere
-                        && entry.cities_loc_stamp == cities_loc_stamp
-                        && entry.foreign_major_mask == foreign_major_mask
-                        && entry.grid.matches(&g.map.tiles))
-                    .then(|| Arc::clone(&entry.counts))
-                })
+                let mut slots = cell.borrow_mut();
+                let pair = slots.get_mut(pid)?;
+                for way in 0..2 {
+                    if let Some(entry) = pair[way].as_ref() {
+                        if entry.tile_count == tile_count
+                            && entry.width == w
+                            && entry.height == h
+                            && entry.topology == topology
+                            && entry.has_sphere == has_sphere
+                            && entry.cities_loc_stamp == cities_loc_stamp
+                            && entry.foreign_major_mask == foreign_major_mask
+                            && entry.grid.matches(&g.map.tiles)
+                        {
+                            let out = Arc::clone(&entry.counts);
+                            if way == 1 {
+                                pair.swap(0, 1);
+                            }
+                            return Some(out);
+                        }
+                    }
+                }
+                None
             });
             if let Some(counts) = hit {
                 return counts;
@@ -3031,7 +3052,7 @@ impl AdvancedAi {
             let is_fm = city.owner != pid
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian);
+                    .is_some_and(|p| p.alive && p.is_major());
             if is_fm {
                 any_foreign = true;
                 if city.id > max_cid {
@@ -3048,7 +3069,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     dense[city.id as usize] = true;
                 }
@@ -3060,7 +3081,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     set.insert(city.id);
                 }
@@ -3078,88 +3099,200 @@ impl AdvancedAi {
             }
         };
 
-        // Fast check #2 & #3: verify whether any tile's foreign-major ownership
-        // changed since the cached grid (either via `writes_since` or a 1-pass
-        // ownership comparison across separate decision views).
-        if can_cache {
-            let hit = BORDER_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                let entry = slots.get_mut(pid).and_then(Option::as_mut)?;
-                if entry.tile_count != tile_count
-                    || entry.width != w
-                    || entry.height != h
-                    || entry.topology != topology
-                    || entry.has_sphere != has_sphere
-                    || entry.cities_loc_stamp != cities_loc_stamp
-                    || entry.foreign_major_mask != foreign_major_mask
-                    || entry.owner_is_foreign.len() != tile_count
-                {
-                    return None;
-                }
-                let unchanged = if entry.tiles_state_id != 0 {
-                    if let Some(written) =
-                        g.map.tiles.single_writes_since_state(entry.tiles_state_id)
-                    {
-                        if written.iter().all(|&(_, _, p)| p.is_some()) {
-                            written.iter().all(|&(_, _, pos_opt)| {
-                                pos_opt
-                                    .and_then(|wpos| g.map.tiles.index_of(wpos))
-                                    .is_some_and(|widx| {
-                                        let is_fm = tiles_slice[widx]
-                                            .owner_city
-                                            .is_some_and(is_foreign_city);
-                                        entry.owner_is_foreign[widx] == u8::from(is_fm)
-                                    })
-                            })
-                        } else {
-                            tiles_slice.iter().zip(entry.owner_is_foreign.iter()).all(
-                                |(t, &was)| {
-                                    let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                                    was == u8::from(is_fm)
-                                },
-                            )
+        let slots = g.map.tiles.slot_slice();
+        let flat_dense = !has_sphere
+            && matches!(
+                topology,
+                crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+            )
+            && w > 2 * FOREIGN_BORDER_RADIUS
+            && h > 0
+            && g.map.tiles.is_complete_dense()
+            && slots.len() == (w as usize) * (h as usize);
+        let wraps_ew = topology == crate::world::Topology::Cylinder;
+        let direct_disk =
+            has_sphere || !topology.wraps_east_west() || w > 2 * FOREIGN_BORDER_RADIUS;
+        // `FOREIGN_BORDER_RADIUS == 3` => at most 37 hexes per disk (never
+        // saturates `u8`), so `+1`/`-1` disk updates are bit-identical to a
+        // fresh full-map accumulation.
+        let apply_disk = |pos: Pos, add: bool, counts: &mut [u8]| {
+            if flat_dense {
+                let (q, r) = pos;
+                for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
+                    let nr = r + dr;
+                    if nr < 0 || nr >= h {
+                        continue;
+                    }
+                    let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
+                    let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
+                    let q_shift = q + (nr >> 1);
+                    let nc_lo = q_shift + dq_lo;
+                    let nc_hi = q_shift + dq_hi;
+                    let row_base = (nr * w) as usize;
+                    if nc_lo >= 0 && nc_hi < w {
+                        for &slot in &slots[row_base + nc_lo as usize..=row_base + nc_hi as usize] {
+                            let idx = slot as usize;
+                            counts[idx] = if add {
+                                counts[idx].saturating_add(1)
+                            } else {
+                                counts[idx].saturating_sub(1)
+                            };
                         }
-                    } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
-                        written.into_iter().all(|wpos| {
-                            g.map.tiles.index_of(wpos).is_some_and(|widx| {
-                                let is_fm =
-                                    tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
-                                entry.owner_is_foreign[widx] == u8::from(is_fm)
-                            })
-                        })
                     } else {
-                        tiles_slice
+                        for nc_raw in nc_lo..=nc_hi {
+                            let mut nc = nc_raw;
+                            if wraps_ew {
+                                if nc < 0 {
+                                    nc += w;
+                                } else if nc >= w {
+                                    nc -= w;
+                                }
+                            } else if nc < 0 || nc >= w {
+                                continue;
+                            }
+                            let idx = slots[row_base + nc as usize] as usize;
+                            counts[idx] = if add {
+                                counts[idx].saturating_add(1)
+                            } else {
+                                counts[idx].saturating_sub(1)
+                            };
+                        }
+                    }
+                }
+            } else if direct_disk {
+                g.map.for_each_disk(pos, FOREIGN_BORDER_RADIUS, |p| {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = if add {
+                            counts[idx].saturating_add(1)
+                        } else {
+                            counts[idx].saturating_sub(1)
+                        };
+                    }
+                });
+            } else {
+                for p in g.map.disk(pos, FOREIGN_BORDER_RADIUS) {
+                    if let Some(idx) = g.map.tiles.index_of(p) {
+                        counts[idx] = if add {
+                            counts[idx].saturating_add(1)
+                        } else {
+                            counts[idx].saturating_sub(1)
+                        };
+                    }
+                }
+            }
+        };
+
+        // Fast check #2 & #3: check cached entries for unchanged or small-delta
+        // (<= 48 flipped tiles) foreign-major ownership updates, patching
+        // `counts` incrementally instead of recomputing all 3,400 disks.
+        if can_cache {
+            const MAX_DELTA_FLIPS: usize = 48;
+            let hit = BORDER_CACHE.with(|cell| {
+                let mut slots_tbl = cell.borrow_mut();
+                let pair = slots_tbl.get_mut(pid)?;
+                for way in 0..2 {
+                    let Some(entry) = pair[way].as_mut() else {
+                        continue;
+                    };
+                    if entry.tile_count != tile_count
+                        || entry.width != w
+                        || entry.height != h
+                        || entry.topology != topology
+                        || entry.has_sphere != has_sphere
+                        || !entry.grid.same_shape(&g.map.tiles)
+                        || entry.owner_is_foreign.len() != tile_count
+                    {
+                        continue;
+                    }
+                    let same_city_meta = entry.cities_loc_stamp == cities_loc_stamp
+                        && entry.foreign_major_mask == foreign_major_mask;
+                    let mut flips: [(usize, bool); MAX_DELTA_FLIPS] = [(0, false); MAX_DELTA_FLIPS];
+                    let mut flip_len = 0usize;
+                    let mut overflow = false;
+                    let mut used_writes = false;
+                    if same_city_meta && entry.tiles_state_id != 0 {
+                        if let Some(written) =
+                            g.map.tiles.single_writes_since_state(entry.tiles_state_id)
+                        {
+                            if written.len() <= 256 && written.iter().all(|&(_, _, p)| p.is_some())
+                            {
+                                used_writes = true;
+                                for &(_, _, pos_opt) in written {
+                                    let Some(widx) =
+                                        pos_opt.and_then(|wpos| g.map.tiles.index_of(wpos))
+                                    else {
+                                        overflow = true;
+                                        break;
+                                    };
+                                    let now_fm =
+                                        tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
+                                    if entry.owner_is_foreign[widx] != u8::from(now_fm) {
+                                        // Deduplicate repeated writes to the same tile index.
+                                        let mut seen = false;
+                                        for f in &mut flips[..flip_len] {
+                                            if f.0 == widx {
+                                                f.1 = now_fm;
+                                                seen = true;
+                                                break;
+                                            }
+                                        }
+                                        if !seen {
+                                            if flip_len < MAX_DELTA_FLIPS {
+                                                flips[flip_len] = (widx, now_fm);
+                                                flip_len += 1;
+                                            } else {
+                                                overflow = true;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if !used_writes {
+                        for (idx, (t, &was)) in tiles_slice
                             .iter()
                             .zip(entry.owner_is_foreign.iter())
-                            .all(|(t, &was)| {
-                                let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                                was == u8::from(is_fm)
-                            })
+                            .enumerate()
+                        {
+                            let now_fm = t.owner_city.is_some_and(is_foreign_city);
+                            if was != u8::from(now_fm) {
+                                if flip_len < MAX_DELTA_FLIPS {
+                                    flips[flip_len] = (idx, now_fm);
+                                    flip_len += 1;
+                                } else {
+                                    overflow = true;
+                                    break;
+                                }
+                            }
+                        }
                     }
-                } else if let Some(written) = g.map.tiles.writes_since(entry.write_chain) {
-                    written.into_iter().all(|wpos| {
-                        g.map.tiles.index_of(wpos).is_some_and(|widx| {
-                            let is_fm = tiles_slice[widx].owner_city.is_some_and(is_foreign_city);
-                            entry.owner_is_foreign[widx] == u8::from(is_fm)
-                        })
-                    })
-                } else {
-                    tiles_slice
-                        .iter()
-                        .zip(entry.owner_is_foreign.iter())
-                        .all(|(t, &was)| {
-                            let is_fm = t.owner_city.is_some_and(is_foreign_city);
-                            was == u8::from(is_fm)
-                        })
-                };
-                if unchanged {
+                    if overflow {
+                        continue;
+                    }
+                    if flip_len > 0 {
+                        let counts_mut = Arc::make_mut(&mut entry.counts);
+                        for &(idx, now_fm) in &flips[..flip_len] {
+                            let was = entry.owner_is_foreign[idx] != 0;
+                            if was != now_fm {
+                                entry.owner_is_foreign[idx] = u8::from(now_fm);
+                                apply_disk(tiles_slice[idx].pos, now_fm, counts_mut);
+                            }
+                        }
+                    }
+                    entry.cities_loc_stamp = cities_loc_stamp;
+                    entry.foreign_major_mask = foreign_major_mask;
                     entry.grid = g.map.tiles.weak_token();
                     entry.tiles_state_id = g.map.tiles.state_id();
                     entry.write_chain = g.map.tiles.write_chain();
-                    Some(Arc::clone(&entry.counts))
-                } else {
-                    None
+                    let out = Arc::clone(&entry.counts);
+                    if way == 1 {
+                        pair.swap(0, 1);
+                    }
+                    return Some(out);
                 }
+                None
             });
             if let Some(counts) = hit {
                 return counts;
@@ -3173,20 +3306,6 @@ impl AdvancedAi {
             Vec::new()
         };
         if any_foreign {
-            let slots = g.map.tiles.slot_slice();
-            let flat_dense = !has_sphere
-                && matches!(
-                    topology,
-                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
-                )
-                && w > 2 * FOREIGN_BORDER_RADIUS
-                && h > 0
-                && g.map.tiles.is_complete_dense()
-                && slots.len() == (w as usize) * (h as usize);
-            let wraps_ew = topology == crate::world::Topology::Cylinder;
-            let direct_disk = has_sphere
-                || (!topology.wraps_east_west() && topology != crate::world::Topology::Mobius)
-                || w > 2 * FOREIGN_BORDER_RADIUS;
             for (tidx, tile) in tiles_slice.iter().enumerate() {
                 let Some(cid) = tile.owner_city else {
                     continue;
@@ -3197,66 +3316,19 @@ impl AdvancedAi {
                 if can_cache {
                     owner_is_foreign[tidx] = 1;
                 }
-                if flat_dense {
-                    let (q, r) = tile.pos;
-                    for dr in -FOREIGN_BORDER_RADIUS..=FOREIGN_BORDER_RADIUS {
-                        let nr = r + dr;
-                        if nr < 0 || nr >= h {
-                            continue;
-                        }
-                        let dq_lo = (-FOREIGN_BORDER_RADIUS).max(-dr - FOREIGN_BORDER_RADIUS);
-                        let dq_hi = FOREIGN_BORDER_RADIUS.min(-dr + FOREIGN_BORDER_RADIUS);
-                        let q_shift = q + (nr >> 1);
-                        let nc_lo = q_shift + dq_lo;
-                        let nc_hi = q_shift + dq_hi;
-                        let row_base = (nr * w) as usize;
-                        if nc_lo >= 0 && nc_hi < w {
-                            for &slot in
-                                &slots[row_base + nc_lo as usize..=row_base + nc_hi as usize]
-                            {
-                                let idx = slot as usize;
-                                counts[idx] = counts[idx].saturating_add(1);
-                            }
-                        } else {
-                            for nc_raw in nc_lo..=nc_hi {
-                                let mut nc = nc_raw;
-                                if wraps_ew {
-                                    if nc < 0 {
-                                        nc += w;
-                                    } else if nc >= w {
-                                        nc -= w;
-                                    }
-                                } else if nc < 0 || nc >= w {
-                                    continue;
-                                }
-                                let idx = slots[row_base + nc as usize] as usize;
-                                counts[idx] = counts[idx].saturating_add(1);
-                            }
-                        }
-                    }
-                } else if direct_disk {
-                    g.map.for_each_disk(tile.pos, FOREIGN_BORDER_RADIUS, |p| {
-                        if let Some(idx) = g.map.tiles.index_of(p) {
-                            counts[idx] = counts[idx].saturating_add(1);
-                        }
-                    });
-                } else {
-                    for p in g.map.disk(tile.pos, FOREIGN_BORDER_RADIUS) {
-                        if let Some(idx) = g.map.tiles.index_of(p) {
-                            counts[idx] = counts[idx].saturating_add(1);
-                        }
-                    }
-                }
+                apply_disk(tile.pos, true, &mut counts);
             }
         }
         let counts = Arc::new(counts);
         if can_cache {
             BORDER_CACHE.with(|cell| {
-                let mut slots = cell.borrow_mut();
-                if slots.len() <= pid {
-                    slots.resize_with(pid + 1, || None);
+                let mut slots_tbl = cell.borrow_mut();
+                if slots_tbl.len() <= pid {
+                    slots_tbl.resize_with(pid + 1, || [None, None]);
                 }
-                slots[pid] = Some(ForeignBorderCache {
+                let pair = &mut slots_tbl[pid];
+                pair.swap(0, 1);
+                pair[0] = Some(ForeignBorderCache {
                     tile_count,
                     width: w,
                     height: h,
@@ -3285,43 +3357,40 @@ impl AdvancedAi {
         risk: f64,
         support_distance: Option<i32>,
         threats: &SiteThreats<'_>,
-        provocation_waived: bool,
         shared_border_counts: Option<&std::cell::OnceCell<Arc<Vec<u8>>>>,
     ) -> f64 {
         let isolation = support_distance
             .filter(|distance| *distance > 6)
             .map(|distance| (distance - 6).min(8) as f64 * 3.5)
             .unwrap_or(0.0);
-        let provocation =
-            if self.settlement_safety && threats.has_foreign_major_cities && !provocation_waived {
-                // Short scans (such as `settle_site_exists`, ~1.4 sites on average)
-                // evaluate far fewer tiles directly than a full-map foreign border
-                // sweep touches; build the map-wide table lazily only once a scan
-                // actually queries many sites.
-                const LAZY_BORDER_TABLE_THRESHOLD: u32 = 16;
-                let border_cell = shared_border_counts.unwrap_or(&threats.foreign_border_counts);
-                let queries = threats.border_queries.get();
-                if let Some(counts) = border_cell.get() {
-                    match pos_idx {
-                        Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                            .min(FOREIGN_BORDER_PENALTY_CAP),
-                        None => self.foreign_border_pressure(g, pid, pos),
-                    }
-                } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
-                    threats.border_queries.set(queries + 1);
-                    self.foreign_border_pressure(g, pid, pos)
-                } else {
-                    let counts =
-                        border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
-                    match pos_idx {
-                        Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
-                            .min(FOREIGN_BORDER_PENALTY_CAP),
-                        None => self.foreign_border_pressure(g, pid, pos),
-                    }
+        let provocation = if self.settlement_safety && threats.has_foreign_major_cities {
+            // Short scans (such as `settle_site_exists`, ~1.4 sites on average)
+            // evaluate far fewer tiles directly than a full-map foreign border
+            // sweep touches; build the map-wide table lazily only once a scan
+            // actually queries many sites.
+            const LAZY_BORDER_TABLE_THRESHOLD: u32 = 16;
+            let border_cell = shared_border_counts.unwrap_or(&threats.foreign_border_counts);
+            let queries = threats.border_queries.get();
+            if let Some(counts) = border_cell.get() {
+                match pos_idx {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
                 }
+            } else if queries < LAZY_BORDER_TABLE_THRESHOLD {
+                threats.border_queries.set(queries + 1);
+                self.foreign_border_pressure(g, pid, pos)
             } else {
-                0.0
-            };
+                let counts = border_cell.get_or_init(|| Self::build_foreign_border_counts(g, pid));
+                match pos_idx {
+                    Some(idx) => (counts[idx] as f64 * FOREIGN_BORDER_TILE_PENALTY)
+                        .min(FOREIGN_BORDER_PENALTY_CAP),
+                    None => self.foreign_border_pressure(g, pid, pos),
+                }
+            }
+        } else {
+            0.0
+        };
         risk + isolation + provocation
     }
 
@@ -3349,15 +3418,11 @@ impl AdvancedAi {
         // value knew a border was there — the loyalty forecast asks about
         // cities, and the cities were in fog. The border is visible ground.
         // Behind `settlement_safety`, the live seat's settler-survival gate.
-        // `contested_land_first`: pressing a neighbour's border is the point
-        // where the ground is contested and the army can hold it. See
-        // `advanced/contested_land.rs`.
-        let provocation =
-            if self.settlement_safety && !self.contested_land_waives_provocation(g, pid, pos) {
-                self.foreign_border_pressure(g, pid, pos)
-            } else {
-                0.0
-            };
+        let provocation = if self.settlement_safety {
+            self.foreign_border_pressure(g, pid, pos)
+        } else {
+            0.0
+        };
         risk + isolation + provocation
     }
 
@@ -3375,54 +3440,10 @@ impl AdvancedAi {
                     owner != pid
                         && g.players
                             .get(owner)
-                            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                            .is_some_and(|p| p.alive && p.is_major())
                 })
         });
         (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)
-    }
-
-    /// How well a site can be held, on the same scale `settle_value` uses for
-    /// everything else. Never positive: this only ever discounts a site.
-    ///
-    /// Two terms, for the two things the shipped score is silent about. A camp
-    /// or barbarian city nearby is what actually takes new cities, and it is
-    /// filtered out of the rival-proximity penalty above. Distance from the
-    /// empire's own nearest city decides whether help can arrive at all: the
-    /// measured loss lands at city age ten, which is less time than a soldier
-    /// needs to cross open ground.
-    ///
-    /// Six tiles is the same threshold the rival-proximity penalty uses, and
-    /// the isolation term is capped so a first city — which has no other city
-    /// to be near — cannot be discounted without bound.
-    pub(super) fn defensibility(&self, g: &Game, pid: usize, pos: Pos) -> f64 {
-        let camp_distance = g
-            .barb_camps
-            .keys()
-            .chain(
-                g.cities
-                    .values()
-                    .filter(|city| g.players[city.owner].is_barbarian)
-                    .map(|city| &city.pos),
-            )
-            .map(|camp| g.wdist_capped(pos, *camp, 6))
-            .min()
-            .unwrap_or(20);
-        let exposure = match camp_distance < 6 {
-            true => (6 - camp_distance) as f64 * 7.0,
-            false => 0.0,
-        };
-        let support_distance = g
-            .cities
-            .values()
-            .filter(|city| city.owner == pid)
-            .map(|city| g.wdist_capped(pos, city.pos, 12))
-            .min()
-            .unwrap_or(0);
-        let isolation = match support_distance > 6 {
-            true => (support_distance - 6).min(6) as f64 * 5.0,
-            false => 0.0,
-        };
-        -(exposure + isolation)
     }
 
     /// Rank settleable ground the way this agent would, for a caller outside the
@@ -3578,7 +3599,7 @@ impl SettlementGround {
             rules: Arc::clone(&g.rules),
             tiles: g.map.tiles.clone(),
             observed_water: Arc::clone(&g.observed_fresh_water),
-            explored: explored.cloned(),
+            explored: explored.map(|set| set.snapshot()),
         }
     }
 
@@ -3586,7 +3607,8 @@ impl SettlementGround {
         self.inputs == inputs
             && self.civ == g.players[inputs.pid].civ
             && Arc::ptr_eq(&self.rules, &g.rules)
-            && self.observed_water == g.observed_fresh_water
+            && (Arc::ptr_eq(&self.observed_water, &g.observed_fresh_water)
+                || self.observed_water == g.observed_fresh_water)
     }
 
     pub(super) fn unchanged(
@@ -3597,7 +3619,11 @@ impl SettlementGround {
     ) -> bool {
         self.tiles.shares_tiles_with(&g.map.tiles)
             && self.same_context(g, inputs)
-            && self.explored.as_ref() == explored
+            && match (&self.explored, explored) {
+                (Some(then), Some(now)) => then.matches(now),
+                (None, None) => true,
+                _ => false,
+            }
     }
 
     /// An observed plot can change without a tile write. The third-ring
@@ -3612,10 +3638,51 @@ impl SettlementGround {
         if !self.same_context(g, inputs) {
             return None;
         }
-        let mut changed = self.tiles.differing_positions(&g.map.tiles)?;
+        let old_state = self.tiles.state_id();
+        let mut changed = if old_state != 0 && self.tiles.weak_token().same_shape(&g.map.tiles) {
+            if let Some(writes) = g.map.tiles.single_writes_since_state(old_state) {
+                if writes.is_empty() {
+                    Vec::new()
+                } else if writes.iter().all(|&(_, _, pos_opt)| pos_opt.is_some()) {
+                    let old_tiles = self.tiles.values().as_slice();
+                    let new_tiles = g.map.tiles.values().as_slice();
+                    let mut out = Vec::with_capacity(writes.len());
+                    let mut ok = true;
+                    for &(_, _, pos_opt) in writes {
+                        let pos = pos_opt.expect("checked positioned write");
+                        match (self.tiles.index_of(pos), g.map.tiles.index_of(pos)) {
+                            (Some(oi), Some(ni)) => {
+                                if old_tiles[oi] != new_tiles[ni] {
+                                    out.push(pos);
+                                }
+                            }
+                            _ => {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if ok {
+                        if out.len() > 1 {
+                            out.sort_unstable();
+                            out.dedup();
+                        }
+                        out
+                    } else {
+                        self.tiles.differing_positions(&g.map.tiles)?
+                    }
+                } else {
+                    self.tiles.differing_positions(&g.map.tiles)?
+                }
+            } else {
+                self.tiles.differing_positions(&g.map.tiles)?
+            }
+        } else {
+            self.tiles.differing_positions(&g.map.tiles)?
+        };
         match (&self.explored, explored) {
-            (Some(then), Some(now)) if then != now => {
-                changed.extend(then.symmetric_difference(now).copied());
+            (Some(then), Some(now)) if !then.matches(now) => {
+                then.symmetric_difference_into(now, &mut changed);
             }
             (Some(_), Some(_)) | (None, None) => {}
             _ => return None,
@@ -3643,11 +3710,7 @@ impl SettlementAtlas {
         explored: Option<&crate::explored_set::ExploredSet>,
     ) {
         // Cities uses IdMap, whose iteration is in ascending ID order.
-        let cities: Vec<(u32, Pos, usize)> = g
-            .cities
-            .values()
-            .map(|city| (city.id, city.pos, city.owner))
-            .collect();
+        let cities: Vec<(u32, Pos, usize)> = atlas_cities(g, inputs.pid).collect();
         let forget = SETTLEMENT_ATLAS_TEST.with(|test| test.get().forget);
         if !self.values.is_empty() {
             let changed = self
@@ -3658,10 +3721,8 @@ impl SettlementAtlas {
             match changed {
                 Some(changed) => {
                     for pos in changed {
-                        g.map
-                            .for_each_disk(pos, SETTLEMENT_ATLAS_GROUND_REACH, |p| {
-                                self.values.remove(&g.map.tiles, p);
-                            });
+                        self.values
+                            .remove_disk(&g.map, pos, SETTLEMENT_ATLAS_GROUND_REACH);
                     }
                     let mut before = self.cities.iter().peekable();
                     let mut after = cities.iter().peekable();
@@ -3674,10 +3735,8 @@ impl SettlementAtlas {
                                 continue;
                             }
                             (Some(old), Some(new)) if old.0 == new.0 => {
-                                g.map
-                                    .for_each_disk(old.1, SETTLEMENT_ATLAS_CITY_REACH, |p| {
-                                        self.values.remove(&g.map.tiles, p);
-                                    });
+                                self.values
+                                    .remove_disk(&g.map, old.1, SETTLEMENT_ATLAS_CITY_REACH);
                                 before.next();
                                 after.next()
                             }
@@ -3686,10 +3745,8 @@ impl SettlementAtlas {
                             (Some(_), None) => before.next(),
                         };
                         if let Some(city) = city {
-                            g.map
-                                .for_each_disk(city.1, SETTLEMENT_ATLAS_CITY_REACH, |p| {
-                                    self.values.remove(&g.map.tiles, p);
-                                });
+                            self.values
+                                .remove_disk(&g.map, city.1, SETTLEMENT_ATLAS_CITY_REACH);
                         }
                     }
                 }
@@ -3712,6 +3769,8 @@ mod founding_yields_tests;
 mod maya_ring_tests;
 #[cfg(test)]
 mod native_scout_retreat_tests;
+#[cfg(test)]
+mod rival_city_fog_tests;
 
 /// `CIVVIS_SETTLE_PREFILTER_AUDIT`: read once per process.
 fn settle_prefilter_audit() -> bool {

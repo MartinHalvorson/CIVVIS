@@ -50,6 +50,30 @@ impl AdvancedAi {
             && !techs.contains(&crate::name!("writing")))
         .then_some("writing")
     }
+
+    /// `science-seat-writes-first` ahead of a multi-tech wartime
+    /// modernization chain (such as Bronze Working -> Wheel -> Iron Working ->
+    /// Engineering -> Machinery) or a worked-tile production detour (such as
+    /// Horseback Riding -> Construction).
+    ///
+    /// A one-step immediately researchable wartime upgrade still comes first;
+    /// walls, opening Archery, barbarian modernization, and fuel remain above.
+    pub(super) fn science_seat_writes_before_long_chains(
+        &self,
+        g: &Game,
+        pid: usize,
+        wartime_goal: Option<&str>,
+    ) -> Option<&'static str> {
+        let writing = self.science_seat_writes_first_goal(g, pid)?;
+        if wartime_goal.is_some_and(|goal| {
+            goal == writing
+                || g.available_techs(pid)
+                    .contains(&crate::name::Name::new(goal))
+        }) {
+            return None;
+        }
+        Some(writing)
+    }
 }
 
 #[cfg(test)]

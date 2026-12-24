@@ -72,14 +72,14 @@ use civvis::setup::{self, BaseRuleset, GameSpeed, MapPoles, MapScript, MapSize, 
 /// catching everything, which is how it stopped being read. The targeted
 /// `*_cannot_reach_the_frozen_anchor` tests below remain the second line.
 #[cfg(test)]
-const ANCHOR_BEHAVIOUR_FNV: u64 = 0xaa5e_847c_f6a5_aa41;
+const ANCHOR_BEHAVIOUR_FNV: u64 = 0x90cf_3362_1ddf_9607;
 
 /// How many actions the anchor applies across `ANCHOR_PROFILES`. Pinned beside
 /// the hash because a fingerprint that moved tells you nothing about how far,
 /// and "9,256 decisions rather than 8,959" is a much better first sentence of a
 /// diagnosis than a changed 64-bit number.
 #[cfg(test)]
-const ANCHOR_DECISIONS: usize = 17_494;
+const ANCHOR_DECISIONS: usize = 17_041;
 
 fn arg(args: &[String], key: &str, default: i64) -> i64 {
     args.iter()
@@ -198,11 +198,8 @@ fn auto_dimension(args: &[String], key: &str, players: i64, width: bool) -> i32 
         // A globe stores itself in a rectangle of its own shape, so the size's
         // default dimensions depend on which world shape was asked for.
         // A world type that is always one shape is sized as that shape.
-        MapSize::for_players(players.max(1) as usize).dimensions(
-            map_script(args)
-                .fixed_topology()
-                .unwrap_or(map_topology(args)),
-        )
+        MapSize::for_players(players.max(1) as usize)
+            .dimensions(map_script(args).shape_built(map_topology(args)))
     };
     arg(
         args,
@@ -220,6 +217,10 @@ fn map_script(args: &[String]) -> MapScript {
 /// Fixed geography changes where the land comes from, not which shape it is
 /// sampled onto: even True Start Earth can be a flat atlas or a globe.
 fn map_topology(args: &[String]) -> MapTopology {
+    // Portals was a map type before it was a shape, and `--map` still takes it.
+    if arg_text(args, "--map", "") == MapTopology::Portals.id() {
+        return MapTopology::Portals;
+    }
     // New games open on a globe; Flat remains an explicit opt-in shape.
     MapTopology::from_id(&arg_text(args, "--shape", MapTopology::Planet.id()))
         .unwrap_or(MapTopology::Planet)
@@ -714,7 +715,7 @@ fn standings(g: &Game) {
     let minors: Vec<&str> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.civ.as_str())
         .collect();
     if !minors.is_empty() {
@@ -1009,7 +1010,7 @@ fn site_bench_command(args: Vec<String>) {
         .enumerate()
         .filter(|(seat, _)| {
             let player = &report.session.game.players[*seat];
-            !player.is_minor && !player.is_barbarian
+            player.is_major()
         })
         .map(|(seat, seconds)| format!("{seat}={seconds:.3}"))
         .collect::<Vec<_>>()
@@ -1226,11 +1227,7 @@ fn soak_command(args: Vec<String>) {
         match result {
             Ok((g, census, simultaneous)) => {
                 let majors: Vec<_> = g.players.iter().filter(|p| !p.is_minor).collect();
-                let minors: Vec<_> = g
-                    .players
-                    .iter()
-                    .filter(|p| p.is_minor && !p.is_barbarian)
-                    .collect();
+                let minors: Vec<_> = g.players.iter().filter(|p| p.is_city_state()).collect();
                 // A soak line describes a terminal result. Tactics
                 // draws carry no winner but are finished battles.
                 let w = g.winner.map(|winner| &g.players[winner]);
@@ -2123,7 +2120,7 @@ fn print_usage() {
               [--players N] [--seed N] [--turns N] [--width N] [--height N] \
               [--city-states N] [--games N] [--port N] [--no-open] \
               [--map land_only|lakes|inland_sea|tenins_ball|grand_canals|grand_canals_2|pangaea|earth|true_start_earth|continents|small_continents|fjords|islands|water_world|duel_pangaea|mirror_planet|mirror_tennis_ball|mirror_continents|tetrahedron|mobius_strip|battlefield|tactics_planet|tactics_ocean|trafalgar] \
-              [--shape flat|planet|tetrahedron|mobius] [--poles poles|randomized] \
+              [--shape flat|planet|tetrahedron|mobius|portals] [--poles poles|randomized] \
               [--difficulty settler|chieftain|warlord|prince|king|emperor|immortal|deity] \
               [--barbarian-difficulty <the same ladder; the barbarian seat's own rung, emperor by default>] \
               [--speed online|quick|standard|epic|marathon] \
@@ -2487,26 +2484,6 @@ mod tests {
         // and is untouched, which is what this guard asks about — but v5 rows for
         // `advanced` straddle this change.
         assert!(civvis::ai::AdvancedAi::new().settler_commit);
-        // ⚠ SAME QUESTION, ASKED AGAIN FOR THE GARRISON-LOYALTY ARM.
-        //
-        // The `limitanei` portfolio insert in `strategic_policies` is guarded by
-        // `self.garrison_loyalty_policy`, and BOTH the anchor and the stock
-        // entrant leave it false — only the eval-only arm
-        // `advanced_garrison_loyalty` turns it on. So the source fingerprint
-        // moved while the legacy path did not, and the re-pin below is free.
-        //
-        // Checked rather than asserted in a comment, because the last time this
-        // was written down instead of tested the written claim was wrong.
-        assert!(
-            !civvis::ai::AdvancedAi::legacy().garrison_loyalty_policy,
-            "advanced_v1 must not slot limitanei; if it ever does, the frozen \
-             anchor moves and the fingerprint below says so"
-        );
-        assert!(
-            !civvis::ai::AdvancedAi::new().garrison_loyalty_policy,
-            "the stock entrant must not slot limitanei either — the arm measured \
-             a null and ships OFF"
-        );
         // ⚠ SAME QUESTION, ASKED AGAIN FOR THE NUCLEAR LANE.
         //
         // The wmd-strike doctrine's wider gate (Recovery/threatened besides
@@ -2643,58 +2620,6 @@ mod tests {
         assert!(civvis::ai::AdvancedAi::new().naval_recon());
     }
 
-    /// The re-pin above claims the engine-repair bundle cannot reach the
-    /// frozen anchor. A comment claiming that is worth exactly as much as the
-    /// comment that claimed native games leave `bounded_recovery` disabled —
-    /// which was wrong, and is one of the re-pins listed above.
-    ///
-    /// So assert it on the constructors instead. `advanced_v1` is
-    /// `AdvancedAi::legacy()` and the production incumbent is
-    /// `AdvancedAi::new()`; neither may carry a repair. Only the three
-    /// `advanced_synergy*` evaluator arms turn these on, and if that ever
-    /// stops being true this fails before a rating anchor moves under a
-    /// ledger that cannot see it.
-    #[test]
-    fn the_repair_bundle_cannot_reach_the_frozen_anchor() {
-        for (name, ai) in [
-            ("advanced_v1", civvis::ai::AdvancedAi::legacy()),
-            ("advanced", civvis::ai::AdvancedAi::new()),
-        ] {
-            for (flag, on) in [
-                ("war_economy", ai.war_economy),
-                ("war_reinforcement", ai.war_reinforcement),
-                ("deny_while_targeted", ai.deny_while_targeted),
-                ("stock_denial_lead_time", ai.stock_denial_lead_time),
-                ("siege_commitment", ai.siege_commitment),
-                ("relief_targets_the_siege", ai.relief_targets_the_siege),
-                ("blind_objective_units", ai.blind_objective_units),
-                ("blind_objective_strength", ai.blind_objective_strength),
-                (
-                    "army_target_weighs_the_enemy",
-                    ai.army_target_weighs_the_enemy,
-                ),
-                ("peacetime_deterrence", ai.peacetime_deterrence),
-                ("strike_opening", ai.strike_opening),
-                // Evaluator-only like the rest of this list: the stalled-settler
-                // fallback must reach neither the anchor nor production until it
-                // has a number.
-                (
-                    "settler_founds_when_stalled",
-                    ai.settler_founds_when_stalled,
-                ),
-                ("amenity_project_preemption", ai.amenity_project_preemption),
-            ] {
-                assert!(
-                    !on,
-                    "{name} carries the engine repair {flag}: the bundle measured \
-                     a confirmed -108 Elo at deployment, and the re-pin that \
-                     let it into the hashed sources was justified by this arm \
-                     being unreachable from the anchor"
-                );
-            }
-        }
-    }
-
     /// The soak's WAR block folds over the wars it can see, and
     /// `close_war_record` moves a finished war out of `Game::wars` into
     /// `Game::concluded_wars`. Reading the live map alone therefore hides
@@ -2729,5 +2654,55 @@ mod tests {
              invisible to every count in the soak line"
         );
         assert!(game.chronicle.concluded_wars[0].ended.is_some());
+    }
+
+    /// The re-pin above claims the engine-repair bundle cannot reach the
+    /// frozen anchor. A comment claiming that is worth exactly as much as the
+    /// comment that claimed native games leave `bounded_recovery` disabled —
+    /// which was wrong, and is one of the re-pins listed above.
+    ///
+    /// So assert it on the constructors instead. `advanced_v1` is
+    /// `AdvancedAi::legacy()` and the production incumbent is
+    /// `AdvancedAi::new()`; neither may carry a repair. Only the three
+    /// `advanced_synergy*` evaluator arms turn these on, and if that ever
+    /// stops being true this fails before a rating anchor moves under a
+    /// ledger that cannot see it.
+    #[test]
+    fn the_repair_bundle_cannot_reach_the_frozen_anchor() {
+        for (name, ai) in [
+            ("advanced_v1", civvis::ai::AdvancedAi::legacy()),
+            ("advanced", civvis::ai::AdvancedAi::new()),
+        ] {
+            for (flag, on) in [
+                ("war_economy", ai.war_economy),
+                ("war_reinforcement", ai.war_reinforcement),
+                ("deny_while_targeted", ai.deny_while_targeted),
+                ("stock_denial_lead_time", ai.stock_denial_lead_time),
+                ("siege_commitment", ai.siege_commitment),
+                ("relief_targets_the_siege", ai.relief_targets_the_siege),
+                ("blind_objective_units", ai.blind_objective_units),
+                ("blind_objective_strength", ai.blind_objective_strength),
+                (
+                    "army_target_weighs_the_enemy",
+                    ai.army_target_weighs_the_enemy,
+                ),
+                // Evaluator-only like the rest of this list: the stalled-settler
+                // fallback must reach neither the anchor nor production until it
+                // has a number.
+                (
+                    "settler_founds_when_stalled",
+                    ai.settler_founds_when_stalled,
+                ),
+                ("amenity_project_preemption", ai.amenity_project_preemption),
+            ] {
+                assert!(
+                    !on,
+                    "{name} carries the engine repair {flag}: the bundle measured \
+                     a confirmed -108 Elo at deployment, and the re-pin that \
+                     let it into the hashed sources was justified by this arm \
+                     being unreachable from the anchor"
+                );
+            }
+        }
     }
 }

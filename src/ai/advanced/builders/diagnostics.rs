@@ -36,8 +36,6 @@ impl AdvancedAi {
                     }
                     let intrinsic = self.improvement_value(g, pid, pos, &improvement, strategy);
                     let luxury = self.first_luxury_premium(g, pid, pos, &improvement);
-                    let growth = self.growth_farm_premium(g, pid, pos, &improvement);
-                    let food = self.growing_city_food_premium(g, pid, pos, &improvement, strategy);
                     let worked =
                         self.worked_production_premium(g, pid, pos, &improvement, strategy);
                     let total = self.improvement_value_for(g, pid, pos, &improvement, strategy);
@@ -70,8 +68,6 @@ impl AdvancedAi {
                         "city_housing_headroom": g.city_housing_headroom(city),
                         "intrinsic_value": intrinsic,
                         "first_luxury_premium": luxury,
-                        "growth_farm_premium": growth,
-                        "growing_city_food_premium": food,
                         "worked_production_premium": worked,
                         "total_improvement_value": total,
                         "standing_improvement_value": standing,
