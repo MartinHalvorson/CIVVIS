@@ -540,21 +540,21 @@ mod battle_board;
 /// Boosts: eurekas and inspirations, their triggers and progress, and tree
 /// completion. See `game/boosts.rs`.
 mod boosts;
+/// What a city's next tile costs in Culture. See `game/border_price.rs`.
+mod border_price;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
-/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
-mod fuel_shortage;
-/// What an Envoy costs in Influence. See `game/influence.rs`.
-mod influence;
-/// What a city's next tile costs in Culture. See `game/border_price.rs`.
-mod border_price;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
 /// City-states: envoys, suzerainty, levies, and city-state bonuses. See
 /// `game/city_states.rs`.
 mod city_states;
+/// Combat Strength lost to an unpaid fuel bill. See `game/fuel_shortage.rs`.
+mod fuel_shortage;
+/// What an Envoy costs in Influence. See `game/influence.rs`.
+mod influence;
 /// One step of a board cache key's fold. See `game/key_mix.rs`.
 mod key_mix;
 pub(crate) use city_states::CachedCityStateTypes;
@@ -655,12 +655,12 @@ pub use power::TERRESTRIAL_LASER_POWER;
 mod religion;
 pub(crate) use religion::BeliefEffectTable;
 pub use religion::ObservedCityFaith;
-/// What a city's religion presses on its neighbours each turn. See
-/// `game/passive_pressure.rs`.
-mod passive_pressure;
 /// What a Great Work pays beyond its kind's flat rate: Art Museum repeats and
 /// theming, and the works worth more than others. See `game/art_museum.rs`.
 mod art_museum;
+/// What a city's religion presses on its neighbours each turn. See
+/// `game/passive_pressure.rs`.
+mod passive_pressure;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
