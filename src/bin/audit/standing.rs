@@ -141,7 +141,7 @@ fn audit_citizens(g: &Game, before: &Before, reported: &mut Reported, found: &mu
             );
         }
     }
-    if turn % REPLAN_TURNS != 0 {
+    if !turn.is_multiple_of(REPLAN_TURNS) {
         return;
     }
     let mut worked: BTreeMap<Pos, u32> = BTreeMap::new();
