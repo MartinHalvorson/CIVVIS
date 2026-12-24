@@ -1673,14 +1673,15 @@
              light to dark (an ordinal ramp, validated on the panel). -->
         <section class="res-section" id="civ-statue" aria-labelledby="civ-statue-title">
           <h3 class="rank-title" id="civ-statue-title">The Statue of Liberty and the Diplomatic race, week by week</h3>
-          <p class="rank-sub" id="civ-statue-sub"><b class="civ-gap-says" id="civ-statue-says">Does CIVVIS get the Diplomatic points in time?</b> Games with the Diplomatic victory on, by the week each began.</p>
+          <p class="rank-sub" id="civ-statue-sub"><b class="civ-gap-says" id="civ-statue-says">Does CIVVIS get the Diplomatic points in time?</b> Games with the Diplomatic victory on. Lines: those aiming for Science, by the week each began.</p>
           <div class="civ-gap-grid" id="civ-statue-grid"></div>
           <p class="civ-none" id="civ-statue-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               The Statue of Liberty pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it, in any of a game&#8217;s runs; each is a share of the week&#8217;s games that hold the reading.
-              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
+              The lines and the weeks below are of the games aiming for Science, which take most of our Diplomatic victories: how many games aimed for something else changed from week to week, and moved the lines with it.
+              Points short is twenty less our Diplomatic Victory points on the last board of a game we lost. The World Congress meets every 20 turns, and a session gave us two points at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026). A week of under ten games is counted with the week before it; the Victories allowed and Days picks do not apply.
               The Diplomatic race is read on the first board of turn 150 (or the next two): our Diplomatic Victory points against the most any rival we had met held, and our Diplomatic Favor a turn, whole. A game that ended sooner is not in it. Its wins are split between the Science seat, which takes most of our Diplomatic victories, and every other seat, so the seats&#8217; mix does not pass for the race.
               The Statue goes up late, at a median turn 173 at Deity, so its wins are read only among games that reached turn 150. Of the Science seat&#8217;s to December 23, 2026 that could build it by then, those that did won 40 points more often (27 to 54) than those with the same lead in points that did not.
             </p>
@@ -3950,6 +3951,8 @@
     // best met rival's, and our Favor a turn. Wins are split by seat, the
     // Science seat (the first target) against every other, two hues.
     const SCIENCE_SEAT = 1;
+    // What a session of the World Congress gives us, at the median.
+    const SESSION = 2;
     const SEAT_INKS = [CIVVIS_INK, AMENITY_INK];
     const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];
     const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
@@ -3971,7 +3974,10 @@
       answer("civ-statue-says", "");
       const rows = OFFERED < 0 ? [] : GAMES.rows.filter((r) => r[LEVEL] === lv && r[DIPLO] === 1 && r[OFFERED] >= 0);
       const share = (rs, at) => [100 * rs.filter((r) => r[at] > 0).length / rs.length, rs.length];
-      const weeks = weekByWeek(rows, (rs) => {
+      // One seat's weeks: with every seat in them the lines told which seats
+      // were played. The points short read 3 then 13 in December 2026 while
+      // the Science seat's stayed at 3.5.
+      const weeks = weekByWeek(rows.filter((r) => r[VICTORY] === SCIENCE_SEAT), (rs) => {
         return {
           won: [100 * rs.reduce((a, r) => a + r[WON], 0) / rs.length, rs.length],
           offered: share(rs, OFFERED),
@@ -4015,7 +4021,8 @@
         const byPoints = rows.filter((r) => r[ENDED] === (GAMES.targets || []).indexOf("Diplomatic") + 1), ours = byPoints.filter((r) => r[WON]).length;
         const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((built) => wonShare(stood.filter((r) => r[BUILT] > 0 === built)));
         const pays = withIt && without && Math.min(withIt[1], without[1]) >= FEW && rangeOf(...withIt)[0] > rangeOf(...without)[1];
-        answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory, a rival " + fmt(byPoints.length - ours) + ". "
+        const near = rows.filter((r) => !r[WON] && r[DVP_SHORT] >= 0 && r[DVP_SHORT] <= SESSION).length;
+        answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory" + (near ? " and lost " + fmt(near) + " one World Congress session short of it" : "") + ". "
           + (pays ? "Of games that reached turn 150, it won " + whole(withIt[0]) + " with the Statue of Liberty built and " + whole(without[0]) + " without."
             : "It built the Statue of Liberty in " + fmt(rows.filter((r) => r[BUILT] > 0).length) + "."));
       }
@@ -5879,6 +5886,29 @@
 
     const BOXES = [["rnd-civ-f-games", "games"], ["rnd-civ-f-diplo", "diplo"], ["rnd-civ-f-days", "days"]];
     let changedKey = "";
+    // ⭐ The sections under that row, far below the first screen: three
+    // quarters of what the page's script does. Drawn before the page showed
+    // they kept it back 0.4 s on a processor slowed six times (2026-12-24),
+    // so the first time each is a task of its own once it shows, and `html`
+    // is `drawing` until the last. They are drawn at once on a press, and
+    // where the page opens on a place whose height they make: a link to a
+    // section, a reload, a step back.
+    const BELOW = [leads, marks, spent, gap, statue, faith, space, makeup, research, army, raids, volume, ends, cities, road, districts, screens];
+    let undrawn = [];
+    const drawBelow = (opening) => {
+      const root = document.documentElement, came = performance.getEntriesByType("navigation")[0];
+      undrawn = opening && !location.hash && document.readyState === "loading" && (!came || came.type === "navigate") ? BELOW.slice() : [];
+      root.classList.toggle("drawing", undrawn.length > 0);
+      if (!undrawn.length) { for (const draw of BELOW) draw(); return; }
+      const next = () => {
+        const draw = undrawn.shift();
+        if (!draw) return;
+        // Whatever becomes of one, the rest are drawn.
+        if (undrawn.length) setTimeout(next); else root.classList.remove("drawing");
+        draw();
+      };
+      addEventListener("DOMContentLoaded", () => setTimeout(next));
+    };
     const render = () => {
       for (const [id, key] of BOXES) {
         for (const b of document.getElementById(id).querySelectorAll("button")) b.setAttribute("aria-pressed", String(b.dataset.value === pick[key]));
@@ -5891,28 +5921,9 @@
       const aimed = targeted(c.victory, c.par);
       document.getElementById("civ-victories-says").textContent = aimed.length ? against(aimed) : "";
       list(document.getElementById("civ-victories"), aimed, "No game here has the victory it aimed for on record.");
-      // Only `#civ-victories` above depends on `pick.days`; the fifteen
-      // sections below ignore `days`, so skip rebuilding ~55 SVGs
-      // when only the `Days` toggle changed.
-      if (changedKey !== "days") {
-        leads();
-        marks();
-        spent();
-        gap();
-        statue();
-        faith();
-        space();
-        makeup();
-        research();
-        army();
-        raids();
-        volume();
-        ends();
-        cities();
-        road();
-        districts();
-        screens();
-      }
+      // Only `#civ-victories` above depends on `pick.days`: the sections
+      // below ignore it, so a press of `Days` leaves their charts be.
+      if (changedKey !== "days") drawBelow(!changedKey);
       // The finished games at this level that no log gives a row, said over
       // every day and either switch, where the count of finished games holds.
       const leftOut = document.getElementById("rnd-civ-left");

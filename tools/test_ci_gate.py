@@ -1369,6 +1369,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
     #: builds a share of the unit tests (`tools/harness_share.py`): a helper
     #: that only the other share's tests call is unused in that build.
     SHARE_FLAGS = "      RUSTFLAGS: --cap-lints allow\n"
+    #: And the one setting of its own a job may build with, only where its tests
+    #: take seconds (`test_only_the_job_whose_tests_take_seconds_...`).
+    UNOPTIMISED = '      CARGO_PROFILE_CI_OPT_LEVEL: "0"\n'
 
     def builds_a_share(self, job: str) -> bool:
         return "python3 tools/harness_share.py " in re.sub(r"(?m)^\s*#.*$", "", job)
@@ -1384,7 +1387,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             with self.subTest(job=name):
                 own = re.search(r"(?m)^    env:\n((?:      .*\n)+)", jobs[name])
                 self.assertIsNotNone(own)
-                self.assertEqual(own.group(0).replace(self.SHARE_FLAGS, ""), shared)
+                set_apart = self.UNOPTIMISED if name == "rust-target-tests" else self.SHARE_FLAGS
+                without_notes = re.sub(r"(?m)^ *#.*\n", "", own.group(0))
+                self.assertEqual(without_notes.replace(set_apart, ""), re.sub(r"(?m)^ *#.*\n", "", shared))
                 self.assertIn("uses: ./.github/actions/rust-gate-toolchain", jobs[name])
 
     def test_only_a_share_of_the_unit_tests_is_built_with_its_warnings_capped(self):
@@ -1444,6 +1449,15 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         for name in ("cargo-test", *gate_arguments("--rust-lane")):
             with self.subTest(job=name):
                 self.assertRegex(jobs[name], r'(?m)^      CARGO_PROFILE_CI_LTO: "off"$')
+
+    def test_only_the_job_whose_tests_take_seconds_builds_unoptimised(self):
+        """`rust-target-tests` spent five minutes optimising a library for
+        tests that run in seconds. The unit tests run at the profile's own
+        level: their 45 s would be minutes, and theirs is the build that
+        stands for what ships."""
+        jobs = workflow_jobs()
+        found = {name: re.findall(r"(?m)^ +CARGO_PROFILE_CI_OPT_LEVEL: (.*)$", body) for name, body in jobs.items()}
+        self.assertEqual({name: level for name, level in found.items() if level}, {"rust-target-tests": ['"0"']})
 
     def test_a_red_run_names_every_failing_test(self):
         """Stopping at the first failure cost a second trip through the gate
