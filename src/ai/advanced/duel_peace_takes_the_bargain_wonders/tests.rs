@@ -217,31 +217,26 @@ fn the_claim_starts_the_bargain_wonder_in_an_idle_queue() {
 }
 
 #[test]
-fn the_claim_displaces_a_building_but_not_a_soldier() {
+fn the_claim_displaces_a_routine_building_but_not_a_soldier() {
     let (mut g, cid, _) = bargain_board();
     let on = score_duel(true);
-    let university = Item::Building {
-        building: crate::name!("university"),
+    let bank = Item::Building {
+        building: crate::name!("bank"),
     };
     assert!(
-        g.item_cost_for_city(0, cid, &university) > g.city_yields(cid).production,
-        "fixture: the University is not done this turn"
+        g.item_cost_for_city(0, cid, &bank) > g.city_yields(cid).production,
+        "fixture: the Bank is not done this turn"
     );
-    assert!(AdvancedAi::duel_bargain_may_displace(
-        &g,
-        0,
-        cid,
-        &university
-    ));
+    assert!(AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &bank));
     let mut displaced = g.clone();
-    displaced.cities.get_mut(&cid).unwrap().queue = vec![university];
+    displaced.cities.get_mut(&cid).unwrap().queue = vec![bank];
     on.claim_duel_bargain_wonder(&mut displaced, 0, &plan());
     assert!(
         matches!(
             displaced.cities[&cid].queue.first(),
             Some(Item::Wonder { .. })
         ),
-        "a building waits for the bargain"
+        "a routine building waits for the bargain"
     );
     let soldier = Item::Unit {
         unit: crate::name!("warrior"),
@@ -254,6 +249,72 @@ fn the_claim_displaces_a_building_but_not_a_soldier() {
         Some(&soldier),
         "a soldier keeps its queue"
     );
+}
+
+#[test]
+fn bargain_wonders_never_displace_campus_iz_or_space_race_builds() {
+    let (g, cid, _) = bargain_board();
+    let on = score_duel(true);
+    let protected_buildings = [
+        "library",
+        "university",
+        "madrasa",
+        "research_lab",
+        "workshop",
+        "factory",
+        "electronics_factory",
+        "coal_power_plant",
+        "oil_power_plant",
+        "nuclear_power_plant",
+    ];
+    for name in protected_buildings {
+        let head = Item::Building {
+            building: crate::name::Name::new(name),
+        };
+        assert!(
+            !AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &head),
+            "bargain wonder must never displace {name}"
+        );
+        let mut board = g.clone();
+        board.cities.get_mut(&cid).unwrap().queue = vec![head.clone()];
+        on.claim_duel_bargain_wonder(&mut board, 0, &plan());
+        assert_eq!(
+            board.cities[&cid].queue.first(),
+            Some(&head),
+            "{name} must keep its queue head"
+        );
+    }
+
+    let pos = g.cities[&cid].pos;
+    let spaceport = Item::District {
+        district: crate::name!("spaceport"),
+        pos,
+    };
+    assert!(
+        !AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &spaceport),
+        "bargain wonder must never displace a Spaceport"
+    );
+    let mut board = g.clone();
+    board.cities.get_mut(&cid).unwrap().queue = vec![spaceport.clone()];
+    on.claim_duel_bargain_wonder(&mut board, 0, &plan());
+    assert_eq!(board.cities[&cid].queue.first(), Some(&spaceport));
+
+    for proj in ["launch_earth_satellite", "exoplanet_expedition"] {
+        let project = Item::Project {
+            project: crate::name::Name::new(proj),
+        };
+        assert!(
+            !AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &project),
+            "bargain wonder must never displace {proj}"
+        );
+    }
+
+    // An ordinary non-Spaceport district at 0% invested remains displaceable.
+    let theater = Item::District {
+        district: crate::name!("theater_square"),
+        pos,
+    };
+    assert!(AdvancedAi::duel_bargain_may_displace(&g, 0, cid, &theater));
 }
 
 #[test]
