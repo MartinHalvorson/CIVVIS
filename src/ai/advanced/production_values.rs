@@ -643,7 +643,7 @@ impl AdvancedAi {
             let owed = waiting_for.into_iter().any(|building| {
                 let bname = Name::new(building);
                 !city.buildings.contains(&bname)
-                    && g.rules.buildings.contains_key(&bname)
+                    && g.rules.buildings.contains_key(bname)
                     && g.can_produce(pid, cid, &Item::Building { building: bname })
             });
             if owed {

@@ -477,14 +477,14 @@ impl BasicAi {
                     if !visited.insert(current) {
                         break;
                     }
-                    let Some(held) = g.rules.units.get(&current) else {
+                    let Some(held) = g.rules.units.get(current) else {
                         break;
                     };
                     let Some(generic_target) = held.upgrade_to else {
                         break;
                     };
                     let target_kind = g.player_unit_replacement(pid, generic_target);
-                    let Some(target) = g.rules.units.get(&target_kind) else {
+                    let Some(target) = g.rules.units.get(target_kind) else {
                         break;
                     };
                     if target.class != "military"
