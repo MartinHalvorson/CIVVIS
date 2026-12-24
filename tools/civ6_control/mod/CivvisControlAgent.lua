@@ -13028,10 +13028,10 @@ local RIVER_E, RIVER_SE, RIVER_SW = 8, 16, 32;
 -- ★★★★ CLIFFS ARE HELD THE SAME WAY, and are read by the same function with
 -- `edge = "Cliff"`: `IsWOfCliff`, `IsNWOfCliff` and `IsNEOfCliff` are what the
 -- shipped PlotToolTip reads for its "Cliff" line. No unit embarks or lands across
--- one without a Harbor. They were never exported, so the board planned those
--- steps and the host walked the unit round: in 56 logged seats of 2026-12-22 a
--- step between water and a Hills tile went another way 783 times in 1,819, and
--- between water and flat ground 164 times in 3,353.
+-- one, except at a city on the hill. They were never exported, so the board
+-- planned those steps and the host walked the unit round: in 56 logged seats of
+-- 2026-12-22 a step between water and a Hills tile went another way 783 times
+-- in 1,819, and between water and flat ground 164 times in 3,353.
 local function riverMask(plot, edge)
 	edge = edge or "River";
 	local isW, isNW, isNE = "IsWOf" .. edge, "IsNWOf" .. edge, "IsNEOf" .. edge;
