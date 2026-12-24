@@ -35000,7 +35000,7 @@ CivvisQueue.settleReturned = function(turn)
 end;
 
 -- The deck ordered together with a government goes in as soon as that government
--- reads back, before the turn ends, as GovernmentScreen.lua:1589-1592 lets a person
+-- reads back, before the turn ends, as GovernmentScreen.lua:1570 lets a person
 -- do. Left to the next turn, every change of government cost a turn with empty slots
 -- (solo-20261224T082256Z t33, t65). True while End Turn has to wait for it: a second
 -- for the government, and a moment for the cards.
