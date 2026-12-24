@@ -1346,7 +1346,7 @@ impl Game {
             .max()
             .unwrap_or(0)
             .saturating_add(1);
-        let mut congress = self.congress.clone();
+        let mut congress = self.congress_session_for(pid);
         if let Some(session) = congress.as_mut() {
             for resolution in &mut session.resolutions {
                 resolution.ballots.retain(|seat, _| *seat == pid);

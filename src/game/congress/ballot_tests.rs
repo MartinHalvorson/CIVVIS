@@ -1,0 +1,213 @@
+//! What a ballot offers, against `DLC/Expansion2/Scripts/WorldCongress.lua` and
+//! the 2,770 ballots of 256 live games.
+
+use super::*;
+
+fn world(players: usize, seed: u64) -> Game {
+    let mut game = Game::new_full(players, 26, 16, seed, 300, 0, false);
+    for pid in 0..players {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+    }
+    game
+}
+
+/// The targets of `id` in the world's present era.
+fn targets(game: &Game, id: &str) -> Vec<String> {
+    game.regular_congress_candidates()
+        .into_iter()
+        .find(|resolution| resolution.id == id)
+        .map(|resolution| {
+            resolution
+                .choices
+                .iter()
+                .filter_map(|choice| choice.strip_prefix("A:"))
+                .map(str::to_string)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+#[test]
+fn each_resolution_offers_the_targets_the_game_offers() {
+    let mut game = world(2, 5_001);
+    game.world_era = 2;
+    assert_eq!(
+        targets(&game, "military_advisory"),
+        [
+            "recon",
+            "melee",
+            "ranged",
+            "siege",
+            "anti_cavalry",
+            "light_cavalry",
+            "heavy_cavalry"
+        ]
+    );
+    let districts = targets(&game, "urban_development_treaty");
+    assert_eq!(districts.len(), 12);
+    for later in ["aerodrome", "water_park"] {
+        assert!(!districts.contains(&later.to_string()), "{later}");
+    }
+    for never in ["aqueduct", "neighborhood", "spaceport", "canal", "dam"] {
+        assert!(!districts.contains(&never.to_string()), "{never}");
+    }
+    game.world_era = 4;
+    assert_eq!(targets(&game, "urban_development_treaty").len(), 13);
+
+    game.world_era = 5;
+    assert_eq!(targets(&game, "urban_development_treaty").len(), 14);
+    let governments = targets(&game, "world_ideology");
+    assert_eq!(governments.len(), 12, "in use or not");
+    assert!(!governments.contains(&"chiefdom".to_string()));
+    assert_eq!(targets(&game, "heritage_organization").len(), 8);
+
+    game.world_era = 6;
+    assert_eq!(targets(&game, "public_works_program").len(), 10);
+    assert_eq!(
+        targets(&game, "deforestation_treaty"),
+        ["jungle", "forest", "marsh"]
+    );
+    for tile in game.map.tiles.values_mut() {
+        tile.feature = None;
+    }
+    assert_eq!(targets(&game, "deforestation_treaty").len(), 3);
+    for id in PUBLIC_WORKS_PROJECTS {
+        assert!(game.rules.projects.contains_key(id), "{id}");
+    }
+}
+
+#[test]
+fn patronage_leaves_out_a_class_with_nobody_left() {
+    let mut game = world(2, 5_002);
+    game.world_era = 2;
+    assert_eq!(targets(&game, "patronage").len(), 9);
+    while let Some(id) = game
+        .current_great_person("prophet")
+        .map(|(id, _)| id.to_string())
+    {
+        game.retire_great_person(id, "prophet");
+    }
+    let classes = targets(&game, "patronage");
+    assert_eq!(classes.len(), 8);
+    assert!(!classes.contains(&"prophet".to_string()));
+}
+
+#[test]
+fn a_ballot_names_the_voter_and_the_civilizations_it_has_met() {
+    let mut game = world(3, 5_003);
+    game.record_contact(0, 1);
+    game.world_era = 2;
+    let trade = game
+        .regular_congress_candidates()
+        .into_iter()
+        .find(|resolution| resolution.id == "trade_policy")
+        .unwrap();
+    assert_eq!(trade.choices.len(), 6);
+    game.congress = Some(CongressSession {
+        convened: game.turn,
+        closes: game.turn + 1,
+        resolutions: vec![trade],
+    });
+    let seen = |game: &Game, pid: usize| {
+        game.congress_session_for(pid).unwrap().resolutions[0]
+            .choices
+            .clone()
+    };
+    assert_eq!(seen(&game, 0), ["A:0", "A:1", "B:0", "B:1"]);
+    assert_eq!(seen(&game, 2), ["A:2", "B:2"], "it has met nobody");
+    assert_eq!(
+        game.player_decision_view(0).congress.unwrap().resolutions[0].choices,
+        seen(&game, 0)
+    );
+    let offered: BTreeSet<Name> = game
+        .legal_actions(2)
+        .into_iter()
+        .filter_map(|action| match action {
+            Action::CongressVote { choice, .. } => Some(Name::new(&choice)),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(offered.len(), 2);
+    assert!(game.do_congress_vote(0, "trade_policy", "A:2", 1).is_err());
+    game.do_congress_vote(0, "trade_policy", "A:1", 1).unwrap();
+    game.do_congress_vote(2, "trade_policy", "A:2", 1).unwrap();
+}
+
+/// 7,481 pairs of live sessions, one after the other: 1,380 share a resolution
+/// and none share both. A free draw would share in about a third.
+#[test]
+fn a_session_never_repeats_both_resolutions_of_the_last() {
+    let mut game = world(2, 5_004);
+    game.world_era = 4;
+    let pool = game.regular_congress_candidates().len() as f64;
+    let mut last: BTreeSet<String> = BTreeSet::new();
+    let (mut pairs, mut shared) = (0, 0);
+    for _ in 0..600 {
+        game.congress = None;
+        game.convene_congress();
+        let now: BTreeSet<String> = game
+            .congress
+            .take()
+            .unwrap()
+            .resolutions
+            .into_iter()
+            .map(|resolution| resolution.id)
+            .collect();
+        assert_eq!(now.len(), 2);
+        if !last.is_empty() {
+            let both = now.intersection(&last).count();
+            assert!(both < 2);
+            pairs += 1;
+            shared += both;
+        }
+        game.active_congress_effects = now
+            .iter()
+            .map(|id| CongressEffect {
+                resolution: id.clone(),
+                outcome: "A".to_string(),
+                target: "0".to_string(),
+                expires: game.turn + 20,
+            })
+            .collect();
+        last = now;
+    }
+    let rate = f64::from(shared as u32) / f64::from(pairs);
+    assert!((rate - 2.0 / (pool - 1.0)).abs() < 0.06, "{rate}");
+}
+
+/// `GoalTrigger` `EMERGENCY_TRIGGER_TAKE_CITY`: the city taken is enough.
+#[test]
+fn a_member_wins_a_military_emergency_by_taking_the_city_and_keeping_it() {
+    for (kind, won) in [("military", true), ("city_state", false)] {
+        let mut game = world(3, 5_005);
+        for (one, other) in [(0, 1), (0, 2), (1, 2)] {
+            game.record_contact(one, other);
+        }
+        let city = game.player_city_ids(1)[0];
+        game.at_war.insert(pair(0, 1));
+        game.active_emergencies.push(Emergency {
+            id: 900,
+            kind: kind.to_string(),
+            target: 1,
+            city,
+            original_owner: 2,
+            members: BTreeSet::from([0]),
+            contributions: BTreeMap::new(),
+            started: game.turn,
+            ends: game.turn + 30,
+        });
+        let before = (
+            game.players[0].diplomatic_favor,
+            game.players[1].diplomatic_favor,
+        );
+        game.capture_city(city, 0);
+        assert_eq!(game.active_emergencies.is_empty(), won, "{kind}");
+        assert_eq!(game.players[0].diplomatic_favor > before.0, won, "{kind}");
+        assert_eq!(game.players[1].diplomatic_favor, before.1, "{kind}");
+    }
+}
