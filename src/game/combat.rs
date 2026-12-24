@@ -1778,6 +1778,13 @@ impl Game {
             multiplier += 0.5;
         }
         multiplier += self.civ_effect(owner, crate::name!("unit_xp_pct")) / 100.0;
+        // `COMMEMORATION_AERONAUTICAL_GA_AIR`.
+        if spec.domain.as_deref() == Some("air")
+            && !self.players[owner].dedications.is_empty()
+            && self.dedication_active(owner, "sky_and_stars")
+        {
+            multiplier += 1.0;
+        }
         (amt * multiplier).round() as i64
     }
 
