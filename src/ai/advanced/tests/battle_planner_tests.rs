@@ -5417,8 +5417,8 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
         let (mut game, home) = camp_bounty_board(90_080);
         let barb = game.barb_pid.unwrap();
         let camp = open_ground_at(&game, home, 6);
-        // A spawn tick far in the future keeps THIS camp from raising
-        // raiders mid-pin.
+        // This camp raises nobody mid-pin: any Scout it sends out is taken off
+        // the board below before it can report us.
         game.barb_camps.insert(camp, game.turn + 1_000);
         game.map.tiles.get_mut(&camp).unwrap().improvement = Some(crate::name!("barbarian_camp"));
         game.spawn_test_unit("warrior", barb, camp);
@@ -5436,6 +5436,9 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
             }
             if game.winner.is_none() && game.current == pid {
                 let _ = game.apply(pid, &Action::EndTurn);
+            }
+            for scout in game.barb_scout_homes.keys().copied().collect::<Vec<_>>() {
+                game.remove_unit(scout);
             }
             if !game.barb_camps.contains_key(&camp) {
                 cleared_by = Some(game.turn);
