@@ -1367,8 +1367,9 @@ changes.
 ### A duel is not lost to a Missionary (2026-12-24)
 
 A Religious Victory needs every other civilization to follow the faith. In a
-duel that is one civilization, and half of all duels between computer players
-ended that way, around turn 110 to 140.
+duel that is one civilization. A quarter of duels between two default players
+ended that way (106 of 411, around turn 109), and half of those where each seat
+was dealt a victory at random (174 of 355).
 
 `faith-war-at-match-point-2` already answers it: soldiers condemn the spreaders
 at our cities, and a defensive war opens when they are about to turn our
