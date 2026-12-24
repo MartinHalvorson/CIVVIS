@@ -100,63 +100,34 @@ fn the_world_aims_for_three_barbarian_camps_per_major_civilization() {
 }
 
 #[test]
-fn the_rest_of_the_camps_arrive_over_the_opening_turns_not_once_a_decade() {
-    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, and it is rolled
-    // every turn: the world walks from its opening third toward the full
-    // target within the first dozens of turns, so the camps a civilization
-    // runs into early are ones that appeared while it was exploring. The
-    // engine used to try once every ten turns, which on this eight-player
-    // lobby is one camp per decade against a target of 24 — 220 turns of
-    // an empty map, i.e. never, in a 500-turn game.
-    let mut arrivals: Vec<u32> = Vec::new();
-    let mut growth: Vec<usize> = Vec::new();
-    for seed in 0..8_u64 {
-        let mut game = Game::new_full(8, 44, 30, 4_171 + seed, 500, 0, true);
+fn a_running_world_draws_one_plot_for_a_camp_and_stays_well_under_its_ceiling() {
+    // BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING is 2, rolled every turn, and a
+    // roll that lands draws one plot from the whole map. Most draws are water,
+    // watched, owned or too near something, so camps trickle in: a world that
+    // searched on for a legal plot stood at its ceiling by turn 30, where the
+    // live game shows a third as many camps for the land it has explored.
+    let mut grown = 0;
+    let mut standing = 0;
+    let worlds = 8;
+    for seed in 0..worlds {
+        let mut game = Game::new_full(6, 74, 46, 4_171 + seed, 500, 0, true);
         let opening = game.barb_camps.len();
-        let mut first = None;
-        for _ in 0..12 {
+        for _ in 0..40 {
             game.turn += 1;
             game.barbarian_phase();
-            if first.is_none() && game.barb_camps.len() > opening {
-                first = Some(game.turn);
-            }
         }
-        arrivals.push(first.expect("a new camp inside the opening twelve turns"));
-        // Twelve turns of the ten-turn schedule this replaced were one new
-        // camp, always on turn ten. Twelve 1-in-2 rolls are six, and what
-        // holds the real figure under that is not the cadence but the map:
-        // camps stand seven tiles apart and out of everybody's sight, and
-        // on a 44x30 world with eight majors and their city-states there
-        // is only so much dark ground left that far from everything.
-        // Per seed this only asks that the world grew at all: how many
-        // camps a *particular* world can seat is a property of that world,
-        // not of the cadence. Sweeping map seeds shows the tail — a 44x30
-        // board with eight majors and their city-states sometimes has room
-        // for one camp in twelve turns and no more — so the cadence is
-        // asserted on the mean below, over all eight seeds, where it is
-        // actually measurable.
+        grown += game.barb_camps.len() - opening;
+        standing += game.barb_camps.len();
+        eprintln!("seed {seed}: {opening} > {}", game.barb_camps.len());
         assert!(
-            game.barb_camps.len() > opening,
-            "seed {seed} seated no camps at all in twelve turns"
+            game.barb_camps.len() < game.barbarian_camp_target(),
+            "seed {seed} filled the world with camps in forty turns"
         );
-        assert!(
-            game.barb_camps.len() <= game.barbarian_camp_target(),
-            "the target is a ceiling"
-        );
-        growth.push(game.barb_camps.len() - opening);
     }
-    // A 1-in-2 roll first lands two turns in on average. Anything that
-    // schedules camps by the decade instead cannot average under ten.
-    let mean_arrival = f64::from(arrivals.iter().sum::<u32>()) / arrivals.len() as f64;
-    assert!(
-        mean_arrival < 5.0,
-        "the first new camp averaged turn {mean_arrival:.1} across {arrivals:?}"
-    );
-    let mean_growth = growth.iter().sum::<usize>() as f64 / growth.len() as f64;
-    assert!(
-        mean_growth >= 3.0,
-        "twelve turns averaged {mean_growth:.1} new camps: {growth:?}"
-    );
+    let worlds = worlds as f64;
+    let (grown, standing) = (grown as f64 / worlds, standing as f64 / worlds);
+    assert!(grown >= 1.0, "forty turns averaged {grown:.1} new camps");
+    assert!(standing <= 12.0, "turn forty averaged {standing:.1} camps");
 }
 
 #[test]

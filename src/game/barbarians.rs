@@ -97,9 +97,33 @@ impl Game {
         watched
     }
 
+    /// One more camp for a running world, if the plot it draws can hold one.
+    ///
+    /// ★ One plot is drawn from the whole map, and a plot that cannot hold a
+    /// camp costs the turn its camp (2026-12-24). This searched on for a legal
+    /// plot, so the world sat at its ceiling: 17.7 camps standing on turn 40 of
+    /// a six-player Small game at King, 1.04 known per 100 explored land tiles.
+    /// Forty-four live King games know 0.39 there. Drawn once, the simulator
+    /// knows 0.31, and the different Barbarian soldiers our seat sees within
+    /// five tiles of its cities by turn 80 fall from 25.8 to 8.6 (live 10.0).
+    /// Unconditional: a simulator gap, not a strategy.
     fn spawn_camp(&mut self) {
+        let drawn = self.rng.below(self.map.tiles.len());
+        let tile = &self.map.tiles.values().as_slice()[drawn];
+        // The tile's own answer first: most draws are water, and the world's
+        // sight is the costly half of the question.
+        if tile.owner_city.is_some()
+            || tile.improvement.is_some()
+            || self.rules.is_water(tile)
+            || !Self::barbarian_camp_can_stand_on(tile)
+        {
+            return;
+        }
+        let pos = tile.pos;
         let watched = self.watched_by_the_living();
-        self.spawn_camp_unwatched(&watched);
+        if self.barbarian_camp_plots(&watched).contains(&pos) {
+            self.seat_barbarian_camp(pos);
+        }
     }
 
     /// `Improvement_ValidFeatures` for the camp, which has no
@@ -121,12 +145,32 @@ impl Game {
             })
     }
 
-    /// Seat one camp, given what the world can already see. Setup places a
+    /// Seat one camp at setup, given what the world can already see. Setup places a
     /// third of the target in one go and nothing moves between those
     /// placements, so it works the sight out once and passes it in rather
     /// than re-sweeping the whole world per camp — the difference between one
     /// visibility pass and twenty on a globe seating twenty-one civilizations.
     pub(super) fn spawn_camp_unwatched(&mut self, watched: &TileBits) {
+        let cands = self.barbarian_camp_plots(watched);
+        if cands.is_empty() {
+            return;
+        }
+        // One draw over every open plot, then the first plot from there a camp
+        // can stand on. Filtering before the draw would change which index
+        // every camp rolls, and so move the camps of every seeded world.
+        let first = self.rng.below(cands.len());
+        let Some(pos) = (0..cands.len())
+            .map(|step| cands[(first + step) % cands.len()])
+            .find(|pos| Self::barbarian_camp_can_stand_on(&self.map.tiles[pos]))
+        else {
+            return;
+        };
+        self.seat_barbarian_camp(pos);
+    }
+
+    /// Every plot that keeps the shipped floors and that nobody is looking at.
+    /// What stands on the plot is `barbarian_camp_can_stand_on`'s question.
+    fn barbarian_camp_plots(&self, watched: &TileBits) -> Vec<Pos> {
         // The shipped placement floors: 4 tiles from any city, 7 from another
         // camp. Both are clearance radii, so they are read off a disk around
         // each city and camp rather than measured from every tile on the map.
@@ -238,19 +282,10 @@ impl Game {
                 cands.push(t.pos);
             }
         }
-        if cands.is_empty() {
-            return;
-        }
-        // One draw over every open plot, then the first plot from there a camp
-        // can stand on. Filtering before the draw would change which index
-        // every camp rolls, and so move the camps of every seeded world.
-        let first = self.rng.below(cands.len());
-        let Some(pos) = (0..cands.len())
-            .map(|step| cands[(first + step) % cands.len()])
-            .find(|pos| Self::barbarian_camp_can_stand_on(&self.map.tiles[pos]))
-        else {
-            return;
-        };
+        cands
+    }
+
+    fn seat_barbarian_camp(&mut self, pos: Pos) {
         self.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("barbarian_camp"));
         let coastal = self.nbrs(pos).into_iter().any(|neighbor| {
             self.map
