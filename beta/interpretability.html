@@ -1544,9 +1544,12 @@
         // the change that did it and without. Where the batch before is from
         // before that change, what each kind of seat gained or lost since is
         // its doing too, and the rings show it.
-        const why = plans.votes && plans.votes.still && state.rule === "none" && top === "diplomatic" ? plans.votes : null;
-        const did = why && big && past.began < why.since;
-        const cause = !why ? "" : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
+        const held = plans.votes && plans.votes.still && state.rule === "none" ? plans.votes : null;
+        // From 2026-12-24 the votes stay put again, and the step is down.
+        const why = held && (held.until ? big : top === "diplomatic") ? held : null;
+        const did = why && big && (why.until || past.began < why.since);
+        const cause = !why ? "" : why.until ? "One change did it: self-play\u2019s World Congress votes stay where they are cast again. While every seat moved them to the winning side, from " + why.since + ", "
+          + pct(why.moving[0] / why.moving[1], 0) + " of the same games ended in a Diplomatic victory. " : (did ? "One change did it: since " : "Since ") + why.since + " every seat moves its World Congress votes to the winning side, as CIVVIS\u2019s one seat does in Civilization VI. Played without it, "
           + pct(why.still[0] / why.still[1], 0) + " of the same games do. ";
         // With Diplomatic off a Diplomatic seat's wins are mostly Culture: a
         // seat with no victory to play for opens on it.

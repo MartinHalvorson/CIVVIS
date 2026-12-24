@@ -1310,7 +1310,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
-            "const keys = [...cityBadgeSheet.places.keys()];\n"
+            "const keys = [...cityMiniBadgeSheet.places.keys()];\n"
             "console.log(JSON.stringify({ok1, ok2, painted, arcs: arcs.length, stamps, keys}));\n"
         )
         self.assertTrue(out["ok1"] and out["ok2"])

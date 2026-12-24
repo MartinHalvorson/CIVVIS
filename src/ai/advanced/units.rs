@@ -398,14 +398,14 @@ impl AdvancedAi {
                     continue;
                 }
                 if let Some(next) = picked_field {
-                    if self.base.path_move(g, pid, uid, next) {
+                    if self.field_march_step(g, pid, uid, next) {
                         return true;
                     }
                     continue;
                 }
                 break;
             }
-            if self.base.step_toward_range(g, pid, uid, target, 1) {
+            if self.quiet_march_step(g, pid, uid, target, 1) {
                 return true;
             }
             idx += 1;

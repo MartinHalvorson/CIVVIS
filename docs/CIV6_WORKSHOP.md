@@ -197,7 +197,7 @@ files. Check the proposed change note and description before submitting.
 
 ```sh
 python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
-python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
@@ -211,6 +211,12 @@ to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
 databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
+
+`verify OUT --play` needs the game installed and `pip install lupa`. In about
+20 seconds it plays OUT through some 600 whole games outside Civ VI. It covers
+every civilization in the three rulesets, with and without the civilization
+packs. A script error, a name a ruleset lacks or an order its rules refuse
+stops the release. The pace is invented, so it says nothing about strength.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
@@ -336,6 +342,28 @@ updates. In a separate six-game test with the version 6 subscription,
 CIVVIS opponents won all six games by science. That test used different
 maps and 15 computer starts per side. These samples cannot tell us which
 build is stronger.
+
+### Version 7 comparison
+
+We set the sample at six games before testing the Steam subscription
+(`4c0ddfffedc8`) on 2026-12-24 UTC. Each game used a fresh Small Continents
+map, Gathering Storm, Deity, Online speed and all victory types. Slot 0
+ran on autoplay and could win. Slots 1 through 5 used **CIVVIS - Mixed
+AI Strategies** or the original Firaxis AI. We swapped the two sides in
+each pair of games. Each side had 15 starts, three in each slot.
+
+| Game | CIVVIS slots | Winning slot | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | ---: |
+| 1 | 1, 3, 4 | 1 | Religion | Science | 166 |
+| 2 | 2, 5 | 5 | Culture | Diplomatic | 161 |
+| 3 | 1, 2, 4 | 1 | Religion | Science | 156 |
+| 4 | 3, 5 | 3 | Religion | Science | 143 |
+| 5 | 1, 2, 5 | 2 | Science | Science | 149 |
+| 6 | 3, 4 | 4 | Culture | Science | 163 |
+
+CIVVIS opponents won all six games. Only one of the five science winners
+opened with science. These games tested three of the five openings.
+The maps differed from the version 6 tests, and no human played.
 
 ### Single Player check for version 6
 

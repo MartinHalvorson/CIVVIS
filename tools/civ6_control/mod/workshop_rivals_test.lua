@@ -373,6 +373,26 @@ duel:next()
 for key in pairs(ids) do duel:active(1,key) end
 assert(scans==1, "one observation across every SQL callback")
 
+-- A plan that fails leaves the same record as an order that fails. A condition only
+-- reads, so the start of the turn writes it, once.
+do
+    local row, said = world("jack"), {}
+    local kept = row.p.properties
+    row.env.print=function(...) said[#said+1]=table.concat({...}," ") end
+    row.env.ExposedMembers.CivvisRivalsObserve=function() error("no such look\nstack traceback: ...") end
+    assert(row:active(1,"SCORE") or row:active(1,"CAMPUS") or row:active(1,"FOUND") or row:active(1,"WORKS"))
+    assert(kept.CivvisRivalsFault1==nil and #said==0,"a condition writes nothing")
+    row:start(1)
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not observe from the interface: [^\n]*no such look$"),kept.CivvisRivalsFault1)
+    assert(kept.CivvisRivalsMemory1,"it plans from what the game script sees")
+    row:start(1)
+    assert(#said==1,"said once a turn")
+    row.env.ExposedMembers.CivvisRivalsObserve=function() return {} end
+    row:next()
+    assert(kept.CivvisRivalsFault1:match("^%d+: could not plan: "),kept.CivvisRivalsFault1)
+    assert(#said==2 and said[2]:find("could not plan 1",1,true))
+end
+
 -- A rival's cities get their orders once a turn, from the interface, with its plan.
 do
     local row, calls = world("jack"), {}

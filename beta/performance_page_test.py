@@ -734,13 +734,15 @@ class TheHeadlessGame(unittest.TestCase):
                     self.assertAlmostEqual(fastest, solid, delta=0.02)
                 self.assertGreater(min(bar[0] for bar in seen["bars"]), 100, width)
                 self.assertLessEqual(seen["over"], 0, width)
-                self.assertEqual(seen["said"], "The median 6P Continents game is 7x as fast as on Dec 10, a turn 6.5x. It took 28.1 s then and 4.00 s on Dec 23.")
+                self.assertEqual(seen["said"], "The median 6P Continents game is 7x as fast as on Dec 10, a turn 6.5x. It took 28.1 s then and 4.00 s on Dec 23 (Apple M5 Max, 18 cores then, Apple M4 Max, 16 cores now).")
                 self.assertEqual(seen["keys"][-1], "Solid: the fastest of 12 games. Faded: the median")
                 self.assertTrue(seen["note"].startswith("Latency was timed on one Apple M4 Max, 16 cores, throughput on one Apple M5 Max, 18 cores. "), seen["note"])
 
     def test_it_is_two_record_tiles_then_a_bar_for_every_game(self):
         self.assertIn('<section class="res-section" id="perf-headless" aria-labelledby="perf-headless-title" hidden>', PAGE)
         self.assertIn('<h2 class="rank-title" id="perf-headless-title">The headless game: fastest latency and highest throughput</h2>', self.SECTION)
+        # `headless` takes it over every run, not only each game's newest.
+        self.assertIn("The fastest latency is of every run.", PAGE)
         order = ['id="perf-headless-tiles"', 'id="perf-headless-latency"', 'id="perf-headless-keys"', 'id="perf-headless-latency-bars"',
                  'id="perf-headless-throughput"', 'id="perf-headless-throughput-bars"', 'id="perf-headless-table"', 'id="perf-headless-note"']
         places = [self.SECTION.index(mark) for mark in order]

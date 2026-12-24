@@ -19,6 +19,7 @@ turn, the science is read off one and the wins off the other, both ways round.
 
 from __future__ import annotations
 
+import functools
 import json
 import pathlib
 import statistics
@@ -37,6 +38,7 @@ FEWEST = 5
 SETS = {"all": ["none"], "off": ["diplomatic", "diplomatic+religious"]}
 
 
+@functools.lru_cache(maxsize=1)  # `cities_rules` reads the same sixty
 def _reports(source: pathlib.Path) -> list[dict]:
     """The newest batches under one contract that together hold `GAMES`."""
     tools = str(pathlib.Path(__file__).resolve().parent.parent / "tools")

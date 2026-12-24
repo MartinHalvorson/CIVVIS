@@ -34,6 +34,7 @@ mod last_best_west;
 mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
+mod natural_wonder_gifts;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -4130,6 +4131,9 @@ impl Game {
             {
                 yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
             }
+            if let Some(land) = ctx.leader_land {
+                yields.production += Self::standing_wood_production(land, tile);
+            }
             if ctx.great_mountains {
                 self.add_great_mountains_plot(pos, tile, &mut yields);
             }
@@ -4164,6 +4168,9 @@ impl Game {
         if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
             yields.add(self.last_best_west_yields(pid, tile.terrain, imp));
             yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
+        }
+        if let Some(land) = self.leader_land(pid) {
+            yields.production += Self::standing_wood_production(land, tile);
         }
         if self.has_great_mountains(pid) {
             self.add_great_mountains_plot(pos, tile, &mut yields);

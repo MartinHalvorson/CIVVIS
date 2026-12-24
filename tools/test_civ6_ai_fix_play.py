@@ -1,0 +1,132 @@
+"""The AI fix played outside the game (`workshop.py verify OUT --play`)."""
+
+from __future__ import annotations
+
+import sys
+import tempfile
+import unittest
+from importlib.util import find_spec
+from pathlib import Path
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_env as env  # noqa: E402
+from civ6_control import workshop  # noqa: E402
+from civ6_control.rivals import play  # noqa: E402
+
+SCHEMA = """
+CREATE TABLE Eras (EraType TEXT PRIMARY KEY, Hidden BOOLEAN DEFAULT 0);
+CREATE TABLE Things (ThingType TEXT PRIMARY KEY, EraType TEXT, Cost INTEGER, Hidden BOOLEAN DEFAULT 0,
+    FOREIGN KEY (EraType) REFERENCES Eras(EraType) ON DELETE CASCADE);
+"""
+CRITERIA = '<ActionCriteria><Criteria id="core"><GameCoreInUse>{}</GameCoreInUse></Criteria></ActionCriteria>'
+
+
+def manifest(files: str, criteria: str = "", name: str = "") -> str:
+    return (f"<Mod>{criteria}<InGameActions><UpdateDatabase {name}>{files}</UpdateDatabase></InGameActions></Mod>")
+
+
+class RulesOfARuleset(unittest.TestCase):
+    def setUp(self) -> None:
+        stage = tempfile.TemporaryDirectory()
+        self.addCleanup(stage.cleanup)
+        self.assets = Path(stage.name) / "assets"
+        self.content = Path(stage.name) / "content"
+        self.write("Base/Assets/Gameplay/Data/Schema/01.sql", SCHEMA)
+        self.write("Base/Assets/Gameplay/Data/Things.xml", """<GameInfo>
+            <Eras><Row EraType="OLD"/><Row EraType="NEW"/></Eras>
+            <Things><Row ThingType="A" EraType="OLD" Cost="5" Hidden="true"/><Row ThingType="B" EraType="OLD" Cost="6"/>
+                <Row><ThingType>C</ThingType><EraType>NEW</EraType><Cost>7</Cost></Row></Things></GameInfo>""")
+        self.write("DLC/Expansion2/Expansion2.modinfo", manifest("<File>X.xml</File>"))
+        self.write("DLC/Expansion2/x.XML", """<GameInfo><Unknown><Row Name="ignored"/></Unknown>
+            <Things><Update><Where ThingType="B"/><Set Cost="60"/></Update><Replace ThingType="C" EraType="NEW" Cost="70"/>
+            </Things><Eras><Delete EraType="NONE"/></Eras></GameInfo>""")
+        self.write("DLC/Pack/Pack.modinfo", manifest(
+            "<File>Pack.sql</File>", CRITERIA.format("Expansion2"), 'criteria="core"'))
+        self.write("DLC/Pack/Pack.sql", "INSERT INTO Things VALUES('PACK','NEW',1,0);")
+        self.write("DLC/SomeScenario/S.modinfo", manifest("<File>S.sql</File>"))
+        self.write("DLC/SomeScenario/S.sql", "DELETE FROM Things;")
+        self.write("Ours.modinfo", manifest("<File>Ours.sql</File>"), self.content)
+        self.write("Ours.sql", "INSERT INTO Things VALUES('OURS','NEW',2,0);", self.content)
+
+    def write(self, name: str, text: str, root: Path | None = None) -> None:
+        path = (root or self.assets) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def things(self, ruleset: str, dlc: bool = True) -> dict:
+        found = play.rules(self.assets, ruleset, self.content, dlc)
+        return {row["ThingType"]: row["Cost"] for row in found.db.execute("SELECT * FROM Things")}
+
+    def test_each_ruleset_gets_its_own_files_in_order(self) -> None:
+        self.assertEqual(self.things("RULESET_STANDARD"), {"A": 5, "B": 6, "C": 7, "OURS": 2})
+        self.assertEqual(self.things("RULESET_EXPANSION_2"), {"A": 5, "B": 60, "C": 70, "PACK": 1, "OURS": 2})
+        self.assertEqual(self.things("RULESET_EXPANSION_2", dlc=False), {"A": 5, "B": 60, "C": 70, "OURS": 2})
+
+    def test_a_deleted_row_takes_what_hangs_from_it(self) -> None:
+        self.write("DLC/Expansion2/x.XML", '<GameInfo><Eras><Delete EraType="OLD"/></Eras></GameInfo>')
+        self.assertEqual(self.things("RULESET_EXPANSION_2"), {"C": 7, "PACK": 1, "OURS": 2})
+
+    def test_a_build_that_does_not_fit_the_rules_is_refused(self) -> None:
+        for sql, reason in (("INSERT INTO Things VALUES('OURS','NEVER',2,0);", "names? something that is not there"),
+                            ("INSERT INTO Nothing VALUES(1);", "Ours.sql does not load")):
+            self.write("Ours.sql", sql, self.content)
+            with self.assertRaisesRegex(ValueError, reason):
+                self.things("RULESET_STANDARD")
+        (self.content / "Ours.sql").unlink()
+        with self.assertRaisesRegex(ValueError, "not in the build"):
+            self.things("RULESET_STANDARD")
+
+
+class Outcome(unittest.TestCase):
+    JOB = {"ruleset": "RULESET_STANDARD", "lineup": "jack", "seats": [("L", "CIVILIZATION_ROME")], "seed": 4}
+
+    def outcome(self, *results: dict) -> dict:
+        class Pool:
+            def __init__(self, *_): pass
+            def __enter__(self): return self
+            def __exit__(self, *_): return False
+            def map(self, _call, jobs, chunksize=1): return zip(jobs, results)
+
+        with patch.object(play, "ProcessPoolExecutor", Pool), \
+                patch.object(play, "games", return_value=[self.JOB] * len(results)):
+            return play.play(Path("."), Path("."))
+
+    def test_counts_faults_and_silence(self) -> None:
+        every = {order: 1 for order in play.ORDERS}
+        fine = {"counts": every, "problems": []}
+        self.assertEqual(self.outcome(fine, fine)["orders"], {order: 2 for order in play.ORDERS})
+        with self.assertRaisesRegex(ValueError, r"2x no such name \(first: RULESET_STANDARD, jack, .*seed 4, turn 7\)"):
+            self.outcome(fine, {"counts": every, "problems": ["7 no such name"]}, {"counts": {}, "problems": ["9 no such name"]})
+        with self.assertRaisesRegex(ValueError, "proves nothing: war$"):
+            self.outcome({"counts": {**every, "war": 0}, "problems": []})
+
+
+def _installed() -> bool:
+    try:
+        return find_spec("lupa") is not None and (env.assets_dir() / "DLC").is_dir()
+    except SystemExit:
+        return False
+
+
+@unittest.skipUnless(_installed(), "needs Civilization VI and lupa")
+class WholeGames(unittest.TestCase):
+    def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given: some(*given)[::25]):
+            content = workshop.build_item(Path(stage) / "content")
+            self.assertGreater(play.play(content)["orders"]["build"], 1000)
+            for name, right, wrong in (
+                    ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+                    ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
+                text = (content / name).read_text(encoding="utf-8")
+                self.assertEqual(text.count(right), 1)
+                (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, "faults in"):
+                    play.play(content)
+                (content / name).write_text(text, encoding="utf-8")
+
+
+if __name__ == "__main__":
+    unittest.main()
