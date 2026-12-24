@@ -33,9 +33,9 @@ fn bay(ground: &str, kind: &str) -> (Game, u32, Pos) {
         game.players[0].techs.insert(Name::new(tech));
     }
     let unit = game.spawn_unit(kind, 0, at(14, 9));
-    game.players[0].religion = Some(0);
+    game.players[0].religion = Some("hinduism".to_string());
     if kind == "missionary" {
-        game.units.get_mut(&unit).unwrap().religion = Some(0);
+        game.units.get_mut(&unit).unwrap().religion = Some("hinduism".to_string());
     }
     (game, unit, at(20, 9))
 }
