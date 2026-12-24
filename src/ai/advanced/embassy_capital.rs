@@ -83,14 +83,7 @@ impl AdvancedAi {
             && g.spies
                 .values()
                 .any(|spy| spy.owner == pid && spy.captured_by.is_none())
-            && !g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
-                    && g.is_at_war(pid, rival.id)
-            });
+            && !g.at_war_with_a_major(pid);
         survey.then_some(())?;
         g.players
             .iter()

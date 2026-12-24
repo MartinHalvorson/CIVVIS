@@ -876,13 +876,7 @@ impl BasicAi {
         g.barb_pid?;
         // Peacetime only: a war economy has no spare errand-runners, and
         // wartime barbarian answering belongs to the bounded response path.
-        if g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        }) {
+        if g.at_war_with_a_major(pid) {
             return None;
         }
         let (upos, ranged) = {

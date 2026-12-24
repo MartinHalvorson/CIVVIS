@@ -760,7 +760,7 @@ impl AdvancedAi {
     /// once core claims have run and its queue is still idle. Defensive wall
     /// and emergency-unit writers still run after and retain precedence.
     pub(super) fn claim_encampment_seals_the_pass(&mut self, g: &mut Game, pid: usize) {
-        if !self.encampment_seals_the_pass || !Self::at_war_with_a_major(g, pid) {
+        if !self.encampment_seals_the_pass || !g.at_war_with_a_major(pid) {
             return;
         }
         let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
