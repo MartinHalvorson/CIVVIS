@@ -3138,6 +3138,53 @@ machine's load halved half-way through them.
 
 `beta/globe_patches_test.py` holds which tiles are painted, on both kinds of page.
 
+## A still page was styled, painted and layered for every picture (2026-12-24)
+
+A paused Doctor Strange kept 84% of a slow computer's thread busy (quarter
+speed), a fifth of it in one place: Chrome went over the page's whole list of
+layers (`PaintArtifactCompositor::Update`) at every picture, 2.9 ms a time. Four
+things nobody saw were behind it.
+
+- **A glow that never ends.** "Click to travel" calls with a ring, and the ring
+  was a `box-shadow` that spread. A shadow is not the compositor's to move, so
+  each picture was styled, painted and laid in layers again, on the debugger for
+  as long as nobody had clicked, and in Doctor Strange, where the button is
+  hidden, for good. The ring is now a pill under the button that grows and fades
+  (`transform`, `opacity`). The pulse on the notices a player has to answer and
+  the glow of Edge of Tomorrow's Jump back were the same, and fade now.
+  `beta/strange_rest_test.py` refuses an endless animation of anything else.
+- **The page under the split.** The worlds stand over all of the page's own
+  world, which was still there: its map, its chart, five panes of blurred glass
+  and their scrollers were 35 of the 105 layers. Shown, a split now puts what is
+  under it out of sight (`html.dbg-covered`); a layer pass went from 2.9 to 2.0 ms.
+- **The clocks of worlds nobody sees.** Each headless world's page asked for a
+  frame twice at every picture, 866 a second for seven of them. They now rest a
+  quarter of a second between two (`STRANGE_UNSEEN_TICK_MS`). A turn they are
+  handed does not wait on these clocks.
+
+The page's thread, milliseconds a second, two runs each by turns:
+
+| | before | after |
+|---|---|---|
+| Doctor Strange paused, quarter speed | 836-846 | 560-634 |
+| whole layer passes a second there | 52-53 | 5-7 |
+| Doctor Strange paused, full speed | 14% busy | 9% |
+| the debugger, still, quarter speed | 167-174 | 107-135 |
+| the graphics process there | 53-56 | 27-31 |
+| single player with notices, still, full speed | 20.5-20.6 | 14.2-14.9 |
+
+While time runs the thread is full either way: five of six pairs of runs over the
+same ninety turns came out lower, by 2 to 16%, one a good deal higher, on a
+computer that was busy with other work. No gain is claimed there.
+
+To find the next one: `document.getAnimations()` in every frame lists what is
+running, and a trace with the `blink` and `cc` categories shows whether whole
+layer passes come at every picture of a page that stands still.
+
+**Measured and left:** locking the unseen worlds' frames altogether
+(`content-visibility: hidden`) took 5% more off the paused page, and has the
+browser skip work those pages may be waiting on.
+
 ## A turn in two pictures (2026-12-23)
 
 On a slow computer the globe turned only when a turn was drawn. A turn held the page
