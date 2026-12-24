@@ -1918,6 +1918,20 @@ def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
     raise CommandError(f"{' '.join(command)} failed ({result.returncode}): {detail}")
 
 
+#: Rows to ask `gh ... list` for. It stops at 30 or 50 unless it is told a
+#: number, and says nothing of the rest: with 70 workflows registered, `audit`
+#: reported that `tests.yml` was not active.
+LIST_LIMIT = "1000"
+
+
+def open_prs(fields: str, *, cwd: Path) -> List[Dict[str, Any]]:
+    """Every open pull request, with these comma-separated fields."""
+    return list(gh_json(
+        ("pr", "list", "--repo", REPOSITORY, "--state", "open",
+         "--limit", LIST_LIMIT, "--json", fields), cwd=cwd,
+    ))
+
+
 def gh_pr_file_ranges(
     number: int, *, cwd: Optional[Path] = None
 ) -> Dict[str, Optional[List[Tuple[int, int]]]]:
@@ -2653,10 +2667,7 @@ def registry_turn_blocker(
     if not own_heads[head]:
         return None
     if time.monotonic() >= cache.get("expires", 0.0):
-        rows = gh_json(
-            ("pr", "list", "--repo", REPOSITORY, "--state", "open", "--limit", "100",
-             "--json", "number,state,isDraft,updatedAt,headRefOid"), cwd=repo
-        )
+        rows = open_prs("number,state,isDraft,updatedAt,headRefOid", cwd=repo)
         candidates = []
         registry_heads = cache.setdefault("registry_heads", {})
         now = dt.datetime.now(dt.timezone.utc)
@@ -4145,22 +4156,7 @@ def ship_task(args: argparse.Namespace) -> int:
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
-    rows = gh_json(
-        (
-            "pr",
-            "list",
-            "--repo",
-            REPOSITORY,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "number,body,headRefName,title",
-        ),
-        cwd=repo,
-    )
-    return list(rows)
+    return open_prs("number,body,headRefName,title", cwd=repo)
 
 
 def parse_remote_heads(raw: str) -> Dict[str, str]:
@@ -7825,7 +7821,8 @@ class Audit:
 
     def check_workflows(self) -> None:
         rows = gh_json(
-            ("workflow", "list", "--repo", REPOSITORY, "--json", "name,path,state"),
+            ("workflow", "list", "--repo", REPOSITORY,
+             "--limit", LIST_LIMIT, "--json", "name,path,state"),
             cwd=self.root,
         )
         active = {row["path"] for row in (rows or []) if row.get("state") == "active"}

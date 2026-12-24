@@ -3064,6 +3064,9 @@ class AReadFromGitHubIsAskedAgain(unittest.TestCase):
             claims = collab.existing_pr_claims(Path("/repo"))
         self.assertEqual(run.call_count, 2)
         self.assertEqual([claim["number"] for claim in claims], [3])
+        asked = list(run.call_args.args[0])
+        self.assertGreaterEqual(int(asked[asked.index("--limit") + 1]), 1000,
+                                "`gh` cuts the list there and does not say so")
 
     def test_only_reads_go_through_the_helper_that_asks_again(self):
         """A request that changes something must not be sent twice by a helper
@@ -9193,7 +9196,9 @@ class AuditTests(unittest.TestCase):
         if args[:2] == ("pr", "view"):
             return {"number": int(args[2]), **self.prs[int(args[2])]}
         if args[0] == "workflow":
-            return self.workflows
+            # As `gh` does: 50 rows unless it is asked for more.
+            limit = int(args[args.index("--limit") + 1]) if "--limit" in args else 50
+            return self.workflows[:limit]
         for number, pr in self.prs.items():
             if args[1].endswith(f"compare/m...{pr['headRefOid']}"):
                 if isinstance(self.compare[number], Exception):
@@ -9282,6 +9287,12 @@ class AuditTests(unittest.TestCase):
         self.synced = {"worktrees": [{"branch": "main", "behind": 3, "path": "/repo"}]}
         self.assertEqual(self.audit(errors={"state": "last synchronized 9 hours ago"})["errors"],
                          ["last synchronized 9 hours ago"])
+
+    def test_a_workflow_far_down_the_list_is_still_found(self):
+        """GitHub keeps listing old experiments, and `tests.yml` sorts after them."""
+        self.workflows = [{"path": f".github/workflows/exp-{n}.yml", "state": "active"}
+                          for n in range(300)] + self.workflows
+        self.assertEqual(self.audit()["errors"], [])
 
     def test_what_github_must_enforce(self):
         self.repo = {"allow_rebase_merge": True}
