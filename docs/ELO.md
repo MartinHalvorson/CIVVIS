@@ -40,6 +40,28 @@ each gene keeps moving with trunk. A rating therefore describes the agent as it
 played when its tables were logged, and a large behaviour change calls for
 fresh tables (`--log` to a new file).
 
+## What a player is called
+
+Every player has one name, wherever it is shown (operator 2026-12-24: "lets
+standardize the player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or
+"Lv 4 (Prince) RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all
+players. so it is easily apparent what cheat level each player gets, who made
+the AI, and anything else relevant"). The column is **Level-Player-Version**.
+
+- **Level**: the one whose AI bonuses the player gets, `Lv 4 (Prince)` for
+  none, so for every person and every CIVVIS agent given none. The two steps
+  past Deity are `Lv 9 (Deity+1)` and `Lv 10 (Deity+2)`. A mod's bonuses of its
+  own are not in it; they are stars on the Scale of Cheating.
+- **Player**: who made it and which AI it is: `Firaxis`, `RHAI`, `CIVVIS
+  HolyRoller`, and `Human` or `Centaur` with their name.
+- **Version**: a mod's own; for CIVVIS a date without leading zeros,
+  `26-12-24` or `27-1-5`. A live game shows the day of the build playing it.
+  A rating shows the day of the newest game, or self-play run, it counts.
+
+`strategies::player_name` writes it for the viewer and `elo_page.player_name`
+for the site. `ai_username` and `player_username` stay the short handles, which
+records are kept under.
+
 ## How a rating is measured
 
 Every table is a full game: four majors on the Tiny map, Online speed, 250
@@ -1068,7 +1090,7 @@ reaches a watched table only through a row that names the gene.
 
 What the page shows of it:
 
-- The standings carry **PLAYER** (the handle) and **ELO** (the published
+- The standings carry **LEVEL-PLAYER-VERSION** (the player's whole name, below) and **ELO** (the published
   rating) after Watch as and before the start odds. ELO exists only at a table
   with a rated seat.
 - A table whose every major is rated sits down at those ratings, with each
@@ -1080,10 +1102,10 @@ What the page shows of it:
   rating: it moves no number in `data/strategy_elo.json`.
 
 A mirrored game of Civilization VI (`civvis play --mirror`, the page beside a
-validation game) is not a watched table and is dealt nobody. PLAYER there says
-who is really at each seat: every rival reads **8 Deity AI Firaxis**, the
-number and name of whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
-the lane the live decider is playing, **CIVVIS Diplomatic** for
+validation game) is not a watched table and is dealt nobody. LEVEL-PLAYER-VERSION there says
+who is really at each seat: every rival reads **Lv 8 (Deity) Firaxis**, at
+whatever level the host reports (`strategies::civ6_ai_seat_json`), and our own seat reads
+the lane the live decider is playing, **Lv 4 (Prince) CIVVIS Diplomatic** for
 `--victory diplomatic` (`strategies::live_seat_json`). `tools/follow.py` reads
 the lane from the decider's own first record in `why.log` and sends it with
 each frame as `mirror_strategy`. Neither is a roster agent, so neither carries

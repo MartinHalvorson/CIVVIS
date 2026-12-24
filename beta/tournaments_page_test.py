@@ -602,7 +602,7 @@ class TournamentsPage(unittest.TestCase):
         # run summary says who sat at it and who won (`by_player`, tools/civ6_t13.py).
         spec = {"name": "Mods", "conditions": "c", "start": "civvis-t13-", "prefix": "civvis-t13-",
                 "indefinite": True, "by_player": True, "match": {"difficulty": "DIFFICULTY_PRINCE"}}
-        prince = {"difficulty": "DIFFICULTY_PRINCE"}
+        prince = {"difficulty": "DIFFICULTY_PRINCE", "utc": "2026-12-08T04:30:00Z"}
         rows = [run("civvis-t13-20261208T010000Z", "win", "CIVILIZATION_GAUL+CIVILIZATION_KOREA", 1, **prince),
                 run("civvis-t13-20261208T020000Z", "rival_victory", "CIVILIZATION_ROME+CIVILIZATION_MALI", 2, **prince),
                 run("civvis-t13-20261208T030000Z", "defeat", "CIVILIZATION_ROME+CIVILIZATION_MALI", 3, **prince),
@@ -625,11 +625,11 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(view["players"]["games"], 3, "a table that never finished is not counted")
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
-            ("Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("TouristTrap", "civvis", 1, 1, 1, 100.0),
-            ("Firaxis AI", "ai", 0, 1, 4, 0.0),
-            ("HolyRoller", "civvis", 0, 3, 3, 0.0),
-            ("SiegeTheDay", "civvis", 0, 2, 2, 0.0),
+            ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
+            ("Lv 4 (Prince) CIVVIS TouristTrap 26-12-8", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS HolyRoller 26-12-8", "civvis", 0, 3, 3, 0.0),
+            ("Lv 4 (Prince) CIVVIS SiegeTheDay 26-12-8", "civvis", 0, 2, 2, 0.0),
+            ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
         ])
         self.assertEqual(len(asked), 1, "every table's players are read in one pass")
         # A summary that does not say leaves its table out; a definition that does
@@ -1733,7 +1733,7 @@ class Drawn(unittest.TestCase):
           const record = box('tour-record'), elo = box('tour-elo');
           const pane = card.querySelector('.fair-elo-scroll'), block = card.querySelector('.fair-elo'), head = card.querySelector('.tour-elo-head');
           return {hidden: card.hidden, tables: card.querySelectorAll('table').length,
-            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
+            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent.trim()),
             widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
             title: card.querySelector('[data-fair-title]').textContent, scale: card.querySelector('[data-fair-scale]').textContent,
             sorted: [...card.querySelectorAll('thead [aria-sort]')].map(h => h.dataset.fairCol),
@@ -1751,7 +1751,7 @@ class Drawn(unittest.TestCase):
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
-        self.assertEqual(drawn["names"][:3], ["HolyRoller", "MoonshotMaven", "Firaxis AI"])
+        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
         self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/"]])
