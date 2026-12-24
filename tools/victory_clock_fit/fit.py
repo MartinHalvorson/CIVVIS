@@ -738,13 +738,13 @@ def together_reach(carried, closer):
 
 
 def together(corpus, lent, carried, log):
-    """Games with several things of the player's own at once, each of them carried alone,
-    by the shipped clocks: every combination of kinds played, and how many at once the fit
-    is carried to."""
+    """Games at the stock table with several things of the player's own at once, each of
+    them carried alone, by the shipped clocks: every combination of kinds played, and how
+    many at once the fit is carried to."""
     found = [setups_of(game) for game in corpus.games]
-    kept = [len(kinds) > 1 and all(kind in BOARD_SETUPS and alone(carried, kind, value)
-                                   for kind, value in kinds)
-            for kinds in found]
+    kept = [bool(stock) and len(kinds) > 1
+            and all(kind in BOARD_SETUPS and alone(carried, kind, value) for kind, value in kinds)
+            for kinds, stock in zip(found, corpus.stock)]
     names = [" with ".join(kind for kind, _ in kinds) if at else None for kinds, at in zip(found, kept)]
     out = {"held_out": {}, "asked": {str(count): together_asked(carried, count) for count in (2, 3)}}
     closer = {}
