@@ -103,11 +103,10 @@ def files_at_a_time(cores: int | None, hosted: bool = True) -> int:
     for the file twice. No file failed that way at six or at eight.
 
     ★ A FLEET MAC HAS THE LIVE GAME AND THE SELF-PLAY BATCH ON IT. There the
-    same rule was 27 files on 18 cores. Two such runs on 2026-12-24 took the
-    load to 38 and 40: rival turns of the live game hang above about 16, and
-    the batch's governor stopped every one of its games. Six at a time does the
-    same work in 187 s where the 27 took 104 and 139. `--jobs` is for whoever
-    has the computer to themselves.
+    same rule was 27 files on 18 cores. During two such runs on 2026-12-24 the
+    load read 40 and 36, and rival turns of the live game hang above about 16.
+    Six at a time took 187 s where the 27 took 139 and 104. `--jobs` is for
+    whoever has the computer to themselves.
     """
     cores = max(1, cores or 1)
     files = cores + cores // 2
