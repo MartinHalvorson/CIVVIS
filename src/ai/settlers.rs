@@ -455,10 +455,13 @@ impl BasicAi {
         !g.rules.is_water(tile)
             && g.rules.is_passable(tile)
             && !g.tile_is_natural_wonder(tile)
-            && !g
-                .cities
-                .values()
-                .any(|city| (g.wdist_capped(city.pos, pos, cap) as f64) < min_dist)
+            && !g.cities.values().any(|city| {
+                let distance = g.wdist_capped(city.pos, pos, cap);
+                // A deliberately wider spacing remains a preference. At
+                // stock spacing the third ring opens across a channel.
+                f64::from(distance) < min_dist
+                    && !(distance == 3 && cap == 4 && g.across_channel(city.pos, pos))
+            })
     }
 
     /// Count only mutually usable city sites on the capital's connected dry
@@ -477,19 +480,15 @@ impl BasicAi {
         let tiles = g.map.tiles.values().as_slice();
         let min_dist = self.w.min_city_dist;
         let cap = min_dist.ceil() as i32;
-        // A tile at integer hex distance `d` fails `d < min_dist` iff
-        // `d <= cap - 1` (for `min_dist > 0.0`). Precomputing the union of
-        // city exclusion disks turns O(|landmass| * |cities|) into O(1) bit checks.
-        let excl_radius = cap - 1;
+        // Precomputing the union of what each city rules out turns
+        // O(|landmass| * |cities|) into O(1) bit checks. Sites compared with
+        // each other below share a landmass, so plain distance is the rule.
+        let spacing = g.founding_spacing(min_dist);
         let mut city_excluded = crate::world::TileBits::with_capacity(tiles.len());
-        if excl_radius >= 0 && min_dist > 0.0 {
-            for city in g.cities.values() {
-                g.map.for_each_disk(city.pos, excl_radius, |p| {
-                    if let Some(idx) = g.map.tiles.index_of(p) {
-                        city_excluded.insert(idx);
-                    }
-                });
-            }
+        for city in g.cities.values() {
+            g.for_each_excluded_site(&spacing, city.pos, |idx| {
+                city_excluded.insert(idx);
+            });
         }
         let mut sites = Vec::with_capacity(wanted);
         SettlerRulesFlags::with_rules(&g.rules, |rules_flags| {
@@ -576,6 +575,9 @@ impl BasicAi {
             cities_len: u32,
             pid: u16,
             min_city_dist_bits: u64,
+            /// A channel can open or close at a tile the flood never looked
+            /// at, so the examined tiles alone cannot vouch for the answer.
+            land_areas_stamp: u64,
             flags_bits: u8,
             width: i32,
             height: i32,
@@ -612,6 +614,7 @@ impl BasicAi {
         let slot_ptr = std::sync::Arc::as_ptr(slot_arc) as usize;
         let tiles = g.map.tiles.values().as_slice();
         let ocean = crate::name!("ocean");
+        let spacing = g.founding_spacing(self.w.min_city_dist);
         let base_key = (tiles_state_id != 0).then(|| {
             let flags_bits = u8::from(shipbuilding)
                 | (u8::from(cartography) << 1)
@@ -625,6 +628,7 @@ impl BasicAi {
                 cities_len: g.cities.len() as u32,
                 pid: pid as u16,
                 min_city_dist_bits: self.w.min_city_dist.to_bits(),
+                land_areas_stamp: spacing.stamp(),
                 flags_bits,
                 width: g.map.width,
                 height: g.map.height,
@@ -726,10 +730,6 @@ impl BasicAi {
             .values()
             .all(|city| g.map.tiles.index_of(city.pos).is_some());
         if all_cities_indexed {
-            let min_dist = self.w.min_city_dist;
-            let cap = min_dist.ceil() as i32;
-            let excl_radius = cap - 1;
-
             struct PracticalFloodScratch {
                 seen_gen: Vec<u32>,
                 gen: u32,
@@ -795,13 +795,9 @@ impl BasicAi {
                             scratch.seen_gen[idx] = gen;
                             scratch.frontier.push_back((idx, 0));
                         }
-                        if excl_radius >= 0 && min_dist > 0.0 {
-                            g.map.for_each_disk(city.pos, excl_radius, |p| {
-                                if let Some(idx) = g.map.tiles.index_of(p) {
-                                    scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
-                                }
-                            });
-                        }
+                        g.for_each_excluded_site(&spacing, city.pos, |idx| {
+                            scratch.city_excluded[idx >> 6] |= 1u64 << (idx & 63);
+                        });
                     }
                     while let Some((idx, steps)) = if shortest_routes {
                         scratch.frontier.pop_front()
