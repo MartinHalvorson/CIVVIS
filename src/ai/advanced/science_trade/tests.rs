@@ -146,6 +146,9 @@ fn timing_uses_invested_work_and_whole_completion_turns() {
 #[test]
 fn chosen_production_route_launches_earlier_through_normal_turns() {
     let (mut g, origin, production_dest, gold_dest) = board();
+    // Half paid: 450 Production is left, 15 turns of this city's 30.
+    let cost = g.item_cost_for_city(0, origin, &g.cities[&origin].queue[0]);
+    g.cities.get_mut(&origin).unwrap().production = cost / 2.0;
     let routes = [
         (
             (origin, production_dest),
@@ -168,7 +171,7 @@ fn chosen_production_route_launches_earlier_through_normal_turns() {
     let launch_turn = |mut game: Game, ai: AdvancedAi, destination: u32| {
         assert!(ai.advanced_trader_step(&mut game, 0, uid, GrandStrategy::Science));
         assert_eq!(game.routes.last().unwrap().dest, destination);
-        for _ in 0..300 {
+        for _ in 0..150 {
             game.apply(game.current, &Action::EndTurn).unwrap();
             if game.players[0]
                 .science_projects
