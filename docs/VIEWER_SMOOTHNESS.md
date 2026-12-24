@@ -3140,9 +3140,9 @@ machine's load halved half-way through them.
 
 ## A still page was styled, painted and layered for every picture (2026-12-24)
 
-A paused Doctor Strange kept 84% of a slow computer's thread busy (quarter
-speed), a fifth of it in one place: Chrome went over the page's whole list of
-layers (`PaintArtifactCompositor::Update`) at every picture, 2.9 ms a time. Four
+A paused Doctor Strange kept half of a slow computer's thread busy (quarter
+speed), a good part of it in one place: Chrome went over the page's whole list of
+layers (`PaintArtifactCompositor::Update`) at every picture, 2.9 ms a time. Three
 things nobody saw were behind it.
 
 - **A glow that never ends.** "Click to travel" calls with a ring, and the ring
@@ -3162,16 +3162,18 @@ things nobody saw were behind it.
   quarter of a second between two (`STRANGE_UNSEEN_TICK_MS`). A turn they are
   handed does not wait on these clocks.
 
-The page's thread, milliseconds a second, two runs each by turns:
+The page's thread, milliseconds of processor time a second, before and after by
+turns (the climb's fault of the same day, #9172, mended on both sides):
 
 | | before | after |
 |---|---|---|
-| Doctor Strange paused, quarter speed | 836-846 | 560-634 |
-| whole layer passes a second there | 52-53 | 5-7 |
-| Doctor Strange paused, full speed | 14% busy | 9% |
-| the debugger, still, quarter speed | 167-174 | 107-135 |
-| the graphics process there | 53-56 | 27-31 |
-| single player with notices, still, full speed | 20.5-20.6 | 14.2-14.9 |
+| Doctor Strange paused, quarter speed | 435, 531, 513 | 170, 265, 361 |
+| the debugger, still, quarter speed | 99, 131, 144 | 64, 84, 78 |
+| Doctor Strange paused, full speed | 133, 133 | 74, 85 |
+| the debugger, still, full speed | 31, 33 | 18, 20 |
+| single player with notices, still, full speed | 20.6, 20.5 | 14.2, 14.9 |
+
+Whole layer passes in the paused Doctor Strange went from 52 a second to 5-7.
 
 While time runs the thread is full either way: five of six pairs of runs over the
 same ninety turns came out lower, by 2 to 16%, one a good deal higher, on a
