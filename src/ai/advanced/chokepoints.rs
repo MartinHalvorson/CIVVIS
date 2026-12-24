@@ -764,7 +764,7 @@ impl AdvancedAi {
             return;
         }
         let district = crate::ai::BasicAi::civ_district(g, pid, "encampment");
-        let Some(spec) = g.rules.districts.get(&district) else {
+        let Some(spec) = g.rules.districts.get(district) else {
             return;
         };
         let unlocked = spec
