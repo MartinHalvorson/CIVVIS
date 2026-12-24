@@ -3326,9 +3326,6 @@ records a rules boundary and does not establish stronger play.
 `docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
 combat and unit rules, among them how Corps form, where allied land heals and
 what Battlecry counts against. "A blow passes over a peaceful civilian". "The
-
-seventeen combat and unit rules, among them how Corps form, where allied land
-heals, what Battlecry counts against, and the Citizen a Janissary costs. "The
 last city is the end": a Settler no longer keeps a civilization that has lost its
 last city. "Culture and religion rules taken from their own rows": eighteen more,
 among them contact for the Writing Eureka, a Pantheon before a Religion, unspent

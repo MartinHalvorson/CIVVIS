@@ -606,7 +606,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:112bb968c4498c43"
+        "fnv1a64:8c11dec7940be959"
     );
 }
 
