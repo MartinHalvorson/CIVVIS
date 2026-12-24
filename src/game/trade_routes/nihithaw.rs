@@ -9,8 +9,10 @@
 //!   within 3 tiles of a Cree city come under Cree control when a Trader first
 //!   moves into them."
 //!
-//! Pottery is two civics' time ahead of Foreign Trade, so the Cree trade
-//! before anybody else can train a Trader.
+//! `civvis-t11-20261222T115503Z`, played as Poundmaker: Pottery on turn 24, the
+//! capacity from 1 to 2 and a Trader in the capital on that turn. All 9 unowned
+//! tiles its Traders entered within three tiles of a city were Cree at once,
+//! and none of 7 farther out.
 //!
 //! The land is taken as the route leaves, all of it, because that is when the
 //! engine lays the route's road too (`Game::do_trade_route`). A live board

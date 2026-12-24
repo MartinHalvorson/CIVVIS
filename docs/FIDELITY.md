@@ -5029,12 +5029,20 @@ engine had:
 | `TRAIT_POTTERY_ADD_TRADER` | a Trader in the capital, once, with Pottery and a capital |
 | `TRAIT_TRADE_GAIN_TILES_EN_ROUTE` | an unowned tile a Trader enters becomes Cree land if a Cree city is within 3 tiles |
 
-No game of the logs kept to 2026-12-22 was played as the Cree, so these follow the
-shipped rows and the game's own text and are not measured. Two readings are ours:
-the land goes to the nearest Cree city, the older of two as near, and all of it is
-taken as the route leaves, when the engine lays the route's road too, where the game
-takes each tile as the Trader reaches it. On a live board the host hands out both
-the Trader and the land. Not modelled: Poundmaker's shared sight with allies.
+`civvis-t11-20261222T115503Z` was played as Poundmaker, and shows all three:
+
+- On turn 24 Pottery came in, the capacity went from 1 to 2, and a Trader stood in
+  the capital, all on the one turn.
+- Its Traders entered 9 unowned tiles within three tiles of a Cree city. All 9 were
+  Cree on that same turn.
+- They entered 7 unowned tiles farther out and 7 that another player owned. None of
+  those became Cree.
+
+Two readings are ours. The land goes to the nearest Cree city, the older of two as
+near, since the log does not say which city took a tile. And all of it is taken as the
+route leaves, when the engine lays the route's road too, where the game takes each
+tile as the Trader reaches it. On a live board the host hands out both the Trader and
+the land. Not modelled: Poundmaker's shared sight with allies.
 
 ## Four civilizations' land (2026-12-23)
 
