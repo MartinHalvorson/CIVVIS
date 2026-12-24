@@ -2307,7 +2307,9 @@
         if (lane !== "civvis" && down === columns.length) below.push(LANE[lane] || named(lane));
       }
       laneBox.querySelector("[data-lanes-sub]").textContent =
-        "Batch of " + (dealt.started || String(dealt.file).slice(0, 10)) + ", " + num(dealt.games) + " games. Bar: win rate, coloured by the victory won. \u25B2 \u25BC: above or below an even share beyond luck (95%).";
+        (dealt.batches > 1 ? "The newest " + dealt.batches + " batches, " + dealt.since + " to "
+          + String(dealt.started).slice(String(dealt.since).slice(0, 10) === String(dealt.started).slice(0, 10) ? 11 : 0)
+          : "Batch of " + (dealt.started || String(dealt.file).slice(0, 10))) + ", " + num(dealt.games) + " games. Bar: win rate, coloured by the victory won. \u25B2 \u25BC: above or below an even share beyond luck (95%).";
       const laneKey = laneBox.querySelector("[data-lanes-key]");
       for (const kind of VICTORIES) if (ways.has(kind)) { const item = el("span"); item.append(el("span", "sp-key is-" + kind), named(kind)); laneKey.append(item); }
       const evenKey = el("span");
