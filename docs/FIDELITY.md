@@ -5026,6 +5026,21 @@ among these; `korea-mines-beside-the-seowon` records that the live host pays the
 
 Builders price the same rows, except Korea's, which that gene already prices.
 
+## The Maori's woods (2026-12-23)
+
+`TRAIT_CIVILIZATION_MAORI_MANA` pays Woods and Rainforest with no improvement 1
+Production, 1 more from Mercantilism and 2 more from Conservation. Nothing here
+paid it. In the logged Maori game (`civvis-t12-20261222T142711Z`, every fourth
+turn) all 161 readings of such a plot match with the rule. So do 203 of Lumber
+Mills, and 14 of pillaged ones, which the host pays as plain Woods: a pillaged
+improvement is still an improvement.
+
+A Builder is charged what the wood would stop paying, so a Lumber Mill or a Mine
+on it has to earn more than it takes away.
+
+Two more rows follow the shipped data without a reading behind them: Fishing
+Boats pay 1 Food more, and the Maori cannot harvest a resource.
+
 ## A unique improvement is priced at what its tile will pay (2026-12-23)
 
 A plot with a unique improvement has always been paid in full here. A Builder

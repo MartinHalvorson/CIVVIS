@@ -1326,14 +1326,14 @@
              Workshop, and what its tests found stood only in the Workshop
              notes (`beta/ai_mods.py`, `SIDE_BY_SIDE`). -->
         <section class="res-section" id="civ-fix" aria-labelledby="civ-fix-title" hidden>
-          <h3 class="rank-title" id="civ-fix-title">Is CIVVIS AI fix stronger than Civilization VI&#8217;s own AI?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> Middle line: an even share. Bar: 95% range.</p>
+          <h3 class="rank-title" id="civ-fix-title">How often did CIVVIS AI fix beat the original AI?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> The middle line marks half the wins. Bars show 95% ranges.</p>
           <div id="civ-fix-rows"></div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              CIVVIS AI fix is our Steam Workshop mod for computer opponents. In each game it plays three of the five and Civilization VI&#8217;s own AI two, then the other way round, so an even share is half the wins.
-              The series of 20 are at Lv 8 Deity on six-player Continents maps, Online speed. <span id="civ-fix-over"></span> How it fares against people is not measured.
+              Three of the five opponents use <a href="../../battle-civvis-ai-in-civ-6/">CIVVIS AI fix</a>, our Steam Workshop mod, and two use the original Firaxis AI. They swap places in the next game. The human slot runs on autoplay.
+              Each series uses different six-player Continents maps at Online speed. These small samples can&#8217;t rank builds or tell us how often a person would win. <span id="civ-fix-over"></span>
             </p>
           </details>
         </section>
@@ -3474,10 +3474,9 @@
     const fixed = modded && modded.own;
     if (fixed && (fixed.builds || []).length) {
       const builds = fixed.builds.map((one) => ({ ...one, rate: 100 * one.won / one.games, range: rangeOf(100 * one.won / one.games, one.games) }));
-      const [first, last] = [builds[0], builds[builds.length - 1]], of = (one) => (one.won === one.games ? "all " + one.games : one.won + " of " + one.games);
-      const called = (one) => (/^version/i.test(one.build) ? "" : "the ") + one.build.toLowerCase();
-      document.getElementById("civ-fix-says").textContent = (last.range[0] > 50 ? "Yes, so far: " : last.range[1] < 50 ? "No: " : "Not clear yet: ")
-        + called(last) + " won " + of(last) + " games the two shared" + (last === first ? "" : ", where " + called(first) + " won " + of(first)) + ".";
+      const last = builds[builds.length - 1], of = (one) => (one.won === one.games ? "all " + one.games : one.won + " of " + one.games);
+      const label = last.build === "Development build" ? "The development build" : last.build;
+      document.getElementById("civ-fix-says").textContent = label + " won " + of(last) + " games in its autoplay test on Deity.";
       document.getElementById("civ-fix-over").textContent = "To " + day(fixed.to) + ".";
       const at = (v) => "calc(5px + (100% - 10px) * " + (v / 100).toFixed(4) + ")";
       document.getElementById("civ-fix-rows").replaceChildren(...builds.map((one) => {
