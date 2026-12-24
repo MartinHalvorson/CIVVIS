@@ -788,10 +788,10 @@ const HOST_PEACE_RETRY_TURNS: u32 = 5;
 /// (`PeaceQuietRetryTurns`).
 ///
 /// Live 2026-12-20 to 24 (133 six-player games), asks of a major from the
-/// tenth turn of the war on: 42 of 514 were accepted with a city of ours hit
-/// in the last four turns and 29 of 345 without; 7 of 91 went through one to
-/// three turns after a refusal and 55 of 646 four to six turns after. So
-/// neither a siege nor an ask just refused makes the next one worse. An ask the
+/// tenth turn of the war on: 14 of 99 were accepted one to three turns after a
+/// refusal and 103 of 694 four to six turns after, so a refusal does not make
+/// the next ask worse. With a city of ours hit in the last four turns 68 of 541
+/// were accepted, 76 of 392 without: fewer, and still one in eight. An ask the
 /// game cannot sign yet never goes out (`forget_unasked`), so a young war needs
 /// no rule of its own.
 const MAJOR_PEACE_RETRY_TURNS: u32 = 2;
