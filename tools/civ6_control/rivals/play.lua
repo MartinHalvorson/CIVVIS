@@ -12,7 +12,16 @@ local function problem(text)
         problems[#problems+1] = turn .. " " .. text
     end
 end
-local function count(what) counts[what] = (counts[what] or 0) + 1 end
+-- Online games, a game set to Firaxis and the even slots of a split game belong to the
+-- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
+local playing
+local function leftAlone(id)
+    return options.table == "online" or options.lineup == "firaxis" or options.lineup == "split" and id % 2 == 0
+end
+local function count(what)
+    counts[what] = (counts[what] or 0) + 1
+    if playing and leftAlone(playing) then problem("a rival of the original AI got an order: " .. what) end
+end
 local function constant(value) return function() return value end end
 
 -- The rules, as `GameInfo` shows them: by index, by name, by hash, or in order.
@@ -415,7 +424,9 @@ local function near(city, step) return 100 * city:GetY() + city:GetX() + step en
 local function event()
     local handlers = {}
     return setmetatable({Add = function(handler) handlers[#handlers+1] = handler end}, {__call = function(_, ...)
-        for _, handler in ipairs(handlers) do handler(...) end
+        local said
+        for _, handler in ipairs(handlers) do said = handler(...) or said end
+        return said
     end})
 end
 
@@ -434,7 +445,7 @@ local game = setmetatable({
         GetAliveMinors = function()
             return {{GetID = constant(9), GetInfluence = constant({GetSuzerain = constant(now.suzerain)})}}
         end},
-    GameConfiguration = {IsAnyMultiplayer = constant(false), IsHotseat = constant(false), GetStartTurn = constant(1),
+    GameConfiguration = {IsAnyMultiplayer = constant(options.table ~= "single"), IsHotseat = constant(options.table == "hotseat"), GetStartTurn = constant(1),
         GetGameSpeedType = constant(tables.GameSpeeds.names[options.speed].Hash), GetRuleSet = constant(options.ruleset),
         GetValue = function(key)
             return key == "CIVVIS_LINEUP" and options.lineup or key == "GAME_SYNC_RANDOM_SEED" and options.seed
@@ -566,8 +577,17 @@ for current = 1, options.turns do
         end
         if turn % 12 == 0 and #me.cities < 6 then newCity(me) end
         if turn == 20 and i == 1 and options.seed % 2 == 0 then me.religion = tables.Religions.names.RELIGION_BUDDHISM.Index end
-        for condition = 1, #options.conditions do events.CivvisRivalsActive(i, options.conditions[condition]) end
+        playing = i
+        local wants
+        for condition = 1, #options.conditions do
+            wants = events.CivvisRivalsActive(i, options.conditions[condition]) or wants
+        end
         events.PlayerTurnStartComplete(i)
+        playing = nil
+        if leftAlone(i) then
+            count("quiet")
+            if wants or next(me.kept) then problem("a rival of the original AI got a strategy") end
+        elseif not me.memory then problem("a CIVVIS rival got no strategy") end
         for _, city in ipairs(me.cities) do
             if city.making == 0 then city:choose() end
             if city.torn() then problem("a city is left to favor two yields") end
