@@ -266,7 +266,11 @@ def durations(played: list) -> tuple[str, str]:
         if isinstance(clocked, (int, float)) and not isinstance(clocked, bool) and clocked > 0:
             run_seconds += float(clocked)
         else:
-            run_seconds += (end - start).total_seconds()
+            span = (end - start).total_seconds()
+            # Unclocked multi-run (-cont) tags spanning > 4h include crash/reload
+            # downtime rather than play time, so only count them in wall time.
+            if "-cont" not in str(result.get("tag") or "") or span <= 4 * 3600:
+                run_seconds += span
     if not spans:
         return "", ""
     wall = max(end for _, end in spans) - min(start for start, _ in spans)

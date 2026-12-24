@@ -32,29 +32,102 @@ SPAN_SEATS = 10_000
 WIDEST = 1.5
 
 
+#: Maximum `min(W, N - W) * N` for exact conditional logistic regression DP
+#: per cohort; larger cohorts have negligible O(1/N) Neyman-Scott bias and
+#: fall back to profile likelihood.
+EXACT_CLR_BUDGET = 8_000
+
+
+def _clr_cohort(rows: list, beta: float) -> tuple[float, float]:
+    """Exact conditional logistic regression score and observed Fisher
+    information for one cohort conditioned on its total wins `W`.
+
+    Uses a log-domain moment DP tracking `(logZ, E[T|k], Var[T|k])` so it is
+    immune to overflow and catastrophic cancellation and eliminates the
+    Neyman-Scott incidental-parameter bias on small cohorts."""
+    total_games = sum(games for _, games, _ in rows)
+    total_wins = sum(wins for _, _, wins in rows)
+    mean_edge = sum(games * edge for edge, games, _ in rows) / total_games
+    obs_s = sum(wins * (edge - mean_edge) for edge, _, wins in rows)
+    if total_wins <= total_games - total_wins:
+        target_w = total_wins
+        items = [(edge - mean_edge, games) for edge, games, _ in rows]
+    else:
+        # Conditioning on losses (N - W) with negated centered covariates gives
+        # the identical conditional distribution of sum(y_i * (x_i - mean_x)).
+        target_w = total_games - total_wins
+        items = [(mean_edge - edge, games) for edge, games, _ in rows]
+    logz = [-math.inf] * (target_w + 1)
+    mu = [0.0] * (target_w + 1)
+    var = [0.0] * (target_w + 1)
+    logz[0] = 0.0
+    seen = 0
+    for xc, games in items:
+        u = beta * xc
+        for _ in range(games):
+            hi = min(seen + 1, target_w)
+            for k in range(hi, 0, -1):
+                a = logz[k]
+                b = logz[k - 1] + u
+                if a == -math.inf:
+                    logz[k] = b
+                    mu[k] = mu[k - 1] + xc
+                    var[k] = var[k - 1]
+                else:
+                    m = a if a > b else b
+                    new_lz = m + math.log(math.exp(a - m) + math.exp(b - m))
+                    q = math.exp(b - new_lz)
+                    p = 1.0 - q
+                    m0 = mu[k]
+                    m1 = mu[k - 1] + xc
+                    d = m1 - m0
+                    logz[k] = new_lz
+                    mu[k] = p * m0 + q * m1
+                    var[k] = p * var[k] + q * var[k - 1] + p * q * d * d
+            seen += 1
+    return obs_s - mu[target_w], var[target_w]
+
+
 def share(tallies: dict) -> tuple[float, float] | None:
     """The share and its 95% margin, or `None` when the games cannot say.
 
-    `tallies` is each cohort's `[edge, games, wins]`. A cohort's own level is
-    fitted with the share, so a week won often is not read as a choice that
-    wins; one with no win, or nothing else, says nothing and is left out."""
-    cohorts = [rows for rows in tallies.values()
-               if len(rows) > 1 and 0 < sum(wins for _, _, wins in rows) < sum(games for _, games, _ in rows)]
+    `tallies` is each cohort's `[edge, games, wins]`. Small and medium cohorts
+    are fitted by exact conditional logistic regression conditioned on each
+    cohort's total wins (eliminating Neyman-Scott nuisance-parameter bias);
+    very large cohorts fall back to profile likelihood where O(1/N) bias is
+    negligible. Cohorts with no wins, or no losses, say nothing and are left
+    out."""
+    cohorts = []
+    for rows in tallies.values():
+        if len(rows) <= 1:
+            continue
+        total_games = sum(games for _, games, _ in rows)
+        total_wins = sum(wins for _, _, wins in rows)
+        if 0 < total_wins < total_games:
+            use_exact = min(total_wins, total_games - total_wins) * total_games <= EXACT_CLR_BUDGET
+            cohorts.append((rows, use_exact))
     if not cohorts:
         return None
     found = 0.0
     for _ in range(50):
         slope = weight = 0.0
-        for rows in cohorts:
-            level = _level(rows, found)
-            middle = spread = total = 0.0
-            for edge, games, wins in rows:
-                rate = 1 / (1 + math.exp(-(level + found * edge)))
-                held = games * rate * (1 - rate)
-                slope += edge * (wins - games * rate)
-                total, middle, spread = total + held, middle + held * edge, spread + held * edge * edge
-            weight += spread - middle * middle / total
-        if weight <= 1e-9:
+        for rows, use_exact in cohorts:
+            if use_exact:
+                c_slope, c_weight = _clr_cohort(rows, found)
+                slope += c_slope
+                weight += c_weight
+            else:
+                level = _level(rows, found)
+                middle = spread = total = 0.0
+                for edge, games, wins in rows:
+                    z = level + found * edge
+                    rate = 1.0 / (1.0 + math.exp(-z)) if z >= 0.0 else (ez := math.exp(z)) / (1.0 + ez)
+                    held = games * rate * (1.0 - rate)
+                    slope += edge * (wins - games * rate)
+                    total, middle, spread = total + held, middle + held * edge, spread + held * edge * edge
+                if total > 1e-15:
+                    weight += spread - middle * middle / total
+        if weight <= 1e-9 or abs(found) > 20.0:
             return None
         step = slope / weight
         found += max(-1.0, min(1.0, step))
