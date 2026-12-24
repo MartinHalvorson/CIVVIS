@@ -5410,3 +5410,42 @@ and 11 cases).
 The logs cannot say whether the host doubles the income or halves the cost, as
 both give the same Envoys. The engine scales the cost, `Game::influence_threshold`,
 which the AI's own forecast of Envoys now reads too.
+
+## What a city's next tile costs in Culture (2026-12-24)
+
+The shipped database gives `CULTURE_COST_FIRST_PLOT` 10,
+`CULTURE_COST_LATER_PLOT_MULTIPLIER` 6 and `CULTURE_COST_LATER_PLOT_EXPONENT`
+1.3, and leaves how they combine to the game's own code. The engine read them
+as `10 + 6 × n^1.3`, at every speed, with `n` counting every tile past the
+founding seven. All three readings were wrong.
+
+Measured over 342 logs of live games, all at Online speed. The log says which
+tiles a city owns at the start of each turn, so a tile that arrives between
+turns came from Culture and one that arrives during a turn was bought. The
+Culture the city made between two such arrivals is the price of the second.
+Median, for cities that had bought nothing (450 tiles):
+
+| Tiles its Culture had taken | Cases | Measured | `(10 + (6n)^1.3) / 2` | The engine had |
+|---:|---:|---:|---:|---:|
+| 1 | 253 | 10.3 | 10.1 | 16 |
+| 2 | 126 | 17.1 | 17.6 | 24 |
+| 3 | 38 | 25.7 | 26.4 | 35 |
+| 4 | 15 | 36.2 | 36.1 | 46 |
+| 5 | 7 | 46.2 | 46.6 | 58 |
+| 6 | 5 | 57.3 | 57.7 | 71 |
+| 7 | 3 | 68.3 | 69.4 | 85 |
+
+The first tile costs 5, read off the openings of 281 capitals; the engine
+charged 10.
+
+- **Bought tiles do not count.** 154 tiles were taken by cities that had also
+  bought some. Their cost is 0.99 of the price with the bought tiles left out
+  (quartiles 0.96 and 1.04) and 0.60 of the price with them counted.
+- **What is left over carries to the next tile**, and the price is rounded
+  down: of the forms tried on the openings, that one explains the most turns.
+- **Religious Settlements** made borders 0.89 of the price over 126 tiles,
+  against 0.87 for the shipped 15%.
+
+`City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
+price. The live board cannot tell a bought tile from a grown one, so there every
+tile past the founding seven counts, and its prices can be too high.
