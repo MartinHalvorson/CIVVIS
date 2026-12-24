@@ -265,8 +265,8 @@ def windows_user_install_dir() -> Path | None:
 
 
 def _use_finder() -> bool:
-    """macOS Finder AppleScript fallback is macOS-only; never call osascript on Windows."""
-    return sys.platform == "darwin" and not env.on_windows()
+    """macOS Finder AppleScript fallback must never run on Windows."""
+    return not env.on_windows()
 
 
 def install_dir(config: dict | None = None) -> Path:

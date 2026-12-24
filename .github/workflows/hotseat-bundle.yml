@@ -249,7 +249,7 @@ jobs:
                 VERIFY_FLAGS+=(--check-notarization)
               fi
             fi
-            python "$GITHUB_WORKSPACE/tools/package_hotseat.py" --verify-signature CIVVIS.app "${VERIFY_FLAGS[@]}"
+            python "$GITHUB_WORKSPACE/tools/package_hotseat.py" --verify-signature CIVVIS.app ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"}
             plutil -p CIVVIS.app/Contents/Info.plist
             du -sh CIVVIS.app
           else
