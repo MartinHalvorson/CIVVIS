@@ -178,7 +178,7 @@ fn the_site_scan_and_individual_check_allow_the_same_third_ring_island() {
     let ai = AdvancedAi::legacy();
     assert!(ai.base.valid_settle_site(&game, 0, island));
     assert!(!ai.base.valid_settle_site(&game, 0, close));
-    let mut scores = BTreeMap::from([(island, 100.0), (close, 110.0)]);
+    let mut scores = SettlementScores::from_iter([(island, 100.0), (close, 110.0)]);
     let sites = ai.settle_sites_scanning(&game, 0, home, 5, None, Some(&mut scores), false, false);
     assert!(sites.iter().any(|(p, _)| *p == island), "{sites:?}");
     assert!(!sites.iter().any(|(p, _)| *p == close));

@@ -2554,6 +2554,26 @@ about 2 Food and costs the map its legibility.
 The grant is still free ground only: a ring plot a neighbouring city already
 holds stays with that neighbour, exactly as for a full civilization.
 
+### Founding across a channel (2026-12-24)
+
+`CITY_MIN_RANGE` is 3: no city within three tiles of another. That third ring
+opens when water separates the two sites. The stock T11 game 125326Z shows it:
+from turn 107 the cities at (42, 31) and (45, 31) both stand, three tiles apart
+with water between them. The engine refused such a site, so its Settlers left
+islands beside their own coast to rivals.
+
+- "Separated" is a question about land alone. Two plots share a landmass when a
+  chain of non-water plots joins them, Mountains included, whichever continent
+  names they carry and whether or not a Settler could walk it.
+- Two rings are always closed, across water too.
+- An unseen plot counts as land that may join the two shores. A seat never takes
+  fog as proof of an island.
+- `src/game/city/founding_range.rs` holds the rule. The founding check, the site
+  scans and the idle-Settler fallback read it there.
+
+One game shows that such a pair can stand. It does not show how the shipped game
+itself decides that two shores are separate.
+
 ## Closed: what every city-state runs
 
 Read against the shipped rows on 2026-11-09.
@@ -6484,23 +6504,3 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
-
-### Founding across a channel (2026-12-24)
-
-`CITY_MIN_RANGE` is 3: no city within three tiles of another. That third ring
-opens when water separates the two sites. The stock T11 game 125326Z shows it:
-from turn 107 the cities at (42, 31) and (45, 31) both stand, three tiles apart
-with water between them. The engine refused such a site, so its Settlers left
-islands beside their own coast to rivals.
-
-- "Separated" is a question about land alone. Two plots share a landmass when a
-  chain of non-water plots joins them, Mountains included, whichever continent
-  names they carry and whether or not a Settler could walk it.
-- Two rings are always closed, across water too.
-- An unseen plot counts as land that may join the two shores. A seat never takes
-  fog as proof of an island.
-- `src/game/city/founding_range.rs` holds the rule. The founding check, the site
-  scans and the idle-Settler fallback read it there.
-
-One game shows that such a pair can stand. It does not show how the shipped game
-itself decides that two shores are separate.
