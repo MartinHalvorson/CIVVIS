@@ -3508,15 +3508,20 @@ impl AdvancedAi {
         cache: &mut SettlerDecisionCache,
     ) -> Option<(Pos, f64)> {
         if let Some((forced_uid, forced_pos)) = self.forced_settler_target {
-            if forced_uid == uid && g.map.get(forced_pos).is_some_and(|tile| {
-                !g.rules.is_water(tile)
-                    && g.rules.is_passable(tile)
-                    && !g.cities.values().any(|city| g.wdist(city.pos, forced_pos) < 4)
-                    && tile
-                        .owner_city
-                        .is_none_or(|cid| g.cities[&cid].owner == pid)
-                    && !g.blocked_city_sites.contains(&forced_pos)
-            }) {
+            if forced_uid == uid
+                && g.map.get(forced_pos).is_some_and(|tile| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && !g
+                            .cities
+                            .values()
+                            .any(|city| g.wdist(city.pos, forced_pos) < 4)
+                        && tile
+                            .owner_city
+                            .is_none_or(|cid| g.cities[&cid].owner == pid)
+                        && !g.blocked_city_sites.contains(&forced_pos)
+                })
+            {
                 return Some((forced_pos, self.settle_value(g, pid, forced_pos)));
             }
         }
@@ -4940,7 +4945,10 @@ impl AdvancedAi {
                         && g.map.get(forced_pos).is_some_and(|tile| {
                             !g.rules.is_water(tile)
                                 && g.rules.is_passable(tile)
-                                && !g.cities.values().any(|city| g.wdist(city.pos, forced_pos) < 4)
+                                && !g
+                                    .cities
+                                    .values()
+                                    .any(|city| g.wdist(city.pos, forced_pos) < 4)
                                 && tile
                                     .owner_city
                                     .is_none_or(|cid| g.cities[&cid].owner == pid)

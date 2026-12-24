@@ -193,8 +193,7 @@ impl CitySiteRanker {
     #[inline]
     pub fn score_features(&self, features: &[f64; FEATURE_COUNT]) -> Option<f64> {
         let mut acc = self.bias;
-        for i in 0..FEATURE_COUNT {
-            let x = features[i];
+        for (i, &x) in features.iter().enumerate() {
             if !x.is_finite() {
                 return None;
             }
@@ -463,7 +462,7 @@ pub fn extract_city_site_features_with_visibility(
             let mut y = g.rules.tile_yields(center);
             if let Some(res) = center.resource {
                 if !g.resource_visible_to(pid, res) {
-                    if let Some(spec) = g.rules.resources.get(&res) {
+                    if let Some(spec) = g.rules.resources.get(res) {
                         y.food = (y.food - spec.yields.food).max(0.0);
                         y.production = (y.production - spec.yields.production).max(0.0);
                         y.gold = (y.gold - spec.yields.gold).max(0.0);
@@ -510,8 +509,8 @@ pub fn extract_city_site_features_with_visibility(
     let coast_name = crate::name!("coast");
     let ocean_name = crate::name!("ocean");
     let mountain_name = crate::name!("mountain");
-    let woods_name = crate::name!("woods");
-    let rainforest_name = crate::name!("rainforest");
+    let forest_name = crate::name!("forest");
+    let jungle_name = crate::name!("jungle");
     let reef_name = crate::name!("reef");
     let geothermal_name = crate::name!("geothermal_fissure");
 
@@ -544,8 +543,8 @@ pub fn extract_city_site_features_with_visibility(
             } else {
                 ring1_passable += 1;
                 if tile.hills
-                    || tile.feature == Some(woods_name)
-                    || tile.feature == Some(rainforest_name)
+                    || tile.feature == Some(forest_name)
+                    || tile.feature == Some(jungle_name)
                 {
                     ring1_rough += 1;
                 }
@@ -563,7 +562,7 @@ pub fn extract_city_site_features_with_visibility(
         // Visible resources in ring 1..=2.
         if let Some(res) = tile.resource {
             if g.resource_visible_to(pid, res) {
-                if let Some(spec) = g.rules.resources.get(&res) {
+                if let Some(spec) = g.rules.resources.get(res) {
                     match spec.class.as_str() {
                         "luxury" => luxury_count += 1,
                         "strategic" | "bonus" => strategic_bonus_count += 1,
@@ -578,7 +577,7 @@ pub fn extract_city_site_features_with_visibility(
             let mut y = g.rules.tile_yields(tile);
             if let Some(res) = tile.resource {
                 if !g.resource_visible_to(pid, res) {
-                    if let Some(spec) = g.rules.resources.get(&res) {
+                    if let Some(spec) = g.rules.resources.get(res) {
                         y.food = (y.food - spec.yields.food).max(0.0);
                         y.production = (y.production - spec.yields.production).max(0.0);
                         y.gold = (y.gold - spec.yields.gold).max(0.0);
@@ -618,7 +617,7 @@ pub fn extract_city_site_features_with_visibility(
                     if nbr.feature == Some(reef_name) || nbr.feature == Some(geothermal_name) {
                         campus += 2.0;
                     }
-                    if nbr.feature == Some(rainforest_name) {
+                    if nbr.feature == Some(jungle_name) {
                         rainforests += 1;
                     }
                     if nbr.hills {
@@ -626,7 +625,7 @@ pub fn extract_city_site_features_with_visibility(
                     }
                     if let Some(res) = nbr.resource {
                         if g.resource_visible_to(pid, res) {
-                            if let Some(spec) = g.rules.resources.get(&res) {
+                            if let Some(spec) = g.rules.resources.get(res) {
                                 if spec.class == "strategic" {
                                     iz += 1.0;
                                 }
@@ -830,7 +829,8 @@ pub fn extract_city_site_features_with_visibility(
     let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).clamp(0.0, 1.0);
 
     let norm_ring1_prod = (ring1_top3_prod / 4.0).clamp(0.0, 2.0);
-    let defensibility = (0.5 * on_hills + 0.3 * shield_ring1_share + 0.2 * river_edges).clamp(0.0, 1.0);
+    let defensibility =
+        (0.5 * on_hills + 0.3 * shield_ring1_share + 0.2 * river_edges).clamp(0.0, 1.0);
     let ix_capital_walk = is_capital * walk_norm;
     let ix_border_exposed = foreign_border_pressure * (1.0 - defensibility);
     let ix_early_growth = (1.0 - turn_fraction) * fresh_water * norm_ring1_prod;
@@ -1152,10 +1152,7 @@ mod tests {
         assert!((sb - 0.25).abs() < 1e-12, "sb={sb}");
 
         let prob = ranker.pairwise_win_prob(&a, &b).expect("prob");
-        assert!(
-            (prob - 0.3775406687981454).abs() < 1e-12,
-            "prob={prob}"
-        );
+        assert!((prob - 0.3775406687981454).abs() < 1e-12, "prob={prob}");
     }
 
     #[test]
@@ -1179,7 +1176,10 @@ mod tests {
         ranked_ai.take_turn(&mut ranked_game, 0);
 
         let (decisions, overrides) = ranked_ai.city_site_ranker_stats();
-        assert!(decisions > 0, "ranker should have evaluated turn-1 settler sites");
+        assert!(
+            decisions > 0,
+            "ranker should have evaluated turn-1 settler sites"
+        );
         assert_eq!(overrides, 0, "zero-weight ranker must never override");
         assert_eq!(
             base_game.player_city_ids(0),

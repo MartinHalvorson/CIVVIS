@@ -463,6 +463,7 @@ fn seat0_yields(g: &Game) -> (f64, f64) {
 
 /// Composite win- and survival-aligned horizon utility for one counterfactual
 /// city-site rollout. Higher is strictly better for seat 0.
+#[allow(clippy::too_many_arguments)]
 fn compute_horizon_payoff(
     won: bool,
     survived: bool,
@@ -504,9 +505,8 @@ fn select_diverse_candidates(
     let mut chosen: Vec<(usize, &'static str)> = Vec::with_capacity(max_candidates);
     chosen.push((0, "expert"));
 
-    let already = |chosen: &[(usize, &'static str)], idx: usize| {
-        chosen.iter().any(|(i, _)| *i == idx)
-    };
+    let already =
+        |chosen: &[(usize, &'static str)], idx: usize| chosen.iter().any(|(i, _)| *i == idx);
 
     // 2. Highest bounded analytical horizon payoff (`feature[1]`).
     if chosen.len() < max_candidates {
@@ -529,10 +529,7 @@ fn select_diverse_candidates(
         let safety_key = |f: &CitySiteFeatures| -> f64 {
             // Reward hills (9), river_edges (10), shield (12), loyalty (22);
             // penalize foreign_border_pressure (19), rival_city_proximity (20), threat (21).
-            0.35 * f.values[9]
-                + 0.20 * f.values[10]
-                + 0.30 * f.values[12]
-                + 0.25 * f.values[22]
+            0.35 * f.values[9] + 0.20 * f.values[10] + 0.30 * f.values[12] + 0.25 * f.values[22]
                 - 0.60 * f.values[19]
                 - 0.50 * f.values[20]
                 - 0.60 * f.values[21]
@@ -607,8 +604,7 @@ fn collect_game_decisions(
                 .player_unit_ids(0)
                 .into_iter()
                 .filter(|uid| {
-                    !sampled_settlers.contains(uid)
-                        && world.units[uid].kind.as_str() == "settler"
+                    !sampled_settlers.contains(uid) && world.units[uid].kind.as_str() == "settler"
                 })
                 .min();
 
@@ -643,14 +639,8 @@ fn collect_game_decisions(
                     } else {
                         (dist * 1.35 / unit_moves).max(0.5)
                     };
-                    let feats = extract_city_site_features(
-                        &view,
-                        0,
-                        settler_pos,
-                        pos,
-                        walk_turns,
-                        hscore,
-                    );
+                    let feats =
+                        extract_city_site_features(&view, 0, settler_pos, pos, walk_turns, hscore);
                     pool.push((pos, hscore, walk_turns, feats));
                 }
 
@@ -664,13 +654,13 @@ fn collect_game_decisions(
                         let (pos, hscore, walk_turns, feats) = pool[idx];
                         let mut sim = world.clone();
                         let mut sim_seats = clone_seats(&seats);
-                        sim_seats[0].inner.set_forced_settler_target(Some((uid, pos)));
+                        sim_seats[0]
+                            .inner
+                            .set_forced_settler_target(Some((uid, pos)));
                         let stop_turn = (decision_turn + horizon).min(sim.max_turns);
                         let mut founded_city_id: Option<u32> = None;
 
-                        while sim.winner.is_none()
-                            && sim.turn <= stop_turn
-                            && sim.players[0].alive
+                        while sim.winner.is_none() && sim.turn <= stop_turn && sim.players[0].alive
                         {
                             step_one_turn_for_current(&mut sim, &mut sim_seats);
                             if founded_city_id.is_none() && !sim.units.contains_key(&uid) {
@@ -688,9 +678,8 @@ fn collect_game_decisions(
                         let won = sim.winner == Some(0);
                         let survived = sim.players[0].alive;
                         let founded = founded_city_id.is_some();
-                        let city_survived = founded_city_id.is_some_and(|cid| {
-                            sim.cities.get(&cid).is_some_and(|c| c.owner == 0)
-                        });
+                        let city_survived = founded_city_id
+                            .is_some_and(|cid| sim.cities.get(&cid).is_some_and(|c| c.owner == 0));
                         let score_ratio = seat0_score_ratio(&sim);
                         let (prod_pt, sci_pt) = seat0_yields(&sim);
                         let cities_owned = sim.player_city_ids(0).len();
@@ -921,7 +910,8 @@ fn flag_u32_opt(args: &[String], name: &str) -> Result<Option<u32>, String> {
 }
 
 fn cmd_collect(args: &[String]) -> Result<(), String> {
-    let profile = DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
+    let profile =
+        DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
     let games = flag_usize(args, "--games", 24)?;
     let start_seed = flag_u64(args, "--start-seed", 95_000_000)?;
     let horizon = flag_u32_opt(args, "--horizon")?.unwrap_or_else(|| profile.default_horizon());
@@ -993,9 +983,10 @@ fn cmd_collect(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_eval(args: &[String]) -> Result<(), String> {
-    let profile = DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
-    let ranker_path = flag_str(args, "--ranker")
-        .ok_or_else(|| "--ranker PATH.json is required".to_string())?;
+    let profile =
+        DeityProfile::parse(flag_str(args, "--profile").unwrap_or("deity-duel-domination"))?;
+    let ranker_path =
+        flag_str(args, "--ranker").ok_or_else(|| "--ranker PATH.json is required".to_string())?;
     let ranker = Arc::new(CitySiteRanker::load_path(Path::new(ranker_path))?);
     let games = flag_usize(args, "--games", 48)?;
     let start_seed = flag_u64(args, "--start-seed", 96_000_000)?;
