@@ -6472,9 +6472,9 @@ def check_thought_exercises_tracking(bar: Bar, address: str) -> None:
 
 
 def main() -> int:
-    if untouched(*INPUTS):
-        print("not run: this pull request changes nothing the debugger test runs on "
-              f"({', '.join(INPUTS)}). A push to main runs it.")
+    if untouched(*INPUTS, on_a_push_too=True):
+        print("not run: this change touches nothing the debugger test runs on "
+              f"({', '.join(INPUTS)}). One push to main in sixteen runs it whatever it changes.")
         return 0
     stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-debugger-"))
     profile = fresh_profile("civvis-debugger-profile-")

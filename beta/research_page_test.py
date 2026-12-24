@@ -2840,6 +2840,28 @@ class Page(unittest.TestCase):
         self.assertEqual(same["tested"], 4)
         self.assertEqual(same["odds"], multi["odds"])
 
+    def test_level_allowed_and_losses_splits_civ6_ai_rulesets_and_tracks_non_victory_losses(self):
+        rows = [
+            run("civvis-20261210T100000Z", "win", 170, "VICTORY_DIPLOMATIC"),
+            run("civvis-20261210T110000Z", "rival_victory", 185, "VICTORY_TECHNOLOGY"),
+            run("civvis-20261210T120000Z", "defeat", 95),
+            run("civvis-20261210T130000Z", "abandoned", 110),
+        ]
+        summaries_map = {
+            "civvis-20261210T100000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": True, "religious": True}}},
+            "civvis-20261210T110000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": False, "religious": True}}},
+            "civvis-20261210T120000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": False, "religious": True}}},
+            "civvis-20261210T130000Z": {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": True, "religious": True}}},
+        }
+        with mock.patch.object(research_page, "summaries", side_effect=lambda _s, tags, fn: {t: fn(summaries_map[t]) for t in tags if t in summaries_map}):
+            allowed, losses = research_page.level_allowed_and_losses(pathlib.Path("."), rows)
+        self.assertEqual(sorted(allowed[8]), ["diplomatic", "none"])
+        self.assertEqual(allowed[8]["none"]["all"]["games"], 1)
+        self.assertEqual(allowed[8]["diplomatic"]["all"]["games"], 1)
+        self.assertEqual(len(losses[8]), 2)
+        research_page._attach_other_losses(allowed[8]["diplomatic"], losses[8], "diplomatic")
+        self.assertEqual(allowed[8]["diplomatic"]["all"]["other_losses"], 1)
+
 
 if __name__ == "__main__":
     unittest.main()
