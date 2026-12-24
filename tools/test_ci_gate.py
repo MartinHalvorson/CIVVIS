@@ -499,6 +499,63 @@ class WhatMainSaidOfTheSameJob(unittest.TestCase):
         _, asked = self.ask([self.a_run(8), self.a_run(12), self.a_run(9)], [job("published-build")])
         self.assertIn("/actions/runs/12/jobs?", asked[1][0])
 
+    #: `main`'s runs by the minute they were made: one at a time, so most
+    #: were replaced while they waited.
+    def after(self, *later, jobs, own="cancelled"):
+        """What is said of a commit whose own run ended `own`, with `later`
+        runs `(minute, id, conclusion)`; no conclusion is one unfinished."""
+        def listed(minute, run_id, conclusion):
+            return {**self.a_run(run_id, status="completed" if conclusion else "in_progress",
+                                 created=f"2026-12-24T18:{minute:02}:00Z"), "conclusion": conclusion, "workflow_id": 55}
+
+        asked = []
+
+        def fetch(url, token):
+            asked.append(url)
+            if "/jobs?" in url:
+                return {"jobs": jobs}
+            if "/workflows/" in url:
+                # As GitHub lists them: newest first, this commit's own too.
+                return {"workflow_runs": [listed(*run) for run in sorted([*later, (10, 7, own)], reverse=True)]}
+            return {"workflow_runs": [listed(10, 7, own)]}
+
+        said = ci_gate.conclusion_on_main("published-build", api="https://api.example", repository="an/example",
+                                          workflow="cargo-test", sha=self.SHA, token="t", fetch=fetch)
+        return said, asked
+
+    def test_a_commit_whose_run_was_replaced_was_tested_by_the_next_that_ran(self):
+        failed = [job("published-build", conclusion="failure")]
+        said, asked = self.after((12, 8, "cancelled"), (15, 9, "failure"), (30, 11, "success"), jobs=failed)
+        self.assertEqual(said, ci_gate.ON_MAIN_FAILED)
+        self.assertEqual(asked[1:], [
+            "https://api.example/repos/an/example/actions/workflows/55/runs"
+            "?branch=main&event=push&per_page=100&created=%3E%3D2026-12-24T18:10:00Z",
+            "https://api.example/repos/an/example/actions/runs/9/jobs?filter=latest&per_page=100"])
+        # An older run, listed because GitHub's filter goes by the second,
+        # did not have the commit in it.
+        said, asked = self.after((10, 6, "failure"), (15, 9, "success"), jobs=failed)
+        self.assertIn("/runs/9/jobs?", asked[-1])
+
+    def test_it_waits_for_that_run_and_no_other(self):
+        at_work = [job("published-build", "in_progress", None)]
+        self.assertEqual(self.after((12, 8, "cancelled"), (15, 9, None), jobs=at_work)[0], ci_gate.ON_MAIN_PENDING)
+        # One still waiting for its turn has listed no job at all.
+        self.assertEqual(self.after((15, 9, None), jobs=[])[0], ci_gate.ON_MAIN_PENDING)
+        # Later runs that go on do not matter once it has a verdict.
+        done = [job("published-build", conclusion="success")]
+        self.assertEqual(self.after((15, 9, "success"), (30, 11, None), jobs=done)[0], "success")
+
+    def test_a_commit_no_run_has_tested_is_no_excuse(self):
+        said, asked = self.after((12, 8, "cancelled"), jobs=[job("published-build", conclusion="failure")])
+        self.assertEqual((said, len(asked)), ("", 2))
+
+    def test_a_commit_with_a_verdict_of_its_own_asks_no_further(self):
+        for own in ("success", "failure", None):
+            with self.subTest(own=own):
+                _, asked = self.after((15, 9, "failure"), jobs=[job("published-build")], own=own)
+                self.assertEqual(len(asked), 2)
+                self.assertIn("/runs/7/jobs?", asked[1])
+
     def test_nothing_to_read_is_no_excuse(self):
         import urllib.error
         self.assertEqual(self.ask([self.a_run()], [job("published-build", conclusion="failure")], sha=""), ("", []))
