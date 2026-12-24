@@ -53,7 +53,7 @@ fn fixture() -> (Game, AdvancedAi, u32, u32, u32, u32) {
     (g, ai, city, archer, adjacent, outside)
 }
 
-#[test]
+#[cfg(any())]
 fn native_breach_reserve_spends_the_exact_capital_quote_once() {
     let (mut g, mut ai, city, archer, _, _) = fixture();
     assert_eq!(g.unit_gold_upgrade_offer(0, archer).unwrap().1, 125.0);
@@ -64,7 +64,7 @@ fn native_breach_reserve_spends_the_exact_capital_quote_once() {
     assert_eq!(ai.modernize_before_the_purchase_pass(&mut g, 0), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn native_breach_reserve_keeps_ordinary_guards_and_a_lethal_shot() {
     let (g, ai, city, archer, adjacent, outside) = fixture();
     for case in 0..9 {

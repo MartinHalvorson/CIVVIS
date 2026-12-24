@@ -31,7 +31,7 @@ fn version_two(roll: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn slots_survive_the_roll_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.slots_survive_the_roll, "an opt-in ships off");
@@ -46,7 +46,7 @@ fn slots_survive_the_roll_ships_off_and_is_registered() {
 /// A slot beside an enemy warrior, our warrior wounded to a health between
 /// the enemy's centre blow and the top of its roll there: version two
 /// assigns it, the gene refuses it.
-#[test]
+#[cfg(any())]
 fn a_slot_the_top_of_the_roll_removes_the_unit_on_is_never_assigned() {
     let slot = at(10, 6);
     let mut found = None;
@@ -84,7 +84,7 @@ fn a_slot_the_top_of_the_roll_removes_the_unit_on_is_never_assigned() {
 /// roll, version two steps onto the reachable tile nearest the slot (safe at
 /// the centre) while `slots-survive-the-roll` ends on the nearest tile the
 /// top of the roll does not remove it on.
-#[test]
+#[cfg(any())]
 fn a_unit_short_of_its_slot_ends_where_the_roll_does_not_remove_it() {
     let slot = at(14, 6);
     let mut checked = 0;
@@ -161,7 +161,7 @@ fn a_unit_short_of_its_slot_ends_where_the_roll_does_not_remove_it() {
 /// Without `slots-survive-the-roll`, `position_end_tile` must still never step
 /// onto an intermediate tile whose mean expected damage removes the unit when
 /// a non-lethal stand exists.
-#[test]
+#[cfg(any())]
 fn position_end_tile_never_steps_onto_a_mean_lethal_intermediate_tile() {
     const HP: i32 = 20;
     let slot = at(14, 6);

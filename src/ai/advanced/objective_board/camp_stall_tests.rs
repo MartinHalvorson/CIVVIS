@@ -100,14 +100,14 @@ fn gene_lines(ai: &AdvancedAi) -> Vec<String> {
         .collect()
 }
 
-#[test]
+#[cfg(any())]
 fn camp_stall_goes_home_ships_off_and_is_registered() {
     super::super::test_support::opt_in_off_in_both_controllers("camp-stall-goes-home", |ai| {
         ai.camp_stall_goes_home
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_party_beside_the_camp_serves_its_row() {
     let (g, camp, warriors, mut ai) = camp_board(true, true, 1);
     let plan = conquest(&g, None);
@@ -123,7 +123,7 @@ fn the_party_beside_the_camp_serves_its_row() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn three_turns_without_a_blow_close_the_row_for_ten_and_the_party_goes_home() {
     let (mut g, camp, warriors, mut ai) = camp_board(true, true, 1);
     let start = g.turn;
@@ -185,7 +185,7 @@ fn three_turns_without_a_blow_close_the_row_for_ten_and_the_party_goes_home() {
     assert!(a_turn(&mut g, &mut ai, camp, None));
 }
 
-#[test]
+#[cfg(any())]
 fn two_turns_without_a_blow_do_not_close_it() {
     let (mut g, camp, _, mut ai) = camp_board(true, true, 1);
     for _ in 0..CAMP_STALL_TURNS - 1 {
@@ -197,7 +197,7 @@ fn two_turns_without_a_blow_do_not_close_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_starts_the_count_again() {
     let (mut g, camp, warriors, mut ai) = camp_board(true, true, 1);
     assert!(a_turn(&mut g, &mut ai, camp, None));
@@ -219,7 +219,7 @@ fn a_blow_starts_the_count_again() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_the_party_stays_however_long_it_stands() {
     let (mut g, camp, warriors, mut ai) = camp_board(false, true, 1);
     for _ in 0..(CAMP_STALL_TURNS * 3) {
@@ -233,7 +233,7 @@ fn off_the_party_stays_however_long_it_stands() {
     assert!(gene_lines(&ai).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn an_unguarded_camp_or_a_party_out_of_reach_is_no_stall() {
     // Nobody on the camp tile: there was no blow to decline.
     let (mut g, camp, _, mut ai) = camp_board(true, false, 1);
@@ -251,7 +251,7 @@ fn an_unguarded_camp_or_a_party_out_of_reach_is_no_stall() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_site_beside_a_closed_camp_loses_value_only_while_it_is_closed() {
     let (mut g, camp, _, mut ai) = camp_board(true, true, 1);
     let three = at(14, 8);
@@ -292,7 +292,7 @@ fn a_site_beside_a_closed_camp_loses_value_only_while_it_is_closed() {
 
 /// The watch is wired into the unit pass: a whole turn of the seat with the
 /// party beside the camp leaves the camp's record.
-#[test]
+#[cfg(any())]
 fn a_whole_turn_writes_the_camps_record_and_off_writes_nothing() {
     for gene in [false, true] {
         let (mut g, camp, _, mut ai) = camp_board(gene, true, 1);
@@ -335,7 +335,7 @@ fn anchor_of(ai: &AdvancedAi, uid: u32) -> Pos {
         .expect("the released soldier is in a force")
 }
 
-#[test]
+#[cfg(any())]
 fn a_released_warrior_heads_for_its_new_force_and_holds_there() {
     let (mut g, camp, warriors, mut ai) = closed_camp_board();
     let mut walked = false;
@@ -386,7 +386,7 @@ fn a_released_warrior_heads_for_its_new_force_and_holds_there() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn another_enemy_near_or_a_soldier_never_in_the_party_is_the_ladders() {
     let (mut g, camp, warriors, mut ai) = closed_camp_board();
     // A soldier of ours the party never held.

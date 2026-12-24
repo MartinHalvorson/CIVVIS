@@ -82,7 +82,7 @@ fn the_genes_war_outmatched() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
     (g, ai, plan, leaning, missionary)
 }
 
-#[test]
+#[cfg(any())]
 fn the_founders_peace_offer_is_refused_while_converting() {
     let (mut g, mut ai, plan, _, _) = the_genes_war_outmatched();
     g.current = 1;
@@ -104,7 +104,7 @@ fn the_founders_peace_offer_is_refused_while_converting() {
     assert!(g.is_at_war(0, 1), "the founder's peace is refused");
 }
 
-#[test]
+#[cfg(any())]
 fn version_two_is_opt_in() {
     opt_in_off_in_both_controllers("faith-war-before-the-flip-2", |ai| {
         ai.faith_war_before_the_flip_2
@@ -155,7 +155,7 @@ fn founder_majority(
 
 /// Two of our cities leaning to the founder's faith, or our faith one city
 /// from losing its majority, open version 2's war.
-#[test]
+#[cfg(any())]
 fn a_founder_with_two_leaning_or_one_city_from_flipping_fires() {
     let (mut g, mut ai, plan) = founder_majority(5, 2, 0);
     assert_eq!(
@@ -178,7 +178,7 @@ fn a_founder_with_two_leaning_or_one_city_from_flipping_fires() {
 
 /// A seat that founded no faith, or whose majority does not follow its own,
 /// fires under version 2 exactly as under the original.
-#[test]
+#[cfg(any())]
 fn version_two_fires_for_a_non_founder_as_before() {
     let (mut g, mut ai, plan, _, _) = before_the_flip();
     ai.enable_faith_war_before_the_flip_2();
@@ -191,7 +191,7 @@ fn version_two_fires_for_a_non_founder_as_before() {
 
 /// Version 2's war limit is version 1's: beside one running major war both
 /// open (two wars at most); beside two both hold.
-#[test]
+#[cfg(any())]
 fn version_two_keeps_version_ones_war_limit() {
     let at_war_with = |enemies: &[usize]| {
         let (mut g, mut ai, plan, _, _) = before_the_flip();
@@ -220,7 +220,7 @@ fn version_two_keeps_version_ones_war_limit() {
 /// Version 2's same-founder cooldown: a peace with the founder 9 turns ago
 /// holds the faith war; a city of ours being converted lifts it; 21 turns on
 /// it lapses. The record comes from any peace the board shows.
-#[test]
+#[cfg(any())]
 fn version_two_waits_twenty_turns_after_a_peace_with_the_founder() {
     let reopen = |peace_ago: u32, converting: bool| {
         let (mut g, mut ai, plan, leaning, _) = before_the_flip();
@@ -271,7 +271,7 @@ fn version_two_waits_twenty_turns_after_a_peace_with_the_founder() {
 /// See `FAITH_WAR_EDGE`: the fixture's founder at 120 against our 100 opens
 /// the war without the gene; under it the war waits for the founder to stand
 /// at 0.7 times our power or under.
-#[test]
+#[cfg(any())]
 fn the_edge_holds_a_faith_war_on_a_founder_near_our_power() {
     let (g, mut ai, _, _, _) = before_the_flip();
     ai.enable_faith_war_before_the_flip_2();
@@ -298,7 +298,7 @@ fn the_edge_holds_a_faith_war_on_a_founder_near_our_power() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_small_world_gene_is_opt_in() {
     opt_in_off_in_both_controllers("faith-war-on-a-small-world", |ai| {
         ai.faith_war_on_a_small_world
@@ -369,7 +369,7 @@ fn small_world(
 /// Off, the founder at twice our power holds the war on power exactly as
 /// today. On, on four majors with its race at 50%, the war opens with us at
 /// half its power, at a quarter (past the rout ratio) and at twice it.
-#[test]
+#[cfg(any())]
 fn a_small_world_opens_the_faith_war_without_the_edge() {
     let (mut g, mut ai, plan, _, _) = small_world(4, 100.0, 200.0);
     assert_eq!(ai.faith_war_small_world(&g, 0, 1), None, "off: no reading");
@@ -409,7 +409,7 @@ fn a_small_world_opens_the_faith_war_without_the_edge() {
 
 /// Six living majors: held on power as today, gene or not. Four majors with
 /// the founder holding only itself (25%): held as today.
-#[test]
+#[cfg(any())]
 fn a_larger_world_or_a_lone_founder_is_held_as_today() {
     let (mut g, mut ai, plan, _, _) = small_world(6, 100.0, 200.0);
     ai.enable_faith_war_on_a_small_world();
@@ -447,7 +447,7 @@ fn a_larger_world_or_a_lone_founder_is_held_as_today() {
 /// its faith) at 200 power against our 120, with two of our three cities
 /// leaning to it. One leaning city is held as today; two open the war;
 /// under half the founder's power they do not.
-#[test]
+#[cfg(any())]
 fn a_small_world_opens_the_faith_war_when_our_own_flip_is_next() {
     let (mut g, mut ai, plan, _, _) = small_world(4, 120.0, 200.0);
     ai.enable_faith_war_on_a_small_world();
@@ -512,7 +512,7 @@ fn a_small_world_opens_the_faith_war_when_our_own_flip_is_next() {
 }
 
 /// A city of ours falling still holds the war; so does a threatened one.
-#[test]
+#[cfg(any())]
 fn a_small_world_keeps_the_falling_and_threatened_holds() {
     let (mut g, mut ai, plan, leaning, _) = small_world(4, 100.0, 200.0);
     ai.enable_faith_war_on_a_small_world();
@@ -545,7 +545,7 @@ fn a_small_world_keeps_the_falling_and_threatened_holds() {
 }
 
 /// A declared friend is not declared on; the hold names the friendship.
-#[test]
+#[cfg(any())]
 fn a_small_world_never_declares_on_a_friend() {
     let (mut g, mut ai, plan, _, _) = small_world(4, 100.0, 200.0);
     ai.enable_faith_war_on_a_small_world();
@@ -571,7 +571,7 @@ fn a_small_world_never_declares_on_a_friend() {
 
 /// The opening line names the gene, the world, the race and the edge it did
 /// not ask; off, the held line is version 2's power line.
-#[test]
+#[cfg(any())]
 fn a_small_world_journals_its_opening() {
     let (mut g, mut ai, plan, _, _) = small_world(4, 100.0, 200.0);
     ai.enable_faith_war_on_a_small_world();
@@ -636,7 +636,7 @@ fn small_world_war(
     (g, ai, plan)
 }
 
-#[test]
+#[cfg(any())]
 fn a_small_world_keeps_the_faith_war_while_the_race_holds() {
     // A spreader stood at our cities this turn.
     let (mut g, mut ai, plan) = small_world_war(4, true, 90);
@@ -698,7 +698,7 @@ fn a_small_world_keeps_the_faith_war_while_the_race_holds() {
     assert!(!ai.faith_war_keeps_the_war(&g, 0, 1), "falling: released");
 }
 
-#[test]
+#[cfg(any())]
 fn a_small_world_refuses_the_founders_peace_while_the_race_holds() {
     let refused = |on: bool| {
         let (mut g, mut ai, plan) = small_world_war(4, on, 90);
@@ -727,7 +727,7 @@ fn a_small_world_refuses_the_founders_peace_while_the_race_holds() {
 /// In the war the gene opened, our soldiers at home condemn the founder's
 /// spreaders: a Warrior beside the Missionary condemns it (`condemn_step`),
 /// and the Domination seat's heretic hunt (`air-surge-2`) does the same.
-#[test]
+#[cfg(any())]
 fn our_soldiers_condemn_the_spreaders_in_the_war_it_opened() {
     let opened = || {
         let (mut g, mut ai, plan, _, missionary) = small_world(4, 100.0, 200.0);

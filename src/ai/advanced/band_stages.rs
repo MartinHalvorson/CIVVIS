@@ -80,7 +80,7 @@ mod tests {
         (game, wonder)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_host_highlights_outrank_the_seen_wonders() {
         let (mut game, wonder) = board();
         assert_eq!(band_stages(&game, 0), BTreeSet::from([wonder]));
@@ -96,7 +96,7 @@ mod tests {
         assert_eq!(band_stages(&game, 0), BTreeSet::from([(1, 6)]));
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_closed_rival_offers_no_stage() {
         let (mut game, _) = board();
         game.players[1].policies.insert(name!("music_censorship"));

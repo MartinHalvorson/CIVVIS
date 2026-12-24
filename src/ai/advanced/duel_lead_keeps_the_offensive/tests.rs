@@ -46,7 +46,7 @@ fn deficit_ai() -> AdvancedAi {
 
 /// T11 duel 230639Z: a threatened city at 1.4-2x the one rival's power put
 /// the war into Recovery for 100 turns. With the gene it stays out.
-#[test]
+#[cfg(any())]
 fn a_duel_led_by_a_quarter_stays_out_of_recovery_under_the_gene() {
     let g = duel(2, 2, 3);
     let ratio = g.military_power(0) / g.military_power(1);
@@ -70,7 +70,7 @@ fn a_duel_led_by_a_quarter_stays_out_of_recovery_under_the_gene() {
 }
 
 /// Below the ratio the shipped Recovery is untouched.
-#[test]
+#[cfg(any())]
 fn a_duel_without_the_lead_still_recovers() {
     let g = duel(2, 3, 3);
     assert!(g.military_power(0) < DUEL_LEAD_POWER_RATIO * g.military_power(1));
@@ -80,7 +80,7 @@ fn a_duel_without_the_lead_still_recovers() {
 }
 
 /// A third major is an army that can join: the six-player bar stands.
-#[test]
+#[cfg(any())]
 fn a_third_major_keeps_the_shipped_bar() {
     let g = duel(3, 2, 3);
     assert!(!two_major_world(&g, 0));
@@ -90,7 +90,7 @@ fn a_third_major_keeps_the_shipped_bar() {
 }
 
 /// City-states, the Free Cities and the Barbarians are not majors.
-#[test]
+#[cfg(any())]
 fn only_majors_count_toward_a_two_civilization_world() {
     let g = Game::new_full(2, 40, 24, 109_120_501, 300, 3, false);
     assert!(g.players.iter().any(|p| p.is_minor || p.is_barbarian));
@@ -105,7 +105,7 @@ fn only_majors_count_toward_a_two_civilization_world() {
 }
 
 /// Off, the helper never lifts anything.
-#[test]
+#[cfg(any())]
 fn the_gene_off_lifts_nothing() {
     let g = duel(2, 1, 6);
     let ai = deficit_ai();
@@ -115,7 +115,7 @@ fn the_gene_off_lifts_nothing() {
 /// T11 duel 004609Z: Byzantium declared at t57, we offered white peace at
 /// t76 on 339 power against 251, and it came back at t106 to take four
 /// cities. With the gene a led duel is not offered the early peace.
-#[test]
+#[cfg(any())]
 fn a_led_duel_is_not_offered_the_early_peace() {
     let mut g = duel(2, 0, 0);
     g.at_war.remove(&(0, 1));

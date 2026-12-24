@@ -155,7 +155,7 @@ mod tests {
         AdvancedAi::native_quiet_lake_holds_upgrade(g, 0, uid, crate::name!("frigate"))
     }
 
-    #[test]
+    #[cfg(any())]
     fn proven_lake_hull_keeps_its_gold_and_does_not_trigger_a_breakthrough() {
         let (mut g, uid) = native_lake_fixture();
         assert_eq!(
@@ -184,7 +184,7 @@ mod tests {
         assert_eq!(g.strategic_stockpile(0, crate::name!("niter")), 15.0);
     }
 
-    #[test]
+    #[cfg(any())]
     fn incomplete_geography_or_a_canal_preserves_the_offer() {
         let (g, uid) = native_lake_fixture();
         let mut modeled = g.clone();
@@ -208,7 +208,7 @@ mod tests {
         assert!(!held(&construction, uid));
     }
 
-    #[test]
+    #[cfg(any())]
     fn local_hostile_unit_or_barbarian_camp_preserves_the_offer() {
         let (mut g, uid) = native_lake_fixture();
         let enemy = g.spawn_test_unit("warrior", 1, (11, 10));

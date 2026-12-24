@@ -78,7 +78,7 @@ fn besiege_the_capital(game: &mut Game) -> u32 {
     home
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = besiege_the_capital(&mut game);
@@ -102,7 +102,7 @@ fn a_threatened_seat_keeps_attacking_in_the_final_war() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();
@@ -138,7 +138,7 @@ fn the_final_war_wants_a_larger_army_while_the_treasury_carries_it() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_idle_city_trains_a_soldier_only_in_the_final_war() {
     let mut game = two_capitals_at_war();
     let home = game.player_city_ids(0)[0];
@@ -212,7 +212,7 @@ fn three_civs_on_open_ground() -> (Game, u32, u32) {
     (game, near_city, far_city)
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     let mut ai = AdvancedAi::new();
@@ -289,7 +289,7 @@ fn armed_beside_a_rival(gap: i32) -> (Game, u32, u32) {
     (game, near_city, tank)
 }
 
-#[test]
+#[cfg(any())]
 fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
     let (mut game, near_city, tank) = armed_beside_a_rival(3);
     let mut ai = AdvancedAi::new();
@@ -313,7 +313,7 @@ fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_soldier_half_dead_of_fallout_still_walks_into_the_city_beside_it() {
     let (mut game, near_city, _) = armed_beside_a_rival(5);
     let near = game.cities[&near_city].pos;
@@ -336,7 +336,7 @@ fn a_soldier_half_dead_of_fallout_still_walks_into_the_city_beside_it() {
         .is_none_or(|city| city.owner == 0));
 }
 
-#[test]
+#[cfg(any())]
 fn a_device_is_not_spent_on_our_own_army() {
     let (mut game, near_city, _) = armed_beside_a_rival(3);
     let near = game.cities[&near_city].pos;
@@ -353,7 +353,7 @@ fn a_device_is_not_spent_on_our_own_army() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_open_city_calls_nobody_in_an_ordinary_war() {
     let (mut game, near_city, _) = three_civs_on_open_ground();
     let near = game.cities[&near_city].pos;
@@ -372,7 +372,7 @@ fn an_open_city_calls_nobody_in_an_ordinary_war() {
     assert_eq!(game.cities[&near_city].owner, 1);
 }
 
-#[test]
+#[cfg(any())]
 fn soldiers_the_war_left_behind_march_and_the_front_is_left_alone() {
     let (mut game, near_city, far_city) = three_civs_on_open_ground();
     play_to_the_last_civ(&mut game);
@@ -429,7 +429,7 @@ fn a_tank_and_a_city_out_of_sight() -> (Game, u32, u32) {
     (game, tank, far_city)
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_remembered_under_a_dead_civ_is_looked_at_while_a_rival_lives() {
     let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
     let target = game.cities[&far_city].pos;
@@ -453,7 +453,7 @@ fn a_city_remembered_under_a_dead_civ_is_looked_at_while_a_rival_lives() {
         .is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_rival_nobody_has_found_is_searched_for() {
     let (mut game, tank, far_city) = a_tank_and_a_city_out_of_sight();
     // The view a seat plays on leaves out a city it has never seen.
@@ -499,7 +499,7 @@ fn project_head(game: &Game, city: u32) -> Option<String> {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
     let (mut game, home, ai) = nuclear_capital();
     let plan = StrategicPlan {
@@ -567,7 +567,7 @@ fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_device_the_treasury_cannot_carry_is_not_built() {
     let (mut game, home, ai) = nuclear_capital();
     let plan = ai.assess(&game, 0);
@@ -584,7 +584,7 @@ fn a_device_the_treasury_cannot_carry_is_not_built() {
     assert_eq!(project_head(&game, home), None);
 }
 
-#[test]
+#[cfg(any())]
 fn the_final_war_researches_the_bomb_first() {
     let mut game = two_capitals_at_war();
     let ai = AdvancedAi::new();

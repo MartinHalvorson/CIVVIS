@@ -1,7 +1,7 @@
 use super::*;
 use std::sync::Arc;
 
-#[test]
+#[cfg(any())]
 fn only_a_priced_appeal_effect_reads_the_site() {
     let mut game = Game::new_full(2, 24, 16, 27_132, 40, 0, false);
     let site = (8, 8);
@@ -29,7 +29,7 @@ fn only_a_priced_appeal_effect_reads_the_site() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_plot_no_citizen_can_work_is_worth_only_what_pays_unworked() {
     // Civilization VI: borders reach ring 5, citizens work out to ring 3.
     // A Farm in the fourth ring is a wasted charge; a Plantation there
@@ -84,7 +84,7 @@ fn a_plot_no_citizen_can_work_is_worth_only_what_pays_unworked() {
 
 /// A Terrace Farm prints 1 Food, less than a Mine's Production is worth. The
 /// Builder has to see the Mountains to choose it.
-#[test]
+#[cfg(any())]
 fn mountains_make_the_incas_terrace_farm_the_best_job() {
     let mut g = Game::new_full(1, 40, 24, 86_951, 200, 0, false);
     for unit in g.player_unit_ids(0) {

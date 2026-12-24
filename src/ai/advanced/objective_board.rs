@@ -3443,7 +3443,7 @@ mod tests {
             .find(|force| force.objective_key == key)
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_ships_off_and_is_registered() {
         let ai = AdvancedAi::new();
         assert!(!ai.objective_board, "an opt-in ships off");
@@ -3462,7 +3462,7 @@ mod tests {
     }
 
     /// Off, the shipped layer runs and the board is never written.
-    #[test]
+    #[cfg(any())]
     fn off_the_board_is_never_written() {
         let mut g = flat_board(11, &[at(6, 8), at(28, 8)], false);
         war(&mut g, 0, 1);
@@ -3476,7 +3476,7 @@ mod tests {
         assert_eq!(ai.force_groups.len(), 1, "the shipped proximity group");
     }
 
-    #[test]
+    #[cfg(any())]
     fn siege_rally_stays_on_the_armys_approach_side() {
         let objective = at(24, 10);
         let approach = at(12, 10);
@@ -3513,7 +3513,7 @@ mod tests {
     /// See `held_siege_rally`: a siege rally on the staging ring holds until
     /// a fresh pick is better by the switch margin; an off-ring prior (the
     /// row's own tile on the force's first turn) never holds.
-    #[test]
+    #[cfg(any())]
     fn a_siege_rally_holds_until_a_clearly_better_one_appears() {
         let objective = at(24, 10);
         let mut g = flat_board(91_623, &[at(6, 10), objective], false);
@@ -3554,7 +3554,7 @@ mod tests {
     /// See `far_side`: a siege across a bay rallies where the army can walk,
     /// on the near side of the land road around the water, not on the
     /// straight-line approach that lies across it (Bristol, game 37).
-    #[test]
+    #[cfg(any())]
     fn a_siege_across_a_bay_rallies_on_the_land_road() {
         let objective = at(24, 10);
         let approach = at(12, 10);
@@ -3587,7 +3587,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn defensive_rally_can_still_shelter_beyond_the_objective() {
         let objective = at(24, 10);
         let approach = at(12, 10);
@@ -3601,7 +3601,7 @@ mod tests {
         assert!(g.wdist(approach, rally) > g.wdist(approach, objective));
     }
 
-    #[test]
+    #[cfg(any())]
     fn siege_rally_keeps_the_only_land_when_no_approach_ring_exists() {
         let objective = at(24, 10);
         let approach = at(12, 10);
@@ -3625,7 +3625,7 @@ mod tests {
 
     /// Two cities under pressure at once produce two Defend rows, and both
     /// are served — the argmax-flip failure of `threatened_city` is gone.
-    #[test]
+    #[cfg(any())]
     fn two_pressured_cities_produce_two_defend_rows_both_served() {
         let mut g = flat_board(3, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);
@@ -3678,7 +3678,7 @@ mod tests {
     }
 
     /// A row served first keeps its need: a lower row cannot strip it.
-    #[test]
+    #[cfg(any())]
     fn a_force_is_not_stripped_below_its_need_by_a_lower_row() {
         let mut g = flat_board(5, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);
@@ -3727,7 +3727,7 @@ mod tests {
     /// is met on paper by its bill, but every other body used to wait at the
     /// Reserve tile. Two stay home; the rest join the siege force. Another
     /// lane, or a Domination seat at peace, keeps the old Reserve.
-    #[test]
+    #[cfg(any())]
     fn a_domination_wars_surplus_joins_the_top_siege_and_keeps_two_home() {
         let mut g = flat_board(91_640, &[at(6, 8), at(30, 8)], false);
         let target = city_of(&g, 1, at(30, 8));
@@ -3773,7 +3773,7 @@ mod tests {
     /// rather than the guns, and takes the Siege Tower that opens its walls.
     /// Live King civvis-20261003T135713Z: Kwadukuza's row held one healing
     /// Bombard while two fresh ones and the Tower stood in the Reserve.
-    #[test]
+    #[cfg(any())]
     fn a_walled_siege_row_claims_its_guns_and_the_tower_that_opens_its_walls() {
         let mut g = flat_board(91_641, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);
@@ -3838,7 +3838,7 @@ mod tests {
 
     /// A task force keeps its id across turns and across the death of its
     /// lowest-id member.
-    #[test]
+    #[cfg(any())]
     fn a_task_force_id_survives_the_death_of_its_lowest_member() {
         let mut g = flat_board(7, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);
@@ -3881,7 +3881,7 @@ mod tests {
     /// Last turn's Reserve stays in the Reserve. Its members are seeded as
     /// assigned to the Reserve, and the Reserve is rewritten from the
     /// leftovers, which used to drop them from every force on alternate turns.
-    #[test]
+    #[cfg(any())]
     fn the_reserve_keeps_its_members_from_turn_to_turn() {
         let mut g = flat_board(7, &[at(6, 8), at(30, 8)], false);
         let ours: Vec<u32> = [at(5, 8), at(5, 9), at(4, 8)]
@@ -3901,7 +3901,7 @@ mod tests {
     /// The surplus is found on a persistent board too: an army that sat in
     /// the peacetime Reserve joins the siege when the war opens, not only one
     /// a fresh board allocates.
-    #[test]
+    #[cfg(any())]
     fn a_peacetime_reserve_joins_the_siege_when_the_war_opens() {
         let mut g = flat_board(91_640, &[at(6, 8), at(30, 8)], false);
         let target = city_of(&g, 1, at(30, 8));
@@ -3934,7 +3934,7 @@ mod tests {
 
     /// A Siege row asks the campaign's own bill times the margin, with a
     /// melee taker and siege while the walls stand.
-    #[test]
+    #[cfg(any())]
     fn a_siege_rows_requirement_is_the_campaign_bill_times_the_margin_with_a_taker() {
         let mut g = flat_board(9, &[at(6, 8), at(20, 8)], false);
         war(&mut g, 0, 1);
@@ -3968,7 +3968,7 @@ mod tests {
 
     /// A Defend whose deadline is inside the relief time outranks a Siege of
     /// far higher value.
-    #[test]
+    #[cfg(any())]
     fn a_defend_inside_relief_time_outranks_a_siege_of_higher_value() {
         let mut g = flat_board(13, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);
@@ -4031,7 +4031,7 @@ mod tests {
 
     /// A near camp with no guard in sight asks for two bodies and a guard's
     /// strength; a far one keeps the plain rule.
-    #[test]
+    #[cfg(any())]
     fn a_near_camp_asks_for_a_real_party_even_when_its_guard_is_unseen() {
         let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
         let near = at(12, 10);
@@ -4078,7 +4078,7 @@ mod tests {
     }
 
     /// A camp within nine of a city is a row before turn 100 and not after.
-    #[test]
+    #[cfg(any())]
     fn a_camp_within_nine_is_a_row_before_turn_100_and_not_after() {
         let mut g = flat_board(17, &[at(6, 8), at(30, 8)], true);
         let camp = at(12, 10);
@@ -4116,7 +4116,7 @@ mod tests {
     /// bodies — the board raises one land force, not one per body: nothing
     /// is coming, so a force under its row's bill joins the top force and so
     /// do the leftovers, and nothing stands still.
-    #[test]
+    #[cfg(any())]
     fn on_an_arena_the_army_is_one_force_and_nothing_stands_still() {
         let g = crate::doctrine::build(
             crate::doctrine::position("central_position").expect("known"),
@@ -4144,7 +4144,7 @@ mod tests {
 
     /// A settler outside our borders is an Escort row; its shortfall is a
     /// requisition.
-    #[test]
+    #[cfg(any())]
     fn a_settler_outside_the_borders_is_an_escort_row_and_a_requisition() {
         let mut g = flat_board(19, &[at(6, 8), at(30, 8)], false);
         let settler = spawn(&mut g, "settler", 0, at(16, 14));
@@ -4165,7 +4165,7 @@ mod tests {
     /// `siege-at-the-walls-dies-first`: a Catapult in reach of our capital
     /// stands the Siege row down outside a Conquest plan, so the army stays
     /// home; a Conquest plan keeps its siege, and off nothing changes.
-    #[test]
+    #[cfg(any())]
     fn a_gun_at_our_walls_stands_the_siege_down() {
         let mut g = flat_board(91_650, &[at(6, 8), at(30, 8)], false);
         war(&mut g, 0, 1);

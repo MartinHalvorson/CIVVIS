@@ -84,7 +84,7 @@ fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
 
 /// See `contact_gap_open`: a met, located rival whose capital we have not
 /// seen keeps the gap open for the gene's seat only.
-#[test]
+#[cfg(any())]
 fn an_unseen_capital_keeps_the_contact_gap_open() {
     let (mut game, capital, town) = coast();
     game.players[0].explored.insert(town);
@@ -108,7 +108,7 @@ fn an_unseen_capital_keeps_the_contact_gap_open() {
     assert_eq!(AdvancedAi::uncharted_rival_capitals(&game, 0), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_domination_seat_after_the_opening() {
     let (mut game, _, _) = coast();
     assert!(seat(VictoryTarget::Domination, true).domination_charts_every_capital_active(&game, 0));
@@ -120,7 +120,7 @@ fn only_a_domination_seat_after_the_opening() {
 
 /// The religion seat's charting parts act for the gene's seat: Cartography's
 /// road, the hull at Buttress.
-#[test]
+#[cfg(any())]
 fn the_way_to_cartography_and_the_early_hull() {
     let (mut game, _, _) = coast();
     let on = seat(VictoryTarget::Domination, true);

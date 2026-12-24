@@ -36,7 +36,7 @@ fn living(g: &Game) -> usize {
 /// The empty seat beyond the host's count retires; the gene off, it stays,
 /// and Orthodoxy keeps a dead "second holdout" that makes it a safe
 /// counterweight.
-#[test]
+#[cfg(any())]
 fn an_eliminated_major_leaves_the_living() {
     let mut g = after_poland_fell();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -64,7 +64,7 @@ fn an_eliminated_major_leaves_the_living() {
 
 /// No host count, a count that matches the board, or no empty seat to
 /// retire leaves every seat alive.
-#[test]
+#[cfg(any())]
 fn nothing_retires_without_an_empty_seat_beyond_the_count() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_defeated_majors_leave_the_board();

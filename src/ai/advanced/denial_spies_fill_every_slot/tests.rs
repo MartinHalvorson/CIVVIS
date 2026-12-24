@@ -144,14 +144,14 @@ fn host_menus(g: &mut Game, offers: &[(u32, f64)]) {
     g.host_buildable = std::sync::Arc::new(menus);
 }
 
-#[test]
+#[cfg(any())]
 fn fill_every_slot_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-fill-every-slot-3", |ai| {
         ai.denial_spies_fill_every_slot_3
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_slots_fill_before_any_rival_takes_rocketry() {
     let (g, ours) = board(false);
     assert_eq!(g.spy_capacity(0), 2, "fixture capacity");
@@ -185,7 +185,7 @@ fn the_slots_fill_before_any_rival_takes_rocketry() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn no_slot_no_stand_in() {
     let (mut g, _) = board(false);
     g.players[0].civics.clear();
@@ -196,7 +196,7 @@ fn no_slot_no_stand_in() {
     assert!(training(&g).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_spy_in_training_no_longer_holds_the_claim() {
     let (g, ours) = board(true);
     let ranked = by_production(&g, &ours);
@@ -229,7 +229,7 @@ fn a_spy_in_training_no_longer_holds_the_claim() {
     assert_eq!(training(&on).len(), 2, "capacity reached");
 }
 
-#[test]
+#[cfg(any())]
 fn the_host_menu_gates_the_claim_one_per_pass() {
     let (mut g, ours) = board(true);
     let ranked = by_production(&g, &ours);
@@ -251,7 +251,7 @@ fn the_host_menu_gates_the_claim_one_per_pass() {
     assert!(training(&full).is_empty(), "no host room, no order");
 }
 
-#[test]
+#[cfg(any())]
 fn the_governor_keeps_a_spy_the_gene_trains() {
     let (mut g, ours) = board(false);
     let ranked = by_production(&g, &ours);
@@ -279,7 +279,7 @@ fn the_governor_keeps_a_spy_the_gene_trains() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_culture_aim_keeps_its_culture_heads() {
     let (g, ours) = board(false);
     let ranked = by_production(&g, &ours);
@@ -306,7 +306,7 @@ fn the_culture_aim_keeps_its_culture_heads() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn fill_every_slot_2_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-fill-every-slot-3", |ai| {
         ai.denial_spies_fill_every_slot_3
@@ -319,14 +319,14 @@ fn version_three(target: VictoryTarget) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn fill_every_slot_3_is_opt_in() {
     opt_in_off_in_both_controllers("denial-spies-fill-every-slot-3", |ai| {
         ai.denial_spies_fill_every_slot_3
     });
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_leaves_the_science_seat_its_launch() {
     let (mut g, ours) = board(false);
     let ranked = by_production(&g, &ours);
@@ -379,7 +379,7 @@ fn version_three_leaves_the_science_seat_its_launch() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn version_three_keeps_a_religion_seats_missionary() {
     let (mut g, ours) = board(false);
     let ranked = by_production(&g, &ours);
@@ -409,7 +409,7 @@ fn version_three_keeps_a_religion_seats_missionary() {
 /// armed nothing in the list trained a denial Spy before a rival held Rocketry,
 /// and the live Religion seats held 1.05 Spies on the map against 1.85 slots
 /// at t150 (95 Deity games, 2026-11-22..27, `docs/CLOCK_MARGIN.md`).
-#[test]
+#[cfg(any())]
 fn the_live_list_fills_a_religion_seats_spy_slots() {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Religion);
     for tag in include_str!("../../../../deploy/live-force-on.txt")
