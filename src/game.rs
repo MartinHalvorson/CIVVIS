@@ -596,6 +596,9 @@ pub use fires::{Fire, FireKind};
 /// Black swans: events nothing in the world saw coming, struck by hand, and
 /// what of them goes on turn after turn. See `game/black_swan.rs`.
 mod black_swan;
+/// The follower beliefs India gains from religions that are not a city's
+/// majority. See `game/follower_beliefs.rs`.
+mod follower_beliefs;
 /// What a nuclear detonation does to one tile of ground. See
 /// `game/nuclear_blast.rs`.
 mod nuclear_blast;
@@ -666,6 +669,9 @@ mod trade_routes;
 /// queues, and fallout damage. See `game/turn.rs`.
 mod turn;
 pub(crate) use turn::TurnUnitLandMilitary;
+/// What a unique unit fights with beside its numbers. See
+/// `game/unit_abilities.rs`.
+mod unit_abilities;
 /// Unit upgrades: the upgrade graph, prices, host refusals, and upgrading.
 /// See `game/unit_upgrades.rs`.
 mod unit_upgrades;
@@ -2682,6 +2688,7 @@ pub(crate) struct UnitPowerTable {
     /// [`Game::military_power`]).
     military_strength: Vec<f64>,
     is_land: Vec<bool>,
+    ability: Vec<Option<unit_abilities::UnitAbility>>,
     pub(in crate::game) combat: combat::CombatRuleTables,
     defend_promo_slot: Vec<u8>,
     defend_promo_rows: Vec<[f64; 4]>,
@@ -2697,17 +2704,25 @@ impl UnitPowerTable {
         rules.unit_power_table.get_or_init(|| Self::build(rules))
     }
 
+    #[inline]
+    pub(in crate::game) fn ability_of(&self, kind: Name) -> Option<unit_abilities::UnitAbility> {
+        self.ability.get(kind.id() as usize).copied().flatten()
+    }
+
     fn build(rules: &Rules) -> Self {
         let mut strength = Vec::new();
         let mut military_strength = Vec::new();
         let mut is_land = Vec::new();
+        let mut ability = Vec::new();
         for (&name, spec) in &rules.units {
             let id = name.id() as usize;
             if id >= strength.len() {
                 strength.resize(id + 1, 0.0);
                 military_strength.resize(id + 1, 0.0);
                 is_land.resize(id + 1, true);
+                ability.resize(id + 1, None);
             }
+            ability[id] = unit_abilities::UnitAbility::of_kind(name.as_str());
             strength[id] = spec.strength;
             military_strength[id] = Game::unit_military_strength(spec);
             is_land[id] = !matches!(spec.domain.as_deref(), Some("sea" | "air"));
@@ -2763,6 +2778,7 @@ impl UnitPowerTable {
             strength,
             military_strength,
             is_land,
+            ability,
             combat,
             defend_promo_slot,
             defend_promo_rows,

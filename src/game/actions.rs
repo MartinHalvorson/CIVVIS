@@ -2187,8 +2187,7 @@ impl Game {
     }
 
     pub(super) fn consume_unit_attack(&mut self, uid: u32) {
-        let move_after =
-            self.promotion_effect(&self.units[&uid], crate::name!("move_after_attack")) > 0.0;
+        let move_after = self.moves_after_attacking(&self.units[&uid]);
         let unit = self.units.get_mut(&uid).unwrap();
         unit.attacks_left = (unit.attacks_left - 1).max(0);
         if unit.attacks_left == 0 && !move_after {
@@ -4516,7 +4515,10 @@ impl Game {
 
     pub(super) fn air_matchup_bonus(&self, unit: &Unit, opponent: &Unit) -> f64 {
         match self.rules.units[opponent.kind].promotion_class.as_str() {
-            "air_fighter" => self.promotion_effect(unit, crate::name!("vs_air_fighter")),
+            "air_fighter" => {
+                self.promotion_effect(unit, crate::name!("vs_air_fighter"))
+                    + self.ability_against_fighter(unit)
+            }
             "air_bomber" => self.promotion_effect(unit, crate::name!("vs_air_bomber")),
             _ => 0.0,
         }
@@ -5732,12 +5734,11 @@ impl Game {
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
         let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && religion.is_some_and(|religion| {
-                self.religion_belief_effect(
-                    religion,
-                    crate::name!("faith_purchase_science_culture_buildings"),
-                ) > 0.0
-            })
+            && {
+                let effect = crate::name!("faith_purchase_science_culture_buildings");
+                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
+                    || self.minority_follower_belief_effect(city, effect) > 0.0
+            }
             && self.can_produce(pid, cid, &item);
         let worship = worship
             && spec
@@ -6086,7 +6087,7 @@ impl Game {
                 }
                 Action::Attack { unit, .. } | Action::Ranged { unit, .. } => {
                     if let Some(u) = self.units.get(unit) {
-                        if self.promotion_effect(u, crate::name!("move_after_attack")) <= 0.0 {
+                        if !self.moves_after_attacking(u) {
                             sim_moves.insert(*unit, 0.0);
                         }
                     }
@@ -6526,7 +6527,8 @@ impl Game {
         let defender = self.units[&defender_id].clone();
         self.record_war_unit_participation(&defender, pid);
         let defense = effective_strength(
-            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false),
+            self.unit_strength(&defender, true) + self.ranged_defense_bonus(&defender, false)
+                - self.enemy_beside_penalty(&defender),
             defender.hp,
         ) + self.tile_defense_bonus(target);
         let emergency_bonus = self.players[pid]

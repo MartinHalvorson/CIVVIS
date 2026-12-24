@@ -37,6 +37,8 @@ impl EmbarkUnitMeta {
     const OLIGARCHY_APPLIES: u8 = 1 << 2;
     const RELIGIOUS_EXEMPT: u8 = 1 << 3;
     const MONGOLIAN_CAVALRY: u8 = 1 << 4;
+    /// `SAMURAI_NO_REDUCTION_DAMAGE`: wounds take nothing off its strength.
+    const NO_WOUNDED_PENALTY: u8 = 1 << 5;
 }
 
 type CivCombatSpecial = (Box<str>, u8, f64);
@@ -134,6 +136,14 @@ impl EmbarkUnitTables {
             ) || name == keshig
             {
                 flags |= EmbarkUnitMeta::MONGOLIAN_CAVALRY;
+            }
+            if spec
+                .effects
+                .get_name(names.no_wounded_penalty)
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                flags |= EmbarkUnitMeta::NO_WOUNDED_PENALTY;
             }
             let slot = unit_meta.len() as u16;
             unit_slot[name.id() as usize] = slot;
@@ -1079,6 +1089,7 @@ impl Game {
     fn wounded_combat_recovery_bonus(
         &self,
         u: &Unit,
+        meta: EmbarkUnitMeta,
         owner: &Player,
         tables: &EmbarkUnitTables,
         names: &EmbarkationNames,
@@ -1088,12 +1099,13 @@ impl Game {
     ) -> f64 {
         let mut bonus = 0.0;
         let wounded_penalty = super::wounded_penalty(u.hp);
-        if !u.promotions.is_empty()
-            && EmbarkUnitTables::promo_sum(
-                &tables.promo_no_wounded_penalty,
-                tables.promo_no_wounded_mask,
-                &u.promotions,
-            ) > 0.0
+        if (meta.flags & EmbarkUnitMeta::NO_WOUNDED_PENALTY) != 0
+            || (!u.promotions.is_empty()
+                && EmbarkUnitTables::promo_sum(
+                    &tables.promo_no_wounded_penalty,
+                    tables.promo_no_wounded_mask,
+                    &u.promotions,
+                ) > 0.0)
         {
             bonus += wounded_penalty;
         }
@@ -1107,7 +1119,8 @@ impl Game {
             } else {
                 self.policy_effect(u.owner, names.wounded_penalty_reduction_pct)
             };
-            bonus += wounded_penalty * reduction / 100.0;
+            // No recovery gives back more than the wounds took.
+            bonus = (bonus + wounded_penalty * reduction / 100.0).min(wounded_penalty);
         }
         bonus
     }
@@ -1284,7 +1297,7 @@ impl Game {
         if owner_is_minor || u.levied_from.is_some() {
             s += self.minor_or_levied_combat_strength_bonus(u, owner, tables);
         }
-        s += self.leader_unit_strength(u) + self.commander_strength(u);
+        s += self.leader_unit_strength(u) + self.commander_strength(u) + self.ability_strength(u);
         if !owner.strategic_resource_shortages.is_empty() {
             if let Some(resource) = maintenance_resource {
                 s -= self.strategic_shortage_penalty(u.owner, resource) as f64;
@@ -1300,6 +1313,7 @@ impl Game {
         if u.hp < 100 || tracing_policies {
             s += self.wounded_combat_recovery_bonus(
                 u,
+                meta,
                 owner,
                 tables,
                 names,
