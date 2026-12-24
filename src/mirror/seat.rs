@@ -378,7 +378,7 @@ pub(super) fn apply_player_religion(
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| seat)
             .collect::<Vec<_>>();
         for seat in &foreign_seats {
@@ -431,7 +431,7 @@ pub(super) fn apply_player_religion(
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| seat)
             .collect();
         let mut translated: Vec<(String, Option<usize>, Vec<String>)> = Vec::new();

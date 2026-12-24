@@ -141,9 +141,7 @@ impl AdvancedAi {
         let best = g
             .players
             .iter()
-            .filter(|player| {
-                player.id != pid && player.alive && !player.is_minor && !player.is_barbarian
-            })
+            .filter(|player| player.id != pid && player.alive && player.is_major())
             .map(|player| culture_per_turn(player.id))
             .fold(0.0_f64, f64::max);
         let culture = culture_shortfall_from(culture_per_turn(pid), best);

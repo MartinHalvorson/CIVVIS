@@ -795,7 +795,7 @@ impl Game {
             > self
                 .players
                 .iter()
-                .filter(|player| !player.is_minor && !player.is_barbarian && player.id != pid)
+                .filter(|player| player.is_major() && player.id != pid)
                 .map(|player| self.envoys_at(player.id, minor))
                 .max()
                 .unwrap_or(0);
@@ -938,8 +938,7 @@ impl Game {
                 self.cities.values().any(|enemy| {
                     enemy.owner != pid
                         && self.players[enemy.owner].alive
-                        && !self.players[enemy.owner].is_minor
-                        && !self.players[enemy.owner].is_barbarian
+                        && self.players[enemy.owner].is_major()
                         && self.is_at_war(pid, enemy.owner)
                         && self.wdist(city.pos, enemy.pos) <= 6
                 })
@@ -1147,7 +1146,7 @@ impl Game {
         let rival = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+            .filter(|p| p.is_major() && p.id != pid)
             .map(|p| self.envoys_at(p.id, minor))
             .max()
             .unwrap_or(0);

@@ -31,6 +31,7 @@ import threading
 import termios
 import time
 
+from _common import sha256_file
 from civ6_decision_trace import read_snapshot_prefix
 from civ6_decision_trace import captured_input, exact_fact, validate_input_capture
 from native_city_route_replay import actionable_orders, control_payload, frame_key, request_identity_errors
@@ -38,14 +39,6 @@ from native_city_route_replay import actionable_orders, control_payload, frame_k
 
 def sha(data):
     return hashlib.sha256(data).hexdigest()
-
-
-def _file_sha(path):
-    digest = hashlib.sha256()
-    with path.open("rb") as stream:
-        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
-            digest.update(chunk)
-    return digest.hexdigest()
 
 
 def _clonefile(source, destination):
@@ -93,13 +86,13 @@ def share_verified_capture_extents(directory, sealed_directories):
             info = regular(path)
             if info is None or not (matches := sources.get((info.st_dev, info.st_size))):
                 continue
-            original = _file_sha(path)
-            source = next((p for p in matches if p != path and _file_sha(p) == original), None)
+            original = sha256_file(path)
+            source = next((p for p in matches if p != path and sha256_file(p) == original), None)
             if source is None:
                 continue
             with tempfile.TemporaryDirectory(prefix=".replay-clone-", dir=path.parent) as tmp:
                 replacement = Path(tmp) / path.name
-                if (not _clonefile(source, replacement) or _file_sha(replacement) != original
+                if (not _clonefile(source, replacement) or sha256_file(replacement) != original
                         or fingerprint(path.lstat()) != fingerprint(info)):
                     continue
                 shutil.copystat(path, replacement)

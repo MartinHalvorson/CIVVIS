@@ -75,8 +75,7 @@ impl AdvancedAi {
         let city = plan.target_city.and_then(|cid| g.cities.get(&cid))?;
         let owner = g.players.get(city.owner)?;
         if city.owner == pid
-            || owner.is_minor
-            || owner.is_barbarian
+            || !owner.is_major()
             || !owner.alive
             || !(g.is_at_war(pid, city.owner)
                 || (plan.strategy == GrandStrategy::Conquest

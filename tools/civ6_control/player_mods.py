@@ -38,7 +38,6 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import hashlib
 import os
 import re
 import shutil
@@ -51,6 +50,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import civ6_env as env  # noqa: E402
+from civ6_control.mod_folders import content_digest, enabled_by_default  # noqa: E402
 
 #: Environment variable overriding where downloaded player mods are cached.
 HOME_ENV = "CIVVIS_PLAYER_MODS_DIR"
@@ -156,8 +156,6 @@ STANDARD_UI_NAMES: tuple[str, ...] = tuple(mod.name for mod in STANDARD_UI_MODS)
 BBS_NAME = BBS_MOD.name
 
 _MOD_ID = re.compile(r'<Mod\s+[^>]*\bid="([^"]+)"', re.I)
-_PROPERTIES = re.compile(r"<Properties>", re.I)
-_ENABLED = re.compile(r"\s*<EnabledByDefault>[^<]*</EnabledByDefault>", re.I)
 _INGAME_END = re.compile(r"</InGameActions>", re.I)
 _FILES_END = re.compile(r"</Files>", re.I)
 
@@ -277,17 +275,6 @@ def read_mod_id(root: Path) -> str | None:
     return match.group(1).strip() if match else None
 
 
-def enabled_by_default(modinfo: str) -> str:
-    """Return `modinfo` with `<EnabledByDefault>1</EnabledByDefault>` in the
-    mod's own (first) `<Properties>` block."""
-    text = _ENABLED.sub("", modinfo, count=1)
-    match = _PROPERTIES.search(text)
-    if match is None:
-        raise ValueError("the modinfo has no <Properties> block")
-    return (text[:match.end()] + "\n\t\t<EnabledByDefault>1</EnabledByDefault>"
-            + text[match.end():])
-
-
 def prepare_modinfo(name: str, modinfo: str) -> str:
     """Prepare a copied companion `.modinfo` for automatic Hot Seat loading.
 
@@ -313,17 +300,6 @@ def add_exports(name: str, copy: Path) -> None:
     """The files `prepare_modinfo` names that the mod does not ship itself."""
     if name == "sukritact-simple-ui" and (copy / SUKRITACT_BANNER).is_file():
         shutil.copyfile(copy / SUKRITACT_BANNER, copy / SUKRITACT_BANNER_EXPORT)
-
-
-def content_digest(root: Path) -> str:
-    """Stable sha256 over relative path and file digests."""
-    digest = hashlib.sha256()
-    paths = sorted(path.relative_to(root).as_posix()
-                   for path in root.rglob("*") if path.is_file())
-    for rel in paths:
-        file_hash = hashlib.sha256((root / rel).read_bytes()).hexdigest()
-        digest.update(rel.encode() + b"\0" + file_hash.encode() + b"\n")
-    return digest.hexdigest()
 
 
 def _is_civvis_managed_path(path: str) -> bool:

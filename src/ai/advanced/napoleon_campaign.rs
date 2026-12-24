@@ -193,11 +193,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(move |other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.has_met(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.has_met(pid, other.id)
             })
             .map(|other| other.id)
     }

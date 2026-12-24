@@ -147,8 +147,7 @@ impl AdvancedAi {
         let other = g.players.get(target)?;
         (target != pid
             && other.alive
-            && !other.is_minor
-            && !other.is_barbarian
+            && other.is_major()
             && g.has_met(pid, target)
             && !g.is_at_war(pid, target)
             && !g.are_friends(pid, target)
@@ -199,7 +198,7 @@ impl AdvancedAi {
         }
         g.players
             .iter()
-            .filter(|p| p.id != pid && p.id != target && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != pid && p.id != target && p.alive && p.is_major())
             .filter(|p| {
                 g.player_city_ids(p.id).into_iter().any(|cid| {
                     g.cities.get(&cid).is_some_and(|city| {
@@ -385,7 +384,7 @@ impl AdvancedAi {
             let rival = g
                 .players
                 .iter()
-                .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid)
+                .filter(|p| p.is_major() && p.id != pid)
                 .map(|p| g.envoys_at(p.id, minor))
                 .max()
                 .unwrap_or(0);

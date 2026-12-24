@@ -28,11 +28,7 @@ impl AdvancedAi {
             else {
                 continue;
             };
-            let major = |seat: usize| {
-                g.players
-                    .get(seat)
-                    .is_some_and(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
-            };
+            let major = |seat: usize| g.players.get(seat).is_some_and(|p| p.is_major());
             if victim == opponent
                 || !major(victim)
                 || !major(opponent)

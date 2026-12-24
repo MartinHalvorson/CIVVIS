@@ -1132,11 +1132,7 @@ fn tourism_trade_route(g: &Game, source: usize, target: usize) -> bool {
 /// `stalled`, one past the ETA it was priced at is `late`.
 fn commitment_totals(g: &Game, ais: &[AdvancedAi]) -> CommitmentCensus {
     let mut census = CommitmentCensus::default();
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         if let Some(ai) = ais.get(player.id) {
             census.absorb(&ai.commitment_census());
         }
@@ -1154,11 +1150,7 @@ fn audit_strategy_mix(g: &Game, ais: &[AdvancedAi], found: &mut Findings) {
         ("conquest", 0),
         ("recovery", 0),
     ];
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         let Some(census) = ais.get(player.id).map(|ai| ai.strategy_census()) else {
             continue;
         };
@@ -1203,7 +1195,7 @@ fn audit_tourism(g: &Game, found: &mut Findings) {
     let majors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.alive && p.is_major())
         .map(|p| p.id)
         .collect();
     if majors.len() < 2 {

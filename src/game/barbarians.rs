@@ -610,7 +610,7 @@ impl Game {
         let majors: Vec<&Player> = self
             .players
             .iter()
-            .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.alive && p.is_major())
             .collect();
         let field = &self.barbarian_spec().barb_field_techs;
         let online_turn = self.turn * 50 / self.game_speed.cost_percent().max(1);

@@ -1059,9 +1059,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[hostile.kind];
             if hostile.owner == pid
                 || !owner.alive
-                || owner.is_minor
-                || owner.is_barbarian
-                || owner.is_free_city
+                || !owner.is_major()
                 || !g.is_at_war(pid, hostile.owner)
                 || spec.class != "military"
                 || spec.domain.as_deref() == Some("air")
