@@ -947,8 +947,9 @@ python3 tools/civvis_collab.py audit
 ```
 
 `collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it uses every core, and takes
-file names or globs when you want only part of it:
+suite locally before you push a tooling change; it runs six files at a time
+(every core on a hosted runner), and takes file names or globs when you want
+only part of it:
 
 ```bash
 python3 tools/run_tool_tests.py
