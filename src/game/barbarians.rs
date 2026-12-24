@@ -12,6 +12,10 @@
 
 use super::*;
 
+mod camp_recruits;
+mod raids;
+pub use raids::BarbRaidStage;
+
 /// `TRIBE_CAVALRY`'s `ResourceRange` in `Barbarians.xml`.
 const BARBARIAN_CAVALRY_RESOURCE_RANGE: i32 = 3;
 
@@ -104,9 +108,10 @@ impl Game {
     /// plot, so the world sat at its ceiling: 17.8 camps standing on turn 40 of
     /// a six-player Small game at King, 1.04 known per 100 explored land tiles.
     /// Forty-four live King games know 0.39 there. `BARBARIAN_CAMP_PLOT_DRAWS`
-    /// is fitted to them: at turns 20, 40 and 60 the live figure is 0.49, 0.39
-    /// and 0.29; two draws give 0.37, 0.36 and 0.28, one draw 0.34, 0.31 and
-    /// 0.20. Unconditional: a simulator gap, not a strategy.
+    /// is fitted to new camps seen near our cities rather than to camps known:
+    /// simulated camps stand about twice as long as live ones, so the count of
+    /// those known asks for too few new ones. `docs/FIDELITY.md`, "A Barbarian
+    /// raid ends", has both. Unconditional: a simulator gap, not a strategy.
     fn spawn_camp(&mut self) {
         let plots = self.map.tiles.len();
         let drawn: [usize; BARBARIAN_CAMP_PLOT_DRAWS] =
@@ -367,23 +372,6 @@ impl Game {
                 self.resolve_entered_units(unit, prize);
                 continue;
             }
-            // A reported target is one raid, not a permanent alarm. The Scout
-            // waits beside its camp while that party is raised, then goes back
-            // out after the alert has expired. Without this hold it could see
-            // the same city again on the next turn and renew the wave forever.
-            if self
-                .barb_alerted_until
-                .get(&home)
-                .is_some_and(|until| *until > self.turn)
-            {
-                self.barb_scout_targets.remove(&unit);
-                if self.wdist(position, home) > 1 {
-                    if let Some(step) = self.route_step(unit, home, 1) {
-                        self.relocate(unit, step);
-                    }
-                }
-                continue;
-            }
             if !self.barb_scout_targets.contains_key(&unit) {
                 let visible = self.unit_visible_tiles(unit);
                 // ★★★★★ A SETTLER WALKING PAST A CAMP WAS NOT A SIGHTING, SO
@@ -435,10 +423,12 @@ impl Game {
             }
             if let Some(target) = self.barb_scout_targets.get(&unit).copied() {
                 if self.wdist(position, home) <= 1 {
-                    self.barb_alerted_until
-                        .insert(home, self.turn + BARBARIAN_SCOUT_ALERT_TURNS);
+                    // A raid keeps the target it set out for. News that comes
+                    // in during one waits at the camp until it is over.
+                    if self.barb_alerted_until.contains_key(&home) {
+                        continue;
+                    }
                     self.barb_camp_targets.insert(home, target);
-                    self.barb_camps.insert(home, self.turn + 1);
                     self.barb_scout_targets.remove(&unit);
                     continue;
                 }
@@ -803,10 +793,8 @@ impl Game {
             Some(p) => p,
             None => return,
         };
-        self.barb_alerted_until
-            .retain(|camp, until| self.barb_camps.contains_key(camp) && *until > self.turn);
-        self.barb_camp_targets
-            .retain(|camp, _| self.barb_alerted_until.contains_key(camp));
+        self.advance_barbarian_raids();
+        self.barbarian_camps_recruit(bpid);
         self.barb_naval_camps
             .retain(|camp| self.barb_camps.contains_key(camp));
         self.barb_camp_guards.retain(|camp, guard| {
@@ -848,12 +836,7 @@ impl Game {
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
         self.replace_barbarian_scouts(bpid, &camps);
         for (pos, nxt) in camps {
-            let alerted = self
-                .barb_alerted_until
-                .get(&pos)
-                .is_some_and(|until| *until > self.turn)
-                && self.barb_camp_targets.contains_key(&pos);
-            if self.turn < nxt || !alerted {
+            if self.turn < nxt || !self.barbarian_raid_gathers(pos) {
                 continue;
             }
             let party: Vec<u32> = self
@@ -884,18 +867,7 @@ impl Game {
                 // from Immortal, so the top band assembles forces twice as
                 // often as well as fielding bigger ones.
                 let wait = (2.0 * spawn_scale).round().max(1.0) as u32;
-                // One report raises one party. Once it is complete the camp is
-                // done until the alert has run out, so a raider that dies is
-                // not raised again behind it: live soldiers near our cities
-                // come 2.7 to a wave. Refilled for the whole alert they came
-                // 4.0 to a wave, and one party a report makes it 3.2.
-                let next = if party.len() + 1 >= force_size {
-                    self.barb_alerted_until.get(&pos).copied()
-                } else {
-                    None
-                };
-                self.barb_camps
-                    .insert(pos, next.unwrap_or(self.turn + wait));
+                self.barb_camps.insert(pos, self.turn + wait);
             }
         }
     }

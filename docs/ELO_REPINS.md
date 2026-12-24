@@ -3152,3 +3152,31 @@ The engine before this change measures **16,419 decisions /
 `0xb7d4_f3f4_3951_5959`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v90 (2026-12-24) — closed borders and embarked units move as live ones do
+
+A rules correction (`src/game/movement.rs`). Closing borders move a unit to the
+nearest plot it may stand on, not home first, and Mathematics speeds up ships
+only, not embarked land units. The anchor's units cross the same borders and
+seas.
+
+The engine before this change measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The corrected engine measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v91 (2026-12-24) — a Barbarian raid ends
+
+A rules correction (`src/game/barbarians/raids.rs`, `camp_recruits.rs`). A
+raiding party gathers once, marches, pillages for ten turns and goes home, and a
+camp raids again only when it is bold enough. Between raids a camp raises a spare
+soldier on its tribe's clock. A try for a new camp draws six plots rather than
+two, and a lost Scout is replaced one turn in five rather than eight. The counts
+behind it are in `docs/FIDELITY.md`. The anchor's seats meet shorter raids.
+
+The engine before this change measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
