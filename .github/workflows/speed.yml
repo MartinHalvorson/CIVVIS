@@ -226,7 +226,18 @@ jobs:
             --noise-floor 1.0 \
             --ledger-machine github-ubuntu-latest \
             --acknowledge-env PR_BODY \
+            --passed target/paired-cost-passed.json \
             --budget 8
+
+      # A later push with the same engine change reads this and measures
+      # nothing (`tools/engine_change.py`). There is a file only when the run
+      # was within its budget: a red run and an acknowledged cost leave none.
+      - name: Keep the reading for the next push of this change
+        if: steps.scope.outputs.measure == 'true' && hashFiles('target/paired-cost-passed.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: target/paired-cost-passed.json
+          key: paired-cost-passed-${{ steps.scope.outputs.change }}
 
   # The baseline's binary, built while `paired-cost` builds the
   # candidate. Not a check anybody waits on by name: `paired-cost` fails
