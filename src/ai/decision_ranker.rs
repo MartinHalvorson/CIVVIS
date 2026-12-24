@@ -1,21 +1,30 @@
-//! Fog-honest city-site decision ranker and bounded-horizon payoff evaluator.
+//! Fog-honest decision rankers and bounded-horizon payoff evaluators.
 //!
-//! Extracts a compact, fixed-width feature vector (`FEATURE_COUNT`) for any
-//! legal settleable plot using strictly fog-honest information: explored tiles,
-//! currently visible units (`unit_visible_to`), visible resources
-//! (`resource_visible_to`), explored rival cities (with remembered population
-//! under fog), own empire state, and a deterministic, allocation-free 40-turn
-//! analytical city-growth horizon forecast (`bounded_city_horizon_payoff`).
+//! Covers two strictly fog-honest decision domains:
 //!
-//! Pairs those features with a schema-validated, L2-regularized calibrated
-//! pairwise logistic ranker (`CitySiteRanker`, schema
-//! `"civvis-city-site-ranker-v1"`), produced by `tools/train_decision_ranker.py`.
-//! Malformed, non-finite, or feature-mismatched artifacts fail closed, and weak
-//! margins abstain in favor of the scripted `AdvancedAi` heuristic.
+//! 1. **City-site selection (`CitySiteRanker`)**: extracts 26 fog-honest
+//!    features (`FEATURE_COUNT`) for any legal settleable plot using explored
+//!    tiles, currently visible units (`unit_visible_to`), visible resources
+//!    (`resource_visible_to`), explored rival cities (with remembered population
+//!    under fog), own empire state, and a deterministic, allocation-free 40-turn
+//!    analytical city-growth horizon forecast (`bounded_city_horizon_payoff`).
+//!    Supports both legacy v1 pairwise gating (`"civvis-city-site-ranker-v1"`)
+//!    and pool-size-calibrated v2 listwise Plackett-Luce softmax margin gating
+//!    (`"civvis-city-site-ranker-v2"`, `P_softmax(best) - P_softmax(expert) >= min_margin`).
+//! 2. **War go/no-go & target choice (`WarDecisionRanker`)**: extracts 24
+//!    fog-honest war-readiness and target-choice features (`WAR_FEATURE_COUNT`)
+//!    for staying at peace vs declaring war on each legal major rival target,
+//!    scored via pool-size-calibrated listwise softmax margin gating
+//!    (`"civvis-war-decision-ranker-v2"`).
 //!
-//! Production `AdvancedAi` leaves this ranker unset (`None`) unless empirically
+//! Artifacts are produced by `tools/train_decision_ranker.py`. Malformed,
+//! non-finite, or feature-mismatched artifacts fail closed, and weak margins
+//! abstain in favor of the scripted `AdvancedAi` heuristic.
+//!
+//! Production `AdvancedAi` leaves both rankers unset (`None`) unless empirically
 //! promoted on unseen Deity seeds; offline evaluation and counterfactual corpus
-//! collection attach it explicitly through `AdvancedAi::set_city_site_ranker`.
+//! collection attach them explicitly through `AdvancedAi::set_city_site_ranker`
+//! and `AdvancedAi::set_war_decision_ranker`.
 
 use std::fs;
 use std::path::Path;
@@ -25,8 +34,20 @@ use serde::{Deserialize, Serialize};
 use crate::game::{effective_strength, Game};
 use crate::Pos;
 
-/// JSON schema version shared with `tools/train_decision_ranker.py`.
-pub const CITY_SITE_RANKER_SCHEMA: &str = "civvis-city-site-ranker-v1";
+/// Legacy v1 JSON schema (pairwise max-sibling probability gating).
+pub const CITY_SITE_RANKER_SCHEMA_V1: &str = "civvis-city-site-ranker-v1";
+
+/// Listwise v2 JSON schema (Plackett-Luce full-pool softmax margin gating).
+pub const CITY_SITE_RANKER_SCHEMA_V2: &str = "civvis-city-site-ranker-v2";
+
+/// Current canonical city-site ranker schema shared with `tools/train_decision_ranker.py`.
+pub const CITY_SITE_RANKER_SCHEMA: &str = CITY_SITE_RANKER_SCHEMA_V2;
+
+/// Canonical war go/no-go & target-choice ranker schema shared with `tools/train_decision_ranker.py`.
+pub const WAR_DECISION_RANKER_SCHEMA: &str = "civvis-war-decision-ranker-v2";
+
+/// Stack-allocated pool limit for allocation-free softmax ranking on the hot path.
+const STACK_POOL_CAP: usize = 64;
 
 /// Analytical lookahead horizon (in turns) for [`bounded_city_horizon_payoff`].
 pub const HORIZON_TURNS: usize = 40;
@@ -78,7 +99,7 @@ impl CitySiteFeatures {
     }
 }
 
-/// Outcome of ranking a list of candidate city sites against the scripted expert.
+/// Outcome of ranking a list of candidate actions against the scripted expert.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RankDecision {
     /// Index of the highest-scoring candidate overall.
@@ -87,12 +108,23 @@ pub struct RankDecision {
     pub best_sibling: Option<usize>,
     /// Calibrated pairwise win probability `P(best_sibling > expert)`.
     pub sibling_probability: f64,
-    /// Chosen non-expert sibling index when calibrated confidence clears
-    /// `min_probability`, otherwise `None` (retain scripted expert).
+    /// Calibrated full-pool softmax probability of `best_sibling` (`0.0` if none).
+    pub best_softmax_probability: f64,
+    /// Calibrated full-pool softmax probability of `expert_index`.
+    pub expert_softmax_probability: f64,
+    /// Full-pool listwise softmax margin `P_softmax(best_sibling) - P_softmax(expert)`.
+    pub softmax_margin: f64,
+    /// Chosen non-expert sibling index when calibrated confidence clears the
+    /// active gate (`min_probability` for v1 pairwise, `min_margin` for v2
+    /// listwise softmax margin), otherwise `None` (retain scripted expert).
     pub override_index: Option<usize>,
 }
 
-/// Schema-validated, calibrated pairwise linear ranker over [`CitySiteFeatures`].
+/// Schema-validated, calibrated linear ranker over [`CitySiteFeatures`].
+///
+/// Supports both v1 (`civvis-city-site-ranker-v1`, pairwise `min_probability`
+/// gating) and v2 (`civvis-city-site-ranker-v2`, full-pool Plackett-Luce
+/// softmax margin gating `P_softmax(best) - P_softmax(expert) >= min_margin`).
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 pub struct CitySiteRanker {
     pub schema: String,
@@ -103,7 +135,12 @@ pub struct CitySiteRanker {
     #[serde(default)]
     pub bias: f64,
     pub temperature: f64,
+    /// Pairwise probability threshold in `(0.5, 1.0)` for v1 artifacts.
+    #[serde(default)]
     pub min_probability: f64,
+    /// Listwise softmax probability margin threshold in `(0.0, 1.0)` for v2 artifacts.
+    #[serde(default)]
+    pub min_margin: f64,
 }
 
 /// Numerically stable, cross-platform deterministic sigmoid via `libm::exp`.
@@ -126,13 +163,164 @@ pub fn deterministic_sigmoid(x: f64) -> f64 {
     }
 }
 
+/// Numerically stable, cross-platform deterministic softmax via `libm::exp`.
+///
+/// Writes normalized probabilities summing to `1.0` into `out` and returns
+/// `true`, or returns `false` (fail closed) on empty, mismatched, or non-finite
+/// inputs.
+pub fn deterministic_softmax(logits: &[f64], out: &mut [f64]) -> bool {
+    if logits.is_empty() || logits.len() != out.len() {
+        return false;
+    }
+    let mut max_logit = f64::NEG_INFINITY;
+    for &x in logits {
+        if !x.is_finite() {
+            return false;
+        }
+        if x > max_logit {
+            max_logit = x;
+        }
+    }
+    let mut sum = 0.0;
+    for (dst, &x) in out.iter_mut().zip(logits.iter()) {
+        let shifted = x - max_logit;
+        let w = if shifted < -700.0 {
+            0.0
+        } else {
+            libm::exp(shifted)
+        };
+        *dst = w;
+        sum += w;
+    }
+    if !sum.is_finite() || sum <= 0.0 {
+        return false;
+    }
+    let inv = 1.0 / sum;
+    for dst in out.iter_mut() {
+        *dst *= inv;
+        if !dst.is_finite() {
+            return false;
+        }
+    }
+    true
+}
+
+fn rank_scores(
+    scores: &[f64],
+    expert_index: usize,
+    temperature: f64,
+    listwise_min_margin: Option<f64>,
+    pairwise_min_probability: f64,
+) -> Option<RankDecision> {
+    if scores.is_empty() || expert_index >= scores.len() || !temperature.is_finite() || temperature <= 0.0 {
+        return None;
+    }
+    let expert_score = scores[expert_index];
+    if !expert_score.is_finite() {
+        return None;
+    }
+    let mut best_index = expert_index;
+    let mut best_score = expert_score;
+    let mut best_sibling: Option<(usize, f64)> = None;
+
+    for (idx, &score) in scores.iter().enumerate() {
+        if !score.is_finite() {
+            return None;
+        }
+        if score > best_score || (score == best_score && idx < best_index) {
+            best_score = score;
+            best_index = idx;
+        }
+        if idx != expert_index {
+            let better_sibling = match best_sibling {
+                None => true,
+                Some((prev_idx, prev_score)) => {
+                    score > prev_score || (score == prev_score && idx < prev_idx)
+                }
+            };
+            if better_sibling {
+                best_sibling = Some((idx, score));
+            }
+        }
+    }
+
+    let Some((sib_idx, sib_score)) = best_sibling else {
+        return Some(RankDecision {
+            best_index,
+            best_sibling: None,
+            sibling_probability: 0.5,
+            best_softmax_probability: 0.0,
+            expert_softmax_probability: 1.0,
+            softmax_margin: -1.0,
+            override_index: None,
+        });
+    };
+
+    let pair_margin = (sib_score - expert_score) / temperature;
+    if !pair_margin.is_finite() {
+        return None;
+    }
+    let sibling_probability = deterministic_sigmoid(pair_margin);
+
+    let (best_softmax_probability, expert_softmax_probability) = if scores.len() <= STACK_POOL_CAP {
+        let mut scaled = [0.0; STACK_POOL_CAP];
+        let mut probs = [0.0; STACK_POOL_CAP];
+        let n = scores.len();
+        for i in 0..n {
+            scaled[i] = scores[i] / temperature;
+        }
+        if !deterministic_softmax(&scaled[..n], &mut probs[..n]) {
+            return None;
+        }
+        (probs[sib_idx], probs[expert_index])
+    } else {
+        let scaled: Vec<f64> = scores.iter().map(|&s| s / temperature).collect();
+        let mut probs = vec![0.0; scores.len()];
+        if !deterministic_softmax(&scaled, &mut probs) {
+            return None;
+        }
+        (probs[sib_idx], probs[expert_index])
+    };
+
+    let softmax_margin = best_softmax_probability - expert_softmax_probability;
+    if !softmax_margin.is_finite() {
+        return None;
+    }
+
+    let override_index = match listwise_min_margin {
+        Some(min_margin) => {
+            (best_index != expert_index && softmax_margin >= min_margin).then_some(sib_idx)
+        }
+        None => (sibling_probability >= pairwise_min_probability).then_some(sib_idx),
+    };
+
+    Some(RankDecision {
+        best_index,
+        best_sibling: Some(sib_idx),
+        sibling_probability,
+        best_softmax_probability,
+        expert_softmax_probability,
+        softmax_margin,
+        override_index,
+    })
+}
+
 impl CitySiteRanker {
+    /// Returns `true` when this artifact uses v2 full-pool listwise softmax
+    /// margin gating (`P_softmax(best) - P_softmax(expert) >= min_margin`).
+    #[inline]
+    pub fn is_listwise(&self) -> bool {
+        self.schema == CITY_SITE_RANKER_SCHEMA_V2
+    }
+
     /// Validate every schema, dimension, feature-name, and finiteness invariant.
     pub fn validate(&self) -> Result<(), String> {
-        if self.schema != CITY_SITE_RANKER_SCHEMA {
+        let is_v1 = self.schema == CITY_SITE_RANKER_SCHEMA_V1;
+        let is_v2 = self.schema == CITY_SITE_RANKER_SCHEMA_V2;
+        if !is_v1 && !is_v2 {
             return Err(format!(
-                "unsupported ranker schema {:?}; expected {:?}",
-                self.schema, CITY_SITE_RANKER_SCHEMA
+                "unsupported ranker schema {:?}; expected {:?} or {:?}",
+                self.schema, CITY_SITE_RANKER_SCHEMA_V1, CITY_SITE_RANKER_SCHEMA_V2
             ));
         }
         if self.feature_names.len() != FEATURE_COUNT
@@ -164,11 +352,18 @@ impl CitySiteRanker {
         if !self.temperature.is_finite() || self.temperature <= 0.0 {
             return Err("temperature must be strictly positive and finite".into());
         }
-        if !self.min_probability.is_finite()
-            || self.min_probability <= 0.5
-            || self.min_probability >= 1.0
+        if is_v1 {
+            if !self.min_probability.is_finite()
+                || self.min_probability <= 0.5
+                || self.min_probability >= 1.0
+            {
+                return Err("min_probability must be finite and strictly in (0.5, 1.0)".into());
+            }
+        } else if !self.min_margin.is_finite()
+            || self.min_margin <= 0.0
+            || self.min_margin >= 1.0
         {
-            return Err("min_probability must be finite and strictly in (0.5, 1.0)".into());
+            return Err("min_margin must be finite and strictly in (0.0, 1.0)".into());
         }
         Ok(())
     }
@@ -217,9 +412,10 @@ impl CitySiteRanker {
         margin.is_finite().then(|| deterministic_sigmoid(margin))
     }
 
-    /// Rank up to any slice of candidate feature vectors against `expert_index`.
+    /// Rank any slice of candidate feature vectors against `expert_index`.
     /// Ties retain lower candidate index (preserving scripted expert ordering);
-    /// non-finite rows fail closed (`override_index = None`).
+    /// non-finite rows fail closed (`None`). Uses v1 pairwise gating or v2
+    /// full-pool listwise softmax margin gating according to schema version.
     pub fn rank_candidates(
         &self,
         candidates: &[CitySiteFeatures],
@@ -228,50 +424,33 @@ impl CitySiteRanker {
         if candidates.is_empty() || expert_index >= candidates.len() {
             return None;
         }
-        let expert_score = self.score_features(&candidates[expert_index].values)?;
-        let mut best_index = expert_index;
-        let mut best_score = expert_score;
-        let mut best_sibling: Option<(usize, f64)> = None;
-
-        for (idx, candidate) in candidates.iter().enumerate() {
-            let score = self.score_features(&candidate.values)?;
-            if score > best_score || (score == best_score && idx < best_index) {
-                best_score = score;
-                best_index = idx;
+        let listwise_margin = self.is_listwise().then_some(self.min_margin);
+        if candidates.len() <= STACK_POOL_CAP {
+            let mut scores = [0.0; STACK_POOL_CAP];
+            let n = candidates.len();
+            for i in 0..n {
+                scores[i] = self.score_features(&candidates[i].values)?;
             }
-            if idx != expert_index {
-                let better_sibling = match best_sibling {
-                    None => true,
-                    Some((prev_idx, prev_score)) => {
-                        score > prev_score || (score == prev_score && idx < prev_idx)
-                    }
-                };
-                if better_sibling {
-                    best_sibling = Some((idx, score));
-                }
+            rank_scores(
+                &scores[..n],
+                expert_index,
+                self.temperature,
+                listwise_margin,
+                self.min_probability,
+            )
+        } else {
+            let mut scores = Vec::with_capacity(candidates.len());
+            for c in candidates {
+                scores.push(self.score_features(&c.values)?);
             }
+            rank_scores(
+                &scores,
+                expert_index,
+                self.temperature,
+                listwise_margin,
+                self.min_probability,
+            )
         }
-
-        let Some((sib_idx, sib_score)) = best_sibling else {
-            return Some(RankDecision {
-                best_index,
-                best_sibling: None,
-                sibling_probability: 0.5,
-                override_index: None,
-            });
-        };
-        let margin = (sib_score - expert_score) / self.temperature;
-        if !margin.is_finite() {
-            return None;
-        }
-        let prob = deterministic_sigmoid(margin);
-        let override_index = (prob >= self.min_probability).then_some(sib_idx);
-        Some(RankDecision {
-            best_index,
-            best_sibling: Some(sib_idx),
-            sibling_probability: prob,
-            override_index,
-        })
     }
 }
 
@@ -889,6 +1068,559 @@ pub fn extract_city_site_features(
     )
 }
 
+/// Number of fog-honest features per candidate action in War Go/No-Go & Target Choice.
+pub const WAR_FEATURE_COUNT: usize = 24;
+
+/// Canonical feature names in exact vector order for [`WarDecisionRanker`].
+pub const WAR_FEATURE_NAMES: [&str; WAR_FEATURE_COUNT] = [
+    "is_war_action",
+    "is_scripted_choice",
+    "ln_power_ratio",
+    "ln_visible_front_ratio",
+    "nearest_city_proximity",
+    "border_contact_share",
+    "staged_force_share",
+    "target_known_cities",
+    "target_wall_tier",
+    "target_city_defense_gap",
+    "own_siege_readiness",
+    "own_active_major_wars",
+    "target_active_major_wars",
+    "own_cities_norm",
+    "tech_lead",
+    "score_ratio_ln",
+    "own_economy_strength",
+    "target_victory_threat",
+    "is_domination_lane",
+    "turn_fraction",
+    "has_casus_belli",
+    "hostile_diplomatic_state",
+    "ix_power_x_proximity",
+    "ix_power_x_unwalled",
+];
+
+/// Counterfactual / runtime war-action override for one acting turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WarDecisionOverride {
+    /// Hold off declaring any new major war on this turn.
+    StayAtPeace,
+    /// Open war on the specified major rival player ID on this turn.
+    Declare(usize),
+}
+
+/// Extracted fog-honest features for one war-decision candidate action
+/// (`StayAtPeace` or `Declare(target)`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct WarDecisionFeatures {
+    pub values: [f64; WAR_FEATURE_COUNT],
+}
+
+impl WarDecisionFeatures {
+    #[inline]
+    pub fn as_slice(&self) -> &[f64] {
+        &self.values
+    }
+}
+
+/// Schema-validated, listwise softmax-margin linear ranker over [`WarDecisionFeatures`].
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
+pub struct WarDecisionRanker {
+    pub schema: String,
+    pub feature_names: Vec<String>,
+    pub feature_means: Vec<f64>,
+    pub feature_stds: Vec<f64>,
+    pub weights: Vec<f64>,
+    #[serde(default)]
+    pub bias: f64,
+    pub temperature: f64,
+    /// Listwise softmax probability margin threshold `P_softmax(best) - P_softmax(expert)`
+    /// strictly in `(0.0, 1.0)`.
+    pub min_margin: f64,
+}
+
+impl WarDecisionRanker {
+    /// Validate every schema, dimension, feature-name, and finiteness invariant.
+    pub fn validate(&self) -> Result<(), String> {
+        if self.schema != WAR_DECISION_RANKER_SCHEMA {
+            return Err(format!(
+                "unsupported war ranker schema {:?}; expected {:?}",
+                self.schema, WAR_DECISION_RANKER_SCHEMA
+            ));
+        }
+        if self.feature_names.len() != WAR_FEATURE_COUNT
+            || self.feature_means.len() != WAR_FEATURE_COUNT
+            || self.feature_stds.len() != WAR_FEATURE_COUNT
+            || self.weights.len() != WAR_FEATURE_COUNT
+        {
+            return Err(format!(
+                "war ranker feature dimensions must all equal {WAR_FEATURE_COUNT}"
+            ));
+        }
+        for (idx, expected) in WAR_FEATURE_NAMES.iter().enumerate() {
+            if self.feature_names[idx] != *expected {
+                return Err(format!(
+                    "war feature name mismatch at index {idx}: got {:?}, expected {:?}",
+                    self.feature_names[idx], expected
+                ));
+            }
+        }
+        if !self.feature_means.iter().all(|v| v.is_finite()) {
+            return Err("non-finite war feature mean".into());
+        }
+        if !self.feature_stds.iter().all(|v| v.is_finite() && *v > 0.0) {
+            return Err("war feature stds must be strictly positive and finite".into());
+        }
+        if !self.weights.iter().all(|v| v.is_finite()) || !self.bias.is_finite() {
+            return Err("non-finite war weight or bias".into());
+        }
+        if !self.temperature.is_finite() || self.temperature <= 0.0 {
+            return Err("war temperature must be strictly positive and finite".into());
+        }
+        if !self.min_margin.is_finite() || self.min_margin <= 0.0 || self.min_margin >= 1.0 {
+            return Err("war min_margin must be finite and strictly in (0.0, 1.0)".into());
+        }
+        Ok(())
+    }
+
+    /// Parse and validate a JSON war ranker artifact.
+    pub fn from_json(raw: &str) -> Result<Self, String> {
+        let parsed: Self =
+            serde_json::from_str(raw).map_err(|err| format!("invalid war ranker JSON: {err}"))?;
+        parsed.validate()?;
+        Ok(parsed)
+    }
+
+    /// Load and validate a JSON war ranker artifact from disk.
+    pub fn load_path(path: &Path) -> Result<Self, String> {
+        let raw = fs::read_to_string(path)
+            .map_err(|err| format!("failed to read {}: {err}", path.display()))?;
+        Self::from_json(&raw)
+    }
+
+    /// Deterministic, allocation-free linear score for one war-decision candidate.
+    #[inline]
+    pub fn score_features(&self, features: &[f64; WAR_FEATURE_COUNT]) -> Option<f64> {
+        let mut acc = self.bias;
+        for (i, &x) in features.iter().enumerate() {
+            if !x.is_finite() {
+                return None;
+            }
+            let z = (x - self.feature_means[i]) / self.feature_stds[i];
+            acc += self.weights[i] * z;
+        }
+        acc.is_finite().then_some(acc)
+    }
+
+    /// Rank candidate war/peace actions against `expert_index` using full-pool
+    /// listwise softmax margin gating.
+    pub fn rank_candidates(
+        &self,
+        candidates: &[WarDecisionFeatures],
+        expert_index: usize,
+    ) -> Option<RankDecision> {
+        if candidates.is_empty() || expert_index >= candidates.len() {
+            return None;
+        }
+        if candidates.len() <= STACK_POOL_CAP {
+            let mut scores = [0.0; STACK_POOL_CAP];
+            let n = candidates.len();
+            for i in 0..n {
+                scores[i] = self.score_features(&candidates[i].values)?;
+            }
+            rank_scores(
+                &scores[..n],
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        } else {
+            let mut scores = Vec::with_capacity(candidates.len());
+            for c in candidates {
+                scores.push(self.score_features(&c.values)?);
+            }
+            rank_scores(
+                &scores,
+                expert_index,
+                self.temperature,
+                Some(self.min_margin),
+                0.5,
+            )
+        }
+    }
+}
+
+/// Fog-honest feature vector for the baseline `"stay at peace"` action.
+/// All war-specific target features are zero; `is_scripted_choice` indicates
+/// whether the scripted AI chose to stay at peace on this turn.
+pub fn extract_war_peace_features(is_scripted_choice: bool) -> WarDecisionFeatures {
+    let mut values = [0.0; WAR_FEATURE_COUNT];
+    values[1] = if is_scripted_choice { 1.0 } else { 0.0 };
+    WarDecisionFeatures { values }
+}
+
+#[inline]
+fn wall_tier_from_max(wall_max: i32) -> f64 {
+    if wall_max <= 0 {
+        0.0
+    } else if wall_max <= 100 {
+        1.0 / 3.0
+    } else if wall_max <= 200 {
+        2.0 / 3.0
+    } else {
+        1.0
+    }
+}
+
+#[inline]
+fn remembered_city_defense(pop: i32, wall_max: i32, is_capital: bool) -> f64 {
+    let wall_bonus = if wall_max > 200 {
+        15.0
+    } else if wall_max > 100 {
+        10.0
+    } else if wall_max > 0 {
+        5.0
+    } else {
+        0.0
+    };
+    10.0 + 2.0 * pop.max(1) as f64 + wall_bonus + if is_capital { 3.0 } else { 0.0 }
+}
+
+/// Extract the 24 strictly fog-honest war-readiness and target-choice features
+/// for declaring war on major rival `target`.
+///
+/// Fog-honesty guarantees:
+/// - Only public HUD ribbon stats (`military_power`, `score`,
+///   `observed_public_empire_stats`, `science_projects`, `dvp`, diplomacy with
+///   met rivals) are read at the empire level.
+/// - Rival cities are read ONLY when `explored.contains(&city.pos)`. If a rival
+///   city is under fog (`!is_visible(city.pos)`), wall tier and defense read
+///   exclusively from `player.remembered_cities`, never live hidden city state.
+/// - Rival military units are read ONLY when `is_visible(unit.pos)` AND
+///   `g.unit_visible_to(unit.id, pid)`.
+#[allow(clippy::too_many_arguments)]
+pub fn extract_war_target_features_with_visibility(
+    g: &Game,
+    pid: usize,
+    target: usize,
+    is_scripted_choice: bool,
+    is_domination_lane: bool,
+    has_casus_belli: bool,
+    is_visible: impl Fn(Pos) -> bool,
+) -> WarDecisionFeatures {
+    let player = &g.players[pid];
+    let target_player = &g.players[target];
+    let explored = &player.explored;
+
+    // 1. Public HUD military power & scoreboard ratio.
+    let own_power = g.military_power(pid).max(0.0);
+    let rival_power = g.military_power(target).max(0.0);
+    let ln_power_ratio = libm::log((own_power + 10.0) / (rival_power + 10.0)).clamp(-2.5, 2.5);
+
+    let own_score = g.score(pid).max(0) as f64;
+    let target_score = g.score(target).max(0) as f64;
+    let score_ratio_ln = libm::log((own_score + 20.0) / (target_score + 20.0)).clamp(-2.0, 2.0);
+
+    // 2. Own cities and explored rival cities (fog-honest geometry & defense).
+    let own_city_positions: Vec<Pos> = g
+        .cities
+        .values()
+        .filter(|c| c.owner == pid)
+        .map(|c| c.pos)
+        .collect();
+    let own_cities = own_city_positions.len();
+
+    let mut explored_target_cities = 0usize;
+    let mut nearest_city_dist = i32::MAX;
+    let mut nearest_city_info: Option<(u32, Pos, f64, f64)> = None; // (id, pos, wall_tier, defense)
+    let mut border_contact_own = 0usize;
+    let mut explored_target_positions: Vec<Pos> = Vec::new();
+
+    for city in g.cities.values() {
+        if city.owner != target || !explored.contains(&city.pos) {
+            continue;
+        }
+        explored_target_cities += 1;
+        explored_target_positions.push(city.pos);
+        let d = own_city_positions
+            .iter()
+            .map(|&p| g.wdist(p, city.pos))
+            .min()
+            .unwrap_or(i32::MAX);
+        let (wall_tier, defense) = if is_visible(city.pos) {
+            (
+                wall_tier_from_max(g.city_max_wall_hp(city)),
+                g.city_strength(city.id).max(10.0),
+            )
+        } else {
+            let mem = player.remembered_cities.get(&city.id);
+            let wall_max = mem.map(|m| m.wall_max).unwrap_or(0);
+            let pop = mem.map(|m| m.pop).unwrap_or(1);
+            let is_cap = mem.is_some_and(|m| m.is_capital);
+            (
+                wall_tier_from_max(wall_max),
+                remembered_city_defense(pop, wall_max, is_cap),
+            )
+        };
+        let is_nearer = d < nearest_city_dist
+            || (d == nearest_city_dist
+                && nearest_city_info.is_none_or(|(prev_id, _, _, _)| city.id < prev_id));
+        if is_nearer {
+            nearest_city_dist = d;
+            nearest_city_info = Some((city.id, city.pos, wall_tier, defense));
+        }
+    }
+
+    if own_cities > 0 && !explored_target_positions.is_empty() {
+        for &own_pos in &own_city_positions {
+            if explored_target_positions
+                .iter()
+                .any(|&tp| g.wdist(own_pos, tp) <= 8)
+            {
+                border_contact_own += 1;
+            }
+        }
+    }
+
+    let nearest_city_proximity = if nearest_city_dist == i32::MAX {
+        0.0
+    } else {
+        (1.0 - nearest_city_dist as f64 / 20.0).clamp(0.0, 1.0)
+    };
+    let border_contact_share = if own_cities > 0 {
+        (border_contact_own as f64 / own_cities as f64).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let (nearest_pos, target_wall_tier, target_defense) = match nearest_city_info {
+        Some((_, pos, wall_tier, defense)) => (Some(pos), wall_tier, defense),
+        None => (None, 0.0, 20.0),
+    };
+
+    // 3. Own military staging, siege readiness, and best attacker vs visible rival front.
+    let mut own_total_mil = 0.0_f64;
+    let mut own_staged_mil = 0.0_f64;
+    let mut own_best_attacker = 0.0_f64;
+    let mut own_siege_score = 0.0_f64;
+
+    for unit in g.units.values() {
+        if unit.owner != pid {
+            continue;
+        }
+        let spec = &g.rules.units[unit.kind];
+        let is_breaker = spec.siege
+            || spec.promotion_class == "air_bomber"
+            || matches!(unit.kind.as_str(), "battering_ram" | "siege_tower");
+        if spec.class != "military" && !is_breaker {
+            continue;
+        }
+        let base_str = spec
+            .strength
+            .max(spec.ranged_strength)
+            .max(spec.bombard_strength);
+        let eff = effective_strength(g.unit_strength(unit, false).max(base_str), unit.hp).max(1.0);
+        if spec.class == "military" {
+            own_total_mil += eff;
+            if eff > own_best_attacker {
+                own_best_attacker = eff;
+            }
+        }
+        let near_target = nearest_pos.is_some_and(|tp| g.wdist_capped(unit.pos, tp, 9) <= 6);
+        let near_front = nearest_pos.is_some_and(|tp| g.wdist_capped(unit.pos, tp, 9) <= 8);
+        if spec.class == "military" && near_target {
+            own_staged_mil += eff;
+        }
+        if is_breaker {
+            own_siege_score += if near_front { 1.0 } else { 0.35 };
+        }
+    }
+
+    let mut visible_rival_front = 0.0_f64;
+    for unit in g.units.values() {
+        if unit.owner != target {
+            continue;
+        }
+        if !is_visible(unit.pos) || !g.unit_visible_to(unit.id, pid) {
+            continue;
+        }
+        let spec = &g.rules.units[unit.kind];
+        if spec.class != "military" {
+            continue;
+        }
+        let near_target_city = nearest_pos.is_some_and(|tp| g.wdist_capped(unit.pos, tp, 9) <= 8);
+        let near_own_city = own_city_positions
+            .iter()
+            .any(|&op| g.wdist_capped(unit.pos, op, 9) <= 8);
+        if near_target_city || near_own_city {
+            let eff = effective_strength(g.unit_strength(unit, false), unit.hp).max(1.0);
+            visible_rival_front += eff;
+        }
+    }
+
+    let ln_visible_front_ratio =
+        libm::log((own_staged_mil + 15.0) / (visible_rival_front + 15.0)).clamp(-2.5, 2.5);
+    let staged_force_share = if own_total_mil > 0.0 {
+        (own_staged_mil / own_total_mil).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let target_city_defense_gap =
+        ((target_defense - own_best_attacker) / 30.0).clamp(-1.5, 1.5);
+    let own_siege_readiness = (own_siege_score / 3.0).clamp(0.0, 1.5);
+
+    // 4. Active wars (ours and target's wars against OTHER met majors).
+    let mut own_active_wars = 0usize;
+    let mut target_active_wars = 0usize;
+    for other in &g.players {
+        if other.id == pid || !other.alive || other.is_minor || other.is_barbarian {
+            continue;
+        }
+        if g.is_at_war(pid, other.id) {
+            own_active_wars += 1;
+        }
+        if other.id != target && g.has_met(pid, other.id) && g.is_at_war(target, other.id) {
+            target_active_wars += 1;
+        }
+    }
+    let own_active_major_wars = (own_active_wars as f64 / 3.0).clamp(0.0, 2.0);
+    let target_active_major_wars = (target_active_wars as f64 / 3.0).clamp(0.0, 2.0);
+
+    // 5. Economy, tech lead, and public victory progress.
+    let own_techs = player.techs.len() as f64;
+    let target_techs = g
+        .observed_public_empire_stats
+        .get(&target)
+        .and_then(|s| s.techs)
+        .unwrap_or_else(|| {
+            if g.has_met(pid, target) {
+                target_player.techs.len()
+            } else {
+                0
+            }
+        }) as f64;
+    let tech_lead = ((own_techs - target_techs) / 15.0).clamp(-2.0, 2.0);
+
+    let own_prod_pt: f64 = g
+        .player_city_ids(pid)
+        .into_iter()
+        .map(|cid| g.city_yields(cid).production)
+        .sum();
+    let own_economy_strength = (own_prod_pt / 100.0).clamp(0.0, 2.0) * 0.6
+        + (player.gold.max(0.0) / 500.0).clamp(0.0, 2.0) * 0.4;
+
+    let sci_progress = g
+        .observed_public_empire_stats
+        .get(&target)
+        .and_then(|s| {
+            let pts = s.science_victory_points?;
+            let need = s.science_victory_points_needed?.max(1.0);
+            Some((pts / need).clamp(0.0, 1.0))
+        })
+        .unwrap_or_else(|| (target_player.science_projects.len() as f64 / 5.0).clamp(0.0, 1.0));
+    let diplo_progress = (target_player.dvp as f64 / 20.0).clamp(0.0, 1.0);
+    let culture_progress = g
+        .observed_public_empire_stats
+        .get(&target)
+        .and_then(|s| {
+            let foreign = s.foreign_tourists? as f64;
+            let max_dom = g
+                .observed_public_empire_stats
+                .iter()
+                .filter(|(&other_id, _)| other_id != target)
+                .filter_map(|(_, st)| st.domestic_tourists)
+                .max()
+                .unwrap_or(0) as f64;
+            Some((foreign / (max_dom + 1.0)).clamp(0.0, 1.0))
+        })
+        .unwrap_or(0.0);
+    let target_victory_threat = sci_progress.max(diplo_progress).max(culture_progress);
+
+    // 6. Diplomatic posture.
+    let target_denounced_us = target_player
+        .denounced_until
+        .get(&pid)
+        .is_some_and(|&until| until > g.turn);
+    let we_denounced_target = player
+        .denounced_until
+        .get(&target)
+        .is_some_and(|&until| until > g.turn);
+    let observed_hostility: f64 = match target_player
+        .observed_diplomatic_state
+        .get(&pid)
+        .map(String::as_str)
+    {
+        Some("DENOUNCED") => 1.0,
+        Some("UNFRIENDLY") => 0.85,
+        Some("NEUTRAL") => 0.25,
+        _ => 0.0,
+    };
+    let hostile_diplomatic_state = if target_denounced_us {
+        1.0
+    } else if we_denounced_target {
+        observed_hostility.max(0.5)
+    } else {
+        observed_hostility
+    };
+
+    let own_cities_norm = (own_cities as f64 / 8.0).clamp(0.0, 2.0);
+    let target_known_cities = (explored_target_cities as f64 / 8.0).clamp(0.0, 2.0);
+    let turn_fraction = (g.turn as f64 / g.max_turns.max(1) as f64).clamp(0.0, 1.0);
+    let ix_power_x_proximity = ln_power_ratio * nearest_city_proximity;
+    let ix_power_x_unwalled =
+        ln_power_ratio * (1.0 - target_wall_tier) - 0.5 * own_active_major_wars;
+
+    WarDecisionFeatures {
+        values: [
+            1.0,
+            if is_scripted_choice { 1.0 } else { 0.0 },
+            ln_power_ratio,
+            ln_visible_front_ratio,
+            nearest_city_proximity,
+            border_contact_share,
+            staged_force_share,
+            target_known_cities,
+            target_wall_tier,
+            target_city_defense_gap,
+            own_siege_readiness,
+            own_active_major_wars,
+            target_active_major_wars,
+            own_cities_norm,
+            tech_lead,
+            score_ratio_ln,
+            own_economy_strength,
+            target_victory_threat,
+            if is_domination_lane { 1.0 } else { 0.0 },
+            turn_fraction,
+            if has_casus_belli { 1.0 } else { 0.0 },
+            hostile_diplomatic_state,
+            ix_power_x_proximity,
+            ix_power_x_unwalled,
+        ],
+    }
+}
+
+/// Convenience wrapper that computes `g.player_visibility(pid)` once and
+/// extracts all 24 fog-honest war-decision features for `target`.
+pub fn extract_war_target_features(
+    g: &Game,
+    pid: usize,
+    target: usize,
+    is_scripted_choice: bool,
+    is_domination_lane: bool,
+    has_casus_belli: bool,
+) -> WarDecisionFeatures {
+    let vis = g.player_visibility(pid);
+    extract_war_target_features_with_visibility(
+        g,
+        pid,
+        target,
+        is_scripted_choice,
+        is_domination_lane,
+        has_casus_belli,
+        |pos| vis.contains(&pos),
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -900,7 +1632,7 @@ mod tests {
         weights[0] = weight0;
         weights[1] = weight1;
         CitySiteRanker {
-            schema: CITY_SITE_RANKER_SCHEMA.to_string(),
+            schema: CITY_SITE_RANKER_SCHEMA_V1.to_string(),
             feature_names: FEATURE_NAMES.iter().map(|s| s.to_string()).collect(),
             feature_means: vec![0.0; FEATURE_COUNT],
             feature_stds: vec![1.0; FEATURE_COUNT],
@@ -908,6 +1640,40 @@ mod tests {
             bias: 0.0,
             temperature: 1.0,
             min_probability: min_prob,
+            min_margin: 0.0,
+        }
+    }
+
+    fn sample_v2_ranker(weight0: f64, weight1: f64, min_margin: f64) -> CitySiteRanker {
+        let mut weights = vec![0.0; FEATURE_COUNT];
+        weights[0] = weight0;
+        weights[1] = weight1;
+        CitySiteRanker {
+            schema: CITY_SITE_RANKER_SCHEMA_V2.to_string(),
+            feature_names: FEATURE_NAMES.iter().map(|s| s.to_string()).collect(),
+            feature_means: vec![0.0; FEATURE_COUNT],
+            feature_stds: vec![1.0; FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_probability: 0.0,
+            min_margin,
+        }
+    }
+
+    fn sample_war_ranker(weight0: f64, weight2: f64, min_margin: f64) -> WarDecisionRanker {
+        let mut weights = vec![0.0; WAR_FEATURE_COUNT];
+        weights[0] = weight0;
+        weights[2] = weight2;
+        WarDecisionRanker {
+            schema: WAR_DECISION_RANKER_SCHEMA.to_string(),
+            feature_names: WAR_FEATURE_NAMES.iter().map(|s| s.to_string()).collect(),
+            feature_means: vec![0.0; WAR_FEATURE_COUNT],
+            feature_stds: vec![1.0; WAR_FEATURE_COUNT],
+            weights,
+            bias: 0.0,
+            temperature: 1.0,
+            min_margin,
         }
     }
 
@@ -1128,7 +1894,7 @@ mod tests {
         weights[0] = 0.8;
         weights[1] = -0.6;
         let ranker = CitySiteRanker {
-            schema: CITY_SITE_RANKER_SCHEMA.to_string(),
+            schema: CITY_SITE_RANKER_SCHEMA_V1.to_string(),
             feature_names: FEATURE_NAMES.iter().map(|s| s.to_string()).collect(),
             feature_means: means,
             feature_stds: stds,
@@ -1136,6 +1902,7 @@ mod tests {
             bias: 0.25,
             temperature: 1.6,
             min_probability: 0.60,
+            min_margin: 0.0,
         };
         assert!(ranker.validate().is_ok());
 
@@ -1190,6 +1957,262 @@ mod tests {
             base_game.player_unit_ids(0),
             ranked_game.player_unit_ids(0),
             "abstaining ranker must match stock units"
+        );
+    }
+
+    #[test]
+    fn listwise_v2_schema_and_softmax_margin_match_python_reference() {
+        // Exact closed-form reference matching `tools/train_decision_ranker.py`:
+        // 4 candidates with standardized scores [0.0, 1.2, 0.4, -0.3], T = 1.2.
+        // scaled logits = [0.0, 1.0, 1/3, -0.25]
+        // exp(logits) = [1.0, e^1, e^(1/3), e^(-0.25)]
+        // p_best = 0.46129687885898557, p_expert = 0.16970163800877414
+        // margin = 0.29159524085021143
+        let mut ranker = sample_v2_ranker(0.0, 1.0, 0.25);
+        ranker.temperature = 1.2;
+        assert!(ranker.validate().is_ok());
+        assert!(ranker.is_listwise());
+
+        // Reject invalid v2 min_margin values.
+        let mut bad_zero = ranker.clone();
+        bad_zero.min_margin = 0.0;
+        assert!(bad_zero.validate().is_err());
+        let mut bad_one = ranker.clone();
+        bad_one.min_margin = 1.0;
+        assert!(bad_one.validate().is_err());
+
+        let make = |v1: f64| {
+            let mut f = CitySiteFeatures {
+                values: [0.0; FEATURE_COUNT],
+            };
+            f.values[1] = v1;
+            f
+        };
+        let cands = [make(0.0), make(1.2), make(0.4), make(-0.3)];
+        let d = ranker.rank_candidates(&cands, 0).expect("valid v2 decision");
+        assert_eq!(d.best_index, 1);
+        assert_eq!(d.best_sibling, Some(1));
+        assert!((d.best_softmax_probability - 0.46129687885898557).abs() < 1e-12);
+        assert!((d.expert_softmax_probability - 0.16970163800877414).abs() < 1e-12);
+        assert!((d.softmax_margin - 0.29159524085021143).abs() < 1e-12);
+        assert_eq!(d.override_index, Some(1));
+
+        // Raising min_margin above 0.2916 abstains cleanly.
+        let mut strict = ranker.clone();
+        strict.min_margin = 0.30;
+        let d_strict = strict.rank_candidates(&cands, 0).expect("strict v2 decision");
+        assert_eq!(d_strict.override_index, None);
+
+        // JSON round-trip preserves v2 semantics without needing min_probability.
+        let raw = r#"{
+            "schema": "civvis-city-site-ranker-v2",
+            "feature_names": ["heuristic_score","horizon_payoff","center_food","center_prod","ring1_top3_food","ring1_top3_prod","ring2_top6_yield","fresh_water","is_coastal","on_hills","river_edges","rough_ring1_share","shield_ring1_share","best_campus_adj","best_iz_adj","luxury_resources","strategic_bonus_resources","walk_turns","own_city_dist","foreign_border_pressure","rival_city_proximity","visible_hostile_threat","loyalty_balance","ix_capital_walk","ix_border_exposed","ix_early_growth"],
+            "feature_means": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            "feature_stds": [1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1,1],
+            "weights": [0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+            "bias": 0.0,
+            "temperature": 1.2,
+            "min_margin": 0.25
+        }"#;
+        let parsed = CitySiteRanker::from_json(raw).expect("v2 JSON without min_probability");
+        assert_eq!(parsed, ranker);
+    }
+
+    #[test]
+    fn listwise_softmax_margin_prevents_pool_size_override_inflation_across_k_2_4_8_16() {
+        // Deterministic splitmix64 standard normal draws (Box-Muller) over 400
+        // null trials per pool size K in {2, 4, 8, 16}.
+        let mut state: u64 = 0x51A7_E202_6122_4009;
+        let mut next_u01 = || -> f64 {
+            state = state.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = state;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            (((z >> 11) as f64) + 0.5) / (1u64 << 53) as f64
+        };
+        let mut next_normal = || -> f64 {
+            let u1 = next_u01().max(1e-12);
+            let u2 = next_u01();
+            (-2.0 * libm::log(u1)).sqrt() * libm::cos(std::f64::consts::TAU * u2)
+        };
+
+        let v1 = sample_ranker(0.0, 0.35, 0.56);
+        let v2 = sample_v2_ranker(0.0, 0.35, 0.14);
+        let trials = 400usize;
+        let mut v1_rates = [0.0; 4];
+        let mut v2_rates = [0.0; 4];
+
+        for (slot, &k) in [2usize, 4, 8, 16].iter().enumerate() {
+            let mut v1_hits = 0usize;
+            let mut v2_hits = 0usize;
+            for _ in 0..trials {
+                let mut pool = Vec::with_capacity(k);
+                for _ in 0..k {
+                    let mut f = CitySiteFeatures {
+                        values: [0.0; FEATURE_COUNT],
+                    };
+                    f.values[1] = next_normal();
+                    pool.push(f);
+                }
+                if v1.rank_candidates(&pool, 0).unwrap().override_index.is_some() {
+                    v1_hits += 1;
+                }
+                if v2.rank_candidates(&pool, 0).unwrap().override_index.is_some() {
+                    v2_hits += 1;
+                }
+            }
+            v1_rates[slot] = v1_hits as f64 / trials as f64;
+            v2_rates[slot] = v2_hits as f64 / trials as f64;
+        }
+
+        // Pairwise max-sibling (v1) inflates dramatically from K=4 to K=16.
+        assert!(
+            v1_rates[3] > v1_rates[1] + 0.15,
+            "expected v1 inflation from K=4 ({:.3}) to K=16 ({:.3})",
+            v1_rates[1],
+            v1_rates[3]
+        );
+        // Listwise softmax margin (v2) never inflates from K=4 to K=16.
+        assert!(
+            v2_rates[3] <= v2_rates[1] + 0.02,
+            "v2 must not inflate from K=4 ({:.3}) to K=16 ({:.3}); all={v2_rates:?}",
+            v2_rates[1],
+            v2_rates[3]
+        );
+
+        // Meanwhile, a genuine standout candidate at K=16 still clears v2's gate.
+        let mut pool = vec![
+            CitySiteFeatures {
+                values: [0.0; FEATURE_COUNT],
+            };
+            16
+        ];
+        pool[7].values[1] = 8.0; // score = 2.8 vs 0.0 for all other 15 plots
+        let strong = v2.rank_candidates(&pool, 0).expect("standout decision");
+        assert_eq!(strong.override_index, Some(7));
+        assert!(strong.softmax_margin >= 0.14);
+    }
+
+    #[test]
+    fn war_ranker_validates_and_scores_peace_vs_targets() {
+        let ranker = sample_war_ranker(-0.3, 1.5, 0.20);
+        assert!(ranker.validate().is_ok());
+
+        let mut bad_schema = ranker.clone();
+        bad_schema.schema = "bad-war-schema".into();
+        assert!(bad_schema.validate().is_err());
+
+        let mut bad_margin = ranker.clone();
+        bad_margin.min_margin = 0.0;
+        assert!(bad_margin.validate().is_err());
+
+        let peace = extract_war_peace_features(true);
+        let mut weak_rival = WarDecisionFeatures {
+            values: [0.0; WAR_FEATURE_COUNT],
+        };
+        weak_rival.values[0] = 1.0;
+        weak_rival.values[2] = 1.4; // strong power edge -> score = -0.3 + 2.1 = 1.8
+        let mut strong_rival = WarDecisionFeatures {
+            values: [0.0; WAR_FEATURE_COUNT],
+        };
+        strong_rival.values[0] = 1.0;
+        strong_rival.values[2] = -1.0; // outgunned -> score = -0.3 - 1.5 = -1.8
+
+        let d = ranker
+            .rank_candidates(&[peace, weak_rival, strong_rival], 0)
+            .expect("valid war decision");
+        assert_eq!(d.best_index, 1);
+        assert_eq!(d.override_index, Some(1));
+        assert!(d.softmax_margin >= 0.20);
+
+        // When only a stronger rival exists, stay at peace (expert index 0).
+        let d_peace = ranker
+            .rank_candidates(&[peace, strong_rival], 0)
+            .expect("valid peace decision");
+        assert_eq!(d_peace.best_index, 0);
+        assert_eq!(d_peace.override_index, None);
+    }
+
+    #[test]
+    fn war_feature_extractor_is_strictly_fog_honest() {
+        let mut g = Game::new(3, 36, 22, 99, 120, 2);
+        // Found cities for seat 0 and seat 1 so we have geometry.
+        for pid in [0usize, 1] {
+            g.current = pid;
+            let settler = g
+                .player_unit_ids(pid)
+                .into_iter()
+                .find(|uid| g.units[uid].kind.as_str() == "settler")
+                .expect("starting settler");
+            g.apply(pid, &crate::game::Action::FoundCity { unit: settler })
+                .expect("found capital");
+        }
+        g.current = 0;
+        g.players[0].met.insert(1);
+        g.players[1].met.insert(0);
+
+        // Pin public HUD stats just as `player_decision_view` does so mutations
+        // to hidden live units/cities test strict fog-honesty of spatial reads.
+        let p1_city_id = g.player_city_ids(1)[0];
+        let p1_city_pos = g.cities[&p1_city_id].pos;
+        g.players[0].explored.insert(p1_city_pos);
+        g.players[0].remembered_cities.insert(
+            p1_city_id,
+            crate::game::RememberedCity {
+                id: p1_city_id,
+                name: g.cities[&p1_city_id].name.clone(),
+                owner: 1,
+                pos: p1_city_pos,
+                pop: 2,
+                hp: 200,
+                is_capital: true,
+                original_owner: 1,
+                captured_from: None,
+                occupied_from: None,
+                wall_hp: 0,
+                wall_max: 0,
+                encampment_hp: 0,
+                encampment_wall_hp: 0,
+                encampment_pillaged: false,
+                defending_districts: Vec::new(),
+                religion: None,
+                seen_turn: 1,
+            },
+        );
+
+        let vis = g.player_visibility(0);
+        assert!(
+            !vis.contains(&p1_city_pos),
+            "test requires rival capital to be explored but currently under fog"
+        );
+        // Freeze observed HUD figures like `player_decision_view` does.
+        let view_before = g.player_decision_view(0);
+        let baseline = extract_war_target_features(&view_before, 0, 1, false, true, false);
+        assert!(baseline.values.iter().all(|v| v.is_finite()));
+
+        // Mutate live hidden wall_max and pop on the fogged rival city WITHOUT
+        // updating seat 0's remembered city memory; also mutate an unexplored
+        // tile and a hidden rival unit outside seat 0's vision.
+        let mut mutated = view_before.clone();
+        if let Some(city) = mutated.cities.get_mut(&p1_city_id) {
+            city.pop = 18;
+            city.wall_hp = 300;
+            city.buildings.push(name!("walls"));
+        }
+        let hidden_rival_uid = mutated
+            .units
+            .values()
+            .find(|u| u.owner == 1 && !vis.contains(&u.pos))
+            .map(|u| u.id);
+        if let Some(uid) = hidden_rival_uid {
+            mutated.units.get_mut(&uid).unwrap().hp = 12;
+        }
+
+        let after = extract_war_target_features(&mutated, 0, 1, false, true, false);
+        assert_eq!(
+            baseline.values, after.values,
+            "live fogged city walls/pop or hidden units leaked into war features"
         );
     }
 }

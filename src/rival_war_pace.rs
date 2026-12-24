@@ -133,12 +133,14 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use civvis::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
-use civvis::game::{Action, DiplomaticDeal, Game, Item};
-use civvis::reasoning::Journal;
+use crate::ai::{AdvancedAi, Ai, PlanReport, VictoryTarget};
+use crate::game::{Action, DiplomaticDeal, Game, Item};
+use crate::reasoning::Journal;
 
-use super::rival_army;
-use super::rival_moods::{self, Moods};
+pub mod rival_army;
+pub mod rival_moods;
+
+use self::rival_moods::Moods;
 
 /// The fitted logit's terms. See the module documentation.
 const BIAS: f64 = -4.96;
@@ -260,6 +262,7 @@ impl Pace {
 }
 
 /// A seat's AI, with the knob's roll ahead of its turn when `pace` is set.
+#[derive(Clone)]
 pub struct PacedSeat {
     pub ai: AdvancedAi,
     pub pace: Option<Pace>,
@@ -545,7 +548,7 @@ impl Ai for PacedSeat {
         Ai::plan_report(&self.ai)
     }
 
-    fn review_census(&self) -> Option<civvis::strategic::ReviewCensus> {
+    fn review_census(&self) -> Option<crate::strategic::ReviewCensus> {
         Ai::review_census(&self.ai)
     }
 
