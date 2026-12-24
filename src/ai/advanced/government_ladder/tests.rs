@@ -241,3 +241,60 @@ fn an_already_unlocked_or_non_upgrading_government_is_not_researched() {
         "a lateral six-slot government is not an upgrade"
     );
 }
+
+#[test]
+fn science_tier_three_ladder_keeps_climbing_to_class_struggle_past_halfway() {
+    let mut g = Game::new_full(2, 32, 24, 914_3579, 250, 0, false);
+    g.current = 0;
+    g.turn = 140; // past GOVERNMENT_LADDER_WINDOW (0.5 * 250 = 125), inside 0.75 * 250 = 187.5
+    g.game_speed = GameSpeed::Online;
+    let pos = g.units[&g.player_unit_ids(0)[0]].pos;
+    let cid = g.found_city_for(0, pos, None);
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.players[0]
+        .civics
+        .insert(crate::name!("political_philosophy"));
+    g.players[0].government = Some("monarchy".to_string());
+    g.players[1].government = Some("monarchy".to_string()); // not behind on slots
+    Arc::make_mut(&mut g.observed_city_yield_adjustments).insert(
+        cid,
+        Yields {
+            culture: 80.0,
+            ..Yields::default()
+        },
+    );
+    grant_ancestors(&mut g, "ideology");
+    let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    ai.enable_government_ladder_3();
+
+    // Before Ideology lands, Science still targets Class Struggle past turn 125
+    // even when rivals have not reached an 8-slot government yet.
+    assert_eq!(
+        ai.government_ladder_goal(&g, 0, GrandStrategy::Science),
+        Some("class_struggle")
+    );
+    // Even if the tactical plan temporarily flips (e.g. Expansion), the
+    // Science seat stays on the Communism ladder instead of stalling in Monarchy.
+    assert_eq!(
+        ai.government_ladder_goal(&g, 0, GrandStrategy::Expansion),
+        Some("class_struggle")
+    );
+
+    // Once Ideology lands, Class Struggle stays locked ahead of Cold War /
+    // Space Race until Communism is adopted.
+    g.players[0].civics.insert(crate::name!("ideology"));
+    assert_eq!(
+        ai.government_ladder_goal(&g, 0, GrandStrategy::Science),
+        Some("class_struggle")
+    );
+
+    // Once Communism (8 slots) is adopted, the tier-3 climb completes.
+    g.players[0].civics.insert(crate::name!("class_struggle"));
+    g.players[0].government = Some("communism".to_string());
+    assert_eq!(
+        ai.government_ladder_goal(&g, 0, GrandStrategy::Science),
+        None
+    );
+}
