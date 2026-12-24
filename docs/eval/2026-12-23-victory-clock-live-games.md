@@ -1343,12 +1343,21 @@ one of the two measures; the rule is the same at every speed.
 Not carried past the games it was made on. With another road open a duel
 reads no closer by it (the soonest clock 27.8 to 28.5): nobody conquers
 there, and the forecaster's conquest clock is seldom the soonest on the
-table. At three majors and more the soonest clock is further out by it: the
-table is not taken, and a clock made on duels that are says it will be.
-The recorded duels of Civilization VI, 27 of 46 of them ended by conquest,
-read closer for the seat that wins (4.0 to 2.0) and further on the soonest
-clock (40.9 to 41.7): the game's own rival does not conquer as the
-engine's agents do, and a mirror keeps the forecaster on the road.
+table. At three majors with another road open the soonest clock is 0.7 of a
+turn closer and the winner's own does not move: none of those games ended by
+conquest, and a kind of game is carried on its conquests. Where only
+conquest can win at three majors and more the soonest clock is further out
+by it: the table is not taken, and a clock made on duels that are says it
+will be. The recorded duels of Civilization VI, 27 of 46 of them ended by
+conquest, read closer for the seat that wins (4.0 to 2.0) and no closer on
+the soonest clock (40.9 to 41.7): the game's own rival does not conquer as
+the engine's agents do, and a mirror keeps the forecaster on the road.
+
+Nor is there anything to take away where another road is open. The
+forecaster's own conquest clock is on 1.0% of seat readings in those 3,922
+games, and with no conquest clock at all the table reads the same: the
+soonest clock 13.53 turns out with it and 13.53 without (95% of what taking
+it away takes off: -0.01 to +0.04), the winner's own 12.77 either way.
 
 **A build against its record.** A build of this change played 43 games.
 In 22 duels only conquest can win, at eight tables (Online speed at Settler,

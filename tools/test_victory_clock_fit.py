@@ -1143,7 +1143,8 @@ class RecordTest(unittest.TestCase):
         given to every seat it reads, the soonest clock is further out than given so. It is
         carried to the speeds and difficulties whose games read closer, and to no kind of
         game it was not made for: with another road open or at a larger table the games
-        played read no closer by it."""
+        played read no closer by it. Where another road is open the forecaster's own
+        conquest clock is worth nothing either way: the table reads the same without it."""
         rec = record()
         made = rec["conquest"]
         self.assertEqual(made["fewest_winning_games"], 20)
@@ -1203,6 +1204,17 @@ class RecordTest(unittest.TestCase):
                              and scores["after"]["winner"] < scores["before"]["winner"], name)
         self.assertGreater(made["by_kind"]["seats 3, only conquest"]["after"]["soonest"],
                            made["by_kind"]["seats 3, only conquest"]["before"]["soonest"])
+        # With another road open the forecaster's conquest clock is on few readings and the
+        # table reads the same with none at all: nothing is to be had from the road there.
+        elsewhere = made["another_road_open"]
+        self.assertEqual(elsewhere["games"], sum(kind["games"] for kind in open_games))
+        self.assertEqual(elsewhere["won"], sum(kind["won"] for kind in open_games))
+        self.assertLess(elsewhere["priced"], 0.02)
+        self.assertAlmostEqual(elsewhere["without"]["winner"], elsewhere["before"]["winner"], delta=0.01)
+        self.assertAlmostEqual(elsewhere["without"]["soonest"], elsewhere["before"]["soonest"], delta=0.05)
+        low, high = elsewhere["interval"]["soonest_mean"]["gain"]
+        self.assertLess(low, 0.0)
+        self.assertLess(high, 0.1)
         # One model, the Domination regime's, and rows to hold the engine's arithmetic to.
         self.assertEqual(list(made["models"]), ["domination"])
         self.assertGreaterEqual(len(made["checks"]), 3)
