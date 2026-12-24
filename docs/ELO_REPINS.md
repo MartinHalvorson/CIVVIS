@@ -3243,3 +3243,20 @@ The engine before this change measures **17,041 decisions /
 `0x07f7_701f_8bca_001e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v96 (2026-12-24) — speeds scale as the game scales
+
+A rules correction (`src/setup.rs`, `src/game/eras.rs`, `src/game.rs`). A cost
+scales by `GameSpeeds.CostMultiplier` and is cut to a whole number, a duration
+by its own `GameSpeed_Durations` row, and an age's bases by `SCALING_SLIGHT`,
+which leaves the Online ages as they were. A levy and an alliance's levels take
+half as long at Online as at Standard. Every civilization opens with its start
+era's Gold and Faith, and a Spaceport adds no Production at any speed. The rows
+are in `docs/FIDELITY.md`. The anchor plays at Online speed and opens with 5
+more Gold.
+
+The engine before this change measures **16,989 decisions /
+`0x07f7_701f_8bca_001e`**. The corrected engine measures **17,121 decisions /
+`0x2cd5_fa0c_02ce_0bb7`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
