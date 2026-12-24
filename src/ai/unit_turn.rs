@@ -936,7 +936,6 @@ impl BasicAi {
             && !self.envelope_cache_across_own_moves
             && g.map.sphere().is_none()
             && g.map.topology == crate::world::Topology::Cylinder
-            && !g.map.turns_over()
         {
             let first_depth = max_r.clamp(4, 12);
             let depths: &[i32] = if first_depth < 12 {
@@ -1355,8 +1354,7 @@ impl BasicAi {
                         let defense = effective_strength(g.unit_strength(u, true), u.hp);
                         s -= self.w.mv_threat
                             * threat_caution
-                            * 30.0
-                            * ((attack - defense) / 25.0).exp();
+                            * crate::game::blow_centre(attack, defense);
                     }
                 }
             }
@@ -2969,8 +2967,11 @@ impl BasicAi {
                 .map
                 .sphere()
                 .and_then(|sphere| sphere.outward_ring_search(origin));
-            let use_flat_ring =
-                globe_rings.is_none() && g.map.topology != crate::world::Topology::Mobius;
+            let use_flat_ring = globe_rings.is_none()
+                && matches!(
+                    g.map.topology,
+                    crate::world::Topology::Cylinder | crate::world::Topology::Rectangle
+                );
             let dense_ring = use_flat_ring
                 && g.map.tiles.is_complete_dense()
                 && g.map.width > 0

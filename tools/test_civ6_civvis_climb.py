@@ -696,6 +696,9 @@ class _Harness:
         binary = root / "Civ6"
         binary.write_text("")
         climb.launcher.game_binary = lambda: binary
+        self.busy_host: str | None = None
+        self.saved_busy = climb.host_health.too_busy
+        climb.host_health.too_busy = lambda: self.busy_host
 
         # ⚠⚠ AND EVERY PRECONDITION THAT LIVES IN THE DEVELOPER'S OWN HOME.
         # Steam and the game binary are stubbed above; the durable operator
@@ -757,6 +760,7 @@ class _Harness:
         climb.time = self.saved_time
         climb.launcher.steam_running = self.saved_steam
         climb.launcher.game_binary = self.saved_binary
+        climb.host_health.too_busy = self.saved_busy
         for module, name, value in self.saved_home_state:
             setattr(module, name, value)
         self.tmp.cleanup()
@@ -818,6 +822,52 @@ class AttemptDeciderPreflightTests(_Harness, unittest.TestCase):
         self.assertEqual({"with_": ["new-policy", "second-policy"],
                           "without": ["disabled-policy", "screen-row"],
                           "victory": "domination", "strategy": ""}, checked.call_args.kwargs)
+
+    def test_batch_preflight_skips_duplicate_decider_spawn_and_caches_verified_arm(self):
+        import civ6_preflight
+        climb.check_attempt_decider = self.saved["check_attempt_decider"]
+        preflight_cmds: list[list[str]] = []
+
+        def fake_run(cmd, timeout=60.0):
+            if any("civ6_preflight.py" in str(word) for word in cmd):
+                preflight_cmds.append(list(cmd))
+                return "preflight clear (0 warning(s))\n"
+            return "deadbeef"
+
+        climb.run = fake_run
+        # 1. Two attempts with identical frozen binary SHA and identical arm:
+        #    batch preflight passes --skip-decider (no --orders-bin spawn), and
+        #    check_decider runs exactly ONCE across both attempts.
+        with mock.patch.object(civ6_preflight, "check_decider") as checked, \
+             mock.patch.object(climb, "stamp", side_effect=["20261224T010000Z", "20261224T020000Z"]), \
+             mock.patch.object(climb, "screen_words", return_value=["--civvis-with", "arm-a"]):
+            code, _rows = self.climb_with(
+                [{"last_turn": 150}, {"last_turn": 160}], attempts=2,
+                argv_extra=["--no-build", "--victory", "domination"])
+        self.assertEqual(1, code)
+        self.assertEqual(len(preflight_cmds), 1)
+        self.assertIn("--skip-decider", preflight_cmds[0])
+        self.assertNotIn("--orders-bin", preflight_cmds[0])
+        checked.assert_called_once()
+
+        # 2. Two attempts where a live-screen coin flip deals a DIFFERENT arm on
+        #    attempt 2: check_decider probes each distinct arm once (2 calls total).
+        with mock.patch.object(civ6_preflight, "check_decider") as checked_two, \
+             mock.patch.object(climb, "stamp", side_effect=["20261224T030000Z", "20261224T040000Z"]), \
+             mock.patch.object(
+                 climb, "screen_words",
+                 side_effect=lambda _args, tag: (
+                     ["--civvis-with", "arm-a"] if "030000Z" in tag
+                     else ["--civvis-without", "arm-a"]
+                 ),
+             ):
+            code2, _rows2 = self.climb_with(
+                [{"last_turn": 150}, {"last_turn": 160}], attempts=2,
+                argv_extra=["--no-build", "--victory", "domination"])
+        self.assertEqual(1, code2)
+        self.assertEqual(checked_two.call_count, 2)
+        self.assertEqual(checked_two.call_args_list[0].kwargs["with_"], ["arm-a"])
+        self.assertEqual(checked_two.call_args_list[1].kwargs["without"], ["arm-a"])
 
     def test_rejected_arm_never_starts_a_player_or_records_a_game(self):
         climb.check_attempt_decider = lambda *args: False
@@ -1067,11 +1117,16 @@ class DeciderProvenanceTests(unittest.TestCase):
             binary = Path(tmp) / "civvis_orders"
             binary.write_bytes(b"decider image")
             line = climb.decider_provenance_line(binary)
+            expected_sha = climb.hashlib.sha256(b"decider image").hexdigest()
+            with mock.patch.object(climb, "binary_sha256",
+                                   side_effect=AssertionError("should not re-hash")):
+                cached_line = climb.decider_provenance_line(binary, digest=expected_sha)
 
         self.assertIn("revision=unknown", line)
         self.assertIn("source=unverified-binary", line)
-        self.assertIn(climb.hashlib.sha256(b"decider image").hexdigest(), line)
+        self.assertIn(expected_sha, line)
         self.assertIn(str(binary), line)
+        self.assertEqual(cached_line, line)
 
     def test_reload_keeps_the_original_decider_after_its_checkout_rebuilds(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -1297,6 +1352,12 @@ class ClimbBudgetTests(_Harness, unittest.TestCase):
         self.assertEqual(code, 3, "a batch with no games played is not a loss")
         self.assertEqual(rows, [], "a game that never started is not a ledger row")
         self.assertTrue(self.woke, "it should try to bring Steam back")
+
+    def test_a_busy_host_spends_no_attempts(self):
+        self.busy_host = "this host is too busy to play: its load is 90"
+        code, rows = self.climb_with([], attempts=3)
+        self.assertEqual((code, rows), (3, []))
+        self.assertFalse(self.woke, "the game's client is not what is wrong")
 
     def test_blocked_start_never_reaches_the_game(self):
         """No run directory, no logs, no mod sync — the gate is BEFORE all of it."""
@@ -3745,14 +3806,34 @@ class BatchRefreshSecondsTests(unittest.TestCase):
         import genes
         production = next(row.tag for row in genes.genes() if row.production)
         host_only = next(row.tag for row in genes.genes() if row.host_only)
-        self.assertIsNone(climb.screen_refusal(self._play_args()))
-        self.assertIsNone(climb.screen_refusal(self._play_args(screen_gene=host_only)))
-        self.assertIn("cannot be screened", climb.screen_refusal(
-            self._play_args(screen_gene=production)))
-        self.assertIn("unknown tag", climb.screen_refusal(
-            self._play_args(screen_gene="no-such-gene")))
-        self.assertIn("batch's own arm", climb.screen_refusal(
-            self._play_args(screen_gene=host_only, without=[host_only])))
+        self.assertEqual(climb.screen_deal(self._play_args()), ([], {}))
+        self.assertEqual(climb.screen_deal(self._play_args(screen_gene=host_only)), ([host_only], {}))
+        for why, words in (("cannot be screened", {"screen_gene": production}),
+                           ("unknown tag", {"screen_gene": "no-such-gene"}),
+                           ("batch's own arm", {"screen_gene": host_only, "without": [host_only]}),
+                           ("batch's own arm", {"screen_gene": host_only, "with_": [host_only]})):
+            dealt, idle = climb.screen_deal(self._play_args(**words))
+            self.assertEqual(dealt, [], why)
+            self.assertIn(why, idle[words["screen_gene"]])
+
+    def test_every_rule_of_a_screen_has_its_own_coin_and_one_word_each(self):
+        """Several rules share a game: each arm is that rule's own hash of the
+        tag, so any two split their games into four about equal cells."""
+        import live_screen
+        rules = list(live_screen.menu())[:3]
+        args = self._play_args(screen_gene=",".join(rules), difficulty="DIFFICULTY_KING",
+                               screen_idle={"d-rule": "it is on this host's force list"})
+        cells = {}
+        for n in range(400):
+            tag = f"civvis-20260901T{n:06d}Z"
+            cmd = climb.play_command(args, tag, Path("db"), Path("bin"))
+            arms = live_screen.arms_of(cmd[cmd.index("--screen-gene") + 1], cmd[cmd.index("--screen-arm") + 1])
+            self.assertEqual(arms, {rule: climb.screen_arm(tag, rule, "DIFFICULTY_KING", args.victory)
+                                    for rule in rules}, "the arm one rule alone would be dealt")
+            self.assertEqual(cmd[cmd.index("--screen-idle") + 1], "d-rule=it is on this host's force list")
+            cells[tuple(arms.values())] = cells.get(tuple(arms.values()), 0) + 1
+        self.assertEqual(len(cells), 8)
+        self.assertGreater(min(cells.values()), 25, cells)
 
     def test_play_command_preserves_leader_in_new_and_resumed_games(self):
         for requested in (None, "LEADER_PERICLES", "LEADER_TRAJAN"):
@@ -4880,3 +4961,45 @@ class FiraxisSelfPlayOnceTests(_Harness, unittest.TestCase):
         self.climb_with([{"last_turn": 190}], attempts=1, argv_extra=["--no-build"])
         self.assertEqual(self._value(self.launched[0][0], "--firaxis-self-play-observe"),
                          "none")
+
+
+class ReservedSelfPlayHoldClimbTest(unittest.TestCase):
+    """`civ6_civvis_climb.py` respects a reserved self-play benchmark hour strictly
+    between games without burning `blocked_streak` or failing the batch."""
+
+    def test_wait_returns_zero_when_absent_or_expired_and_waits_until_clear(self):
+        import io
+        from contextlib import redirect_stdout
+        import self_play_hour
+
+        with tempfile.TemporaryDirectory() as tmp:
+            hold = Path(tmp) / "reserved.json"
+            self.assertEqual(
+                climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
+                0,
+            )
+
+            # Expired hold fails open immediately.
+            self_play_hour.acquire_hold(hold, ttl_seconds=1.0, pid=os.getpid(), now=100.0)
+            self.assertEqual(
+                climb.wait_for_reserved_self_play_hold(hold, poll_s=0.1, sleep=lambda _s: None),
+                0,
+            )
+
+            # Live hold waits until released without raising or touching Civ VI.
+            self_play_hour.acquire_hold(hold, ttl_seconds=600.0, pid=os.getpid())
+            sleeps = []
+
+            def fake_sleep(seconds: float) -> None:
+                sleeps.append(seconds)
+                if len(sleeps) >= 3:
+                    self_play_hour.release_hold(hold)
+
+            with redirect_stdout(io.StringIO()) as out:
+                waited = climb.wait_for_reserved_self_play_hold(hold, poll_s=12.0, sleep=fake_sleep)
+            self.assertEqual(waited, 3)
+            self.assertEqual(sleeps, [12.0, 12.0, 12.0])
+            self.assertIn("waiting between games while reserved benchmark hour holds the lane", out.getvalue())
+
+    def test_retire_poll_interval_is_tightened(self):
+        self.assertLessEqual(climb.RETIRE_POLL_SECONDS, 0.1)

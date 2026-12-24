@@ -264,6 +264,18 @@ class InputsTest(unittest.TestCase):
                                   version="2026.12.03", system=system)
             self.assertIn(repr((str(pack.WORKSHOP_LOADER), "civ6_control")), spec)
 
+    def test_the_bundle_ships_rivals_workshop_txt_for_frozen_import(self):
+        # `civ6_control/rivals/__init__.py` reads Workshop.txt at import time;
+        # without it every frozen command (`doctor`, `selfcheck`, `--manual-lobby`)
+        # fails with FileNotFoundError on startup.
+        self.assertTrue(pack.RIVALS_WORKSHOP.is_file())
+        for system in ("darwin", "win32"):
+            spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
+                                  manifest_file=Path("/stage/bundle.json"), mod=pack.mod_files(),
+                                  deploy=pack.deploy_files(), lanes=pack.lane_files(),
+                                  version="2026.12.24", system=system)
+            self.assertIn(repr((str(pack.RIVALS_WORKSHOP), "civ6_control/rivals")), spec)
+
     def test_the_bundle_collects_player_mods_and_steam_workshop_helpers(self):
         for system in ("darwin", "win32"):
             spec = pack.spec_text(pinned=Path("/stage") / pack.ORDERS_NAME,
@@ -294,6 +306,165 @@ class InputsTest(unittest.TestCase):
                 if value is not None:
                     os.environ[name] = value
         self.assertEqual(seen, {"identity": None, "entitlements": (), "sign_command": None})
+
+
+class SignatureVerificationAndPreflightTest(unittest.TestCase):
+    DEV_ID_INFO = (
+        "Executable=/x/CIVVIS.app/Contents/MacOS/civvis-hotseat\n"
+        "CodeDirectory v=20500 size=512 flags=0x10000(runtime) hashes=10+7 location=embedded\n"
+        "Authority=Developer ID Application: Example Studio (TEAM123456)\n"
+        "Authority=Developer ID Certification Authority\n"
+        "Timestamp=Dec 24, 2026 at 3:00:00 AM\n"
+        "TeamIdentifier=TEAM123456\n"
+    )
+    ADHOC_HARDENED_INFO = (
+        "CodeDirectory v=20400 size=400 flags=0x10002(adhoc,runtime) hashes=8+5 location=embedded\n"
+        "Signature=adhoc\n"
+        "TeamIdentifier=not set\n"
+    )
+    ADHOC_PLAIN_INFO = (
+        "CodeDirectory v=20400 size=400 flags=0x2(adhoc) hashes=8+5 location=embedded\n"
+        "Signature=adhoc\n"
+        "TeamIdentifier=not set\n"
+    )
+
+    def test_parse_codesign_details_extracts_authority_runtime_and_timestamp(self):
+        dev = pack.parse_codesign_details(self.DEV_ID_INFO)
+        self.assertTrue(dev["signed_with_developer_id"])
+        self.assertTrue(dev["hardened_runtime"])
+        self.assertTrue(dev["timestamped"])
+        self.assertEqual(dev["team_identifier"], "TEAM123456")
+        self.assertEqual(dev["authority"], "Developer ID Application: Example Studio (TEAM123456)")
+
+        adhoc = pack.parse_codesign_details(self.ADHOC_HARDENED_INFO)
+        self.assertFalse(adhoc["signed_with_developer_id"])
+        self.assertTrue(adhoc["hardened_runtime"])
+        self.assertFalse(adhoc["timestamped"])
+        self.assertIsNone(adhoc["team_identifier"])
+
+        plain = pack.parse_codesign_details(self.ADHOC_PLAIN_INFO)
+        self.assertFalse(plain["hardened_runtime"])
+
+    def test_verify_macos_signature_validates_every_macho_hardened_and_notarized(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            app = tree(Path(scratch))
+            seen: list[list[str]] = []
+
+            def fake_run(cmd, **_kwargs):
+                parts = [str(p) for p in cmd]
+                seen.append(parts)
+                if parts[:2] == ["codesign", "-dvv"]:
+                    return type("Done", (), {"returncode": 0, "stdout": "", "stderr": self.DEV_ID_INFO})()
+                return type("Done", (), {"returncode": 0, "stdout": "accepted", "stderr": ""})()
+
+            report = pack.verify_macos_signature(
+                app, require_developer_id=True, require_hardened=True,
+                check_notarization=True, run=fake_run,
+            )
+            self.assertTrue(report["ok"], report["errors"])
+            self.assertEqual(report["macho_count"], 4)
+            self.assertEqual(report["macho_signed"], 4)
+            self.assertEqual(report["macho_hardened"], 4)
+            self.assertTrue(report["signed_with_developer_id"])
+            self.assertTrue(report["hardened_runtime"])
+            self.assertTrue(report["stapled"])
+            self.assertTrue(report["gatekeeper_accepted"])
+            self.assertTrue(any(c[:3] == ["xcrun", "stapler", "validate"] for c in seen))
+            self.assertTrue(any(c[:2] == ["spctl", "--assess"] for c in seen))
+
+    def test_verify_macos_signature_catches_non_hardened_or_unsigned_macho(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            app = tree(Path(scratch))
+
+            def fake_run(cmd, **_kwargs):
+                parts = [str(p) for p in cmd]
+                target = parts[-1]
+                if parts[:2] == ["codesign", "-dvv"]:
+                    info = self.ADHOC_PLAIN_INFO if target.endswith("civvis_orders") else self.ADHOC_HARDENED_INFO
+                    return type("Done", (), {"returncode": 0, "stdout": "", "stderr": info})()
+                if parts[:3] == ["codesign", "--verify", "--strict"] and target.endswith("_ssl.cpython-312-darwin.so"):
+                    return type("Done", (), {"returncode": 1, "stdout": "", "stderr": "not signed"})()
+                return type("Done", (), {"returncode": 0, "stdout": "", "stderr": ""})()
+
+            report = pack.verify_macos_signature(
+                app, require_developer_id=False, require_hardened=True, run=fake_run,
+            )
+            self.assertFalse(report["ok"])
+            self.assertEqual(report["macho_count"], 4)
+            self.assertEqual(report["macho_signed"], 3)
+            self.assertEqual(report["unsigned_macho"],
+                             ["Contents/Frameworks/lib-dynload/_ssl.cpython-312-darwin.so"])
+            self.assertEqual(report["non_hardened_macho"], ["Contents/Frameworks/civvis_orders"])
+            self.assertFalse(report["hardened_runtime"])
+
+    def test_verify_windows_signatures_checks_all_three_executables(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            player = Path(scratch) / "civvis-hotseat"
+            for prog in pack.windows_programs(player):
+                prog.parent.mkdir(parents=True, exist_ok=True)
+                prog.write_bytes(b"MZ")
+
+            def all_valid(cmd, **_kwargs):
+                payload = json.dumps({"status": "Valid", "subject": "CN=CIVVIS", "message": "ok"})
+                return type("Done", (), {"returncode": 0, "stdout": payload, "stderr": ""})()
+
+            ok_report = pack.verify_windows_signatures(player, run=all_valid, which=lambda _: "pwsh")
+            self.assertTrue(ok_report["ok"], ok_report["errors"])
+            self.assertEqual(len(ok_report["programs"]), 3)
+            self.assertTrue(all(p["status"] == "Valid" for p in ok_report["programs"]))
+
+            def one_unsigned(cmd, **_kwargs):
+                script = cmd[-1]
+                status = "NotSigned" if "civvis_orders.exe" in script else "Valid"
+                payload = json.dumps({"status": status, "subject": None, "message": status})
+                return type("Done", (), {"returncode": 0, "stdout": payload, "stderr": ""})()
+
+            bad_report = pack.verify_windows_signatures(player, run=one_unsigned, which=lambda _: "pwsh")
+            self.assertFalse(bad_report["ok"])
+            self.assertEqual(len(bad_report["errors"]), 1)
+            self.assertIn("civvis_orders.exe", bad_report["errors"][0])
+
+    def test_signing_preflight_reports_macos_and_windows_readiness(self):
+        no_id = Calls(stdout="     0 valid identities found\n")
+        mac_missing = pack.signing_preflight(
+            environ={}, system="darwin", which=lambda _: "/usr/bin/tool", run=no_id,
+        )
+        self.assertTrue(mac_missing["ready_for_adhoc_hardened"])
+        self.assertFalse(mac_missing["ready_for_developer_id"])
+        self.assertFalse(mac_missing["ready_for_notarization"])
+        self.assertTrue(any("APPLE_DEVELOPER_ID_P12" in m for m in mac_missing["missing"]))
+        self.assertTrue(any("APPLE_NOTARY_KEY_P8" in m for m in mac_missing["missing"]))
+
+        with_id = Calls(stdout='  1) AAAA "Developer ID Application: Example (TEAM123456)"\n')
+        mac_ready = pack.signing_preflight(
+            environ={"CIVVIS_NOTARY_KEY": "/k.p8", "CIVVIS_NOTARY_KEY_ID": "K1",
+                     "CIVVIS_NOTARY_ISSUER": "U1"},
+            system="darwin", which=lambda _: "/usr/bin/tool", run=with_id,
+        )
+        self.assertTrue(mac_ready["ready_for_developer_id"])
+        self.assertTrue(mac_ready["ready_for_notarization"])
+        self.assertEqual(mac_ready["missing"], [])
+
+        win_missing = pack.signing_preflight(environ={}, system="win32", which=lambda _: "pwsh")
+        self.assertFalse(win_missing["ready_for_windows_signing"])
+        self.assertTrue(any("WINDOWS_SIGN_COMMAND" in m for m in win_missing["missing"]))
+
+        win_ready = pack.signing_preflight(
+            environ={"CIVVIS_SIGN_COMMAND": "signtool sign /fd SHA256 {file}"},
+            system="win32", which=lambda _: "pwsh",
+        )
+        self.assertTrue(win_ready["ready_for_windows_signing"])
+        self.assertEqual(win_ready["missing"], [])
+
+    def test_workflow_verifies_windows_authenticode_and_sha256sums_arm64(self):
+        flow = (pack.REPO / ".github" / "workflows" / "hotseat-bundle.yml").read_text(encoding="utf-8")
+        self.assertIn("Get-AuthenticodeSignature", flow)
+        for exe in ("civvis-hotseat\\CIVVIS.exe", "civvis-hotseat\\civvis-hotseat.exe",
+                    "civvis-hotseat\\_internal\\civvis_orders.exe"):
+            self.assertIn(exe, flow)
+        self.assertIn("--verify-signature CIVVIS.app", flow)
+        self.assertIn("sha256sum -c SHA256SUMS.txt", flow)
+        self.assertIn("civvis-hotseat-windows-arm64", flow)
 
 
 if __name__ == "__main__":

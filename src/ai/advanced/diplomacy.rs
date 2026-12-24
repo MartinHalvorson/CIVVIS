@@ -123,6 +123,28 @@ impl AdvancedAi {
         }
     }
 
+    /// Calibrated Gold tribute reservation price for an incoming peace offer
+    /// from a `denied_partner` in a non-Domination, non-denial, non-breach
+    /// war.
+    ///
+    /// Live Deity ledger (`origin/ledger`, 2026-12-20..24, 35 logs, 28
+    /// verified accepted peaces): 27 of 28 were accepted by rivals stronger
+    /// than our seat (median 5.1x military), with accepted lump-Gold-only
+    /// deals at 10-15 Gold and peace-counter Gold equivalents (`gold + 30*gpt`)
+    /// of median 31 Gold by turn 60 (max 60) and median 60 Gold after turn 60
+    /// (p75 60, max 90), paid from treasuries of median 54-60 Gold. Because
+    /// simulated `DiplomaticDeal` carries lump Gold only (no GPT), price the
+    /// reservation from 15 Gold in Ancient (+10/era, capped at 60 Gold).
+    /// Shipped Civ VI gates war duration on
+    /// `GlobalParameters.DIPLOMACY_WAR_MIN_TURNS` (10) and
+    /// `DIPLOMACY_PEACE_MIN_TURNS` (10)
+    /// (`Base/Assets/Gameplay/Data/GlobalParameters.xml:248,260`) and clears
+    /// war weariness on `WAR_WEARINESS_DECAY_PEACE_DECLARED` (2000, `:617`),
+    /// rather than requiring 260+ Gold from an early-game target.
+    pub(super) fn denied_peace_tribute_price(g: &Game) -> f64 {
+        (15.0 + 10.0 * (g.world_era as f64)).min(60.0)
+    }
+
     pub(super) fn incoming_deal_value(
         &self,
         g: &Game,
@@ -153,6 +175,17 @@ impl AdvancedAi {
 
         let mut value = deal.give_gold - deal.request_gold;
         if deal.peace {
+            let active_conquest_hold = !self.battlefront_observation
+                || deal.give_gold <= deal.request_gold
+                || self.active_victory_target(g) == Some(VictoryTarget::Domination)
+                || self.rival_victory_pressure(g, partner).progress >= 78
+                || self.domination_front_crushed(g, pid, partner)
+                || self.domination_siege_is_progressing(g, pid, partner, plan)
+                || self.domination_siege_train_mobilizing(g, pid, partner, plan)
+                || self.sieges.iter().any(|(cid, siege)| {
+                    siege.stage == super::siege_train::SiegeStage::Take
+                        && g.cities.get(cid).is_some_and(|city| city.owner == partner)
+                });
             value += if my_power < partner_power * 0.85 || fatigued {
                 320.0
             } else if denied_partner {
@@ -161,7 +194,14 @@ impl AdvancedAi {
                 // an overwhelmingly stronger attacker into Recovery for one
                 // assessment window; keep refusing its active target's white
                 // peace until the army is actually outmatched or fatigued.
-                -260.0
+                // Realistic Gold tribute in a non-Domination, non-denial,
+                // non-breach war uses the era-scaled price calibrated against
+                // live Deity accepted peaces rather than the 260 Gold wall.
+                if active_conquest_hold {
+                    -260.0
+                } else {
+                    -Self::denied_peace_tribute_price(g)
+                }
             } else if plan.strategy == GrandStrategy::Recovery {
                 320.0
             } else {
@@ -179,8 +219,11 @@ impl AdvancedAi {
         }
         // `faith-war-at-match-point-2`: never lock out a defensive faith war
         // behind a friendship or alliance with an imminent religious victor.
+        // Likewise, never accept a friendship or alliance with a rival an
+        // active `city_campaign` plan already targets.
         if (deal.friendship || deal.alliance.is_some())
-            && self.faith_war_v2_bars_pact(g, pid, partner)
+            && (self.faith_war_v2_bars_pact(g, pid, partner)
+                || self.campaign_bars_pact(g, pid, partner))
         {
             return -1_000.0;
         }
@@ -384,6 +427,14 @@ impl AdvancedAi {
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
+                // Quoted the whole market, a seat in another lane spent its
+                // Gold on Great Works, passage and Favor. Those pay a Culture
+                // seat, which trades above. See `player_view/deal_quotes.rs`.
+                .filter(|deal| {
+                    !g.has_deal_quotes(pid)
+                        || deal.direction == "sell"
+                        || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
@@ -478,14 +529,11 @@ impl AdvancedAi {
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
-                    && other.civics.contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
-                    && !other
-                        .alliances
-                        .values()
-                        .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
+                    && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
                         .get(&other.id)
@@ -1742,7 +1790,8 @@ impl AdvancedAi {
             };
             // `the-giant-gets-the-peace-offer`: the war we are losing outright
             // is offered peace too. See `advanced/giant_peace.rs`.
-            let outmatched = outmatched || self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let giant_peace = self.giant_gets_the_peace_offer_from(g, pid, *other);
+            let outmatched = outmatched || giant_peace;
             // An explicit Science seat has no offensive use for a war it did
             // not appoint. Let a threatened city seek a truce before the
             // ordinary power threshold, but let the other side decide.
@@ -1863,8 +1912,27 @@ impl AdvancedAi {
                 }
                 // Tribute needs a rout or a breached home city with an
                 // observed taker. Other reasons still give white peace,
-                // including the ordinary board policy. See the report flag.
-                if (!self.war_policy_via_board && outmatched) || home_front_truce.is_some() {
+                // including an ordinary board-policy offer in an even war.
+                // Under `war-policy-via-board` (live default), restore rout
+                // classification whenever `giant_peace` fires or we are
+                // severely outmatched (`<0.62x`) while cities are falling, a
+                // founded city is already held by the rival, or the board's
+                // peace clause fired against a >=2.5x rival.
+                let rival_holds_our_city = g
+                    .cities
+                    .values()
+                    .any(|city| city.owner == *other && city.original_owner == pid);
+                let board_routed = self.war_policy_via_board
+                    && (giant_peace
+                        || (my_power < g.military_power(*other) * 0.62
+                            && (Self::our_cities_falling(g, pid)
+                                || rival_holds_our_city
+                                || ((outmatched || unchosen_peace.is_some())
+                                    && g.military_power(*other) >= 2.5 * my_power.max(1.0)))));
+                if (!self.war_policy_via_board && outmatched)
+                    || board_routed
+                    || home_front_truce.is_some()
+                {
                     self.peace_routed.insert(*other);
                 }
                 // `peace-asks-a-city`: a white offer made from strength asks
@@ -1945,11 +2013,12 @@ impl AdvancedAi {
                     unchosen_peace.is_some(),
                     home_front_truce.is_some(),
                 );
+                let give_gold = self.peace_tribute_offer(g, pid, *other);
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: *other,
-                        give_gold: 0.0,
+                        give_gold,
                         request_gold,
                         open_borders: false,
                         friendship: false,
@@ -3645,6 +3714,30 @@ impl AdvancedAi {
         let ask = (g.players[other].gold * 0.60).min(240.0).floor();
         if ask >= 25.0 {
             ask
+        } else {
+            0.0
+        }
+    }
+
+    /// Gold tribute attached to a routed peace retry in simulation, matching
+    /// the live order writer's bounded tribute contract (`25%` of treasury,
+    /// capped at `300` Gold). Even turns offer white peace first so a willing
+    /// rival ends the war for free; odd turns attach tribute when routed.
+    /// Live `civvis_orders` (`peace_tribute_cap`) permits small early-game
+    /// caps (`10-15` Gold on `40-60` Gold treasuries); modern controllers use
+    /// a `10` Gold floor while frozen `legacy()` keeps `25`.
+    pub(crate) fn peace_tribute_offer(&self, g: &Game, pid: usize, other: usize) -> f64 {
+        if !self.peace_routed.contains(&other) || g.turn.is_multiple_of(2) {
+            return 0.0;
+        }
+        let min_offer = if self.battlefront_observation {
+            10.0
+        } else {
+            25.0
+        };
+        let offer = (g.players[pid].gold * 0.25).floor().clamp(0.0, 300.0);
+        if offer >= min_offer {
+            offer
         } else {
             0.0
         }

@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import tempfile
 import unittest
@@ -293,6 +294,16 @@ class CatalogImport(unittest.TestCase):
         apply_xml(modifiers, xml)
         return civ6_modifiers.build_catalog(modifiers, civ6_modifiers.REPO / "data")
 
+    def test_the_opponent_mods_bundles_survive_an_import(self):
+        """`--emit-catalog` writes the whole file, so it has to carry them."""
+        data = civ6_modifiers.REPO / "data"
+        committed = (data / "modifiers.json").read_text(encoding="utf-8")
+        kept = civ6_modifiers.hand_written(data)
+        self.assertIn("unit_purchase_discount_pct", kept["rhai5"])
+        imported = {name: spec for name, spec in json.loads(committed).items()
+                    if name not in kept}
+        self.assertEqual(civ6_modifiers.catalog_json(imported, kept), committed)
+
     def test_a_declared_effect_on_a_modelled_owner_is_translated(self):
         catalog, wiring, skipped = self.build("""\
 <GameInfo>
@@ -315,37 +326,238 @@ class CatalogImport(unittest.TestCase):
         self.assertEqual(wiring, {"promotions": {"spyglass": ["fixture_sight"]}})
         self.assertEqual(skipped, [])
 
-    def test_a_row_with_a_requirement_set_is_refused(self):
+    def test_a_row_with_an_unsupported_requirement_set_is_refused(self):
         catalog, _, skipped = self.build("""\
 <GameInfo>
   <DynamicModifiers>
-    <Row ModifierType="SIGHT_TYPE" CollectionType="COLLECTION_OWNER"
-         EffectType="EFFECT_ADJUST_UNIT_SIGHT" />
+    <Row ModifierType="ENVOY_TYPE" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_GRANT_INFLUENCE_TOKEN" />
   </DynamicModifiers>
   <Modifiers>
-    <Row ModifierId="fixture_sight" ModifierType="SIGHT_TYPE"
-         SubjectRequirementSetId="WHEN_EMBARKED" />
+    <Row ModifierId="fixture_envoy" ModifierType="ENVOY_TYPE"
+         SubjectRequirementSetId="ADJACENT_CITY_CENTER" />
   </Modifiers>
   <ModifierArguments>
-    <Row ModifierId="fixture_sight" Name="Amount" Value="2" />
+    <Row ModifierId="fixture_envoy" Name="Amount" Value="1" />
   </ModifierArguments>
   <RequirementSets>
-    <Row RequirementSetId="WHEN_EMBARKED" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+    <Row RequirementSetId="ADJACENT_CITY_CENTER" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
   </RequirementSets>
   <RequirementSetRequirements>
-    <Row RequirementSetId="WHEN_EMBARKED" RequirementId="UNIT_EMBARKED" />
+    <Row RequirementSetId="ADJACENT_CITY_CENTER" RequirementId="ADJACENT_CC" />
   </RequirementSetRequirements>
   <Requirements>
-    <Row RequirementId="UNIT_EMBARKED" RequirementType="REQUIREMENT_UNIT_EMBARKED" />
+    <Row RequirementId="ADJACENT_CC" RequirementType="REQUIREMENT_PLOT_ADJACENT_DISTRICT_TYPE_MATCHES" />
   </Requirements>
-  <UnitPromotionModifiers>
-    <Row UnitPromotionType="PROMOTION_SPYGLASS" ModifierId="fixture_sight" />
-  </UnitPromotionModifiers>
+  <DistrictModifiers>
+    <Row DistrictType="DISTRICT_DIPLOMATIC_QUARTER" ModifierId="fixture_envoy" />
+  </DistrictModifiers>
 </GameInfo>
 """)
         self.assertEqual(catalog, {})
         self.assertEqual(len(skipped), 1)
         self.assertIn("requirement set cannot express", skipped[0])
+
+    def test_unit_ability_sight_with_embarked_requirement_maps_to_contextual_civ_modifier(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="GRANT_TYPE" CollectionType="COLLECTION_PLAYER_UNITS"
+         EffectType="EFFECT_GRANT_ABILITY" />
+    <Row ModifierType="SIGHT_TYPE" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_SIGHT" />
+  </DynamicModifiers>
+  <CivilizationTraits>
+    <Row CivilizationType="CIVILIZATION_PHOENICIA" TraitType="TRAIT_CIVILIZATION_MEDITERRANEAN_COLONIES" />
+  </CivilizationTraits>
+  <TypeTags>
+    <Row Type="ABILITY_MEDITERRANEAN_COLONIES" Tag="CLASS_SETTLER" />
+  </TypeTags>
+  <Modifiers>
+    <Row ModifierId="grant_ability" ModifierType="GRANT_TYPE" />
+    <Row ModifierId="fixture_embarked_sight" ModifierType="SIGHT_TYPE"
+         SubjectRequirementSetId="REQUIREMENTS_UNIT_IS_EMBARKED" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="grant_ability" Name="AbilityType" Value="ABILITY_MEDITERRANEAN_COLONIES" />
+    <Row ModifierId="fixture_embarked_sight" Name="Amount" Value="2" />
+  </ModifierArguments>
+  <RequirementSets>
+    <Row RequirementSetId="REQUIREMENTS_UNIT_IS_EMBARKED" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+  </RequirementSets>
+  <RequirementSetRequirements>
+    <Row RequirementSetId="REQUIREMENTS_UNIT_IS_EMBARKED" RequirementId="UNIT_EMBARKED" />
+  </RequirementSetRequirements>
+  <Requirements>
+    <Row RequirementId="UNIT_EMBARKED" RequirementType="REQUIREMENT_UNIT_EMBARKED" />
+  </Requirements>
+  <TraitModifiers>
+    <Row TraitType="TRAIT_CIVILIZATION_MEDITERRANEAN_COLONIES" ModifierId="grant_ability" />
+  </TraitModifiers>
+  <UnitAbilityModifiers>
+    <Row UnitAbilityType="ABILITY_MEDITERRANEAN_COLONIES" ModifierId="fixture_embarked_sight" />
+  </UnitAbilityModifiers>
+</GameInfo>
+""")
+        self.assertEqual(skipped, [])
+        self.assertEqual(
+            catalog,
+            {
+                "fixture_embarked_sight": {
+                    "collection": "player_units",
+                    "effects": {"sight": 2},
+                    "requirements": {
+                        "all": [
+                            {"unit_embarked": True},
+                            {"unit_tag": "class_settler"},
+                        ]
+                    },
+                }
+            },
+        )
+        self.assertEqual(wiring, {"civs": {"Phoenicia": ["fixture_embarked_sight"]}})
+
+    def test_leader_trait_matches_only_the_configured_leader_and_not_alternates(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="SPY_TYPE" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_GRANT_SPY" />
+  </DynamicModifiers>
+  <LeaderTraits>
+    <Row LeaderType="LEADER_CATHERINE_DE_MEDICI" TraitType="FLYING_SQUADRON_TRAIT" />
+    <Row LeaderType="LEADER_WU_ZETIAN" TraitType="TRAIT_LEADER_WU_ZETIAN" />
+  </LeaderTraits>
+  <Modifiers>
+    <Row ModifierId="france_spy" ModifierType="SPY_TYPE"
+         SubjectRequirementSetId="HAS_CASTLES" />
+    <Row ModifierId="wu_spy" ModifierType="SPY_TYPE"
+         SubjectRequirementSetId="HAS_CASTLES" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="france_spy" Name="Amount" Value="1" />
+    <Row ModifierId="wu_spy" Name="Amount" Value="1" />
+  </ModifierArguments>
+  <RequirementSets>
+    <Row RequirementSetId="HAS_CASTLES" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+  </RequirementSets>
+  <RequirementSetRequirements>
+    <Row RequirementSetId="HAS_CASTLES" RequirementId="REQ_CASTLES" />
+  </RequirementSetRequirements>
+  <Requirements>
+    <Row RequirementId="REQ_CASTLES" RequirementType="REQUIREMENT_PLAYER_HAS_TECHNOLOGY" />
+  </Requirements>
+  <RequirementArguments>
+    <Row RequirementId="REQ_CASTLES" Name="TechnologyType" Value="TECH_CASTLES" />
+  </RequirementArguments>
+  <TraitModifiers>
+    <Row TraitType="FLYING_SQUADRON_TRAIT" ModifierId="france_spy" />
+    <Row TraitType="TRAIT_LEADER_WU_ZETIAN" ModifierId="wu_spy" />
+  </TraitModifiers>
+</GameInfo>
+""")
+        self.assertEqual(skipped, [])
+        self.assertEqual(
+            catalog,
+            {
+                "france_spy": {
+                    "effects": {"spy_capacity": 1},
+                    "requirements": {"all": [{"technology": "castles"}]},
+                }
+            },
+        )
+        self.assertEqual(wiring, {"civs": {"France": ["france_spy"]}})
+
+    def test_rock_band_district_and_improvement_selectors_translate_cleanly(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="LVL_DIST" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT" />
+    <Row ModifierType="BOMB_DIST" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_TOURISM_BOMB_DISTRICT" />
+    <Row ModifierType="LVL_IMP" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_ROCK_BAND_LEVEL_IMPROVEMENT" />
+    <Row ModifierType="BOMB_IMP" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT" />
+  </DynamicModifiers>
+  <Modifiers>
+    <Row ModifierId="rb_glam" ModifierType="LVL_DIST" />
+    <Row ModifierId="rb_space_bomb" ModifierType="BOMB_DIST" />
+    <Row ModifierId="rb_surf_lvl" ModifierType="LVL_IMP" />
+    <Row ModifierId="rb_surf_bomb" ModifierType="BOMB_IMP" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="rb_glam" Name="DistrictType" Value="DISTRICT_THEATER" />
+    <Row ModifierId="rb_glam" Name="Amount" Value="2" />
+    <Row ModifierId="rb_space_bomb" Name="DistrictType" Value="DISTRICT_SEOWON" />
+    <Row ModifierId="rb_space_bomb" Name="Amount" Value="500" />
+    <Row ModifierId="rb_surf_lvl" Name="ImprovementType" Value="IMPROVEMENT_BEACH_RESORT" />
+    <Row ModifierId="rb_surf_lvl" Name="Amount" Value="1" />
+    <Row ModifierId="rb_surf_bomb" Name="ImprovementType" Value="IMPROVEMENT_BEACH_RESORT" />
+    <Row ModifierId="rb_surf_bomb" Name="Amount" Value="500" />
+  </ModifierArguments>
+  <UnitPromotionModifiers>
+    <Row UnitPromotionType="PROMOTION_GLAM_ROCK" ModifierId="rb_glam" />
+    <Row UnitPromotionType="PROMOTION_SPACE_ROCK" ModifierId="rb_space_bomb" />
+    <Row UnitPromotionType="PROMOTION_SURF_ROCK" ModifierId="rb_surf_lvl" />
+    <Row UnitPromotionType="PROMOTION_SURF_ROCK" ModifierId="rb_surf_bomb" />
+  </UnitPromotionModifiers>
+</GameInfo>
+""")
+        self.assertEqual(skipped, [])
+        self.assertEqual(
+            catalog,
+            {
+                "rb_glam": {"rock_band_level_district": {"theater_square": 2}},
+                "rb_space_bomb": {"tourism_bomb_district": {"seowon": 500}},
+                "rb_surf_lvl": {"rock_band_level_improvement": {"seaside_resort": 1}},
+                "rb_surf_bomb": {"tourism_bomb_improvement": {"seaside_resort": 500}},
+            },
+        )
+        self.assertEqual(
+            wiring,
+            {
+                "promotions": {
+                    "glam_rock": ["rb_glam"],
+                    "space_rock": ["rb_space_bomb"],
+                    "surf_band": ["rb_surf_bomb", "rb_surf_lvl"],
+                }
+            },
+        )
+
+    def test_tree_effects_structural_check_passes_on_repo_and_catches_duplicates(self):
+        self.assertEqual(
+            civ6_modifiers.check_tree_effects_structural(civ6_modifiers.REPO / "data"),
+            [],
+        )
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "modifiers.json").write_text(
+                json.dumps({"tech_grant_spy": {"effects": {"spy_capacity": 1}}}),
+                encoding="utf-8",
+            )
+            (root / "techs.json").write_text(
+                json.dumps({"computers": {"modifiers": ["tech_grant_spy"]}}),
+                encoding="utf-8",
+            )
+            (root / "civics.json").write_text(
+                json.dumps({"near_future_governance": {"governor_title": 1}}),
+                encoding="utf-8",
+            )
+            (root / "tree_effects.json").write_text(
+                json.dumps(
+                    {
+                        "techs": {"computers": {"spy_capacity": 1}},
+                        "civics": {"near_future_governance": {"governor_titles": 1}},
+                    }
+                ),
+                encoding="utf-8",
+            )
+            problems = civ6_modifiers.check_tree_effects_structural(root)
+            self.assertEqual(len(problems), 2)
+            self.assertTrue(any("spy_capacity" in p for p in problems))
+            self.assertTrue(any("governor_titles" in p for p in problems))
 
     def test_a_collection_the_static_fold_cannot_scope_is_refused(self):
         catalog, _, skipped = self.build("""\

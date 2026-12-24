@@ -32,6 +32,7 @@ import collections
 import json
 import re
 import sys
+import unicodedata
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -43,9 +44,11 @@ from civ6_fidelity import (  # noqa: E402
     PACK_EXCLUDE,
     REMOVE_DATA,
     REPO,
+    find_cache_database,
     find_install,
     slug,
     truthy,
+    written,
 )
 
 # Every gameplay file can carry modifiers, so unlike the rules-data audit there
@@ -79,6 +82,9 @@ class Modifiers:
         self.requirement_arguments: dict[str, dict[str, str]] = collections.defaultdict(dict)
         self.requirement_sets: dict[str, list[str]] = collections.defaultdict(list)
         self.set_kinds: dict[str, str] = {}
+        self.civ_traits: dict[str, set[str]] = collections.defaultdict(set)
+        self.leader_traits: dict[str, set[str]] = collections.defaultdict(set)
+        self.type_tags: dict[str, list[str]] = collections.defaultdict(list)
 
     def detach(self, modifier_id: str, table: str, owner: str = "") -> None:
         """Remove matching direct owner bindings from an overlay ``Delete``.
@@ -290,6 +296,42 @@ class Modifiers:
                         members = self.requirement_sets[row["RequirementSetId"]]
                         if row["RequirementId"] not in members:
                             members.append(row["RequirementId"])
+            elif table.tag == "CivilizationTraits":
+                for node in table:
+                    row = fields(node)
+                    civ = row.get("CivilizationType")
+                    trait = row.get("TraitType")
+                    if node.tag == "Delete":
+                        if trait and civ:
+                            self.civ_traits.get(trait, set()).discard(civ)
+                        elif trait:
+                            self.civ_traits.pop(trait, None)
+                    elif civ and trait:
+                        self.civ_traits[trait].add(civ)
+            elif table.tag == "LeaderTraits":
+                for node in table:
+                    row = fields(node)
+                    leader = row.get("LeaderType")
+                    trait = row.get("TraitType")
+                    if node.tag == "Delete":
+                        if trait and leader:
+                            self.leader_traits.get(trait, set()).discard(leader)
+                        elif trait:
+                            self.leader_traits.pop(trait, None)
+                    elif leader and trait:
+                        self.leader_traits[trait].add(leader)
+            elif table.tag == "TypeTags":
+                for node in table:
+                    row = fields(node)
+                    kind = row.get("Type")
+                    tag = row.get("Tag")
+                    if node.tag == "Delete":
+                        if kind and tag and tag in self.type_tags.get(kind, []):
+                            self.type_tags[kind].remove(tag)
+                        elif kind and not tag:
+                            self.type_tags.pop(kind, None)
+                    elif kind and tag and tag not in self.type_tags[kind]:
+                        self.type_tags[kind].append(tag)
             elif table.tag.endswith("Modifiers"):
                 # An expansion can detach a modifier it no longer wants. Not
                 # honouring that reports rules the shipped ruleset removed.
@@ -429,11 +471,6 @@ def load(install: Path) -> Modifiers:
 # XML route reconstructs a chosen content set in a chosen order, the cache is
 # whatever the game last compiled for itself. Where they disagree, that
 # disagreement is itself a finding.
-CACHE_PATHS = (
-    "~/Library/Application Support/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite",
-    "~/AppData/Local/Firaxis Games/Sid Meier's Civilization VI/Cache/DebugGameplay.sqlite",
-)
-
 # The owner tables bind a modifier to the object that grants it. Reading them is
 # what lets a drill say *which* policy or belief does something rather than
 # "some policy does".
@@ -453,10 +490,8 @@ def find_cache(explicit: str | None) -> Path:
         if not path.is_file():
             raise SystemExit(f"no compiled gameplay database at {path}")
         return path
-    for candidate in CACHE_PATHS:
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return path
+    if path := find_cache_database():
+        return path
     raise SystemExit("no compiled gameplay database found; pass --cache <path>")
 
 
@@ -509,6 +544,18 @@ def load_cache(path: Path) -> Modifiers:
             members = modifiers.requirement_sets[set_id]
             if requirement not in members:
                 members.append(requirement)
+    for row in rows("CivilizationTraits"):
+        civ, trait = row.get("CivilizationType"), row.get("TraitType")
+        if civ and trait:
+            modifiers.civ_traits[trait].add(civ)
+    for row in rows("LeaderTraits"):
+        leader, trait = row.get("LeaderType"), row.get("TraitType")
+        if leader and trait:
+            modifiers.leader_traits[trait].add(leader)
+    for row in rows("TypeTags"):
+        kind, tag = row.get("Type"), row.get("Tag")
+        if kind and tag and tag not in modifiers.type_tags[kind]:
+            modifiers.type_tags[kind].append(tag)
     for table in OWNER_TABLES:
         for row in rows(table):
             if not row.get("ModifierId"):
@@ -607,7 +654,7 @@ def report(entries: list[dict], modifiers: Modifiers, install: Path, limit: int)
     lines = [
         "# Modifier census",
         "",
-        f"Reference: `{install}` (Gathering Storm load order).",
+        f"Reference: `{install}`{written(install)} (Gathering Storm load order).",
         "",
         f"{total} active modifier rows across {len(entries)} distinct effects, "
         f"rooted at {sum(modifier_id in modifiers.rows for modifier_id in modifiers.attachments)} "
@@ -711,6 +758,20 @@ OWNER_FILES: dict[str, tuple[tuple[str, str], ...]] = {
 
 FLATTENABLE_COLLECTIONS = ("COLLECTION_OWNER", "COLLECTION_PLAYER")
 
+SELECTOR_FIELDS = (
+    "building_yields",
+    "unit_purchase_discount_pct",
+    "rock_band_level_district",
+    "tourism_bomb_district",
+    "rock_band_level_improvement",
+    "tourism_bomb_improvement",
+)
+
+
+def _norm_name(text: str) -> str:
+    folded = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode("ascii")
+    return re.sub(r"[^a-z0-9]+", "_", folded.lower()).strip("_")
+
 
 def _amount(arguments: dict[str, str], name: str = "Amount") -> int:
     """A modifier argument as an integer.
@@ -726,68 +787,262 @@ def _amount(arguments: dict[str, str], name: str = "Amount") -> int:
     return int(value)
 
 
-def _influence_token(arguments: dict[str, str], family: str) -> dict[str, float] | None:
+def _influence_token(arguments: dict[str, str], family: str) -> dict | None:
     # One shipped effect, two CIVVIS consumers: a tree node grants its Envoys
     # from `free_envoys` when the node first completes, while a wonder,
     # district or Great Person grants them from `envoys` at its own completion.
     # The amount is the row's either way.
     if family in ("techs", "civics"):
-        return {"free_envoys": _amount(arguments)}
+        return {"effects": {"free_envoys": _amount(arguments)}}
     if family in ("wonders", "districts", "buildings", "great_people"):
-        return {"envoys": _amount(arguments)}
+        return {"effects": {"envoys": _amount(arguments)}}
     return None
 
 
-# effect name -> (arguments, CIVVIS owner file) -> CIVVIS effect keys, or None
-# when this effect does not translate for that owner family.
+def _rock_band_district(field: str):
+    def translate(arguments: dict[str, str], family: str) -> dict | None:
+        if family != "promotions":
+            return None
+        district = slug(arguments["DistrictType"], "DISTRICT_")
+        return {field: {district: _amount(arguments)}}
+
+    return translate
+
+
+def _rock_band_improvement(field: str):
+    def translate(arguments: dict[str, str], family: str) -> dict | None:
+        if family != "promotions":
+            return None
+        improvement = slug(arguments["ImprovementType"], "IMPROVEMENT_")
+        return {field: {improvement: _amount(arguments)}}
+
+    return translate
+
+
+# effect name -> (arguments, CIVVIS owner file) -> bundle payload dict
+# (`{"effects": ...}` or typed selector dict), or None when this effect does
+# not translate for that owner family.
 TRANSLATIONS: dict = {
     # Diplomatic Victory Points, awarded once by a wonder or a tree node.
     "ADJUST_PLAYER_DIPLOMATIC_VICTORY_POINTS": lambda arguments, family: (
-        {"diplomatic_victory_points": _amount(arguments)}
+        {"effects": {"diplomatic_victory_points": _amount(arguments)}}
         if family in ("wonders", "buildings", "techs", "civics")
         else None
     ),
     "GRANT_INFLUENCE_TOKEN": _influence_token,
+    # Spy capacity granted by technologies, civics, the Intelligence Agency,
+    # and Catherine de Medici's Castles-gated Flying Squadron leader trait.
+    "GRANT_SPY": lambda arguments, family: (
+        {"effects": {"spy_capacity": _amount(arguments)}}
+        if family in ("techs", "civics", "buildings", "wonders", "civs")
+        else None
+    ),
     # Movement added to an embarked unit. CIVVIS reads it off the trees; the
     # Great Lighthouse row is carried by that wonder's naval movement, which
     # its own consumer already applies to embarked units.
     "ADJUST_PLAYER_EMBARKED_UNIT_MOVEMENT": lambda arguments, family: (
-        {"embarked_movement": _amount(arguments)}
+        {"effects": {"embarked_movement": _amount(arguments)}}
         if family in ("techs", "civics")
         else None
     ),
     # Percentage added to every Tourism source the empire produces.
     "ADJUST_PLAYER_TOURISM": lambda arguments, family: (
-        {"tourism_pct": _amount(arguments)}
+        {"effects": {"tourism_pct": _amount(arguments)}}
         if family in ("techs", "civics", "governments")
         else None
     ),
     # Air unit capacity: a promotion adds slots to its own unit, a building
     # adds them to the district it sits in.
     "GRANT_AIR_SLOTS": lambda arguments, family: (
-        {"aircraft_slots": _amount(arguments)} if family == "promotions" else None
+        {"effects": {"aircraft_slots": _amount(arguments)}} if family == "promotions" else None
     ),
     "ADJUST_PLAYER_DISTRICT_AIR_SLOTS": lambda arguments, family: (
-        {"air_slots": _amount(arguments)}
+        {"effects": {"air_slots": _amount(arguments)}}
         if family in ("buildings", "wonders")
         else None
     ),
-    # Per-unit combat and vision promotions.
+    # Per-unit combat and vision promotions plus unit-ability sight modifiers.
     "ADJUST_UNIT_SIGHT": lambda arguments, family: (
-        {"sight": _amount(arguments)} if family == "promotions" else None
+        {"effects": {"sight": _amount(arguments)}} if family in ("promotions", "civs") else None
     ),
     "ADJUST_UNIT_ATTACK_RANGE": lambda arguments, family: (
-        {"range": _amount(arguments)} if family == "promotions" else None
+        {"effects": {"range": _amount(arguments)}} if family == "promotions" else None
     ),
     "ADJUST_UNIT_NUM_ATTACKS": lambda arguments, family: (
-        {"extra_attacks": _amount(arguments)} if family == "promotions" else None
+        {"effects": {"extra_attacks": _amount(arguments)}} if family == "promotions" else None
     ),
     "ADJUST_UNIT_ATTACK_AND_MOVE": lambda arguments, family: (
-        {"move_after_attack": 1}
+        {"effects": {"move_after_attack": 1}}
         if family == "promotions" and truthy(arguments.get("CanMove"))
         else None
     ),
+    # Rock Band venue performance levels and Tourism Bomb bonuses.
+    "ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT": _rock_band_district("rock_band_level_district"),
+    "ADJUST_UNIT_TOURISM_BOMB_DISTRICT": _rock_band_district("tourism_bomb_district"),
+    "ADJUST_UNIT_ROCK_BAND_LEVEL_IMPROVEMENT": _rock_band_improvement(
+        "rock_band_level_improvement"
+    ),
+    "ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT": _rock_band_improvement(
+        "tourism_bomb_improvement"
+    ),
 }
+
+
+def _translate_single_requirement(
+    kind: str, arguments: dict[str, str]
+) -> dict[str, object] | None:
+    if kind == "REQUIREMENT_UNIT_EMBARKED":
+        return {"unit_embarked": True}
+    if kind == "REQUIREMENT_UNIT_TAG_MATCHES" and arguments.get("Tag"):
+        return {"unit_tag": arguments["Tag"].lower()}
+    if kind == "REQUIREMENT_UNIT_TYPE_MATCHES" and arguments.get("UnitType"):
+        return {"unit_kind": slug(arguments["UnitType"], "UNIT_")}
+    if kind == "REQUIREMENT_UNIT_DOMAIN_MATCHES" and arguments.get("UnitDomain"):
+        return {"unit_domain": slug(arguments["UnitDomain"], "DOMAIN_")}
+    if kind == "REQUIREMENT_UNIT_PROMOTION_CLASS_MATCHES" and arguments.get(
+        "UnitPromotionClass"
+    ):
+        return {
+            "unit_promotion_class": slug(
+                arguments["UnitPromotionClass"], "PROMOTION_CLASS_"
+            )
+        }
+    if kind == "REQUIREMENT_PLAYER_HAS_TECHNOLOGY" and arguments.get("TechnologyType"):
+        return {"technology": slug(arguments["TechnologyType"], "TECH_")}
+    if kind == "REQUIREMENT_PLAYER_HAS_CIVIC" and arguments.get("CivicType"):
+        return {"civic": slug(arguments["CivicType"], "CIVIC_")}
+    if kind == "REQUIREMENT_PLAYER_HAS_GOVERNMENT" and arguments.get("GovernmentType"):
+        return {"government": slug(arguments["GovernmentType"], "GOVERNMENT_")}
+    if kind == "REQUIREMENT_PLAYER_HAS_GOLDEN_AGE":
+        return {"age": "golden"}
+    if kind == "REQUIREMENT_PLAYER_HAS_DARK_AGE":
+        return {"age": "dark"}
+    return None
+
+
+def translate_requirements(
+    modifiers: Modifiers, modifier_id: str
+) -> tuple[dict[str, list[dict[str, object]]] | None, str | None]:
+    """Translate a modifier's RequirementSet into CIVVIS `ModifierRequirements`.
+
+    Returns ``(requirements, refusal_reason)``. Unconditional rows return
+    ``(None, None)``. Any unsupported requirement type returns ``(None, reason)``
+    so the import refuses the row instead of emitting it unconditionally.
+    """
+    row = modifiers.rows.get(modifier_id, {})
+    subject_set = row.get("SubjectRequirementSetId")
+    owner_set = row.get("OwnerRequirementSetId")
+    if not subject_set and not owner_set:
+        return None, None
+    if subject_set and owner_set:
+        return (
+            None,
+            f"carries both {owner_set} and {subject_set}, which the importer does not combine",
+        )
+    set_id = subject_set or owner_set
+    member_ids = modifiers.requirement_sets.get(set_id, [])
+    if not member_ids:
+        return (
+            None,
+            f"carries {set_id}, which has no resolved requirements in the loaded database",
+        )
+    set_kind = modifiers.set_kinds.get(set_id, "REQUIREMENTSET_TEST_ALL")
+    positives: list[dict[str, object]] = []
+    negatives: list[dict[str, object]] = []
+    for req_id in member_ids:
+        req = modifiers.requirements.get(req_id, {})
+        kind = req.get("RequirementType", req_id)
+        translated = _translate_single_requirement(
+            kind, modifiers.requirement_arguments.get(req_id, {})
+        )
+        if translated is None:
+            return (
+                None,
+                f"carries {set_id} ({kind}), which the runtime requirement set cannot express",
+            )
+        if truthy(req.get("Inverse")):
+            negatives.append(translated)
+        else:
+            positives.append(translated)
+    if set_kind == "REQUIREMENTSET_TEST_ANY":
+        if negatives:
+            return (
+                None,
+                f"carries negated TEST_ANY {set_id}, which the runtime requirement set cannot express",
+            )
+        return {"any": positives}, None
+    out: dict[str, list[dict[str, object]]] = {}
+    if positives:
+        out["all"] = positives
+    if negatives:
+        out["none"] = negatives
+    return out, None
+
+
+def _is_contextual_bundle(spec: dict) -> bool:
+    return bool(spec.get("requirements")) or (
+        spec.get("collection") not in (None, "player")
+    )
+
+
+def _civ_trait_owners(
+    modifiers: Modifiers, civs: dict[str, dict]
+) -> dict[str, list[str]]:
+    """Map Civ VI TraitType -> modelled CIVVIS civ names in ``data/civs.json``.
+
+    Matches CivilizationTraits against the civ name and LeaderTraits ONLY
+    against the leader that CIVVIS actually configures on that civ, so an
+    unmodelled alternate leader (e.g. Wu Zetian on China) never attaches to
+    another leader's civilization.
+    """
+    civ_by_slug = {_norm_name(name): name for name in civs}
+    civ_by_leader = {
+        _norm_name(spec["leader"]): name
+        for name, spec in civs.items()
+        if isinstance(spec, dict) and spec.get("leader")
+    }
+    trait_owners: dict[str, set[str]] = collections.defaultdict(set)
+    for trait, civ_types in modifiers.civ_traits.items():
+        for civ_type in civ_types:
+            key = _norm_name(slug(civ_type, "CIVILIZATION_"))
+            if key in civ_by_slug:
+                trait_owners[trait].add(civ_by_slug[key])
+    for trait, leader_types in modifiers.leader_traits.items():
+        for leader_type in leader_types:
+            key = _norm_name(slug(leader_type, "LEADER_"))
+            if key in civ_by_leader:
+                trait_owners[trait].add(civ_by_leader[key])
+    return {trait: sorted(names) for trait, names in trait_owners.items()}
+
+
+def _ability_civ_owners(
+    modifiers: Modifiers, trait_owners: dict[str, list[str]]
+) -> dict[str, list[tuple[str, list[str]]]]:
+    """Map UnitAbilityType -> [(civ_name, tags)] granted by modelled civ traits."""
+    granted: dict[str, dict[str, list[str]]] = collections.defaultdict(dict)
+    for modifier_id in sorted(modifiers.active_modifier_ids()):
+        effect, collection = modifiers.resolve(modifier_id)
+        if effect != "EFFECT_GRANT_ABILITY" or collection != "COLLECTION_PLAYER_UNITS":
+            continue
+        if modifiers.condition(modifier_id):
+            continue
+        ability = modifiers.arguments.get(modifier_id, {}).get("AbilityType")
+        if not ability:
+            continue
+        tags = modifiers.type_tags.get(ability, [])
+        if not tags:
+            continue
+        for table, owner in zip(
+            modifiers.attachments.get(modifier_id, []),
+            modifiers.owners.get(modifier_id, []),
+        ):
+            if table != "TraitModifiers":
+                continue
+            for civ_name in trait_owners.get(owner, ()):
+                granted[ability][civ_name] = list(tags)
+    return {
+        ability: sorted(civ_map.items()) for ability, civ_map in granted.items()
+    }
 
 
 def catalog_name(modifier_id: str) -> str:
@@ -798,13 +1053,20 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     """Translate the shipped rows into bundles plus the wiring they imply.
 
     Returns ``(catalog, wiring, skipped)``. ``wiring`` maps a CIVVIS ruleset
-    file to the bundle names each of its objects must reference; ``skipped``
+    file to the bundle names each of its objects must reference (in
+    ``modifiers`` for static unconditional bundles and ``contextual_modifiers``
+    for bundles carrying requirements or unit-scoped collections); ``skipped``
     records every row of a declared effect that was deliberately not emitted,
     with the reason, so the refusals are visible rather than silent.
     """
     owned: dict[str, dict] = {}
-    for name in sorted({file for tables in OWNER_FILES.values() for file, _ in tables}):
+    for name in sorted(
+        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs"}
+    ):
         owned[name] = json.loads((data / f"{name}.json").read_text(encoding="utf-8"))
+
+    trait_owners = _civ_trait_owners(modifiers, owned["civs"])
+    ability_owners = _ability_civ_owners(modifiers, trait_owners)
 
     catalog: dict[str, dict] = {}
     wiring: dict[str, dict[str, set[str]]] = collections.defaultdict(
@@ -820,49 +1082,109 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
         if collection not in FLATTENABLE_COLLECTIONS:
             skipped.append(f"{modifier_id}: {collection} is not a flattenable collection")
             continue
-        if modifiers.condition(modifier_id):
-            skipped.append(
-                f"{modifier_id}: carries {modifiers.condition(modifier_id).split(':')[0]}, "
-                "which the runtime requirement set cannot express"
-            )
+        requirements, refusal = translate_requirements(modifiers, modifier_id)
+        if refusal is not None:
+            skipped.append(f"{modifier_id}: {refusal}")
             continue
         arguments = modifiers.arguments.get(modifier_id, {})
-        # Group this row's modelled owners by the effect keys they need. One
-        # row usually needs one key; the Envoy award is attached to both civics
-        # and a district, whose consumers read different keys, so it becomes two
-        # bundles rather than one bundle carrying a key its owner never reads.
-        by_keys: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
+        # Group this row's modelled owners by the exact bundle payload they
+        # need. One row usually needs one bundle; the Envoy award is attached
+        # to both civics and a district, whose consumers read different keys,
+        # so it becomes two bundles rather than one bundle carrying a key its
+        # owner never reads.
+        by_bundle: dict[str, list[tuple[str, str]]] = collections.defaultdict(list)
         unmodelled = 0
         for table, owner in zip(
             modifiers.attachments.get(modifier_id, []),
             modifiers.owners.get(modifier_id, []),
         ):
+            if table == "TraitModifiers":
+                for civ_name in trait_owners.get(owner, ()):
+                    try:
+                        payload = translate(arguments, "civs")
+                    except (KeyError, ValueError) as error:
+                        skipped.append(f"{modifier_id}: {error}")
+                        payload = None
+                    if payload is None:
+                        unmodelled += 1
+                        continue
+                    bundle = dict(payload)
+                    if requirements:
+                        bundle["requirements"] = requirements
+                    by_bundle[json.dumps(bundle, sort_keys=True)].append(
+                        ("civs", civ_name)
+                    )
+                continue
+            if table == "UnitAbilityModifiers":
+                for civ_name, tags in ability_owners.get(owner, ()):
+                    try:
+                        payload = translate(arguments, "civs")
+                    except (KeyError, ValueError) as error:
+                        skipped.append(f"{modifier_id}: {error}")
+                        payload = None
+                    if payload is None:
+                        unmodelled += 1
+                        continue
+                    # Multiple tags on one ability mean any matching tag; a
+                    # single tag joins `all` directly.
+                    bundle_reqs: dict[str, list[dict[str, object]]] = {
+                        group: list(items)
+                        for group, items in (requirements or {}).items()
+                    }
+                    if len(tags) == 1:
+                        bundle_reqs.setdefault("all", []).append(
+                            {"unit_tag": tags[0].lower()}
+                        )
+                    elif len(tags) > 1:
+                        if "any" in bundle_reqs:
+                            skipped.append(
+                                f"{modifier_id}: multiple ability tags cannot combine with TEST_ANY"
+                            )
+                            continue
+                        bundle_reqs["any"] = [
+                            {"unit_tag": tag.lower()} for tag in tags
+                        ]
+                    bundle = dict(payload)
+                    bundle["collection"] = "player_units"
+                    if bundle_reqs:
+                        bundle["requirements"] = bundle_reqs
+                    by_bundle[json.dumps(bundle, sort_keys=True)].append(
+                        ("civs", civ_name)
+                    )
+                continue
             for file, prefix in OWNER_FILES.get(table, ()):
                 name = slug(owner, prefix)
                 if name not in owned[file]:
                     continue
+                if requirements:
+                    skipped.append(
+                        f"{modifier_id}: {file}.{name} carries a requirement set "
+                        "that static rules objects cannot evaluate"
+                    )
+                    continue
                 try:
-                    keys = translate(arguments, file)
+                    payload = translate(arguments, file)
                 except (KeyError, ValueError) as error:
                     skipped.append(f"{modifier_id}: {error}")
-                    keys = None
-                if keys is None:
+                    payload = None
+                if payload is None:
                     unmodelled += 1
                     continue
-                by_keys[json.dumps(keys, sort_keys=True)].append((file, name))
-        if not by_keys:
+                by_bundle[json.dumps(payload, sort_keys=True)].append((file, name))
+        if not by_bundle:
             if unmodelled:
                 skipped.append(
                     f"{modifier_id}: no modelled owner whose family this effect translates for"
                 )
             continue
-        suffixed = len(by_keys) > 1
-        for encoded, owners in sorted(by_keys.items()):
-            keys = json.loads(encoded)
+        suffixed = len(by_bundle) > 1
+        for encoded, owners in sorted(by_bundle.items()):
+            bundle = json.loads(encoded)
             name = catalog_name(modifier_id)
             if suffixed:
-                name = f"{name}__{'_'.join(sorted(keys))}"
-            catalog[name] = {"effects": keys}
+                key_parts = sorted(bundle.get("effects", {}).keys())
+                name = f"{name}__{'_'.join(key_parts)}"
+            catalog[name] = bundle
             for file, obj in owners:
                 wiring[file][obj].add(name)
 
@@ -874,7 +1196,19 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     )
 
 
-def catalog_json(catalog: dict) -> str:
+# Bundles written by hand for the opponent mod our live games run
+# (`docs/CHEAT_SCALE.md`). No shipped row grants them, so the import neither
+# checks them nor drops them.
+HAND_WRITTEN = "rhai5"
+
+
+def hand_written(data: Path) -> dict:
+    """The committed bundles the import does not own, exactly as committed."""
+    committed = json.loads((data / "modifiers.json").read_text(encoding="utf-8"))
+    return {name: spec for name, spec in committed.items() if name.startswith(HAND_WRITTEN)}
+
+
+def catalog_json(catalog: dict, kept: dict | None = None) -> str:
     """The catalog as the repository stores it: sorted, integral, newline-ended.
 
     Byte stability matters twice over. `Rules::from_values` fingerprints the
@@ -882,38 +1216,204 @@ def catalog_json(catalog: dict) -> str:
     file, so a re-import that reorders keys would read as drift.
     """
     def plain(value):
-        return int(value) if float(value) == int(value) else value
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return int(value) if float(value) == int(value) else value
+        return value
 
-    ordered = {
-        name: {"effects": {key: plain(value) for key, value in sorted(spec["effects"].items())}}
-        for name, spec in sorted(catalog.items())
-    }
-    return json.dumps(ordered, indent=2, sort_keys=True) + "\n"
+    def canonical_spec(spec: dict) -> dict:
+        out: dict = {}
+        if spec.get("collection") and spec["collection"] != "player":
+            out["collection"] = spec["collection"]
+        if spec.get("effects"):
+            out["effects"] = {
+                key: plain(value) for key, value in sorted(spec["effects"].items())
+            }
+        for selector in SELECTOR_FIELDS:
+            if spec.get(selector):
+                out[selector] = {
+                    key: plain(value) for key, value in sorted(spec[selector].items())
+                }
+        if spec.get("requirements"):
+            reqs = {}
+            for group in ("all", "any", "none"):
+                if spec["requirements"].get(group):
+                    reqs[group] = [
+                        {k: plain(v) for k, v in sorted(item.items())}
+                        for item in spec["requirements"][group]
+                    ]
+            if reqs:
+                out["requirements"] = reqs
+        return out
+
+    ordered = {name: canonical_spec(spec) for name, spec in sorted(catalog.items())}
+    return json.dumps({**ordered, **(kept or {})}, indent=2) + "\n"
 
 
-def check_wiring(wiring: dict, data: Path) -> list[str]:
+def check_wiring(wiring: dict, data: Path, catalog: dict | None = None) -> list[str]:
     """Every imported bundle is referenced by exactly the objects the game says own it."""
     problems: list[str] = []
-    declared: dict[str, set[str]] = collections.defaultdict(set)
-    for file in sorted({file for tables in OWNER_FILES.values() for file, _ in tables}):
+    declared_static: dict[str, set[str]] = collections.defaultdict(set)
+    declared_contextual: dict[str, set[str]] = collections.defaultdict(set)
+    files = sorted({file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs"})
+    for file in files:
         entries = json.loads((data / f"{file}.json").read_text(encoding="utf-8"))
         for name, spec in entries.items():
-            if isinstance(spec, dict) and spec.get("modifiers"):
-                declared[file] |= {f"{name}\t{bundle}" for bundle in spec["modifiers"]}
+            if not isinstance(spec, dict):
+                continue
+            if spec.get("modifiers"):
+                declared_static[file] |= {f"{name}\t{bundle}" for bundle in spec["modifiers"]}
+            if spec.get("contextual_modifiers"):
+                declared_contextual[file] |= {
+                    f"{name}\t{bundle}" for bundle in spec["contextual_modifiers"]
+                }
+    expected_static: dict[str, set[str]] = collections.defaultdict(set)
+    expected_contextual: dict[str, set[str]] = collections.defaultdict(set)
     for file, objects in wiring.items():
-        expected = {f"{obj}\t{bundle}" for obj, names in objects.items() for bundle in names}
-        for missing in sorted(expected - declared[file]):
-            obj, bundle = missing.split("\t")
-            problems.append(f"{file}.json: {obj} does not attach {bundle}")
-        for extra in sorted(declared[file] - expected):
-            obj, bundle = extra.split("\t")
-            problems.append(f"{file}.json: {obj} attaches {bundle}, which no shipped row grants it")
-    for file, entries in declared.items():
-        if file in wiring:
-            continue
-        for extra in sorted(entries):
-            obj, bundle = extra.split("\t")
-            problems.append(f"{file}.json: {obj} attaches {bundle}, which no shipped row grants it")
+        for obj, names in objects.items():
+            for bundle in names:
+                if catalog is not None and _is_contextual_bundle(catalog.get(bundle, {})):
+                    expected_contextual[file].add(f"{obj}\t{bundle}")
+                else:
+                    expected_static[file].add(f"{obj}\t{bundle}")
+    for field, expected_map, declared_map in (
+        ("modifiers", expected_static, declared_static),
+        ("contextual_modifiers", expected_contextual, declared_contextual),
+    ):
+        for file in files:
+            expected = expected_map.get(file, set())
+            declared = declared_map.get(file, set())
+            for missing in sorted(expected - declared):
+                obj, bundle = missing.split("\t")
+                problems.append(f"{file}.json: {obj} does not attach {bundle} in {field}")
+            for extra in sorted(declared - expected):
+                obj, bundle = extra.split("\t")
+                problems.append(
+                    f"{file}.json: {obj} attaches {bundle} in {field}, which no shipped row grants it"
+                )
+    return problems
+
+
+def check_tree_effects_structural(data: Path) -> list[str]:
+    """Hermetic checks on ``data/tree_effects.json`` (no game database needed).
+
+    Guards against orphaned node keys, double-counted effects already folded
+    from ``data/modifiers.json``, and non-repeatable civics that carry both
+    ``civics.json:governor_title`` and ``tree_effects.json:governor_titles``.
+    """
+    problems: list[str] = []
+    tree = json.loads((data / "tree_effects.json").read_text(encoding="utf-8"))
+    catalog = json.loads((data / "modifiers.json").read_text(encoding="utf-8"))
+    for section, filename in (("techs", "techs.json"), ("civics", "civics.json")):
+        nodes = json.loads((data / filename).read_text(encoding="utf-8"))
+        for node, effects in sorted(tree.get(section, {}).items()):
+            spec = nodes.get(node)
+            if spec is None:
+                problems.append(f"tree_effects.json.{section}.{node}: missing from {filename}")
+                continue
+            folded: set[str] = set()
+            for bundle_name in spec.get("modifiers", ()):
+                bundle = catalog.get(bundle_name, {})
+                folded.update(bundle.get("effects", {}).keys())
+            for key in sorted(set(effects) & folded):
+                problems.append(
+                    f"tree_effects.json.{section}.{node}.{key}: duplicates imported modifier on {filename}"
+                )
+            if (
+                section == "civics"
+                and not spec.get("repeatable")
+                and spec.get("governor_title", 0) > 0
+                and "governor_titles" in effects
+            ):
+                problems.append(
+                    f"tree_effects.json.civics.{node}.governor_titles: duplicates governor_title in civics.json"
+                )
+    return problems
+
+
+def check_tree_effects_database(modifiers: Modifiers, data: Path) -> list[str]:
+    """Verify modifier-backed entries of ``data/tree_effects.json`` against Civ VI."""
+    problems = check_tree_effects_structural(data)
+    tree = json.loads((data / "tree_effects.json").read_text(encoding="utf-8"))
+    active = modifiers.active_modifier_ids()
+
+    def expect_value(
+        section: str,
+        node: str,
+        effect_key: str,
+        modifier_id: str,
+        arg_name: str,
+        transform=lambda value: value,
+    ) -> None:
+        if modifier_id not in active:
+            problems.append(f"tree_effects audit: expected active modifier {modifier_id} is missing")
+            return
+        expected = transform(_amount(modifiers.arguments.get(modifier_id, {}), arg_name))
+        actual = tree.get(section, {}).get(node, {}).get(effect_key)
+        if actual != expected:
+            problems.append(
+                f"tree_effects.json.{section}.{node}.{effect_key}: expected {expected} "
+                f"from {modifier_id}.{arg_name}, found {actual!r}"
+            )
+
+    expect_value("techs", "mathematics", "naval_movement", "MATHEMATICS_ADJUST_SEA_MOVEMENT", "Amount")
+    expect_value("techs", "printing", "diplomatic_visibility", "PRINTING_ADD_DIPLO_VISIBILITY", "Amount")
+    expect_value(
+        "techs",
+        "printing",
+        "writing_tourism_pct",
+        "PRINTING_BOOST_WRITING_TOURISM",
+        "ScalingFactor",
+        lambda v: v - 100,
+    )
+    expect_value("techs", "advanced_power_cells", "unit_co2_reduction_pct", "UNIT_CO2_REDUCTION", "Amount")
+    expect_value(
+        "techs",
+        "future_tech",
+        "project_production_pct_per_completion",
+        "FUTURE_TECH_PROJECT_PRODUCTION",
+        "Amount",
+    )
+    expect_value("civics", "foreign_trade", "trade_route_capacity", "CIVIC_GRANT_ONE_TRADE_ROUTE", "Amount")
+    expect_value(
+        "civics",
+        "the_enlightenment",
+        "incoming_religious_tourism_pct",
+        "CIVIC_REDUCE_RELIGIOUS_TOURISM",
+        "Modifier",
+        lambda v: -v,
+    )
+    expect_value(
+        "civics",
+        "future_civic",
+        "governor_titles_per_completion",
+        "CIVIC_GRANT_PLAYER_GOVERNOR_POINTS",
+        "Delta",
+    )
+    expect_value(
+        "civics",
+        "future_civic",
+        "diplomatic_favor_per_completion",
+        "CIVIC_GRANT_FAVOR",
+        "Amount",
+    )
+    for tech, effect_key, modifier_id in (
+        ("advanced_ai", "gdr_anti_air_strength", "GDR_AA_DEFENSE_UPGRADE"),
+        ("advanced_power_cells", "gdr_ranged_vs_district", "GDR_SIEGE_LASER_UPGRADE"),
+        ("cybernetics", "gdr_movement", "GDR_BONUS_MOVEMENT_UPGRADE"),
+        ("smart_materials", "gdr_armor", "GDR_ARMOR_UPGRADE"),
+    ):
+        owners = modifiers.owners.get(modifier_id, [])
+        expected_tech = f"TECH_{tech.upper()}"
+        if modifier_id not in active or expected_tech not in owners:
+            problems.append(
+                f"tree_effects audit: {modifier_id} is not attached to {expected_tech}"
+            )
+        elif effect_key not in tree.get("techs", {}).get(tech, {}):
+            problems.append(
+                f"tree_effects.json.techs.{tech}.{effect_key}: missing for {modifier_id}"
+            )
     return problems
 
 
@@ -1026,8 +1526,8 @@ def main() -> int:
     if args.emit_catalog or args.check_catalog:
         data = REPO / "data"
         catalog, wiring, skipped = build_catalog(modifiers, data)
-        text = catalog_json(catalog)
-        problems = check_wiring(wiring, data)
+        text = catalog_json(catalog, hand_written(data))
+        problems = check_wiring(wiring, data, catalog=catalog)
         if args.check_catalog:
             committed = (data / "modifiers.json").read_text(encoding="utf-8")
             if committed != text:
@@ -1036,6 +1536,7 @@ def main() -> int:
                     "data/modifiers.json differs from the database; "
                     "rerun --emit-catalog",
                 )
+            problems.extend(check_tree_effects_database(modifiers, data))
             for problem in problems:
                 print(f"FAIL: {problem}", file=sys.stderr)
             print(

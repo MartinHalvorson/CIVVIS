@@ -399,7 +399,7 @@ def check_host(report: Report) -> None:
     """
     print("host")
     sys.path.insert(0, str(ROOT / "tools"))
-    from civ6_control import launcher, macos_input, vision
+    from civ6_control import host_health, launcher, macos_input, vision
 
     if launcher.steam_running():
         account = steam_account_id()
@@ -436,6 +436,12 @@ def check_host(report: Report) -> None:
             report.ok("Steam", f"signed in as {account}")
     else:
         report.warn("Steam", "not running; a ladder started now plays no games")
+    # A warning at any load, as above: the climb and the supervisor refuse.
+    busy = host_health.too_busy() or host_health.busy_warning()
+    if busy:
+        report.warn("load", busy)
+    else:
+        report.ok("load")
     try:
         report.ok("input", macos_input.probe())
     except macos_input.InputUnavailable as error:
@@ -642,6 +648,9 @@ def main() -> int:
                         help="skip cargo test (the slow check)")
     parser.add_argument("--orders-bin", default=None,
                         help="probe this decider's --serve protocol")
+    parser.add_argument("--skip-decider", action="store_true",
+                        help="skip the generic --orders-bin --serve protocol probe "
+                             "(used when the caller probes the exact frozen attempt binary and arm)")
     parser.add_argument("--cache-seal", action="store_true",
                         help="reuse a valid codesign verdict while the game bundle "
                              "is unchanged (the climb's per-game preflight)")
@@ -656,7 +665,8 @@ def main() -> int:
     check_host(report)
     if not args.skip_engine:
         check_engine(report)
-    check_decider(report, args.orders_bin)
+    if not args.skip_decider:
+        check_decider(report, args.orders_bin)
     if args.run:
         check_run(report, args.run)
 

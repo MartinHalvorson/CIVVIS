@@ -2,7 +2,9 @@
 """Regression tests for the durable 5,000-completed-game rotation state."""
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import io
 import json
 import os
 import subprocess
@@ -1020,6 +1022,257 @@ class MachineSharing(unittest.TestCase):
         self.assertIn("host_cpu=88.5%", line)
         self.assertIsNone(log.line(state, report, now=299.0))
         self.assertIsNotNone(log.line(state, report, now=300.0))
+
+    def test_active_reserved_self_play_hold_validates_schema_ttl_pid_and_self_play_hour_interop(self):
+        import self_play_hour
+
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = Path(temporary) / "reserved.json"
+            # Absent file fails open.
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
+
+            # Acquire via self_play_hour.py -> detected as active by continuous_batch_scheduler.
+            self_play_hour.acquire_hold(
+                hold, ttl_seconds=600.0, host="mbp-m5-max-128",
+                minutes=60.0, pid=os.getpid(), now=1000.0,
+            )
+            found = scheduler.active_reserved_self_play_hold(hold, now=1200.0)
+            self.assertIsNotNone(found)
+            self.assertEqual(found["pid"], os.getpid())
+
+            # Expired TTL fails open immediately.
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1600.0))
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=2000.0))
+
+            # Dead holder PID fails open even before expiry.
+            self.assertIsNone(
+                scheduler.active_reserved_self_play_hold(hold, now=1200.0, alive=lambda _p: False))
+
+            # Released via self_play_hour.py -> immediately inactive.
+            self.assertTrue(self_play_hour.release_hold(hold, pid=os.getpid()))
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1200.0))
+
+            # Malformed JSON, wrong schema, bool/non-positive PID, NaN expiry all fail open.
+            for bad_text in (
+                "{not json",
+                json.dumps({"schema": "other/v1", "pid": os.getpid(), "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": True, "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": 0, "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": os.getpid(), "expires_epoch": float("nan")}),
+            ):
+                hold.write_text(bad_text, encoding="utf-8")
+                self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
+
+    def test_governor_raises_ceiling_during_valid_reserved_hold_and_restores_on_expiry_or_clear(self):
+        import threading
+        import time
+
+        # Rest of host burns ~6 of 10 cores (60% busy):
+        # - under 65% normal ceiling: 0 workers fit (0.65 * 10 - 6 = 0.5 < 1);
+        # - under 95% reserved ceiling: up to 3 workers fit (0.95 * 10 - 6 = 3.5).
+        # Normal load ceiling of 12.0 also blocks workers at load=13.5, and lifts
+        # cleanly during the reserved window before returning to 12.0 on expiry.
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = Path(temporary) / "reserved.json"
+            clock = {"now": 1000.0}
+            pid_alive = {"ok": True}
+            load = {"now": 13.5}
+
+            governor = scheduler.CpuGovernor(
+                65, cores=10, host=Host(),
+                processes=lambda: [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)],
+                send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+                load_ceiling=12.0, loadavg=lambda: (load["now"], 0.0, 0.0),
+                reserved_hold_file=hold, reserved_ceiling_percent=95.0,
+                reserved_hold_probe=lambda: scheduler.active_reserved_self_play_hold(
+                    hold, now=clock["now"], alive=lambda _p: pid_alive["ok"]),
+            )
+
+            def reading(want):
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    snapshot = governor.snapshot()
+                    if snapshot and want(snapshot):
+                        return snapshot
+                    time.sleep(0.01)
+                self.fail(f"no such reading; last was {governor.snapshot()}")
+
+            with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+                governor.govern(77)
+                # 1. Normal background window: capped at 65% CPU and load 12.0 -> 0 workers.
+                normal = reading(lambda s: s["ceiling_percent"] == 65.0
+                                 and s.get("load_ceiling") == 12.0
+                                 and s["workers_running"] == 0)
+                self.assertNotIn("reserved_self_play", normal)
+
+                # 2. Valid reservation appears -> ceiling jumps to 95%, load cap lifts, workers run.
+                hold.write_text(json.dumps({
+                    "schema": scheduler.RESERVED_HOLD_SCHEMA,
+                    "pid": os.getpid(),
+                    "expires_epoch": 2000.0,
+                }), encoding="utf-8")
+                boosted = reading(lambda s: s.get("reserved_self_play") is True
+                                  and s["ceiling_percent"] == 95.0
+                                  and "load_ceiling" not in s
+                                  and s["workers_running"] >= 1)
+                self.assertEqual(boosted["ceiling_percent"], 95.0)
+
+                # 3. Reservation expires (TTL reached) -> drops immediately back to 65% / load 12.0 / 0 workers.
+                clock["now"] = 2000.0
+                expired = reading(lambda s: "reserved_self_play" not in s
+                                  and s["ceiling_percent"] == 65.0
+                                  and s.get("load_ceiling") == 12.0
+                                  and s["workers_running"] == 0)
+                self.assertEqual(expired["ceiling_percent"], 65.0)
+
+                # 4. Re-validating (fresh TTL) lifts again; dead PID drops cleanly back.
+                clock["now"] = 1500.0
+                reading(lambda s: s.get("reserved_self_play") is True
+                        and s["ceiling_percent"] == 95.0
+                        and s["workers_running"] >= 1)
+                pid_alive["ok"] = False
+                dead = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 65.0
+                               and s["workers_running"] == 0)
+                self.assertEqual(dead["ceiling_percent"], 65.0)
+                governor.release()
+
+    def test_reserved_hold_protects_running_civ6_and_clears_civ6_linger_once_civ6_exits(self):
+        import threading
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        civ6_up = threading.Event()
+        civ6_up.set()
+        reserved = threading.Event()
+
+        def table():
+            rows = [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)]
+            if civ6_up.is_set():
+                rows.append(self.worker(500, 9.0, group=500, name="Civ6_Exe_Child"))
+            return rows
+
+        governor = scheduler.CpuGovernor(
+            75, cores=10, host=Host(), processes=table,
+            send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+            beside={"Civ6_Exe_Child": 55}, linger_seconds=300.0,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved.is_set() else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+            governor.govern(77)
+            # 1. Civ VI running + reservation written (waiting for in-flight game to finish):
+            #    Civ VI's 55% --beside cap MUST still protect the finishing game.
+            reserved.set()
+            in_flight = reading(lambda s: s.get("reserved_self_play") is True
+                                and s.get("foreground") == "Civ6_Exe_Child"
+                                and s["ceiling_percent"] == 55.0)
+            self.assertEqual(in_flight["ceiling_percent"], 55.0)
+
+            # 2. Civ VI exits while reserved hold is active: 300s linger clears IMMEDIATELY
+            #    (no 5-minute wait) and ceiling rises to 95%.
+            civ6_up.clear()
+            lifted = reading(lambda s: s.get("reserved_self_play") is True
+                             and "foreground" not in s
+                             and s["ceiling_percent"] == 95.0)
+            self.assertEqual(lifted["ceiling_percent"], 95.0)
+            governor.release()
+
+    def test_reserved_hold_respects_battery_pause_and_works_in_slice_mode_and_progress_log(self):
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 7
+                Host.idle += 3
+                return (Host.busy, Host.idle)
+
+        # Slice mode (group_cpu only, no processes): ceiling lifts from 60% -> 95% and back.
+        reserved = {"on": False}
+        cpu = {"total": 0.0}
+        governor = scheduler.CpuGovernor(
+            60, cores=10, workers=4, host=Host(),
+            group_cpu=lambda _group: cpu["total"],
+            send=lambda _group, _which: None,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved["on"] else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02), \
+                mock.patch.object(scheduler, "GOVERNOR_PERIOD_SECONDS", 0.01):
+            governor.govern(77)
+            reading(lambda s: s["mode"] == "slices" and s["ceiling_percent"] == 60.0)
+            reserved["on"] = True
+            boosted = reading(lambda s: s.get("reserved_self_play") is True
+                              and s["ceiling_percent"] == 95.0)
+            self.assertGreater(boosted["next_duty"], 0.0)
+            reserved["on"] = False
+            restored = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 60.0)
+            self.assertEqual(restored["ceiling_percent"], 60.0)
+            governor.release()
+
+        # Validation of reserved ceiling/load arguments.
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_ceiling_percent=0)
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_load_ceiling=0)
+        # Never lowers an already higher base ceiling.
+        higher = scheduler.CpuGovernor(
+            98, cores=10, reserved_hold_file=Path("/tmp/unused"), reserved_ceiling_percent=90)
+        self.assertEqual(higher.reserved_ceiling, 0.98)
+
+        # ProgressLog surfaces reserved mode cleanly.
+        state = scheduler.new_state(1000, 5000)
+        report = {"batch": state["current"]["id"], "phase": "running", "complete_games": 10,
+                  "complete_seats": 60, "goal_completed_games": 5000}
+        log = scheduler.ProgressLog(5)
+        line = log.line(state, report, {
+            "host_busy_percent": 92.0, "games_cores": 14.0, "applied_duty": 1.0,
+            "ceiling_percent": 95.0, "reserved_self_play": True,
+        }, now=0.0)
+        self.assertIn("ceiling=95.0%(reserved)", line)
 
 
 class SourcePreparation(unittest.TestCase):
@@ -2206,6 +2459,39 @@ class PrebuiltSource(unittest.TestCase):
             self.assertIsNone(builder.poll(root, near))
             self.assertEqual(len(spawned), 1)
 
+    def test_a_prebuild_still_running_near_its_boundary_is_lifted_while_the_games_play(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            clock = {"now": 100.0}
+            held = {"lock": True}
+            with mock.patch.object(scheduler, "lock_is_held", side_effect=lambda _path: held["lock"]), \
+                    mock.patch.object(scheduler, "lift_prebuild_from_background",
+                                      return_value=3) as lift, \
+                    mock.patch.object(scheduler.time, "monotonic", side_effect=lambda: clock["now"]), \
+                    mock.patch("builtins.print") as printed:
+                # A daemon restarted under a running prebuild lifts it as well.
+                builder = scheduler.Prebuilder(repo=root, build_jobs=None, spawn=mock.Mock())
+                # 600 of 1,000 games in an hour: forty minutes out.
+                self.assertIsNone(builder.poll(root, self.playing(600, 1_000, 60)))
+                lift.assert_not_called()
+                # 800 in an hour: fifteen minutes out.
+                near = self.playing(800, 1_000, 60)
+                builder.poll(root, near)
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 1)
+                clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 2)
+                # Finished: there is nothing left to lift.
+                held["lock"] = False
+                builder.started_for = near["current"]["id"]
+                clock["now"] += scheduler.PREBUILD_LIFT_POLL_SECONDS
+                builder.poll(root, near)
+                self.assertEqual(lift.call_count, 2)
+                builder.spawn.assert_not_called()
+            lines = [" ".join(map(str, call.args)) for call in printed.call_args_list]
+            self.assertEqual(sum("lifted the prebuild" in line for line in lines), 1)
+
     def test_a_boundary_that_waited_starts_the_next_prebuild_earlier(self):
         with tempfile.TemporaryDirectory() as temporary, mock.patch("builtins.print"):
             root = Path(temporary)
@@ -2656,6 +2942,7 @@ class PublicationRecovery(unittest.TestCase):
                     return SimpleNamespace(stdout="\n".join((
                         " M docs/gene_ledger.json",
                         " M tools/gene_fire_waivers.json",
+                        f" M {scheduler.PUBLICATION_PLANS_FILE}",
                         "?? docs/gene_screens/example.json",
                     )))
                 return SimpleNamespace(stdout="")
@@ -2676,6 +2963,37 @@ class PublicationRecovery(unittest.TestCase):
             prune = commands.index([sys.executable, "tools/gene_fires.py", "--prune-proven"])
             status = next(i for i, command in enumerate(commands) if command[:2] == ["git", "status"])
             self.assertLess(prune, status, "the guard must see the pruned file")
+            # The plans are counted from this batch's own rows, and seen too.
+            plans = commands.index([sys.executable, "beta/interpretability_page.py", "--self-play",
+                                    str(scheduler.batch_directory(root, state["current"]).parent),
+                                    scheduler.PUBLICATION_PLANS_FILE])
+            self.assertLess(plans, status, "the guard must see the plans")
+
+    def test_a_batch_s_plans_never_hold_up_its_publication(self):
+        # The page the plans are for is no reason to stop a ranking: a script
+        # that fails, or a count the page's tests refuse, leaves main's file.
+        count = [sys.executable, "beta/interpretability_page.py", "--self-play", "batches",
+                 scheduler.PUBLICATION_PLANS_FILE]
+        for fails in (None, "beta/interpretability_page.py", "beta/interpretability_page_test.py"):
+            with self.subTest(fails=fails), tempfile.TemporaryDirectory() as temporary:
+                plans = Path(temporary) / scheduler.PUBLICATION_PLANS_FILE
+                plans.parent.mkdir(parents=True)
+                plans.write_text("main's\n", encoding="utf-8")
+                commands = []
+
+                def run(command, **_kwargs):
+                    commands.append(command)
+                    if command[1] == count[1]:
+                        plans.write_text("the batch's\n", encoding="utf-8")
+                    if command[1] == fails:
+                        raise scheduler.SchedulerError("failed")
+
+                said = io.StringIO()
+                with mock.patch.object(scheduler, "run_checked", side_effect=run), contextlib.redirect_stdout(said):
+                    scheduler.refresh_plans(Path(temporary), Path("batches"))
+                self.assertEqual(commands[0], count)
+                self.assertEqual(plans.read_text(encoding="utf-8"), "main's\n" if fails else "the batch's\n")
+                self.assertEqual("were not refreshed: failed" in said.getvalue(), bool(fails))
 
     def test_claimed_publication_merged_by_an_operator_skips_regeneration(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -2868,7 +3186,7 @@ class PublicationOvertaken(unittest.TestCase):
             subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
                            cwd=root, check=check, capture_output=True)
 
-        generated = [*scheduler.PUBLICATION_GENERATED_FILES, *scheduler.PUBLICATION_PRUNED_FILES]
+        generated = list(scheduler.PUBLICATION_WRITTEN_FILES)
 
         def write(text: str) -> None:
             for name in [*generated, *([also] if also else [])]:
@@ -2905,8 +3223,9 @@ class PublicationOvertaken(unittest.TestCase):
 
         with mock.patch.object(scheduler, "write_publication_tables", side_effect=tables), \
                 mock.patch.object(scheduler, "run_checked", side_effect=run):
-            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}})
-        self.assertEqual(checked, ["tools/genes.py", "tools/test_genes.py"] if done else [])
+            done = scheduler.regenerate_on_main(root, "r.json", {"publication": {"computer": "c"}}, root / "batches")
+        self.assertEqual(checked, ["beta/interpretability_page.py", "beta/interpretability_page_test.py",
+                                   "tools/genes.py", "tools/test_genes.py"] if done else [])
         return done, read
 
     def test_a_publication_is_redone_on_the_main_another_one_moved(self):
@@ -2927,6 +3246,66 @@ class PublicationOvertaken(unittest.TestCase):
             self.assertEqual(self.regenerate(root), (False, []))
             self.assertTrue((root / ".git/MERGE_HEAD").exists())
             self.assertIn("<<<<<<<", (root / self.LEDGER).read_text(encoding="utf-8"))
+
+    def test_a_publication_that_failed_its_tests_is_retried_on_the_latest_main(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = self.conflicted(Path(temporary))
+
+            def git(*args: str) -> str:
+                return subprocess.run(["git", *args], cwd=root, check=True, capture_output=True,
+                                      text=True).stdout.strip()
+
+            # The task as claimed: main's older commit, the batch's tables unsaved.
+            git("merge", "--abort")
+            git("remote", "add", "origin", str(root))
+            git("checkout", "-q", "-b", "task", "main~1")
+            for name in scheduler.PUBLICATION_WRITTEN_FILES:
+                (root / name).write_text("this batch\n", encoding="utf-8")
+            publication = {"computer": "c", "rust_tests_failed": True}
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual(publication, {"computer": "c"})
+            self.assertEqual(git("status", "--porcelain"), "")
+            self.assertEqual(git("rev-list", "--count", "HEAD..main"), "0")
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "theirs\n")
+
+            # Main has not moved since: nothing to take, and the tables stay.
+            (root / self.LEDGER).write_text("this batch\n", encoding="utf-8")
+            publication["rust_tests_failed"] = True
+            scheduler.retry_on_latest_main(root, publication)
+            self.assertEqual((root / self.LEDGER).read_text(encoding="utf-8"), "this batch\n")
+
+    def test_only_failed_rust_tests_send_a_retry_to_the_latest_main(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                state, batch, _worktree = PublicationRecovery.pushed_publication(self, root)
+                batch["publication"].update(stage="claimed", **({"rust_tests_failed": True} if failed else {}))
+                reached = scheduler.SchedulerError("tables reached")
+                with mock.patch.object(scheduler, "refresh_status", return_value={"complete_games": 1}), \
+                        mock.patch.object(scheduler, "validate_analysis"), \
+                        mock.patch.object(scheduler, "mark_published_if_already_merged",
+                                          return_value=False), \
+                        mock.patch.object(scheduler, "retry_on_latest_main") as again, \
+                        mock.patch.object(scheduler, "write_reporting_artifact", side_effect=reached):
+                    with self.assertRaisesRegex(scheduler.SchedulerError, "tables reached"):
+                        scheduler.publish_batch(root, root / "scheduler-state.json", state,
+                                                repo=root, machine="m", agent="a")
+                self.assertEqual(again.call_count, int(failed))
+
+    def test_failed_rust_tests_are_remembered_for_the_retry(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = root / "scheduler-state.json"
+            state, _batch, worktree = PublicationRecovery.pushed_publication(self, root)
+            broken = scheduler.SchedulerError("a test failed")
+            with mock.patch.object(scheduler, "publication_validation_fingerprint", return_value="f"), \
+                    mock.patch.object(scheduler, "run_checked"), \
+                    mock.patch.object(scheduler, "run_rust_tests", side_effect=broken):
+                with self.assertRaisesRegex(scheduler.SchedulerError, "a test failed"):
+                    scheduler.validate_publication(root, path, state, worktree, "r.json")
+            saved = json.loads(path.read_text(encoding="utf-8"))["current"]["publication"]
+            self.assertTrue(saved["rust_tests_failed"])
+            self.assertNotIn("rust-tests", saved["validation"])
 
     def test_an_overtaken_publication_says_so_pushes_and_ships_again(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -4174,10 +4553,18 @@ class SerialPublicationTestThreads(unittest.TestCase):
             return rust.call_args.kwargs["env"]
 
     def test_the_rust_tests_use_every_core_only_when_the_games_are_stopped(self):
-        self.assertEqual(self.validate(), {"RUST_TEST_THREADS": "1"})
-        self.assertEqual(self.validate(games_stopped=False), {"RUST_TEST_THREADS": "1"})
+        shared = {"RUST_TEST_THREADS": "1", "CARGO_BUILD_JOBS": "3",
+                  "CARGO_INCREMENTAL": "0", "CARGO_PROFILE_CI_LTO": "off"}
+        self.assertEqual(self.validate(), shared)
+        self.assertEqual(self.validate(games_stopped=False), shared)
         self.assertEqual(self.validate(games_stopped=True), {})
-        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, {"RUST_TEST_THREADS": "1"})
+        self.assertEqual(scheduler.SHARED_HOST_RUST_TEST_ENV, shared)
+
+    def test_the_compile_beside_games_uses_the_setting_ci_builds_with(self):
+        workflow = (Path(scheduler.__file__).resolve().parents[1]
+                    / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        lto = scheduler.SHARED_HOST_RUST_TEST_ENV["CARGO_PROFILE_CI_LTO"]
+        self.assertIn(f'CARGO_PROFILE_CI_LTO: "{lto}"', workflow)
 
     def test_a_publication_passes_on_whether_its_games_are_stopped(self):
         for kwargs, expected in (({}, False), ({"games_stopped": False}, False),

@@ -1989,7 +1989,20 @@ fn occupied_cities_create_recurring_grievances_and_capitals_drain_favor() {
     g.process_diplomacy(0);
 
     assert_eq!(g.players[1].grievances.get(&0), Some(&53.0));
-    assert!((g.players[0].diplomatic_favor - 4.47).abs() < 1e-9);
+    // The held Capital costs 5 and 53 Grievances cost nothing, as the live
+    // host charged at 75 (`civvis-t12-20261222T152134Z`, t150).
+    assert_eq!(g.players[0].diplomatic_favor, 5.0);
+
+    // A city-state's capital costs nothing: 149 logged turns holding Venice
+    // or Valletta and no civilization's capital, and no charge on any.
+    let minor = g.players.len();
+    let mut city_state = Player::new(minor, "Venice", false);
+    city_state.is_minor = true;
+    g.players.push(city_state);
+    g.cities.get_mut(&capital).unwrap().original_owner = minor;
+    g.players[0].diplomatic_favor = 10.0;
+    g.process_diplomacy(0);
+    assert_eq!(g.players[0].diplomatic_favor, 10.0);
 }
 
 #[test]
@@ -3779,8 +3792,8 @@ fn housing_uses_palace_aqueduct_lighthouse_and_exact_growth_bands() {
     let harbor = install_test_district(&mut g, cid, "harbor");
     assert_eq!(
         g.city_housing(&g.cities[&cid]),
-        6.0,
-        "a coastal Lighthouse supplies 2 total Housing, plus the Palace"
+        7.0,
+        "a coastal Lighthouse supplies 3 total Housing, plus the Palace"
     );
 
     g.cities

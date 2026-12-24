@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -751,7 +752,14 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
     `paths:` filter, or a job-level `if:`, turns promotion into a fleet-wide
     hang on every documentation-only pull request. The scope decision lives in
     the first step instead, which always succeeds.
+
+    One head is let off: the empty claim commit that opens a task's pull
+    request. It changes no file, so it is never shipped, and `cargo-test` has
+    long been skipped on it too. `CLAIM` is the only condition allowed.
     """
+
+    CLAIM = ("    if: github.event.action != 'opened' "
+             "|| github.event.pull_request.changed_files > 0\n")
 
     @classmethod
     def setUpClass(cls):
@@ -790,7 +798,8 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
 
     def test_the_job_is_never_skipped_wholesale(self):
         job = self.body.split("paired-cost:")[1].split("steps:")[0]
-        self.assertNotIn("if:", job,
+        self.assertEqual(job.count(self.CLAIM), 1)
+        self.assertNotIn("if:", job.replace(self.CLAIM, ""),
                          "a skipped job reports `skipped`, which "
                          "required_check_state reads as a failure")
 
@@ -830,7 +839,7 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         for name, job in (("paired-cost", candidate), ("paired-cost-baseline", baseline)):
             with self.subTest(job=name):
                 self.assertNotIn("\n    needs:", "\n" + job)
-                self.assertNotIn("\n    if:", "\n" + job)
+                self.assertNotIn("\n    if:", "\n" + job.replace(self.CLAIM, "", 1))
                 self.assertNotIn("\n    name:", "\n" + job)
                 self.assertIn("cargo build --profile ci --bin civvis --locked", job)
                 self.assertIn("ref: ${{ github.sha }}", job)
@@ -874,6 +883,26 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         for path in skips:
             with self.subTest(skips=path):
                 self.assertIsNone(pattern.search(path))
+
+    def test_the_site_s_own_records_are_not_measured(self):
+        """`tools/ci_scope.py` lists the records under `data/` that only the
+        site reads, and `tools/test_ci_scope_site.py` fails when a Rust source
+        names one. The step leaves out those and no others."""
+        sys.path.insert(0, str(REPO / "tools"))
+        import ci_scope  # noqa: PLC0415
+
+        left_out = re.compile(re.search(r"site='(?P<p>[^']+)'", self.scope).group("p"))
+        self.assertIn('grep -vE "$site"', self.scope)
+        tracked = subprocess.run(["git", "ls-files", "data"], cwd=REPO, check=True, capture_output=True, text=True).stdout.split()
+        self.assertGreater(len(tracked), 50)
+        invented = [prefix + "new.json" for prefix in ci_scope.SITE_DATA] + [prefix + "deep/new.json" for prefix in ci_scope.SITE_DATA] + [
+            "data/research.json", "data/research/new.txt", "data/new.json", "data/void_games.json", "data/tournaments.json.txt",
+            "docs/data/research/new.json", "src/data/tournaments.json", *ci_scope.SITE_DATA_FILES]
+        for path in tracked + [path for path in invented if path.startswith("data/")]:
+            with self.subTest(path=path):
+                self.assertEqual(bool(left_out.search(path)), ci_scope.is_fast_path(path))
+        for path in ("docs/data/research/new.json", "src/data/tournaments.json"):
+            self.assertIsNone(left_out.search(path))
 
     def test_an_empty_diff_takes_the_no_op_path(self):
         """The empty claim commit that opens every task pull request. `grep`

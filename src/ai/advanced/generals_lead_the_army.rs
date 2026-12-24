@@ -16,7 +16,7 @@
 //! 2026-11-03/04) every Comandante was retired on its first turn (t53-55,
 //! t93-98, t133-138, t174-180), for a random civic, a Trader, one free unit
 //! or a promotion, while the army fought at a kill/loss ratio near 1:1.
-//! +5 strength is a factor of about e^(5/25) = 1.22 on damage dealt and its
+//! +5 strength is a factor of about 1.04^5 = 1.22 on damage dealt and its
 //! inverse on damage taken in every exchange inside the aura.
 //!
 //! ## What the gene does

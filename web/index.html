@@ -4,6 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>CIVVIS · Civ VI Simulator</title>
+<meta name="description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<!-- What a shared link shows, and a search engine: neither runs a script. -->
+<meta property="og:site_name" content="CIVVIS.ai">
+<meta property="og:type" content="website">
+<meta property="og:title" content="CIVVIS · Civ VI Simulator">
+<meta property="og:description" content="Watch or play whole games of Civilization VI in your browser. CIVVIS is an open source Civ VI simulator for fixing the Civ AI (fan project, free, nothing to install).">
+<meta property="og:image" content="https://civvis.ai/home/assets/civvis-sim.webp">
+<meta property="og:image:width" content="900">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <script>
   (() => {
     const channel = location.pathname.split("/").find(part => ["rust", "wasm", "beta"].includes(part));
@@ -20,6 +30,9 @@
     // is in beta/shim.js and beta/_worker.js (`SIMULATOR_PAGES`).
     const SIMULATOR_PAGES = {debugger: "play", "doctor-strange": "strange", "doctor-strange-debugger": "strange", "edge-of-tomorrow": "tomorrow", moneyball: "moneyball", "three-fronts": "fronts", "at-worlds-end": "worldsend"};
     const page = location.pathname.replace(/\/(?:index\.html)?$/, "").split("/").pop();
+    // Its tab is named for it, as the site's list names it.
+    const PAGE_TITLES = {debugger: "AI Debugger · CIVVIS.ai", "doctor-strange": "Doctor Strange's CIVVIS", "doctor-strange-debugger": "Doctor Strange's Debugger · CIVVIS.ai", "edge-of-tomorrow": "CIVVIS: Edge of Tomorrow", moneyball: "CIVVIS: Moneyball", "three-fronts": "CIVVIS: Three Fronts", "at-worlds-end": "CIVVIS: At World's End"};
+    if (Object.hasOwn(PAGE_TITLES, page)) document.title = PAGE_TITLES[page];
     window.CIVVIS_PAGE_MODE = (Object.hasOwn(SIMULATOR_PAGES, page) ? SIMULATOR_PAGES[page] : null) ||
       new URLSearchParams(location.search).get("mode");
     // Whether this page runs app_debugger.js before its first frame: one of
@@ -72,6 +85,29 @@
         : measured > 0 && Date.now() - measured < 7 * 86400e3 ? "measured" : "";
       window.CIVVIS_LEAN_FX = why;
       if (why && why !== "full") document.documentElement.classList.add("lean-fx");
+    }
+    // A phone (operator 2026-12-22: "sometimes civvis.ai runs on a phone ...
+    // with limited screen real estate, maybe we want to sometimes hide some
+    // menus?"): worked by a finger, on a screen whose short side is a phone's.
+    // The screen is asked and not the window, so a phone is one either way up
+    // and inside a split page's frames, and a small window on a desk is not.
+    // `html.phone` is that device: buttons a finger can hit, and the map drawn
+    // at two pixels to a point (`renderedDpr` in app.js). `html.phone-stage`
+    // is the simulator's own page on it, which opens on the map with its
+    // panels put away ("a phone opens on the map", app_standings.js): not a
+    // debugger's page, and not a frame of one, which arrange themselves.
+    {
+      let phone = false;
+      try {
+        phone = Math.min(screen.width, screen.height) <= 500 &&
+          matchMedia("(pointer: coarse)").matches;
+      } catch (_) {}
+      const mode = window.CIVVIS_PAGE_MODE;
+      window.CIVVIS_PHONE = phone;
+      window.CIVVIS_PHONE_STAGE = phone && window.parent === window &&
+        (!mode || mode === "watch") && query.get("display") !== "dedicated";
+      document.documentElement.classList.toggle("phone", phone);
+      document.documentElement.classList.toggle("phone-stage", window.CIVVIS_PHONE_STAGE);
     }
     if (window.CIVVIS_PUBLISHED_SITE) {
       document.addEventListener("DOMContentLoaded", () => {
@@ -298,6 +334,56 @@
        before that pass first runs. */
     --player-hud-max-height: calc(100% - 8px);
   }
+  /* The measurements the script writes on #maparea and on the panels while a
+     panel opens, folds or is dragged. A custom property is inherited unless it
+     is declared not to be, so one write restyled all 700 elements in there, 14
+     to 22 ms on a slow computer, and one press of a button made up to eight.
+     Now an element that reads one asks for it: the children of the elements
+     named below, which are all that do (beta/press_shows_first_test.py). A
+     browser without @property inherits them as before, and asking then changes
+     nothing (docs/VIEWER_SMOOTHNESS.md, "A panel's edge restyled the page"). */
+  @property --map-area-left { syntax: "*"; inherits: false; }
+  @property --map-area-top { syntax: "*"; inherits: false; }
+  @property --map-area-right { syntax: "*"; inherits: false; }
+  @property --map-area-bottom { syntax: "*"; inherits: false; }
+  @property --map-area-width { syntax: "*"; inherits: false; }
+  @property --map-area-height { syntax: "*"; inherits: false; }
+  @property --player-hud-left { syntax: "*"; inherits: false; }
+  @property --player-hud-top { syntax: "*"; inherits: false; }
+  @property --player-hud-height { syntax: "*"; inherits: false; }
+  @property --player-hud-max-height { syntax: "*"; inherits: false; }
+  @property --victory-hud-width { syntax: "*"; inherits: false; }
+  @property --compact-victory-hud-height { syntax: "*"; inherits: false; }
+  @property --minimap-height { syntax: "*"; inherits: false; }
+  @property --world-minimap-width { syntax: "*"; inherits: false; }
+  @property --compact-minimap-width { syntax: "*"; inherits: false; }
+  @property --compact-minimap-height { syntax: "*"; inherits: false; }
+  @property --panel-controls-clearance { syntax: "*"; inherits: false; }
+  @property --buildmark-clearance { syntax: "*"; inherits: false; }
+  @property --modal-padding { syntax: "*"; inherits: false; }
+  @property --workspace-inline-inset { syntax: "*"; inherits: false; }
+  @property --workspace-block-inset { syntax: "*"; inherits: false; }
+  @property --workspace-wide-inline-inset { syntax: "*"; inherits: false; }
+  @property --workspace-wide-block-inset { syntax: "*"; inherits: false; }
+  @property --turn-plate-width { syntax: "*"; inherits: false; }
+  @property --hud-ident-num-min { syntax: "*"; inherits: false; }
+  @property --sim-stats-height { syntax: "*"; inherits: false; }
+  @property --hud-tracks { syntax: "*"; inherits: false; }
+  @property --hud-table-min { syntax: "*"; inherits: false; }
+  :where(#maparea, #map-area-editor, #cityscreen, #map-controls-dock, #zoomctl) > *,
+  #maparea::before, #maparea::after {
+    --map-area-left: inherit; --map-area-top: inherit; --map-area-right: inherit;
+    --map-area-bottom: inherit; --map-area-width: inherit; --map-area-height: inherit;
+    --player-hud-left: inherit; --player-hud-top: inherit; --player-hud-height: inherit;
+    --player-hud-max-height: inherit; --victory-hud-width: inherit;
+    --compact-victory-hud-height: inherit; --minimap-height: inherit;
+    --world-minimap-width: inherit; --compact-minimap-width: inherit;
+    --compact-minimap-height: inherit; --panel-controls-clearance: inherit;
+    --buildmark-clearance: inherit; --modal-padding: inherit; --workspace-inline-inset: inherit;
+    --workspace-block-inset: inherit; --workspace-wide-inline-inset: inherit;
+    --workspace-wide-block-inset: inherit;
+  }
+  :where(#playerhud, .player-standings, .diplomacy-ribbon) > * { --hud-tracks: inherit; --hud-table-min: inherit; }
   /* The map area: the rectangle of #maparea the world is drawn into. It is the
      whole of it until the panels crowd it or a viewer sets it by hand, and
      everything that belongs to the world rather than to the chrome floating
@@ -467,9 +553,9 @@
      a child: 70% of whatever size the fitter gives the lines above it. */
   .tagline span.tagline-note { margin-top: 3px; }
   .tagline .tagline-note small { font-size: 70%; }
-  /* The site's pages from the top down: Home, Charts, CIVVIS
-     and AI Debugger, under them the game all four are built on, and last
-     the folder of the thought exercises played on the simulator. The block below is how they stand
+  /* The site's pages from the top down: Home, CIVVIS and AI Debugger,
+     the way to battle the agents in Civ 6 and the game itself, then Charts/,
+     and last the folder of the thought exercises played on the simulator. The block below is how they stand
      when there is no room beside the lockup, or no way to ask whether they
      are showing (`:has`): two by two under the tagline. `display: grid`
      outranks the user agent's `[hidden]`, which is why the block has to say
@@ -498,13 +584,13 @@
      tournaments under charts/"), listed third under it on the pages and not
      here, where Charts/ keeps its branch folded. It stood in this list
      before Charts/ from 2026-11-28, HOME in four tenths of the first row
-     and TOURNAMENTS in six. HOME and CHARTS/ now share that row, half
-     each, and CIVVIS, beside a name with a row of its own, takes a whole
-     row (operator, 2026-11-28: "move civvis above the civvis ai debugger
-     in the ordering"). */
+     and TOURNAMENTS in six. Since 2026-12-22 the order is HOME, CIVVIS, AI
+     DEBUGGER, Battle CIVVIS AI, CIV 6, CHARTS/ and THOUGHT EXERCISES/
+     (operator: "lets reorder to: home, civvis, ai debugger, battle
+     civvis..., civ 6, charts/, thought exercises/"), so HOME and CIVVIS
+     share the first row, half each, and CIV 6 and CHARTS/ the fourth. */
   .head-links > .home-link { grid-column: span 5; }
-  .head-links > #watchlink { grid-column: 1 / -1; }
-  /* AI Debugger and Civ 6 keep the rows of their own they had beside
+  /* AI Debugger keeps the row of its own it had beside
      Doctor Strange's CIVVIS, the one name longer than half a row. The three
      games (Moneyball, Doctor Strange's and Edge of Tomorrow) had a row
      each between Charts/ and CIVVIS until 2026-11-28. They are in a folder
@@ -512,7 +598,7 @@
      (operator: "move our minigames into a new folder: minigames/ that can
      sit below civ 6 in the list. the order in the minigames should be edge
      ..., doc...., moneyball..."). */
-  .head-links > #playlink, .head-links > #civ6link, .head-links > .home-folder { grid-column: 1 / -1; }
+  .head-links > #playlink, .head-links > .home-folder { grid-column: 1 / -1; }
   /* Battle CIVVIS AI is two lines, its name over where it is fought, a
      sword each side (operator, 2026-12-04: "fix the spacing and make this
      2 lines please. battle civvis AI on top please. (swords) in Civ 6
@@ -575,7 +661,7 @@
      CIVVIS AI in Civ 6 (swords emoji). Change the color on the button to
      whatever you think best"), in the battle red the pages' lists give
      it: crimson under the name running to a brighter red, edged in the
-     steel of the swords, under Civ 6's Steam blue. */
+     steel of the swords, over Civ 6's Steam blue. */
   #civ6betalink {
     color: #fff3e8; border-color: #c9d1d8;
     background: linear-gradient(135deg, #7c0d14 35%, #cf2f36) border-box;
@@ -1285,8 +1371,13 @@
   .hud-rail::-webkit-scrollbar-thumb { background: #476057; border-radius: 4px; }
   .hud-rail:focus-visible { outline: 1px solid #d7b66a70; outline-offset: -1px; border-radius: 6px; }
   .victory-turn, .victory-track { min-width: 0; border-radius: 8px; }
+  /* The rows down to the turn count are as tall as what they hold, and the
+     settings under them take what is left. Where the standings are shorter
+     than all that (one seat's row, or a panel pulled short) an `auto` row
+     gives way: the age, which hides its overflow, folded to nothing and the
+     turn's numeral stood on top of it. */
   .victory-turn {
-    display: grid; grid-template-rows: auto auto auto auto minmax(0, 1fr); align-items: start;
+    display: grid; grid-template-rows: repeat(4, max-content) minmax(0, 1fr); align-items: start;
     padding: 6px 7px 7px; overflow: hidden; color: var(--gold-bright);
     background: linear-gradient(155deg, #d7b66a1c, #d7b66a08);
     border: 1px solid #d7b66a30; text-align: center;
@@ -1315,7 +1406,7 @@
   .turn-count.turn-count-long .turn-progress { column-gap: .15em; }
   .turn-count.turn-count-long .turn-label { letter-spacing: .04em; }
   /* The live stopwatch, the plate's top section when the world is watched. */
-  .victory-turn.has-live-time { grid-template-rows: auto auto auto auto auto minmax(0, 1fr); }
+  .victory-turn.has-live-time { grid-template-rows: repeat(5, max-content) minmax(0, 1fr); }
   /* The label, the clock and its hundredths are one reading and scale as one:
      every part is sized in em from this row, and the type fitter sizes the
      row. The row ends short of the fold button in the plate's corner, and
@@ -1331,7 +1422,13 @@
   /* The hundredths of a second ride on an attribute and are printed here, so
      the fraction can change with every painted frame without being a change
      of words the type fitter has to answer (`paintLiveClock`). */
-  .turn-live b[data-hundredths]::after { content: "." attr(data-hundredths); font-size: .78em; }
+  .live-fraction { position: relative; display: inline-block; font-size: .78em; }
+  /* The width of any fraction, for the figures are tabular. The one shown lies
+     over it in a box whose size and contents are nothing to the page outside,
+     so a new fraction lays out two digits and not the document. */
+  .live-fraction::before { content: ".00"; visibility: hidden; }
+  .live-fraction > span { position: absolute; inset: 0; contain: layout size style; }
+  .live-fraction > span::after { content: "." attr(data-hundredths); }
   .turn-era {
     min-width: 0; overflow: hidden; color: #e1e8e4;
     font-size: clamp(14px, 1vw, 15px); font-weight: 850; letter-spacing: -.01em;
@@ -1455,7 +1552,7 @@
      has wide-monitor room, while a viewer's dragged width remains decisive. */
   #playerhud.turn-plate-wide .victory-turn {
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-rows: auto auto auto minmax(0, 1fr);
+    grid-template-rows: repeat(3, max-content) minmax(0, 1fr);
     column-gap: 10px; align-items: center;
   }
   #playerhud.turn-plate-wide .turn-pace-line { grid-column: 1 / -1; grid-row: 1; }
@@ -1469,7 +1566,7 @@
     grid-column: 1 / -1; grid-row: 4; align-self: start;
     grid-template-columns: repeat(2, minmax(max-content, 1fr)); column-gap: 14px;
   }
-  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: auto auto auto auto minmax(0, 1fr); }
+  #playerhud.turn-plate-wide .victory-turn.has-live-time { grid-template-rows: repeat(4, max-content) minmax(0, 1fr); }
   #playerhud.turn-plate-wide .turn-live { grid-column: 1 / -1; grid-row: 1; margin: 0 0 4px; padding: 0 16px; }
   #playerhud.turn-plate-wide .turn-live .turn-label { font-size: 1em; }
   #playerhud.turn-plate-wide .has-live-time .turn-pace-line { grid-row: 2; }
@@ -2830,8 +2927,8 @@
   }
   /* The result screen's answers keep their hierarchy: the offer that replaces
      the world spans the row, while the three ways to keep it sit side by side
-     underneath. A simulation has one continuation, one hold and one
-     replacement, so those choices share a row, however many are on offer.
+     underneath. A simulation offers its charts and one continuation, so
+     those choices share a row, however many are on offer.
      `.winner-content > *` sets every child to `display: block` further down
      this sheet at the same specificity, so the grid has to be named through
      its parent to survive. */
@@ -2842,10 +2939,7 @@
   .winner-actions .winner-again { margin: 0; }
   .winner-actions .primary { grid-column: 1 / -1; justify-self: center; }
   .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr);
-  }
-  .winner-content > .winner-actions.winner-actions-sim .primary {
-    grid-column: auto; justify-self: stretch;
+    grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: minmax(0, 260px); justify-content: center;
   }
   /* Playing on is quieter than replacing the world, while both continuation
      rules remain equally legible choices. */
@@ -2853,6 +2947,8 @@
     width: 100%;
     border-color: color-mix(in srgb, var(--winner-color, #d7b66a) 55%, #4a635a);
   }
+  /* What One more turn does, on a line of its own under it. */
+  .winner-again small { display: block; margin-top: 1px; font-size: .8em; font-weight: 500; line-height: 1.2; letter-spacing: 0; opacity: .78; }
   #tip {
     position: fixed; z-index: 30; display: none; max-width: 290px; padding: 10px 13px;
     color: var(--text); border: 1px solid #4a635a; border-radius: 11px;
@@ -2966,8 +3062,15 @@
   .minimap-swap:focus-visible { outline: 2px solid #e1c56e; outline-offset: 2px; }
   .minimap-swap[hidden] { display: none; }
   /* Flip sits over Swap maps on a Möbius strip, out of the way of the hint. */
-  .minimap-flip { bottom: calc(9px + 2.2em); touch-action: none; user-select: none; }
-  .minimap-flip[aria-pressed="true"] { color: #f3dfae; }
+  .minimap-frame:has(#mobiusflip:not([hidden])) .minimap-swap {
+    padding: 4px 7px; min-height: 24px; color: #e0e9e2;
+    border: 1px solid #55675f; background: #08110fee;
+  }
+  .minimap-flip { bottom: 37px; touch-action: none; user-select: none; }
+  /* The strip's front has north at the top, whatever bearing the flat map keeps. */
+  #map-controls-dock:has(~ .minimap-frame > #swapmaps[aria-pressed="true"] + #mobiusflip:not([hidden])) #compass-needle {
+    transform: rotate(0deg) !important;
+  }
   .minimap-tetra-net .minimap-swap {
     min-height: 24px; padding: 4px 8px; font-size: clamp(8px, 5.5cqi, 10px);
     color: #f3dfae; background: #0a1719ed; border: 1px solid #8d7a4f;
@@ -3001,18 +3104,37 @@
      at top is turn. remove the word "victory". lets just go civ <star
      symbol> "Science" or whatever the win is. then the player line") is one
      line since 2026-12-20 (operator: "Turn N (symbol) Player (Civ) (symbol)
-     Victory type. game paused can be moved to be above this"): the turn, the
-     player and its civilization, and the kind of win, with the star in the
-     winner's colour between them. The count to the next game, which is where
-     Game paused is said, stands over the line. */
+     Victory type") and two since 2026-12-23 (operator: "maybe have turn|time
+     on top. then player (civ) victory type"): the turn and the time the game
+     took, smaller, then the player and its civilization and the kind of win,
+     with the star in the winner's colour between them. The bar between the
+     turn and the time stands on the card's centre line, however long either
+     is (operator 2026-12-23: "lets use | instead of dot on the turn and time
+     line and have the | centered"): equal columns on its two sides. */
   .winner-title:has(.winner-turn) { font-size: clamp(21px, 2.5vw, 30px); line-height: 1.15; text-wrap: balance; }
-  .winner-title .winner-turn { color: #cbd3ce; }
+  .winner-title .winner-turn { display: block; margin-bottom: .3em; color: #cbd3ce; font-size: .68em; font-variant-numeric: tabular-nums; }
+  .winner-title .winner-turn:has(.winner-bar) { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); column-gap: .5em; }
+  .winner-turn > :first-child { text-align: right; }
+  .winner-turn > :last-child { text-align: left; }
   .winner-title .winner-mark { display: inline; margin: 0 .12em; font-size: .62em; vertical-align: .14em; }
-  /* Two stars part the line's three readings, so a dark jersey's is lifted
+  /* The star parts the line's two readings, so a dark jersey's is lifted
      toward white until it reads on the card. */
   .winner-title:has(.winner-turn) .winner-mark { color: color-mix(in srgb, var(--winner-color, var(--gold-bright)) 62%, #fff); }
   .winner-title .winner-kind { color: #f3e5bd; }
-  .winner-content > .winner-countdown:first-child { margin: 0 0 8px; }
+  /* Under the title, the count to the next game, the pause that holds it and
+     the wait between games (watchedResultHold, app_standings.js; operator
+     2026-12-23: "then the countdown pause dropdown time line", with "pause /
+     unpause be the gold box"). The columns on its two sides are equal, so
+     Pause stands on the card's centre line, under the bar, and stays under the
+     pointer that pressed it while the words beside it change. */
+  .winner-content > .winner-hold {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; column-gap: 18px;
+    margin-top: 14px; container: winner-hold / inline-size;
+  }
+  .winner-hold > .winner-countdown { grid-column: 1; justify-self: end; }
+  /* As wide as its longer reading, Unpause, in both. */
+  .winner-hold > #finale-pause { grid-column: 2; min-width: 112px; margin: 0; }
+  .winner-hold > .winner-countdown-choice { grid-column: 3; justify-self: start; }
   /* Under the line, the final standings (finalStandingsMarkup,
      app_standings.js; operator 2026-12-20: "below the line, lets list the
      players in the final score order. we can place a box around the winner
@@ -3093,12 +3215,31 @@
     display: inline-block; width: 1em; margin-left: .3em; color: #ff5148; font-weight: 900; text-align: center;
   }
   .final-stat .absent { visibility: hidden; }
-  /* On a phone the table scrolls sideways under the card, and the
-     civilization each row belongs to stays at its left edge. */
+  /* A window under 1280 px scrolls the table sideways, between the two
+     columns a row is read by: the civilization stays at the left edge and the
+     score, which the rows are ordered by, at the right. */
+  @media (max-width: 1279px) {
+    .final-standings tr > :is(:first-child, :last-child) { position: sticky; z-index: 1; background: #0d1011; }
+    .final-standings tr > :first-child { left: 0; }
+    .final-standings tr > :last-child { right: 0; border-left: 1px solid #d7b66a55; }
+    .final-standings thead tr > :is(:first-child, :last-child) { z-index: 2; }
+    /* Square, or the cells passing under show at the box's round corners. */
+    .final-standings tr.final-winner > :is(:first-child, :last-child) { border-radius: 0; background: #221e13; }
+    /* What passes under a held cell must not show through a fallen one. */
+    .final-standings tr.final-dead > :is(:first-child, :last-child) { opacity: 1; }
+    .final-standings tr.final-dead > :is(:first-child, :last-child) > * { opacity: .55; }
+  }
+  /* On a phone the player's name stands under the civilization, and more of
+     the figures fit between the two. */
+  .final-name { display: none; }
   @media (max-width: 760px) {
-    .final-standings .final-civ { position: sticky; left: 0; z-index: 1; background: #0d1011; }
-    .final-standings thead .final-civ { z-index: 2; }
-    .final-standings tr.final-winner > .final-civ { background: #221e13; }
+    .final-standings .final-player { display: none; }
+    .final-name {
+      display: block; max-width: 9em; margin-top: 3px; overflow: hidden;
+      color: #f3e5bd; font-size: 11.5px; font-weight: 600; text-overflow: ellipsis;
+    }
+    .final-standings thead th { vertical-align: bottom; }
+    .final-standings thead .final-closest { white-space: normal; }
   }
   .reign {
     display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 6px; width: 100%;
@@ -3120,9 +3261,9 @@
      than this to read. */
   #winner:has(.game-stats-one-row) { height: min(600px, calc(100% - 24px)); }
   /* The band. Each part of the verdict is a child of the card's content and
-     gets a named place: what happened and when on the left, the count beside
-     the answers on the right. A watched game has the count and two or three
-     answers; a played one has its reign and four. */
+     gets a named place: what happened and when on the left, the answers on
+     the right. A watched game has the count and its Pause between them; a
+     played one has its reign and four answers. */
   #winner:has(.game-stats) .winner-content {
     display: grid; height: 100%; align-items: center; column-gap: 14px; text-align: left;
     grid-template-columns: auto auto auto minmax(0, 1fr) auto auto;
@@ -3134,12 +3275,13 @@
       "stats   stats   stats   stats   stats   stats";
   }
   #winner:has(.game-stats) .winner-content:has(> .winner-actions-sim) {
-    grid-template-rows: auto auto minmax(0, 1fr);
+    grid-template-columns: auto minmax(340px, 1fr) auto;
+    grid-template-rows: auto minmax(0, 1fr);
     grid-template-areas:
-      "title  title  title  title   count actions"
-      "title  title  title  title   count choice"
-      "stats  stats  stats  stats   stats stats";
+      "title hold  actions"
+      "stats stats stats";
   }
+  #winner:has(.game-stats) .winner-content > .winner-hold { grid-area: hold; }
   /* The charts take the card, so the final standings give way to them until
      Hide charts. */
   #winner:has(.game-stats) .winner-content > .final-standings { display: none; }
@@ -3147,14 +3289,11 @@
   #winner:has(.game-stats) .winner-kicker { grid-area: kicker; align-self: baseline; }
   #winner:has(.game-stats) .winner-mark { grid-area: mark; align-self: baseline; font-size: 18px; }
   #winner:has(.game-stats) .winner-title { grid-area: title; align-self: baseline; font-size: 27px; }
+  /* The band reads from its left, so the turn, the bar and the time do too. */
+  #winner:has(.game-stats) .winner-turn:has(.winner-bar) { grid-template-columns: auto auto minmax(0, 1fr); }
   #winner:has(.game-stats) .winner-verdict { grid-area: verdict; align-self: baseline; font-size: 16px; }
   #winner:has(.game-stats) .winner-meta { grid-area: turn; }
   #winner:has(.game-stats) .winner-meta.winner-player { grid-area: player; }
-  /* The count is set smaller in the band, and the line keeps the height of
-     that smaller count when it says Game paused. */
-  #winner:has(.game-stats) .winner-countdown {
-    grid-area: count; min-width: 128px; text-align: center; line-height: 1.3; --winner-count-size: 26px;
-  }
   #winner:has(.game-stats) .reign {
     grid-area: reign; width: auto; gap: 16px; padding: 0; border: 0;
   }
@@ -3162,7 +3301,7 @@
   #winner:has(.game-stats) .winner-content > .winner-actions {
     grid-area: actions; grid-template-columns: repeat(4, minmax(0, 1fr)); margin-top: 10px;
   }
-  #winner:has(.game-stats) .winner-content:not(:has(> .winner-countdown-choice)) > .winner-actions {
+  #winner:has(.game-stats) .winner-content:not(:has(> .winner-countdown-choice)) > .winner-actions:not(.winner-actions-sim) {
     grid-column: 1 / -1;
   }
   #winner:has(.game-stats) .winner-actions .primary { grid-column: auto; justify-self: stretch; }
@@ -3171,15 +3310,8 @@
      three across, so on the short card it takes a line of its own, centred
      like the first; in the band the row simply has room for one more. */
   .winner-content > .winner-actions:not(.winner-actions-sim) #finale-charts { grid-column: 1 / -1; justify-self: center; }
-  /* A watched result with Charts has four answers in one row, so its short
-     card widens just enough to keep each answer on one line. */
-  #winner:has(.winner-actions-sim > :nth-child(4)):not(:has(.game-stats)) {
-    width: min(660px, calc(100% - 2 * var(--workspace-inline-inset)));
-  }
-  /* And one with the final standings under its line is as wide as their
-     columns need, where the map area has the room. Named through the card's
-     content so it outweighs the rule above, which every watched result with
-     four answers matches too. */
+  /* A watched result with the final standings under its lines is as wide as
+     their columns need, where the map area has the room. */
   #winner:has(.winner-content > .final-standings):not(:has(.game-stats)) {
     top: 47%; width: min(1080px, calc(100% - 2 * var(--workspace-inline-inset)));
     padding-inline: clamp(12px, 2.2vmin, 24px);
@@ -3193,9 +3325,6 @@
     grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: max-content;
     justify-self: end; margin-top: 0;
   }
-  /* Pause here keeps the width of its longer reading while it says Resume,
-     so the row does not re-divide under the pointer. */
-  #winner:has(.game-stats) #finale-pause { min-width: 110px; }
   #winner:has(.game-stats) .winner-content > .winner-countdown-choice {
     grid-area: choice; justify-self: end; margin-top: 4px;
   }
@@ -3205,8 +3334,7 @@
   /* A card too narrow for the band on one line gives the answers their own
      row, and a narrower one still stacks the verdict. */
   @container winner-stats (max-width: 940px) {
-    #winner .winner-content:has(> .game-stats),
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+    #winner .winner-content:has(> .game-stats) {
       grid-template-columns: auto auto auto minmax(0, 1fr) auto;
       grid-template-rows: auto auto auto auto minmax(0, 1fr);
       grid-template-areas:
@@ -3216,25 +3344,25 @@
         "actions actions actions actions choice"
         "stats   stats   stats   stats   stats";
     }
-    /* A watched result has one line where a played one has four parts. */
+    /* A watched result has one title where a played one has four parts. */
     #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-rows: auto auto minmax(0, 1fr);
       grid-template-areas:
-        "title   title   title   title   count"
-        "title   title   title   title   count"
-        "reign   reign   reign   reign   reign"
-        "actions actions actions actions choice"
-        "stats   stats   stats   stats   stats";
+        "title actions"
+        "hold  hold"
+        "stats stats";
     }
+    #winner .winner-content:has(> .game-stats) > .winner-hold { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .reign { margin-top: 8px; }
     #winner .winner-content:has(> .game-stats) > .winner-actions { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-template-columns: none; justify-self: start; margin-top: 8px;
+      grid-template-columns: none; margin-top: 0;
     }
     #winner .winner-content:has(> .game-stats) > .winner-countdown-choice { align-self: center; margin-top: 8px; }
   }
   @container winner-stats (max-width: 600px) {
-    #winner .winner-content:has(> .game-stats),
-    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+    #winner .winner-content:has(> .game-stats) {
       grid-template-columns: auto minmax(0, 1fr);
       grid-template-rows: repeat(7, auto) minmax(0, 1fr);
       grid-template-areas:
@@ -3247,13 +3375,16 @@
         "actions actions"
         "stats   stats";
     }
+    #winner .winner-content:has(> .game-stats):has(> .winner-actions-sim) {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: repeat(3, auto) minmax(0, 1fr);
+      grid-template-areas: "title" "hold" "actions" "stats";
+    }
     #winner .winner-content:has(> .game-stats) > .winner-mark { display: none; }
     #winner .winner-content:has(> .game-stats) > .winner-title { font-size: 22px; }
-    #winner .winner-content:has(> .game-stats) > .winner-countdown { justify-self: start; text-align: left; }
     #winner .winner-content:has(> .game-stats) > .winner-actions.winner-actions-sim {
-      grid-auto-columns: minmax(0, 1fr); justify-self: stretch;
+      grid-auto-columns: minmax(0, 1fr); justify-self: stretch; margin-top: 8px;
     }
-    #winner:has(.game-stats) #finale-pause { min-width: 0; }
   }
   .winner-content > .game-stats {
     grid-area: stats; align-self: stretch; position: relative; display: flex; flex-direction: column;
@@ -3316,32 +3447,35 @@
   .game-stats-tip span { display: flex; justify-content: space-between; gap: 14px; font-variant-numeric: tabular-nums; }
   .game-stats-tip em { font-style: normal; color: #cbd3ce; }
   .winner-countdown {
-    margin-top: 16px; color: #f6edcf; font-size: var(--type-control); letter-spacing: .10em;
+    display: flex; align-items: center; justify-content: center; gap: 10px;
+    color: #f6edcf; font-size: var(--type-control); line-height: 1.3; letter-spacing: .10em;
     text-shadow: 0 2px 10px #000, 0 0 18px color-mix(in srgb, var(--winner-color, #d7b66a) 40%, transparent);
   }
-  /* The line keeps the height of a running count when it says one thing
-     instead, Game paused or Starting the next game, so Pause here does not
-     slide out from under the pointer that pressed it. Named through its
-     parent to outrank the block rule above. */
-  .winner-content > .winner-countdown {
-    display: grid; align-content: center; min-height: calc(1.5em + var(--winner-count-size, 36px) + 2px);
-  }
   .winner-countdown-time {
-    display: block; margin-top: 2px; color: #fffaf0;
-    font: 700 var(--winner-count-size, 36px)/1 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-transform: none;
+    color: #fffaf0;
+    font: 700 28px/1 Georgia, serif; font-variant-numeric: tabular-nums; letter-spacing: .02em; text-transform: none;
     text-shadow: 0 3px 16px #000, 0 0 24px color-mix(in srgb, var(--winner-color, #d7b66a) 65%, transparent);
   }
   /* The between-game interval, offered on the result screen itself and read
      from the same control as Display Settings. Named through its parent, as
      .winner-actions is, to outrank the block rule above; the select drops the
      row's spaced capitals so its own values read as values. */
-  .winner-content > .winner-countdown-choice {
-    display: inline-flex; align-items: center; justify-content: center; gap: 9px; margin-top: 14px;
+  .winner-hold > .winner-countdown-choice, .winner-content > .winner-countdown-choice {
+    display: inline-flex; align-items: center; justify-content: center; gap: 9px;
     color: #cbd3ce; font: 800 var(--type-small)/1.5 var(--font-ui); letter-spacing: .14em; text-transform: uppercase;
   }
+  .winner-content > .winner-countdown-choice { margin-top: 14px; }
   .winner-countdown-choice select {
     width: auto; min-width: 0; margin: 0; padding: 4px 8px;
     font-size: var(--type-small); letter-spacing: 0; text-transform: none;
+  }
+  /* A card too narrow for the hold's one line of words stands each side of
+     Pause on two. After the rules above, which weigh as much. */
+  @container winner-hold (max-width: 560px) {
+    .winner-hold > .winner-countdown, .winner-hold > .winner-countdown-choice {
+      flex-direction: column; gap: 2px; letter-spacing: .04em; text-align: center;
+    }
+    .winner-hold > .winner-countdown { min-height: 50px; }
   }
   /* A Tactics result is written in the final positions of the armies, so the
      arena's verdict card must not cover them: it sits in the upper-right
@@ -3362,21 +3496,12 @@
      third of the field. */
   #winner.winner-tactics .winner-title { font-size: 24px; }
   #winner.winner-tactics .winner-mark { margin-top: 6px; font-size: 18px; }
-  #winner.winner-tactics .winner-countdown { --winner-count-size: 28px; }
   /* Three ways to play on will not share a row a third of the map wide, so
-     the answers stack; the simulation's short answers still fit side by side. */
+     the answers stack; a simulation's one or two still fit side by side. */
   #winner.winner-tactics .winner-content > .winner-actions {
     grid-template-columns: minmax(0, 1fr);
   }
-  /* Three of them in that width: each is as wide as its own words need, and
-     gives up its side padding and letter spacing to keep them together. */
-  #winner.winner-tactics .winner-content > .winner-actions.winner-actions-sim {
-    grid-template-columns: none; grid-auto-columns: auto; gap: 6px;
-  }
-  #winner.winner-tactics .winner-actions-sim .winner-again { padding-inline: 6px; letter-spacing: 0; }
-  /* Pause here keeps the width of its longer reading while it says Resume,
-     so the row does not re-divide under the pointer. */
-  #winner.winner-tactics #finale-pause { min-width: 88px; }
+  #winner.winner-tactics .winner-content > .winner-actions.winner-actions-sim { grid-template-columns: none; }
 
   /* Rich panel content */
   .research-card { width: 100%; height: 55px; min-height: 55px; display: grid; grid-template-columns: 32px minmax(0, 1fr) 36px; align-items: center; gap: 10px; }
@@ -4864,6 +4989,20 @@
     color: var(--stat-color); font-size: var(--type-caption); line-height: 1; opacity: .8;
     text-shadow: 0 1px 2px #000;
   }
+  /* The final standings' red cross, for a civilization whose capital stands
+     under somebody else. The cell is as narrow as 28px, so the cross takes the
+     caret's place. The spring at the left is as wide as the cross's extra room
+     at the right, which keeps the count on the line the other rows' counts sit
+     on, and it gives way when two digits need the room. */
+  #playerhud .hud-city-toggle:has(.lost-capital-marker) {
+    display: flex; align-items: center; padding-inline: 3px 12px;
+  }
+  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before { content: ""; flex: 0 1 9px; }
+  #playerhud .lost-capital-marker {
+    position: absolute; inset-inline-end: 1px; top: 50%; transform: translateY(-50%);
+    color: #ff5148; font-size: clamp(11px, .8vw, 13px); font-weight: 900; line-height: 1;
+    text-shadow: 0 1px 2px #000c;
+  }
   #playerhud .watch-as-link {
     width: calc(100% - 2px); height: 22px; margin: 0 1px; font-size: var(--type-micro);
   }
@@ -5699,7 +5838,9 @@
   #maparea.player-hud-narrow #playerhud {
     --hud-watch-column: 68px; --hud-ident-min: 21px; --hud-stat-min: 30px; --hud-stat-gap: 2px;
   }
-  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 18.5px; --hud-stat-min: 28px; }
+  /* 68px holds a civilization's name and its mark: a row that cannot say whose
+     it is says nothing. The table scrolls sideways for the rest. */
+  #maparea.player-hud-tiny #playerhud { --hud-ident-min: 68px; --hud-stat-min: 28px; }
   #maparea.player-hud-tiny #playerhud .ribbon-stat b { font-size: var(--type-label); }
   @media (max-width: 720px) {
     #playerhud { --hud-ident-min: 21px; }
@@ -6820,6 +6961,150 @@
     body.civ6-frame #lens-picker { bottom: 208px; width: min(270px, calc(100% - 24px)); }
     #combat-forecast { bottom: 166px; }
   }
+
+  /* ------------------------------------------------ a phone opens on the map
+     `html.phone` and `html.phone-stage` are set by the head script, which says
+     what each is. Measured 2026-12-22 on the page as it was, at 390 by 844: the
+     standings and the tracker covered the top 340px of 844, on its side the
+     deck and the panels left the map a third of the screen, and none of the
+     hundred controls in sight was 44px both ways, the least a finger hits
+     reliably. So the world has the whole screen. One strip over it says the
+     turn and who leads, and holds Pause; one bar under it opens the deck, or
+     one of the three panels, which rises over the map and does not resize it. */
+  #phonebar, .phone-button { display: none; }
+  /* A finger pinches to zoom, and the tag covered half of the bar. */
+  html.phone #zin, html.phone #zout, html.phone #buildmark { display: none; }
+  html.phone #zoomctl button, html.phone #skynav button { min-width: 44px; height: 44px; }
+  html.phone #zoomctl-main > button, html.phone #spin-wrap { flex: 0 0 44px; }
+  html.phone #spin-wrap { width: 44px; height: 44px; }
+
+  html.phone-stage body:not(.playing-solo) {
+    display: block;
+    --phone-top: max(6px, env(safe-area-inset-top)); --phone-bottom: max(6px, env(safe-area-inset-bottom));
+    --phone-left: max(6px, env(safe-area-inset-left)); --phone-right: max(6px, env(safe-area-inset-right));
+    --phone-strip: 46px; --phone-dock: 62px;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea {
+    height: 100%; --phone-dock: max(62px, var(--panel-control-height, 62px));
+  }
+  html.phone-stage body:not(.playing-solo) #phonebar {
+    position: absolute; z-index: 14; top: var(--phone-top); left: var(--phone-left); right: var(--phone-right);
+    display: flex; height: var(--phone-strip); overflow: hidden;
+    border: 1px solid #41484c; border-radius: 13px; background: #090b0de8; box-shadow: 0 12px 26px #0006;
+  }
+  #phonebar button { height: 100%; margin: 0; border: 0; border-radius: 0; background: transparent; }
+  #phone-standing {
+    flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 8px; padding: 0 12px;
+    color: var(--text); font: 700 var(--type-body)/1 var(--font-ui); font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  #phone-turn { flex: 0 0 auto; color: var(--gold-bright); }
+  #phone-leader-mark { flex: 0 0 11px; height: 11px; margin-left: 6px; border: 1px solid #ffffff80; border-radius: 50%; }
+  #phone-leader { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #phone-odds, #phone-odds-word { flex: 0 0 auto; margin-left: -3px; }
+  #phone-odds:empty, #phone-odds:empty + #phone-odds-word { display: none; }
+  @media (max-width: 359px) { #phone-odds-word { display: none; } }
+  #phone-pause { flex: 0 0 56px; padding: 0; border-left: 1px solid #ffffff14; font-size: 18px; }
+  #phone-pause[hidden] { display: none; }
+
+  html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock {
+    left: var(--phone-left); right: var(--phone-right); bottom: var(--phone-bottom);
+  }
+  html.phone-stage body:not(.playing-solo) #zoomctl { width: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main { width: 100%; gap: 0; padding: 4px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl :is(#mapareaset, #collapsepause, .overlay-close) { display: none; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > button,
+  html.phone-stage body:not(.playing-solo) #spin-wrap { flex: 1 1 44px; min-width: 44px; width: auto; height: 52px; }
+  html.phone-stage body:not(.playing-solo) #spin { width: 100%; height: 100%; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main > .phone-button { display: block; }
+  /* Each button is its picture over its name. */
+  html.phone-stage body:not(.playing-solo) #zoomctl-main button { position: relative; padding-bottom: 15px; }
+  html.phone-stage body:not(.playing-solo) #zoomctl-main [data-phone-label]::after {
+    content: attr(data-phone-label); position: absolute; inset: auto 0 5px; width: auto; height: auto; margin: 0;
+    border-radius: 0; background: none; color: #b8c7c0;
+    font: 700 var(--type-label)/1 var(--font-ui); text-align: center; letter-spacing: 0;
+  }
+  .phone-button svg {
+    display: block; width: 21px; height: 21px; margin: 0 auto;
+    fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round;
+  }
+  html.phone-stage body:not(.playing-solo) #compass::before { inset: 4px auto auto 50%; width: 27px; height: 27px; margin-left: -13.5px; }
+  html.phone-stage body:not(.playing-solo) #compass-needle,
+  html.phone-stage body:not(.playing-solo) #spin-globe { top: 18px; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle { font-size: 0; }
+  html.phone-stage body:not(.playing-solo) #paneltoggle::before { content: "☰"; font-size: 20px; line-height: 1; }
+  html.phone-stage body:not(.playing-solo):not(.sidebar-hidden) #paneltoggle::before { content: "✕"; }
+  /* The button whose panel is up is the one that puts it away again. */
+  html.phone-stage #zoomctl .phone-button[aria-expanded="true"],
+  html.phone-stage body:not(.sidebar-hidden, .playing-solo) #zoomctl #paneltoggle { color: #fff6dc; background: #4b422699; border-radius: 9px; }
+
+  /* A panel, up. */
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) {
+    z-index: 13; top: auto; left: var(--phone-left); right: var(--phone-right);
+    bottom: calc(var(--phone-bottom) + var(--phone-dock) + 6px);
+    max-height: calc(100% - var(--phone-top) - var(--phone-strip) - var(--phone-dock) - var(--phone-bottom) - 12px);
+    animation: phone-sheet .18s ease-out;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-inline: auto; }
+  html.phone-stage body:not(.playing-solo) #maparea .widget-drag-handle::before,
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud) .hud-fold { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-swap { min-height: 44px; padding: 0 12px; font-size: var(--type-small); }
+  html.phone-stage body:not(.playing-solo) #maparea .minimap-flip { bottom: 57px; }
+  /* The strip says the turn, and the deck holds the speed and the setup, so
+     the standings have the width the turn box takes elsewhere. Their rows are
+     a finger tall. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud {
+    grid-template-columns: minmax(0, 1fr); --hud-row-height: 44px; --hud-close-gutter: 4px;
+  }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > :is(.victory-turn, .turn-plate-seam, .turn-plate-restore) { display: none; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud > .player-standings { grid-column: 1; }
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud .watch-as-link { height: calc(var(--hud-row-height) - 6px); }
+  /* A watched table has no leader's opinion to mark, and the place kept for
+     the mark is a sixth of the room a phone has for a civ's name. */
+  html.phone-stage body:not(.playing-solo) #maparea #playerhud:not(:has(.agenda-mark:is(.up, .down))) .agenda-mark { display: none; }
+  /* Every road at once, in as many columns as its own fitter picks. */
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud { height: 264px; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .hud-rail { overflow: hidden auto; }
+  html.phone-stage body:not(.playing-solo) #maparea #victoryhud .victory-ribbon {
+    width: 100%; min-height: 100%; grid-template-columns: repeat(var(--vt-columns, 3), minmax(0, 1fr));
+    grid-template-rows: none; grid-auto-rows: minmax(0, 1fr);
+  }
+  html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) > :is(.overlay-close, .widget-resize-handle) { display: none; }
+  @keyframes phone-sheet { from { transform: translateY(24px); opacity: 0; } }
+  @media (prefers-reduced-motion: reduce) {
+    html.phone-stage body:not(.playing-solo) #maparea :is(#playerhud, #victoryhud, .minimap-frame) { animation: none; }
+  }
+
+  /* The deck lies over the map between the strip and the bar, either way up. */
+  html.phone-stage body:not(.playing-solo) #side,
+  html.phone-stage body:not(.playing-solo) #side.sidebar-width-custom {
+    position: fixed; width: min(420px, calc(100% - var(--phone-left) - var(--phone-right))); min-width: 0; flex-basis: auto;
+    inset: calc(var(--phone-top) + var(--phone-strip) + 6px) auto calc(var(--phone-bottom) + var(--phone-dock) + 6px) var(--phone-left);
+    height: auto; max-height: none; border: 1px solid #40584f; border-radius: 16px;
+  }
+  html.phone-stage body.sidebar-hidden:not(.playing-solo) #side { transform: translateX(calc(-100% - 60px)); opacity: 0; visibility: hidden; }
+  html.phone-stage #side-resize-handle { display: none; }
+  html.phone-stage #side :is(button, summary, select, input:not([type="checkbox"], [type="radio"], [type="range"])) { min-height: 44px; }
+  html.phone #winner :is(button, select) { min-height: 44px; }
+  /* Safari zooms the page in on a field whose words are smaller than this. */
+  html.phone :is(#side, #winner) :is(select, input:not([type="checkbox"], [type="radio"], [type="range"])) { font-size: 16px; }
+  /* A result card taller than the screen scrolls inside itself, and the
+     standings in it do not scroll down again. Named as .visible too, to
+     outweigh the standings' own rule, which left the card's top off the
+     screen. */
+  html.phone-stage #winner.visible:not(:has(.game-stats)) { top: 50%; max-height: calc(100% - 12px); overflow-y: auto; }
+  html.phone-stage .winner-content > .final-standings { max-height: none; }
+  /* The bar under the map shows and hides these, one at a time. */
+  html.phone-stage .overlay-menu > summary > input:not([data-overlay="lenses"]) { display: none; }
+
+  /* On its side a phone is wide and short: neither bar needs all of it. */
+  @media (orientation: landscape) {
+    html.phone-stage body:not(.playing-solo) #phonebar { right: auto; width: min(380px, 52%); }
+    html.phone-stage body:not(.playing-solo) #maparea #map-controls-dock { right: auto; width: min(420px, 60%); }
+    /* The ground beside the bar is the chart's, and six rows fit above it. */
+    html.phone-stage body:not(.playing-solo) #maparea .minimap-frame { margin-right: 0; bottom: var(--phone-bottom); }
+    html.phone-stage body:not(.playing-solo) #maparea #playerhud { --hud-row-height: 34px; }
+    html.phone-stage #winner.visible:not(:has(.game-stats)) { padding-block: 8px; }
+  }
 </style>
 <script>
   // Read this before the replacement document can paint. The old page writes
@@ -6955,6 +7240,12 @@
   <div id="site-pick" role="status" hidden><span id="site-pick-text"></span><button type="button" id="site-pick-cancel">Back to the city</button></div>
   <div id="map-hint" role="status" hidden></div>
   <div id="combat-forecast" aria-live="polite" hidden></div>
+  <div id="phonebar">
+    <button id="phone-standing" type="button" data-phone-sheet="players" aria-controls="playerhud" aria-expanded="false" title="Player standings">
+      <span id="phone-turn"></span><i id="phone-leader-mark" aria-hidden="true"></i><span id="phone-leader"></span><span id="phone-odds"></span><span id="phone-odds-word">to win</span>
+    </button>
+    <button id="phone-pause" type="button" aria-label="Pause simulation">⏸</button>
+  </div>
   <div id="map-controls-dock">
     <!-- Primary row: collapse the deck, set the map area, face north, zoom in,
          zoom out, let the world turn, and dismiss. The spin sits past the zoom
@@ -6965,16 +7256,19 @@
          to offer. -->
     <div id="zoomctl">
       <div id="zoomctl-main">
-        <button id="paneltoggle" class="icon" title="Hide command deck" aria-label="Hide command deck">&lt;</button>
+        <button id="paneltoggle" class="icon" data-phone-label="Menu" title="Hide command deck" aria-label="Hide command deck">&lt;</button>
         <button id="collapsepause" hidden title="Pause simulation" aria-label="Pause simulation">⏸</button>
+        <button class="phone-button" type="button" data-phone-sheet="players" data-phone-label="Standings" aria-controls="playerhud" aria-expanded="false" aria-label="Player standings"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5h14M3 10h10M3 15h6"/></svg></button>
+        <button class="phone-button" type="button" data-phone-sheet="victory" data-phone-label="Victory" aria-controls="victoryhud" aria-expanded="false" aria-label="Victory tracker"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M6 3h8v5a4 4 0 0 1-8 0zM6 4H3v1a3 3 0 0 0 3 3M14 4h3v1a3 3 0 0 1-3 3M10 12v4M7 17h6"/></svg></button>
+        <button class="phone-button" type="button" data-phone-sheet="minimap" data-phone-label="Minimap" aria-expanded="false" aria-label="World minimap"><svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 5l5-2 4 2 5-2v12l-5 2-4-2-5 2zM8 3v12M12 5v12"/></svg></button>
         <button id="mapareaset" type="button" aria-pressed="false" title="Set map area — drag the four edges" aria-label="Set map area">⛶</button>
-        <button id="compass" type="button" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
+        <button id="compass" type="button" data-phone-label="North" title="Face north" aria-label="Face north"><span id="compass-needle"></span></button>
         <button id="lenspicker-toggle" type="button" aria-expanded="false" aria-controls="lens-picker"
           title="Map lenses" aria-label="Map lenses">◎</button>
         <button id="zin" title="Zoom in" aria-label="Zoom in">＋</button>
         <button id="zout" title="Zoom out" aria-label="Zoom out">−</button>
         <div id="spin-wrap">
-          <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn"><span id="spin-globe"></span></button>
+          <button id="spin" type="button" aria-pressed="false" title="Let the world turn" aria-label="Let the world turn" data-phone-label="Spin"><span id="spin-globe"></span></button>
           <div id="spin-speed" role="group" aria-label="How fast the world turns">
             <input id="spin-speed-bar" type="range" min="0" max="20" step="1" value="0"
               aria-label="World turning speed">
@@ -7093,14 +7387,15 @@
     <button id="swapmaps" class="minimap-hint minimap-swap" type="button" aria-pressed="false"
       aria-label="Swap maps — show the azimuthal chart on the main map and the globe in the minimap"
       title="Swap maps — show the azimuthal chart on the main map and the globe here" hidden>Swap maps</button>
-    <!-- On a Möbius strip only: rolls the 3D strip inside out to show the side
+    <!-- On a Möbius strip only: rolls the 3D strip over to show the side
          facing away (operator, 2026-12-06: "a 'flip' section that twists the
          mobius strip inside out to see the backside. should be able to flip
-         continuosly to go back and forth"). Press to flip, press again to come
-         back, hold to keep it turning. -->
-    <button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip" type="button" aria-pressed="false"
-      aria-label="Flip — roll the Möbius strip inside out, to see its other side; hold to keep it turning"
-      title="Flip — roll the Möbius strip inside out, to see its other side · hold to keep it turning" hidden>Flip</button>
+         continuosly to go back and forth"). The other side has ground of its
+         own (operator, 2026-12-23: "should be 2 sided"). Press to flip, press
+         again to come back, hold to keep it turning. -->
+    <button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip" type="button"
+      aria-label="Flip — turn the Möbius strip over to the other side of the world; hold to keep it turning"
+      title="Flip — turn the Möbius strip over to the other side of the world · hold to keep it turning" hidden>Flip</button>
     <span class="minimap-hint">Click to travel</span>
   </div>
   <div id="pedia" role="dialog" aria-modal="true" aria-labelledby="pediatitle">
@@ -7212,13 +7507,15 @@
         <h1>CIVVIS<span class="brand-suffix">.ai</span></h1>
         <div class="tagline"><span>A <i>Civilization VI</i> Simulator</span><span>for fixing the Civ AI</span><span class="tagline-note"><small>(fan project, open source, free)</small></span></div>
       </div>
-      <!-- The site is five pages, Home, Charts, Tournaments, CIVVIS and AI
-           Debugger, and every one of them lists all five in that order with
-           the one on screen ringed in white. This page is the last two: `./` is the simulation
+      <!-- Every page of the site carries this list, in this order since
+           2026-12-22 (operator: "lets reorder to: home, civvis, ai
+           debugger, battle civvis..., civ 6, charts/, thought
+           exercises/"), with the one on screen ringed in white. This page
+           is CIVVIS and AI Debugger: `./` is the simulation
            the AIs play and `debugger` the same game with a seat of your
            own. Both are relative, so they stay in whichever lane they were
-           clicked in, and all five leave a split's frame for the whole
-           window. Under them is the game itself, on the shop page that sells
+           clicked in, and every link leaves a split's frame for the whole
+           window. Civ 6 is the game itself, on the shop page that sells
            it. Doctor Strange's CIVVIS, listed just above AI Debugger since 2026-11-23,
            is that same played game shown another way (`doctor-strange`): two
            worlds in the lower quarters of the window and their timeline a
@@ -7255,12 +7552,12 @@
            until then. -->
       <nav class="head-links" id="headlinks" aria-label="CIVVIS sites" hidden>
         <a class="home-link" id="homelink" href="/home" target="_top">Home</a>
-        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
         <a class="home-link" id="watchlink" href="./" target="_top">CIVVIS</a>
         <a class="home-link" id="playlink" href="debugger" target="_top">AI Debugger</a>
-        <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
+        <a class="home-link" id="civ6betalink" href="/battle-civvis-ai-in-civ-6" target="_top" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat." aria-label="Battle CIVVIS AI in Civ 6">Battle CIVVIS AI
 <span class="sword">⚔️</span> in Civ 6 <span class="sword">⚔️</span></a>
+        <a class="home-link" id="civ6link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
+        <a class="home-link" id="chartslink" href="/charts/general" target="_top">Charts/</a>
         <div class="home-folder" id="gamesfolder">
           <a class="home-link" id="gameslink" href="edge-of-tomorrow" target="_top" title="Games to play on the simulator: with a jump back, on parallel timelines, or by the numbers alone.">Thought exercises/</a>
           <div class="home-menu">
@@ -7474,6 +7771,7 @@
           <optgroup label="Geometric" data-group="geometric">
           <option value="tetrahedron">Tetrahedron</option>
           <option value="mobius_strip">Möbius Strip</option>
+          <option value="portals">Portals</option>
           </optgroup>
         </select></label>
         <label class="small civ6-hidden tactics-hidden">Start era<select id="startera" style="margin-top:4px">
@@ -8010,6 +8308,7 @@
               <select id="renderresolution" aria-label="Map render resolution"
                       title="Changes map and minimap sharpness; does not change simulation speed">
                 <option value="native" selected>Native · this display</option>
+                <option value="2x">2x · a phone's default</option>
                 <option value="4320">8K · 4320p</option>
                 <option value="2160">4K UHD · 2160p</option>
                 <option value="1440">QHD · 1440p</option>
@@ -8018,7 +8317,7 @@
                 <option value="480">SD · 480p</option>
               </select>
             </div>
-            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native.</div>
+            <div class="small render-resolution-help">A resolution is the picture's height; its width follows the window's shape. Choices above this display's own pixels render at native. 2x draws two pixels to a point, however tall the picture.</div>
             <div class="performance-stats" id="performance-stats" aria-label="Viewer performance statistics">
               <div class="performance-stat-row"><span class="performance-stat-name">Canvas</span><output class="performance-stat-value" id="performance-canvas-value">Sampling…</output></div>
               <div class="performance-stat-row"><span class="performance-stat-name">Workload</span><output class="performance-stat-value" id="performance-workload-value">Waiting for a map…</output></div>
@@ -8210,6 +8509,7 @@
   <a id="buildmark-commit" target="_blank" rel="noopener noreferrer"></a><span id="buildmark-details"></span>
 </div>
 <script src="/assets/app_palette.js"></script>
+<script src="/assets/ground_bake_shared.js"></script>
 <script src="/assets/app_arena.js"></script>
 <script src="/assets/app_launches.js"></script>
 <script src="/assets/app_clock.js"></script>

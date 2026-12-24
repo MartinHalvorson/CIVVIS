@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""The Download page against what a visitor meets when they follow it.
+
+Until 2026-12-23 it listed commands no download answers to as typed (the
+file is `civvis-macos-aarch64`, not `civvis`), left out the Windows on ARM
+build every release since v0.7.1 has held, showed a phone the commands
+without what they do, and had people `git clone` every version of the
+evidence archives, many gigabytes, to build an 80 MB source tree.
+
+    python3 beta/download_page_test.py
+"""
+
+from __future__ import annotations
+
+import html
+import pathlib
+import re
+import unittest
+
+from pages_draw_test import browser, opened
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+PATH = ROOT / "beta" / "download.html"
+PAGE = PATH.read_text(encoding="utf-8")
+
+
+class Page(unittest.TestCase):
+    def test_it_links_every_build_a_release_holds_and_no_other(self):
+        built = re.findall(r"^\s+asset: (\S+)$", (ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"), re.M)
+        self.assertGreaterEqual(len(built), 5)
+        linked = re.findall(r'<a class="get" href="https://civvis\.ai/github/releases/latest/download/([^"]+)"', PAGE)
+        self.assertEqual(sorted(linked), sorted(built))
+
+    def test_single_player_goes_to_the_same_workshop_item_before_the_simulator_builds(self):
+        guide = (ROOT / "beta/battle.html").read_text(encoding="utf-8")
+        card = guide.split('id="steam-workshop"', 1)[1].split("</section>", 1)[0]
+        item, = re.findall(r'href="(https://steamcommunity\.com/sharedfiles/filedetails/\?id=\d+)"', card)
+        intro = PAGE.split("<main>", 1)[1].split('class="downloads"', 1)[0]
+        self.assertIn("Single Player", intro)
+        self.assertIn(f'href="{item}"', intro)
+        self.assertIn("CIVVIS AI fix", intro)
+        self.assertIn('href="../battle-civvis-ai-in-civ-6/"', intro)
+        self.assertIn("Hot Seat", intro)
+        self.assertIn("<h2>Simulator downloads</h2>", intro)
+
+    def test_every_command_is_one_the_program_answers_to_as_typed(self):
+        commands = [html.unescape(one) for one in re.findall(r"<dt>(.*?)</dt>", PAGE)]
+        self.assertGreaterEqual(len(commands), 5)
+        source = (ROOT / "src/main.rs").read_text(encoding="utf-8")
+        known = re.search(r"usage: civvis <([a-z|-]+)>", source).group(1).split("|")
+        for command in commands:
+            with self.subTest(command=command):
+                program, name, *flags = command.split()
+                self.assertEqual(program, "./civvis")
+                self.assertIn(name, known)
+                for flag in flags:
+                    if flag.startswith("--"):
+                        self.assertIn(f'"{flag}"', source)
+
+    def test_the_build_leaves_out_only_folders_the_program_does_not_read(self):
+        steps = html.unescape(re.search(r"<pre>(git clone.*?)</pre>", PAGE, re.S).group(1))
+        self.assertIn("--depth 1 --filter=blob:none --no-checkout", steps)
+        left_out = re.findall(r"'!/([^']+)/'", steps)
+        self.assertEqual(left_out, ["docs/eval", "docs/gene_screens"])
+        read = [found for path in [ROOT / "build.rs", *(ROOT / "src").rglob("*.rs")] if path.exists()
+                for found in re.findall(r'include_(?:str|bytes)!\(\s*"([^"]+)"', path.read_text(encoding="utf-8"))]
+        self.assertGreater(len(read), 50)
+        self.assertEqual([one for one in read if any(folder + "/" in one for folder in left_out)], [])
+
+    def test_no_page_sends_a_reader_to_clone_all_of_it(self):
+        # The Battle page's `--depth 1` was 687 MB in and a third done after
+        # 100 seconds: it points at the steps here.
+        self.assertIn('<h2 id="build">', PAGE)
+        self.assertIn('<a href="../download/#build">get the code</a>', (ROOT / "beta/battle.html").read_text(encoding="utf-8"))
+        for path in sorted((ROOT / "beta").glob("*.html")):
+            for clone in re.findall(r"git clone[^\n<]*", path.read_text(encoding="utf-8")):
+                self.assertTrue("--filter=blob:none" in clone or clone.startswith("git clone`"), f"{path.name}: {clone}")
+
+    def test_a_phone_shows_each_command_with_what_it_does(self):
+        dev = browser(self)
+        for width in (320, 390, 1280):
+            opened(dev, PATH.as_uri(), width)
+            drawn = dev.evaluate("""(() => {
+                const edge = document.documentElement.clientWidth, box = (one) => one.getBoundingClientRect();
+                return {
+                    past: [...document.querySelectorAll("main *")].filter((one) => !one.closest("pre") && box(one).right > edge + 1).map((one) => one.textContent.trim().slice(0, 40)),
+                    said: [...document.querySelectorAll(".runs dd")].filter((one) => one.offsetHeight && one.textContent.trim()).length,
+                    commands: document.querySelectorAll(".runs dt").length,
+                    lines: [...document.querySelectorAll("a.get")].map((one) => Math.round(box(one).height)),
+                };
+            })()""")
+            with self.subTest(width=width):
+                self.assertEqual(drawn["past"], [])
+                self.assertEqual(drawn["said"], drawn["commands"])
+                # Each download is one line, its arrow at the end of it.
+                self.assertLess(max(drawn["lines"]), 65, drawn["lines"])
+        self.assertEqual(dev.console, [])
+
+
+if __name__ == "__main__":
+    unittest.main()

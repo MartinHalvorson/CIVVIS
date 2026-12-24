@@ -1613,6 +1613,23 @@ do
 	local lead = function() return row(AHEAD, "MOVE_TO", 6, 5) end
 	local waited = function() return lastEvent("queue_move_departure_wait") ~= nil end
 
+	-- A plot opening up does not clear a safety refusal. Feed the flags
+	-- set by the board checks to the same column as the positive case.
+	for _, reason in ipairs({"builder_barbarian_guard_hold", "builder_barbarian_capture_hold",
+			"settler_scout_guard_hold", "settler_scout_hold", "active_fire_civilian_hold"}) do
+		column()
+		local held = follow()
+		held["_civvis_" .. reason] = true
+		applyOrders(player, PID, 7, {held, lead()})
+		host.arrive(AHEAD)
+		queue.drain(player, PID, 7)
+		check(reason .. ": held follower stays", ops(BEHIND), "")
+		check(reason .. ": no departure wait", waited(), false)
+		check(reason .. ": leader still moves", ops(AHEAD), "UNITOPERATION_MOVE_TO")
+		local refusal = reason == "settler_scout_hold" and "settler_scout_capture_hold" or reason
+		check(reason .. ": refusal counted", (lastEvent("orders") or ""):find('"' .. refusal .. '":1', 1, true) ~= nil, true)
+	end
+
 	-- The follower's row comes first, as the decider usually sends it.
 	column()
 	applyOrders(player, PID, 7, {follow(), lead()})
@@ -1745,6 +1762,15 @@ do
 		host.arrive(WARRIOR); host.arrive(ARCHER)
 		queue.drain(player, PID, 49)
 		check("T9 exchange later walks complete in the ordinary queue", queue.pendingCount(), 0)
+
+		for _, index in ipairs({1, 3}) do
+			witness()
+			local pair = exchange()
+			pair[index]._civvis_settler_barbarian_combat_hold = true
+			applyOrders(player, PID, 49, pair)
+			check("held side prevents swap " .. index, lastEvent("queue_reciprocal_swap_sent"), nil)
+			check("held side prevents swap tails " .. index, queue.pendingCount(), 0)
+		end
 
 		witness()
 		host.refuse[WARRIOR] = { [SWAP] = true }
@@ -2072,6 +2098,15 @@ do
 	queue.drain(player, PID, 57)
 	check("stationary stack waypoint settles normally", queue.pendingCount(), 0)
 
+	for _, index in ipairs({1, 2}) do
+		witness()
+		local path = route()
+		path[index]._civvis_settler_barbarian_combat_hold = true
+		applyOrders(player, PID, 57, path)
+		check("stationary stack respects held leg " .. index, ops(CART), "")
+		check("stationary stack keeps safety refusal " .. index, lastEvent("queue_stationary_route"), nil)
+	end
+
 	witness()
 	local sequence = route()
 	table.insert(sequence, 3, row(CART, "MOVE_TO", 24, 16))
@@ -2336,6 +2371,12 @@ do
 	host.units[176].x, host.units[176].y = 17, 4
 	check("Builder can repair its intended plot once it arrives", apply(player, PID, repair, 7), true)
 	check("the intended repair crosses with a parameterless native call", ops(176), "UNITOPERATION_REPAIR")
+	host.ops = {}
+	local clean = row(176, "CLEAR_CONTAMINATION", 18, 4)
+	check("a Builder short of the contaminated plot does not clean another", apply(player, PID, clean, 7), false)
+	host.units[176].x = 18
+	check("it cleans the plot it was sent to", apply(player, PID, clean, 7), true)
+	check("the cleaning is a parameterless native call", ops(176), "UNITOPERATION_CLEAR_CONTAMINATION")
 end
 
 if failures > 0 then

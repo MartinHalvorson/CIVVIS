@@ -12,6 +12,10 @@
 
 use super::*;
 
+mod gifts;
+#[cfg(test)]
+mod space_race;
+
 const GP_KIND_NAMES: [&str; 9] = [
     "admiral",
     "artist",
@@ -40,17 +44,20 @@ fn gp_kind_slot(kind: &str) -> Option<usize> {
     }
 }
 
-const GP_REQ_WONDER_PROD: u8 = 1 << 0;
-const GP_REQ_CAMPUS_TOURISM: u8 = 1 << 1;
-const GP_REQ_IZ_TOURISM: u8 = 1 << 2;
-const GP_REQ_TRADE_CITY: u8 = 1 << 3;
-const GP_REQ_LAND_PROMO: u8 = 1 << 4;
-const GP_REQ_LAND_FORMATION: u8 = 1 << 5;
-const GP_REQ_NAVAL_FORMATION: u8 = 1 << 6;
+const GP_REQ_WONDER_PROD: u16 = 1 << 0;
+const GP_REQ_CAMPUS_TOURISM: u16 = 1 << 1;
+const GP_REQ_IZ_TOURISM: u16 = 1 << 2;
+const GP_REQ_TRADE_CITY: u16 = 1 << 3;
+const GP_REQ_LAND_PROMO: u16 = 1 << 4;
+const GP_REQ_LAND_FORMATION: u16 = 1 << 5;
+const GP_REQ_NAVAL_FORMATION: u16 = 1 << 6;
+const GP_REQ_SPACEPORT: u16 = 1 << 7;
+const GP_REQ_NAVAL_PROMO: u16 = 1 << 8;
+const GP_REQ_SPACE_PROJECT: u16 = 1 << 9;
 
 #[derive(Clone, Copy, Default)]
 struct GpActivationReqs {
-    flags: u8,
+    flags: u16,
     land_formation: u8,
     naval_formation: u8,
     gw_writing: u8,
@@ -79,6 +86,8 @@ impl GpActivationReqs {
                     reqs.flags |= GP_REQ_TRADE_CITY;
                 }
                 (25, b'l') if s == "land_unit_promotion_level" => reqs.flags |= GP_REQ_LAND_PROMO,
+                (26, b'n') if s == "naval_unit_promotion_level" => reqs.flags |= GP_REQ_NAVAL_PROMO,
+                (21, b's') if s == "space_race_production" => reqs.flags |= GP_REQ_SPACE_PROJECT,
                 (19, b'l') if s == "land_unit_formation" => {
                     reqs.flags |= GP_REQ_LAND_FORMATION;
                     reqs.land_formation = v as u8;
@@ -98,6 +107,15 @@ impl GpActivationReqs {
                 }
                 _ => {}
             }
+        }
+        // `ActionRequiresCompletedDistrictType`: Kwolek and von Braun retire
+        // at a Spaceport. Goddard, who brings Rocketry's Eureka, retires at an
+        // Industrial Zone, before a Spaceport can stand. None of the three
+        // needs a project running.
+        if effects.contains_key("space_race_production_pct")
+            && !effects.contains_key("rocketry_boost")
+        {
+            reqs.flags |= GP_REQ_SPACEPORT;
         }
         reqs
     }
@@ -489,12 +507,16 @@ enum GpActivationBlocker<'a> {
     Live(&'a str),
     NeedsCampus(&'static str),
     NeedsIndustrialZone(&'static str),
+    NeedsSpaceport,
     AlreadyAttractedProphet,
     NoReligionsLeft,
     NeedsHolySiteOrStonehenge,
     NeedsQueuedWonder,
     NeedsTradeCity { is_admiral: bool },
     NeedsPromotableLandUnit,
+    NeedsPromotableSeaUnit,
+    NeedsSpaceRaceProject,
+    NeedsDistrict(Name),
     NeedsLandFormationUnit,
     NeedsSeaFormationUnit,
     NeedsGreatWorkSlots { count: usize, work: &'static str },
@@ -510,6 +532,7 @@ impl GpActivationBlocker<'_> {
             Self::NeedsIndustrialZone(role) => {
                 format!("this Great {role} requires an active Industrial Zone")
             }
+            Self::NeedsSpaceport => "this Great Person requires an active Spaceport".into(),
             Self::AlreadyAttractedProphet => {
                 "this civilization has already attracted a Great Prophet".into()
             }
@@ -532,6 +555,16 @@ impl GpActivationBlocker<'_> {
             Self::NeedsPromotableLandUnit => {
                 "this Great General requires a promotable military land unit".into()
             }
+            Self::NeedsPromotableSeaUnit => {
+                "this Great Admiral requires a promotable military sea unit".into()
+            }
+            Self::NeedsSpaceRaceProject => {
+                "this Great Person requires a Space Race project under construction".into()
+            }
+            Self::NeedsDistrict(district) => format!(
+                "this Great Person requires an active {}",
+                pretty(district.as_str())
+            ),
             Self::NeedsLandFormationUnit => {
                 "this Great General requires a military land unit".into()
             }
@@ -542,6 +575,59 @@ impl GpActivationBlocker<'_> {
         }
     }
 }
+
+/// What a Great Person leaves on the whole empire for good, and the counter
+/// that keeps it.
+const LASTING_EFFECTS: [(&str, &str); 18] = [
+    ("campus_tourism", "great_person:campus_tourism"),
+    (
+        "industrial_zone_tourism",
+        "great_person:industrial_zone_tourism",
+    ),
+    ("oil_per_turn", "great_person:oil_per_turn"),
+    (
+        "strategic_destination_trade_gold",
+        "great_person:strategic_destination_trade_gold",
+    ),
+    (
+        "naval_flanking_bonus_pct",
+        "great_person:naval_flanking_bonus_pct",
+    ),
+    (
+        "naval_ranged_production_pct",
+        "great_person:naval_ranged_production_pct",
+    ),
+    ("libraries_science", "great_person:library_science"),
+    ("universities_science", "great_person:university_science"),
+    ("research_labs_science", "great_person:research_lab_science"),
+    (
+        "space_race_production_pct",
+        "great_person:space_race_production_pct",
+    ),
+    ("workshops_culture", "great_person:workshop_culture"),
+    ("factories_production", "great_person:factory_production"),
+    ("coal_per_turn", "great_person:coal_per_turn"),
+    (
+        "military_unit_production_pct",
+        "great_person:military_unit_production_pct",
+    ),
+    (
+        "naval_raider_production_pct",
+        "great_person:naval_raider_production_pct",
+    ),
+    (
+        "war_weariness_reduction_pct",
+        "great_person:war_weariness_reduction_pct",
+    ),
+    (
+        "diplomatic_visibility",
+        "great_person:diplomatic_visibility",
+    ),
+    (
+        "trade_partner_tourism_pct",
+        "great_person:trade_partner_tourism_pct",
+    ),
+];
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct GpMarketCacheKey {
@@ -837,6 +923,8 @@ impl Game {
 
     /// Exact Standard-speed patronage quote for the outstanding points.
     /// The fixed fee is charged in addition to the per-point component.
+    /// Only whole points already earned lower it: 13,020 live quotes with a
+    /// fractional gap all charge the next whole point.
     pub fn great_person_patronage_price(
         &self,
         pid: usize,
@@ -886,7 +974,7 @@ impl Game {
             return None;
         }
         match currency {
-            "gold" => Some(200.0 + 15.0 * missing.floor()),
+            "gold" => Some(200.0 + 15.0 * missing.ceil()),
             "faith" => {
                 let discount = if self.cities.player_has_any_wonder(pid) {
                     self.empire_wonder_effect(
@@ -896,7 +984,7 @@ impl Game {
                 } else {
                     0.0
                 };
-                Some((150.0 + 10.0 * missing.floor()) * (1.0 - discount / 100.0))
+                Some((150.0 + 10.0 * missing.ceil()) * (1.0 - discount / 100.0))
             }
             _ => None,
         }
@@ -1571,7 +1659,8 @@ impl Game {
                 } else {
                     1.0
                 };
-                earn_slots[slot] *= mult * congress_mult;
+                let leader_mult = mult + self.leader_great_person_pct(pid, kind) / 100.0;
+                earn_slots[slot] *= leader_mult * congress_mult;
             }
         }
         for (t, amt) in earn_extra.iter_mut() {
@@ -1731,6 +1820,15 @@ impl Game {
         // Wonder, Campus, or Industrial Zone gate. Native/older boards keep
         // the complete local activation model.
         let live_named_offer = self.live_great_person_offer_individual(pid, kind).is_some();
+        // Where a person with gifts may retire is written with the gifts and
+        // replaces the class-wide Campus and Industrial Zone rules.
+        let gifts = spec.gifts.as_deref().filter(|_| !live_named_offer);
+        if let Some(district) = gifts.and_then(|gifts| gifts.district) {
+            if !self.has_great_person_district(pid, district) {
+                return Err(GpActivationBlocker::NeedsDistrict(district));
+            }
+        }
+        let class_district = !live_named_offer && gifts.is_none();
         let reqs = if live_named_offer || spec.effects.is_empty() {
             GpActivationReqs::default()
         } else if let Some(id) = gp_id {
@@ -1751,13 +1849,19 @@ impl Game {
         let has_iz_tourism = (reqs.flags & GP_REQ_IZ_TOURISM) != 0;
         let has_trade_city_req = (reqs.flags & GP_REQ_TRADE_CITY) != 0;
         let has_land_promo = (reqs.flags & GP_REQ_LAND_PROMO) != 0;
-        if !live_named_offer
+        let needs_spaceport = (reqs.flags & GP_REQ_SPACEPORT) != 0;
+        if needs_spaceport && !self.has_great_person_district(pid, crate::name!("spaceport")) {
+            return Err(GpActivationBlocker::NeedsSpaceport);
+        }
+        if class_district
+            && !needs_spaceport
             && kind == "scientist"
             && !self.has_great_person_district(pid, crate::name!("campus"))
         {
             return Err(GpActivationBlocker::NeedsCampus("Scientist"));
         }
-        if !live_named_offer
+        if class_district
+            && !needs_spaceport
             && kind == "engineer"
             && !has_wonder_prod
             && !self.has_great_person_district(pid, crate::name!("industrial_zone"))
@@ -1813,8 +1917,19 @@ impl Game {
                 });
             }
         }
-        if !live_named_offer && has_land_promo && !self.has_great_person_promotion_unit(pid) {
+        if !live_named_offer
+            && has_land_promo
+            && self.great_person_promotion_unit(pid, false).is_none()
+        {
             return Err(GpActivationBlocker::NeedsPromotableLandUnit);
+        }
+        if (reqs.flags & GP_REQ_NAVAL_PROMO) != 0
+            && self.great_person_promotion_unit(pid, true).is_none()
+        {
+            return Err(GpActivationBlocker::NeedsPromotableSeaUnit);
+        }
+        if (reqs.flags & GP_REQ_SPACE_PROJECT) != 0 && self.space_race_city(pid).is_none() {
+            return Err(GpActivationBlocker::NeedsSpaceRaceProject);
         }
         if !live_named_offer {
             if (reqs.flags & GP_REQ_LAND_FORMATION) != 0
@@ -1890,7 +2005,17 @@ impl Game {
             Some(_) => return Err("patronage currency must be gold or faith".into()),
             None => {}
         }
-        self.players[pid].gpp.insert(kind.to_string(), 0.0);
+        // Recruiting takes the price and leaves the rest, and patronage buys
+        // whole points. In twenty live games no recruitment emptied the bank:
+        // `civvis-t12-20261222T090359Z` went 1700.91 + 25 to 1065.91 across a
+        // 660-point Scientist, and `civvis-t12-20261222T101856Z` patronized a
+        // Merchant at 447.86 of 480, bought 33 and kept the .86.
+        let left = if patronage.is_some() {
+            missing.ceil() - missing
+        } else {
+            points - cost
+        };
+        self.players[pid].gpp.insert(kind.to_string(), left);
         if let Some(offers) = self.players[pid].live_great_person_offers.as_mut() {
             // Native recruitment creates a physical unit. Its separate
             // activation (and any recruitment bonuses) must come from the
@@ -2006,14 +2131,34 @@ impl Game {
         self.check_religious_victory();
     }
 
+    /// Give a live seat the lasting bonuses of the people it has used, by name.
+    /// Native recruitment adds them one at a time; a board rebuilt from the
+    /// host is told who they were, and may be told again every turn.
+    pub(crate) fn set_used_great_people(&mut self, pid: usize, used: &BTreeSet<String>) {
+        for (effect, counter) in LASTING_EFFECTS {
+            let total: f64 = used
+                .iter()
+                .filter_map(|name| self.rules.great_people.get(name.as_str()))
+                .filter_map(|person| person.effects.get(effect))
+                .sum();
+            let counters = &mut self.players[pid].counters;
+            if total != 0.0 {
+                counters.insert(counter.to_string(), total.round() as i64);
+            } else {
+                counters.remove(counter);
+            }
+        }
+    }
+
     pub(super) fn named_great_person_effect(
         &mut self,
         pid: usize,
         spec: &crate::rules::GreatPersonSpec,
     ) {
         if let Some(amount) = spec.effects.get("gold") {
-            self.players[pid].gold += *amount;
+            self.players[pid].gold += self.game_speed.scale(*amount);
         }
+        self.grant_great_person_gifts(pid, spec);
         if let Some(amount) = spec.effects.get("envoys") {
             self.players[pid].envoys_free += *amount as i64;
         }
@@ -2054,26 +2199,7 @@ impl Game {
                 }
             }
         }
-        for (effect, counter) in [
-            ("campus_tourism", "great_person:campus_tourism"),
-            (
-                "industrial_zone_tourism",
-                "great_person:industrial_zone_tourism",
-            ),
-            ("oil_per_turn", "great_person:oil_per_turn"),
-            (
-                "strategic_destination_trade_gold",
-                "great_person:strategic_destination_trade_gold",
-            ),
-            (
-                "naval_flanking_bonus_pct",
-                "great_person:naval_flanking_bonus_pct",
-            ),
-            (
-                "naval_ranged_production_pct",
-                "great_person:naval_ranged_production_pct",
-            ),
-        ] {
+        for (effect, counter) in LASTING_EFFECTS {
             if let Some(amount) = spec.effects.get(effect) {
                 *self.players[pid]
                     .counters
@@ -2083,12 +2209,10 @@ impl Game {
         }
         if let Some(amount) = spec.effects.get("land_unit_promotion_level") {
             for _ in 0..amount.round() as usize {
-                let Some(unit) = self.great_person_promotion_unit(pid) else {
+                let Some(unit) = self.great_person_promotion_unit(pid, false) else {
                     break;
                 };
-                let level = self.units[&unit].level;
-                self.units.get_mut(&unit).unwrap().xp =
-                    Self::promotion_threshold(level).max(self.units[&unit].xp);
+                self.earn_next_promotion(unit);
             }
         }
         for (effect, domain) in [
@@ -2107,13 +2231,16 @@ impl Game {
             }
         }
         if let Some(amount) = spec.effects.get("tech_boosts") {
-            self.grant_random_boosts(pid, *amount as usize, true);
+            self.grant_great_person_boosts(pid, *amount as usize, spec.boost_targets.as_deref());
         }
         if let Some(amount) = spec.effects.get("modern_atomic_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 6);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 6]);
         }
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
-            self.grant_random_tech_boosts_in_eras(pid, *amount as usize, 5, 5);
+            self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
+        }
+        if spec.effects.contains_key("rocketry_boost") {
+            self.grant_eureka(pid, crate::name!("rocketry"));
         }
         if let Some(amount) = spec.effects.get("city_production") {
             if let Some(cid) = self
@@ -2122,19 +2249,6 @@ impl Game {
                 .max_by_key(|cid| self.cities[cid].pop)
             {
                 self.cities.get_mut(&cid).unwrap().production += *amount;
-            }
-        }
-        for (effect, counter) in [
-            ("libraries_science", "great_person:library_science"),
-            ("universities_science", "great_person:university_science"),
-            ("research_labs_science", "great_person:research_lab_science"),
-            ("workshops_culture", "great_person:workshop_culture"),
-        ] {
-            if let Some(amount) = spec.effects.get(effect) {
-                *self.players[pid]
-                    .counters
-                    .entry(counter.to_string())
-                    .or_insert(0) += amount.round() as i64;
             }
         }
         if spec.effects.contains_key("free_library") || spec.effects.contains_key("free_university")
@@ -2160,19 +2274,7 @@ impl Game {
                     {
                         continue;
                     }
-                    let building = self
-                        .rules
-                        .buildings
-                        .iter()
-                        .find(|(_, candidate)| {
-                            candidate.replaces == Some(Name::new(family))
-                                && candidate
-                                    .unique_to
-                                    .as_deref()
-                                    .is_some_and(|owner| self.owns_civ_unique(pid, owner))
-                        })
-                        .map(|(name, _)| Name::new(name))
-                        .unwrap_or_else(|| Name::new(family));
+                    let building = self.player_building_of_family(pid, Name::new(family));
                     let city = self.cities.get_mut(&city_id).unwrap();
                     city.buildings.push(building);
                     city.building_eras.insert(building, self.world_era);
@@ -2213,7 +2315,11 @@ impl Game {
                 } else {
                     1.0
                 };
-                self.cities.get_mut(&city).unwrap().production += amount * multiplier;
+                // `KeepOverflow` is 0, but every charge fires at once here
+                // where a player would carry the second to another Wonder, so
+                // what this one cannot use stays with the city.
+                self.cities.get_mut(&city).unwrap().production +=
+                    self.game_speed.scale(amount * multiplier);
             }
         }
         for (effect, kind) in [
@@ -2251,24 +2357,7 @@ impl Game {
         })
     }
 
-    fn has_great_person_promotion_unit(&self, pid: usize) -> bool {
-        self.units.with_owner_ids(pid, |uids| {
-            uids.iter().any(|&uid| {
-                let state = &self.units[&uid];
-                if state.level >= 8 {
-                    return false;
-                }
-                let spec = &self.rules.units[state.kind];
-                spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && spec.earns_xp
-                    && !spec.promotion_class.is_empty()
-                    && !self.promotion_pending(uid)
-            })
-        })
-    }
-
-    fn great_person_promotion_unit(&self, pid: usize) -> Option<u32> {
+    fn great_person_promotion_unit(&self, pid: usize, sea: bool) -> Option<u32> {
         self.units.with_owner_ids(pid, |uids| {
             uids.iter()
                 .copied()
@@ -2279,7 +2368,8 @@ impl Game {
                     }
                     let spec = &self.rules.units[state.kind];
                     spec.class == "military"
-                        && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                        && spec.domain.as_deref() != Some("air")
+                        && (spec.domain.as_deref() == Some("sea")) == sea
                         && spec.earns_xp
                         && !spec.promotion_class.is_empty()
                         && !self.promotion_pending(uid)
@@ -2342,23 +2432,25 @@ impl Game {
         })
     }
 
-    pub(super) fn grant_free_building_family(&mut self, pid: usize, city_id: u32, family: &str) {
-        if self.city_has_building_family(&self.cities[&city_id], Name::new(family)) {
-            return;
-        }
-        let building = self
-            .rules
+    fn player_building_of_family(&self, pid: usize, family: Name) -> Name {
+        self.rules
             .buildings
             .iter()
             .find(|(_, candidate)| {
-                candidate.replaces == Some(Name::new(family))
+                candidate.replaces == Some(family)
                     && candidate
                         .unique_to
                         .as_deref()
                         .is_some_and(|owner| self.owns_civ_unique(pid, owner))
             })
-            .map(|(name, _)| Name::new(name))
-            .unwrap_or_else(|| Name::new(family));
+            .map_or(family, |(name, _)| Name::new(name))
+    }
+
+    pub(super) fn grant_free_building_family(&mut self, pid: usize, city_id: u32, family: &str) {
+        if self.city_has_building_family(&self.cities[&city_id], Name::new(family)) {
+            return;
+        }
+        let building = self.player_building_of_family(pid, Name::new(family));
         let city = self.cities.get_mut(&city_id).unwrap();
         city.buildings.push(building);
         city.building_eras.insert(building, self.world_era);
@@ -2434,31 +2526,30 @@ impl Game {
         }
     }
 
-    fn grant_random_tech_boosts_in_eras(
+    fn grant_great_person_boosts(
         &mut self,
         pid: usize,
         n: usize,
-        minimum_era: usize,
-        maximum_era: usize,
+        targets: Option<&crate::rules::GreatPersonBoostTargets>,
     ) {
-        for _ in 0..n {
-            let candidates: Vec<Name> = self
-                .rules
-                .techs
-                .iter()
-                .filter(|(name, tech)| {
-                    (minimum_era..=maximum_era).contains(&tech.era)
-                        && !self.players[pid].techs.contains(*name)
-                        && !self.players[pid].boosted_techs.contains(*name)
-                })
-                .map(|(name, _)| *name)
-                .collect();
-            if candidates.is_empty() {
-                return;
+        let Some(targets) = targets else {
+            self.grant_random_boosts(pid, n, true);
+            return;
+        };
+        for &tech in targets.technologies.iter().take(n) {
+            if !self.rules.techs.contains_key(tech) || self.players[pid].techs.contains(&tech) {
+                continue;
             }
-            let name = candidates[self.rng.below(candidates.len())];
-            self.grant_eureka(pid, name);
+            if targets.grant_if_boosted && self.players[pid].boosted_techs.contains(&tech) {
+                self.grant_free_technology(pid, tech);
+            } else {
+                self.grant_eureka(pid, tech);
+            }
         }
+        let random = n.saturating_sub(targets.technologies.len());
+        let eras = targets.eras.unwrap_or([0, usize::MAX]);
+        self.grant_boosts_in_eras(pid, random, true, eras);
+        self.grant_boosts_in_eras(pid, targets.inspirations, false, eras);
     }
 
     // -------------------------------------------------- city-state envoys

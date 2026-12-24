@@ -1,0 +1,438 @@
+use super::*;
+use crate::ai::industrial_zones::tests::producer_empire;
+use crate::game::install_test_district;
+
+fn armed() -> AdvancedAi {
+    let mut ai = AdvancedAi::new();
+    ai.enable_production_first();
+    ai
+}
+
+fn building(name: &str) -> Item {
+    Item::Building {
+        building: Name::new(name),
+    }
+}
+
+fn head(game: &Game, cid: u32) -> Option<Item> {
+    game.cities[&cid].queue.first().cloned()
+}
+
+/// Six cities at turn 90 Online, most productive first, with Industrialization
+/// and an Industrial Zone and Workshop in the first two.
+fn industrial_empire(seed: u64) -> (Game, Vec<u32>) {
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", seed, 1);
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
+    for cid in &ranked[..2] {
+        install_test_district(&mut game, *cid, "industrial_zone");
+        game.cities
+            .get_mut(cid)
+            .unwrap()
+            .buildings
+            .push(crate::name!("workshop"));
+    }
+    (game, ranked)
+}
+
+fn zone(game: &Game, cid: u32) -> Pos {
+    *game.cities[&cid]
+        .districts
+        .get(crate::name!("industrial_zone"))
+        .expect("fixture: an Industrial Zone")
+}
+
+/// The Factory's own return, and how many of our cities its zone reaches.
+fn factory(game: &Game, cid: u32) -> (Option<returns::Return>, usize) {
+    let works = Works::read(game, 0, returns::LEARNING);
+    let zone = zone(game, cid);
+    let reach = game
+        .player_city_ids(0)
+        .into_iter()
+        .filter(|near| game.wdist(zone, game.cities[near].pos) <= 6)
+        .count();
+    (
+        returns::item_return(game, 0, cid, &building("factory"), &works),
+        reach,
+    )
+}
+
+#[test]
+fn off_nothing_is_claimed_or_leaned() {
+    let (mut game, ranked) = industrial_empire(1);
+    let ai = AdvancedAi::new();
+    let plan = ai.assess(&game, 0);
+    ai.production_first_citizens(&mut game, 0);
+    ai.claim_production_first_builder(&mut game, 0, &plan);
+    ai.claim_production_first_queues(&mut game, 0, &plan);
+    assert!(game.players[0].city_directives.is_empty());
+    assert!(ranked.iter().all(|cid| head(&game, *cid).is_none()));
+    assert_eq!(ai.production_first_tech_goal(&game, 0), None);
+}
+
+/// Factory Production does not stack: the first is credited with every city
+/// it reaches, a second only with those the first leaves out.
+#[test]
+fn a_factory_is_credited_with_each_city_it_newly_supplies() {
+    let (mut game, ranked) = industrial_empire(2);
+    let (first, reach) = factory(&game, ranked[0]);
+    let sent = game.rules.buildings[&crate::name!("factory")]
+        .yields
+        .production;
+    assert!(reach >= 1, "fixture: a Factory reaches its own city");
+    assert_eq!(first.unwrap().gain, sent * reach as f64);
+
+    game.cities
+        .get_mut(&ranked[0])
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    let zones = [zone(&game, ranked[0]), zone(&game, ranked[1])];
+    let fresh = ranked
+        .iter()
+        .map(|cid| game.cities[cid].pos)
+        .filter(|pos| game.wdist(zones[1], *pos) <= 6 && game.wdist(zones[0], *pos) > 6)
+        .count();
+    let second = factory(&game, ranked[1]).0.map_or(0.0, |back| back.gain);
+    assert_eq!(second, sent * fresh as f64);
+}
+
+/// Payback counts half the building time, then the cost over the gain.
+#[test]
+fn a_cheaper_build_and_a_stronger_city_pay_back_sooner() {
+    let build = returns::Return {
+        gain: 4.0,
+        cost: 100.0,
+    };
+    assert_eq!(build.payback(10.0), 30.0);
+    assert!(build.payback(20.0) < build.payback(10.0));
+    let cheap = returns::Return {
+        cost: 50.0,
+        ..build
+    };
+    assert!(cheap.payback(10.0) < build.payback(10.0));
+}
+
+/// The choice is the shortest payback on the city's own list.
+#[test]
+fn the_choice_pays_back_soonest() {
+    let (game, ranked) = industrial_empire(3);
+    let works = Works::read(&game, 0, returns::LEARNING);
+    let mut chose = 0;
+    for cid in ranked {
+        let made = game.city_yields(cid).production;
+        let payback = |item: &Item| {
+            returns::item_return(&game, 0, cid, item, &works).map(|build| build.payback(made))
+        };
+        let soonest = game
+            .producible_items(0, cid)
+            .iter()
+            .filter_map(payback)
+            .fold(f64::INFINITY, f64::min);
+        let choice = AdvancedAi::production_first_choice(&game, 0, cid, returns::LEARNING);
+        let limit = game.game_speed.scale(QUEUE_PAYBACK);
+        assert_eq!(choice.is_some(), soonest <= limit);
+        if let Some(item) = choice {
+            assert_eq!(payback(&item), Some(soonest));
+            chose += 1;
+        }
+    }
+    assert!(chose > 0, "fixture: something pays back in some city");
+}
+
+/// Every idle, safe city takes its choice; one already building, one under
+/// attack and the threatened one are left alone.
+#[test]
+fn only_idle_and_safe_cities_are_claimed() {
+    let (mut game, ranked) = industrial_empire(3);
+    let ai = armed();
+    // Four cities with one district slot open, so each has a choice.
+    let open = &ranked[2..];
+    assert!(open.iter().all(|cid| AdvancedAi::production_first_choice(
+        &game,
+        0,
+        *cid,
+        returns::LEARNING
+    )
+    .is_some()));
+    let mut plan = ai.assess(&game, 0);
+    let busy = Item::Unit {
+        unit: crate::name!("warrior"),
+    };
+    game.cities.get_mut(&open[1]).unwrap().queue = vec![busy.clone()];
+    game.cities.get_mut(&open[2]).unwrap().last_attacked = game.turn - 1;
+    plan.threatened_city = Some(open[3]);
+    ai.claim_production_first_queues(&mut game, 0, &plan);
+    assert!(head(&game, open[0]).is_some());
+    assert_eq!(head(&game, open[1]), Some(busy));
+    assert_eq!(head(&game, open[2]), None);
+    assert_eq!(head(&game, open[3]), None);
+}
+
+/// Science counts for little while cities are few and for most once the seat
+/// has turned to it. After the opening a seat on any other lane, like one
+/// without the gene, hands its queues back.
+#[test]
+fn learning_counts_for_more_as_the_game_goes_on() {
+    let (mut game, _) = industrial_empire(8);
+    let mut ai = armed();
+    let mut at = |ai: &AdvancedAi, turn: u32| {
+        game.turn = turn;
+        ai.production_first_learning(&game)
+    };
+    assert_eq!(at(&ai, 49), Some(EARLY_LEARNING));
+    assert_eq!(at(&ai, 50), Some(returns::LEARNING));
+    assert_eq!(at(&ai, 119), Some(returns::LEARNING));
+    ai.retarget(VictoryTarget::Culture);
+    assert_eq!(at(&ai, 119), Some(returns::LEARNING));
+    assert_eq!(at(&ai, 120), None);
+    ai.retarget(VictoryTarget::Science);
+    assert_eq!(at(&ai, 120), Some(LATE_LEARNING));
+    assert_eq!(at(&ai, 249), Some(LATE_LEARNING));
+    let plain = AdvancedAi::targeting(VictoryTarget::Science);
+    assert_eq!(at(&plain, 30), None);
+    assert_eq!(at(&plain, 200), None);
+}
+
+/// A Library pays back sooner the more learning counts, and a Workshop's
+/// return does not move.
+#[test]
+fn only_what_teaches_moves_with_learning() {
+    let (mut game, ranked) = industrial_empire(9);
+    let cid = ranked[2];
+    install_test_district(&mut game, cid, "campus");
+    install_test_district(&mut game, cid, "industrial_zone");
+    let gain = |name: &str, learning: f64| {
+        let works = Works::read(&game, 0, learning);
+        returns::item_return(&game, 0, cid, &building(name), &works)
+            .expect("fixture: a building that returns something")
+            .gain
+    };
+    assert!(gain("library", EARLY_LEARNING) < gain("library", returns::LEARNING));
+    assert!(gain("library", returns::LEARNING) < gain("library", LATE_LEARNING));
+    assert_eq!(
+        gain("workshop", EARLY_LEARNING),
+        gain("workshop", LATE_LEARNING)
+    );
+}
+
+/// The Builder is trained for bare worked tiles, once, and not when the
+/// charges in training already cover them.
+#[test]
+fn a_builder_is_trained_for_the_bare_tiles_citizens_work() {
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 4, 1);
+    let ai = armed();
+    let plan = ai.assess(&game, 0);
+    assert!(
+        returns::builder_jobs(&game, 0).len() > 3,
+        "fixture: citizens work bare tiles"
+    );
+    ai.claim_production_first_builder(&mut game, 0, &plan);
+    let builders = |game: &Game| {
+        ranked
+            .iter()
+            .filter(
+                |cid| matches!(head(game, **cid), Some(Item::Unit { unit }) if unit == "builder"),
+            )
+            .count()
+    };
+    assert_eq!(builders(&game), 1, "one a turn");
+    for _ in 0..ranked.len() {
+        ai.claim_production_first_builder(&mut game, 0, &plan);
+    }
+    let covered = BasicAi::builder_charge_cover(&game, 0) as usize;
+    let jobs = returns::builder_jobs(&game, 0).len();
+    assert!(
+        covered < jobs + game.builder_charges(0) as usize,
+        "no Builder is trained with no tile left for it: {covered} charges, {jobs} tiles"
+    );
+}
+
+/// The jobs on offer are our own unimproved tiles, each with the improvement
+/// that adds most, and none a citizen would never collect from.
+#[test]
+fn a_job_is_a_bare_tile_somebody_works_or_would() {
+    let (game, _) = producer_empire("PRODUCTIONFIRST", 10, 1);
+    let jobs = crews::jobs(&game, 0);
+    assert!(!jobs.is_empty(), "fixture: something to improve");
+    for job in &jobs {
+        let tile = &game.map.tiles[&job.at];
+        assert!(tile.improvement.is_none() && tile.district.is_none());
+        assert!(game
+            .valid_builder_improvements(0, job.at)
+            .contains(&job.lay));
+        assert!(job.gain > 0.0);
+    }
+    let mut done = game.clone();
+    done.map.tiles.get_mut(&jobs[0].at).unwrap().improvement = Some(jobs[0].lay);
+    assert!(crews::jobs(&done, 0).iter().all(|job| job.at != jobs[0].at));
+}
+
+/// The Builder improves the tile it stands on when that opens the best run,
+/// walks to its job otherwise, and leaves a tile another Builder is bound for.
+#[test]
+fn a_builder_works_its_way_through_the_jobs() {
+    let (mut game, _) = producer_empire("PRODUCTIONFIRST", 11, 1);
+    let mut ai = armed();
+    let best = crews::jobs(&game, 0)
+        .into_iter()
+        .max_by(|a, b| a.gain.total_cmp(&b.gain))
+        .expect("fixture: something to improve");
+    let uid = game.spawn_test_unit("builder", 0, best.at);
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    assert_eq!(
+        ai.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at),
+        "nothing pays more a turn than the best job underfoot"
+    );
+    let mut bound = armed();
+    bound.builder_targets.insert(u32::MAX, best.at);
+    assert_eq!(
+        bound.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at),
+        "a Builder that no longer lives holds nothing"
+    );
+    let other = game.spawn_test_unit("builder", 0, best.at);
+    bound.builder_targets.insert(other, best.at);
+    assert_ne!(
+        bound.production_first_job(&game, 0, uid).map(|job| job.at),
+        Some(best.at)
+    );
+
+    let mut late = game.clone();
+    late.turn = 120;
+    assert_eq!(ai.production_first_builder_step(&mut late, 0, uid), None);
+    let mut plain = AdvancedAi::new();
+    assert_eq!(
+        plain.production_first_builder_step(&mut game.clone(), 0, uid),
+        None
+    );
+
+    assert_eq!(
+        ai.production_first_builder_step(&mut game, 0, uid),
+        Some(true)
+    );
+    assert_eq!(game.map.tiles[&best.at].improvement, Some(best.lay));
+    game.units.get_mut(&uid).unwrap().moves_left = 2.0;
+    let next = ai
+        .production_first_job(&game, 0, uid)
+        .expect("fixture: more to improve");
+    assert_ne!(next.at, best.at);
+    let before = game.wdist(best.at, next.at);
+    assert_eq!(
+        ai.production_first_builder_step(&mut game, 0, uid),
+        Some(true)
+    );
+    assert_eq!(ai.builder_targets.get(&uid), Some(&next.at));
+    assert!(game.wdist(game.units[&uid].pos, next.at) < before);
+}
+
+/// Once Construction is in, each step of the list is the goal until it is
+/// known, and only while the opening lasts.
+#[test]
+fn research_follows_the_workshops() {
+    let (mut game, _) = producer_empire("PRODUCTIONFIRST", 5, 1);
+    let ai = armed();
+    let construction = crate::name!("construction");
+    game.players[0].techs.remove(&construction);
+    for tech in RESEARCH {
+        game.players[0].techs.remove(&Name::new(tech));
+    }
+    assert_eq!(ai.production_first_tech_goal(&game, 0), None);
+    game.players[0].techs.insert(construction);
+    for tech in RESEARCH.map(Name::new) {
+        assert_eq!(ai.production_first_tech_goal(&game, 0), Some(tech));
+        let mut late = game.clone();
+        late.turn = 120;
+        assert_eq!(ai.production_first_tech_goal(&late, 0), None);
+        game.players[0].techs.insert(tech);
+    }
+    assert_eq!(ai.production_first_tech_goal(&game, 0), None);
+}
+
+/// Every city's citizens lean on Production in the opening, and none after.
+#[test]
+fn the_citizens_lean_until_the_opening_closes() {
+    let (mut game, ranked) = producer_empire("PRODUCTIONFIRST", 6, 1);
+    let ai = armed();
+    ai.production_first_citizens(&mut game, 0);
+    let directives = &game.players[0].city_directives;
+    assert_eq!(directives.len(), ranked.len());
+    assert!(directives
+        .values()
+        .all(|city| city.emphasis.production == CITIZENS_LEAN && !city.halt_growth));
+    game.turn = 119;
+    ai.production_first_citizens(&mut game, 0);
+    assert!(!game.players[0].city_directives.is_empty());
+    game.turn = 120;
+    ai.production_first_citizens(&mut game, 0);
+    assert!(game.players[0].city_directives.is_empty());
+}
+
+/// The opening closes on Science for a seat that chose its own lane; an
+/// assigned lane keeps it, and so does a table without a Science victory.
+#[test]
+fn the_industry_turns_to_science_unless_a_lane_was_assigned() {
+    let (mut game, _) = producer_empire("PRODUCTIONFIRST", 7, 1);
+    let mut ai = armed();
+    ai.retarget(VictoryTarget::Diplomacy);
+    ai.chose_its_lane = true;
+    ai.production_first_names_its_victory(&game);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy), "open");
+
+    game.turn = 120;
+    let mut closed = game.clone();
+    closed.victory_conditions.science = false;
+    ai.production_first_names_its_victory(&closed);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Diplomacy));
+
+    ai.production_first_names_its_victory(&game);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Science));
+    // Named once: a later hand-over is not undone.
+    ai.retarget(VictoryTarget::Culture);
+    ai.production_first_names_its_victory(&game);
+    assert_eq!(ai.victory_target, Some(VictoryTarget::Culture));
+
+    let mut assigned = AdvancedAi::targeting(VictoryTarget::Religion);
+    assigned.enable_production_first();
+    assigned.production_first_names_its_victory(&game);
+    assert_eq!(assigned.victory_target, Some(VictoryTarget::Religion));
+
+    // An opening on Religion or Culture is the seat's own and already paid for.
+    for lane in [VictoryTarget::Religion, VictoryTarget::Culture] {
+        let mut opened = armed();
+        opened.retarget(lane);
+        opened.chose_its_lane = true;
+        opened.production_first_names_its_victory(&game);
+        assert_eq!(opened.victory_target, Some(lane));
+        assert!(opened.chose_its_lane, "it may still leave a contested race");
+    }
+
+    let mut undecided = armed();
+    undecided.production_first_names_its_victory(&game);
+    assert_eq!(undecided.victory_target, Some(VictoryTarget::Science));
+}
+
+/// A seat assigned Diplomacy plays as if the rule were off; one that chose
+/// Diplomacy for itself, or was assigned another lane, keeps the opening.
+#[test]
+fn a_seat_assigned_diplomacy_stands_aside() {
+    let (game, _) = producer_empire("PRODUCTIONFIRST", 6, 1);
+    let mut assigned = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assigned.enable_production_first();
+    assert!(!assigned.production_first_open(&game));
+    assert_eq!(assigned.production_first_learning(&game), None);
+    let mut taught = game.clone();
+    taught.players[0].techs.insert(crate::name!("construction"));
+    assert_eq!(assigned.production_first_tech_goal(&taught, 0), None);
+    let mut leaned = game.clone();
+    assigned.production_first_citizens(&mut leaned, 0);
+    assert!(leaned.players[0].city_directives.is_empty());
+
+    assigned.chose_its_lane = true;
+    assert!(assigned.production_first_open(&game));
+    let mut religious = AdvancedAi::targeting(VictoryTarget::Religion);
+    religious.enable_production_first();
+    assert!(religious.production_first_open(&game));
+}

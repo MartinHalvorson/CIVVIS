@@ -21,6 +21,7 @@ import pathlib
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
@@ -28,6 +29,9 @@ import urllib.request
 
 import self_play_page
 from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+
+sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
+import evidence_floor  # noqa: E402
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -37,6 +41,22 @@ PUBLISH = (BETA / "publish.sh").read_text(encoding="utf-8")
 SCREEN_DOC = (ROOT / "docs" / "GENE_SCREEN.md").read_text(encoding="utf-8")
 LEAGUE_DOC = (ROOT / "docs" / "closed" / "LEAGUE.md").read_text(encoding="utf-8")
 LEDGER = json.loads((ROOT / "docs" / "gene_ledger.json").read_text(encoding="utf-8"))
+
+
+#: The repository's reports are over a gigabyte of JSON and are asked for
+#: eight times here. The publish keeps what it read of them for its next page
+#: (`CIVVIS_FILL_CACHE`, by each file's size and time), and so does this:
+#: 5 s of processor in place of 13.
+KEPT = tempfile.TemporaryDirectory(prefix="civvis-self-play-reports-")
+
+
+def setUpModule() -> None:
+    os.environ["CIVVIS_FILL_CACHE"] = KEPT.name
+
+
+def tearDownModule() -> None:
+    os.environ.pop("CIVVIS_FILL_CACHE", None)
+    KEPT.cleanup()
 
 
 def screen(tags: list[str], prior: list[float], *, families=(), games=100, design="independent", **more) -> dict:
@@ -114,12 +134,55 @@ class Line(unittest.TestCase):
         self.assertEqual([kind for kind, _ in row["endings"]], ["science", "culture", "diplomatic", "religious", "score"])
         self.assertAlmostEqual(sum(share for _, share in row["endings"]), 1, places=3)
 
+    def test_a_report_is_read_without_its_tables_however_it_is_laid_out(self):
+        """Its tables are nearly all of it, and no page here uses them. With
+        the layout of 2026-12-17 they were read, and kept in the cache every
+        page of a publish reads: 307 MB."""
+        rows = [{"tag": f"g{i}", "by": {"win": [i, None]}} for i in range(3)]
+        report = {"batch": {"partial": False}, "families": [{"base": "a", "cells": [{"seats": 1}]}], "games": 10, "genes": rows,
+                  "genes_by_mask": {"none": {"games": 4, "genes": rows}}, "kind": "gene_screen_analysis", "profile": {"genes": ["g0"], "families": [["a", "a-2"]]}}
+        # A line a member, and a line a row of the two lists.
+        flat = "{\n" + ",\n".join(
+            f'"{key}":' + ("[\n" + ",\n".join(json.dumps(row, separators=(",", ":")) for row in value) + "\n]" if key in ("genes", "families")
+                          else json.dumps(value, separators=(",", ":"))) for key, value in report.items()) + "\n}\n"
+        self.assertEqual(json.loads(flat), report)
+        expected = {**report, "families": [], "genes": [], "genes_by_mask": {}}
+        layouts = {"indented": json.dumps(report, indent=2), "flat": flat, "one line": json.dumps(report),
+                   "last": json.dumps({**{k: v for k, v in report.items() if k != "genes_by_mask"}, "genes_by_mask": report["genes_by_mask"]}, indent=2)}
+        with tempfile.TemporaryDirectory() as scratch:
+            path = pathlib.Path(scratch) / "report.json"
+            for name, text in layouts.items():
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(self_play_page._read_report_metadata(path), expected, name)
+                if name != "one line":
+                    self.assertNotIn(b"tag", self_play_page._without_tables(text.encode()), name)
+            # An empty table, one that is `null` and one that is not there: what
+            # stands between them and the next table's end is still read.
+            for none in ({"genes_by_mask": None}, {"genes_by_mask": {}}, {}):
+                bare = {"kind": "gene_screen_analysis", "families": [], "games": 1667, "genes": rows, **none, "profile": {"genes": ["g0"]}, "seats": 10000}
+                for text in (json.dumps(bare, indent=2), "{\n" + ",\n".join(
+                        f'"{key}":' + ("[\n" + ",\n".join(map(json.dumps, value)) + "\n]" if key == "genes" else json.dumps(value)) for key, value in bare.items()) + "\n}\n"):
+                    path.write_text(text, encoding="utf-8")
+                    self.assertEqual(self_play_page._read_report_metadata(path), {**bare, "genes": []})
+
     def test_an_early_report_counts_its_games_from_its_seats(self):
         report = {"kind": "gene_screen_analysis", "complete_pairs": 3300,
                   "profile": {"players": 4, "map": "pangaea", "turns": 250, "genes": ["a"] * 64, "screened": ["a"] * 64}}
         row = self_play_page.tournament("2026-08-19-p2-war-4p-allseats-3300-pairs.json", report)
         self.assertEqual((row["seats"], row["games"], row["design"], row["scope"], row["level"]), (6600, 1650, "paired", "screen", "Prince"))
         self.assertEqual((row["started"], row["hours"], row["endings"], row["genome"]), (None, None, [], None))
+
+    def test_who_won_is_read_on_the_games_that_allowed_every_victory(self):
+        """A batch since 2026-12-12 deals three sets of victories in turn:
+        over all of them this one's games are 20% Diplomatic, and 90% where
+        that is allowed, which is what an older batch's figure means."""
+        dealt = {"none": {"science": {"won_by": {"diplomatic": 60, "science": 10}}, "civvis": {"won_by": {"diplomatic": 30}}},
+                 "diplomatic": {"science": {"won_by": {"science": 350}}}}
+        kinds = {"science": {"games": 360}, "diplomatic": {"games": 90}}
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds, "by_mask_target": dealt}}), [["science", 0.1], ["diplomatic", 0.9]])
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds}}), [["science", 0.8], ["diplomatic", 0.2]])
+        # No game of it allowed every victory: nothing to set beside the rest.
+        self.assertEqual(self_play_page.endings({"endings": {"by_kind": kinds, "by_mask_target": {"diplomatic": dealt["diplomatic"]}}}), [])
 
     def test_a_tournament_that_draws_a_few_genes_is_a_probe_and_records_its_rung(self):
         tags, prior = pool(set())
@@ -133,13 +196,13 @@ class Line(unittest.TestCase):
 class Lanes(unittest.TestCase):
     """Who wins, by the lane a seat was dealt (`endings.by_target`, 2026-12-11)."""
 
-    CENSUS = {"science": {"seats": 200, "wins": 40}, "civvis": {"seats": 100, "wins": 22},
+    CENSUS = {"science": {"seats": 200, "wins": 40, "won_by": {"diplomatic": 30, "science": 10, "culture": 0}}, "civvis": {"seats": 100, "wins": 22},
               "culture": {"seats": 50, "wins": 7}, "nonsense": {"seats": 5, "wins": 5},
               "score": {"seats": 0, "wins": 0}}
 
     def test_the_lanes_are_read_in_order_and_an_empty_or_unknown_lane_left_out(self):
         self.assertEqual(self_play_page.lanes(self.CENSUS),
-                         [["science", 200, 0.2], ["culture", 50, 0.14], ["civvis", 100, 0.22]])
+                         [["science", 200, 0.2, [["science", 10], ["diplomatic", 30]]], ["culture", 50, 0.14, []], ["civvis", 100, 0.22, []]])
         self.assertEqual(self_play_page.lanes(None), [])
 
     def test_a_report_carries_its_lanes_and_each_masks_and_the_record_the_newest(self):
@@ -150,15 +213,37 @@ class Lanes(unittest.TestCase):
             "by_mask_target": {"none": {"science": {"seats": 100, "wins": 30}},
                                "diplomatic": {"science": {"seats": 100, "wins": 10}}}})
         row = self_play_page.tournament("2026-12-12-standard-continuous-120-total-seats.json", new)
-        self.assertEqual(row["lanes"][0], ["science", 200, 0.2])
-        self.assertEqual(row["lane_masks"], {"diplomatic": [["science", 100, 0.1]], "none": [["science", 100, 0.3]]})
+        self.assertEqual(row["lanes"][0][:3], ["science", 200, 0.2])
+        self.assertEqual(row["lane_masks"], {"diplomatic": [["science", 100, 0.1, []]], "none": [["science", 100, 0.3, []]]})
         self.assertEqual(self_play_page.tournament("2026-12-10-x.json", old)["lanes"], [])
         record = self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old),
                                         ("2026-12-12-standard-continuous-120-total-seats.json", new)], LEDGER)
         self.assertEqual(record["lanes"]["file"], "2026-12-12-standard-continuous-120-total-seats.json")
         self.assertEqual(record["lanes"]["games"], 20)
-        self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3]])
+        self.assertEqual(record["lanes"]["masks"]["none"], [["science", 100, 0.3, []]])
         self.assertIsNone(self_play_page.record([("2026-12-10-standard-continuous-60-total-seats.json", old)], LEDGER)["lanes"])
+
+    def test_the_lanes_are_counted_over_the_newest_batches_of_one_kind(self):
+        """One batch is 1.4 points either way, and the marks came and went
+        with it (2026-12-24)."""
+        tags, prior = pool({"g00"})
+
+        def batch(day: int, wins: int, **profile):
+            cell = {"science": {"seats": 100, "wins": wins, "won_by": {"science": wins}}}
+            return (f"2026-12-{day:02d}-standard-continuous-60-total-seats.json",
+                    screen(tags, prior, games=10, profile=profile,
+                           endings={"by_target": cell, "by_mask_target": {"none": cell}}))
+
+        most = self_play_page.LANE_BATCHES
+        found = [batch(day, day) for day in range(1, most + 3)]
+        # Another map is another kind of game, and is not added in.
+        found.append(batch(most + 2, 99, map="pangaea"))
+        found.append(batch(most + 3, most + 3))
+        lanes = self_play_page.record(found, LEDGER)["lanes"]
+        days = range(4, most + 4)
+        self.assertEqual((lanes["batches"], lanes["games"], lanes["file"][:10]), (most, 10 * most, f"2026-12-{most + 3:02d}"))
+        self.assertEqual(lanes["masks"]["none"], [["science", 100 * most, round(sum(days) / (100 * most), 4), [["science", sum(days)]]]])
+        self.assertEqual(lanes["all"], lanes["masks"]["none"])
 
 
 class Record(unittest.TestCase):
@@ -307,10 +392,10 @@ class Repository(unittest.TestCase):
         cls.rows = cls.record["tournaments"]
 
     def test_the_reports_are_found_not_listed(self):
-        analyses = 0
-        for path in (ROOT / "docs" / "gene_screens").glob("*.json"):
-            report = json.loads(path.read_text(encoding="utf-8"))
-            analyses += isinstance(report, dict) and report.get("kind") == "gene_screen_analysis"
+        # Counted off the text, a member of the report itself in either of
+        # the layouts they have had, and not by what the page reads them with.
+        kind = (b'\n  "kind": "gene_screen_analysis"', b'\n"kind":"gene_screen_analysis"')
+        analyses = sum(any(line in raw for line in kind) for raw in (path.read_bytes() for path in (ROOT / "docs" / "gene_screens").glob("*.json")))
         self.assertGreaterEqual(analyses, 109)   # the day this was written
         self.assertEqual(len(self.rows), analyses)
         self.assertEqual(self.record["totals"]["tournaments"], analyses)
@@ -387,14 +472,19 @@ class Repository(unittest.TestCase):
             "Around the default genome": "2026-08-24",
             "Continuous batches": "2026-08-25",
             "The batch rule": "2026-08-25",
-            "Hysteresis": "2026-09-09",
+            "A margin to change": "2026-09-09",
+            "Three sets of victories": "2026-12-12",
+            "The big cut": "2026-12-17",
+            "The evidence rule": "2026-12-22",
         })
         self.assertEqual([mark["date"] for mark in self.record["milestones"]], sorted(mark["date"] for mark in self.record["milestones"]))
-        # The three no report can date, each held to its document's sentence.
+        # The five no report can date, each held to its document's sentence.
         said = " ".join(SCREEN_DOC.split())
         self.assertIn(f"Since {self_play_page.BATCH_RULE} every default is decided by the batch rule", said)
         self.assertIn(f"A reselection has hysteresis (operator, {self_play_page.HYSTERESIS})", said)
         self.assertIn(f"was removed on {self_play_page.LEAGUE_RETIRED}", " ".join(LEAGUE_DOC.split()))
+        self.assertIn(f"**The big cut ({self_play_page.THE_CUT}).** Over that day and the next the pool went from 1,258 genes to 828.", said)
+        self.assertIn(f"**One floor decides** ({self_play_page.EVIDENCE_RULE}).", said)
         # What the league's genome was is its last champion's own file.
         champion = json.loads((ROOT / self_play_page.CHAMPION).read_text(encoding="utf-8"))
         self.assertEqual(marks["The league retires"]["note"],
@@ -407,8 +497,14 @@ class Repository(unittest.TestCase):
         # A note's figures are the ledger's.
         rules, shape = LEDGER["rules"], LEDGER["screen"]
         self.assertEqual(marks["The batch rule"]["note"], f"The last {rules['batch_rule_window']} batches decide every default.")
-        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["Hysteresis"]["note"])
-        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["Hysteresis"]["note"])
+        self.assertIn(f"above +{rules['retained_selection_min_average']} wins per 10,000 seats", marks["A margin to change"]["note"])
+        self.assertIn(f"below −{-rules['retained_selection_off_below']}.", marks["A margin to change"]["note"])
+        # The cut is what the reports either side of it drew from, and the
+        # evidence rule's games and margin are the rule's own.
+        self.assertRegex(marks["The big cut"]["note"], r"^The pool goes from 1,258 genes to 828\. ")
+        self.assertEqual((self_play_page.EVIDENCE_GAMES, 2.0), (evidence_floor.WINDOW_GAMES, evidence_floor.Z_BAR))
+        self.assertIn("The last 3 batches now only propose a change. It is made when the newest 200,000 games", marks["The evidence rule"]["note"])
+        self.assertIn(self_play_page.VICTORY_SETS, said)
         self.assertEqual(marks["One screen"]["note"],
                          f"{shape['players']} seats on Continents {shape['width']}×{shape['height']}, {shape['turns']} turns at Online speed, every victory open.")
         self.assertEqual(marks["Around the default genome"]["note"], "A gene on by default stays on 75% of the time; any other turns on 25%.")
@@ -517,7 +613,10 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["lines"], 2)
         self.assertGreater(seen["bars"], 60)
         self.assertEqual(seen["values"], [f"{totals['genes']:,} in the pool", f"{now['on']:,} on by default"])
-        self.assertEqual(seen["marks"], [mark["title"] for mark in self.record["milestones"]])
+        # The newest four changes of the format are open and numbered on the
+        # chart, over their own days; the others are under a fold.
+        titles = [mark["title"] for mark in self.record["milestones"]]
+        self.assertEqual(seen["marks"], titles[-4:] + titles[:-4])
         # Screens alone to begin with, the genome that ships now over them.
         self.assertEqual(seen["rows"], totals["screens"] + 1)
         changed = sum(any(row["genome"].get(key) for key in ("turned_on", "turned_off", "upgraded"))
@@ -527,9 +626,130 @@ class Drawn(unittest.TestCase):
         self.assertEqual(seen["first"][1], "The genome that ships now")
         self.assertEqual(seen["first"][4], f"{now['on']:,}")
         newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"][-1]
-        self.assertEqual(seen["second"][:5], [newest["date"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
+        self.assertEqual(seen["second"][:5], [newest["started"], newest["title"], f"{newest['games']:,}", f"{newest['genes']:,}", f"{newest['genome']['on']:,}"])
         self.assertEqual((seen["open"], seen["tip"]), (0, None))
         self.assertEqual(seen["page"][0], seen["page"][1])
+
+    def test_the_newest_changes_of_the_format_are_numbered_on_the_chart_and_the_others_folded(self):
+        # Until 2026-12-23 the list ended on 2026-09-09: a pool that fell by
+        # a third in a day, and the rule that decides every default, were
+        # said nowhere.
+        for width in (1440, 390, 305):
+            self.section(width)
+            seen = self.dev.evaluate("""(() => { const box = document.getElementById("self-play"), svg = box.querySelector(".sp-plot svg");
+              const early = box.querySelector("[data-early]"), numbers = [...svg.querySelectorAll(".sp-mark-n")];
+              return {open: [...box.querySelectorAll("[data-marks] li")].map((li) => [li.querySelector(".sp-n").textContent, li.querySelector("b").textContent]),
+                early: [early.open, early.querySelectorAll("li").length, early.querySelectorAll(".sp-n").length],
+                numbers: numbers.map((n) => n.textContent), places: numbers.map((n) => n.getBoundingClientRect()).map((r) => [r.left, r.right])}; })()""")
+            titles = [mark["title"] for mark in self.record["milestones"]]
+            self.assertEqual(seen["open"], [[str(i + 1), name] for i, name in enumerate(titles[-4:])], width)
+            self.assertEqual(seen["early"], [False, len(titles) - 4, 0], width)
+            self.assertEqual(seen["numbers"], ["1", "2", "3", "4"], width)
+            for before, after in zip(seen["places"], seen["places"][1:]):
+                self.assertLess(before[1], after[0], width)
+
+    def test_each_line_s_last_figure_stands_level_with_its_end(self):
+        # "828 in the pool" stood over the line's peak of 1,290, as if it
+        # were the peak's. Wide, a figure has its words; narrow, the key
+        # over the chart has them. Never past the chart's edge.
+        totals, now = self.record["totals"], self.record["now"]
+        for width, words in ((1440, (" in the pool", " on by default")), (390, ("", ""))):
+            self.section(width)
+            seen = self.dev.evaluate("""(() => {
+              const svg = document.querySelector("#self-play .sp-plot svg");
+              const edge = svg.getBoundingClientRect().right;
+              const labels = [...svg.querySelectorAll(".sp-value")].map((label) => {
+                const box = label.getBoundingClientRect();
+                return {text: label.textContent, y: (box.top + box.bottom) / 2, left: box.left, right: box.right}; });
+              const ends = ["pool", "on"].map((key) => {
+                const line = svg.querySelector(".sp-line.is-" + key), at = line.getPointAtLength(line.getTotalLength());
+                const point = at.matrixTransform(line.getScreenCTM());
+                return {x: point.x, y: point.y}; });
+              return {edge, labels, ends}; })()""")
+            self.assertEqual([label["text"] for label in seen["labels"]],
+                             [f"{totals['genes']:,}{words[0]}", f"{now['on']:,}{words[1]}"], width)
+            for label, end in zip(seen["labels"], seen["ends"]):
+                self.assertAlmostEqual(label["y"], end["y"], delta=4, msg=f"{width}: {label}, {end}")
+                self.assertGreater(label["left"], end["x"], width)
+                self.assertLessEqual(label["right"], seen["edge"] + 0.5, width)
+
+    def lane_columns(self) -> list[list]:
+        """The rows under each column of the lane table: a set of victories
+        each, every victory first, or every game when there was one set."""
+        lanes = self.record["lanes"]
+        return [lanes["masks"][key] for key in sorted(lanes["masks"], key=lambda key: (key != "none", len(key)))] or [lanes["all"]]
+
+    def test_the_lanes_wins_are_shown_by_the_victory_they_came_by(self):
+        if not self.record["lanes"]:
+            self.skipTest("the newest reports count no lanes")
+        # A way under a hundredth of the wins is told under the pointer alone.
+        ways = [{lane: [n for _, n in came if n >= 0.01 * sum(m for _, m in came)] for lane, _, _, came in rows} for rows in self.lane_columns()]
+        for width in (1440, 1024, 360):
+            self.section(width)
+            bars, box, said = self.dev.evaluate("""(() => { const box = document.querySelector("#self-play [data-lanes]");
+              const say = box.querySelector("[data-lanes-say]"), scroll = box.querySelector(".sp-scroll");
+              return [[...box.querySelectorAll("tbody tr")].map((tr) => [...tr.cells].slice(1).map((td) => [...td.querySelectorAll(".sp-ends span")].map((part) => Number(part.style.flexGrow)))),
+                [scroll.scrollWidth, scroll.clientWidth], say.hidden ? "" : say.textContent]; })()""")
+            self.assertEqual(bars, [[column.get(lane, []) for column in ways] for lane, *_ in self.record["lanes"]["all"]])
+            # Every column is on a phone's screen.
+            self.assertLessEqual(box[0], box[1], width)
+        # The second sentence is the share of the wins of seats told to aim for
+        # one victory that came by another, the one that ends most games.
+        found = re.search(r"With every victory allowed, (\d+)% of the wins by seats aiming for another victory are (\w+)\.( Why\?)?$", said)
+        if found:
+            share, top, why = found.groups()
+            came = [(kind, n) for lane, _, _, by in self.lane_columns()[0] if lane not in ("civvis", top.lower()) for kind, n in by]
+            self.assertAlmostEqual(int(share), 100 * sum(n for kind, n in came if kind == top.lower()) / sum(n for _, n in came), delta=0.51)
+            # Win Analytics says why, at the chart of the same step.
+            self.assertEqual(bool(why), top == "Diplomatic")
+            if why:
+                self.assertEqual(self.dev.evaluate("document.querySelector('#self-play [data-lanes-say] a').getAttribute('href')"), "../win-analytics/#res-rules-kind")
+        self.assertIn('id="res-rules-kind"', (BETA / "research.html").read_text(encoding="utf-8"))
+
+    def test_a_lanes_bar_is_as_long_as_its_win_rate(self):
+        """Every bar was 72px until 2026-12-23, and its length said nothing."""
+        lanes = self.record["lanes"]
+        if not lanes:
+            self.skipTest("the newest reports count no lanes")
+        columns = [{lane: win for lane, _, win, _ in rows} for rows in self.lane_columns()]
+        for width in (1440, 800, 360):
+            self.section(width)
+            shown, key = self.dev.evaluate("""(() => { const box = document.querySelector("#self-play [data-lanes]");
+              return [[...box.querySelectorAll("tbody tr")].map((tr) => [...tr.cells].slice(1).map((td) => {
+                const track = td.querySelector(".sp-lane-track"), bar = td.querySelector(".sp-ends");
+                return track && [track.clientWidth, bar ? bar.getBoundingClientRect().width : 0, parseFloat(getComputedStyle(track, "::after").left)]; })),
+                [...box.querySelectorAll("[data-lanes-key] > span")].map((item) => item.textContent)]; })()""")
+            scales = set()
+            for (lane, *_), cells in zip(lanes["all"], shown):
+                for rates, cell in zip(columns, cells):
+                    if lane not in rates:
+                        self.assertIsNone(cell)
+                        continue
+                    track, bar, even = cell
+                    # The line stands where a bar of 16.7% would end.
+                    self.assertAlmostEqual(bar / even, rates[lane] / (1 / 6), delta=0.03, msg=(width, lane))
+                    self.assertLessEqual(bar, track + 0.5)
+                    scales.add(round(track))
+            self.assertLessEqual(max(scales) - min(scales), 1, width)
+            drawn = {kind for rows in self.lane_columns() for *_, came in rows for kind, n in came if n >= 0.01 * sum(m for _, m in came)}
+            self.assertEqual(key, [kind.capitalize() for kind in self_play_page.VICTORIES if kind in drawn] + ["Even share, 16.7%"])
+
+    def test_the_lanes_open_on_who_wins_whatever_is_allowed(self):
+        """The aims above an even share in every column, and those below it,
+        beyond luck; one that is off in a column is in neither."""
+        if not self.record["lanes"]:
+            self.skipTest("the newest reports count no lanes")
+        self.section(1440)
+        said, rows = self.dev.evaluate("""(() => { const box = document.querySelector("#self-play [data-lanes]"), best = box.querySelector("[data-lanes-say] b");
+          return [best ? best.textContent : "", [...box.querySelectorAll("tbody tr")].map((tr) => [tr.cells[0].textContent, [...tr.cells].slice(1).map((td) =>
+            td.querySelector("small") ? "off" : td.classList.contains("is-up") ? "up" : td.classList.contains("is-down") ? "down" : "")])]; })()""")
+        above, below = ([name for name, marks in rows if name != "Its own choice" and set(marks) == {way}] for way in ("up", "down"))
+        lead, _, rest = said.partition("; ")
+        self.assertEqual([name for name, _ in rows if name in (lead if above else "")], above)
+        self.assertEqual([name for name, _ in rows if name in (rest if above else lead)], below)
+        masks = sorted(self.record["lanes"]["masks"], key=lambda key: (key != "none", len(key)))
+        for name, marks in rows:
+            self.assertEqual([mark == "off" for mark in marks], [name.lower() in mask.split("+") for mask in masks] or [False], name)
 
     def test_the_separate_lane_table_shows_each_win_rate_by_victory_mask(self):
         self.section(1440)
@@ -537,16 +757,15 @@ class Drawn(unittest.TestCase):
         shown = self.dev.evaluate("""(() => {
           const box = document.querySelector("#self-play [data-lanes]");
           return box.hidden ? null : [...box.querySelectorAll("tbody tr")].map(
-            row => [...row.cells].map(cell => cell.textContent));
+            row => [...row.cells].map(cell => (cell.querySelector("b") || cell).textContent));
         })()""")
         if not lanes:
             self.assertIsNone(shown)
             return
+        columns = [{key: win for key, _, win, _ in rows} for rows in self.lane_columns()]
         self.assertEqual(len(shown), len(lanes["all"]))
-        columns = [dict((key, win) for key, _, win in rows)
-                   for rows in [lanes["all"], *lanes["masks"].values()]]
-        for (lane, _, _), (name, *cells) in zip(lanes["all"], shown):
-            self.assertEqual(name, "Unassigned (picks its own)" if lane == "civvis" else lane.capitalize())
+        for (lane, *_), (name, *cells) in zip(lanes["all"], shown):
+            self.assertEqual(name, "Its own choice" if lane == "civvis" else lane.capitalize())
             self.assertEqual(len(cells), len(columns))
             for cell, rates in zip(cells, columns):
                 if lane not in rates:
@@ -623,6 +842,21 @@ class Drawn(unittest.TestCase):
         self.assertTrue(said["first"].startswith(chain[0]["date"]), said["first"])
         self.assertTrue(said["gone"])
 
+    def test_the_list_says_when_a_tournament_began_newest_first(self):
+        """The rows stand in the order they began. Until 2026-12-23 each said
+        the day its report was published: 94 of 206 said another day than
+        they were played on, and the days ran back and forth down the list."""
+        self.section(1440)
+        said = self.dev.evaluate("[...document.querySelectorAll('#self-play [data-tournaments] .sp-day')].map((td) => td.textContent)")
+        self.assertGreater(len(said), 100)
+        self.assertEqual([len(day) for day in said if len(day) not in (10, 16)], [])
+        self.assertEqual(said, sorted(said, reverse=True))
+        began = self.record["lanes"]["started"]
+        count, since = self.record["lanes"]["batches"], self.record["lanes"]["since"]
+        until = began[11:] if since[:10] == began[:10] else began
+        first = f"The newest {count} batches, {since} to {until}, " if count > 1 else f"Batch of {began}, "
+        self.assertTrue(self.dev.evaluate("document.querySelector('#self-play [data-lanes-sub]').textContent").startswith(first))
+
     def test_no_window_hides_a_figure_of_a_tournament(self):
         # Until 2026-12-22 a phone's table was scrolled sideways for who won
         # and what changed, 779 px of it, and a small window's too.
@@ -677,8 +911,8 @@ class Drawn(unittest.TestCase):
             low, high = (middle - half) / (1 + z * z / seats), (middle + half) / (1 + z * z / seats)
             return 1 if low > 1 / 6 else -1 if high < 1 / 6 else 0
 
-        columns = [{lane: (seats, win) for lane, seats, win in rows} for rows in [lanes["all"], *lanes["masks"].values()]]
-        self.assertEqual(shown, [[mark(*column[lane]) if lane in column else 0 for column in columns] for lane, _, _ in lanes["all"]])
+        columns = [{lane: (seats, win) for lane, seats, win, _ in rows} for rows in self.lane_columns()]
+        self.assertEqual(shown, [[mark(*column[lane]) if lane in column else 0 for column in columns] for lane, *_ in lanes["all"]])
 
 
 if __name__ == "__main__":

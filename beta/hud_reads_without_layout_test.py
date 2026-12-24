@@ -298,7 +298,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
         self.assertEqual(set(out.values()), {0}, out)
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         self.assertIn("if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }", app)
-        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    render(st);"))
+        self.assertLess(app.index("const rest = heldFinishedWorld(state, st);"), app.index("    adoptTiles(st);\n    mapFirst = "))
 
     def test_tile_sight_reuses_tmap_for_sight_from_tiles_frames(self):
         script = (
@@ -441,7 +441,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
     def test_wave9_layout_read_ordering_and_sidebar_fast_paths(self):
         hud = code(function("app.js", "drawPlayerHud"))
         self.assertLess(hud.index("const mapHeight = mapArea.clientHeight;"),
-                        hud.index("patchHudMarkup(victoryHud, overview);"))
+                        hud.index("drawVictoryTracker();"))
         self.assertIn('setCssProp(mapArea.style, "--player-hud-height",', hud)
         reasoning = code(function("app.js", "drawReasoning"))
         self.assertLess(reasoning.index("if (keepViewport) {"),
@@ -478,6 +478,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const playerHudColumnMinExpr = () => 'var(--a)', playerHudColumnFlex = () => 1;\n"
             "const scheduleResponsiveType = () => {};\n"
             "const syncPlayerHudColumnGrips = () => { gripCalls++; };\n"
+            "const mapPaintHold = null;\n"
             "const civ6Frame = () => false;\n"
             "const state = { quick_deals: [], me: {gold: 10} };\n"
             "let mapSearchQuery = '', mapSearchCivId = '', mapSearchExclude = '';\n"
@@ -531,12 +532,12 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "const responsiveFitWithColumns = stale => stale;\n"
             "const responsiveFit = stale => { fitCalls += stale.length; for (const el of stale) responsiveTypeFits.set(el, {rule: 'r', text: el.textContent, look: el.className, css: el.style.fontSize, clipped: false, box: el.box}); };\n"
             + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
-            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
             + statement("app_standings.js", "const tabularHudLastValue = ")
             + function("app_standings.js", "hudTextSameTabularShape") + "\n"
             + function("app_standings.js", "hudNumericTickKeepsShape") + "\n"
             + function("app.js", "responsiveFitHolds") + "\n"
             + function("app.js", "fitResponsiveType") + "\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             "const makeEl = (text, cls, box='100x20') => ({ textContent: text, className: cls, style: {fontSize: '12px'}, dataset: {}, box,\n"
             "  matches: sel => sel.includes('.diplomacy-elo-value') && cls.includes('diplomacy-elo-value') });\n"
             "const eloEl = makeEl('1420', 'diplomacy-elo-value');\n"
@@ -675,12 +676,12 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "    if (root && typeof root === 'object') responsiveTextTargetsCache.set(root, fresh);\n"
             "    return fresh;\n  };\n}\n"
             + statement("app_standings.js", "const TABULAR_HUD_SELECTOR = ")
-            + statement("app_standings.js", "const TABULAR_HUD_NUMBER = ")
             + statement("app_standings.js", "const tabularHudLastValue = ")
             + function("app_standings.js", "hudTextSameTabularShape") + "\n"
             + function("app.js", "scheduleResponsiveType") + "\n"
             + function("app.js", "responsiveFitHolds") + "\n"
             + function("app.js", "fitResponsiveType") + "\n"
+            "const hudColumnsThisPass = new Map(), recallHudFit = () => false, rememberHudFit = () => {};\n"
             # Initial whole pass populates fit.box, fit.epoch, and target cache.
             "scheduleResponsiveType(rootA); fitResponsiveType();\n"
             "const afterInitial = { fitCalls, boxReads, scanCalls };\n"
@@ -739,7 +740,7 @@ class MastheadAndSidebarAvoidPerTurnLayouts(unittest.TestCase):
             "  held: els['finale-pause'].held, row: hudOutsideTheFitter({target: at(true)}),\n"
             "  text: hudOutsideTheFitter({target: {parentElement: at(true)}}), heading: hudOutsideTheFitter({target: at(false)}),\n"
             "  loose: hudOutsideTheFitter({target: {parentElement: null}})}));\n")
-        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Resume",
+        self.assertEqual(out, {"first": 2, "steady": 0, "paused": 2, "label": "\u25b6 Resume", "held": "Unpause",
                                "row": True, "text": True, "heading": False, "loose": False})
         self.assertIn("|| hudOutsideTheFitter(record)) continue;", source("app.js"))
         rules = statement("app.js", "const RESPONSIVE_TEXT_RULES = [")
@@ -853,6 +854,73 @@ console.log(JSON.stringify({
         self.assertEqual(out.pop("text"), [True, 2])
         for why, got in out.items():
             self.assertEqual(got, [False, 0], why)
+
+
+class ATurnWritesNothingItHasWritten(unittest.TestCase):
+    """A turn that changes nothing of a control must leave it alone (2026-12-24).
+
+    Chrome's form tracker answers every script that sets a picker, to a new
+    choice or the one it held, by reading all 465 controls on the page: 11 ms on
+    a page at a quarter speed, on most turns. And text written over itself is a
+    new text node, which lays the page out from the document down."""
+
+    PAGE = r"""
+const writes = [];
+const control = (id, extra = {}) => {
+  const own = {value: "", text: "", title: "", hidden: false, disabled: false, dataset: {}, options: [],
+               setAttribute() {}, closest: () => null, ...extra};
+  return {...own,
+    get value() { return own.value; }, set value(next) { writes.push(`${id} value`); own.value = next; },
+    get textContent() { return own.text; }, set textContent(next) { writes.push(`${id} text`); own.text = next; },
+    set innerHTML(next) { writes.push(`${id} html`); },
+    replaceChildren(...list) { writes.push(`${id} options`); this.options = list; }};
+};
+const elements = {viewplayer: control("viewplayer"), "map-search-civ": control("map-search-civ"),
+                  swapmaps: control("swapmaps"), "dbg-agent": control("dbg-agent"), modeline: control("modeline", {style: {}})};
+const document = {activeElement: null, getElementById: id => elements[id] || null,
+                  createElement: () => ({value: "", textContent: ""})};
+const escapeAttr = text => String(text);
+const state = {seed: 7, view_player: null, players: [{id: 0, civ: "Rome"}, {id: 1, civ: "Egypt"}]};
+let viewChanging = false, mapSearchCivId = "", mapLens = null, unitIntel = null, tackMode = false, interfaceMode = null;
+const mapSearchCache = {}, MAP_LENS_INFO = {}, INTERFACE_MODE_NOTE = {};
+const mapSearchKnownCivilizations = st => st.players, districtLensDistrict = () => null;
+const tetrahedronMap = () => false, tetraNetSyncSwapControl = () => false, mobiusSyncSwapControl = () => false;
+const mapProjectionsCanSwap = () => true, mapProjectionsSwapped = () => false, debugOfferName = () => {};
+const turn = seat => { writes.length = 0; syncViewPlayer(); syncMapSearchCivilizations(state); syncMapProjectionSwapControl();
+  modeline(); debugOfferAgents(elements["dbg-agent"], seat); return [...writes]; };
+const first = turn("anvil"), again = turn("anvil");
+state.view_player = 1; mapSearchCivId = "1";
+const moved = turn("hammer");
+// The menu's filters shut and nothing picked: it is not filled, and it is
+// when they are opened.
+const menu = elements["map-search-civ"], filters = {open: false};
+menu.closest = () => filters; mapSearchCivId = menu.value = ""; state.players.push({id: 2, civ: "Mali"});
+const shut = turn("hammer").filter(write => write.startsWith("map-search"));
+filters.open = true;
+const opened = [turn("hammer").filter(write => write.startsWith("map-search")), menu.options.length];
+filters.open = false; mapSearchCivId = "2"; state.players.pop();
+const picked = turn("hammer").filter(write => write.startsWith("map-search"));
+console.log(JSON.stringify({first, again, moved, shut, opened, picked, seat: elements.viewplayer.value, civ: elements["map-search-civ"].value,
+                            swap: elements.swapmaps.textContent}));
+"""
+
+    def test_a_turn_that_changes_nothing_sets_no_control_and_no_words(self):
+        parts = [function("app_standings.js", "setTextIfChanged"), function("app_debugger.js", "debugOfferAgents")]
+        parts += [function("app.js", name) for name in ("syncViewPlayer", "mapSearchCivilizationOptions",
+                                                        "syncMapSearchCivilizations", "syncMapProjectionSwapControl",
+                                                        "modeline")]
+        out = node("\n".join(parts) + self.PAGE)
+        self.assertIn("viewplayer value", out["first"])
+        self.assertIn("swapmaps text", out["first"])
+        self.assertEqual(out["again"], [])
+        # A choice that did move is still shown.
+        self.assertEqual(sorted(out["moved"]), ["dbg-agent value", "map-search-civ value", "viewplayer value"])
+        # For a menu written anew Chrome reads every control on the page, in
+        # case one is to be filled in, so one shut away waits to be opened,
+        # unless it is what the map is searched by.
+        self.assertEqual((out["shut"], out["opened"]), ([], [["map-search-civ options"], 4]))
+        self.assertIn("map-search-civ options", out["picked"])
+        self.assertEqual((out["seat"], out["swap"]), ("1", "Swap maps"))
 
 
 if __name__ == "__main__":

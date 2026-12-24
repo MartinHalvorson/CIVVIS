@@ -121,6 +121,89 @@ fn another_pillaged_district_is_left_to_the_routine_claim() {
     assert!(ai.race_guard_repair(&g, 0, capital, &plan).is_none());
 }
 
+/// `seat_board` with the Holy Site whole, a founded faith held by the
+/// capital, and its Shrine pillaged.
+fn pillaged_shrine_board(target: VictoryTarget) -> (Game, AdvancedAi, u32, Pos) {
+    let (mut g, ai, capital, site) = seat_board(target, false);
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("shrine"));
+    city.pillaged_buildings.insert(crate::name!("shrine"));
+    city.pressure.insert("Buddhism".into(), 500.0);
+    g.players[0].religion = Some("Buddhism".into());
+    assert_eq!(g.city_religion(&g.cities[&capital]), Some("Buddhism"));
+    (g, ai, capital, site)
+}
+
+fn is_shrine_repair(item: Option<&Item>) -> bool {
+    matches!(item, Some(Item::Repair { repair, .. }) if *repair == "shrine")
+}
+
+/// Live civvis-t12-20261222T111250Z: the only Shrine stayed pillaged from t39
+/// to t72, its repair on offer from t42 to t51 while the city built Settlers.
+#[test]
+fn the_only_shrine_is_repaired_ahead_of_a_settler() {
+    let (mut g, ai, capital, _) = pillaged_shrine_board(VictoryTarget::Religion);
+    let plan = ai.assess(&g, 0);
+    ai.claim_religion_seat_guards_the_race(&mut g, 0, &plan, &BTreeMap::new());
+    assert!(is_shrine_repair(g.cities[&capital].queue.first()));
+}
+
+#[test]
+fn a_pillaged_district_is_repaired_before_its_shrine() {
+    let (mut g, ai, capital, site) = pillaged_shrine_board(VictoryTarget::Religion);
+    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    let plan = ai.assess(&g, 0);
+    let repair = ai.race_guard_repair(&g, 0, capital, &plan);
+    assert!(is_repair(repair.as_ref()) && !is_shrine_repair(repair.as_ref()));
+}
+
+#[test]
+fn a_pillaged_shrine_waits_for_another_target_or_a_rival_faith() {
+    let (g, ai, capital, _) = pillaged_shrine_board(VictoryTarget::Science);
+    let mut other = g.clone();
+    let plan = ai.assess(&other, 0);
+    ai.claim_religion_seat_guards_the_race(&mut other, 0, &plan, &BTreeMap::new());
+    assert!(!is_repair(other.cities[&capital].queue.first()));
+
+    // A Shrine in a city of a rival faith sells that faith's Missionaries.
+    let (mut lost, ai, capital, _) = pillaged_shrine_board(VictoryTarget::Religion);
+    let city = lost.cities.get_mut(&capital).unwrap();
+    city.pressure.insert("Islam".into(), 5_000.0);
+    assert_ne!(lost.city_religion(&lost.cities[&capital]), Some("Buddhism"));
+    let plan = ai.assess(&lost, 0);
+    assert!(ai.race_guard_repair(&lost, 0, capital, &plan).is_none());
+}
+
+#[test]
+fn a_pillaged_shrine_waits_while_another_works() {
+    let (mut g, ai, capital, site) = pillaged_shrine_board(VictoryTarget::Religion);
+    let second = g
+        .map
+        .tiles
+        .iter()
+        .map(|(pos, _)| *pos)
+        .find(|pos| {
+            g.wdist(*pos, site) >= 6
+                && g.map.get(*pos).is_some_and(|tile| {
+                    !g.rules.is_water(tile)
+                        && g.rules.is_passable(tile)
+                        && tile.owner_city.is_none()
+                })
+        })
+        .expect("fixture: open land for a second city");
+    let other = g.found_city_for(0, second, None);
+    let city = g.cities.get_mut(&other).unwrap();
+    city.buildings.push(crate::name!("shrine"));
+    city.pressure.insert("Buddhism".into(), 500.0);
+    let plan = ai.assess(&g, 0);
+    assert!(ai.race_guard_repair(&g, 0, capital, &plan).is_none());
+
+    let city = g.cities.get_mut(&other).unwrap();
+    city.pillaged_buildings.insert(crate::name!("shrine"));
+    let repair = ai.race_guard_repair(&g, 0, capital, &plan);
+    assert!(is_shrine_repair(repair.as_ref()));
+}
+
 /// Live t14: Prayers needed 2 more and the city made 5, and an Archer took
 /// the queue.
 #[test]

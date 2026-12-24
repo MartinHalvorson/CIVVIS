@@ -44,8 +44,6 @@ struct TourismNames {
     hydroelectric_dam: Name,
     modern_civ_tourism_pct: Name,
     tourism_pct: Name,
-    art_museum: Name,
-    archaeological_museum: Name,
 }
 
 impl TourismNames {
@@ -75,8 +73,6 @@ impl TourismNames {
             hydroelectric_dam: crate::name!("hydroelectric_dam"),
             modern_civ_tourism_pct: crate::name!("modern_civ_tourism_pct"),
             tourism_pct: crate::name!("tourism_pct"),
-            art_museum: crate::name!("art_museum"),
-            archaeological_museum: crate::name!("archaeological_museum"),
         })
     }
 }
@@ -787,7 +783,10 @@ impl Game {
             percent += 25.0;
         }
         if self.has_tourism_trade_route(source, target) {
-            percent += 25.0 + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"));
+            percent += 25.0
+                + self.leader_route_tourism_pct(source)
+                + self.policy_effect(source, crate::name!("trade_partner_tourism_pct"))
+                + self.great_person_bonus(source, "great_person:trade_partner_tourism_pct");
         }
         if self.players[source].government != self.players[target].government {
             percent -= self.government_tourism_intolerance(source)
@@ -899,7 +898,9 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
-        let mut sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
+        let mut sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
                 sig = (sig ^ (cids.len() as u64)).key_mix();
@@ -1029,7 +1030,9 @@ impl Game {
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
         let check_relics = counts[3] > 0 || legacy_artists > 0;
-        let mut slots_sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
+        let mut slots_sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
         with_tourism_tables(&self.rules, |tables| {
             let any_reliquaries = check_relics
                 && !tables.reliquaries_beliefs.is_empty()
@@ -1420,6 +1423,10 @@ impl Game {
                                 (*count).max(0) as usize,
                             ));
                         }
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, "any".to_owned()),
+                            self.leader_palace_slots(pid),
+                        ));
                     }
                     // A building with no slots adds nothing however its district
                     // stands, so it is passed over before its district is asked about:
@@ -2004,25 +2011,28 @@ impl Game {
         let mut film_studio_bonus = 0.0;
         let housed_works = self.housed_great_works(pid);
         let player = &self.players[pid];
-        let housed_pieces = if player.great_work_pieces.len() >= 3 {
+        let housed_pieces = if !player.great_work_pieces.is_empty() {
             Some(self.housed_great_work_pieces(pid))
         } else {
             None
         };
         let is_gaul = self.owns_civ_unique(pid, "Gaul");
         let counters = &player.counters;
-        let (campus, industrial) = if counters.is_empty() {
-            (0, 0)
+        let (campus, industrial, venue) = if counters.is_empty() {
+            (0, 0, 0)
         } else {
+            let (games_campus, venue) = self.world_games_tourism(pid);
             (
                 counters
                     .get("great_person:campus_tourism")
                     .copied()
-                    .unwrap_or(0),
+                    .unwrap_or(0)
+                    + games_campus,
                 counters
                     .get("great_person:industrial_zone_tourism")
                     .copied()
                     .unwrap_or(0),
+                venue,
             )
         };
         let has_imp_culture_tourism =
@@ -2039,6 +2049,13 @@ impl Game {
         };
         let mut seaside_resort_mult: Option<f64> = None;
         let mut owner_era = None;
+        let mut wonder_factor = None;
+        for site in self.bakuhan_tourism_sites(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, 1.0);
+        }
+        for (site, paid) in self.swan_king_tourism(pid) {
+            Self::add_tourism_source(&mut tourism, &mut by_tile, site, paid);
+        }
         let tiles_slice = self.map.tiles.values().as_slice();
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
@@ -2047,6 +2064,8 @@ impl Game {
                     let city_tourism_start = tourism;
                     if !city.wonders.is_empty() {
                         let era = *owner_era.get_or_insert_with(|| self.player_era(pid));
+                        let factor =
+                            *wonder_factor.get_or_insert_with(|| self.wonder_tourism_factor(pid));
                         for (wonder, position) in &city.wonders {
                             // TOURISM_BASE_FROM_WONDER plus TOURISM_ADVANCED_ERA_WONDER
                             // for each personal era past the Wonder's unlock. A capture
@@ -2056,7 +2075,7 @@ impl Game {
                                 &mut tourism,
                                 &mut by_tile,
                                 *position,
-                                2.0 + age as f64,
+                                (2.0 + age as f64) * factor,
                             );
                         }
                     }
@@ -2072,13 +2091,24 @@ impl Game {
                     // Tata and Ibuka grant permanent player modifiers. Their district
                     // type tests track completed holdings, including later builds,
                     // replacements and pillaged districts. Use the actual source tile.
-                    if (campus != 0 || industrial != 0) && !city.districts.is_empty() {
+                    // World Games also checks the building in the district's city.
+                    if (campus != 0 || industrial != 0 || venue != 0) && !city.districts.is_empty()
+                    {
                         for (district, &pos) in city.districts.iter() {
                             let fam = self.district_family(*district);
                             let amount = if fam == names.campus {
                                 campus
                             } else if fam == names.industrial_zone {
                                 industrial
+                            } else if venue != 0
+                                && ((fam == crate::name!("entertainment_complex")
+                                    && city.buildings.contains(&crate::name!("stadium")))
+                                    || (fam == crate::name!("water_park")
+                                        && city
+                                            .buildings
+                                            .contains(&crate::name!("aquatics_center"))))
+                            {
+                                venue
                             } else {
                                 continue;
                             };
@@ -2092,16 +2122,13 @@ impl Game {
                     }
                     if let Some(housed_pieces) = housed_pieces.as_ref() {
                         if let Some(pieces) = housed_pieces.get(&city.id) {
-                            if pieces.len() >= 3 {
-                                let (_, _, theming_tourism) =
-                                    self.city_theming(pid, city.id, pieces.as_slice());
-                                Self::add_tourism_source(
-                                    &mut tourism,
-                                    &mut by_tile,
-                                    city.pos,
-                                    theming_tourism,
-                                );
-                            }
+                            Self::add_tourism_source(
+                                &mut tourism,
+                                &mut by_tile,
+                                city.pos,
+                                self.great_work_extras(pid, city.id, pieces.as_slice())
+                                    .tourism,
+                            );
                         }
                     }
                     if !housed_works.is_empty() {
@@ -2560,11 +2587,12 @@ impl Game {
             .counters
             .entry(format!("great_work:{kind}"))
             .or_insert(0) += 1;
-        self.players[pid].great_work_pieces.push(GreatWorkPiece {
-            kind: kind.to_string(),
-            era,
-            creator: creator.to_string(),
-        });
+        let pieces = &mut self.players[pid].great_work_pieces;
+        let earlier = pieces
+            .iter()
+            .filter(|piece| piece.kind == kind && piece.creator == creator)
+            .count();
+        pieces.push(GreatWorkPiece::new(kind, era, creator, earlier));
     }
 
     /// The pieces each city houses: the counted distribution decides how
@@ -2665,72 +2693,9 @@ impl Game {
         }
         out
     }
-
-    /// Themed buildings in one city under the shipped predicates - an Art
-    /// Museum wants three works of art from the same era by three different
-    /// artists, an Archaeological Museum three artifacts from one era - and
-    /// the bonus Culture and Tourism the themed trio earns (+100%).
-    pub(super) fn city_theming(
-        &self,
-        pid: usize,
-        cid: u32,
-        pieces: &[GreatWorkPiece],
-    ) -> (usize, f64, f64) {
-        if pieces.len() < 3 {
-            return (0, 0.0, 0.0);
-        }
-        let names = TourismNames::get();
-        let city = &self.cities[&cid];
-        let mut themed = 0;
-        let mut culture = 0.0;
-        let mut tourism = 0.0;
-        let has_themed_trio = |match_art: bool| -> bool {
-            for (i, first) in pieces.iter().enumerate() {
-                let ok_first = if match_art {
-                    matches!(first.kind.as_str(), "art" | "religious_art")
-                } else {
-                    first.kind == "artifact"
-                };
-                if !ok_first {
-                    continue;
-                }
-                let era = first.era;
-                let mut distinct = [first.creator.as_str(), "", ""];
-                let mut distinct_len = 1usize;
-                for other in &pieces[i + 1..] {
-                    let ok_other = if match_art {
-                        matches!(other.kind.as_str(), "art" | "religious_art")
-                    } else {
-                        other.kind == "artifact"
-                    };
-                    if !ok_other || other.era != era {
-                        continue;
-                    }
-                    let creator = other.creator.as_str();
-                    if !distinct[..distinct_len].contains(&creator) {
-                        distinct[distinct_len] = creator;
-                        distinct_len += 1;
-                        if distinct_len == 3 {
-                            return true;
-                        }
-                    }
-                }
-            }
-            false
-        };
-        if city.buildings.contains(&names.art_museum) && has_themed_trio(true) {
-            themed += 1;
-            culture += 9.0; // three works of art at 3 Culture each
-            tourism += 3.0 * self.great_work_tourism(pid, "art");
-        }
-        if city.buildings.contains(&names.archaeological_museum) && has_themed_trio(false) {
-            themed += 1;
-            culture += 9.0;
-            tourism += 3.0 * self.great_work_tourism(pid, "artifact");
-        }
-        (themed, culture, tourism)
-    }
 }
+
+mod leaders;
 
 #[cfg(test)]
 mod housed_works_tests;

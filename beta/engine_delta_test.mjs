@@ -17,7 +17,7 @@ import os from "node:os";
 import path from "node:path";
 import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
-import { FOLDER, PLACEHOLDER, invert, make, publish, workersApply } from "./engine_delta.mjs";
+import { FOLDER, PLACEHOLDER, invert, make, publish, split, workersApply } from "./engine_delta.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const workerSource = fs.readFileSync(path.join(here, "worker.js"), "utf8");
@@ -78,6 +78,13 @@ for (const [name, [old, neu]] of Object.entries(pairs)) {
   assert.ok(same(apply(old, delta), neu), `${name}: worker.js did not make the new engine`);
   assert.ok(same(invert(neu, delta), old), `${name}: the old engine did not come back`);
   assert.ok(same(make(old, neu), delta), `${name}: the same two files gave two differences`);
+  // Without the bytes only the way back needs: no larger, and the same new
+  // engine from the same `worker.js`; with them given apart, the old one.
+  const { forward, gaps } = split(delta);
+  assert.ok(forward.length <= delta.length - gaps.length, `${name}: the browser's file still has the gaps`);
+  assert.ok(same(apply(old, forward), neu), `${name}: worker.js did not make the new engine without the gaps`);
+  assert.ok(same(invert(neu, forward, gaps), old), `${name}: the old engine did not come back from the two files`);
+  if (gaps.length) assert.throws(() => invert(neu, forward), /does not fill its engine/);
 }
 // The point of it: a build apart is a small file.
 {
@@ -105,10 +112,19 @@ const scratch = fs.mkdtempSync(path.join(os.tmpdir(), "civvis-engine-delta-test-
 const siteRoot = path.join(scratch, "site");
 fs.mkdirSync(path.join(siteRoot, "test"), { recursive: true });
 // As the site answers: a file if there is one, and its front page, with a
-// 200, for any address there is nothing at.
+// 200, for any address there is nothing at. A difference with a brotli copy
+// is sent as that copy to what reads brotli (`DELTA` in `_worker.js`). Node's
+// `fetch` reads it from anywhere and says so only over https, so it is sent
+// here whatever the request says: what a build gets from the site.
+let brotliSent = 0;
 const server = http.createServer((request, response) => {
   const file = path.join(siteRoot, decodeURIComponent(new URL(request.url, "http://x").pathname));
-  if (file.startsWith(siteRoot) && fs.existsSync(file) && fs.statSync(file).isFile()) {
+  const copy = file.replace(/\.bin\.gz$/, ".bin.br");
+  if (copy !== file && file.startsWith(siteRoot) && fs.existsSync(copy)) {
+    brotliSent++;
+    response.writeHead(200, { "Content-Type": "application/octet-stream", "Content-Encoding": "br" });
+    response.end(fs.readFileSync(copy));
+  } else if (file.startsWith(siteRoot) && fs.existsSync(file) && fs.statSync(file).isFile()) {
     response.writeHead(200, { "Content-Type": "application/octet-stream" });
     response.end(fs.readFileSync(file));
   } else {
@@ -143,6 +159,8 @@ const checkLane = (lane, engines) => {
     assert.ok(old, `a difference from an engine nobody served: ${from}`);
     const rawDelta = new Uint8Array(zlib.gunzipSync(packed));
     assert.ok(same(apply(old, rawDelta), neu));
+    // Nothing in it that a browser has no use for.
+    assert.equal(split(rawDelta).gaps.length, 0, `${found[1]}: a visit would download what only the next build needs`);
     // When the brotli sidecar is written (smaller than .bin.gz), it must
     // decompress byte-for-byte to the same raw delta payload.
     const brPath = path.join(lane, FOLDER, `${found[1]}.bin.br`);
@@ -180,6 +198,45 @@ try {
   const second = await publish(fourth, site, roomy);
   assert.deepEqual(checkLane(fourth, [e1, e2, e3]).sort(), [v(e1), v(e2), v(e3)].sort());
   assert.deepEqual(second.history, { "": [v(e1)], "test/": [v(e3), v(e2)] });
+  assert.ok(brotliSent > 0, "no difference was read as the site sends it to what reads brotli");
+  // Read from the gzip file alone, as a site with no brotli copies has it.
+  {
+    const copies = path.join(siteRoot, "test", FOLDER);
+    const aside = fs.readdirSync(copies).filter((name) => name.endsWith(".bin.br"));
+    for (const name of aside) fs.renameSync(path.join(copies, name), path.join(copies, `${name}.aside`));
+    assert.deepEqual((await publish(laneOf("fourth-gzip", e4), site, roomy)).history, second.history);
+    for (const name of aside) fs.renameSync(path.join(copies, `${name}.aside`), path.join(copies, name));
+  }
+  // And from a site published while a difference still had its gaps within.
+  {
+    const folder = path.join(siteRoot, "test", FOLDER);
+    const kept = fs.mkdtempSync(path.join(scratch, "kept-"));
+    fs.cpSync(folder, kept, { recursive: true });
+    const index = JSON.parse(fs.readFileSync(path.join(folder, "index.json"), "utf8"));
+    for (const [from, entry] of Object.entries(index.deltas)) {
+      const whole = zlib.gzipSync(make([e1, e2].find((bytes) => v(bytes) === from), e3), { level: 9 });
+      for (const kind of ["bin.br", "gaps.gz"]) fs.rmSync(path.join(folder, `${from.slice(0, 16)}.${kind}`), { force: true });
+      fs.writeFileSync(path.join(folder, entry.file), whole);
+      index.deltas[from] = { file: entry.file, v: sha(whole).slice(0, 16), bytes: whole.length };
+    }
+    fs.writeFileSync(path.join(folder, "index.json"), JSON.stringify(index));
+    assert.deepEqual((await publish(laneOf("fourth-within", e4), site, roomy)).history, second.history);
+    fs.rmSync(folder, { recursive: true });
+    fs.cpSync(kept, folder, { recursive: true });
+  }
+  // One that cannot be read back is said, as a warning on the run.
+  {
+    const spoilt = path.join(siteRoot, "test", FOLDER, `${v(e2).slice(0, 16)}.bin`);
+    const [zipped, plain] = [".gz", ".br"].map((kind) => fs.existsSync(spoilt + kind) ? fs.readFileSync(spoilt + kind) : null);
+    if (plain) fs.rmSync(`${spoilt}.br`);
+    fs.writeFileSync(`${spoilt}.gz`, "not a difference");
+    const said = [];
+    const without = await publish(laneOf("fourth-spoilt", e4), site, { ...roomy, say: (line) => said.push(line) });
+    assert.deepEqual(without.history, { "": [v(e1)], "test/": [v(e3)] });
+    assert.equal(said.filter((line) => line.startsWith("::warning ") && line.includes(v(e2).slice(0, 16))).length, 1, said.join("\n"));
+    fs.writeFileSync(`${spoilt}.gz`, zipped);
+    if (plain) fs.writeFileSync(`${spoilt}.br`, plain);
+  }
 
   // Promoted: the same build is the front page's too. Its own engine is
   // part of each lane's past from here, and takes no difference.
@@ -203,7 +260,7 @@ try {
   assert.deepEqual(checkLane(fifth, [e1, e3, e4]).sort(), [v(e1), v(e3), v(e4)].sort());
   // And only so many bytes: the newest are the ones that fit.
   const tight = laneOf("fifth-tight", e5);
-  const one = fs.statSync(path.join(fifth, FOLDER, `${v(e4).slice(0, 16)}.bin.gz`)).size;
+  const one = ["bin", "gaps"].reduce((sum, kind) => sum + fs.statSync(path.join(fifth, FOLDER, `${v(e4).slice(0, 16)}.${kind}.gz`)).size, 0);
   const fitted = await publish(tight, site, { ...roomy, budget: one + 10 });
   assert.deepEqual(checkLane(tight, [e4]), [v(e4)]);
   assert.deepEqual(fitted.history, { "": [v(e4)], "test/": [v(e4)] });
@@ -215,6 +272,21 @@ try {
   const worth = await publish(far, site, { ceiling: near });
   assert.deepEqual(checkLane(far, [e4]), [v(e4)]);
   assert.deepEqual(worth.history, { "": [v(e4)], "test/": [v(e4)] });
+
+  // Left to itself, the rule keeps one that is at most half of the engine
+  // packed the same way, however far past a twelfth of it, and no more.
+  {
+    const packed = (bytes) => zlib.gzipSync(bytes, { level: 6 }).length;
+    const apart = (share) => engine(join(noise(900, Math.round(base.length * share)), e4.subarray(8 + Math.round(base.length * share))));
+    for (const [share, stays] of [[0.3, true], [0.7, false]]) {
+      const neu = apart(share);
+      const size = zlib.gzipSync(split(make(e4, neu)).forward, { level: 9 }).length;
+      assert.equal(size > neu.length / 12 && size <= packed(neu) / 2, stays, `${share}: ${size} of ${packed(neu)}`);
+      const lane = laneOf(`apart-${share}`, neu);
+      await publish(lane, site);
+      assert.equal(checkLane(lane, [e1, e2, e3, e4]).includes(v(e4)), stays);
+    }
+  }
 
   // A revision whose shim or worker knows nothing of this is left as it was.
   const before = laneOf("before", e5, "const OPENING_BANK = null;\n");

@@ -153,13 +153,38 @@ impl Game {
     }
 
     pub(in crate::game) fn government_tier(&self, pid: usize) -> Option<u8> {
-        match self.players.get(pid)?.government.as_deref()? {
+        Self::tier_of_government(self.players.get(pid)?.government.as_deref()?)
+    }
+
+    fn tier_of_government(government: &str) -> Option<u8> {
+        match government {
             "autocracy" | "oligarchy" | "classical_republic" => Some(1),
             "monarchy" | "merchant_republic" | "theocracy" => Some(2),
             "communism" | "democracy" | "fascism" => Some(3),
             "corporate_libertarianism" | "digital_democracy" | "synthetic_technocracy" => Some(4),
             _ => None,
         }
+    }
+
+    /// The highest government tier `pid` has held, now or before; 0 for none.
+    pub(in crate::game) fn highest_government_tier(&self, pid: usize) -> u8 {
+        let past = &self.players[pid].past_governments;
+        self.government_tier(pid)
+            .into_iter()
+            .chain(past.iter().filter_map(|g| Self::tier_of_government(g)))
+            .max()
+            .unwrap_or(0)
+    }
+
+    /// Whether `pid` may build what asks for government tier `tier`.
+    /// `Expansion1_Buildings.xml` gives each Government Plaza building a
+    /// `GovernmentTierRequirement`, and the live production menu follows it:
+    /// over 150 games of 2026-12-12..22, a second- or third-tier building was
+    /// offered in none of the 1,865 readings taken below its tier. No seat in
+    /// them went back to a lower tier, so whether the host then takes the
+    /// offer away is not known; here it stands.
+    pub(in crate::game) fn government_tier_reached(&self, pid: usize, tier: u8) -> bool {
+        tier == 0 || self.highest_government_tier(pid) >= tier
     }
 
     pub(in crate::game) fn territorial_war_available(&self, pid: usize, other: usize) -> bool {
@@ -652,9 +677,7 @@ impl Game {
             || (peace && self.emergency_war_pair(pid, other))
             || (peace && self.peace_available_at(pid, other).is_some())
             || ((friendship || open_borders || alliance.is_some()) && self.is_at_war(pid, other))
-            || (open_borders
-                && (self.tree_effect(pid, "open_borders") <= 0.0
-                    || self.tree_effect(other, "open_borders") <= 0.0))
+            || (open_borders && !self.can_open_borders(pid, other))
             || (friendship
                 && (self.players[pid]
                     .denounced_until
@@ -671,23 +694,10 @@ impl Game {
             if !matches!(
                 kind,
                 "research" | "cultural" | "economic" | "military" | "religious"
-            ) || !self.players[pid]
-                .civics
-                .contains(&crate::name!("civil_service"))
-                || !self.players[other]
-                    .civics
-                    .contains(&crate::name!("civil_service"))
-                || (kind == "research"
-                    && (self.tree_effect(pid, "research_agreements") <= 0.0
-                        || self.tree_effect(other, "research_agreements") <= 0.0))
-                || self.players[pid]
-                    .alliances
-                    .values()
-                    .any(|alliance| alliance.ends > self.turn && alliance.kind == kind)
-                || self.players[other]
-                    .alliances
-                    .values()
-                    .any(|alliance| alliance.ends > self.turn && alliance.kind == kind)
+            ) || !self.can_ally(pid, other)
+                || (kind == "research" && !self.can_ally_in_research(pid, other))
+                || self.alliance_kind_taken(pid, pid, kind)
+                || self.alliance_kind_taken(pid, other, kind)
             {
                 return Err("alliance is unavailable".into());
             }
@@ -997,21 +1007,84 @@ impl Game {
             && !deal.demand
     }
 
-    pub(in crate::game) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
-        let contributors: Vec<f64> = self
+    /// Favor a turn `pid`'s emissions cost: 1 for each 3 points it emitted on
+    /// its last turn above the average civilization, at most 20
+    /// (`FAVOR_CO2_DIVISOR`, `FAVOR_CO2_MINIMUM`). Last turn's and not the
+    /// lifetime total, and the average counts the civilizations that have
+    /// fallen as emitting nothing. Of 69 logged turns where ours were the
+    /// world's only emissions the live host charged exactly this on 54, and 1
+    /// more on 15 where the log rounds what we emitted.
+    ///
+    /// A mirrored rival burns nothing on our board, so there the rivals' share
+    /// is what the host's world total grew by without us.
+    pub(crate) fn carbon_favor_penalty(&self, pid: usize) -> f64 {
+        let majors = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
-            .map(|player| player.co2_emissions)
-            .collect();
-        if contributors.is_empty() {
+            .filter(|player| !player.is_minor && !player.is_barbarian && !player.is_free_city);
+        let (mut civilizations, mut emitted) = (0, 0.0);
+        for player in majors {
+            civilizations += 1;
+            if player.alive {
+                emitted += player.co2_this_turn;
+            }
+        }
+        if civilizations == 0 {
             return 0.0;
         }
-        let average = contributors.iter().sum::<f64>() / contributors.len() as f64;
-        let pollution_points_above_average = (self.players[pid].co2_emissions - average) / 1_000.0;
+        if let Some(rivals) = self
+            .observed_climate
+            .as_ref()
+            .and_then(|climate| climate.co2_rivals_per_turn)
+        {
+            emitted = self.players[0].co2_this_turn + rivals;
+        }
+        let average = emitted / civilizations as f64;
+        let pollution_points_above_average =
+            (self.players[pid].co2_this_turn - average) / Self::CO2_PER_POINT;
         (pollution_points_above_average / 3.0)
             .floor()
             .clamp(0.0, 20.0)
+    }
+
+    /// Favor a turn the grievances held against `pid` cost: nothing up to 200,
+    /// then 1 for each 50 more, at most 10 (`FAVOR_GRIEVANCES_START`,
+    /// `_DIVISOR` and `_MINIMUM` of `GlobalParameters`). The live host's
+    /// "Excess Grievances Penalty" reads 6 at 540, 10 at 781 and none at 217.
+    pub(in crate::game) fn grievance_favor_penalty(&self, pid: usize) -> f64 {
+        let held = self
+            .players
+            .iter()
+            .filter(|observer| observer.id != pid)
+            .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
+            .sum::<f64>();
+        ((held - 200.0) / 50.0).floor().clamp(0.0, 10.0)
+    }
+
+    /// Favor a turn `pid`'s Diplomatic Quarter earns: 1 for each foreign
+    /// Delegation or Embassy it hosts (`DIPLOMATIC_QUARTER_DELEGATION_FAVOR`,
+    /// `DIPLOMATIC_QUARTER_EMBASSY_FAVOR`). The live host lists the same
+    /// amounts as "from Embassies" and "from Delegations".
+    pub(in crate::game) fn foreign_mission_favor(&self, pid: usize) -> f64 {
+        let quarter = crate::name!("diplomatic_quarter");
+        let per_mission = self.rules.districts.get(quarter).map_or(0.0, |spec| {
+            let effect = spec.effects.get("diplomatic_favor_per_foreign_mission");
+            effect.copied().unwrap_or(0.0)
+        });
+        if per_mission == 0.0
+            || !self.cities.values().any(|city| {
+                city.owner == pid && self.city_has_active_district_family(city, quarter)
+            })
+        {
+            return 0.0;
+        }
+        let missions = self
+            .players
+            .iter()
+            .filter(|sender| sender.id != pid && sender.alive)
+            .filter(|sender| sender.diplomatic_missions.contains_key(&pid))
+            .count();
+        per_mission * missions as f64
     }
 
     pub(in crate::game) fn process_diplomacy(&mut self, pid: usize) {
@@ -1234,18 +1307,16 @@ impl Game {
                 .copied()
                 .unwrap_or(0.0)
         });
-        let world_grievances = self
-            .players
-            .iter()
-            .filter(|observer| observer.id != pid)
-            .map(|observer| observer.grievances.get(&pid).copied().unwrap_or(0.0))
-            .sum::<f64>();
+        // `FAVOR_PER_OWNED_ORIGINAL_CAPITAL` is about civilizations: on 149
+        // logged turns holding a city-state's capital and no other, the live
+        // host charged nothing.
         let occupied_original_capitals = self
             .cities
             .values()
             .filter(|city| city.owner == pid && city.is_capital && city.original_owner != pid)
+            .filter(|city| !self.players[city.original_owner].is_minor)
             .count() as f64;
-        let diplomatic_penalty = world_grievances / 100.0
+        let diplomatic_penalty = self.grievance_favor_penalty(pid)
             + 5.0 * occupied_original_capitals
             + self.carbon_favor_penalty(pid);
         // MONARCHY_STARFORT_FAVOR is a PLAYER_CITIES modifier gated on
@@ -1269,6 +1340,8 @@ impl Game {
             + suzerains * suzerain_multiplier
             + alliance_favor
             + buildings
+            + self.foreign_mission_favor(pid)
+            + self.tourism_favor(pid)
             + self.policy_effect(pid, crate::name!("diplomatic_favor_per_turn"))
             + self.policy_effect(pid, crate::name!("favor_per_broadcast_center"))
                 * self

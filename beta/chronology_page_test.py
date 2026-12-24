@@ -143,7 +143,7 @@ class TheFile(unittest.TestCase):
         for figure in DATA["progress"]:
             with self.subTest(figure=figure["label"]):
                 for reading in (figure["was"], figure["now"]):
-                    # "1 in 340" is worded "1 win in 340" in its milestone,
+                    # "Lv 8 Deity" is worded "at Lv 8 Deity" in its milestone,
                     # so a reading is looked for number by number.
                     for number in re.findall(r"[\d,.]+", reading):
                         self.assertIn(number, text)
@@ -232,7 +232,9 @@ class TheFacts(unittest.TestCase):
         self.assertEqual(top["date"], best["taken"][:10])
         self.assertIn(f"{best['games_per_minute']:.1f} games a minute", top["detail"])
         self.assertEqual(round(best["games_per_minute"] * 60 * 24, -3), 45000)
-        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency")
+        # Those runs and no later ones: the entry is of its day, and a duel
+        # took 0.32 s on 2026-12-23.
+        quickest = min(run["fastest_seconds"] for run in load("data/performance/headless_benchmark.json")["runs"] if run["kind"] == "latency" and run["taken"][:10] == top["date"])
         self.assertIn(f"{quickest:.2f} s from launch", top["detail"])
         # Against a game by hand, the speed timeline's own reading.
         hand = next(stop for stop in load("data/performance/speedup_timeline.json")["stops"] if stop["key"] == "hand")
@@ -321,8 +323,11 @@ class TheRecord(unittest.TestCase):
         self.addCleanup(chronology_page.LIVE.update, dict(chronology_page.LIVE))
         shown = lambda key: next(figure for figure in chronology_page.record(ROOT)["progress"] if figure["label"] == live[key]["label"])
         chronology_page.LIVE.update(deity=lambda tree: ("31%", "50 of 160 in the 30 days to 01-05"), self_play=lambda tree: None)
-        self.assertEqual((shown("deity")["now"], shown("deity")["was"]), ("31%", "0.3%"))
-        self.assertEqual(shown("deity")["span"], "1 of 340 in the week of 2026-11-09, then 50 of 160 in the 30 days to 01-05")
+        self.assertEqual((shown("deity")["now"], shown("deity")["was"]), ("31%", "0.7%"))
+        # Its label says which games: over every kind of Deity game the rate is
+        # half this, and Win Analytics has that one.
+        self.assertIn("every victory allowed", shown("deity")["label"])
+        self.assertEqual(shown("deity")["span"], "The first 766, to 2026-11-15: 5 won, then 50 of 160 in the 30 days to 01-05")
         # What cannot be read stands as the file has it, and costs no publish.
         self.assertEqual({field: shown("self_play")[field] for field in ("now", "span")}, {field: live["self_play"][field] for field in ("now", "span")})
 
@@ -490,13 +495,16 @@ class ThePage(unittest.TestCase):
     def test_it_has_the_figures_the_switches_the_timeline_and_the_list_in_that_order(self):
         main = PAGE[PAGE.index('<main class="shell">'):PAGE.index("</main>")]
         order = [main.index(mark) for mark in (
-            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-order"', 'id="chr-svg"', 'id="chr-months"', 'id="chr-note"')]
+            'id="chr-tiles"', 'id="chr-cats"', 'id="chr-svg"', 'id="chr-order"', 'id="chr-months"', 'id="chr-note"')]
         self.assertEqual(order, sorted(order))
-        # One row of switches over everything they scope, none in a card.
+        # One row of switches over everything they scope, none in a card; the
+        # order is the list's alone. Over the timeline, which it does not
+        # turn, it took a row of its own at 1280 px.
         filters = main[main.index('<div class="chr-filters">'):main.index('<section class="chr-card"')]
-        self.assertEqual(filters.count('class="chr-seg"'), 2)
-        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', filters)
-        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', filters)
+        self.assertEqual(filters.count('class="chr-seg"'), 1)
+        listed = main[main.index('id="chr-list-title"'):main.index('id="chr-months"')]
+        self.assertIn('<button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>', listed)
+        self.assertIn('<button type="button" data-order="newest" aria-pressed="false">Newest first</button>', listed)
 
     def test_the_slot_is_data_and_never_markup(self):
         code = script()

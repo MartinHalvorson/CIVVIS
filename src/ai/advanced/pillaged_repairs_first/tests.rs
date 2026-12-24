@@ -213,3 +213,138 @@ fn repairs_absent_from_host_buildable_menu_do_not_stall_the_queue() {
     quote_campus(&mut game, capital, site, 1.0);
     assert!(game.can_produce(0, capital, &repair_district));
 }
+
+/// The capital with its center in ruins, in a war, with the enemy at the gate
+/// and a soldier at the head of its queue.
+fn ruined_capital_at_war() -> (Game, u32, Pos) {
+    let (mut game, capital, site) = pillaged_capital();
+    game.map.tiles.get_mut(&site).unwrap().pillaged = false;
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    game.at_war.insert((0, 1));
+    game.spawn_unit("warrior", 1, site);
+    (game, capital, center)
+}
+
+/// A ruined City Center does not wait for the enemy to leave, and goes ahead of
+/// a soldier in a war: at no health the city falls to the first blow.
+#[test]
+fn a_ruined_center_goes_ahead_of_a_soldier_in_a_war() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    seat(true).claim_pillaged_repairs(&mut game, 0);
+    assert!(
+        is_district_repair(game.cities[&capital].queue.first(), center),
+        "the head: {:?}",
+        game.cities[&capital].queue.first()
+    );
+}
+
+/// The one build that goes first is the one finishing this turn.
+#[test]
+fn a_build_that_lands_this_turn_goes_before_the_ruin() {
+    let (mut game, capital, _) = ruined_capital_at_war();
+    game.cities.get_mut(&capital).unwrap().production = 10_000.0;
+    let before = game.cities[&capital].queue.clone();
+    seat(true).claim_pillaged_repairs(&mut game, 0);
+    assert_eq!(game.cities[&capital].queue, before);
+}
+
+/// The ruin comes before a pillaged district, which the plain governor used to
+/// repair first.
+#[test]
+fn the_ruin_comes_before_a_pillaged_district() {
+    let (mut game, capital, site) = pillaged_capital();
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    let picked = seat(true).pillaged_repair_item(&game, 0, capital);
+    assert!(is_district_repair(picked.as_ref(), center), "{picked:?}");
+
+    game.cities.get_mut(&capital).unwrap().center_pillaged = false;
+    let picked = seat(true).pillaged_repair_item(&game, 0, capital);
+    assert!(is_district_repair(picked.as_ref(), site), "{picked:?}");
+}
+
+/// A district's repair already at the head gives way to the center's.
+#[test]
+fn a_ruin_goes_before_a_repair_already_under_way() {
+    let (mut game, capital, site) = pillaged_capital();
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        site
+    ));
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let center = game.cities[&capital].pos;
+    ai.claim_pillaged_repairs(&mut game, 0);
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        center
+    ));
+}
+
+/// The siege pass sees the most damaged city of all and would train a defender
+/// in it. The repair keeps the queue.
+#[test]
+fn the_siege_pass_leaves_the_ruins_repair_alone() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    game.cities.get_mut(&capital).unwrap().hp = 1;
+    game.cities.get_mut(&capital).unwrap().last_attacked = game.turn;
+    let mut ai = seat(true);
+    ai.base.garrison_under_fire = true;
+    let mut unrepaired = game.clone();
+    unrepaired.cities.get_mut(&capital).unwrap().queue.clear();
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut unrepaired, 0, Some(capital))
+            .is_some(),
+        "fixture: the pass answers this siege"
+    );
+    ai.claim_pillaged_repairs(&mut game, 0);
+    ai.redirect_unsafe_city_queue_for_defense(&mut game, 0, Some(capital));
+    assert!(is_district_repair(
+        game.cities[&capital].queue.first(),
+        center
+    ));
+}
+
+/// Two writers that run after the claim: the defence chosen earlier in the
+/// turn, and the strategic scorer, which prices a repair like any other.
+#[test]
+fn later_passes_do_not_take_the_ruins_queue_back() {
+    let (mut game, capital, center) = ruined_capital_at_war();
+    let ai = seat(true);
+    ai.claim_pillaged_repairs(&mut game, 0);
+    for defence in [
+        Item::Unit {
+            unit: crate::name!("warrior"),
+        },
+        Item::Building {
+            building: crate::name!("walls"),
+        },
+    ] {
+        ai.reapply_confirmed_defense_queue(&mut game, 0, Some(&(capital, defence)));
+        assert!(is_district_repair(
+            game.cities[&capital].queue.first(),
+            center
+        ));
+    }
+
+    let (mut game, capital, site) = pillaged_capital();
+    game.cities.get_mut(&capital).unwrap().center_pillaged = true;
+    let repair = |pos| Item::Repair {
+        repair: crate::name!("district"),
+        pos,
+    };
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 1,
+        assessed_turn: game.turn,
+    };
+    let counts = ai.counts(&game, 0);
+    let items = [repair(site), repair(game.cities[&capital].pos)];
+    let values = ai.production_values(&game, 0, capital, &items, &plan, counts);
+    assert!(values[1] > values[0], "{values:?}");
+}

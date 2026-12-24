@@ -116,6 +116,7 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(HERE))
 import _common  # noqa: E402
+import live_screen  # noqa: E402
 
 #: The ledger branch's record, straight from GitHub. The repository is asked
 #: for, not written (`_common.repository_slug`): its owner is an account, and
@@ -441,7 +442,106 @@ def opponent_name(summary: dict | None) -> str | None:
     from civ6_control import rival_mods  # noqa: PLC0415 - stdlib-only sibling, read only when a mod was played
     names = {mod.mod_id.lower(): mod.name for mod in rival_mods.REGISTRY.values()}
     names[rival_mods.OWN_MOD_ID.lower()] = rival_mods.OWN_NAME
+    names[rival_mods.TRIAL_MOD_ID.lower()] = rival_mods.TRIAL_NAME
     return " + ".join(sorted(names.get(mod.lower(), mod) for mod in seat["rival_mods"]))
+
+
+#: What a summary says of the live screen (`civ6_play.screen_record`).
+SCREEN_FIELDS = ("screen_gene", "screen_arm", "screen_arms", "screen_idle")
+#: The newest games the live screen section reads.
+SCREEN_GAMES = 20
+
+#: Where `live_builds` looks a game's build up, how far back, and the age at
+#: launch from which a build of `main` counts as old.
+MAIN_REF = "refs/remotes/origin/main"
+MAIN_COMMITS = 4000
+STALE_BUILD_HOURS = 24
+
+
+def live_screen_slot(counted: list[dict], by_key: dict[str, dict]) -> dict:
+    """What the newest games were testing (`docs/LIVE_SCREEN.md`): every rule
+    dealt with its games on and off, the games dealt none, and why a rule in
+    the slot was dealt to none. A screen that went idle on 2026-12-22 cost a
+    day of games because only a supervisor's log said so."""
+    newest = sorted((game for game in counted if game["key"] in by_key),
+                    key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)[:SCREEN_GAMES]
+    rules: dict[str, dict[str, int]] = {}
+    idle: dict[str, str] = {}
+    undealt = 0
+    for game in newest:
+        summary = by_key[game["key"]]
+        arms = summary.get("screen_arms") or (
+            {summary["screen_gene"]: summary.get("screen_arm")} if summary.get("screen_gene") else {})
+        undealt += not arms
+        for rule, arm in arms.items():
+            rules.setdefault(rule, {"on": 0, "off": 0})[arm if arm in ("on", "off") else "off"] += 1
+        for rule, reason in (summary.get("screen_idle") or {}).items():
+            idle.setdefault(rule, reason)  # the newest game's reason leads
+    return {"games": len(newest), "undealt": undealt, "rules": rules, "idle": idle}
+
+
+def main_commits(repo: Path) -> dict[str, dt.datetime]:
+    """The newest commits of `main` as this clone last fetched it, each with
+    the time it landed. Empty where the clone holds no `main`."""
+    try:
+        run = _git(repo, "log", f"--max-count={MAIN_COMMITS}", "--format=%H %ct", MAIN_REF)
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if run.returncode != 0:
+        return {}
+    pairs = (line.split() for line in run.stdout.decode().splitlines())
+    return {sha: dt.datetime.fromtimestamp(int(when), dt.timezone.utc) for sha, when in pairs}
+
+
+def live_builds(counted: list[dict], by_key: dict[str, dict], commits: dict[str, dt.datetime]) -> dict | None:
+    """Which builds played the newest games: how many of the games ran one
+    that `main` does not hold, and how many one that was `STALE_BUILD_HOURS`
+    old at launch. From 2026-12-23 04:20Z the only computer playing ran private
+    builds for a day: its games paid twice for purchases a merged fix had
+    already put right (#8805), and nothing said so."""
+    if not commits:
+        return None
+    newest = sorted((game for game in counted if (by_key.get(game["key"]) or {}).get("decider_revisions")),
+                    key=lambda game: str(last_segment(game).get("utc") or ""), reverse=True)[:SCREEN_GAMES]
+    private: dict[str, int] = {}
+    stale = 0
+    for game in newest:
+        build = str(by_key[game["key"]]["decider_revisions"][-1])
+        landed = commits.get(build)
+        stamp = re.search(r"\d{8}T\d{6}Z", str(last_segment(game).get("tag") or ""))
+        if landed is None:
+            private[build[:10]] = private.get(build[:10], 0) + 1
+        elif stamp:
+            launched = dt.datetime.strptime(stamp[0], "%Y%m%dT%H%M%SZ").replace(tzinfo=dt.timezone.utc)
+            stale += launched - landed > dt.timedelta(hours=STALE_BUILD_HOURS)
+    return {"games": len(newest), "not_on_main": sum(private.values()), "private": private, "stale": stale}
+
+
+def build_lines(b: dict | None) -> list[str]:
+    """The builds in words, only when the newest games did not play `main`."""
+    out = []
+    if b and b["not_on_main"]:
+        named = ", ".join(f"{build} x{count}" for build, count in b["private"].items())
+        out.append(f"⛔ LIVE GAMES NOT PLAYED BY MAIN: {b['not_on_main']} of the newest {b['games']} games ran a build "
+                   f"this clone's main does not hold ({named}), so they do not test what was merged")
+    if b and b["stale"]:
+        out.append(f"⛔ LIVE GAMES PLAYED BY AN OLD BUILD: {b['stale']} of the newest {b['games']} games ran a build "
+                   f"more than {STALE_BUILD_HOURS} h old when they were launched")
+    return out
+
+
+def screen_lines(s: dict) -> list[str]:
+    """The live screen in words, the idle part first and loud."""
+    out = []
+    if s["undealt"]:
+        out.append(f"⛔ {live_screen.IDLE}: {s['undealt']} of the newest {s['games']} games were dealt no rule, "
+                   "so nothing is learned from them (python3 tools/live_screen.py check)")
+    out += [live_screen.idle_line(rule, reason) for rule, reason in s["idle"].items()]
+    if s["rules"]:
+        out.append(f"live screen, newest {s['games']} games: "
+                   + "; ".join(f"{rule} on {n['on']} off {n['off']}" for rule, n in s["rules"].items())
+                   + " (python3 tools/live_screen.py read)")
+    return out
 
 
 def opponents(counted: list[dict], by_key: dict[str, dict]) -> dict:
@@ -607,6 +707,32 @@ def by_day(counted: list[dict]) -> list[dict]:
     for game in counted:
         days.setdefault(str(game["row"].get("utc") or "")[:10] or "unknown", []).append(game)
     return [{"day": day, **record(group)} for day, group in sorted(days.items())]
+
+
+#: Hours without a finished game that the report opens with. A game takes 10 to
+#: 60 minutes, and a build between two games up to 25.
+QUIET_HOURS = 3.0
+
+
+def quiet_line(rows: list[dict], now: dt.datetime, why: str | None = None) -> str | None:
+    """That no game has ended for a while, first in the report: 42 hours went
+    by at a locked screen (2026-12-17) with nothing but a day's idle share to
+    show for it. `why` is this computer's own answer, when it plays the games."""
+    ends = [end for end in (parse_utc(row.get("utc")) for row in rows) if end is not None]
+    hours = (now - max(ends)).total_seconds() / 3600 if ends else 0.0
+    if hours < QUIET_HOURS:
+        return None
+    return (f"⛔ NO LIVE GAME HAS ENDED FOR {hours:.1f} h (the last at {max(ends):%Y-%m-%dT%H:%MZ})"
+            + (f": {why}" if why else ""))
+
+
+def why_quiet() -> str | None:
+    """Why the computer this runs on starts no game, as far as it can tell."""
+    from civ6_control import gamelock, macos_window  # noqa: PLC0415 - read only on a host that plays
+    held = gamelock.standing_hold() or gamelock.verification_intent_description()
+    if held:
+        return held
+    return "its screen is locked; unlock it" if macos_window.screen_locked() else None
 
 
 def throughput(rows: list[dict], since: str | None, through: dt.datetime | None) -> dict:
@@ -892,7 +1018,8 @@ def _slim(blob: bytes) -> dict | None:
         return None
     if not isinstance(summary, dict):
         return None
-    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks")}
+    result = {field: summary.get(field) for field in ("victory_target", "clock_margin", "reach_marks", "decider_revisions",
+                                                   *SCREEN_FIELDS)}
     seat = summary.get("seat")
     if isinstance(seat, dict):
         result["seat"] = {key: seat[key] for key in ("victories", "rival_mods") if key in seat}
@@ -1236,11 +1363,13 @@ def played_genome(repo: Path, ref: str | None, runs_dir: Path | None, rows: list
 
 def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None = None, any_setup: bool = False,
            focus_level: int = 8, victory_settings: dict | Callable | None = None, genes_section: dict | None = None,
-           source: dict | None = None, read_summaries=None, read_opponents=None) -> dict:
+           source: dict | None = None, read_summaries=None, read_opponents=None,
+           commits: dict[str, dt.datetime] | None = None) -> dict:
     """Everything this prints, as one value. `since` is a `YYYY-MM-DD` UTC
     day, `None` for every game, or `""` for the default window.
     `read_summaries` is `focus`'s: the level's games in, their summaries out.
-    `read_opponents` answers the same way for the whole window."""
+    `read_opponents` answers the same way for the whole window. `commits` is
+    `main_commits`: without it nothing is said about the games' builds."""
     counted_all = games(rows)
     through = max((parse_utc(row.get("utc")) for row in rows if parse_utc(row.get("utc"))), default=None)
     if since == "" and through is not None:
@@ -1264,6 +1393,7 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
     unfinished = sum(1 for key, runs in never.items() if (not since or launched_day(key, runs) >= since)
                      and (not tags or any(key.startswith(tag) for tag in tags)))
     levels = sorted({lv for lv in (level(game["row"].get("difficulty")) for game in counted) if lv})
+    window_summaries = read_opponents(counted)["by_key"] if read_opponents else {}
     return {
         "source": (source or {}).get("source"),
         "through": through.strftime("%Y-%m-%dT%H:%M:%SZ") if through else None,
@@ -1274,7 +1404,9 @@ def status(rows: list[dict], *, since: str | None = "", tags: list[str] | None =
         "levels": [{"level": lv, "name": level_name(lv),
                     **record([game for game in counted if level(game["row"].get("difficulty")) == lv])}
                    for lv in levels],
-        **({"opponents": opponents(counted, read_opponents(counted)["by_key"])} if read_opponents else {}),
+        **({"opponents": opponents(counted, window_summaries),
+            "live_screen": live_screen_slot(counted, window_summaries),
+            "live_builds": live_builds(counted, window_summaries, commits or {})} if read_opponents else {}),
         "focus": focus(counted, focus_level, victory_settings, read_summaries),
         "throughput": throughput(rows, since, through),
         "genes": genes_section,
@@ -1456,6 +1588,8 @@ def text(state: dict) -> str:
         f"counted: {state['counting']['games']} games (a game counts once, by its best run); "
         f"{state['counting']['outside_setup']} outside the setup; "
         f"{state['counting']['launches_never_finished']} launches never finished",
+        *build_lines(state.get("live_builds")),
+        *(screen_lines(state["live_screen"]) if state.get("live_screen") else []),
         "",
         "Win rate by level  (par = equal odds, 1 in players; 95% Wilson interval)",
         f"  {'level':<14}{'wins/games':>11}{'rate':>7}{'95%':>11}{'par':>6}  vs par",
@@ -1790,12 +1924,16 @@ def main(argv: list[str] | None = None) -> int:
                 return {"by_key": {}}
     state = status(rows, since=since, tags=args.tag, any_setup=args.any_setup, focus_level=focus_level,
                    victory_settings=settings, genes_section=genes_section, source=origin,
-                   read_summaries=read_summaries, read_opponents=read_opponents)
+                   read_summaries=read_summaries, read_opponents=read_opponents,
+                   commits=main_commits(repo) if read_opponents else None)
     if args.json:
         print(json.dumps(state, indent=1, sort_keys=False))
     elif args.markdown:
         print(markdown(state), end="")
     else:
+        plays = live_screen.SLOT.is_file()  # this computer plays the games: its own slot and its own reasons
+        quiet = quiet_line(rows, dt.datetime.now(dt.timezone.utc), why_quiet() if plays else None)
+        print("".join(f"{line}\n" for line in [quiet, *(live_screen.check()[1] if plays else [])] if line), end="")
         print(text(state), end="")
     return 0
 

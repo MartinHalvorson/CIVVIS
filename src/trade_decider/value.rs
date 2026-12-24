@@ -246,12 +246,10 @@ pub struct CityMood {
 
 impl CityMood {
     /// The city as the board reports it, `None` when the host did not report
-    /// its Amenities (`NaN` or `-1`, see `StateCity::amenities`).
+    /// its Amenities (see `StateCity::amenity_ledger`).
     pub fn from_city(city: &StateCity, weights: &YieldGold) -> Option<CityMood> {
-        if !(city.amenities >= 0.0 && city.amenities_needed >= 0.0) {
-            return None;
-        }
-        let score = (city.amenities - city.amenities_needed).round() as i32;
+        let (amenities, needed) = city.amenity_ledger()?;
+        let score = (amenities - needed).round() as i32;
         let observed = city.yields.as_ref().map_or(0.0, |y| {
             y.production * weights.production
                 + y.gold * weights.gold

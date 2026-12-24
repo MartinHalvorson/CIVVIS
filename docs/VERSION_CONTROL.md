@@ -362,7 +362,10 @@ hold:
 checks that the transition starts again (`collaboration-policy` and
 `overwrite-guard`, about two minutes) instead of for the gate. Anything else,
 including a run that does not say what it tested, is the old path.
-`ship --merge-main` takes the old path regardless. Why 50, and what was
+`ship --merge-main` takes the old path regardless. A pull request already
+marked ready is resumed on the head it has, unless a required check failed on
+that head and `main` has moved since: then `ship` merges `main` and starts a
+new run, because the old one can only fail again. Why 50, and what was
 measured, is written on `keepable_gate` in `tools/civvis_collab.py`; in short,
 of 95 gate runs in nine days that re-tested such a merge, none failed for what
 the merge joined, and the squash still runs the whole gate on `main`.
@@ -530,7 +533,11 @@ merges even when the head trails `main` by a few commits, and the push to
 `main` reruns the full gate on the actual squash result. Chasing the trunk is
 what used to prevent convergence entirely — every refreshed head cancels the
 in-flight CI run and restarts the gate from zero, and on 2026-08-06 that
-killed 58 of 133 cargo-test runs (44%). `ship` refreshes the head in exactly
+killed 58 of 133 cargo-test runs (44%). It looks every ten seconds at first and
+less often the longer it has waited, up to once a minute, because every
+computer's requests come out of one hourly allowance; when GitHub says that is
+used up, `ship` asks again every five minutes instead of stopping. `ship`
+refreshes the head in exactly
 two cases: GitHub reports a real conflict (resolved by a local merge, then
 revalidation), or the branch has fallen `STALE_BASE_LIMIT` (150) commits
 behind, where a merge would be a tree no CI run has approximated. It never
@@ -994,6 +1001,21 @@ development checkout or task branch.
 The spectator supervisor already follows the right shape: it builds canonical
 `origin/main` in a private worktree and preserves active developer checkouts.
 Keep runtime files and generated outputs ignored and local.
+
+### The checkouts that follow `main`
+
+`tools/civvis_sync.sh` moves `~/CIVVIS` and `~/civvis-spectator-src` to
+`origin/main`, then checks whether this disk holds work GitHub lacks. The checks
+take 20 to 50 minutes on a busy computer and launchd starts no second sweep
+beside a running one, so the job goes on following `main` every fifteen minutes
+until its checks are done. A checkout with uncommitted files, or one a live game
+runs from, is left where it is.
+
+To refresh `origin/main` by hand use `git fetch origin main`. ⚠ Never write
+`git fetch origin main:refs/remotes/origin/main`: these clones set `fetch.prune`,
+and git then takes the short name for a branch GitHub no longer has and deletes
+`origin/main` in every worktree at once (2026-12-23). With a destination, the
+source has to be `refs/heads/main`.
 
 ### The worktree audit
 

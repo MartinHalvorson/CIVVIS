@@ -295,7 +295,7 @@ impl Game {
     }
 
     fn kilwa_city_pct(&self, city: &City) -> f64 {
-        if city.wonders.contains_key(&crate::name!("kilwa_kisiwani")) {
+        if city.wonder_works(&crate::name!("kilwa_kisiwani")) {
             self.rules.wonders["kilwa_kisiwani"]
                 .effects
                 .get("suzerain_type_city_bonus_pct")
@@ -843,6 +843,7 @@ impl Game {
     /// Gold required to control all currently available military units of a
     /// city-state for the standard 30-turn levy. Civ VI prices a levy at the
     /// units' combined Production costs; Foreign Ministry halves that price.
+    /// `None` while an earlier levy of the same army still runs.
     pub fn levy_cost(&self, pid: usize, minor: usize) -> Option<f64> {
         if !self
             .players
@@ -850,7 +851,18 @@ impl Game {
             .is_some_and(|player| player.is_minor && !player.is_barbarian && player.alive)
             || self.suzerain_of(minor) != Some(pid)
             || self.is_at_war(pid, minor)
+            || self.players[minor]
+                .levy_contract
+                .is_some_and(|(holder, until)| holder == pid && self.turn < until)
         {
+            return None;
+        }
+        let quote = self
+            .host_levy_quotes
+            .get(&(pid, minor))
+            .filter(|(observed, _)| *observed == self.turn)
+            .map(|(_, price)| *price);
+        if quote == Some(None) {
             return None;
         }
         // `LEVY_MILITARY_PERCENT_OF_UNIT_PURCHASE_COST` is 25 of a purchase
@@ -870,6 +882,10 @@ impl Game {
         });
         if count == 0 {
             return None;
+        }
+        // The host prices the whole army, and a live seat sees only part of it.
+        if let Some(price) = quote.flatten() {
+            return Some(price);
         }
         let building_discount = if Arc::strong_count(&self.rules) > 1 {
             let disc_buildings = &CachedCityStateTypes::get(&self.rules).levy_discount_buildings;
@@ -930,6 +946,7 @@ impl Game {
         });
         self.players[pid].gold -= cost;
         let levied_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        self.players[minor].levy_contract = Some((pid, levied_until));
         for unit_id in units {
             self.transfer_unit_owner(unit_id, pid);
             let unit = self.units.get_mut(&unit_id).unwrap();
@@ -963,6 +980,17 @@ impl Game {
     }
 
     pub(super) fn process_levies(&mut self, pid: usize) {
+        for minor in 0..self.players.len() {
+            if let Some((holder, until)) = self.players[minor].levy_contract {
+                if holder == pid
+                    && (self.turn >= until
+                        || self.suzerain_of(minor) != Some(pid)
+                        || self.is_at_war(pid, minor))
+                {
+                    self.players[minor].levy_contract = None;
+                }
+            }
+        }
         let expired: Vec<(u32, usize)> = self.units.with_owner_ids(pid, |uids| {
             let mut expired = Vec::new();
             for &uid in uids {

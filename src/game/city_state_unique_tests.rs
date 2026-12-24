@@ -662,6 +662,15 @@ fn carthage_mohenjo_daro_and_auckland_modify_their_native_systems() {
         game.city_housing(&game.cities[&city]),
         housing_without + 3.0,
     );
+    // A live board's own answer for the plot does not take the bonus away.
+    Arc::make_mut(&mut game.observed_fresh_water).insert(center, false);
+    assert_close(
+        game.city_housing(&game.cities[&city]),
+        housing_without + 3.0,
+    );
+    let index = game.map.tiles.index_of(center).unwrap();
+    assert!(game.city_site_water_indexed(center, index, true).0);
+    assert!(!game.city_site_water_indexed(center, index, false).0);
 
     let water = game.cities[&city]
         .owned_tiles
@@ -1598,10 +1607,12 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
     let warrior = game.spawn_unit("warrior", minor, minor_position);
     let mut without_envoys = game.clone();
     without_envoys.players[1].envoys.clear();
+    // The city's own strength, not its units': the host's combat previews
+    // name no Envoy in any blow with a city-state's unit.
     assert_close(
         game.unit_strength(&game.units[&warrior], true)
             - without_envoys.unit_strength(&without_envoys.units[&warrior], true),
-        3.0,
+        0.0,
     );
     assert_close(
         game.city_strength(minor_city) - without_envoys.city_strength(minor_city),
@@ -1625,7 +1636,7 @@ fn leading_sent_envoys_expand_borders_and_strengthen_the_city_state() {
     assert_close(
         game.unit_strength(&game.units[&warrior], true)
             - levied_without_envoys.unit_strength(&levied_without_envoys.units[&warrior], true),
-        3.0,
+        0.0,
     );
 }
 
@@ -1868,6 +1879,80 @@ fn levying_an_army_costs_gold_once_and_returns_the_units_to_the_minor_bill() {
     assert_eq!(game.units[&id].owner, minor);
     assert_close(game.unit_gold_maintenance(minor), home);
     assert_close(game.unit_gold_maintenance(0), own);
+}
+
+/// The host refuses a second levy while the first runs (52 refusals in 72 live
+/// games, all within the contract's term), also when its units have all died.
+#[test]
+fn a_city_states_army_is_hired_once_at_a_time() {
+    let (mut game, _) = game_with_capitals(2, 89_117);
+    game.players[0].gold = 10_000.0;
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let sites: Vec<_> = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .take(2)
+        .collect();
+    let hired = game.spawn_unit("warrior", minor, sites[0]);
+    game.do_levy_military(0, minor).unwrap();
+    let until = game.units[&hired].levied_until;
+    game.remove_unit(hired);
+    let next = game.spawn_unit("warrior", minor, sites[1]);
+    assert_eq!(game.levy_cost(0, minor), None);
+    let gold = game.players[0].gold;
+    assert!(game.do_levy_military(0, minor).is_err());
+    assert_close(game.players[0].gold, gold);
+
+    game.turn = until - 1;
+    game.process_levies(0);
+    assert_eq!(game.levy_cost(0, minor), None, "the last turn of the term");
+    game.turn = until;
+    game.process_levies(0);
+    assert_eq!(game.players[minor].levy_contract, None);
+    game.do_levy_military(0, minor).unwrap();
+    assert_eq!(game.units[&next].owner, 0);
+
+    // A new Suzerain is not bound by the old one's contract.
+    game.players[0].envoys.retain(|(id, _)| *id != minor);
+    make_suzerain(&mut game, 1, minor);
+    game.process_levies(0);
+    assert_eq!(game.players[minor].levy_contract, None);
+    assert_eq!(game.units[&next].owner, minor);
+    assert!(game.levy_cost(1, minor).is_some());
+}
+
+/// A live seat prices only the units it sees; the host prices them all.
+#[test]
+fn the_hosts_levy_answer_replaces_our_price_on_its_own_turn() {
+    let (mut game, _) = game_with_capitals(2, 89_118);
+    let minor = add_city_state(&mut game, "Geneva");
+    make_suzerain(&mut game, 0, minor);
+    let site = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|pos| game.city_at(*pos).is_none() && game.unit_ids_at(*pos).is_empty())
+        .unwrap();
+    game.spawn_unit("warrior", minor, site);
+    let ours = game.levy_cost(0, minor).unwrap();
+    let answer = |game: &mut Game, price: Option<f64>| {
+        let turn = game.turn;
+        Arc::make_mut(&mut Arc::make_mut(&mut game.host).host_levy_quotes)
+            .insert((0, minor), (turn, price));
+    };
+    answer(&mut game, Some(935.0));
+    assert_eq!(game.levy_cost(0, minor), Some(935.0));
+    game.players[0].gold = 900.0;
+    assert!(game.do_levy_military(0, minor).is_err());
+    answer(&mut game, None);
+    assert_eq!(game.levy_cost(0, minor), None);
+    game.turn += 1;
+    assert_eq!(game.levy_cost(0, minor), Some(ours));
 }
 
 #[test]

@@ -548,6 +548,8 @@ impl BoostTurnCache {
 }
 
 #[cfg(test)]
+mod babylon_tests;
+#[cfg(test)]
 mod eureka_tests;
 #[cfg(test)]
 mod inspiration_tests;
@@ -557,6 +559,9 @@ impl Game {
     /// Later changes to the world era reprice the technology, while the
     /// beakers in GetResearchProgress stay put (TechTree.lua:1114).
     pub(super) fn grant_eureka(&mut self, pid: usize, tech: Name) {
+        if self.eurekas_pay_in_full(pid) {
+            return self.learn_from_eureka(pid, tech);
+        }
         let player = &mut self.players[pid];
         if player.techs.contains(&tech) || !player.boosted_techs.insert(tech) {
             return;
@@ -567,6 +572,41 @@ impl Game {
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
             self.players[pid].banked_eurekas.insert(tech, credit);
         }
+    }
+
+    /// Babylon's Enuma Anu Enlil: `EFFECT_ADJUST_TECHNOLOGY_BOOST` 100, "Eurekas
+    /// provide all of the Science for technologies". Inspirations are ordinary.
+    pub(crate) fn eurekas_pay_in_full(&self, pid: usize) -> bool {
+        self.has_ability(pid, "enuma_anu_enlil")
+    }
+
+    /// A Eureka that pays in full is the technology, on the spot and whether or
+    /// not its prerequisites are known: a rival Babylon held Computers on turn 93
+    /// of civvis-20261222T113401Z-cont1 and had no Electricity until 109. In the
+    /// logs kept to 2026-12-22 it gained 32 of 101 technologies that way.
+    fn learn_from_eureka(&mut self, pid: usize, tech: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(tech) {
+            return;
+        }
+        player.boosted_techs.remove(&tech);
+        if player.research.as_deref() == Some(tech.as_str()) {
+            player.research = None;
+            // Science already spent on it is not lost.
+            player.research_overflow += std::mem::take(&mut player.research_progress);
+        }
+        self.note(
+            pid,
+            "Science",
+            format!("learned {} from its Eureka", pretty(tech.as_str())),
+            None,
+        );
+        self.apply_tree_completion(pid, true, &tech, true);
+        self.share_team_technology_boost(pid, &tech);
+        for city in self.player_city_ids(pid) {
+            self.modernize_unit_queue(pid, city);
+        }
+        self.drop_obsolete_production(pid);
     }
 
     pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
@@ -654,6 +694,9 @@ impl Game {
         if cost <= 0.0 {
             return 0.0;
         }
+        if techs && self.eurekas_pay_in_full(pid) {
+            return cost;
+        }
         // TechTree.GetResearchProgress and CivicsTree.GetCulturalProgress:
         // the base grant is whole points, expressed in 256ths of this cost.
         // Scientific Theory at 372 Science pays 148 -> 101/256 -> 146
@@ -682,32 +725,38 @@ impl Game {
     /// Eureka (techs) or Inspiration (civics) boosts on `n` random
     /// not-yet-boosted entries.
     pub(super) fn grant_random_boosts(&mut self, pid: usize, n: usize, techs: bool) {
-        for _ in 0..n {
-            let cands: Vec<Name> = if techs {
-                self.rules
-                    .techs
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.techs.contains(*name) && !p.boosted_techs.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            } else {
-                self.rules
-                    .civics
-                    .keys()
-                    .filter(|name| {
-                        let p = &self.players[pid];
-                        !p.civics.contains(*name) && !p.boosted_civics.contains(*name)
-                    })
-                    .copied()
-                    .collect()
-            };
-            if cands.is_empty() {
-                return;
-            }
-            let name = cands[self.rng.below(cands.len())];
+        self.grant_boosts_in_eras(pid, n, techs, [0, usize::MAX]);
+    }
+
+    pub(super) fn grant_boosts_in_eras(
+        &mut self,
+        pid: usize,
+        n: usize,
+        techs: bool,
+        [start, end]: [usize; 2],
+    ) {
+        if n == 0 {
+            return;
+        }
+        let p = &self.players[pid];
+        let (tree, learned, boosted) = if techs {
+            (&self.rules.techs, &p.techs, &p.boosted_techs)
+        } else {
+            (&self.rules.civics, &p.civics, &p.boosted_civics)
+        };
+        let mut candidates: Vec<Name> = tree
+            .iter()
+            .filter(|(name, node)| {
+                (start..=end).contains(&node.era)
+                    && !learned.contains(*name)
+                    && !boosted.contains(*name)
+            })
+            .map(|(name, _)| *name)
+            .collect();
+        // One scan per award. Preserve the order of the remaining nodes so
+        // the same random draw still picks the same technology or civic.
+        for _ in 0..n.min(candidates.len()) {
+            let name = candidates.remove(self.rng.below(candidates.len()));
             if techs {
                 self.grant_eureka(pid, name);
             } else {
@@ -826,13 +875,22 @@ impl Game {
             self.players[pid].dvp += points;
             self.tally_dvp(pid, "tech_or_civic", points);
         }
-        *self.players[pid]
-            .counters
-            .entry("district_governor_titles".to_string())
-            .or_insert(0) += effects
-            .get("governor_titles_per_completion")
-            .copied()
-            .unwrap_or(0.0) as i64;
+        let first_civic_title = !technology
+            && first
+            && self
+                .rules
+                .civics
+                .get(node)
+                .is_some_and(|spec| spec.governor_title > 0);
+        if !first_civic_title {
+            *self.players[pid]
+                .counters
+                .entry("district_governor_titles".to_string())
+                .or_insert(0) += effects
+                .get("governor_titles_per_completion")
+                .copied()
+                .unwrap_or(0.0) as i64;
+        }
         let favor = effects
             .get("diplomatic_favor_per_completion")
             .copied()
@@ -1109,7 +1167,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1712,7 +1772,9 @@ impl Game {
                                         .get(&cid)
                                         .filter(|pieces| pieces.len() >= 3)
                                         .map(|pieces| {
-                                            self.city_theming(pid, cid, pieces.as_slice()).0 as i64
+                                            self.great_work_extras(pid, cid, pieces.as_slice())
+                                                .themed
+                                                as i64
                                         })
                                         .unwrap_or(0)
                                 })
@@ -1751,6 +1813,22 @@ impl Game {
         }
     }
 
+    /// A free technology can also finish the current research and give
+    /// teammates a Eureka. Do not pay those effects again for a known node.
+    pub(super) fn grant_free_technology(&mut self, pid: usize, node: Name) {
+        let player = &mut self.players[pid];
+        if !player.techs.insert(node) {
+            return;
+        }
+        player.boosted_techs.remove(&node);
+        if player.research.as_deref() == Some(node.as_str()) {
+            player.research = None;
+            player.research_progress = 0.0;
+        }
+        self.apply_tree_completion(pid, true, &node, true);
+        self.share_team_technology_boost(pid, &node);
+    }
+
     pub(super) fn complete_random_nodes(&mut self, pid: usize, amount: usize, technologies: bool) {
         for _ in 0..amount {
             let candidates: Vec<Name> = if technologies {
@@ -1773,16 +1851,7 @@ impl Game {
             }
             let node = candidates[self.rng.below(candidates.len())];
             if technologies {
-                let first = self.players[pid].techs.insert(node);
-                self.players[pid].boosted_techs.remove(&node);
-                if self.players[pid].research.as_deref() == Some(node.as_str()) {
-                    self.players[pid].research = None;
-                    self.players[pid].research_progress = 0.0;
-                }
-                self.apply_tree_completion(pid, true, &node, first);
-                if first {
-                    self.share_team_technology_boost(pid, &node);
-                }
+                self.grant_free_technology(pid, node);
             } else {
                 let first = self.players[pid].civics.insert(node);
                 self.players[pid].boosted_civics.remove(&node);

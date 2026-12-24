@@ -110,6 +110,13 @@ class SummariseTest(unittest.TestCase):
         reading = path_steps.summarise([self.game(100, replay_identical=True), self.game(100, replay_identical=False)])
         self.assertIs(reading["replay_identical"], False)
 
+    def test_a_reading_says_how_far_its_mean_may_be_off(self):
+        reading = path_steps.summarise([self.game(steps, instructions=10 * steps) for steps in (100, 200, 300, 400)])
+        # Their standard deviation is 129.1, over the root of four games.
+        self.assertEqual((reading["steps"], reading["steps_error"], reading["instructions_error"]), (250, 65, 645))
+        self.assertIn("mean of 4 games, give or take 130", path_steps.report(reading))
+        self.assertNotIn("steps_error", path_steps.summarise([self.game(100)]))
+
     def test_no_games_is_an_error(self):
         with self.assertRaises(ValueError):
             path_steps.summarise([])
@@ -124,6 +131,16 @@ class LedgerTest(unittest.TestCase):
             book = json.loads(ledger.read_text(encoding="utf-8"))
             self.assertEqual([reading["steps"] for reading in book["readings"]], [1, 2])
             self.assertIn("docs/PATH_STEPS.md", book["about"])
+
+    def test_a_past_build_counted_today_stands_on_its_own_day(self):
+        with tempfile.TemporaryDirectory() as folder:
+            ledger = Path(folder) / "path_steps.json"
+            path_steps.record({"taken": "2026-12-23", "built": "2026-12-22", "steps": 2}, ledger)
+            path_steps.record({"taken": "2026-12-23", "built": "2026-12-08", "steps": 1}, ledger)
+            book = json.loads(ledger.read_text(encoding="utf-8"))
+            self.assertEqual([reading["steps"] for reading in book["readings"]], [1, 2])
+        self.assertIsNone(path_steps.built_on("not-a-commit"))
+        self.assertRegex(path_steps.built_on("HEAD"), r"^\d{4}-\d\d-\d\d$")
 
     def test_a_recorded_game_is_read_from_its_folder(self):
         with tempfile.TemporaryDirectory() as folder:
@@ -147,7 +164,12 @@ class LedgerTest(unittest.TestCase):
             self.assertEqual(reading["merged"], reading["steps"] - reading["hops"] + reading["walks"])
             self.assertLessEqual(abs(sum(reading["kinds"].values()) - reading["steps"]), len(reading["kinds"]))
             self.assertIsNot(reading.get("replay_identical"), False)
-        self.assertEqual([r["taken"] for r in book["readings"]], sorted(r["taken"] for r in book["readings"]))
+            self.assertRegex(reading["built"], r"^\d{4}-\d\d-\d\d$")
+            self.assertGreater(reading["steps"], reading["steps_error"])
+        built = [r["built"] for r in book["readings"]]
+        self.assertEqual(built, sorted(built))
+        # Every reading is of the same worlds, so two can be compared.
+        self.assertEqual(len({tuple(r["seeds"]) for r in book["readings"]}), 1)
 
 
 if __name__ == "__main__":

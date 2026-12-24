@@ -281,6 +281,24 @@ class SealCacheTest(unittest.TestCase):
         source = (Path(civ6_preflight.__file__).resolve().parent
                   / "civ6_civvis_climb.py").read_text(encoding="utf-8")
         self.assertIn('"--skip-engine",\n                     "--cache-seal",', source)
+        self.assertIn('"--cache-seal", "--skip-decider"', source)
+
+    def test_skip_decider_omits_generic_decider_probe_without_warning(self) -> None:
+        import io
+        from contextlib import redirect_stdout
+        with mock.patch.object(civ6_preflight, "check_lua"), \
+             mock.patch.object(civ6_preflight, "check_modinfo"), \
+             mock.patch.object(civ6_preflight, "check_python"), \
+             mock.patch.object(civ6_preflight, "check_installed"), \
+             mock.patch.object(civ6_preflight, "check_bundle"), \
+             mock.patch.object(civ6_preflight, "check_host"), \
+             mock.patch.object(civ6_preflight, "check_decider") as probe, \
+             mock.patch.object(sys, "argv", ["civ6_preflight.py", "--skip-engine", "--skip-decider"]), \
+             redirect_stdout(io.StringIO()) as out:
+            rc = civ6_preflight.main()
+        self.assertEqual(rc, 0)
+        probe.assert_not_called()
+        self.assertIn("preflight clear (0 warning(s))", out.getvalue())
 
 
 class OneCodesignPerPreflightTest(unittest.TestCase):

@@ -3232,6 +3232,8 @@ class DuelUnderYourNameTest(unittest.TestCase):
             self.assertEqual(hotseat.main(list(flags)), 0)
         return run.call_args.args[0]
 
+    # Not the agent the published fit of this setup happens to rate highest.
+    @patch.object(hotseat, "PUBLISHED_ELO", Path("/no-published-fit/strategy_elo.json"))
     def test_a_duel_is_two_players_on_a_duel_map_against_the_strongest(self) -> None:
         args = self.started_with("--duel", "--name", "dev", "--leader", "LEADER_GILGAMESH")
         self.assertEqual((args.players, args.map_size, args.map), (2, "MAPSIZE_DUEL", "Pangaea.lua"))
@@ -4084,6 +4086,8 @@ class SelfPlayTableTest(unittest.TestCase):
             self.assertEqual(hotseat.main(list(flags)), 0)
         return run.call_args.args[0]
 
+    # Not the agent the published fit of this setup happens to rate highest.
+    @patch.object(hotseat, "PUBLISHED_ELO", Path("/no-published-fit/strategy_elo.json"))
     def test_self_play_seats_civvis_on_every_seat(self) -> None:
         args = self.started_with("--duel", "--self-play", "--leader", "LEADER_GILGAMESH")
         self.assertEqual((args.players, args.civvis_seats, args.map_size), (2, 2, "MAPSIZE_DUEL"))
@@ -4606,6 +4610,70 @@ class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):
             with hotseat.closing(hotseat.sqlite3.connect(str(db))) as check:
                 self.assertEqual(check.execute("SELECT COUNT(*) FROM ready").fetchone()[0], 0)
                 self.assertEqual(check.execute("SELECT frame FROM orders").fetchall(), [(998,)])
+
+
+class WindowsPathAndLogParityTest(unittest.TestCase):
+    def test_mod_path_forward_slashes_and_sqlite_attach_with_spaces(self) -> None:
+        win_spaced = r"C:\Temp\civvis runs\hotseat-1\orders.sqlite"
+        self.assertEqual(
+            hotseat.mod_path(win_spaced, windows=True),
+            "C:/Temp/civvis runs/hotseat-1/orders.sqlite",
+        )
+        self.assertIsNone(hotseat.orders_db_path_error(win_spaced, windows=True))
+
+        # Real SQLite ATTACH with a space in the path and single-quote SQL framing
+        # exactly as `CivvisControlAgent.lua` issues it.
+        with tempfile.TemporaryDirectory(prefix="civvis runs ") as tmp:
+            db_path = Path(tmp) / "orders.sqlite"
+            with hotseat.closing(hotseat.sqlite3.connect(str(db_path))) as seed:
+                seed.execute("CREATE TABLE ready (run TEXT)")
+                seed.execute("INSERT INTO ready VALUES ('hs-p1')")
+                seed.commit()
+            sql_path = hotseat.mod_path(db_path, windows=True)
+            self.assertNotIn("\\", sql_path)
+            self.assertIn("civvis runs ", sql_path)
+            with hotseat.closing(hotseat.sqlite3.connect(":memory:")) as conn:
+                conn.execute(f"ATTACH DATABASE '{sql_path}' AS civvis")
+                self.assertEqual(conn.execute("SELECT run FROM civvis.ready").fetchall(), [("hs-p1",)])
+
+    def test_orders_db_path_error_warns_explicitly_on_apostrophes(self) -> None:
+        win_err = hotseat.orders_db_path_error(r"C:\Temp\O'Connor\orders.sqlite", windows=True)
+        self.assertIsNotNone(win_err)
+        self.assertIn("apostrophe", win_err)
+        self.assertIn("CIVVIS_HOTSEAT_RUNS", win_err)
+        self.assertIn(r"C:\Temp\civvis-runs", win_err)
+
+        mac_err = hotseat.orders_db_path_error("/tmp/O'Connor/orders.sqlite", windows=False)
+        self.assertIsNotNone(mac_err)
+        self.assertIn("apostrophe", mac_err)
+        self.assertIn("CIVVIS_HOTSEAT_RUNS", mac_err)
+
+    def test_journal_and_modding_log_parse_windows_crlf(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            events = root / "events.jsonl"
+            events.write_bytes(
+                b'{"kind":"hotseat_turn","turn":1,"player":0,"human":true}\r\n'
+                b'{"kind":"hotseat_turn","turn":1,"player":1,"human":false}\r\n'
+            )
+            journal = hotseat.Journal(events)
+            read = journal.read()
+            self.assertEqual([e["player"] for e in read], [0, 1])
+            self.assertEqual(journal.read(), [])
+
+            modlog = root / "Modding.log"
+            modlog.write_bytes(b"")
+            reader = hotseat.ModdingLog(modlog)
+            modlog.write_bytes(
+                b"[1.0] Stage: Configure Content\r\n"
+                b"[1.1] Game Mode: HOTSEAT\r\n"
+                b"[1.2] Applying Component - CivvisControlAgentUI (AddUserInterfaces)\r\n"
+                b"[1.3] Stage: Initializing a new game\r\n"
+            )
+            blocks = reader.poll()
+            self.assertEqual(len(blocks), 1)
+            self.assertEqual(blocks[0]["mode"], "HOTSEAT")
+            self.assertTrue(blocks[0]["civvis"])
 
 
 if __name__ == "__main__":

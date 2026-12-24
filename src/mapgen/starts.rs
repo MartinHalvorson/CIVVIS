@@ -208,7 +208,7 @@ pub fn start_bias_score(rules: &Rules, wm: &WorldMap, pos: Pos, civ: &str) -> i3
 /// seats, and the strong Tier 2 pulls are what actually matter.
 pub fn assign_starts_by_bias(rules: &Rules, wm: &WorldMap, sites: &mut [Pos], civs: &[String]) {
     let seats = sites.len().min(civs.len());
-    if seats < 2 {
+    if seats < 2 || wm.portal_zones().is_some() {
         return;
     }
     let mut pairs: Vec<(i32, usize, usize)> = Vec::new();
@@ -460,12 +460,6 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
-    /// A Möbius strip, which closes east to west upside down.
-    Strip {
-        from: Pos,
-        width: i32,
-        height: i32,
-    },
     Planet {
         sphere: &'a crate::sphere::Sphere,
         row: Arc<[u16]>,
@@ -485,17 +479,9 @@ impl<'a> MapDistanceRow<'a> {
     }
 
     fn flat(wm: &WorldMap, from: Pos) -> Self {
-        if wm.turns_over() {
-            Self::Strip {
-                from,
-                width: wm.width,
-                height: wm.height,
-            }
-        } else {
-            Self::Flat {
-                from,
-                width: wm.width,
-            }
+        Self::Flat {
+            from,
+            width: wm.width,
         }
     }
 
@@ -514,29 +500,8 @@ impl<'a> MapDistanceRow<'a> {
     pub(super) fn distance(&self, to: Pos) -> i32 {
         match self {
             Self::Flat { from, width } => hex::wdistance(*from, to, *width),
-            Self::Strip {
-                from,
-                width,
-                height,
-            } => hex::mobius_distance(*from, to, *width, *height),
             Self::Planet { sphere, row } => sphere.row_distance(row, to),
         }
-    }
-}
-
-fn map_distances_to(wm: &WorldMap, from: Pos, targets: &[Pos]) -> Vec<i32> {
-    if let Some(sphere) = wm.sphere() {
-        sphere.distances_to(from, targets)
-    } else if wm.turns_over() {
-        targets
-            .iter()
-            .map(|target| wm.distance(from, *target))
-            .collect()
-    } else {
-        targets
-            .iter()
-            .map(|target| hex::wdistance(from, *target, wm.width))
-            .collect()
     }
 }
 
@@ -549,27 +514,20 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
         return None;
     }
     let stride = region.len().div_ceil(REGION_SAMPLE).max(1);
-    if wm.sphere().is_none() {
-        let sample: Vec<(Pos, i64)> = region
-            .iter()
-            .copied()
-            .step_by(stride)
-            .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
-            .collect();
-        let turns_over = wm.turns_over();
+    let sample: Vec<(Pos, i64)> = region
+        .iter()
+        .copied()
+        .step_by(stride)
+        .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
+        .collect();
+    let Some(sphere) = wm.sphere() else {
         let width = wm.width;
         let mut best_pos = region[0];
         let mut best_cost = i64::MAX;
         for &pos in region {
             let mut cost = 0i64;
-            if turns_over {
-                for &(other, weight) in &sample {
-                    cost += wm.distance(other, pos) as i64 * weight;
-                }
-            } else {
-                for &(other, weight) in &sample {
-                    cost += hex::wdistance(other, pos, width) as i64 * weight;
-                }
+            for &(other, weight) in &sample {
+                cost += hex::wdistance(other, pos, width) as i64 * weight;
             }
             if cost < best_cost || (cost == best_cost && pos < best_pos) {
                 best_cost = cost;
@@ -577,21 +535,8 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
             }
         }
         return Some(best_pos);
-    }
-    let sample: Vec<Pos> = region.iter().copied().step_by(stride).collect();
-    let mut costs = vec![0_i64; region.len()];
-    for other in sample {
-        let weight = fertility.get(&other).copied().unwrap_or(1) as i64;
-        for (cost, distance) in costs.iter_mut().zip(map_distances_to(wm, other, region)) {
-            *cost += distance as i64 * weight;
-        }
-    }
-    region
-        .iter()
-        .copied()
-        .zip(costs)
-        .min_by_key(|(position, cost)| (*cost, *position))
-        .map(|(position, _)| position)
+    };
+    sphere.nearest_to_all(&sample, region)
 }
 
 /// Divide the viable land into `count` regions of roughly equal fertility, one
@@ -2071,17 +2016,6 @@ fn offset_walk_reaches(
     if wm.sphere().is_some() {
         return wm.distance(centre, other) <= GOODY_RANGE;
     }
-    if wm.turns_over() {
-        // A strip closes where a cylinder does, upside down: the same walk,
-        // to the tile and to its two copies over the seam.
-        let [west, east] = hex::mobius_images(other, wm.width, wm.height);
-        return [other, west, east].into_iter().any(|other| {
-            let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
-            (low..=high).contains(&dq)
-                && (low..=high).contains(&dr)
-                && hex::distance((0, 0), (dq, dr)) <= range
-        });
-    }
     let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
     let wrap = if wm.wraps_east_west() { wm.width } else { 0 };
     [dq, dq - wrap, dq + wrap].into_iter().any(|dq| {
@@ -2120,7 +2054,7 @@ fn can_place_goody_at(
 /// `AddGoodies`: walk the map a column at a time, and on each legal plot flip
 /// a coin if the villages so far are fewer than one per `TILES_PER_GOODY`
 /// plots walked.
-fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
+pub(super) fn add_goodies(rules: &Rules, wm: &mut WorldMap, starts: &[Pos], rng: &mut Rng) {
     let Some(village) = rules.improvements.get(&crate::name!("goody_hut")) else {
         return;
     };

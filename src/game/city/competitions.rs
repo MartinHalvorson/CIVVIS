@@ -15,6 +15,7 @@
 use super::*;
 
 mod station;
+mod world_games;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
@@ -79,7 +80,7 @@ impl Game {
             .as_ref()
             .filter(|running| running.kind == kind && running.ends > self.turn)
         {
-            if native.target == Some(pid) {
+            if native.target == Some(pid) || self.leaves_the_aid_request(pid, native) {
                 return None;
             }
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
@@ -99,6 +100,52 @@ impl Game {
                     .cloned()
             })
             .flatten()
+    }
+
+    /// Whether `pid` never sends the Gold gift that takes first place on an Aid
+    /// Request's last turns (`ai/player/aid.rs`): a calibrated rival seat
+    /// ([`GameOptions::ai_leaves_the_statue`]). Live rivals score with Send Aid
+    /// projects, 200 at a time. `false` for every other seat.
+    pub fn sends_no_aid_gift(&self, pid: usize) -> bool {
+        self.ai_leaves_the_statue && self.calibrated_rival_seat(pid)
+    }
+
+    /// Whether a calibrated rival seat leaves this Aid Request alone, as the
+    /// live field leaves most of them. In 94 finished live requests (189
+    /// six-player games with the Diplomatic victory on, 2026-12-12 to 12-23)
+    /// any rival had scored in 10 of the 52 opened before turn 115 on Online
+    /// and in 19 of the 42 opened later; our seat led 64. The native chairs
+    /// play our own genome, answered all of 121 and left our seat 0.06
+    /// competition points a game (207 Deity games).
+    ///
+    /// One draw a request, at those two rates and the same for every chair, so
+    /// it holds for as long as the request runs.
+    fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
+        if !self.sends_no_aid_gift(pid)
+            // A field that contests the leader answers every request once the
+            // leader holds twelve points.
+            || self.contests_the_leader(pid, 12)
+            || !matches!(
+                running.kind.as_str(),
+                "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
+            )
+        {
+            return false;
+        }
+        let opened = running.ends.saturating_sub(self.standard_duration(30));
+        let answered_pct = if opened < self.standard_duration(172) {
+            19
+        } else {
+            45
+        };
+        // SplitMix64's finalizer over the game and the request.
+        let mut draw = self
+            .seed
+            .wrapping_add(u64::from(running.ends))
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (draw ^ (draw >> 31)) % 100 >= answered_pct
     }
 
     /// The competitions CIVVIS can seat itself, with the Diplomatic Victory
@@ -549,6 +596,9 @@ impl Game {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                if kind == "EMERGENCY_WORLD_GAMES" {
+                    self.award_world_games_tourism(pid, tier);
+                }
                 if tier == CompetitionTier::Gold {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
                     self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);
@@ -556,6 +606,9 @@ impl Game {
                         self.award_station_flight(pid);
                     }
                     self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
+                }
+                if kind == "EMERGENCY_SPACE_STATION" {
+                    self.award_station_production(pid, tier);
                 }
             }
         }

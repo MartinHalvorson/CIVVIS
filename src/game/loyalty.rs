@@ -584,6 +584,9 @@ impl Game {
         let names = loyalty_names();
         let tf_table = super::player_view::TerrainFlagsTable::get(&self.rules);
         let player = &self.players[pid];
+        if city.keepsakes.loyalty != 0 {
+            delta += f64::from(city.keepsakes.loyalty);
+        }
         let trace_policy_reads = ctx
             .map(|c| c.trace_policy_reads)
             .unwrap_or_else(|| self.query_memo.policy_reads_on.get());
@@ -1483,6 +1486,7 @@ impl Game {
             products: Vec::new(),
             building_eras: BTreeMap::new(),
             pillaged_buildings: BTreeSet::new(),
+            ruined: Default::default(),
             atheist_pressure: starting_atheist_pressure(),
             districts: Districts::default(),
             wonders: BTreeMap::new(),
@@ -1499,6 +1503,7 @@ impl Game {
             encampment_extra_strikes_used: 0,
             encampment_last_attacked: 0,
             encampment_pillaged: false,
+            center_pillaged: false,
             defending_districts: Vec::new(),
             last_attacked: 0,
             pressure: BTreeMap::new(),
@@ -1510,6 +1515,7 @@ impl Game {
             occupation_grievance: None,
             reactor_age: 0,
             great_person_foreign_route_gold: 0.0,
+            keepsakes: Default::default(),
         };
         city.wall_hp = self.city_max_wall_hp(&city);
         if !is_minor

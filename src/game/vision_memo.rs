@@ -338,6 +338,9 @@ impl Game {
             crate::world::Topology::Rectangle => 1,
             // Below every solid's stamp and above any frequency a globe has.
             crate::world::Topology::Mobius => 1 << 31,
+            crate::world::Topology::Portals { zones, radius } => {
+                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
                 .wrapping_mul(1 << 32)
@@ -585,19 +588,27 @@ impl Game {
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
+        let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
         let mut sum = 0u64;
         let mut fold_uids = |uids: &[u32]| {
             for &uid in uids {
                 let Some(unit) = self.units.get(&uid) else {
                     continue;
                 };
-                sum = sum.wrapping_add(unit_sight_key(
+                let mut unit_key = unit_sight_key(
                     unit.id,
                     unit.kind.id(),
                     unit.pos,
                     unit.air_patrol_pos,
                     unit.promotions.iter().map(|promotion| promotion.id()),
-                ));
+                );
+                if has_unit_sight_mods {
+                    let bonus = self.unit_conditional_sight(unit);
+                    if bonus != 0 {
+                        unit_key = mix2(unit_key, bonus as i64 as u64);
+                    }
+                }
+                sum = sum.wrapping_add(unit_key);
             }
         };
         if let Some(roster) = by_owner.as_ref() {
@@ -623,14 +634,16 @@ impl Game {
         viewer: usize,
         by_owner: &mut Option<Arc<Vec<Vec<u32>>>>,
     ) -> u64 {
+        let has_unit_sight_mods = self.player_has_unit_sight_modifiers(viewer);
         let epoch = self.units.owner_sight_epoch(viewer);
-        if self
-            .vision_frames
-            .unit_stamp_epochs
-            .borrow()
-            .get(viewer)
-            .copied()
-            == Some(epoch)
+        if !has_unit_sight_mods
+            && self
+                .vision_frames
+                .unit_stamp_epochs
+                .borrow()
+                .get(viewer)
+                .copied()
+                == Some(epoch)
         {
             if let Some((_, stamps)) = self.vision_frames.unit_stamps.borrow().as_ref() {
                 if let Some(&cached_stamp) = stamps.get(viewer) {

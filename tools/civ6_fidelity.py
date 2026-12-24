@@ -34,6 +34,7 @@ from __future__ import annotations
 import argparse
 import sqlite3
 import urllib.parse
+import datetime
 import json
 import os
 import re
@@ -155,6 +156,7 @@ TABLE_KEYS = {
     "GoodyHuts": "GoodyHutType",
     "GoodyHutSubTypes": "SubTypeGoodyHut",
     "ModifierArguments": ("ModifierId", "Name"),
+    "TraitModifiers": ("TraitType", "ModifierId"),
     "Eras": "EraType",
     "GreatPersonIndividuals": "GreatPersonIndividualType",
     "GlobalParameters": "Name",
@@ -404,15 +406,25 @@ def find_cache_database(explicit: str | None = None) -> Path | None:
     This is the same ruleset ``load_database`` reconstructs from XML, already
     resolved through the load order, and it survives uninstalling the game. It
     is the only route to the shipped numbers on a machine without an install.
+
+    The newest file wins, not the first path. The game moved its user directory
+    and left the old one behind: until 2026-12-23 this Mac's audits read a
+    database from March 2023 while the game wrote a new one every launch.
     """
-    candidates = [explicit] if explicit else list(CACHE_DATABASE_PATHS)
-    for candidate in candidates:
-        if not candidate:
-            continue
-        path = Path(candidate).expanduser()
-        if path.is_file():
-            return path
-    return None
+    if explicit:
+        path = Path(explicit).expanduser()
+        return path if path.is_file() else None
+    found = [path for path in map(lambda p: Path(p).expanduser(), CACHE_DATABASE_PATHS)
+             if path.is_file()]
+    return max(found, key=lambda path: path.stat().st_mtime, default=None)
+
+
+def written(reference: Path) -> str:
+    """When a compiled database was written, for the line that names it."""
+    if not reference.is_file():
+        return ""
+    day = datetime.date.fromtimestamp(reference.stat().st_mtime)
+    return f", written {day.isoformat()}"
 
 
 # Rows that exist only once Gathering Storm is in the load order. CIVVIS models
@@ -1693,7 +1705,7 @@ ENGINE_PARAMETERS = {
     "CITY_POP_PER_AMENITY": 2,  # game.rs city_amenities_required
     "CITY_AMENITIES_FOR_FREE": 0,  # ceil(pop/2), no free Amenity in GS
     "CITY_MIN_RANGE": 3,  # game.rs can_found_city (wdist < 4)
-    "COMBAT_BASE_DAMAGE": 24,  # game.rs damage: 30 * U(0.8,1.2) == 24 * U(1.0,1.5)
+    "COMBAT_BASE_DAMAGE": 24,  # game.rs BLOW_LOW
     "COMBAT_CORPS_STRENGTH_MODIFIER": 10,  # game.rs unit_formation_bonus
     "COMBAT_ARMY_STRENGTH_MODIFIER": 17,
     "COMBAT_AMPHIBIOUS_ATTACK_PENALTY": -10,  # attacks while embarked
@@ -1787,9 +1799,8 @@ ENGINE_PARAMETERS = {
     "TOURISM_TOURISM_TO_MOVE_CITIZEN": 200,  # game.rs TOURISM_PER_VISITOR
     "TOURISM_BASE_FROM_WONDER": 2,
     "TOURISM_FROM_HOLY_CITY": 8,
-    # game.rs `damage`: 30 * exp((att - def) / 25) * U(0.8, 1.2), clamped.
-    # 30 * 0.8 is the base 24 and 30 * 1.2 is 24 + the 12 of extra, and
-    # dividing the strength difference by 25 is the same as scaling it by 0.04.
+    # game.rs `damage`: the base 24 and one of twelve whole extras, 0 to 11,
+    # times 1.04 for every point of strength difference, clamped.
     "COMBAT_MAX_EXTRA_DAMAGE": 12,
     "COMBAT_MINIMUM_DAMAGE": 1,
     "COMBAT_MAX_HIT_POINTS": 100,
@@ -2232,6 +2243,9 @@ def project_buildings(database: Database) -> dict[str, dict]:
         if row.get("PrereqDistrict"):
             district = slug(row["PrereqDistrict"], "DISTRICT_")
             entry["district"] = DISTRICT_ALIASES.get(district, district)
+        # "Tier1".."Tier3" on the Government Plaza's buildings; absent elsewhere.
+        if tier := row.get("GovernmentTierRequirement"):
+            entry["government_tier"] = number(tier.removeprefix("Tier"))
         if gpp.get(name):
             entry["great_person_points"] = gpp[name]
         if works.get(name):
@@ -2556,6 +2570,7 @@ def unaccounted_unit_columns(rows: list[dict]) -> list[str]:
 # projects all of it onto the flat fields `data/difficulties.json` carries.
 
 DEFAULT_HANDICAP = "DIFFICULTY_PRINCE"
+MAJOR_CIV_TRAIT = "TRAIT_LEADER_MAJOR_CIV"
 HANDICAP_AT_OR_ABOVE = "REQUIREMENT_PLAYER_HANDICAP_AT_OR_ABOVE"
 
 # Shipped modifier id -> CIVVIS field. The seat side (AI or human) is fixed by
@@ -2597,25 +2612,34 @@ def handicap_amount(argument: dict, ladder: list[str], rung: str) -> float:
     return value + number(argument.get("Extra")) * (ladder.index(rung) - ladder.index(origin))
 
 
+# The Combat Strength the native previews name "due to difficulty", which is
+# also each rung's steps above Prince.
+NATIVE_COMBAT_RUNGS = {"DIFFICULTY_PRINCE": 0, "DIFFICULTY_KING": 1, "DIFFICULTY_EMPEROR": 2,
+                       "DIFFICULTY_IMMORTAL": 3, "DIFFICULTY_DEITY": 4}
+
+
 def projected_handicap_amount(modifier: str, argument: dict,
                               ladder: list[str], rung: str) -> float:
     """Keep raw scaling separate from a demonstrated native runtime result.
 
-    Leaders.xml's Deity combat row projects to 3, but the native preview
-    explicitly reports +4. See docs/fidelity/native-deity-combat-2026-11-05.json.
-    Calibrate only that observed rung and unchanged source-row form. Other
-    rungs, modifiers, explicit origins or changed arguments retain their raw
-    projection; this readback does not establish their DLL interpretation.
+    Leaders.xml's combat row projects to -1, 0, 1, 2 and 3 from Prince to
+    Deity, but the native previews name +0, +1, +2, +3 and +4. See
+    docs/fidelity/native-deity-combat-2026-11-05.json for Deity and
+    docs/fidelity/native-difficulty-combat-2026-12-23.json for the five.
+    Calibrate only those observed rungs and the unchanged source-row form.
+    Other rungs, modifiers, explicit origins or changed arguments retain their
+    raw projection; the readback does not establish their DLL interpretation.
     """
     raw = handicap_amount(argument, ladder, rung)
     if (modifier == "HIGH_DIFFICULTY_COMBAT_SCALING"
-            and rung == "DIFFICULTY_DEITY"
+            and rung in NATIVE_COMBAT_RUNGS
             and argument.get("Type") == "LinearScaleFromDefaultHandicap"
             and number(argument.get("Value")) == -1
             and number(argument.get("Extra")) == 1
             and not argument.get("SecondExtra")
-            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP) == 4):
-        return 4.0
+            and ladder.index(rung) - ladder.index(DEFAULT_HANDICAP)
+            == NATIVE_COMBAT_RUNGS[rung]):
+        return float(NATIVE_COMBAT_RUNGS[rung])
     return raw
 
 
@@ -2680,9 +2704,19 @@ def project_difficulties(database: Database) -> dict[str, dict]:
         slug(rung, "DIFFICULTY_"): {"order": index, "starting_buildings": set()}
         for index, rung in enumerate(ladder)
     }
+    # A definition is not a grant. Both expansions keep the rows of the two
+    # free boost modifiers and delete the `TraitModifiers` rows that attach
+    # them, so they reach no player. Until 2026-12-23 this read the
+    # definitions alone and passed boosts Gathering Storm does not give.
+    attached = {row["ModifierId"] for row in database.rows("TraitModifiers")
+                if row.get("TraitType") == MAJOR_CIV_TRAIT}
     for modifier_id, field in HANDICAP_MODIFIERS.items():
         amount = amounts.get(modifier_id)
         if amount is None:
+            continue
+        if modifier_id not in attached:
+            for entry in projected.values():
+                entry[field] = 0
             continue
         owner = modifiers.get(modifier_id, {})
         requirement_set = owner.get("OwnerRequirementSetId") or owner.get("SubjectRequirementSetId")
@@ -2946,7 +2980,14 @@ def ours_buildings() -> dict[str, dict]:
             "yields": {k: v for k, v in entry.get("yields", {}).items() if v},
             "regional_range": entry.get("regional_range", 0),
         }
-        for key in ("tech", "civic", "district", "great_person_points", "great_work_slots"):
+        for key in (
+            "tech",
+            "civic",
+            "district",
+            "government_tier",
+            "great_person_points",
+            "great_work_slots",
+        ):
             if entry.get(key):
                 row[key] = entry[key]
         # The Palace is placed, never produced, and CIVVIS prices it
@@ -3207,16 +3248,17 @@ def report(results: list[dict], install: Path) -> str:
     # has already rejected anything that is not Gathering Storm, so by the time
     # a report exists this line is a statement about the reference in hand.
     lines.append(
-        f"Reference: `{install}` (Gathering Storm load order, checked against "
+        f"Reference: `{install}`{written(install)} (Gathering Storm load order, checked against "
         f"{len(GATHERING_STORM_SENTINELS)} expansion sentinels)."
     )
     lines.append("")
     if any(result["table"] == "Difficulties" for result in results):
         lines.append(
-            "Difficulty projection: the unchanged Deity combat scaling row uses "
-            "the native +4 readback in "
+            "Difficulty projection: the unchanged combat scaling row uses the "
+            "native readbacks of +0 to +4 from Prince to Deity in "
+            "`docs/fidelity/native-difficulty-combat-2026-12-23.json` and "
             "`docs/fidelity/native-deity-combat-2026-11-05.json`; its raw XML "
-            "projection is 3. Other combat rungs remain uncalibrated."
+            "projection is one lower at each."
         )
         lines.append("")
     lines.append("| Table | Compared | Divergent | Waived | Only in CIVVIS | Only in Civ VI |")

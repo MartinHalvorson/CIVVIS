@@ -135,7 +135,7 @@ fn only_reads(method: &str, path: &str) -> bool {
 
 /// Whether a request is one a pane answers from its own session.
 pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
-    const WORLD: [(&str, &str); 21] = [
+    const WORLD: [(&str, &str); 22] = [
         ("GET", "/state"),
         ("GET", "/rules"),
         ("GET", "/pedia"),
@@ -145,6 +145,7 @@ pub(super) fn concerns_a_world(method: &str, path: &str) -> bool {
         ("POST", "/save"),
         ("POST", "/load"),
         ("POST", "/action"),
+        ("POST", "/travel"),
         ("POST", "/autoplay"),
         ("POST", "/debug"),
         ("POST", "/play-on"),
@@ -376,7 +377,7 @@ pub(super) fn answer(
         ("GET", "/pedia") => whole(crate::routes::pedia(session)),
         ("GET", "/policy-effects") => whole(crate::routes::policy_effects(session)),
         ("GET", "/map-search-buildings") => whole(crate::routes::map_search_buildings(session)),
-        ("GET", "/save") => bare(crate::routes::save(session)),
+        ("GET", "/save") => bare(crate::protocol::save_value(&session.game).unwrap_or(Value::Null)),
         // Only an uploaded game: a save named in storage is the front end's
         // to read, and it arrives here as the game it held.
         ("POST", "/load") => {
@@ -388,9 +389,10 @@ pub(super) fn answer(
             };
             whole(out)
         }
-        ("POST", "/action") => whole(crate::routes::action(session, parsed).out),
+        ("POST", "/action") => whole(crate::routes::action(session, parsed, Session::state).out),
+        ("POST", "/travel") => whole(crate::routes::travel(session, parsed, Session::state)),
         ("POST", "/autoplay") => whole(
-            match crate::routes::autoplay(session, parsed, server_instance) {
+            match crate::routes::autoplay(session, parsed, server_instance, Session::state) {
                 Ok(outcome) => outcome.out,
                 Err(error) => error,
             },

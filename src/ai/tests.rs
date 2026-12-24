@@ -239,6 +239,49 @@ fn the_expansion_pantheon_founds_a_city_and_falls_to_the_next_when_taken() {
     );
 }
 
+/// `BasicAi::fertility_rites_last`: a simulated rival that finds its first
+/// choice taken goes on to Divine Spark and God of the Forge, as live rivals
+/// do, and takes Fertility Rites only when nothing else is left.
+#[test]
+fn a_rival_chair_leaves_fertility_rites_until_nothing_else_is_left() {
+    let mut chair = BasicAi::new();
+    chair.pursue_religion = true;
+    chair.enable_expansion_pantheon();
+    chair.fertility_rites_last = true;
+    let chosen = |taken: &dyn Fn(&str) -> bool| {
+        let mut game = Game::new_full(2, 30, 18, 6_101, 200, 0, false);
+        game.current = 0;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+        game.players[0].faith = 200.0;
+        let roster: Vec<Name> = game.rules.beliefs.pantheon.keys().copied().collect();
+        for belief in roster.into_iter().filter(|belief| taken(belief.as_str())) {
+            std::sync::Arc::make_mut(&mut game.blocked_pantheons).insert(belief);
+        }
+        chair.research_with_government(&mut game, 0, false, None);
+        game.players[0].pantheon.as_deref().map(str::to_string)
+    };
+    let first = ["religious_settlements", "divine_spark", "god_of_the_forge"];
+    for (held, belief) in first.iter().enumerate() {
+        assert_eq!(
+            chosen(&|name| first[..held].contains(&name)).as_deref(),
+            Some(*belief)
+        );
+    }
+    assert_ne!(
+        chosen(&|name| first.contains(&name)).as_deref(),
+        Some("fertility_rites")
+    );
+    assert_eq!(
+        chosen(&|name| name != "fertility_rites").as_deref(),
+        Some("fertility_rites")
+    );
+}
+
 /// ★★★★ THE BOOK'S SETTLER SLOT IS HELD FOR THE HOST'S FLOOR, NOT BURNED.
 /// See `opening_settler_waits`: with a Settler at the head of the book and
 /// the capital still at population 1, the shipped book fails the
@@ -3520,6 +3563,10 @@ fn the_capital_wants_one_plaza_then_its_tier_buildings() {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     assert!(BasicAi::plaza_absent(&g, 0), "no Plaza yet");
     assert_eq!(
         BasicAi::plaza_building_item(&g, 0, city),
@@ -3588,6 +3635,10 @@ fn plaza_serves_the_scientist_takes_the_hall_then_the_agency() {
     g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
     let city = g.player_city_ids(0)[0];
     g.players[0].civics.insert(crate::name!("state_workforce"));
+    // Its buildings wait for a government of their tier.
+    g.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     let site = g.cities[&city]
         .owned_tiles
         .iter()
@@ -5881,7 +5932,9 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     game.apply(0, &Action::FoundCity { unit: settler })
         .expect("the clear home tile is a legal capital");
     let contact = *ray.last().expect("twenty-tile ray");
-    game.cities.get_mut(&minor_city).unwrap().pos = contact;
+    let city = game.cities.get_mut(&minor_city).unwrap();
+    city.pos = contact;
+    city.owned_tiles = vec![contact];
     game.map.tiles.get_mut(&contact).unwrap().owner_city = Some(minor_city);
     for player in game.players.iter_mut() {
         player.met.clear();
@@ -6989,7 +7042,7 @@ fn wounded_units_withdraw_and_finish_recovering_before_rejoining() {
 ///
 /// The Archer is the whole point. Its shot at a Warrior on 50 hit points
 /// is worth about 45 on the average — survivable, and so not a lethal
-/// pool — while `game::damage` rolls it at `uniform(0.8, 1.2)`, which
+/// pool — while the top of `game::damage`'s roll, a fifth above it,
 /// kills outright. Returns `(game, our Warrior, its tile, the city)`.
 fn a_warrior_under_one_archer() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(2, 20, 14, 91_484, 80, 0, false);

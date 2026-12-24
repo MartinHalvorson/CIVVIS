@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Native combat text calibrates Deity without rewriting the raw XML formula."""
+"""Native combat text calibrates Prince to Deity without rewriting the raw XML formula."""
 import copy
 import json
 from pathlib import Path
@@ -25,7 +25,7 @@ class NativeDeityCombat(unittest.TestCase):
 
     def test_other_rungs_and_modifiers_keep_their_raw_projection(self):
         for rung in LADDER:
-            if rung != 'DIFFICULTY_DEITY':
+            if rung not in audit.NATIVE_COMBAT_RUNGS:
                 self.assertEqual(
                     audit.projected_handicap_amount(MODIFIER, ARGUMENT, LADDER, rung),
                     audit.handicap_amount(ARGUMENT, LADDER, rung))
@@ -49,14 +49,32 @@ class NativeDeityCombat(unittest.TestCase):
             'Difficulties': [{'DifficultyType': rung} for rung in LADDER],
             'Modifiers': [{'ModifierId': MODIFIER}],
             'ModifierArguments': [copy.deepcopy(ARGUMENT)],
+            'TraitModifiers': [{'TraitType': audit.MAJOR_CIV_TRAIT, 'ModifierId': MODIFIER}],
         }
         for table, values in rows.items():
             db.tables[table] = {(i,): row for i, row in enumerate(values)}
         projected = audit.project_difficulties(db)
         self.assertEqual(projected['deity']['ai_combat_strength'], 4)
         for rung in LADDER[:-1]:
+            expected = (audit.NATIVE_COMBAT_RUNGS[rung] if rung in audit.NATIVE_COMBAT_RUNGS
+                        else audit.handicap_amount(ARGUMENT, LADDER, rung))
             self.assertEqual(projected[rung.removeprefix('DIFFICULTY_').lower()]['ai_combat_strength'],
-                             audit.handicap_amount(ARGUMENT, LADDER, rung))
+                             expected)
+
+    def test_every_logged_rung_names_its_steps_above_prince(self):
+        evidence = json.loads(
+            (ROOT / 'docs/fidelity/native-difficulty-combat-2026-12-23.json').read_text())
+        amounts = audit.NATIVE_COMBAT_RUNGS
+        self.assertEqual(set(evidence['rungs']), set(amounts))
+        for rung, amount in amounts.items():
+            seen = evidence['rungs'][rung]
+            self.assertEqual(list(seen['readings']), [f'+{amount}'])
+            self.assertGreater(seen['readings'][f'+{amount}'], 500)
+            self.assertGreaterEqual(len(seen['runs']), 4)
+            for sample in seen['samples']:
+                text = sample['preview'][sample['side'] + '_modifier_text']['PREVIEW_TEXT_MODIFIER']
+                self.assertTrue(any(line.startswith(f'+{amount} ') and 'due to difficulty' in line
+                                    for line in text))
 
     def test_captured_native_text_and_totals_support_the_component(self):
         evidence = json.loads((ROOT / 'docs/fidelity/native-deity-combat-2026-11-05.json').read_text())
@@ -89,9 +107,8 @@ class NativeDeityCombat(unittest.TestCase):
         result = {'table': 'Difficulties', 'compared': 8, 'divergences': [],
                   'waived': 0, 'only_ours': [], 'only_theirs': []}
         report = audit.report([result], Path('/reference'))
-        self.assertIn('native +4 readback', report)
-        self.assertIn('raw XML projection is 3', report)
-        self.assertIn('Other combat rungs remain uncalibrated', report)
+        self.assertIn('native readbacks of +0 to +4', report)
+        self.assertIn('raw XML projection is one lower at each', report)
 
 
 if __name__ == '__main__':

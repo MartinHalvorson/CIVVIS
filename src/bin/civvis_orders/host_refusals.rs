@@ -45,6 +45,12 @@ pub(super) struct HostUnitOrderKey {
     pub(super) builder_charges: Option<i32>,
 }
 
+struct SameTurnBuilderWork {
+    frame: u32,
+    site: Option<(i32, i32)>,
+    verb: String,
+}
+
 enum ProductionFocus {
     Requested,
     Starved,
@@ -66,6 +72,15 @@ pub(super) struct HostMoveRefusals {
     /// consumed rather than a new route decision.
     pub(super) same_turn_orders:
         std::collections::BTreeMap<i64, std::collections::BTreeSet<HostUnitOrderKey>>,
+    /// Turn-ending Builder work operations (`IMPROVE:*`, `REMOVE_FEATURE`,
+    /// `HARVEST_RESOURCE`, `PLANT_FOREST`, `CLEAR_CONTAMINATION`, `EXCAVATE`,
+    /// `DESIGNATE_PARK`) already issued this turn (`(site, verb)`). In Civ VI
+    /// (`Base/Assets/Gameplay/Data/UnitOperations.xml`), these consume all
+    /// remaining movement; if an intermediate replan frame fires while the
+    /// queued work order is still pending behind its walk, a fresh `MOVE_TO`
+    /// only hits `move_unit_spent` / `move_no_moves_this_turn`. Cleared if the
+    /// host explicitly reports refusing that site/verb.
+    same_turn_builder_work: std::collections::BTreeMap<i64, SameTurnBuilderWork>,
     /// `MOVE_TO`s sent this turn onto a plot another of our units stood on,
     /// with the plot each was sent from. The host silently drops such a
     /// request while the occupant is still there, even when the occupant was
@@ -78,7 +93,7 @@ pub(super) struct HostMoveRefusals {
     /// `sell`/`buy` in a later frame therefore cannot be a new deal request.
     same_turn_deal_orders: std::collections::BTreeSet<i64>,
     /// `CivvisMuseumSwaps.lastTurn` allows at most one Great Work transfer
-    /// (`museum_swap` or `palace_rehang`) per turn across all replan frames.
+    /// per turn across all replan frames, including an evacuation.
     same_turn_museum_swap_sent: bool,
     /// A release on the opening board can reflect changes since last turn.
     /// Only a focus tried and released in this turn tests today's workers.
@@ -165,6 +180,7 @@ impl HostMoveRefusals {
         if self.same_turn != Some(state.turn) {
             self.same_turn = Some(state.turn);
             self.same_turn_orders.clear();
+            self.same_turn_builder_work.clear();
             self.same_turn_chained_moves.clear();
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
@@ -195,6 +211,10 @@ impl HostMoveRefusals {
         });
         let frame = state.frame;
         let mut dropped = before - orders.len();
+        let mut planned_move_dest: std::collections::BTreeMap<i64, (i32, i32)> =
+            std::collections::BTreeMap::new();
+        let mut suppressed_move_units: std::collections::BTreeSet<i64> =
+            std::collections::BTreeSet::new();
         orders.retain(|order| {
             if order.kind == "produce" {
                 if let (Some(city), Some(verb)) = (order.subject, order.verb.as_deref()) {
@@ -252,6 +272,21 @@ impl HostMoveRefusals {
                 return true;
             };
             if order.kind == "unit"
+                && frame > 0
+                && self.same_turn_builder_work.get(&unit).is_some_and(|work| {
+                    work.frame < frame
+                        && !builder_work_was_refused(state, unit, work.site, &work.verb)
+                })
+                && (matches!(verb, "MOVE_TO" | "CAPTURE" | "FORTIFY" | "SWAP")
+                    || is_turn_ending_builder_work(verb))
+            {
+                if verb == "MOVE_TO" {
+                    suppressed_move_units.insert(unit);
+                }
+                dropped += 1;
+                return false;
+            }
+            if order.kind == "unit"
                 && matches!(
                     verb,
                     "MOVE_TO"
@@ -286,12 +321,79 @@ impl HostMoveRefusals {
                     && duplicate
                     && self.release_chained_move(unit, order.pos, state);
                 if (frame > 0 || district) && duplicate && !retry {
+                    if verb == "MOVE_TO" {
+                        suppressed_move_units.insert(unit);
+                    }
                     dropped += 1;
                     return false;
                 }
+                if verb == "MOVE_TO" {
+                    suppressed_move_units.remove(&unit);
+                    if let Some(dest) = order.pos {
+                        planned_move_dest.insert(unit, dest);
+                    }
+                }
+            } else if order.kind == "unit"
+                && matches!(
+                    verb,
+                    "SPREAD_RELIGION"
+                        | "CONDEMN_HERETIC"
+                        | "RELIGIOUS_HEAL"
+                        | "REMOVE_HERESY"
+                        | "LAUNCH_INQUISITION"
+                        | "CONVERT_BARBARIANS"
+                )
+            {
+                // Parameterless turn-ending operations (`UnitOperations.xml:104`
+                // `SPREAD_RELIGION`, `UnitCommands.xml:47` `CONDEMN_HERETIC`,
+                // etc.) act on the tile the unit stands on or walks onto in this
+                // frame. Re-sending them on a later replan frame for the same
+                // effective site — or after their preceding `MOVE_TO` was just
+                // suppressed — only hits `cannot_SPREAD_RELIGION` / `unit_gone`
+                // or cancels an in-flight `CONDEMN_HERETIC` ledger witness. A
+                // fresh `MOVE_TO` to a different plot stays eligible.
+                if suppressed_move_units.contains(&unit) {
+                    dropped += 1;
+                    return false;
+                }
+                let site = order
+                    .pos
+                    .or_else(|| planned_move_dest.get(&unit).copied())
+                    .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
+                let key = HostUnitOrderKey {
+                    verb: verb.to_string(),
+                    pos: site,
+                    builder_charges: None,
+                };
+                let seen = self.same_turn_orders.entry(unit).or_default();
+                let duplicate = !seen.insert(key);
+                if frame > 0 && duplicate {
+                    dropped += 1;
+                    return false;
+                }
+            } else if order.kind == "unit" && is_turn_ending_builder_work(verb) {
+                if suppressed_move_units.contains(&unit) {
+                    dropped += 1;
+                    return false;
+                }
+                let site = order
+                    .pos
+                    .or_else(|| planned_move_dest.get(&unit).copied())
+                    .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
+                self.same_turn_builder_work.insert(
+                    unit,
+                    SameTurnBuilderWork {
+                        frame,
+                        site,
+                        verb: verb.to_string(),
+                    },
+                );
             }
 
-            if matches!(order.kind, "museum_swap" | "palace_rehang") {
+            if matches!(
+                order.kind,
+                "writing_evacuation" | "museum_swap" | "palace_rehang"
+            ) {
                 if self.same_turn_museum_swap_sent {
                     dropped += 1;
                     return false;
@@ -850,6 +952,65 @@ impl HostOrderRefusals {
         }
     }
 
+    /// Recover a city shot that the final refusal filter would discard.
+    /// Use the observed board and leave the rest of the volley intact.
+    /// Replanning the volley displaced a recorded Archer kill on turn 63
+    /// of civvis-t12-20261222T105623Z. Never claim a target another
+    /// order is using, or choose between competing targets here.
+    pub(super) fn retarget_city_strikes(
+        &self,
+        board: &mirror::LiveMirror,
+        state: &mirror::StateSnapshot,
+        orders: &mut [Order],
+    ) -> usize {
+        let held = |order: &Order| {
+            order.kind == "city_strike"
+                && order.verb.is_none()
+                && order.pos.is_some()
+                && self.withheld(order, state.turn).is_some()
+        };
+        if !orders.iter().any(held) {
+            return 0;
+        }
+        let legal = board
+            .game
+            .legal_actions_within(0, civvis::game::ActionFamilies::CORE);
+        let mut count = 0;
+        for i in 0..orders.len() {
+            let order = &orders[i];
+            if !held(order) {
+                continue;
+            }
+            let Some(&city) = order.subject.and_then(|id| board.cid_of.get(&id)) else {
+                continue;
+            };
+            let mut unclaimed = legal
+                .iter()
+                .filter(
+                    |action| matches!(action, Action::CityStrike { city: id, .. } if *id == city),
+                )
+                .filter_map(|action| translate(action, board, state))
+                .filter(|shot| {
+                    !held(shot)
+                        && !orders.iter().any(|other| {
+                            matches!(
+                                other.kind,
+                                "unit"
+                                    | "city_strike"
+                                    | "district_strike"
+                                    | "encampment_strike"
+                                    | "wmd_strike"
+                            ) && other.pos == shot.pos
+                        })
+                });
+            if let (Some(shot), None) = (unclaimed.next(), unclaimed.next()) {
+                orders[i] = shot;
+                count += 1;
+            }
+        }
+        count
+    }
+
     /// Why this order is withheld, if it is.
     pub(super) fn withheld(&self, order: &Order, turn: u32) -> Option<&str> {
         let identity = (
@@ -963,12 +1124,61 @@ pub(super) fn defer_host_peace_retries(
 }
 
 #[cfg(test)]
+#[path = "host_refusals/tests.rs"]
+mod city_strike_tests;
+
+#[cfg(test)]
 #[path = "host_refusals/prophet_tests.rs"]
 mod prophet_tests;
 
 #[cfg(test)]
 mod museum_swap_tests {
     use super::*;
+
+    #[test]
+    fn writing_evacuation_shares_the_turn_with_art_and_palace_moves() {
+        let mut refusals = HostMoveRefusals::default();
+        let mut ours = std::collections::BTreeMap::new();
+        let mut state = civvis::mirror::StateSnapshot {
+            turn: 191,
+            ..Default::default()
+        };
+        let transfer = |kind, city| Order {
+            kind,
+            subject: Some(10),
+            verb: Some("GREATWORK_A".to_string()),
+            pos: Some((city, 0)),
+        };
+        let mut batch = vec![
+            transfer("writing_evacuation", 20),
+            transfer("writing_evacuation", 30),
+            transfer("palace_rehang", 40),
+            transfer("museum_swap", 50),
+        ];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut batch, &state, &mut ours),
+            3
+        );
+        assert_eq!(batch[0].kind, "writing_evacuation");
+        assert_eq!(batch[0].pos, Some((20, 0)));
+        state.frame = 1;
+        let mut later = vec![transfer("writing_evacuation", 30)];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut later, &state, &mut ours),
+            1
+        );
+        state.turn += 1;
+        state.frame = 0;
+        let mut next = vec![
+            transfer("museum_swap", 50),
+            transfer("writing_evacuation", 20),
+        ];
+        assert_eq!(
+            refusals.suppress_same_turn_replays(&mut next, &state, &mut ours),
+            1
+        );
+        assert_eq!(next[0].kind, "museum_swap");
+    }
 
     #[test]
     fn suppress_same_turn_replays_caps_museum_transfers_to_one_per_turn() {
@@ -1031,6 +1241,44 @@ mod museum_swap_tests {
         assert_eq!(dropped_next, 0);
         assert_eq!(next_turn.len(), 1);
     }
+}
+
+/// Builder work operations that consume all remaining movement in Civ VI
+/// (`Base/Assets/Gameplay/Data/UnitOperations.xml`).
+fn is_turn_ending_builder_work(verb: &str) -> bool {
+    verb.starts_with("IMPROVE:")
+        || matches!(
+            verb,
+            "REMOVE_FEATURE"
+                | "HARVEST_RESOURCE"
+                | "PLANT_FOREST"
+                | "CLEAR_CONTAMINATION"
+                | "EXCAVATE"
+                | "DESIGNATE_PARK"
+        )
+}
+
+/// Whether the host explicitly reported refusing this same-turn Builder work
+/// operation, freeing the Builder to move or try another job on a later frame.
+fn builder_work_was_refused(
+    state: &civvis::mirror::StateSnapshot,
+    unit: i64,
+    site: Option<(i32, i32)>,
+    verb: &str,
+) -> bool {
+    let Some(offset) = site else {
+        return false;
+    };
+    if let Some(kind) = verb.strip_prefix("IMPROVE:") {
+        let axial = civvis::hex::offset_to_axial(offset.0, offset.1);
+        return state.refused_improves.contains(&axial)
+            || state
+                .refused_improvement_names
+                .get(&axial)
+                .is_some_and(|names| names.iter().any(|name| civ6_improvement_type(name) == kind));
+    }
+    civvis::mirror::BuilderWorkVerb::from_wire(verb)
+        .is_some_and(|op| state.refused_builder_sites.contains(&(unit, offset, op)))
 }
 
 /// Lugudunon, turn 151: the governor moved the city from +9 Food to −2,

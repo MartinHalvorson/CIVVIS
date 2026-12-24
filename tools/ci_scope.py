@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Classify a pull-request diff for CIVVIS's fast validation lane.
 
-Only documentation, repository tooling, top-level Markdown, and the workflow
-file of an experiment that is never merged are allowed to skip Rust
-compilation.  Every other path defaults to the full Rust suite.  The
+Only documentation, repository tooling, the published site, top-level
+Markdown, and the workflow file of an experiment that is never merged are
+allowed to skip Rust compilation.  Every other path defaults to the full Rust suite.  The
 allowlist is deliberately narrow: a new kind of tracked file must pay for the
 full suite until somebody has explicitly shown that it cannot affect the Rust
 artifact.
@@ -16,6 +16,7 @@ The workflow consumes the one-line output through ``GITHUB_OUTPUT``:
 from __future__ import annotations
 
 import argparse
+import posixpath
 import re
 import sys
 from collections.abc import Iterable
@@ -26,7 +27,25 @@ from collections.abc import Iterable
 # lane.  These are therefore safe *candidates* for omitting only Rust's clean
 # compilation and nextest run.  Everything outside this small set is fail-closed
 # into the Rust suite.
-FAST_PREFIXES = ("docs/", "tools/")
+#
+# ``beta/`` is the published site: its pages, the scripts that fill them and
+# their tests, which `published-build` runs on every pull request, this lane
+# or not (`beta/run_tests.py`). Until 2026-12-23 a word on a page ran the
+# Rust suite, 1,530 s of runner time, because tests of the server read the
+# pages; what they held is in `beta/site_pages_test.py` now.
+FAST_PREFIXES = ("docs/", "tools/", "beta/")
+
+# The two files of ``beta/`` that Rust still reads: the shim, which stands in
+# for the server in the browser, and the router. `tools/test_ci_scope_site.py`
+# reads every Rust source and fails unless this is exactly that list.
+SITE_FILES_RUST_READS = frozenset(("beta/_worker.js", "beta/shim.js"))
+
+# The records the site's charts are drawn from that are kept in the tree. The
+# rest of ``data/`` is the game's rules and the engine's own files, so each
+# folder and file is spelled out. The same test fails when a Rust source
+# names one.
+SITE_DATA = ("data/interpretability/", "data/performance/", "data/research/")
+SITE_DATA_FILES = frozenset(("data/chronology.json", "data/tournaments.json"))
 
 # ★ A workflow that exists to measure something on a runner, on a draft pull
 # request that is closed with its figures and never merged
@@ -59,7 +78,10 @@ def is_fast_path(path: str) -> bool:
     ):
         return False
     if normalized.startswith(FAST_PREFIXES):
-        return True
+        return posixpath.normpath(normalized) not in SITE_FILES_RUST_READS
+    # Only as Git spells it: `data/research/../rules.json` is refused above.
+    if normalized.startswith(SITE_DATA) or normalized in SITE_DATA_FILES:
+        return normalized.endswith(".json")
     if EXPERIMENT_WORKFLOW.fullmatch(normalized):
         return True
     return "/" not in normalized and normalized.endswith(".md")

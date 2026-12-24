@@ -231,6 +231,22 @@ impl AdvancedAi {
         if self.improvement_upgrades_count && owner.is_some() {
             yields.add(tree_yields);
         }
+        // A unique improvement's neighbours, river, civics and Appeal, which
+        // its printed yields leave out: a Terrace Farm is 1 Food there and 5
+        // beside four Mountains.
+        if self.unique_improvements_at_their_pay && spec.unique_to.is_some() {
+            yields.add(g.unique_improvement_clauses(
+                owner.unwrap_or(pid),
+                pos,
+                Name::new(improvement),
+            ));
+        }
+        // Canada's 2 more on Tundra and Snow, as the tile will pay it.
+        if let Some(owner) = owner {
+            yields.add(g.last_best_west_yields(owner, tile.terrain, Name::new(improvement)));
+            // Nubia's Mines, the Khmer's and the Maya's Farms.
+            yields.add(g.leader_land_job_yields(owner, pos, Name::new(improvement)));
+        }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
         // See `advanced/korea_mines_beside_the_seowon.rs`.
@@ -811,6 +827,11 @@ impl AdvancedAi {
                 return acted;
             }
         }
+        // A City Center under fallout builds nothing until it is cleaned. See
+        // `advanced/clean_the_city_center.rs`.
+        if let Some(acted) = self.clean_the_city_center_step(g, pid, uid) {
+            return acted;
+        }
         // Keep a native Science launch's consumable crew for its space
         // projects. A vacant pad does not turn a festival into a launch.
         let reserves_space_crew = self.native_science_reserves_project_builders(g, pid)
@@ -901,6 +922,11 @@ impl AdvancedAi {
             return g
                 .apply(pid, &Action::RepairImprovement { unit: uid })
                 .is_ok();
+        }
+        // `production-first`: the opening's own round of jobs. `None` with the
+        // gene off. See `advanced/production_first/crews.rs`.
+        if let Some(acted) = self.production_first_builder_step(g, pid, uid) {
+            return acted;
         }
         let mut here = self.worthwhile_improvements(g, pid, current, strategy);
         let here_shortfall =

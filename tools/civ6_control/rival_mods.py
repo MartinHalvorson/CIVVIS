@@ -238,6 +238,29 @@ def parse_names(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
     return names
 
 
+def parse_opponents(raw: "str | list[str] | tuple[str, ...] | None") -> list[str]:
+    """`parse_names`, which also takes our own mod: `civvis-ai-fix`, or
+    `civvis-ai-fix-trial` for this checkout's build before it is published.
+
+    Operator 2026-12-22, verbatim: "Let's run single player games using the new
+    mod. As in - use our typical computer control process to play as the "Human"
+    player. We can go up against 5 CIVVIS AIs (but really it will be 6 CIVVIS
+    AIs playing)." It plays alone: another AI mod beside it would leave no
+    telling which of the two steers a computer player.
+    """
+    if raw is None:
+        return []
+    parts = raw.split(",") if isinstance(raw, str) else list(raw)
+    names = {str(part).strip() for part in parts if str(part).strip()}
+    ours = sorted(names & {OWN_NAME, TRIAL_NAME})
+    others = parse_names(sorted(names.difference(ours)))
+    if not ours:
+        return others
+    if len(ours) + len(others) > 1:
+        raise ValueError(f"{ours[0]} plays alone, not beside {', '.join(ours[1:] + others)}")
+    return ours
+
+
 def home() -> Path:
     named = os.environ.get(HOME_ENV)
     return Path(named).expanduser() if named else Path.home() / "civvis-civ6-rival-mods"
@@ -260,6 +283,8 @@ def content_digest(root: Path) -> str:
 
 def problem(name: str) -> str | None:
     """Why `name` cannot be installed from this host, or None when it can."""
+    if name in (OWN_NAME, TRIAL_NAME):
+        return None  # Steam's copy, or this checkout's build (`sync`).
     mod = REGISTRY[name]
     root = source_dir(name)
     if not (root / mod.modinfo).is_file():
@@ -430,7 +455,8 @@ def own_subscribed(workshop_dirs: "list[Path] | None" = None) -> Path | None:
     return None
 
 
-def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False) -> bool:
+def sync(parent: Path, names: list[str], own: bool = False,
+         trial: "bool | str" = False) -> bool:
     """Make `parent` hold exactly the named rival mods; True when anything changed.
 
     Each named mod is copied from its fetched source into
@@ -442,7 +468,8 @@ def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False)
     keeps a copy on this host the game loads that one, and a second would be
     the same mod twice, so nothing is added: the game reports the build it
     played (`ai_fix_build`), which says whose files those were. `trial` adds
-    this checkout's build under its own ID, whatever Steam keeps.
+    this checkout's build under its own ID, whatever Steam keeps; `"levers"`
+    puts the lever screen (`rivals/levers.py`) there instead.
     """
     names = parse_names(names)
     for name in names:
@@ -464,7 +491,10 @@ def sync(parent: Path, names: list[str], own: bool = False, trial: bool = False)
         if name in (OWN_NAME, TRIAL_NAME):
             from civ6_control import rivals
 
-            payload = rivals.files() if name == OWN_NAME else rivals.trial_files()
+            if name == TRIAL_NAME and trial == "levers":
+                payload = rivals.levers.files(TRIAL_MOD_ID)
+            else:
+                payload = rivals.files() if name == OWN_NAME else rivals.trial_files()
             built = {rel: text.encode("utf-8") for rel, text in payload.items()}
             target = parent / folder
             if target.is_dir() and {path.name: path.read_bytes()
@@ -504,6 +534,14 @@ def installed_names(parent: Path) -> list[str]:
         return []
     return sorted(by_folder[folder.name] for folder in parent.iterdir()
                   if folder.name in by_folder)
+
+
+def label_for_ids(ids) -> str | None:
+    """What a page calls the AI of a game that reported these mod ids: the
+    mods' labels, or None for Firaxis' own AI. A trial build is our mod too."""
+    labels = {name: mod.label for name, mod in REGISTRY.items()}
+    labels[OWN_NAME] = labels[TRIAL_NAME] = "CIVVIS AI fix"
+    return " + ".join(sorted({labels[name] for name in names_for_ids(ids)})) or None
 
 
 def names_for_ids(ids) -> list[str]:

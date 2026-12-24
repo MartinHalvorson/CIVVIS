@@ -28,7 +28,12 @@ mod district_sites;
 mod districts;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
+pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
+mod great_mountains;
+mod last_best_west;
+mod leader_land;
 mod mining_civilizations;
+mod mother_russia;
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -42,6 +47,20 @@ mod rivers;
 /// routes. See `game/city/yield_sources.rs`.
 mod yield_sources;
 pub(crate) use yield_sources::BuildingYieldTable;
+/// What a leader's own trait pays a city. See `game/city/leader_yields.rs`.
+mod leader_yields;
+/// What a unique improvement would pay on a plot. See
+/// `game/city/unique_improvement_pay.rs`.
+mod unique_improvement_pay;
+
+#[cfg(test)]
+mod fight_strength_tests;
+
+/// What a City Center or an Encampment loses to its wounds: a tenth of a point
+/// for each hundredth of its health gone, ten at the most.
+pub(in crate::game) fn district_wounds(hp: i32, max: i32) -> f64 {
+    10.0 * (1.0 - f64::from(hp.clamp(0, max)) / f64::from(max))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 struct BuilderCandsTlsKey {
@@ -506,6 +525,7 @@ enum ImpYieldKind {
     IceHockeyRink,
     Kampung,
     Mission,
+    NubianPyramid,
     OpenAirMuseum,
     OutbackStation,
     Polder,
@@ -546,6 +566,7 @@ impl ImpYieldKind {
             "ice_hockey_rink" => Self::IceHockeyRink,
             "kampung" => Self::Kampung,
             "mission" => Self::Mission,
+            "nubian_pyramid" => Self::NubianPyramid,
             "open_air_museum" => Self::OpenAirMuseum,
             "outback_station" => Self::OutbackStation,
             "polder" => Self::Polder,
@@ -818,11 +839,13 @@ struct CivCityYields {
     city_science: f64,
     city_culture: f64,
     city_faith: f64,
+    science_pct: f64,
     happy_science_pct: f64,
     happy_production_pct: f64,
     has_platos_republic: bool,
     is_mali: bool,
     is_gaul: bool,
+    leader: Option<leader_yields::LeaderYields>,
 }
 
 /// ★ A pantheon's improvement bonus is a plot yield in Civilization VI: every
@@ -1674,9 +1697,10 @@ impl WorkedYieldTables {
                 has_platos_republic: spec.ability == "platos_republic",
                 is_mali: cname.as_str() == "Mali",
                 is_gaul: cname.as_str() == "Gaul",
+                leader: leader_yields::LeaderYields::of_civ(cname.as_str()),
                 ..CivCityYields::default()
             };
-            let mut any = c.has_platos_republic || c.is_mali || c.is_gaul;
+            let mut any = c.has_platos_republic || c.is_mali || c.is_gaul || c.leader.is_some();
             if !spec.effects.is_empty() {
                 for (key, value) in spec.effects.iter_named() {
                     if key == names.city_food {
@@ -1696,6 +1720,9 @@ impl WorkedYieldTables {
                         any = true;
                     } else if key == names.city_faith {
                         c.city_faith = value;
+                        any = true;
+                    } else if key == names.science_pct {
+                        c.science_pct = value;
                         any = true;
                     } else if key == names.happy_science_pct {
                         c.happy_science_pct = value;
@@ -2203,6 +2230,10 @@ pub(super) struct CityTileYieldContext {
     has_empire_marsh_or_lake_wonder: bool,
     has_any_city_tile_bonus: bool,
     plain_land_has_bonus: bool,
+    mother_russia: bool,
+    last_best_west: bool,
+    great_mountains: bool,
+    leader_land: Option<leader_land::LeaderLand>,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -2221,6 +2252,22 @@ pub(super) struct CityTileYieldContext {
     city_tundra_production: f64,
     city_tundra_culture: f64,
     city_mine_quarry_production: f64,
+}
+
+impl City {
+    /// Its Wonders that pay: every one it has but those in `ruined`.
+    #[inline]
+    pub(crate) fn working_wonders(&self) -> impl Iterator<Item = (&Name, &Pos)> {
+        let whole = self.ruined.is_empty();
+        self.wonders
+            .iter()
+            .filter(move |(wonder, _)| whole || !self.ruined.contains(*wonder))
+    }
+
+    #[inline]
+    pub(crate) fn wonder_works(&self, wonder: &Name) -> bool {
+        self.wonders.contains_key(wonder) && !self.ruined.contains(wonder)
+    }
 }
 
 impl Game {
@@ -2322,13 +2369,23 @@ impl Game {
         }
     }
 
-    /// Prefer a visible native city ranged strength. Otherwise use the owner
-    /// history/model, with the base-three fallback when no ranged unit is known.
+    /// The strength a city strikes with: the one it prints, less its wounds
+    /// (`docs/FIDELITY.md`, "The strength a city strikes with").
     pub fn city_ranged_strength(&self, cid: u32) -> f64 {
-        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
-            return *strength;
-        }
+        let hp = self.cities[&cid].hp;
+        (self.city_printed_ranged_strength(cid) - district_wounds(hp, 200)).max(0.0)
+    }
+
+    /// The ranged strength a city or its Encampment starts from, wounds aside.
+    /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
+    /// the owner history/model, with the base-three fallback when no ranged
+    /// unit is known.
+    pub(in crate::game) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
         let owner = self.cities[&cid].owner;
+        let cards = self.policy_effect(owner, crate::name!("city_ranged"));
+        if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {
+            return *strength + cards;
+        }
         let current = self
             .units
             .values()
@@ -2341,10 +2398,25 @@ impl Game {
             .map(|v| *v as f64)
             .unwrap_or(current)
             .max(3.0);
-        base + self.policy_effect(owner, crate::name!("city_ranged"))
+        base + cards
     }
 
+    /// The strength a city defends with: the one on its banner, the ground it
+    /// stands on and its owner's difficulty bonus, less its wounds. The host
+    /// adds these three to a blow and prints none of them on the banner
+    /// (`docs/FIDELITY.md`, "The strength a city fights with").
     pub fn city_strength(&self, cid: u32) -> f64 {
+        let city = &self.cities[&cid];
+        (self.city_banner_strength(cid)
+            + self.tile_defense_bonus(city.pos)
+            + self.handicap_combat_strength(city.owner)
+            - district_wounds(city.hp, 200))
+        .max(0.0)
+    }
+
+    /// The strength on a city's banner: the host's own figure where the board
+    /// carries it, and the host's sum otherwise.
+    pub(crate) fn city_banner_strength(&self, cid: u32) -> f64 {
         if !self.observed_city_strength.is_empty() {
             if let Some(strength) = self.observed_city_strength.get(&cid) {
                 return strength.max(0.0);
@@ -2354,27 +2426,7 @@ impl Game {
         let owner = city.owner;
         let player = &self.players[owner];
         let city_state_bonus = self.city_state_envoy_strength(owner);
-        let strongest_built = player
-            .counters
-            .get("strongest_unit_built")
-            .map(|v| *v as f64)
-            .unwrap_or_else(|| {
-                self.units
-                    .values()
-                    .filter(|u| u.owner == owner)
-                    .map(|u| self.rules.units[u.kind].strength)
-                    .fold(20.0, f64::max)
-            });
-        let garrison = self
-            .unit_ids_at(city.pos)
-            .iter()
-            .filter_map(|id| {
-                let u = &self.units[id];
-                (u.owner == owner && self.rules.units[u.kind].class == "military")
-                    .then(|| self.unit_unembarked_strength(u) - city_state_bonus)
-            })
-            .fold(0.0, f64::max);
-        let mut s = (strongest_built - 10.0).max(garrison).max(10.0);
+        let mut s = self.militia_or_garrison_strength(owner, city.pos);
         if city.wall_hp > 0 {
             // +3 combat strength per standing wall level (Civ 6)
             s += 3.0
@@ -2385,7 +2437,6 @@ impl Game {
                     .count() as f64;
         }
         s += 2.0 * self.city_defense_district_count(city) as f64;
-        s += self.tile_defense_bonus(city.pos);
         if self.city_has_palace(city) {
             s += 3.0;
         }
@@ -2399,8 +2450,36 @@ impl Game {
             s += self.governor_effect(owner, city.id, crate::name!("garrison_strength"));
         }
         s += city_state_bonus;
-        let damaged_penalty = (10.0 - city.hp.clamp(0, 200) as f64 / 20.0).round();
-        (s - damaged_penalty).max(0.0)
+        s.max(0.0)
+    }
+
+    /// Who holds a City Center or an Encampment: ten less than the strongest
+    /// unit its owner ever built, or the unit standing in it if that is more.
+    /// A garrison counts its own strength and its corps or army's, less its
+    /// wounds; what it would add in a fight of its own does not count.
+    pub(in crate::game) fn militia_or_garrison_strength(&self, owner: usize, pos: Pos) -> f64 {
+        let strongest_built = self.players[owner]
+            .counters
+            .get("strongest_unit_built")
+            .map(|v| *v as f64)
+            .unwrap_or_else(|| {
+                self.units
+                    .values()
+                    .filter(|u| u.owner == owner)
+                    .map(|u| self.rules.units[u.kind].strength)
+                    .fold(20.0, f64::max)
+            });
+        let garrison = self
+            .unit_ids_at(pos)
+            .iter()
+            .filter_map(|id| {
+                let u = &self.units[id];
+                let spec = &self.rules.units[u.kind];
+                (u.owner == owner && spec.class == "military")
+                    .then(|| spec.strength + self.unit_formation_bonus(u) - wounded_penalty(u.hp))
+            })
+            .fold(0.0, f64::max);
+        (strongest_built - 10.0).max(garrison).max(10.0)
     }
 
     /// A city cannot heal when every adjacent passable tile is occupied by a
@@ -2412,7 +2491,8 @@ impl Game {
             && self.district_under_siege(city.owner, city.pos)
     }
 
-    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+    /// The city that holds `pid`'s Palace.
+    pub(super) fn home_capital(&self, pid: usize) -> Option<&City> {
         self.observed_city_palaces
             .iter()
             .filter(|(_, current)| **current)
@@ -2425,6 +2505,10 @@ impl Game {
                         && city.original_owner == pid
                 })
             })
+    }
+
+    pub(super) fn home_continent(&self, pid: usize) -> Option<usize> {
+        self.home_capital(pid)
             .and_then(|city| self.map.get(city.pos))
             .and_then(|tile| tile.continent)
     }
@@ -3097,7 +3181,7 @@ impl Game {
         if !city.wonders.is_empty() {
             let w_slots = &tables.wonder_tile_yield_slot;
             let w_entries = &tables.wonder_tile_yield_entries;
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 let Some(slot) = w_slots.get(wonder.id() as usize).copied().flatten() else {
                     continue;
                 };
@@ -3119,7 +3203,15 @@ impl Game {
                 ctx.city_mine_quarry_production += e.city_mine_quarry_production;
             }
         }
+        ctx.mother_russia = self.has_mother_russia(pid);
+        ctx.last_best_west = self.has_last_best_west(pid);
+        ctx.great_mountains = self.has_great_mountains(pid);
+        ctx.leader_land = self.leader_land(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
+            || ctx.mother_russia
+            || ctx.last_best_west
+            || ctx.great_mountains
+            || ctx.leader_land.is_some()
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -3129,6 +3221,8 @@ impl Game {
             || ctx.has_empire_marsh_or_lake_wonder
             || ctx.has_wonder_tile_effects;
         ctx.plain_land_has_bonus = ctx.breathtaking_faith.to_bits() != 0
+            || ctx.mother_russia
+            || ctx.great_mountains
             || ctx.fresh_water_tile_food != 0.0
             || ctx.has_active_preserve
             || ctx.has_wonder_tile_effects;
@@ -3772,6 +3866,7 @@ impl Game {
                 | ImpYieldKind::IceHockeyRink
                 | ImpYieldKind::Kampung
                 | ImpYieldKind::Mission
+                | ImpYieldKind::NubianPyramid
                 | ImpYieldKind::OpenAirMuseum
                 | ImpYieldKind::OutbackStation
                 | ImpYieldKind::Polder
@@ -3834,13 +3929,7 @@ impl Game {
         }
         if !tile.pillaged {
             if let Some(improvement) = tile.improvement {
-                if let Some((science, culture, gold, faith)) = tables.imp_appeal(improvement) {
-                    let appeal = self.tile_appeal(pos).max(0) as f64;
-                    yields.science += science / 100.0 * if science == 0.0 { 0.0 } else { appeal };
-                    yields.culture += culture / 100.0 * if culture == 0.0 { 0.0 } else { appeal };
-                    yields.gold += gold * if gold == 0.0 { 0.0 } else { appeal };
-                    yields.faith += faith * if faith == 0.0 { 0.0 } else { appeal };
-                }
+                self.add_improvement_appeal_yields(tables, pos, improvement, &mut yields);
             }
         }
 
@@ -4029,6 +4118,21 @@ impl Game {
                     yields.production += ctx.city_mine_quarry_production;
                 }
             }
+            if ctx.mother_russia {
+                Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+            }
+            if let (true, false, Some(imp)) = (ctx.last_best_west, tile.pillaged, tile.improvement)
+            {
+                yields.add(Self::last_best_west_plot(tile.terrain, imp));
+            }
+            if let (Some(land), false, Some(imp)) =
+                (ctx.leader_land, tile.pillaged, tile.improvement)
+            {
+                yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
+            }
+            if ctx.great_mountains {
+                self.add_great_mountains_plot(pos, tile, &mut yields);
+            }
             return yields;
         }
 
@@ -4054,6 +4158,16 @@ impl Game {
             adjacent_preserve,
             &mut yields,
         );
+        if self.has_mother_russia(pid) {
+            Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+        }
+        if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
+            yields.add(self.last_best_west_yields(pid, tile.terrain, imp));
+            yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
+        }
+        if self.has_great_mountains(pid) {
+            self.add_great_mountains_plot(pos, tile, &mut yields);
+        }
         yields
     }
 
@@ -4221,6 +4335,7 @@ impl Game {
                         .unwrap_or(0.0);
                 }
             }
+            ImpYieldKind::NubianPyramid => self.add_nubian_pyramid_districts(pos, yields),
             ImpYieldKind::Sphinx => {
                 let effects = &self.rules.improvements["sphinx"].effects;
                 yields.culture += self.tree_effect(pid, crate::name!("sphinx_culture"));
@@ -5186,9 +5301,8 @@ impl Game {
         }
         if !city.wonders.is_empty() {
             let city_wonder_effect = |effect: Name| {
-                city.wonders
-                    .keys()
-                    .map(|wonder| {
+                city.working_wonders()
+                    .map(|(wonder, _)| {
                         self.rules.wonders[wonder]
                             .effects
                             .get_name(effect)
@@ -6755,7 +6869,7 @@ impl Game {
     #[inline(never)]
     fn add_city_wonders_non_regional_yields(&self, city: &City, ys: &mut Yields) {
         let tables = worked_yield_tables(&self.rules);
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(wy) = tables.wonder_non_regional_yield(wonder) {
                 ys.add(wy);
             } else if (wonder.id() as usize) >= tables.wonder_non_regional_slot.len() {
@@ -6823,15 +6937,16 @@ impl Game {
             }
             if city.buildings.contains(&names.art_museum)
                 || city.buildings.contains(&names.archaeological_museum)
+                || self.players[city.owner]
+                    .great_work_pieces
+                    .iter()
+                    .any(|piece| piece.doubles_tourism)
             {
-                let pieces = self.housed_great_work_pieces(city.owner);
-                let (_, theming_culture, _) = self.city_theming(
-                    city.owner,
-                    cid,
-                    pieces.get(&cid).map(Vec::as_slice).unwrap_or(&[]),
-                );
-                ys.culture += theming_culture;
+                if let Some(pieces) = self.housed_great_work_pieces(city.owner).get(&cid) {
+                    ys.culture += self.great_work_extras(city.owner, cid, pieces).culture;
+                }
             }
+            ys.add(self.leader_great_work_yields(city.owner, cid, works));
         }
     }
 
@@ -7166,6 +7281,7 @@ impl Game {
             if route.owner != city.owner {
                 iys.gold += city.great_person_foreign_route_gold;
             }
+            iys.add(self.leader_route_gift(route.owner, city));
         }
         (
             has_outgoing_route,
@@ -7246,13 +7362,15 @@ impl Game {
                 {
                     continue;
                 }
-                if is_shrine {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += shrine_food;
+                // Choral Music pays a flat 2 for a Shrine and 4 for a Temple,
+                // so a Prasat's 6 Faith earns the Temple's 4.
+                let (family, food) = if is_shrine {
+                    (names.shrine, shrine_food)
                 } else {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += temple_food;
-                }
+                    (names.temple, temple_food)
+                };
+                ys.culture += self.rules.buildings[&family].yields.faith * choral_music;
+                ys.food += food;
             }
         }
         if need_wonders && wonder_faith > 0.0 {
@@ -7500,7 +7618,7 @@ impl Game {
         let mut local_sci = 0.0;
         let mut local_cul = 0.0;
         let mut local_faith = 0.0;
-        for &wonder in city.wonders.keys() {
+        for (&wonder, _) in city.working_wonders() {
             if let Some(row) = tables.wonder_local_pct_of(wonder) {
                 local_prod += row[0];
                 local_sci += row[1];
@@ -7543,11 +7661,7 @@ impl Game {
                 .cities
                 .values()
                 .filter(|source| source.owner == city.owner)
-                .find(|source| {
-                    source
-                        .wonders
-                        .contains_key(&names.amundsen_scott_research_station)
-                })
+                .find(|source| source.wonder_works(&names.amundsen_scott_research_station))
             {
                 let required = self.rules.wonders[names.amundsen_scott_research_station]
                     .effects
@@ -7779,7 +7893,9 @@ impl Game {
             };
         let has_palace = self.city_has_palace(city);
         if has_palace {
-            ys.add(tables.palace_yields);
+            if !city.ruined.contains(&crate::name!("palace")) {
+                ys.add(tables.palace_yields);
+            }
             if has_policy_effects {
                 if let Some(fp) = fast_policies {
                     ys.gold += fp.capital_gold;
@@ -7799,10 +7915,12 @@ impl Game {
         }
         // A civilization whose signature ability is a flat yield in every city
         // pays it here, once per city, alongside the policy that does the same.
+        let mut civ_science_pct = 0.0;
         let mut happy_science = 0.0;
         let mut happy_production = 0.0;
         let mut civ_platos_republic = false;
         let mut civ_is_mali = false;
+        let mut leader = None;
         if is_major && uses_civ6 {
             if let Some(Some(cy)) = civ_idx.and_then(|idx| tables.civ_city_yields.get(idx)) {
                 ys.food += cy.city_food;
@@ -7811,10 +7929,14 @@ impl Game {
                 ys.science += cy.city_science;
                 ys.culture += cy.city_culture;
                 ys.faith += cy.city_faith;
+                civ_science_pct = cy.science_pct;
                 happy_science = cy.happy_science_pct;
                 happy_production = cy.happy_production_pct;
                 civ_platos_republic = cy.has_platos_republic;
                 civ_is_mali = cy.is_mali;
+                leader = cy
+                    .leader
+                    .and_then(|row| self.leader_yields(city.owner, row));
             }
         }
         let cs_mask = match precomputed_cs_mask {
@@ -7886,9 +8008,15 @@ impl Game {
             } else {
                 (derived_incoming_routes, derived_incoming_foreign_routes)
             };
+        if let Some(row) = leader {
+            self.add_leader_yields(row, city, &mut ys);
+        }
         let est_gov =
             self.city_established_governor_yield_effects(city.owner, city.id, tables, names);
         if incoming_foreign_routes > 0.0 {
+            let arrival = self.leader_foreign_arrival(city.owner);
+            iys.gold += incoming_foreign_routes * arrival.gold;
+            iys.culture += incoming_foreign_routes * arrival.culture;
             if let Some(gov) = est_gov {
                 iys.gold += incoming_foreign_routes * gov.incoming_foreign_trade_gold;
             }
@@ -7902,7 +8030,7 @@ impl Game {
         ys.add(iys);
         if incoming_routes > 0.0
             && !city.wonders.is_empty()
-            && city.wonders.contains_key(&names.university_of_sankore)
+            && city.wonder_works(&names.university_of_sankore)
         {
             ys.science += incoming_routes
                 * self.rules.wonders[names.university_of_sankore]
@@ -8000,6 +8128,9 @@ impl Game {
             pct.science += gov.science_pct;
             pct.culture += gov.culture_pct;
         }
+        if let Some(row) = leader {
+            self.add_leader_yield_pct(row, city, &mut pct);
+        }
         // Dark Age cards buy their strength with an empire-wide penalty.
         if has_policy_effects {
             if let Some(fp) = fast_policies {
@@ -8096,6 +8227,7 @@ impl Game {
         // then +10% at Ecstatic. Like every other city-yield modifier, these
         // are terms in Civ VI's one additive percentage sum, not a chained
         // multiplier over the ordinary +10% / +20% Happiness bonus.
+        pct.science += civ_science_pct;
         if happy_science != 0.0 || happy_production != 0.0 {
             let scottish_happiness = self.scottish_enlightenment_happiness_scale(city);
             pct.science += scottish_happiness * happy_science;
@@ -8168,9 +8300,14 @@ impl Game {
         }
         ys.food = apply(ys.food, pct.food);
         ys.gold = apply(ys.gold, pct.gold);
+        ys.faith = apply(ys.faith, pct.faith);
+        if let Some(row) = leader {
+            let share = self.faith_to_science_and_culture(row, city, ys.faith);
+            ys.science += share;
+            ys.culture += share;
+        }
         ys.science = apply(ys.science, pct.science);
         ys.culture = apply(ys.culture, pct.culture);
-        ys.faith = apply(ys.faith, pct.faith);
         if apply_observation && !self.observed_city_yield_adjustments.is_empty() {
             if let Some(adjustment) = self.observed_city_yield_adjustments.get(&cid) {
                 ys.add(*adjustment);
@@ -8203,6 +8340,12 @@ impl Game {
     /// after that city is captured it moves to another owned city. City-states
     /// likewise have a Palace even though their city is not an original
     /// capital for Domination Victory purposes.
+    /// Whether `city` has the Palace and a nuclear strike has not ruined it.
+    #[inline]
+    pub(super) fn palace_works(&self, city: &City) -> bool {
+        self.city_has_palace(city) && !city.ruined.contains(&crate::name!("palace"))
+    }
+
     pub(crate) fn city_has_palace(&self, city: &City) -> bool {
         if !self.observed_city_palaces.is_empty() {
             if let Some(&has_palace) = self.observed_city_palaces.get(&city.id) {
@@ -8906,7 +9049,8 @@ impl Game {
                 let sited = unrestricted
                     || spec.terrain.contains(&t.terrain)
                     || feature_route
-                    || resource_route;
+                    || resource_route
+                    || (name == farm_name && self.last_best_west_farmland(pid, t));
                 // Firaxis evaluates a featured plot through Improvement_ValidFeatures
                 // (or a compatible resource), not through the terrain hidden below it.
                 // Treating the underlying Hills as sufficient offered Mines on Woods;
@@ -9308,14 +9452,13 @@ impl Game {
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
         }
-        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
-        // A known different native leader uses the Knight both when the
-        // base unit is requested and when production scans the Tagma row.
-        if matches!(unit.as_str(), "knight" | "tagma")
-            && self.owns_civ_unique(pid, "Byzantium")
-            && !self.byzantium_uses_basil_kit(pid)
-        {
-            return crate::name!("knight");
+        // Firaxis attaches some units to a leader's trait, not the civilization's:
+        // Tagma is Basil's. Another leader fields the ordinary unit both when that
+        // is requested and when production scans the unique row.
+        if let Some((base, unique)) = self.withheld_leader_unit(pid) {
+            if unit == base || unit == unique {
+                return base;
+            }
         }
         let owned = |name: &Name| {
             self.rules.units[*name]
@@ -9382,6 +9525,13 @@ impl Game {
     ) {
         if !self.native_competitions || self.competition.is_some() || !self.victory_eligible(target)
         {
+            return;
+        }
+        // A request is a special session of the World Congress, which first
+        // sits in the Medieval era (`process_congress`). The earliest of 126
+        // live requests opened on turn 55 (189 games on Online, 2026-12-12 to
+        // 12-23); without this gate over a third of ours opened before that.
+        if self.world_era < 2 {
             return;
         }
         let Some(competition) = Self::NATIVE_COMPETITIONS.iter().find(|competition| {
@@ -9625,7 +9775,7 @@ mod adj_yield_mask_tests {
     }
 
     #[test]
-    fn city_yields_follow_a_mexico_city_regional_workshop() {
+    fn city_yields_follow_a_factory_mexico_city_stretches() {
         let mut game = Game::new_full(2, 28, 20, 780, 250, 2, false);
         let settler = *game
             .units
@@ -9643,9 +9793,9 @@ mod adj_yield_mask_tests {
                 !game.rules.is_water(t)
                     && t.terrain != crate::name!("mountain")
                     && t.owner_city.is_none()
-                    && game.wdist(p0, t.pos) == 4
+                    && game.wdist(p0, t.pos) == 9
             })
-            .expect("nearby second city site")
+            .expect("second city site past a Factory's own reach")
             .pos;
         game.found_city_for(0, p1, None);
         let c1 = *game
@@ -9659,9 +9809,11 @@ mod adj_yield_mask_tests {
             .iter()
             .copied()
             .find(|&pos| {
-                pos != p1 && !game.rules.is_water(&game.map.tiles[&pos]) && game.wdist(p0, pos) <= 3
+                pos != p1
+                    && !game.rules.is_water(&game.map.tiles[&pos])
+                    && (7..=9).contains(&game.wdist(p0, pos))
             })
-            .expect("IZ plot within 3 tiles of c0");
+            .expect("IZ plot 7 to 9 tiles from c0");
         game.map.tiles.get_mut(&iz_pos).unwrap().district = Some(crate::name!("industrial_zone"));
         game.cities
             .get_mut(&c1)
@@ -9683,13 +9835,13 @@ mod adj_yield_mask_tests {
             .get_mut(&c1)
             .unwrap()
             .buildings
-            .push(crate::name!("workshop"));
+            .push(crate::name!("factory"));
         let after = game.city_yields(c0);
         let fresh = game.city_yields_inner(c0, None, false);
         assert_eq!(after.production.to_bits(), fresh.production.to_bits());
         assert!(
             after.production > before.production,
-            "a Workshop in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
+            "a Factory in c1 reaches c0 under Mexico City: before={before:?} after={after:?}"
         );
     }
 }

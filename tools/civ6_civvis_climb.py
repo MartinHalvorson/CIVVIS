@@ -78,7 +78,7 @@ CLEANUP_OWNERSHIP_FILE = "cleanup-ownership.json"
 
 sys.path.insert(0, str(HERE))
 from civ6_control import rival_mods  # noqa: E402
-from civ6_control import (game_speed, gamelock, install, launcher,  # noqa: E402
+from civ6_control import (game_speed, gamelock, host_health, install, launcher,  # noqa: E402
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
@@ -115,6 +115,16 @@ import civ6_settler_captures  # noqa: E402
 import civ6_native_log_snapshot  # noqa: E402
 import civ6_save_snapshot  # noqa: E402
 import genes  # noqa: E402
+import live_screen  # noqa: E402
+import self_play_hour  # noqa: E402
+
+#: Poll interval while waiting for retired helper processes (mirror / popup
+#: clearer) to exit after SIGTERM. Tighter than 0.25s so fast exits do not
+#: burn a quarter-second dead wait on every game boundary.
+RETIRE_POLL_SECONDS = 0.05
+#: Poll interval while waiting between attempts for a reserved self-play
+#: benchmark hour hold to clear.
+RESERVED_HOLD_POLL_SECONDS = 15.0
 
 # Backoff between blocked starts. The first steps are short because the usual cause
 # is a Steam client that is coming back up on its own; the last is long because if
@@ -233,18 +243,20 @@ def refresh_orders_binary(orders_bin: Path, enabled: bool = True) -> str:
     return f"decider: release build current for {code_state()}"
 
 
-def decider_provenance_line(orders_bin: Path) -> str:
+def decider_provenance_line(orders_bin: Path, *, digest: str | None = None) -> str:
     """Describe the executable that the next attempt will actually run.
 
     ``code_state()`` identifies this Python harness, not a ``--orders-bin``
     supplied from another worktree.  Keep the old line for the harness pin, but
     add the binary's source revision and digest after the last possible rebuild
     so a climb log cannot attribute an experiment to the wrong checkout.
+    Accepts an already-computed ``digest`` to avoid re-hashing the ~30 MB
+    frozen binary on every attempt start.
     """
     revision, source = binary_provenance(orders_bin)
-    digest = binary_sha256(orders_bin)
+    resolved_digest = binary_sha256(orders_bin) if digest is None else digest
     return (f"decider binary: revision={revision or 'unknown'} source={source} "
-            f"sha256={digest or 'unknown'} path={orders_bin}")
+            f"sha256={resolved_digest or 'unknown'} path={orders_bin}")
 
 
 def _clone_attempt_binary(source: Path, destination: Path) -> bool:
@@ -1037,7 +1049,7 @@ def retire_popup_clearers(pids: list[int], reason: str) -> None:
             pass
     deadline = time.monotonic() + 10.0
     while any(process_running(pid) for pid in pids) and time.monotonic() < deadline:
-        time.sleep(0.25)
+        time.sleep(RETIRE_POLL_SECONDS)
 
 
 def retire_stale_wedge_watchdog() -> list[int]:
@@ -1296,7 +1308,7 @@ def retire_mirror() -> list[int]:
     deadline = time.monotonic() + MIRROR_RETIRE_SECONDS
     remaining = [pid for pid in pids if process_running(pid)]
     while remaining and time.monotonic() < deadline:
-        time.sleep(0.25)
+        time.sleep(RETIRE_POLL_SECONDS)
         remaining = [pid for pid in remaining if process_running(pid)]
     if remaining:
         print("[mirror] stale helper(s) did not exit before the new follower "
@@ -1438,6 +1450,32 @@ def _tree_fingerprint(root: Path) -> str:
     return digest.hexdigest()[:8]
 
 
+def reserved_self_play_hold_description(path: Path | None = None) -> str | None:
+    """Human-readable active reserved self-play hour hold, or None when clear."""
+    held = self_play_hour.active_hold(path)
+    return self_play_hour.describe_hold(held) if held is not None else None
+
+
+def wait_for_reserved_self_play_hold(
+    path: Path | None = None, *, poll_s: float = RESERVED_HOLD_POLL_SECONDS, sleep=time.sleep
+) -> int:
+    """Wait cleanly between games while a reserved self-play benchmark hour holds the lane.
+
+    Never interrupts a game in play and never spends `blocked_streak`; returns
+    the number of poll sleeps performed (0 when no hold is active).
+    """
+    waits = 0
+    while True:
+        held = reserved_self_play_hold_description(path)
+        if held is None:
+            return waits
+        if waits == 0 or waits % 20 == 0:
+            print(f"[self-play-hour] waiting between games while reserved benchmark hour "
+                  f"holds the lane ({held})", flush=True)
+        sleep(poll_s)
+        waits += 1
+
+
 def blocked_reason() -> str | None:
     """Why an attempt cannot BEGIN, or None if it can. Checked before spending a rung.
 
@@ -1462,7 +1500,7 @@ def blocked_reason() -> str | None:
     binary = launcher.game_binary()
     if not binary.is_file():
         return f"game binary not found: {binary}"
-    return None
+    return host_health.too_busy()
 
 
 def wake_steam() -> None:
@@ -2291,37 +2329,34 @@ def screen_arm(tag: str, gene: str, difficulty: str, lane: str) -> str:
 
 
 def screen_words(args, tag: str) -> list[str]:
-    """The `civ6_play` words that realise this run's arm of `args.screen_gene`:
-    the gene's one flag when the arm differs from its live default (an arm
-    equal to the default is unarmed), plus the labels the summary records."""
-    gene = getattr(args, "screen_gene", None)
-    if not gene:
-        return []
-    arm = screen_arm(tag, gene, args.difficulty, args.victory)
-    return (genes.screen_arm_flag(gene, arm)
-            + ["--screen-gene", gene, "--screen-arm", arm])
+    """The `civ6_play` words that realise this run's arm of every rule in
+    `args.screen_gene` (tags with commas between them): each gene's one flag
+    when its arm differs from its live default (an arm equal to the default is
+    unarmed), plus the labels the summary records, and why any other rule in
+    the slot is idle. Each rule has its own coin, so the arms are independent."""
+    arms = {gene: screen_arm(tag, gene, args.difficulty, args.victory)
+            for gene in live_screen.split(getattr(args, "screen_gene", None))}
+    words = [word for gene, arm in arms.items() for word in genes.screen_arm_flag(gene, arm)]
+    if arms:
+        words += ["--screen-gene", ",".join(arms), "--screen-arm", ",".join(arms.values())]
+    return words + [word for gene, reason in (getattr(args, "screen_idle", None) or {}).items()
+                    for word in ("--screen-idle", f"{gene}={reason}")]
 
 
-def screen_refusal(args) -> str | None:
-    """Why this batch cannot screen `args.screen_gene`, or None.
+def screen_deal(args) -> tuple[list[str], dict[str, str]]:
+    """The rules of `args.screen_gene` this batch's games can carry, and why
+    each of the others is dealt to none (`live_screen.deal`).
 
-    ⚠ A refusal here loses the SCREEN, never the batch. `civvis_orders` exits 2
+    ⚠ A refusal here loses the RULE, never the batch. `civvis_orders` exits 2
     on a `--with`/`--without` it cannot seat, and by then the supervisor has
     fetched, built and launched — a bad tag in the screen file would stop the
     ladder exactly as a bad force-on tag does (`~/.civvis-live-force-on`
     refuses the whole batch on purpose; a screen must not). `genes.live_arm`
-    answers seatability from the registry and the ledger without a build.
+    answers seatability from the registry and the ledger without a build. But
+    a rule nobody deals must be loud: it cost all of 2026-12-22.
     """
-    gene = getattr(args, "screen_gene", None)
-    if not gene:
-        return None
-    info = genes.live_arm(gene)
-    if info["arm_flag"] is None:
-        return f"{gene!r} cannot be screened live: {info['reason']}"
-    if gene in getattr(args, "with_", []) or gene in getattr(args, "without", []):
-        return (f"{gene!r} is also named by this batch's --with/--without; "
-                f"the batch's own arm wins and no coin is dealt")
-    return None
+    return live_screen.deal(live_screen.split(getattr(args, "screen_gene", None)),
+                            getattr(args, "with_", []), getattr(args, "without", []))
 
 
 def write_diagnostic_marker(tag: str, diagnostic: dict) -> None:
@@ -2649,13 +2684,29 @@ def play_firaxis_self_play(args, logs: Path, request: dict) -> int | None:
     # The supervisor's pause between two games, before the attempt that
     # follows in this same batch: Civilization VI out of the process table
     # (bounded), then a moment for Steam to register the exit.
-    for _ in range(10):
-        if not env.game_pids():
-            break
-        time.sleep(1.0)
+    exit_deadline = time.monotonic() + 10.0
+    while env.game_pids() and time.monotonic() < exit_deadline:
+        time.sleep(0.25)
     time.sleep(2.0)
     print(f"=== FIRAXIS SELF-PLAY ended (exit {status}); {record} ===", flush=True)
     return status
+
+
+def attempt_decider_arm(
+    args, tag: str, binary: Path,
+) -> tuple[tuple[str, ...], tuple[str, ...], str | None, str | None]:
+    """Exact `(with_, without, victory, strategy)` arm the player command passes."""
+    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
+
+    def values(flag: str) -> tuple[str, ...]:
+        return tuple(command[i + 1] for i, word in enumerate(command) if word == flag)
+
+    return (
+        values("--civvis-with"),
+        values("--civvis-without"),
+        args.victory,
+        args.strategy,
+    )
 
 
 def check_attempt_decider(args, tag: str, binary: Path) -> bool:
@@ -2668,15 +2719,11 @@ def check_attempt_decider(args, tag: str, binary: Path) -> bool:
     """
     import civ6_preflight
 
-    command = play_command(args, tag, RUN_ROOT / tag / "orders.sqlite", binary)
-
-    def values(flag):
-        return [command[i + 1] for i, word in enumerate(command) if word == flag]
-
+    with_, without, victory, strategy = attempt_decider_arm(args, tag, binary)
     report = civ6_preflight.Report()
     civ6_preflight.check_decider(
-        report, str(binary), with_=values("--civvis-with"),
-        without=values("--civvis-without"), victory=args.victory, strategy=args.strategy)
+        report, str(binary), with_=list(with_),
+        without=list(without), victory=victory, strategy=strategy)
     return not report.failures
 
 
@@ -3222,15 +3269,14 @@ def deal_counter_refuse_mode(requested: bool | None, environ=None,
 def luxury_quote_proposals_mode(requested: bool | None, environ=None,
                                 path: Path | None = None) -> bool:
     """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling is proposed back once (`civ6_play.py --luxury-quote-proposals`,
-    `CivvisTrade.luxuryQuote`).
+    ceiling waits for the quote behind the refusal and takes it
+    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
 
     `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
     `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers; whether the
-    re-proposal closes them as it closes Great Work and Open Borders quotes
-    is what turning it on measures (ledger: `deal_reproposed` then
-    `deal_closed` with a `RESOURCES:` want; `loaded.luxury_quote_proposals`).
+    games on 2026-11-19 walked away from 140 such answers (ledger:
+    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
+    `loaded.luxury_quote_proposals`).
     """
     return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
 
@@ -3652,7 +3698,7 @@ def operator_seat(args, path: Path | None = None, warn=None, rng=None) -> dict:
     # the right one: civ6_play reads the active mods back from the game.
     if "CIVVIS_SEAT_RIVAL_MODS" in values:
         try:
-            applied["rival_mods"] = args.rival_mods = rival_mods.parse_names(
+            applied["rival_mods"] = args.rival_mods = rival_mods.parse_opponents(
                 values["CIVVIS_SEAT_RIVAL_MODS"])
         except ValueError as exc:
             warn(f"CIVVIS_SEAT_RIVAL_MODS: {exc}; keeping "
@@ -3711,12 +3757,12 @@ def _main(resources: ExitStack) -> int:
                          "in this labeled verification arm; repeatable and validated "
                          "by civvis_orders")
     ap.add_argument("--screen-gene", default=None, metavar="TAG",
-                    help="deal every attempt of this batch an on/off arm of one "
-                         "gene from its run tag and record it in the summary; the "
-                         "arm that equals the gene's live default is unarmed, the "
-                         "other is its --civvis-with/--civvis-without; a tag with "
-                         "no live arm refuses the screen, not the batch "
-                         "(docs/LIVE_SCREEN.md)")
+                    help="deal every attempt of this batch an on/off arm of each "
+                         "of these genes (commas between them) from its run tag and "
+                         "record them in the summary; the arm that equals a gene's "
+                         "live default is unarmed, the other is its --civvis-with/"
+                         "--civvis-without; a tag that cannot be dealt loses its "
+                         "place in the screen, not the batch (docs/LIVE_SCREEN.md)")
     ap.add_argument("--capture-decider-inputs", action="store_true", default=False,
                     help="archive the native decider's exact input reads for replay")
     ap.add_argument("--refresh-seconds", type=float, default=None,
@@ -3774,7 +3820,7 @@ def _main(resources: ExitStack) -> int:
     ap.add_argument("--players", type=int, default=None,
                     help="major civilizations, us included (default: the map size's own); "
                          "the policy's CIVVIS_SEAT_PLAYERS sets it per game")
-    ap.add_argument("--rival-mods", type=rival_mods.parse_names, default=[],
+    ap.add_argument("--rival-mods", type=rival_mods.parse_opponents, default=[],
                     help="comma-separated AI mods the rivals play with (default none: "
                          "Firaxis' own AI); the policy's CIVVIS_SEAT_RIVAL_MODS sets it per game")
     ap.add_argument("--speed", default=game_speed.DEFAULT_SPEED)
@@ -4176,11 +4222,10 @@ def _main(resources: ExitStack) -> int:
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(
         game_turn_limit(args.max_turns, args.speed), speed=args.speed)
-    refusal = screen_refusal(args)
-    if refusal is not None:
-        print(f"⚠ live screen refused: {refusal}; this batch plays unarmed",
-              file=sys.stderr, flush=True)
-        args.screen_gene = None
+    dealt, args.screen_idle = screen_deal(args)
+    for gene, reason in args.screen_idle.items():
+        print(live_screen.idle_line(gene, reason), file=sys.stderr, flush=True)
+    args.screen_gene = ",".join(dealt) or None
 
     logs = Path(args.logs).expanduser() if args.logs else Path.cwd() / "civvis-climb-logs"
     logs.mkdir(parents=True, exist_ok=True)
@@ -4257,8 +4302,13 @@ def _main(resources: ExitStack) -> int:
     # `--cache-seal`: every live game is a one-attempt batch, so this runs at
     # every game boundary, and the codesign of Civ6.app was most of it. A valid
     # verdict is reused while the bundle's own files are unchanged.
+    # `--skip-decider`: `check_attempt_decider` below probes the exact frozen
+    # attempt binary with the actual victory lane and `--with`/`--without` arm
+    # (including live-screen dealt genes) via `civ6_preflight.check_decider`.
+    # Running the generic un-armed `--orders-bin` probe here spawned a duplicate
+    # `civvis_orders --serve` (~1.5-2 s) on every live game launch.
     preflight = run([sys.executable, str(HERE / "civ6_preflight.py"), "--skip-engine",
-                     "--cache-seal", "--orders-bin", str(orders_bin)], timeout=300.0)
+                     "--cache-seal", "--skip-decider"], timeout=300.0)
     print(preflight.rstrip(), flush=True)
     if "PREFLIGHT FAILED" in preflight:
         print("refusing to start a batch on a broken bridge; fix the failures above",
@@ -4302,8 +4352,12 @@ def _main(resources: ExitStack) -> int:
     started = 0         # iterations, for the log line only
     blocked_streak = 0
     batch_decider_sha = None
+    verified_decider_arms: set[tuple] = set()
 
     while played < args.attempts:
+        # Respect any reserved self-play benchmark hour strictly between games
+        # without interrupting a game in play or burning `blocked_streak`.
+        wait_for_reserved_self_play_hold()
         # ⚠ Gate BEFORE the tag, the mod sync and the log files. A blocked start that
         # gets that far leaves a run directory and two empty logs behind, which is
         # what made the dead-Steam batch look like eleven real attempts on disk.
@@ -4392,11 +4446,20 @@ def _main(resources: ExitStack) -> int:
         batch_decider_sha = attempt_sha
         # The bridge checkout and a supplied binary may be different trees.
         # Report the exact copied image that will drive every continuation.
-        print(decider_provenance_line(attempt_bin), flush=True)
-        if not check_attempt_decider(args, tag, attempt_bin):
-            print("refusing to launch: the frozen decider rejected this attempt's arm",
-                  flush=True)
-            return 4
+        print(decider_provenance_line(attempt_bin, digest=attempt_sha), flush=True)
+        # Probe each `(binary_sha256, with_, without, victory, strategy)` tuple
+        # once per batch: single-attempt live runs probe the exact frozen binary
+        # and arm once (eliminating the duplicate preflight spawn), while
+        # multi-attempt batches skip redundant re-probes when the binary and arm
+        # are unchanged and still re-probe whenever a live-screen flip changes
+        # the dealt arm.
+        decider_arm_key = (attempt_sha, *attempt_decider_arm(args, tag, attempt_bin))
+        if decider_arm_key not in verified_decider_arms:
+            if not check_attempt_decider(args, tag, attempt_bin):
+                print("refusing to launch: the frozen decider rejected this attempt's arm",
+                      flush=True)
+                return 4
+            verified_decider_arms.add(decider_arm_key)
         print(f"\n=== attempt {attempt}/{args.attempts}  {tag}  code={code_rev} ===",
               flush=True)
         # The database path is as much part of a run as its event log.  SQLite
@@ -4642,10 +4705,12 @@ def _main(resources: ExitStack) -> int:
         record["forced"] = sorted(args.with_)
         # The dealt arm, on the climb's own row as well as the summary, so a
         # screened game that never wrote a summary still counts as dealt.
-        record["screen_gene"] = args.screen_gene or None
-        record["screen_arm"] = (screen_arm(tag, args.screen_gene, args.difficulty,
-                                           args.victory)
-                                if args.screen_gene else None)
+        arms = {gene: screen_arm(tag, gene, args.difficulty, args.victory)
+                for gene in live_screen.split(args.screen_gene)}
+        record["screen_gene"] = next(iter(arms), None)
+        record["screen_arm"] = next(iter(arms.values()), None)
+        record["screen_arms"] = arms or None
+        record["screen_idle"] = args.screen_idle or None
         record["code_rev"] = code_rev
 
         # ★★★★★ A ROW THAT WAS DEALT SOMETHING ELSE MUST SAY SO, WIN OR NOT.

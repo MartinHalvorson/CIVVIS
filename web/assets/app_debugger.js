@@ -2062,7 +2062,7 @@ function debugOfferAgents(select, seated) {
   if (select.dataset.drawn !== offered) { select.dataset.drawn = offered; select.innerHTML = offered; }
   // A half seated with a gene flipped is offered that Civ AI too.
   debugOfferName(select, seated);
-  if (seated !== undefined && document.activeElement !== select) select.value = seated;
+  if (seated !== undefined && document.activeElement !== select && select.value !== seated) select.value = seated;
 }
 // The whole game, end to end: a timeline is as long as the game may be, 250
 // turns when the game does not say, and longer when it is played on past that.
@@ -2392,11 +2392,14 @@ function debugTravelLearnt() {
 let debugFitted = 0;
 function debugFit(bar) {
   const width = bar.clientWidth;
+  if (width <= 0) return;
   const stacked = width <= (DEBUG_PANE !== null ? DEBUG_PANE_STACKED_UNDER : DEBUG_STACKED_UNDER);
   bar.classList.toggle("dbg-stacked", stacked);
   const fresh = width !== debugFitted;
   if (fresh) { debugFitted = width; bar.classList.remove("dbg-snug", "dbg-tight"); }
-  const deck = bar.querySelector(".dbg-deck"), has = name => bar.classList.contains(name);
+  const has = name => bar.classList.contains(name);
+  if (!fresh && has("dbg-tight")) return;
+  const deck = bar.querySelector(".dbg-deck");
   // A row of tools that cannot shrink any further runs on over what is
   // beside it without making the deck any taller: over the room kept for
   // what the box says, which the turn buttons' words give back, and then
@@ -2527,6 +2530,10 @@ function drawDebugBar(measure = true) {
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
     return;
   }
+  // Doctor Strange's own page shows none of the bar but the Autosearch panel
+  // that hangs from it (`STRANGE_STYLE`). Its lanes were drawn for each thing
+  // a world said, some forty times a second with eleven worlds, unseen.
+  if (STRANGE && debugSplit && debugSplit.shown) { debugDrawAsk(bar); debugDrawSearch(bar); return; }
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
@@ -2895,6 +2902,12 @@ function debugOpenTheGame() {
   if (!two || DEBUG_SMALL_DEVICE || SOLO_UI || window.innerWidth < DEBUG_TWO_TRACKS_FROM) return;
   debugSplitOpen("row", null, null, true);
 }
+// The bar is drawn several times a turn, and words written over themselves lay
+// the whole page out again.
+function debugWords(id, text) {
+  const part = document.getElementById(id);
+  if (part.textContent !== text) part.textContent = text;
+}
 // The deck under the timeline, and the panels that open from it, drawn from
 // one account of a world (`debugDeckNow`): this page's own, or, on the host
 // of a locked split, the one half A sent.
@@ -2943,10 +2956,7 @@ function debugDrawDeck(bar, deck) {
   run.disabled = !(deck.running || idle);
   const runSign = deck.running ? (deck.stopping ? "…" : "⏹") : "▶▶";
   const runCount = !deck.running ? "" : deck.asked === null ? `${deck.played}` : `${deck.played}/${deck.asked}`;
-  for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) {
-    const part = document.getElementById(id);
-    if (part.textContent !== text) part.textContent = text;
-  }
+  for (const [id, text] of [["dbg-run-sign", runSign], ["dbg-run-word", deck.running ? "Stop" : "Auto-play"], ["dbg-run-count", runCount]]) debugWords(id, text);
   run.classList.toggle("on", deck.running);
   const agent = document.getElementById("dbg-agent");
   // While the box asks what to do with another Civ AI, the picker shows it.
@@ -2960,7 +2970,7 @@ function debugDrawDeck(bar, deck) {
   // A number being typed is left alone, unless the turn moved under it.
   if (document.activeElement !== turnBox || turnBox.dataset.turn !== String(deck.turn)) turnBox.value = deck.turn;
   turnBox.dataset.turn = String(deck.turn);
-  document.getElementById("dbg-limit").textContent = deck.limit === null ? "" : `/ ${deck.limit}`;
+  debugWords("dbg-limit", deck.limit === null ? "" : `/ ${deck.limit}`);
   const points = [...(timeline.saves || [])].sort((a, b) => a.turn - b.turn || a.id - b.id);
   const breaks = timeline.breakpoints;
   const kept = timeline.turns || [], thinned = kept.length < last - first + 1;
@@ -2971,7 +2981,7 @@ function debugDrawDeck(bar, deck) {
   const turnTitle = `${played}. Type a turn to go to it: one already played is put back as it stood` +
     `${thinned ? " (a turn no longer kept answers with the nearest before it)" : ""}, one still ahead is played to by the Civ AI`;
   if (turnLabel.title !== turnTitle) { turnLabel.title = turnTitle; turnLabel.dataset.played = played; }
-  document.getElementById("dbg-point-count").textContent = points.length ? `${points.length}` : "";
+  debugWords("dbg-point-count", points.length ? `${points.length}` : "");
   debugDrawn(document.getElementById("dbg-point-list"), points.length ? points.map(point =>
     `<div class="dbg-line"><span style="flex:1;width:auto;color:inherit">${point.auto ? "" : "<b>"}${escapeAttr(point.name)}${point.auto ? "" : "</b>"}` +
     ` · turn ${point.turn}${point.acted ? `, ${point.acted} action${point.acted === 1 ? "" : "s"} in` : ""}</span>` +
@@ -2986,11 +2996,11 @@ function debugDrawDeck(bar, deck) {
   if (DEBUG_PANE !== null && idle) strangePaneRoom(timeline);
 
   const layersOn = timeline.layers.filter(layer => layer.on).length;
-  document.getElementById("dbg-layer-count").textContent = layersOn ? `${layersOn}` : "";
+  debugWords("dbg-layer-count", layersOn ? `${layersOn}` : "");
   const conditions = breaks.conditions || [];
   const breakCount = breaks.turns.length + breaks.categories.length + breaks.phrases.length +
     conditions.length + (breaks.important ? 1 : 0) + (breaks.eras ? 1 : 0) + (breaks.nuclear ? 1 : 0);
-  document.getElementById("dbg-break-count").textContent = breakCount ? `${breakCount}` : "";
+  debugWords("dbg-break-count", breakCount ? `${breakCount}` : "");
   // A pane is already one half of a split, and a split does not split again.
   const split = bar.querySelector('[data-dbg="split"]');
   split.hidden = DEBUG_PANE !== null || debugSplit !== null;
@@ -3546,6 +3556,9 @@ function drawDebugSplit() {
   // The two lanes in the bar, and the lock that joins them, are drawn from
   // the same record.
   drawDebugBar();
+  // Its worlds are set against each other in the table (`strangeDraw`), and
+  // the halves' head to head is out of sight.
+  if (STRANGE && debugSplit.shown) return;
   host.classList.toggle("dbg-versus-on", debugSplit.versus);
   host.querySelector('[data-dbg-split="versus"]').classList.toggle("on", debugSplit.versus);
   const versus = host.querySelector("[data-dbg-versus]");
@@ -8499,7 +8512,7 @@ function strangeOutcomesDraw(hud, ranked, tree) {
   const rows = ranked.map(letter => {
       const now = strangeCurrent(letter), end = ends[letter], name = `${strangeName(letter)} · ${strangeSeries(letter, tree)}`;
       const lit = !even && before(end, best) === 0;
-      return `<div class="strange-outcome" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
+      return `<div class="strange-outcome" data-key="${letter}" data-outcome-world="${letter}" data-tier="${tiers[letter]}">` +
         `<b style="color:${strange.tint[letter]}" title="${escapeAttr(name)}">${strangeName(letter)}</b>` +
         `<span data-current-world="${letter}" data-outcome="${now.outcome}" title="${escapeAttr(`${name}, now: ${now.text}`)}">${escapeAttr(now.text)}</span>` +
         `<span data-end-world="${letter}" data-outcome="${end.outcome}" title="${escapeAttr(`${end.text}\n${end.title}`)}">` +
@@ -8511,36 +8524,9 @@ function strangeOutcomesDraw(hud, ranked, tree) {
     const grew = card.dataset.rows !== String(ranked.length);
     card.strangeDrawn = html;
     card.dataset.rows = String(ranked.length);
-    const grid = card.querySelector(".strange-outcomes");
-    if (!grid || !strangeWriteRows(grid, rows, 3)) {
-      card.innerHTML = html;
-      card.querySelector(".strange-outcomes").strangeParts = rows;
-    }
+    patchHudMarkup(card, html);
     if (grew) strange.stale = true;
   }
-}
-// The rows of a table the page draws again whenever a world says its
-// numbers: `parts` is each row's markup, written as the children of `box`
-// from its `from`th on. Only the rows whose markup changed are written
-// again; it says false, having written nothing it could not finish, when the
-// rows are not the ones it wrote last (another count, or none written yet),
-// and the caller writes the whole table. The worlds' table was written whole
-// about four times a turn, as world after world said its numbers, and reading
-// where it was scrolled to before each writing made the browser lay the page
-// out there and then: with ten worlds under Send it a sixth of the thread
-// every world shares (measured 2026-12-03 on civvis.ai/test).
-function strangeWriteRows(box, parts, from = 0) {
-  const held = box.strangeParts;
-  if (!Array.isArray(held) || held.length !== parts.length || box.children.length !== from + parts.length) return false;
-  for (let at = 0; at < parts.length; at++) {
-    if (held[at] === parts[at]) continue;
-    const made = document.createElement("template");
-    made.innerHTML = parts[at];
-    if (made.content.childElementCount !== 1) { box.strangeParts = null; return false; }
-    box.children[from + at].replaceWith(made.content.firstElementChild);
-    held[at] = parts[at];
-  }
-  return true;
 }
 // Where the signs stand: each over the far end of its own branch, in rows
 // between the cards at the top, as much of each as there is room for. Signs
@@ -9143,29 +9129,34 @@ const STRANGE_CARDS = [".strange-title", ".strange-right", ".strange-versus", ".
 function strangeCards() {
   const hud = strange.hud;
   const box = name => hud.querySelector(name).getBoundingClientRect();
+  // Batch all geometry reads before mutating CSS custom properties so we do
+  // not trigger an extra synchronous reflow mid-measurement.
   const title = box(".strange-title"), versus = box(".strange-versus"), column = box(".strange-right");
+  const turn = box(".strange-turn"), foot = box(".strange-send");
+  const omenEl = hud.querySelector(".strange-omen");
+  const omenBox = omenEl && !omenEl.hidden ? omenEl.getBoundingClientRect() : null;
   // The tree is drawn under the worlds' numbers, and the line stands low
   // enough to leave it room.
   strange.treeTop = Math.ceil(versus.bottom + 14);
-  if (hud.style.getPropertyValue("--strange-band") !== `${Math.ceil(versus.bottom)}px`)
-    hud.style.setProperty("--strange-band", `${Math.ceil(versus.bottom)}px`);
+  const bandPx = `${Math.ceil(versus.bottom)}px`;
+  if (hud.style.getPropertyValue("--strange-band") !== bandPx)
+    hud.style.setProperty("--strange-band", bandPx);
   // All 14,000,605 stands at the foot of the tree on the left, on the line
   // as the worlds' numbers do on the right, unless the turn written on the
   // line would be under it there: then it stands over the turn.
-  const turn = box(".strange-turn"), foot = box(".strange-send");
   const lift = turn.right > foot.left - 10 && turn.left < foot.right + 10 ? Math.ceil(turn.height) + 8 : 0;
-  if (hud.style.getPropertyValue("--strange-send-lift") !== `${lift}px`) hud.style.setProperty("--strange-send-lift", `${lift}px`);
+  const liftPx = `${lift}px`;
+  const liftChanged = hud.style.getPropertyValue("--strange-send-lift") !== liftPx;
+  if (liftChanged) hud.style.setProperty("--strange-send-lift", liftPx);
   strange.floor = Math.ceil(Math.max(title.bottom + 46, title.bottom + 10 + foot.height + 12 + lift, versus.bottom + 170));
   strange.cards = [{left: title.left, right: title.right, top: title.top, bottom: title.bottom, side: -1},
     {left: column.left, right: column.right, top: column.top, bottom: column.bottom, side: 1},
     {left: versus.left, right: versus.right, top: versus.top, bottom: versus.bottom, side: 1}];
   // And off what the black swan says while it says it.
-  for (const held of [hud.querySelector(".strange-omen")]) {
-    if (held.hidden) continue;
-    const said = held.getBoundingClientRect();
-    strange.cards.push({left: said.left, right: said.right, top: said.top, bottom: said.bottom, side: 1});
+  if (omenBox) {
+    strange.cards.push({left: omenBox.left, right: omenBox.right, top: omenBox.top, bottom: omenBox.bottom, side: 1});
   }
-  const all = box(".strange-send");
+  const all = liftChanged ? box(".strange-send") : foot;
   strange.cards.push({left: all.left, right: all.right, top: all.top, bottom: all.bottom, side: -1});
   strange.stale = false;
 }
@@ -9381,14 +9372,24 @@ function strangeDraw() {
   // The one the base timeline seats is not offered: that is the same world.
   const budget = strangeBudget(), full = open.length >= budget.most;
   const branch = hud.querySelector('[data-strange="branch"]');
-  const offers = `<option value="">⑂ ${turn}-(player strategy)</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
-    .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
-  if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
-    branch.dataset.drawn = offers;
-    branch.innerHTML = offers;
-    branch.value = "";
-  }
+  // While it may not be opened only what it shows shut is written, its first
+  // choice: each names the turn, so all of them were written every turn, and
+  // for a menu written anew Chrome reads every control of every world's page
+  // again, in case one of them is to be filled in: a sixth of a slow
+  // computer's time (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  const shut = `⑂ ${turn}-(player strategy)`;
   branch.disabled = !idle || full;
+  if (branch.disabled && branch.options.length > 0) {
+    if (branch.options[0].textContent !== shut) { branch.options[0].textContent = shut; branch.dataset.drawn = ""; }
+  } else {
+    const offers = `<option value="">${shut}</option>` + strangeAgents().filter(name => name !== panes[follow].strategy)
+      .map(name => `<option value="${escapeAttr(name)}">${turn}-${escapeAttr(strangeHandle(name))}</option>`).join("");
+    if (branch.dataset.drawn !== offers && (document.activeElement !== branch || !idle)) {
+      branch.dataset.drawn = offers;
+      branch.innerHTML = offers;
+      branch.value = "";
+    }
+  }
   branch.title = full ? `${strangeFullWords(budget)}. Delete one to branch again`
     : `Create a branch of the timeline followed, ${strangeName(follow)}, on turn ${turn}: pick the player strategy that plays the branch from here, and it is made, a world of its own in a box of its own`;
   // Send it: the best player strategies without a world there, each
@@ -9504,11 +9505,25 @@ function strangeDraw() {
   const sameAs = {};
   for (const group of strangeSame(open)) for (const letter of group.slice(1)) sameAs[letter] = group[0];
   const numbers = letter => panes[letter].numbers || {};
+  const colLeaders = new Map();
+  const colMaxFor = key => {
+    if (colLeaders.has(key)) return colLeaders.get(key);
+    let top = -Infinity, low = Infinity, ok = open.length >= 2;
+    if (ok) {
+      for (const other of open) {
+        const v = numbers(other)[key];
+        if (typeof v !== "number") { ok = false; break; }
+        if (v > top) top = v;
+        if (v < low) low = v;
+      }
+    }
+    const res = ok && low < top ? top : null;
+    colLeaders.set(key, res);
+    return res;
+  };
   const lead = (key, letter) => {
-    const values = open.map(other => numbers(other)[key]);
-    if (values.length < 2 || !values.every(other => typeof other === "number")) return false;
-    const top = Math.max(...values);
-    return numbers(letter)[key] === top && values.some(other => other < top);
+    const top = colMaxFor(key);
+    return top !== null && numbers(letter)[key] === top;
   };
   const lit = (on, text) => on ? `<span class="strange-lit">${text}</span>` : text;
   const whole = value => typeof value === "number" && Number.isFinite(value) ? STRANGE_WHOLE.format(Math.round(value) || 0) : "–";
@@ -9532,7 +9547,7 @@ function strangeDraw() {
     // (`strangeEndedTag`), on green for a game won and red for one lost.
     const over = panes[letter].over;
     const tag = over ? `<span class="strange-tag" data-how="${escapeAttr(over.how)}" title="${escapeAttr(`${name} · ${held}: ${strangeEndedSaid(over)}. Its numbers are the ones it ended on`)}">${strangeEndedTag(over)}</span>` : "";
-    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
+    return `<div class="strange-world-row${strange.over === letter ? " strange-over" : ""}${over ? " strange-done" : ""}" data-key="${letter}" data-row-world="${letter}" data-rank="${place + 1}" data-tier="${tiers[letter]}"${over ? ` data-ended="${escapeAttr(over.how)}"` : ""} style="--strange-tint:${strange.tint[letter]}">` +
       `<b data-cell="elo"${eloLead(letter) ? ' class="lead"' : ""} title="${escapeAttr(elo ? `${held}'s Elo: ${elo.text}` : `${held} has no Elo yet`)}">${lit(eloLead(letter), elo ? escapeAttr(elo.text) : "–")}</b>` +
       `<span class="strange-player" data-cell="player" title="${escapeAttr(`${name} · ${series}: ${held} holds the seat now`)}">` +
       `<button class="strange-row-exit" data-strange="close-${letter}"${can ? "" : " disabled"} ` +
@@ -9553,16 +9568,14 @@ function strangeDraw() {
       `aria-sort="${on ? (down ? "descending" : "ascending") : "none"}" title="${escapeAttr(`${title}. Sort by it${on ? ", the other way" : ""}`)}">` +
       `<span class="strange-long">${label}</span><span class="strange-short">${short}</span></button>`;
   }).join("") + `</div>`;
-  const parts = [head, ...ranked.map(row)], table = parts.join("");
+  // Both tables are drawn again whenever a world says its numbers, some
+  // twenty times a second, so what changed is written into the rows that
+  // stand, as in the player HUD: a row keeps its world (`data-key`) when the
+  // order changes, and its ✕ is still there when a press on it is let go.
+  const table = head + ranked.map(row).join("");
   if (strange.drawn !== table) {
     strange.drawn = table;
-    const card = hud.querySelector('[data-strange="numbers"]');
-    if (!strangeWriteRows(card, parts)) {
-      const scrolled = card.scrollTop;
-      card.innerHTML = table;
-      card.scrollTop = scrolled;
-      card.strangeParts = parts;
-    }
+    patchHudMarkup(hud.querySelector('[data-strange="numbers"]'), table);
   }
   strangeOutcomesDraw(hud, ranked, tree);
   strangeHudsTell(strangeBoxes(open));
@@ -9753,10 +9766,15 @@ function strangePaint(time) {
   const cam = strange.cam, limit = strangeLimit(), end = limit ?? Infinity;
   const first = Math.max(1, tree.first);
 
-  // The sky, with a glow over the line.
-  const glow = pen.createRadialGradient(g.cx, g.cy, 10, g.cx, g.cy, Math.max(g.W, g.H) * .62);
-  glow.addColorStop(0, "#12312b"); glow.addColorStop(.35, "#081712"); glow.addColorStop(1, "#03070a");
-  pen.fillStyle = glow;
+  // The sky, with a glow over the line (gradient cached per canvas geometry).
+  const glowKey = `${g.cx}|${g.cy}|${g.W}|${g.H}`;
+  if (strange._skyGlowKey !== glowKey || !strange._skyGlow) {
+    const glow = pen.createRadialGradient(g.cx, g.cy, 10, g.cx, g.cy, Math.max(g.W, g.H) * .62);
+    glow.addColorStop(0, "#12312b"); glow.addColorStop(.35, "#081712"); glow.addColorStop(1, "#03070a");
+    strange._skyGlow = glow;
+    strange._skyGlowKey = glowKey;
+  }
+  pen.fillStyle = strange._skyGlow;
   pen.fillRect(0, 0, g.W, g.H);
   // A black swan that has just struck lights the whole sky for a moment.
   if (struckFor < 900) {
@@ -10093,11 +10111,11 @@ function strangePaneHuds(on) {
 // cities, then its units (the settler and its escort). The viewer's own
 // framing (`watchedEmpireSubjects`) takes in the seat's armies too, and at
 // war only the front, and leaves room for panels a box does not have; on a
-// round world or the Möbius strip a world still frames itself that way
+// round world or the 3D Möbius strip a world still frames itself that way
 // (null here).
 function strangeTerritoryGoal() {
   if (!state || !state.map || !Array.isArray(state.map.tiles) || !(MAPW > 0) || !(MAPH > 0)) return null;
-  if ((typeof planetMap === "function" && planetMap()) || (typeof MOBIUS_H !== "undefined" && MOBIUS_H)) return null;
+  if ((typeof planetMap === "function" && planetMap()) || (typeof mobiusMainIsStrip === "function" && mobiusMainIsStrip())) return null;
   const seat = Number.isInteger(state.view_player) ? state.view_player : 0;
   let ground = state.map.tiles.filter(tile => tile.owner === seat);
   if (!ground.length) ground = (state.cities || []).filter(city => city.owner === seat);
@@ -10219,8 +10237,11 @@ if (STRANGE_PANE) {
   // hides (`updateBuildMarker`, `syncBuildMarkerPosition`): placing it
   // measured the page every turn, the browser laying it out to say where the
   // minimap stood. With ten worlds that was 3% of the thread they share.
+  // Nor is the picker of whose view is shown kept, in a panel no box shows
+  // (`syncViewPlayer`): a menu written anew has Chrome read every control of
+  // every world's page again (`strangeDraw`, at "While it may not be opened").
   for (const name of ["advanceToNextActionUnit", "drawSoloHud", "paintLivePause", "placeLivePause", "drawMini",
-    "updateBuildMarker", "syncBuildMarkerPosition"])
+    "updateBuildMarker", "syncBuildMarkerPosition", "syncViewPlayer"])
     if (typeof window[name] === "function") window[name] = () => {};
   if (typeof responsiveTypeMutationObserver !== "undefined") responsiveTypeMutationObserver.disconnect();
   // While the worlds move, a world draws a turn once, when it is handed it
@@ -10551,6 +10572,26 @@ const TOMORROW_STYLE = `
     #tmr-wake { height: 36px; padding: 0 6px; }
     #tomorrowbar #autoplaybtn { height: 36px; padding: 0 6px; font-size: 12px; }
   }
+  /* On a phone, one under the other: the name and loop, the line, what it
+     says, and the pickers over the buttons as before. In the columns above,
+     the buttons took more than the window: the name lay over Jump back, and
+     the CIVVIS AI picker, Checkpoint here and the sentence ran off its edge.
+     A button's words may take two lines and the sentence always has room for
+     two, so nothing moves as they change. */
+  @media (max-width: 720px) {
+    #tomorrowbar { grid-template-columns: minmax(0, 1fr); gap: 7px; padding: 7px 10px calc(7px + env(safe-area-inset-bottom, 0px)); border-left: 0; }
+    #tomorrowbar .tmr-name { justify-content: space-between; }
+    #tomorrowbar .tmr-track { grid-row: auto; }
+    #tomorrowbar .tmr-acts { grid-template-columns: minmax(0, 1fr) minmax(0, 1.3fr) minmax(0, 1fr); gap: 7px; }
+    #tomorrowbar .autoplay-field { gap: 5px; }
+    #tomorrowbar .autoplay-field > span { font-size: 10px; letter-spacing: .06em; }
+    #tomorrowbar .autoplay-field select { padding: 0 4px; }
+    #tomorrowbar .tmr-acts #tmr-jump, #tomorrowbar .tmr-acts #tmr-wake, #tomorrowbar .tmr-acts #autoplaybtn {
+      height: 42px; margin: 0; padding: 0 5px; white-space: normal; line-height: 1.2;
+    }
+    #tmr-jump span { letter-spacing: 0; }
+    #tomorrowbar .tmr-said { min-height: 28px; line-height: 14px; white-space: normal; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+  }
   /* The card of a lost loop: the result card's own shape, with the jump
      where a new game was offered. */
   #winner .tmr-card .winner-actions { grid-template-columns: minmax(0, 1fr); justify-items: center; }
@@ -10623,12 +10664,6 @@ const TOMORROW_STYLE = `
      They stood in a column beside the tracker from 2026-11-26 ("move the
      menu with quick deals and other stuff inside, to the left of the victory
      tracker"). */
-  /* The standings open short here (\`measureTurnPlateNeed\`, below), so the
-     turn box is shorter than what it lists. Its rows down to the turn count
-     keep their own height rather than giving way (the age, which hides its
-     overflow, would fold to nothing and the turn's numeral ride up over it),
-     and the box's own edge covers the rest. */
-  html.tomorrow #playerhud .victory-turn > :not(.turn-settings) { min-height: min-content; }
 `;
 
 const tomorrow = {
@@ -11880,7 +11915,9 @@ function frontsSay(line) {
 // instead: a side's losses belong to a front only where the other side has
 // one major civilization (its city-states are counted with it), so a war of
 // two against two leaves its losses unsplit.
+let frontsRecordsCache = {st: null, records: null};
 function frontsRecords(st) {
+  if (frontsRecordsCache.st === st && frontsRecordsCache.records) return frontsRecordsCache.records;
   const majors = new Set(frontsMajors(st).map(player => player.id));
   // A city-state's war with a major is told on the wire. Barbarians keep no
   // ledger, and a Free City's war is everybody's.
@@ -11914,6 +11951,7 @@ function frontsRecords(st) {
         minor: !majors.has(one.player) || !majors.has(other.player), started: Math.max(one.entered ?? war.started, other.entered ?? war.started), ended, lost, last: null, at: null});
     }
   }
+  frontsRecordsCache = {st, records: out};
   return out;
 }
 
@@ -12213,9 +12251,12 @@ function frontsPositionPanel(panel) {
   const hud = document.getElementById("playerhud")?.getBoundingClientRect();
   const mini = document.getElementById("mini")?.getBoundingClientRect();
   const top = hud && hud.height ? Math.round(hud.bottom + 10) : 64;
-  panel.style.setProperty("--fr-top", `${top}px`);
-  panel.style.setProperty("--fr-right", `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`);
-  panel.style.setProperty("--fr-bottom", `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`);
+  const topPx = `${top}px`;
+  const rightPx = `${mini && mini.width ? Math.max(8, Math.round(innerWidth - mini.right)) : 16}px`;
+  const bottomPx = `${mini && mini.height && mini.top > top + 240 ? Math.round(innerHeight - mini.top + 10) : 12}px`;
+  if (panel.style.getPropertyValue("--fr-top") !== topPx) panel.style.setProperty("--fr-top", topPx);
+  if (panel.style.getPropertyValue("--fr-right") !== rightPx) panel.style.setProperty("--fr-right", rightPx);
+  if (panel.style.getPropertyValue("--fr-bottom") !== bottomPx) panel.style.setProperty("--fr-bottom", bottomPx);
 }
 
 // The cards, the shape and the wire, as they stand.
@@ -12226,19 +12267,26 @@ function frontsDraw() {
   if (!state) return;
   frontsPositionPanel(panel);
   panel.classList.toggle("is-folded", fronts.folded);
-  panel.querySelector(".fr-fold").textContent = fronts.folded ? "Show" : "Hide";
-  panel.querySelector(".fr-fold").setAttribute("aria-expanded", String(!fronts.folded));
-  panel.querySelector(".fr-turn").textContent = `Turn ${state.turn}`;
+  const foldBtn = panel.querySelector(".fr-fold");
+  const foldLabel = fronts.folded ? "Show" : "Hide";
+  if (foldBtn.textContent !== foldLabel) foldBtn.textContent = foldLabel;
+  const foldExp = String(!fronts.folded);
+  if (foldBtn.getAttribute("aria-expanded") !== foldExp) foldBtn.setAttribute("aria-expanded", foldExp);
+  const turnLabel = `Turn ${state.turn}`;
+  const turnEl = panel.querySelector(".fr-turn");
+  if (turnEl.textContent !== turnLabel) turnEl.textContent = turnLabel;
   if (fronts.folded) return;
   const seat = fronts.seat, majors = frontsMajors();
+  const records = frontsRecords(state);
   const esc = escapeAttr;
   const chip = id => `--fr-civ:${esc(pcol(id))}`;
-  panel.querySelector(".fr-civs").innerHTML = `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
+  const setHtml = (el, html) => { if (el.dataset.drawn !== html) { el.dataset.drawn = html; el.innerHTML = html; } };
+  setHtml(panel.querySelector(".fr-civs"), `<span class="fr-civs-label">Watching</span>` + majors.map(player =>
     `<button type="button" class="fr-civ${player.alive === false ? " is-out" : ""}" data-fr-seat="${player.id}" aria-pressed="${player.id === seat}" ` +
-    `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join("");
+    `style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" title="Watch through ${esc(player.civ)}'s eyes">${esc(player.civ)}</button>`).join(""));
   const shape = fronts.shape;
-  panel.querySelector(".fr-shape").innerHTML = shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
-    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "";
+  setHtml(panel.querySelector(".fr-shape"), shape ? `<b>${esc(shape.label)}</b><span>${esc(shape.words || "")}</span>` +
+    (shape.since !== null || shape.was ? `<small>${shape.since !== null ? `Since turn ${shape.since}` : ""}${shape.was ? `${shape.since !== null ? " · " : ""}was ${esc(shape.was)}` : ""}</small>` : "") : "");
   const lineList = (lines, most) => lines.length ? `<ol class="fr-lines">${lines.slice(-most).reverse().map(line =>
     `<li><span class="fr-t">T${line.turn}</span><span class="${line.big ? "is-big" : ""}">${esc(line.text)}</span>` +
     (Array.isArray(line.at) ? `<button type="button" class="fr-at" data-fr-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button>` : "<span></span>") +
@@ -12246,7 +12294,7 @@ function frontsDraw() {
   const me = majors.find(player => player.id === seat);
   const cards = majors.filter(player => player.id !== seat).map(rival => {
     const id = rival.id, pair = fronts.politics?.get(frontsPair(seat, id));
-    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(seat, id))
+    const record = records.filter(each => frontsPair(each.a, each.b) === frontsPair(seat, id))
       .sort((one, other) => one.started - other.started).pop();
     const gone = rival.alive === false;
     const war = !gone && !!pair?.war;
@@ -12270,28 +12318,28 @@ function frontsDraw() {
       `<div class="fr-card-head"><b>${esc(rival.civ)}</b><span class="fr-state">${esc(status)}</span></div>${tally}${arms}` +
       (lines.length ? lineList(lines, FRONTS_CARD_LINES) : `<div class="fr-none">${war ? "No fighting yet." : "Nothing to report."}</div>`) + `</article>`;
   });
-  panel.querySelector(".fr-cards").innerHTML = cards.join("");
+  setHtml(panel.querySelector(".fr-cards"), cards.join(""));
   // The wire: the wars the other three fight among themselves.
   const others = majors.filter(player => player.id !== seat);
   const pairs = [];
   for (let i = 0; i < others.length; i++) for (let j = i + 1; j < others.length; j++) {
     const a = others[i], b = others[j], pair = fronts.politics?.get(frontsPair(a.id, b.id));
     const gone = a.alive === false || b.alive === false;
-    const record = frontsRecords(state).filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
+    const record = records.filter(each => frontsPair(each.a, each.b) === frontsPair(a.id, b.id) && each.ended === null).pop();
     const lost = record && record.lost[a.id] && record.lost[b.id] ? ` · lost ${record.lost[a.id].units}–${record.lost[b.id].units}` : "";
     const status = gone ? "—" : pair?.war ? `At war${record ? ` since T${record.started}` : ""}${lost}` : pair?.bond ? titleCase(pair.bond) : pair && !pair.met ? "Not known to have met" : "Peace";
     pairs.push(`<div class="fr-pair${pair?.war && !gone ? " is-war" : ""}"><span>${esc(a.civ)} – ${esc(b.civ)}</span><span>${esc(status)}</span></div>`);
   }
   // Ongoing wars with city-states, anybody's.
-  for (const record of frontsRecords(state)) {
+  for (const record of records) {
     if (!record.minor || record.ended !== null) continue;
     pairs.push(`<div class="fr-pair is-war"><span>${esc(frontsName(record.a))} – ${esc(frontsName(record.b))} <small>(city-state)</small></span>` +
       `<span>At war since T${record.started}</span></div>`);
   }
   const wire = fronts.lines.filter(line => line.kind !== "mood" && line.kind !== "arms" &&
     frontsOnCard(line, seat) === null && !(line.a === seat && line.b === null));
-  panel.querySelector(".fr-wire").innerHTML = `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
-    (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`);
+  setHtml(panel.querySelector(".fr-wire"), `<h3>The wire · every other war</h3><div class="fr-pairs">${pairs.join("")}</div>` +
+    (wire.length ? lineList(wire, FRONTS_WIRE_LINES) : `<div class="fr-none">No news from the other fronts yet.</div>`));
 }
 
 function frontsMount() {
@@ -12355,36 +12403,35 @@ if (FRONTS) {
 //
 // A game of four on the Möbius Strip world, played from the first seat like
 // any game under the debugger (Auto-play plays the seat for whoever would
-// sooner watch). The world is the game: off the east side of the map is its
-// west side, upside down, so there is no far end to be safe behind. The page
-// adds a log of who has been over the edge, read off the frames it is sent:
-// a unit last seen in the columns at one end and now in the columns at the
-// other has crossed. Nothing is asked of the engine, and what the seat cannot see
-// is not in the log.
+// sooner watch). The world is the game: the strip has two sides, each with
+// ground of its own, and once round it is the other side. The page adds a log
+// of who has gone round to it, read off the frames it is sent: a unit last seen
+// on one side and now on the other has crossed. Nothing is asked of the engine,
+// and what the seat cannot see is not in the log.
 const WORLDSEND = (() => {
   try { return DEBUG_PANE === null && window.CIVVIS_PAGE_MODE === "worldsend"; }
   catch (_) { return false; }
 })();
 if (WORLDSEND) document.documentElement.classList.add("worldsend");
-// What the log shows and the most it keeps, and how many columns a unit may
-// be from the edge, before and after together, for a move to be a crossing.
+// What the log shows and the most it keeps, and the most columns a unit may
+// have gone between two frames for its way round to be known.
 const WORLDSEND_LINES = 5, WORLDSEND_KEPT = 200, WORLDSEND_REACH = 12;
 const worldsend = {
   world: null,      // the world (seed) everything below was read from
   turn: null,       // the turn last read
   view: undefined,  // the eyes it was read through
   seen: new Map(),  // unit id -> where it last stood
-  wound: new Map(), // unit id -> times over the east edge, less times over the west
+  wound: new Map(), // unit id -> times round to the other side going east, less times going west
   tally: new Map(), // player id -> crossings seen
   lines: [],
-  round: null,      // the first unit seen home again the right way up
+  round: null,      // the first unit seen home again after both sides
   folded: false,
 };
 let worldsendPanel = null;
 const WORLDSEND_STYLE = `
   #worldsend {
     position: fixed; z-index: 30; left: var(--we-left, 16px); top: var(--we-top, 64px);
-    width: min(310px, calc(100vw - 32px)); max-height: min(300px, calc(100vh - var(--we-top, 64px) - 70px));
+    width: min(310px, calc(100vw - 32px)); max-height: min(300px, var(--we-room, 300px), calc(100vh - var(--we-top, 64px) - 70px));
     display: flex; flex-direction: column; overflow: hidden;
     color: var(--text, #edf2e9); font: 12px/1.4 var(--font-ui, system-ui, sans-serif);
     background: rgba(7, 19, 28, .94); border: 1px solid #2a5560; border-radius: 10px;
@@ -12411,13 +12458,14 @@ const WORLDSEND_STYLE = `
   #worldsend .we-none { color: var(--faint, #82958e); }
 `;
 
-// Which way a move went over the edge: 1 off the east side, -1 off the west,
-// and 0 for a move that stayed on the sheet.
+// Which way a move went round to the strip's other side: 1 going east, -1
+// going west, and 0 for a move that stayed on its side. The sheet is one side
+// and then the other, so a side ends at the sheet's middle and at its ends.
 function worldsendCrossing(from, to, columns) {
-  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2);
-  if (a - b > columns / 2 && (columns - a) + b <= WORLDSEND_REACH) return 1;
-  if (b - a > columns / 2 && a + (columns - b) <= WORLDSEND_REACH) return -1;
-  return 0;
+  const a = from[0] + Math.floor(from[1] / 2), b = to[0] + Math.floor(to[1] / 2), side = columns / 2;
+  const step = ((b - a + side) % columns + columns) % columns - side;
+  if (Math.abs(step) > WORLDSEND_REACH) return 0;
+  return Math.sign(Math.floor((a + step) / side) - Math.floor(a / side));
 }
 
 function worldsendRead() {
@@ -12443,14 +12491,39 @@ function worldsendRead() {
     worldsend.wound.set(unit.id, wound);
     const whose = `${civPossessive(civName(unit.owner))} ${titleCase(unit.kind || "unit")}`;
     worldsend.lines.push({turn: state.turn, at: unit.pos.slice(0, 2), owner: unit.owner,
-      text: `${whose} went off the ${way > 0 ? "east" : "west"} side of the map and is in the ${way > 0 ? "west" : "east"}, upside down.`});
-    // Once over the edge is the other side of the world. Twice the same way
-    // is home again, the right way up.
+      text: `${whose} went ${way > 0 ? "east" : "west"} round the strip and is on its other side.`});
+    // Twice the same way is home again.
     if (Math.abs(wound) === 2 && !worldsend.round)
-      worldsend.round = {turn: state.turn, text: `${whose} was the first seen twice over the edge: all the way round, and home the right way up.`};
+      worldsend.round = {turn: state.turn, text: `${whose} was the first seen all the way round: over both sides of the strip, and home.`};
   }
   if (worldsend.lines.length > WORLDSEND_KEPT) worldsend.lines.splice(0, worldsend.lines.length - WORLDSEND_KEPT);
   Object.assign(worldsend, {seen, turn: state.turn, view});
+}
+
+// The cards that stand over the map's top left corner, where the panel goes.
+const WORLDSEND_OVER = ["playerhud", "victoryhud"];
+
+// Puts the panel in the map's top left corner, under the standings and the
+// Victory Tracker where they stand there: it stepped under the standings
+// alone, and lay on the tracker's headings at every width.
+function worldsendPlace() {
+  const panel = worldsendPanel;
+  if (!panel || panel.hidden) return;
+  const area = document.getElementById("maparea")?.getBoundingClientRect();
+  const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panel.offsetWidth;
+  let top = area ? area.top : 0;
+  const cards = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect())
+    .filter(card => card && card.height && card.left < right && card.right > left).sort((a, b) => a.top - b.top);
+  // A card the reader has dragged down the map leaves the corner free.
+  for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
+  // On a short window its head, with the button that opens it, stays in view.
+  top = Math.max(0, Math.min(top, innerHeight - 90));
+  panel.style.setProperty("--we-left", `${Math.round(left)}px`);
+  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
+  // It ends above the minimap, and its log scrolls: 90 px is its head and two lines.
+  const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const under = chart && chart.height && chart.left < right && chart.right > left && chart.top > top;
+  panel.style.setProperty("--we-room", under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px");
 }
 
 function worldsendDraw() {
@@ -12458,13 +12531,7 @@ function worldsendDraw() {
   if (!panel) return;
   panel.hidden = !state || !MOBIUS_H;
   if (panel.hidden) return;
-  // The map's top left corner, under the standings: the corner of a played
-  // game's map that no card of the seat's own stands in.
-  const area = document.getElementById("maparea")?.getBoundingClientRect();
-  const hud = document.getElementById("playerhud")?.getBoundingClientRect();
-  const top = Math.max(area ? area.top : 0, hud && hud.height ? hud.bottom : 0);
-  panel.style.setProperty("--we-left", `${Math.round((area ? Math.max(0, area.left) : 0) + 10)}px`);
-  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
+  worldsendPlace();
   panel.classList.toggle("is-folded", worldsend.folded);
   const fold = panel.querySelector(".we-fold");
   fold.textContent = worldsend.folded ? "Show" : "Hide";
@@ -12476,7 +12543,7 @@ function worldsendDraw() {
   const esc = escapeAttr;
   panel.querySelector(".we-tally").innerHTML = frontsMajors().map(player =>
     `<span class="we-civ" style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" ` +
-    `title="Times ${esc(player.civ)} has been seen going over the edge">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
+    `title="Times ${esc(player.civ)} has been seen going round to the other side">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
   const round = panel.querySelector(".we-round");
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
@@ -12484,7 +12551,7 @@ function worldsendDraw() {
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
-    : `<div class="we-none">Nobody has been seen going over the edge yet.</div>`;
+    : `<div class="we-none">Nobody has been seen going round to the other side yet.</div>`;
 }
 
 function worldsendMount() {
@@ -12501,7 +12568,7 @@ function worldsendMount() {
       <button type="button" class="we-strip"></button>
       <button type="button" class="we-fold" aria-controls="worldsend-body">Hide</button></div>
     <div class="we-body" id="worldsend-body">
-      <p class="we-how">Off the east side of the map is its west side, upside down. Over the edge, as far as this seat has seen:</p>
+      <p class="we-how">The strip has two sides, each with its own ground: once round is the other side, twice is home. Gone round to the other side, as far as this seat has seen:</p>
       <div class="we-tally" role="group" aria-label="Crossings seen, by civilization"></div>
       <div class="we-round" hidden></div>
       <div class="we-log" aria-live="polite"></div>
@@ -12517,6 +12584,13 @@ function worldsendMount() {
     }
   });
   worldsendPanel = panel;
+  // The standings gain a row as rivals are met, and either card can be put
+  // away or pulled taller between two turns.
+  const sized = new ResizeObserver(() => worldsendPlace());
+  for (const id of WORLDSEND_OVER) {
+    const card = document.getElementById(id);
+    if (card) sized.observe(card);
+  }
 }
 
 if (WORLDSEND) {

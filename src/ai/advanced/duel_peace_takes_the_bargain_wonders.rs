@@ -53,11 +53,15 @@
 //! and 1.10 cities lost to 1.55. Opening the rule to every target at the old
 //! limits was worth +1.5 points on 200 maps, within chance.
 //!
-//! **What the gene does.** With the seat targeting Domination, or any target
-//! in a lobby only Conquest or Score can win, exactly one other living
-//! major, no war with it, and `live-wonder-race` on (the
-//! bargain does not need `cheapest-wonder-first`, which the live controller
-//! deals at random as part of a trial bundle):
+//! **What the gene does.** In a lobby only Conquest or Score can win, once
+//! the seat has entered its victory-specialization half
+//! (`phase_specialization_active`), is no longer actively targeting Domination
+//! (e.g. after `stalled-conquest-takes-science` or `hopeless-duel-plays-for-score`
+//! shifts it to Score, or when dealt an untargeted seat), is not on a
+//! `Conquest` or `Recovery` plan, has no threatened city or active campaign
+//! target, faces exactly one other living major at peace, and has
+//! `live-wonder-race` on (the bargain does not need `cheapest-wonder-first`,
+//! which the live controller deals at random as part of a trial bundle):
 //! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
 //!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
 //!   wonder it finishes soonest, within [`DUEL_WONDER_TURNS`]. The city
@@ -72,8 +76,10 @@
 //!   Granary, Monument, deterrent, Trader, backlog Builder, capped Aqueduct
 //!   and a queued wall breaker. It displaces only a head that can wait: a
 //!   civilian unit (a Settler only under a quarter paid), a building other
-//!   than walls or a wonder, or a district under half paid. A soldier keeps
-//!   its queue, so the campaign's army is not slowed.
+//!   than walls, a wonder, or a Campus / Industrial Zone building, or a
+//!   non-Spaceport district under half paid. A soldier, Campus/Industrial
+//!   Zone building, or Spaceport/space-race build keeps its queue, so the
+//!   campaign's army and late science/production engine are not slowed.
 //! - **The scorer.** The same bargain opens on the wonder arm of the
 //!   routine production scorer (`production_arms.rs`), with or without
 //!   `cheapest-wonder-first`, so a routine choice agrees with the claim and
@@ -102,18 +108,28 @@ const DUEL_WONDER_CITY_SHARE: f64 = 0.3;
 impl AdvancedAi {
     /// Whether only Conquest or the tally can end this game. Every seat then
     /// needs the tally, whatever lane it was dealt.
-    fn conquest_or_tally_only(g: &Game) -> bool {
+    pub(super) fn conquest_or_tally_only(g: &Game) -> bool {
         let lobby = &g.victory_conditions;
         lobby.score && !lobby.science && !lobby.culture && !lobby.religious && !lobby.diplomatic
     }
 
     /// Whether the bargain wonder race opens for this seat: the gene is on,
-    /// the seat targets Domination or only Conquest and the tally can end the
-    /// game, exactly one other major is alive, and we are at peace with it.
+    /// only Conquest and the tally can end this game, the seat is no longer
+    /// actively pursuing Domination (or Conquest / Recovery / active threat),
+    /// the empire has entered its victory-specialization half, exactly one
+    /// other major is alive, and we are at peace with it.
     pub(super) fn duel_peace_bargain_wonders(&self, g: &Game, pid: usize) -> bool {
         if !self.duel_peace_takes_the_bargain_wonders
-            || !(self.victory_target == Some(VictoryTarget::Domination)
-                || Self::conquest_or_tally_only(g))
+            || self.victory_target == Some(VictoryTarget::Domination)
+            || !Self::conquest_or_tally_only(g)
+            || !self.phase_specialization_active(g)
+            || self.campaign_target(g, pid).is_some()
+            || self.plan.as_ref().is_some_and(|plan| {
+                matches!(
+                    plan.strategy,
+                    GrandStrategy::Conquest | GrandStrategy::Recovery
+                ) || plan.threatened_city.is_some()
+            })
         {
             return false;
         }
@@ -158,7 +174,11 @@ impl AdvancedAi {
         // Athens with three wonders at 7-9 turns at turn 66) dealt it off and
         // the claim never ran. The bargain's guards are this module's own.
         if !self.live_wonder_race
-            || plan.strategy == GrandStrategy::Recovery
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            || plan.threatened_city.is_some()
             || !self.duel_peace_bargain_wonders(g, pid)
         {
             return None;
@@ -228,10 +248,36 @@ impl AdvancedAi {
             })
     }
 
+    /// Whether `head` is core science/production infrastructure or a space-race
+    /// build that a bargain wonder must never displace: any Campus building
+    /// (Library, University, Research Lab, and unique replacements), any
+    /// Industrial Zone building (Workshop, Factory, Electronics Factory, and
+    /// Coal / Oil / Nuclear Power Plants), or a Spaceport / space-race project.
+    fn duel_bargain_protected_build(g: &Game, head: &Item) -> bool {
+        if Self::space_race_item(g, head) {
+            return true;
+        }
+        match head {
+            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
+                spec.district.is_some_and(|district| {
+                    matches!(
+                        g.district_family(district).as_str(),
+                        "campus" | "industrial_zone"
+                    )
+                })
+            }),
+            _ => false,
+        }
+    }
+
     /// Whether a bargain wonder may take the place of `head`: a civilian unit
-    /// (a Settler only under a quarter paid), a building other than walls or
-    /// a wonder, or a district under half paid, none of them done this turn.
+    /// (a Settler only under a quarter paid), a building other than walls, a
+    /// wonder, or a Campus / Industrial Zone building, or a non-Spaceport
+    /// district under half paid, none of them done this turn.
     pub(super) fn duel_bargain_may_displace(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
+        if Self::duel_bargain_protected_build(g, head) {
+            return false;
+        }
         let cost = g.item_cost_for_city(pid, cid, head);
         let invested = g.item_invested_production(cid, head);
         if cost - invested <= g.city_yields(cid).production {

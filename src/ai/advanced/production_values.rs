@@ -1163,7 +1163,9 @@ impl AdvancedAi {
     ///
     /// Domination also reuses its wall-research approach warning to prepare
     /// an exposed city before damage, even when another city is the plan's
-    /// named threat. The same legal wall-versus-defender choice applies.
+    /// named threat. The same legal wall-versus-defender choice applies. A
+    /// duel that turns from Domination to the tally keeps the warning
+    /// ([`Self::conquest_or_duel_tally_seat`]).
     /// All paths preserve fortification repairs, walls, and local defenders,
     /// and claim at most one unsafe queue each turn.
     pub(super) fn redirect_unsafe_city_queue_for_defense(
@@ -1191,15 +1193,22 @@ impl AdvancedAi {
         // still needs lead time when a stronger visible attacker approaches.
         // Reuse the wall-research warning and keep the existing one-queue
         // arbitration, legal defender choice, and completed-defense guard.
-        let approach_visible = (self.victory_planning
-            && self.active_victory_target(g) == Some(VictoryTarget::Domination)
-            && active_major_war)
-            .then(|| g.player_vision_frame(pid));
+        let approach_visible =
+            (self.victory_planning && self.conquest_or_duel_tally_seat(g, pid) && active_major_war)
+                .then(|| g.player_vision_frame(pid));
         let mut best: Option<(i32, u32, Option<Item>, Item)> = None;
         let mut retained: Option<(i32, u32, Item)> = None;
         let mut counter_rescue: Option<(i32, u32, Option<Item>, Item)> = None;
         for city in g.player_city_ids(pid) {
             let committed = g.cities[&city].queue.first().cloned();
+            // A city in ruins has no health for a defender to save: standing
+            // its center up again is its defence.
+            if committed
+                .as_ref()
+                .is_some_and(|head| Self::repairs_the_city_center(g, city, head))
+            {
+                continue;
+            }
             let siege_defence = self.base.besieged_city_item(g, pid, city);
             let native_defence = self.native_emergency_item(g, pid, city);
             let preemptive_defence = self.preemptive_major_war_defense_item(

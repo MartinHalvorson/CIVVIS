@@ -600,6 +600,7 @@ impl Game {
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
                     || (self.players[pid].civ == "Gaul" && spec.specialty)
+                    || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos);
                 }
@@ -615,6 +616,7 @@ impl Game {
                 {
                     self.grant_heavy_cavalry(pid, cid);
                 }
+                self.first_district_gift(pid, cid, Name::new(district), spec.specialty);
                 true
             }
             Item::Wonder { wonder, pos } => {
@@ -664,7 +666,9 @@ impl Game {
                 true
             }
             Item::Repair { repair, pos } => {
-                if repair == "district" {
+                if repair == "district" && *pos == self.cities[&cid].pos {
+                    self.cities.get_mut(&cid).unwrap().center_pillaged = false;
+                } else if repair == "district" {
                     self.map.tiles.get_mut(pos).unwrap().pillaged = false;
                     if let Some(mut state) = self.defending_district_state(cid, *pos) {
                         state.hp = 100;
@@ -917,6 +921,57 @@ impl Game {
         }
         unit.bonus_moves += cavalry_movement;
         unit.extra_first_promotion |= patron_saint;
+    }
+
+    /// Hammurabi's Ninu Ilu Sirum. The first district of each specialty brings
+    /// the cheapest building it can hold now; the Government Plaza and every
+    /// other kind bring an Envoy the first time
+    /// (`TRAIT_FREE_BUILDING_WHEN_DISTRICT_MADE` and its three siblings).
+    fn first_district_gift(&mut self, pid: usize, cid: u32, district: Name, specialty: bool) {
+        if !self.has_ability(pid, "enuma_anu_enlil") {
+            return;
+        }
+        let family = self.district_family(district);
+        let given = &mut self.players[pid].counters;
+        if given
+            .insert(format!("first_district:{family}"), 1)
+            .is_some()
+        {
+            return;
+        }
+        // A board rebuilt from the host has no record of the ones before it.
+        let held = self.cities.with_ids_for_owner(pid, |cities| {
+            cities
+                .iter()
+                .flat_map(|city| self.cities[city].districts.keys())
+                .filter(|&&built| self.district_family(built) == family)
+                .count()
+        });
+        if held > 1 {
+            return;
+        }
+        if !specialty || family == crate::name!("government_plaza") {
+            self.players[pid].envoys_free += 1;
+            return;
+        }
+        let mut choices: Vec<(f64, Name)> = self
+            .rules
+            .buildings
+            .iter()
+            .filter(|(_, spec)| {
+                spec.district
+                    .is_some_and(|host| self.district_family(host) == family)
+            })
+            .map(|(name, spec)| (spec.cost, Name::new(name)))
+            .collect();
+        choices.sort_by_shared(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
+        let gift = choices.into_iter().find_map(|(_, building)| {
+            let item = Item::Building { building };
+            self.can_produce(pid, cid, &item).then_some(item)
+        });
+        if let Some(item) = gift {
+            self.complete_item(pid, cid, &item);
+        }
     }
 
     pub(super) fn grant_heavy_cavalry(&mut self, pid: usize, cid: u32) {

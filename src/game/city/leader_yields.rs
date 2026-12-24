@@ -1,0 +1,326 @@
+//! What a leader's own trait pays a city: the rows of the shipped database
+//! that adjust a city's yields and belong to one leader or civilization.
+//!
+//! Two hooks in `Game::city_yields_for_training_with_cs`: `add_leader_yields`
+//! before the percentages, `add_leader_yield_pct` in their one additive sum.
+//! Ethiopia's Science and Culture come after both, because the host reads the
+//! city's finished Faith (`faith_to_science_and_culture`). A civilization with
+//! no row here costs one `None` check.
+
+use super::*;
+
+/// The civilizations with a row, some of them for one of their leaders only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LeaderYields {
+    /// Lady Six Sky: `OBJECT_IS_6_TILES_FROM_CAPITAL_NOT_CAPITAL` +10% of all
+    /// six yields, `OBJECT_IS_7_OR_MORE_TILES_FROM_CAPITAL` -15%.
+    Maya,
+    /// Toqui: +5% Production and Culture in a city with a Governor, +15% if
+    /// another player founded it.
+    Mapuche,
+    /// Nzinga Mbande: +10% of all six on the capital's continent, -15% off it.
+    Nzinga,
+    /// Grand Barays: a Faith a citizen in a city with an Aqueduct. Monasteries
+    /// of the King: a Holy Site's Faith adjacency is paid again as Food.
+    Khmer,
+    /// Aksumite Legacy: every improved resource pays a Faith for each copy of
+    /// it the city has improved, so three Stone pay nine. Menelik: a city on
+    /// Hills earns 15% of its Faith as Science and as Culture.
+    Ethiopia,
+    /// Hwarang (Seondeok): +3% Science and Culture for each title of the
+    /// city's Governor, the first included.
+    Seondeok,
+    /// Suleiman the Magnificent: +15% Science and Culture in a Golden Age.
+    Suleiman,
+    /// Yongle: a Science, a Culture and two Gold a citizen from 10 citizens.
+    Yongle,
+    /// Theodora: a Holy Site's Faith adjacency is paid again as Culture.
+    Theodora,
+    /// Victoria, Age of Steam: +10% Production in a city for each of its
+    /// Workshop, Factory and Power Plant.
+    AgeOfSteam,
+    /// Exalted Goddess of the Three Worlds: 2 Faith from a City Center beside
+    /// the Coast.
+    Gitarja,
+    /// Ludwig, Swan King: 2 Culture from a Wonder for each district beside
+    /// it. [`Game::swan_king_tourism`] is the rest of the trait.
+    SwanKing,
+}
+
+const MAYA_NEAR: i32 = 6;
+const FAITH_SHARE_ON_HILLS: f64 = 0.15;
+/// `LUDWIG_WONDER_ADJACENCY`, for each adjacent district.
+const SWAN_KING_CULTURE: f64 = 2.0;
+
+impl LeaderYields {
+    /// The row `civ` may have. [`Game::leader_yields`] checks the leader.
+    pub(super) fn of_civ(civ: &str) -> Option<Self> {
+        Some(match civ {
+            "Maya" => Self::Maya,
+            "Mapuche" => Self::Mapuche,
+            "Kongo" => Self::Nzinga,
+            "Khmer" => Self::Khmer,
+            "Ethiopia" => Self::Ethiopia,
+            "Korea" => Self::Seondeok,
+            "Ottomans" => Self::Suleiman,
+            "China" => Self::Yongle,
+            "Byzantium" => Self::Theodora,
+            "England" => Self::AgeOfSteam,
+            "Indonesia" => Self::Gitarja,
+            "Germany" => Self::SwanKing,
+            _ => return None,
+        })
+    }
+
+    /// The one leader the row belongs to, and whether a game that observed no
+    /// leader plays them (`leader` in `data/civs.json`).
+    fn leader(self) -> Option<(&'static str, bool)> {
+        match self {
+            Self::Nzinga => Some(("LEADER_NZINGA_MBANDE", false)),
+            Self::Seondeok => Some(("LEADER_SEONDEOK", true)),
+            Self::Suleiman => Some(("LEADER_SULEIMAN_ALT", false)),
+            Self::Yongle => Some(("LEADER_YONGLE", false)),
+            Self::Theodora => Some(("LEADER_THEODORA", false)),
+            Self::AgeOfSteam => Some(("LEADER_VICTORIA_ALT", false)),
+            Self::Gitarja => Some(("LEADER_GITARJA", true)),
+            Self::SwanKing => Some(("LEADER_LUDWIG", false)),
+            Self::Maya | Self::Mapuche | Self::Khmer | Self::Ethiopia => None,
+        }
+    }
+}
+
+impl Game {
+    /// `row` if the leader `pid` plays is the one it belongs to.
+    pub(super) fn leader_yields(&self, pid: usize, row: LeaderYields) -> Option<LeaderYields> {
+        let Some((leader, by_default)) = row.leader() else {
+            return Some(row);
+        };
+        match self.observed_leader_types.get(&pid) {
+            Some(observed) => observed == leader,
+            None => by_default,
+        }
+        .then_some(row)
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn add_leader_yields(&self, row: LeaderYields, city: &City, ys: &mut Yields) {
+        let citizens = city.pop as f64;
+        match row {
+            LeaderYields::Khmer => {
+                if self.city_has_active_district_family(city, crate::name!("aqueduct")) {
+                    ys.faith += citizens;
+                }
+                ys.food += self.holy_site_faith_adjacency(city);
+            }
+            LeaderYields::Theodora => ys.culture += self.holy_site_faith_adjacency(city),
+            LeaderYields::Ethiopia => ys.faith += self.improved_resource_copies_squared(city),
+            LeaderYields::Gitarja if self.city_is_coastal(city) => ys.faith += 2.0,
+            LeaderYields::SwanKing => {
+                for &wonder in city.wonders.values() {
+                    ys.culture += self.swan_king_culture(city.owner, wonder);
+                }
+            }
+            LeaderYields::Yongle if city.pop >= 10 => {
+                ys.science += citizens;
+                ys.culture += citizens;
+                ys.gold += 2.0 * citizens;
+            }
+            _ => {}
+        }
+    }
+
+    #[cold]
+    #[inline(never)]
+    pub(super) fn add_leader_yield_pct(&self, row: LeaderYields, city: &City, pct: &mut Yields) {
+        let all_six = |pct: &mut Yields, percent: f64| {
+            pct.add(Yields {
+                food: percent,
+                production: percent,
+                gold: percent,
+                science: percent,
+                culture: percent,
+                faith: percent,
+            });
+        };
+        match row {
+            LeaderYields::Maya => {
+                let capital = self
+                    .cities
+                    .values()
+                    .find(|other| other.owner == city.owner && self.city_capital_flag(other));
+                if let Some(capital) = capital.filter(|capital| capital.id != city.id) {
+                    let near = self.wdist(capital.pos, city.pos) <= MAYA_NEAR;
+                    all_six(pct, if near { 10.0 } else { -15.0 });
+                }
+            }
+            LeaderYields::Nzinga => {
+                if self.home_continent(city.owner).is_some() {
+                    let abroad = self.on_foreign_continent(city.owner, city.pos);
+                    all_six(pct, if abroad { -15.0 } else { 10.0 });
+                }
+            }
+            LeaderYields::Mapuche if self.city_governor_titles(city) > 0 => {
+                let percent = if city.original_owner == city.owner {
+                    5.0
+                } else {
+                    15.0
+                };
+                pct.production += percent;
+                pct.culture += percent;
+            }
+            LeaderYields::Seondeok => {
+                let percent = 3.0 * self.city_governor_titles(city) as f64;
+                pct.science += percent;
+                pct.culture += percent;
+            }
+            LeaderYields::Suleiman
+                if matches!(self.players[city.owner].age.as_str(), "golden" | "heroic") =>
+            {
+                pct.science += 15.0;
+                pct.culture += 15.0;
+            }
+            LeaderYields::AgeOfSteam => {
+                let built = |names: &[Name]| {
+                    names
+                        .iter()
+                        .any(|&name| self.city_has_active_building_family(city, name))
+                };
+                let steps = [
+                    built(&[crate::name!("workshop")]),
+                    built(&[crate::name!("factory")]),
+                    built(&[
+                        crate::name!("coal_power_plant"),
+                        crate::name!("oil_power_plant"),
+                        crate::name!("nuclear_power_plant"),
+                    ]),
+                ];
+                pct.production += 10.0 * steps.iter().filter(|built| **built).count() as f64;
+            }
+            _ => {}
+        }
+    }
+
+    /// Menelik's share of a Hills city's `faith`, which is the city's finished
+    /// figure: Harar's 8 at -10% Amenities paid 1.08, not 1.2.
+    pub(super) fn faith_to_science_and_culture(
+        &self,
+        row: LeaderYields,
+        city: &City,
+        faith: f64,
+    ) -> f64 {
+        let on_hills =
+            row == LeaderYields::Ethiopia && self.map.get(city.pos).is_some_and(|tile| tile.hills);
+        if on_hills {
+            FAITH_SHARE_ON_HILLS * faith.max(0.0)
+        } else {
+            0.0
+        }
+    }
+
+    /// The Culture Ludwig is paid for the Wonder at `at`. A City Center beside
+    /// it counts as a district, as it does for every other adjacency.
+    fn swan_king_culture(&self, pid: usize, at: Pos) -> f64 {
+        let (_, neighbors) = self.district_neighbors_at(at);
+        SWAN_KING_CULTURE * self.neighbor_districts(Some(pid), &neighbors, None).general as f64
+    }
+
+    /// `LUDWIG_CULTURE_TOURISM_DISTRICTS`: with Castles, a Wonder and a
+    /// district each pay their Culture adjacency again as Tourism. Lists the
+    /// tiles that pay and how much.
+    pub(in crate::game) fn swan_king_tourism(&self, pid: usize) -> Vec<(Pos, f64)> {
+        let row = LeaderYields::SwanKing;
+        if !self.owns_civ_unique(pid, "Germany")
+            || self.leader_yields(pid, row).is_none()
+            || !self.players[pid].techs.contains(&crate::name!("castles"))
+        {
+            return Vec::new();
+        }
+        let mut sites = Vec::new();
+        for id in self.player_city_ids(pid) {
+            let city = &self.cities[&id];
+            sites.extend(
+                city.wonders
+                    .values()
+                    .map(|&at| (at, self.swan_king_culture(pid, at))),
+            );
+            for &(district, ref positions) in &city.districts.0 {
+                for &at in positions {
+                    if self.district_is_active(city, district, at) {
+                        let paid = self.district_yields_for_city(city, district, at, None);
+                        sites.push((at, paid.culture));
+                    }
+                }
+            }
+        }
+        sites.retain(|&(_, tourism)| tourism > 0.0);
+        sites
+    }
+
+    /// Titles of the Governor established in `city`: the appointment and each
+    /// promotion. `GovernorState::promotions` leaves the appointment out.
+    fn city_governor_titles(&self, city: &City) -> usize {
+        self.players[city.owner]
+            .governor_roster
+            .iter()
+            .filter(|(_, state)| state.city == Some(city.id))
+            .filter(|(&name, state)| {
+                self.established_roster_governor(city.owner, name, state)
+                    .is_some()
+            })
+            .map(|(_, state)| 1 + state.promotions.len())
+            .sum()
+    }
+
+    /// The Faith adjacency of the city's Holy Site as its cards leave it: the
+    /// host paid Khmer 12 Food beside 12 Faith under Scripture.
+    fn holy_site_faith_adjacency(&self, city: &City) -> f64 {
+        let mut faith = 0.0;
+        for &(district, ref positions) in &city.districts.0 {
+            if !self.district_is_family(district, crate::name!("holy_site")) {
+                continue;
+            }
+            for &position in positions {
+                if self.district_is_active(city, district, position) {
+                    faith += self
+                        .district_yields_for_city(city, district, position, None)
+                        .faith;
+                }
+            }
+        }
+        faith
+    }
+
+    /// The sum over the city's improved resources of how many copies of each
+    /// it has improved. A resource under the City Center or a district, and
+    /// one whose improvement is pillaged, pays nothing.
+    fn improved_resource_copies_squared(&self, city: &City) -> f64 {
+        let mut copies: Vec<(Name, u32)> = Vec::new();
+        for &position in &city.owned_tiles {
+            let Some(tile) = self.map.get(position) else {
+                continue;
+            };
+            let (Some(resource), Some(improvement)) = (tile.resource, tile.improvement) else {
+                continue;
+            };
+            if tile.pillaged
+                || tile.district.is_some()
+                || position == city.pos
+                || !self.improvement_connects_resource(improvement, resource)
+            {
+                continue;
+            }
+            match copies.iter_mut().find(|(name, _)| *name == resource) {
+                Some((_, count)) => *count += 1,
+                None => copies.push((resource, 1)),
+            }
+        }
+        copies
+            .iter()
+            .map(|&(_, count)| f64::from(count * count))
+            .sum()
+    }
+}
+
+#[cfg(test)]
+mod tests;

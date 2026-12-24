@@ -1164,6 +1164,48 @@ fn a_friendship_is_verified_by_the_hosts_own_friendship_turn() {
 }
 
 #[test]
+fn renewal_needs_a_declared_friendship_even_when_the_turn_matches() {
+    // civvis-20261224T012700Z: Macedon's friendship expired before the
+    // t72 request. The host already reported 72 while the rival was Neutral.
+    let rival = |state: &str| StateRival {
+        player: 1,
+        friendship_turn: Some(72),
+        diplomatic_state: Some(state.into()),
+        ..StateRival::default()
+    };
+    let mut before = frame(72);
+    before.rivals = vec![rival("DIPLO_STATE_NEUTRAL")];
+    let mut after = frame(73);
+    let friendship = order("friendship", Some(1), Some("DECLARE_FRIEND"), None);
+    let alliance = order("alliance", Some(1), Some("ALLIANCE_RESEARCH"), None);
+
+    for state in [
+        "DIPLO_STATE_UNFRIENDLY",
+        "DIPLO_STATE_NEUTRAL",
+        "DIPLO_STATE_FRIENDLY",
+    ] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(
+            check(&friendship, &before, &after, &[]),
+            failed("not_friends")
+        );
+        assert_eq!(check(&alliance, &before, &after, &[]), failed("not_allied"));
+    }
+    // A successful renewal can keep that very same date too.
+    for state in ["DIPLO_STATE_DECLARED_FRIEND", "DIPLO_STATE_ALLIED"] {
+        after.rivals = vec![rival(state)];
+        assert_eq!(check(&friendship, &before, &after, &[]), Verdict::Verified);
+        assert_eq!(check(&alliance, &before, &after, &[]), Verdict::Verified);
+    }
+    after.rivals[0].diplomatic_state = None;
+    after.rivals[0].at_war = true;
+    assert_eq!(
+        check(&friendship, &before, &after, &[]),
+        failed("not_friends")
+    );
+}
+
+#[test]
 fn diplomacy_is_verified_by_the_answer_and_the_war_flag() {
     let rival = |at_war: bool| StateRival {
         player: 2,
@@ -1740,6 +1782,10 @@ fn unit_states_are_read_back_from_the_unit() {
     ];
     after.trade_routes = vec![StateTradeRoute {
         trader: 5,
+        origin_x: 6,
+        origin_y: 6,
+        destination_x: 9,
+        destination_y: 9,
         ..StateTradeRoute::default()
     }];
 
@@ -1957,8 +2003,6 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
         issued.len() > 10,
         "the scan found only {issued:?}; it has stopped seeing the verbs"
     );
-    let mut before = frame(1);
-    before.units = vec![unit(1, "UNIT_WARRIOR", 1, 1)];
     let after = frame(2);
     let repair_evidence = [serde_json::json!({
         "kind": "repair_result", "unit": 1, "turn": 1, "frame": 0,
@@ -1966,6 +2010,15 @@ fn every_issued_unit_verb_is_checked_or_declared_unverifiable() {
     })];
     for verb in issued {
         let verb = verb.as_str();
+        // A Warrior cannot establish a route. Exercise the missing-route
+        // verdict with a genuine Trader and an empty destination board.
+        let kind = if verb == "TRADE_ROUTE" {
+            "UNIT_TRADER"
+        } else {
+            "UNIT_WARRIOR"
+        };
+        let mut before = frame(1);
+        before.units = vec![unit(1, kind, 1, 1)];
         let probe = order("unit", Some(1), Some(verb), Some((9, 9)));
         // A lost unit says nothing about a charge-free repair. Probe the
         // explicit native refusal to exercise that verifier's branch.
@@ -2870,6 +2923,67 @@ fn writing_evacuation_requires_source_empty_and_exact_destination_inventory() {
 }
 
 #[test]
+fn writing_evacuation_survives_capture_only_with_the_work_in_the_requested_slot() {
+    let work = civvis::mirror::StateGreatWork {
+        kind: "GREATWORK_SHELLEY_1".into(),
+        object: "GREATWORKOBJECT_WRITING".into(),
+        building: "BUILDING_AMPHITHEATER".into(),
+        slot: 0,
+        ..Default::default()
+    };
+    let mut before = frame(191);
+    let mut source = city(10, 12, 15, None);
+    source.great_works = Some(vec![work.clone()]);
+    let mut dest = city(20, 9, 14, None);
+    dest.great_works = Some(vec![]);
+    before.cities = vec![source, dest.clone()];
+    let rescue = order(
+        "writing_evacuation",
+        Some(10),
+        Some(&work.kind),
+        Some((20, 1)),
+    );
+    let mut after = frame(192);
+    let mut arrived = work;
+    arrived.slot = 1;
+    dest.great_works = Some(vec![arrived]);
+    after.cities.push(dest);
+    // A city absent from the new frame alone does not prove capture.
+    assert_eq!(
+        check(&rescue, &before, &after, &[]),
+        failed("museum_not_ours")
+    );
+    after.rivals.push(StateRival {
+        cities: vec![city(300, 12, 15, None)],
+        ..Default::default()
+    });
+    assert_eq!(check(&rescue, &before, &after, &[]), Verdict::Verified);
+    let rejected = |snapshot: &StateSnapshot| {
+        assert_ne!(check(&rescue, &before, snapshot, &[]), Verdict::Verified);
+    };
+    let mut other = after.clone();
+    other.rivals[0].cities[0].x += 1;
+    rejected(&other);
+    let mut stale = after.clone();
+    stale.turn += 1;
+    rejected(&stale);
+    let mut ours = after.clone();
+    ours.cities.push(city(11, 12, 15, None));
+    rejected(&ours);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].slot = 0;
+    rejected(&wrong);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].kind = "GREATWORK_SHELLEY_2".into();
+    rejected(&wrong);
+    let mut wrong = after.clone();
+    wrong.cities[0].great_works.as_mut().unwrap()[0].object = "GREATWORKOBJECT_MUSIC".into();
+    rejected(&wrong);
+    after.cities[0].great_works = None;
+    rejected(&after);
+}
+
+#[test]
 fn palace_rehang_is_verified_when_the_work_left_the_palace_for_its_slot() {
     let work = |building: &str, slot: i32| civvis::mirror::StateGreatWork {
         kind: "GREATWORK_BABYLON_RUMI_1".into(),
@@ -2958,4 +3072,455 @@ fn favor_market_keeps_the_preferred_target_and_skips_wars_and_vote_leaders() {
     ];
     assert!(!prepare_favor_market(&state, &mut contested));
     assert_eq!(contested[0].kind, "sell");
+}
+
+#[test]
+fn aerodrome_encampment_and_capital_spy_spawns_verify_production() {
+    use civvis::mirror::StateDistrict;
+
+    let mut before = frame(169);
+    let mut edinburgh = city(65_536, 15, 25, Some("UNIT_BOMBER"));
+    edinburgh.capital = true;
+    edinburgh.districts = vec![
+        StateDistrict {
+            kind: "DISTRICT_AERODROME".to_string(),
+            x: 13,
+            y: 25,
+            complete: true,
+            ..StateDistrict::default()
+        },
+        StateDistrict {
+            kind: "DISTRICT_ENCAMPMENT".to_string(),
+            x: 17,
+            y: 25,
+            complete: true,
+            ..StateDistrict::default()
+        },
+        StateDistrict {
+            kind: "DISTRICT_CAMPUS".to_string(),
+            x: 15,
+            y: 28,
+            complete: true,
+            ..StateDistrict::default()
+        },
+    ];
+    let mut outlier = city(131_072, 30, 25, Some("UNIT_SPY"));
+    outlier.capital = false;
+    before.cities = vec![edinburgh.clone(), outlier.clone()];
+
+    // Bomber finishes and spawns on the city's Aerodrome 2 tiles away.
+    let mut after_bomber = frame(170);
+    let mut edinburgh_idle = edinburgh.clone();
+    edinburgh_idle.producing = None;
+    after_bomber.cities = vec![edinburgh_idle.clone(), outlier.clone()];
+    after_bomber.units = vec![unit(6_553_629, "UNIT_BOMBER", 13, 25)];
+    let build_bomber = order("produce", Some(65_536), Some("UNIT_BOMBER"), None);
+    assert_eq!(
+        check(&build_bomber, &before, &after_bomber, &[]),
+        Verdict::Verified,
+        "a Bomber spawned on the city's completed Aerodrome must verify production"
+    );
+
+    // An incomplete Aerodrome or a non-military Campus must not verify a distant spawn.
+    let mut after_campus_spawn = after_bomber.clone();
+    after_campus_spawn.units = vec![unit(6_553_630, "UNIT_BOMBER", 15, 28)];
+    assert_eq!(
+        check(&build_bomber, &before, &after_campus_spawn, &[]),
+        failed("producing=nothing")
+    );
+    let mut after_incomplete_aero = after_bomber.clone();
+    after_incomplete_aero.cities[0].districts[0].complete = false;
+    assert_eq!(
+        check(&build_bomber, &before, &after_incomplete_aero, &[]),
+        failed("producing=nothing")
+    );
+
+    // A land combat unit spawned on the city's Encampment 2 tiles away verifies.
+    let mut after_encampment = frame(170);
+    after_encampment.cities = vec![edinburgh_idle.clone(), outlier.clone()];
+    after_encampment.units = vec![unit(7_000_001, "UNIT_CUIRASSIER", 17, 25)];
+    let build_cuirassier = order("produce", Some(65_536), Some("UNIT_CUIRASSIER"), None);
+    assert_eq!(
+        check(&build_cuirassier, &before, &after_encampment, &[]),
+        Verdict::Verified
+    );
+
+    // A Spy trained in an outlying city spawns in the player's capital.
+    let mut after_spy = frame(170);
+    let mut outlier_idle = outlier.clone();
+    outlier_idle.producing = None;
+    after_spy.cities = vec![edinburgh_idle.clone(), outlier_idle.clone()];
+    after_spy.units = vec![unit(8_000_001, "UNIT_SPY", 15, 25)];
+    let build_spy = order("produce", Some(131_072), Some("UNIT_SPY"), None);
+    assert_eq!(
+        check(&build_spy, &before, &after_spy, &[]),
+        Verdict::Verified,
+        "a Spy built in a secondary city spawns in the capital"
+    );
+
+    // Non-spy units spawning in the capital do not verify another city's build.
+    let mut after_capital_warrior = after_spy.clone();
+    after_capital_warrior.units = vec![unit(8_000_002, "UNIT_WARRIOR", 15, 25)];
+    let build_warrior = order("produce", Some(131_072), Some("UNIT_WARRIOR"), None);
+    assert_eq!(
+        check(&build_warrior, &before, &after_capital_warrior, &[]),
+        failed("producing=nothing")
+    );
+}
+
+#[test]
+fn later_same_turn_queue_and_interturn_wall_damage_verify_bombarded_repairs() {
+    let repair = order(
+        "produce",
+        Some(65_536),
+        Some("PROJECT_REPAIR_OUTER_DEFENSES"),
+        None,
+    );
+    let mut before = frame(136);
+    before.cities = vec![city(65_536, 20, 20, Some("UNIT_SPY"))];
+    before.cities[0].wall_damage = 100.0;
+
+    // Frame 1 confirms the host accepted the repair, even if interturn
+    // bombardment cancels it before turn 137 with walls still at 100/100.
+    let mut same_turn = frame(136);
+    same_turn.frame = 1;
+    same_turn.cities = vec![city(65_536, 20, 20, Some("PROJECT_REPAIR_OUTER_DEFENSES"))];
+    same_turn.cities[0].wall_damage = 100.0;
+
+    let mut after_same_dmg = frame(137);
+    after_same_dmg.cities = vec![city(65_536, 20, 20, None)];
+    after_same_dmg.cities[0].wall_damage = 100.0;
+
+    let pending = PendingOrders {
+        turn: 136,
+        frame: 0,
+        orders: vec![repair.clone()],
+        before: before.clone(),
+    };
+    let checks = verify_orders_with_later_fortifications(
+        &pending,
+        &after_same_dmg,
+        &no_tiles(),
+        &[],
+        &pending.orders,
+        LaterOrderEvidence {
+            states: &[same_turn],
+            fortified: &std::collections::BTreeSet::new(),
+            moved: &std::collections::BTreeSet::new(),
+            policy_deck: false,
+        },
+    );
+    assert_eq!(
+        checks[0].verdict,
+        Verdict::Verified,
+        "a later same-turn frame showing the project queued proves host acceptance"
+    );
+
+    // An order issued when the repair was already queued on `before` also
+    // verifies if interturn bombardment cleared it.
+    let mut already_repairing = frame(136);
+    already_repairing.cities = vec![city(65_536, 20, 20, Some("PROJECT_REPAIR_OUTER_DEFENSES"))];
+    already_repairing.cities[0].wall_damage = 100.0;
+    assert_eq!(
+        check(&repair, &already_repairing, &after_same_dmg, &[]),
+        Verdict::Verified
+    );
+
+    // Without a later same-turn frame, rising wall damage (68 -> 400) shows
+    // interturn bombardment cancelled the repair rather than a host refusal.
+    let mut before_hit = frame(240);
+    before_hit.cities = vec![city(65_536, 20, 20, Some("UNIT_HELICOPTER"))];
+    before_hit.cities[0].wall_damage = 68.0;
+    let mut after_hit = frame(241);
+    after_hit.cities = vec![city(65_536, 20, 20, None)];
+    after_hit.cities[0].wall_damage = 400.0;
+    assert_eq!(
+        check(&repair, &before_hit, &after_hit, &[]),
+        Verdict::Unverifiable
+    );
+}
+
+#[test]
+fn consumed_prophet_entering_belief_confirmation_verifies_religion_order() {
+    let found = order(
+        "religion",
+        None,
+        Some("BELIEF_WORK_ETHIC,BELIEF_TITHE"),
+        None,
+    );
+
+    let mut before = frame(62);
+    before.prophet_pending = true;
+    before.units = vec![unit(1_638_407, "UNIT_GREAT_PROPHET", 11, 13)];
+
+    // Prophet activated on frame 1 of turn 62: consumed before turn 63 frame 0,
+    // while `prophet_pending` stays true for belief confirmation.
+    let mut after_activated = frame(63);
+    after_activated.prophet_pending = true;
+    assert_eq!(
+        check(&found, &before, &after_activated, &[]),
+        Verdict::Verified,
+        "consuming the Great Prophet into the confirmation window verifies step 1"
+    );
+
+    // If the Prophet is still standing on the map, the order did not activate it.
+    let mut after_still_there = frame(63);
+    after_still_there.prophet_pending = true;
+    after_still_there.units = before.units.clone();
+    assert_eq!(
+        check(&found, &before, &after_still_there, &[]),
+        failed("not_founded")
+    );
+
+    // In step 2 (no Prophet on `before`), staying un-founded is still a failure.
+    let mut before_confirm = frame(63);
+    before_confirm.prophet_pending = true;
+    assert_eq!(
+        check(&found, &before_confirm, &after_activated, &[]),
+        failed("not_founded")
+    );
+}
+
+#[test]
+fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival() {
+    // Mirrors native civvis-t12-20261222T154244Z t123/t125: our Galley steps
+    // onto an enemy UNIT_ROCK_BAND (CanRetreatWhenCaptured="True"), pushing it
+    // back to its owner's city at full HP while our Galley keeps moving.
+    let seat = civvis::mirror::Seat {
+        local_player: 0,
+        players: 6,
+        civ: "CIVILIZATION_OTTOMAN".into(),
+        leader: "LEADER_SULEIMAN".into(),
+        ..civvis::mirror::Seat::default()
+    };
+    let make_band = |x, y| {
+        let mut u = unit(17_235_975, "UNIT_ROCK_BAND", x, y);
+        u.player = 4;
+        u.hp = 100.0;
+        u
+    };
+    let mut before = frame(123);
+    before.seat = seat.clone();
+    before.units = vec![unit(4_259_880, "UNIT_GALLEY", 18, 8)];
+    before.hostiles = vec![make_band(18, 7)];
+
+    let mut same_turn_after = frame(123);
+    same_turn_after.frame = 1;
+    same_turn_after.seat = seat.clone();
+    same_turn_after.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    same_turn_after.hostiles = vec![make_band(19, 4)];
+
+    let mut next_turn = frame(124);
+    next_turn.seat = seat.clone();
+    next_turn.units = vec![unit(4_259_880, "UNIT_GALLEY", 16, 5)];
+    next_turn.hostiles = vec![make_band(19, 4)];
+
+    let capture = order("unit", Some(4_259_880), Some("CAPTURE"), Some((18, 7)));
+    let pending = PendingOrders {
+        turn: 123,
+        frame: 0,
+        orders: vec![
+            capture.clone(),
+            order("unit", Some(4_259_880), Some("MOVE_TO"), Some((16, 5))),
+        ],
+        before: before.clone(),
+    };
+
+    // 1. Same-turn displacement of the retreating Rock Band verifies CAPTURE
+    // even when the Rock Band remains visible at full HP in its home city.
+    let via_displacement = verify_orders_with_later_fortifications(
+        &pending,
+        &next_turn,
+        &Snapshot::from_chunks(&[]),
+        &[],
+        &pending.orders,
+        LaterOrderEvidence {
+            states: std::slice::from_ref(&same_turn_after),
+            fortified: &std::collections::BTreeSet::new(),
+            moved: &std::collections::BTreeSet::new(),
+            policy_deck: false,
+        },
+    );
+    assert_eq!(via_displacement[0].verdict, Verdict::Verified);
+
+    // 2. Native host_move arrival at (18, 7) also verifies CAPTURE even when
+    // the Galley kept sailing and no intermediate frame saw it at (18, 7).
+    let mut arrivals = host_move_postconditions::ArrivalLog::default();
+    let seat_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"seat"});
+    let wake_ev = serde_json::json!({"ctx":"agent","run":"rb-test","kind":"orders_peek_wake","turn":123,"frame":0});
+    let move_ev = serde_json::json!({
+        "ctx":"agent","run":"rb-test","kind":"host_move","turn":123,
+        "unit":4_259_880,"unit_kind":"UNIT_GALLEY","locally_visible":true,
+        "from_x":18,"from_y":8,"x":18,"y":7
+    });
+    arrivals.note_seat(&seat_ev);
+    arrivals.note(&wake_ev, "orders_peek_wake", Some(&seat));
+    arrivals.note(&move_ev, "host_move", Some(&seat));
+    assert!(arrivals.reached(&pending, &capture, &pending.orders));
+
+    // 3. Without same-turn displacement or arrival evidence, a Rock Band that
+    // merely walked away on the rival's own turn between t123 and t124 does not
+    // falsely verify a failed CAPTURE.
+    let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
+    assert_eq!(unverified[0].verdict, failed("not_captured"));
+}
+
+#[test]
+fn improve_verifies_on_improvement_replacement_started() {
+    // Live Khmer t160/t168 & England t134: removing a non-connecting
+    // improvement (`UNITOPERATION_REMOVE_IMPROVEMENT`) before building a Mine
+    // next turn emits `improvement_replacement_started` without spending a
+    // Builder charge on the clear turn.
+    let mut before = frame(160);
+    let mut builder = unit(500, "UNIT_BUILDER", 20, 15);
+    builder.build_charges = Some(3);
+    before.units = vec![builder.clone()];
+    let mut after = frame(161);
+    after.units = vec![builder];
+    let improve = order(
+        "unit",
+        Some(500),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((20, 15)),
+    );
+    let cleared_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let cleared_tiles = Snapshot::from_chunks(&[cleared_chunk]);
+    let started = event(
+        r#"{"kind":"improvement_replacement_started","turn":160,"unit":500,"x":20,"y":15,"resource":"RESOURCE_ALUMINUM","previous":"IMPROVEMENT_LUMBER_MILL","want":"IMPROVEMENT_MINE"}"#,
+    );
+    assert_eq!(
+        verify_order(
+            &improve,
+            160,
+            &before,
+            &after,
+            &cleared_tiles,
+            std::slice::from_ref(&started),
+        ),
+        Verdict::Verified
+    );
+    // If the old improvement is still sitting on the plot, replacement did not clear it.
+    let unchanged_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "im": "IMPROVEMENT_LUMBER_MILL", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let unchanged_tiles = Snapshot::from_chunks(&[unchanged_chunk]);
+    assert_eq!(
+        verify_order(&improve, 160, &before, &after, &unchanged_tiles, &[started]),
+        failed("no_improvement")
+    );
+}
+
+#[test]
+fn sibling_kill_marks_superseded_followup_strike_unverifiable() {
+    // Same-frame multi-attacker overkill: sibling unit 200 killed the enemy on
+    // (13, 11), so unit 100's follow-up ATTACK / RANGE_ATTACK has no enemy left
+    // and must grade Unverifiable rather than poisoning refusal strikes.
+    let mut before = frame(23);
+    before.seat.local_player = 0;
+    before.units = vec![
+        unit(100, "UNIT_WARRIOR", 12, 11),
+        unit(200, "UNIT_ARCHER", 11, 11),
+    ];
+    let mut enemy = unit(900, "UNIT_WARRIOR", 13, 11);
+    enemy.player = 63;
+    before.hostiles = vec![enemy];
+
+    let mut after = frame(24);
+    after.seat.local_player = 0;
+    after.units = before.units.clone();
+
+    let melee = order("unit", Some(100), Some("ATTACK"), Some((13, 11)));
+    let ranged = order("unit", Some(100), Some("RANGE_ATTACK"), Some((13, 11)));
+    let sibling_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":200,"player":0},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, std::slice::from_ref(&sibling_kill)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            std::slice::from_ref(&sibling_kill)
+        ),
+        Verdict::Unverifiable
+    );
+    // A targetless `range_attack_refused` after the sibling kill is also overkill.
+    let refused_after_kill = event(
+        r#"{"kind":"range_attack_refused","turn":23,"unit":100,"x":13,"y":11,"why":"can_start=false,no_reasons [p4r]"}"#,
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), refused_after_kill]
+        ),
+        Verdict::Unverifiable
+    );
+    // Explicit war refusal still fails even if a sibling fought there.
+    let war_refused = event(r#"{"kind":"war_refused","turn":23,"unit":100,"x":13,"y":11}"#);
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), war_refused]
+        ),
+        failed("would_declare_war")
+    );
+    // A foreign kill (player != local_player) does NOT excuse an unproven strike.
+    let foreign_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":777,"player":2},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, &[foreign_kill]),
+        failed("attacker_unproven")
+    );
+}
+
+#[test]
+fn consumed_builder_move_to_verifies_when_improved_on_destination() {
+    let mut before = frame(80);
+    let mut builder = unit(888, "UNIT_BUILDER", 10, 10);
+    builder.build_charges = Some(1);
+    before.units = vec![builder];
+    let after = frame(81);
+    let move_to = order("unit", Some(888), Some("MOVE_TO"), Some((11, 10)));
+    let improve = order(
+        "unit",
+        Some(888),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((11, 10)),
+    );
+    let pending = PendingOrders {
+        turn: 80,
+        frame: 0,
+        orders: vec![move_to.clone(), improve.clone()],
+        before,
+    };
+    let improved = event(r#"{"kind":"improved","turn":80,"x":11,"y":10,"im":"IMPROVEMENT_MINE"}"#);
+    let checks = verify_orders(
+        &pending,
+        &after,
+        &Snapshot::from_chunks(&[]),
+        &[improved],
+        &pending.orders,
+    );
+    assert_eq!(checks[0].verdict, Verdict::Verified);
+    assert_eq!(checks[1].verdict, Verdict::Verified);
 }

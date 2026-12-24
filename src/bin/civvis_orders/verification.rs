@@ -184,6 +184,7 @@ fn verify_order_with_context(
                 fortified: context.later_fortified,
                 moved: context.later_moved,
                 move_reached: context.later_move_reached,
+                states: context.later_states,
                 same_turn_orders: context.same_turn_orders,
             },
         ),
@@ -210,23 +211,17 @@ fn verify_order_with_context(
             let cities = (
                 own_city(before, source_id),
                 own_city(before, i64::from(destination_id)),
-                own_city(after, source_id),
                 own_city(after, i64::from(destination_id)),
             );
-            let (Some(source), Some(destination), Some(source_after), Some(destination_after)) =
-                cities
-            else {
+            let (Some(source_city), Some(destination), Some(destination_after)) = cities else {
                 return failed("museum_not_ours".to_string());
             };
             let inventories = (
-                source.great_works.as_deref(),
+                source_city.great_works.as_deref(),
                 destination.great_works.as_deref(),
-                source_after.great_works.as_deref(),
                 destination_after.great_works.as_deref(),
             );
-            let (Some(source), Some(destination), Some(source_after), Some(destination_after)) =
-                inventories
-            else {
+            let (Some(source), Some(destination), Some(destination_after)) = inventories else {
                 return failed("museum_inventory_unknown".to_string());
             };
             let Some(original) = source
@@ -242,13 +237,31 @@ fn verify_order_with_context(
             if evacuating && (other.is_some() || original.object != "GREATWORKOBJECT_WRITING") {
                 return failed("writing_evacuation_order_invalid".to_string());
             }
+            let arrival = destination_after
+                .iter()
+                .find(|work| work.building == building && work.slot == destination_slot);
+            let Some(still_ours) = own_city(after, source_id) else {
+                // Kerma fell between turns 191 and 192. Its writing reached
+                // the empty slot in Dangeil, but the old inventory was gone.
+                // Require a new owner at the old site as well as the arrival.
+                let site = (source_city.x, source_city.y);
+                if evacuating
+                    && after.turn == turn.saturating_add(1)
+                    && own_city_at(after, site).is_none()
+                    && foreign_city_at(after, site).is_some()
+                    && arrival
+                        .is_some_and(|work| work.kind == verb && work.object == original.object)
+                {
+                    return Verdict::Verified;
+                }
+                return failed("museum_not_ours".to_string());
+            };
+            let Some(source_after) = still_ours.great_works.as_deref() else {
+                return failed("museum_inventory_unknown".to_string());
+            };
             let source_now = source_after
                 .iter()
                 .find(|work| work.building == building && work.slot == original.slot)
-                .map(|work| work.kind.as_str());
-            let destination_now = destination_after
-                .iter()
-                .find(|work| work.building == building && work.slot == destination_slot)
                 .map(|work| work.kind.as_str());
             // The slot the work left holds what the destination slot held. A
             // move into an EMPTY slot leaves it empty, unless a Great Person
@@ -263,7 +276,7 @@ fn verify_order_with_context(
                 None => source_now.is_none_or(|kind| !source.iter().any(|work| work.kind == kind)),
             };
             if vacated
-                && destination_now == Some(verb)
+                && arrival.is_some_and(|work| work.kind == verb)
                 && !source_after.iter().any(|work| work.kind == verb)
             {
                 Verdict::Verified
@@ -308,6 +321,18 @@ fn verify_order_with_context(
             let unit_appeared = unit_appeared_at_city(before, after, city, verb);
             let purchase_conflict =
                 production_unit_appearance_conflicts_with_purchase(order, context.same_turn_orders);
+            // A later frame on the same turn showing this item queued proves
+            // the host accepted a change to `verb` even if interturn events
+            // (wall bombardment, wonder completion, tech obsolescence, air-slot
+            // exhaustion) cleared the queue before the next turn.
+            let queued_later_same_turn = own_city(before, city.id)
+                .is_none_or(|prior| prior.producing.as_deref() != Some(verb))
+                && context.later_states.iter().any(|state| {
+                    state.turn == turn
+                        && state.frame > before.frame
+                        && own_city(state, city.id)
+                            .is_some_and(|later_city| later_city.producing.as_deref() == Some(verb))
+                });
             if city.producing.as_deref() == Some(verb) {
                 Verdict::Verified
             } else if building_repair_status_unknown(before, city, verb) {
@@ -316,6 +341,8 @@ fn verify_order_with_context(
                 Verdict::Verified
             } else if unit_appeared && purchase_conflict {
                 failed("unit_appearance_ambiguous_purchase".to_string())
+            } else if queued_later_same_turn {
+                Verdict::Verified
             } else if let Some(verdict) = finished_project(before, city, verb) {
                 verdict
             } else {
@@ -404,33 +431,35 @@ fn verify_order_with_context(
             Some(None) => Verdict::Unverifiable,
             None => failed("player_unseen".to_string()),
         },
-        // The host's `GetDeclaredFriendshipTurn` crosses on every rival
-        // (#2590). The rival answers inside the session, so `not_friends`
-        // covers a refusal as well as a session that never opened.
-        "friendship" => match order.subject.and_then(|p| friendship_turn_of(after, p)) {
-            Some(Some(since)) if since >= turn as i64 => Verdict::Verified,
-            Some(Some(_)) => failed("not_friends".to_string()),
-            Some(None) => Verdict::Unverifiable,
-            None => failed("player_unseen".to_string()),
-        },
-        // The planner's alliance: the agent asks the declared friendship first
-        // and the alliance once it stands (`CivvisAllianceStep`), so either
-        // landing proves the order -- the host's diplomatic state reads ALLIED,
-        // or a friendship declared this turn crossed. `not_allied` covers a
-        // refusal as well as a session that never opened.
-        "alliance" => {
-            let rival = order
+        // CivvisAllianceStep can land the alliance or its prerequisite friendship.
+        "friendship" | "alliance" => {
+            let Some(rival) = order
                 .subject
-                .and_then(|p| after.rivals.iter().find(|r| r.player as i64 == p));
-            match rival {
-                None => failed("player_unseen".to_string()),
-                Some(r) if r.diplomatic_state.as_deref() == Some("DIPLO_STATE_ALLIED") => {
-                    Verdict::Verified
-                }
-                Some(r) if r.friendship_turn.is_some_and(|since| since >= turn as i64) => {
-                    Verdict::Verified
-                }
-                Some(_) => failed("not_allied".to_string()),
+                .and_then(|p| after.rivals.iter().find(|r| r.player as i64 == p))
+            else {
+                return failed("player_unseen".to_string());
+            };
+            let state = rival
+                .diplomatic_state
+                .as_deref()
+                .map(|s| s.strip_prefix("DIPLO_STATE_").unwrap_or(s));
+            // GetDeclaredFriendshipTurn can stamp the day a friendship expires.
+            // On t72 of civvis-20261224T012700Z Macedon already reported 72
+            // before the ask, and still reported 72 while Unfriendly on t73.
+            // Only older exports without a state rely on the date alone.
+            let declared = rival
+                .friendship_turn
+                .is_some_and(|since| since >= i64::from(turn))
+                && matches!(state, None | Some("DECLARED_FRIEND" | "ALLIED"));
+            let alliance = order.kind == "alliance";
+            if !rival.at_war && (declared || (alliance && state == Some("ALLIED"))) {
+                Verdict::Verified
+            } else if alliance {
+                failed("not_allied".to_string())
+            } else if rival.friendship_turn.is_none() {
+                Verdict::Unverifiable
+            } else {
+                failed("not_friends".to_string())
             }
         }
         "governor_appoint" | "governor_assign" => {
@@ -535,7 +564,24 @@ fn verify_order_with_context(
                 .filter(|b| !b.is_empty())
                 .all(|b| after.religion_beliefs.iter().any(|have| have == b));
             let founded = after.founded_religion.is_some() && before.founded_religion.is_none();
-            if founded || beliefs_held {
+            // Founding a religion in Civilization VI is two native steps:
+            // `UNITOPERATION_FOUND_RELIGION` consumes the Great Prophet first,
+            // and `CivvisReligionFounding.confirm` submits the religion and
+            // beliefs once `GetNumBeliefsEarned() > 0` opens on the next tick.
+            // When the Prophet activates on the last frame of turn `t`, the
+            // first frame of `t + 1` shows the Prophet gone while
+            // `prophet_pending` is still true (4 of 12 `not_founded` failures
+            // across 40 Deity games).
+            let prophet_activated = before
+                .units
+                .iter()
+                .any(|u| u.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET"))
+                && !after
+                    .units
+                    .iter()
+                    .any(|u| u.kind.eq_ignore_ascii_case("UNIT_GREAT_PROPHET"))
+                && after.prophet_pending;
+            if founded || beliefs_held || prophet_activated {
                 Verdict::Verified
             } else {
                 failed("not_founded".to_string())
@@ -1218,7 +1264,13 @@ fn finished_project(
     }
     let prior = own_city(before, city.id)?;
     if verb == "PROJECT_REPAIR_OUTER_DEFENSES" {
-        return (city.wall_damage < prior.wall_damage).then_some(Verdict::Verified);
+        if city.wall_damage < prior.wall_damage || prior.producing.as_deref() == Some(verb) {
+            return Some(Verdict::Verified);
+        }
+        // Interturn bombardment cancels a queued wall repair and leaves the
+        // queue empty; rising wall damage cannot distinguish refusal from an
+        // accepted repair cancelled by enemy fire.
+        return (city.wall_damage > prior.wall_damage).then_some(Verdict::Unverifiable);
     }
     Some(if prior.producing.as_deref() == Some(verb) {
         Verdict::Verified

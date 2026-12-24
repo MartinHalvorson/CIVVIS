@@ -110,6 +110,76 @@ fn a_science_seat_claims_only_the_four_point_wonder() {
     );
 }
 
+/// Close to twenty points a Science, Culture or Religious seat takes a wonder
+/// worth one or two of them, if it can finish it soon.
+#[test]
+fn a_seat_near_twenty_points_claims_a_lesser_wonder() {
+    let (mut game, city, mahabodhi) = mahabodhi_board();
+    game.turn = game.standard_duration(200);
+    for (target, strategy) in [
+        (VictoryTarget::Science, GrandStrategy::Science),
+        (VictoryTarget::Culture, GrandStrategy::Culture),
+        (VictoryTarget::Religion, GrandStrategy::Religion),
+    ] {
+        let plan = wonder_plan(strategy, game.turn);
+        let mut seat = AdvancedAi::targeting(target);
+        seat.enable_diplo_seat_wonder_claim();
+        seat.enable_diplo_seat_statue_harbor_2();
+        game.players[0].dvp = LESSER_WONDER_FROM_POINTS - 1;
+        assert!(seat.diplo_wonder_item(&game, 0, city, &plan).is_none());
+
+        game.players[0].dvp = LESSER_WONDER_FROM_POINTS;
+        let mut claimed = game.clone();
+        seat.claim_diplo_wonder(&mut claimed, 0, &plan);
+        assert_eq!(claimed.cities[&city].queue.first(), Some(&mahabodhi));
+        assert!(seat.diplo_wonder_holds(&claimed, 0, city, &plan, &mahabodhi));
+
+        // A slow one is left, and so is any with the victory switched off.
+        let mut slow = game.clone();
+        let cost = slow.item_cost_for_city(0, city, &mahabodhi);
+        let production = slow.city_yields(city).production.max(0.5);
+        let key = Game::item_progress_key(&mahabodhi);
+        let left = production * (LESSER_WONDER_MAX_TURNS + 1.0);
+        assert!(left < cost, "fixture: the cost covers sixteen turns");
+        let progress = &mut slow.cities.get_mut(&city).unwrap().production_progress;
+        progress.insert(key, cost - left);
+        assert!(seat.diplo_wonder_item(&slow, 0, city, &plan).is_none());
+        let mut off = game.clone();
+        off.victory_conditions.diplomatic = false;
+        assert!(!seat.lesser_wonder_counts(&off, 0, 1.0));
+    }
+}
+
+/// A lesser wonder at the head of one city's queue does not keep the Statue of
+/// Liberty waiting; the Statue itself, or a second lesser wonder, still does.
+#[test]
+fn a_lesser_wonder_does_not_keep_the_statue_waiting() {
+    let (mut game, city, statue, _, _) = rear_statue();
+    game.at_war.clear();
+    let other = game
+        .player_city_ids(0)
+        .into_iter()
+        .find(|cid| *cid != city)
+        .expect("fixture: a second city");
+    let pos = game.cities[&other].pos;
+    let potala = Item::Wonder {
+        wonder: crate::name!("potala_palace"),
+        pos,
+    };
+    game.cities.get_mut(&other).unwrap().queue = vec![potala.clone()];
+    let plan = wonder_plan(GrandStrategy::Religion, game.turn);
+    let mut seat = AdvancedAi::targeting(VictoryTarget::Religion);
+    seat.enable_diplo_seat_wonder_claim();
+    seat.enable_diplo_seat_statue_harbor_2();
+    game.players[0].dvp = LESSER_WONDER_FROM_POINTS;
+    seat.claim_diplo_wonder(&mut game, 0, &plan);
+    assert!(game.cities[&city]
+        .queue
+        .first()
+        .is_some_and(|head| same_wonder(head, &statue)));
+    assert_eq!(game.cities[&other].queue.first(), Some(&potala));
+}
+
 /// `religion-seat-claims-the-mahabodhi`: a Religious seat's claim takes the
 /// Mahabodhi Temple, with the Statue's gene or without it, and nothing else
 /// changes: off, another target, or no base claim, and it is not claimed.
@@ -752,6 +822,11 @@ fn a_faithful_rival_chair_leaves_the_statue_of_liberty() {
         "a seat that is not a calibrated rival chair keeps it"
     );
     seat.set_rival_leaves_the_statue();
+    // Once `GameOptions::ai_statue_opens` has passed, the chair keeps it too.
+    let mut opened = game.clone();
+    opened.ai_statue_opens = Some(opened.turn);
+    seat.rival_leaves_the_statue(&mut opened, 0);
+    assert_eq!(opened.cities[&city].queue.first(), Some(&statue));
     seat.rival_leaves_the_statue(&mut game, 0);
     let head = game.cities[&city].queue.first().cloned();
     assert!(head.is_some(), "the city is not left idle");
@@ -841,6 +916,45 @@ fn a_calibrated_rival_seat_is_offered_no_statue_site() {
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert!(restored.ai_leaves_the_statue, "the setting survives a save");
+
+    // `GameOptions::ai_statue_opens` (`gene_screen --rival-statue`): from its
+    // turn the same seat may build it, and still sends no Aid Request gift.
+    game.ai_statue_opens = Some(game.turn + 1);
+    let mut game = game.clone();
+    assert!(!offered(&game), "the turn before, it is still left alone");
+    game.turn += 1;
+    let mut game = game.clone();
+    assert!(!game.wonder_left_to_others(0, statue));
+    assert!(offered(&game));
+    assert!(game.can_produce(0, city, &item));
+    assert!(game.sends_no_aid_gift(0));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert_eq!(restored.ai_statue_opens, game.ai_statue_opens);
+    game.ai_statue_opens = None;
+    let mut game = game.clone();
+    assert!(!offered(&game));
+
+    // `GameOptions::ai_contests_diplomacy` (`--rival-contests-diplomacy`): once
+    // another major holds eight points, and more than it does.
+    game.ai_contests_diplomacy = true;
+    game.players[1].dvp = 7;
+    let mut game = game.clone();
+    assert!(!offered(&game), "seven points are not contested");
+    game.players[1].dvp = 8;
+    let mut game = game.clone();
+    assert!(offered(&game));
+    let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
+    assert!(
+        restored.ai_contests_diplomacy,
+        "the setting survives a save"
+    );
+    game.players[0].dvp = 8;
+    let mut game = game.clone();
+    assert!(!offered(&game), "a leader does not contest itself");
+    game.players[0].dvp = 0;
+    game.ai_contests_diplomacy = false;
+    let mut game = game.clone();
+    assert!(!offered(&game));
 
     // The measured seat is exempt from the handicap and keeps the Statue.
     game.handicap_exempt.insert(0);

@@ -26,9 +26,9 @@ played, and the games are counted off the ledger's `results.jsonl` exactly
 as `home_rankings.tournament_series` counts them for the live mirror's Mode
 line. The record holds three lists of tournaments:
 
-- **running**: a series that has games and no end yet. One whose last game
-  is `RESTING_HOURS` or more behind the newest game on the ledger is
-  `resting`: the agents have moved on to other games, so the page calls it
+- **running**: a series that has games and no end yet. One since whose last
+  game the agents have finished `RESTING_GAMES` others, or `RESTING_HOURS`
+  have passed on the ledger, is `resting`: the agents have moved on to other games, so the page calls it
   paused and not being played. An `indefinite` series never ends, so having
   no end does not say it is being played.
 - **scheduled**: a definition none of whose games has finished, in the order
@@ -61,7 +61,9 @@ victory switches their run summaries report (`victories`,
 victory on and the category's names it off, so a game is in one of the two
 and never both. A category is drawn under the benchmark, the `description`
 of its own definition its title line, and like the benchmark it has no
-number and is never scheduled.
+number and is never scheduled. **kinds** is the chart over them: every kind of
+game the benchmark and its categories hold, with its win rate at one level in
+each period it was played (`kinds`).
 
 Each series carries its games in the order they were played (the civ, how
 the game ended, the turn), the wins by victory type, the losses by how they
@@ -251,16 +253,24 @@ def durations(played: list) -> tuple[str, str]:
     both a start and an end to measure.
 
     The wall time runs from the first game's start to the last game's end.
-    The run time adds up each game's own time, from its start to its
-    result. A game that was resumed (`-cont1`) is one game from the start
-    its tag names to the result that counted."""
-    spans = [(start, end) for start, end in ((began(key), ended(result)) for key, result in played)
-             if start and end and end >= start]
+    The run time adds up each game's clocked play seconds (`seconds`) where
+    recorded, falling back to start-to-end span for older rows without a clock."""
+    spans = []
+    run_seconds = 0.0
+    for key, result in played:
+        start, end = began(key), ended(result)
+        if not (start and end and end >= start):
+            continue
+        spans.append((start, end))
+        clocked = result.get("seconds")
+        if isinstance(clocked, (int, float)) and not isinstance(clocked, bool) and clocked > 0:
+            run_seconds += float(clocked)
+        else:
+            run_seconds += (end - start).total_seconds()
     if not spans:
         return "", ""
     wall = max(end for _, end in spans) - min(start for start, _ in spans)
-    run = sum(((end - start) for start, end in spans), datetime.timedelta())
-    return lasted(wall.total_seconds()), lasted(run.total_seconds())
+    return lasted(wall.total_seconds()), lasted(run_seconds)
 
 
 def ending(row: dict) -> tuple[bool, str]:
@@ -311,13 +321,20 @@ def wilson(wins: int, games: int, z: float = 1.96) -> list[int] | None:
     return [round(100 * max(0.0, centre - half)), round(100 * min(1.0, centre + half))]
 
 
-def benchmark(played: list, days: int = 7) -> dict:
+def benchmark(played: list, days: int = 7, modded: frozenset | set = frozenset()) -> dict:
     """An indefinite series' win rate by level (operator 2026-11-22:
     "benchmark our win rates roughly for these games over time"): over every
     game, with its 95% range, and day by day (UTC, the day a game ended) over
-    the last `days` days that had games. A level's day is `[wins, games]`."""
+    the last `days` days that had games. A level's day is `[wins, games]`.
+    A game whose rivals played an AI mod (its run is in `modded`) says nothing
+    of how strong a level of Firaxis' AI is: it is left out, and `mods` says
+    how many are, where any is."""
     by_level: dict[int, list[tuple[str, bool]]] = {}
-    for _, result in played:
+    met = 0
+    for key, result in played:
+        if key in modded or result.get("tag") in modded:
+            met += 1
+            continue
         lv = ranks.level(result.get("difficulty"))
         if lv:
             by_level.setdefault(lv, []).append((str(result.get("utc") or "")[:10], result.get("outcome") == "win"))
@@ -330,7 +347,7 @@ def benchmark(played: list, days: int = 7) -> dict:
             "level": lv, "wins": wins, "games": len(games), "range": wilson(wins, len(games)),
             "days": [[sum(won for d, won in games if d == day), sum(1 for d, _ in games if d == day)] for day in recent],
         })
-    return {"days": [day[5:] for day in recent], "levels": levels}
+    return {"days": [day[5:] for day in recent], "levels": levels, **({"mods": met} if met else {})}
 
 
 def by_player(played: list, seated: dict) -> dict | None:
@@ -366,13 +383,19 @@ def by_player(played: list, seated: dict) -> dict | None:
 
 
 def series_view(row: dict, spec: dict, number: int | None, names: list[str], videos: dict, descriptions: dict,
-                listed: dict, seated: dict | None = None) -> dict:
+                listed: dict, seated: dict | None = None, modded: frozenset | set = frozenset()) -> dict:
     """A series as the page draws it: the table's row and its games.
-    `number` is the tournament's, or `None` for the benchmark."""
+    `number` is the tournament's, or `None` for the benchmark, and `modded`
+    the runs whose rivals played an AI mod (`benchmark`)."""
     games = [game(result, names) for _, result in row["played"]]
     levels = sorted({g["level"] for g in games if g["level"]})
     wall, run = durations(row["played"])
     last = max((str(result.get("utc") or "") for _, result in row["played"]), default="")
+    results_offset = 0
+    kept_results = games
+    if row["size"] is None and len(games) > 100:
+        results_offset = len(games) - 100
+        kept_results = games[-100:]
     return {
         "id": number,
         "description": description(descriptions, number, spec),
@@ -402,16 +425,95 @@ def series_view(row: dict, spec: dict, number: int | None, names: list[str], vid
              sum(not g["won"] for g in games if g["level"] == lv)]
             for lv in levels
         ] if len(levels) > 1 else [],
-        "results": games,
-        **({"benchmark": benchmark(row["played"])} if spec.get("indefinite") else {}),
+        "results": kept_results,
+        **({"results_offset": results_offset} if results_offset else {}),
+        **({"benchmark": benchmark(row["played"], modded=modded)} if spec.get("indefinite") else {}),
         **({"players": by_player(row["played"], seated or {})} if spec.get("by_player") else {}),
     }
+
+
+#: The level the benchmark's kinds of game are compared at, Lv 8 Deity: they
+#: are dealt their levels in different shares (all Lv 8, half, four in five),
+#: so over every game the kind with more easy games would read as stronger.
+KIND_LEVEL = 8
+
+#: The victories a game allows, as a kind of game is named, in the order the
+#: kinds are listed.
+RULES = ("every victory", "Diplomatic off", "Diplomatic and Religious off", "Domination and Score only")
+
+
+def rule(on: dict) -> str | None:
+    """Which of `RULES` a run's victories are (`research_page.victories`), or
+    `None` for a set no kind has. One it does not name reads as on, as
+    `home_rankings.played_with` reads it."""
+    diplomatic, religious, science, culture = (
+        on.get(name) is not False for name in ("diplomatic", "religious", "technology", "culture"))
+    if not (diplomatic or religious or science or culture):
+        return RULES[3]
+    if not (science and culture) or (diplomatic and not religious):
+        return None
+    return RULES[0 if diplomatic else 1 if religious else 2]
+
+
+def chance(wins: int, games: int, wins2: int, games2: int) -> float:
+    """How often two records at least this far apart come of one win rate
+    (Fisher's exact test, two-sided), for a comparison on a handful of wins."""
+    total, won = games + games2, wins + wins2
+    ways = [math.comb(games, k) * math.comb(games2, won - k) for k in range(max(0, won - games2), min(games, won) + 1)]
+    seen = ways[wins - max(0, won - games2)]
+    return sum(way for way in ways if way <= seen) / math.comb(total, won)
+
+
+def kinds(series: list[tuple], said: dict, modded: frozenset | set = frozenset()) -> list[dict]:
+    """The benchmark's kinds of game, each with its win rate at `KIND_LEVEL`
+    period by period, oldest first: the players, the map and the victories
+    allowed make a kind, and each series that played it is a period.
+
+    `series` is `(games played, whose they are, the card they open)`. One bar
+    a series set the benchmark's 17% beside kinds played weeks later, and that
+    17% was two kinds in one: 33% with the Diplomatic victory allowed, and 3.7%
+    with it off, which was 15% by 2026-12-16. `moved` is on a kind whose last
+    period is further from its first than one win rate gives one time in
+    twenty, shared among the kinds compared (Bonferroni's)."""
+    found: dict[tuple, dict[int, list]] = {}
+    for place, (played, _, _) in enumerate(series):
+        for key, result in played:
+            tag = result.get("tag") or key
+            if ranks.level(result.get("difficulty")) != KIND_LEVEL or tag in modded or key in modded:
+                continue
+            allowed = rule(said.get(tag, said.get(key)) or {})
+            players, board = result.get("players"), str(result.get("map") or "").removesuffix(".lua")
+            if allowed and players and board:
+                found.setdefault((-players, board, RULES.index(allowed)), {}).setdefault(place, []).append(result)
+    out = []
+    for (players, board, allowed), periods in sorted(found.items()):
+        rows = []
+        for place, results in periods.items():
+            days = sorted(str(result.get("utc") or "")[:10] for result in results)
+            wins = sum(result.get("outcome") == "win" for result in results)
+            rows.append({"of": series[place][1], "card": series[place][2], "from": days[0], "to": days[-1],
+                         "wins": wins, "games": len(results), "range": wilson(wins, len(results))})
+        out.append({"name": f"{-players}P {board}, {RULES[allowed]}",
+                    "periods": sorted(rows, key=lambda row: (row["from"], row["to"]))})
+    compared = [kind for kind in out if len(kind["periods"]) > 1]
+    for kind in compared:
+        first, last = kind["periods"][0], kind["periods"][-1]
+        if chance(first["wins"], first["games"], last["wins"], last["games"]) < 0.05 / len(compared):
+            kind["moved"] = True
+    return out
 
 
 #: How far behind the ledger's newest game a series' last game is once the
 #: series is not being played. A day: a series dealt in turn with others is
 #: never this far behind, and one night's stop reads the same for all.
 RESTING_HOURS = 24
+#: And how many other games the agents finish in between before that. A series
+#: is dealt in turn with others, so one or two mean nothing: of the 460 times
+#: Tournament 8 went on to its next game by 2026-12-22, 148 were after another
+#: game and 18 after five or more, each of them hours spent on something else.
+#: On 2026-12-23 it stood as being played now, 22 games and 12 hours after
+#: its last.
+RESTING_GAMES = 5
 
 
 def finished(rows: list[dict]) -> dict[str, str]:
@@ -426,14 +528,15 @@ def finished(rows: list[dict]) -> dict[str, str]:
     return ended
 
 
-def resting(last: str, newest: str) -> bool:
+def resting(last: str, newest: str, others: int = 0) -> bool:
     """Whether a series whose last game ended at `last` is not being played:
-    the ledger's newest game, at `newest`, is `RESTING_HOURS` or more later."""
+    the agents have finished `others` games since, `RESTING_GAMES` or more, or
+    the newest of them, at `newest`, is `RESTING_HOURS` or more later."""
     try:
         gap = clock(newest) - clock(last)
     except ValueError:
         return False
-    return gap >= datetime.timedelta(hours=RESTING_HOURS)
+    return others >= RESTING_GAMES or gap >= datetime.timedelta(hours=RESTING_HOURS)
 
 
 def clock(utc: str) -> datetime.datetime:
@@ -461,7 +564,7 @@ def passed_over(spec: dict, rows: list[dict]) -> bool:
 
 def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict | None = None,
            descriptions: dict | None = None, listed: dict | None = None, switches=lambda tags: {},
-           seating=lambda tags: {}) -> dict:
+           seating=lambda tags: {}, modding=lambda tags: {}) -> dict:
     """The page's three lists of tournaments, the benchmark and its
     categories, and the totals over every tournament's games. `videos`,
     `descriptions` and `listed` are the definitions file's own: a result
@@ -470,7 +573,9 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     switches (`research_page.victories_of`), which tell a category's games
     from the benchmark's (`home_rankings.tournament_series`), and `seating`
     each run's players and winner (`by_player`), for a definition that counts
-    its wins by player."""
+    its wins by player. `modding` answers the AI mods each run's rivals played
+    (`rival_mods`), asked of the series that rate Firaxis' AI by level: a
+    definition that counts by player tests the mods and keeps every game."""
     series = ranks.tournament_series(rows, specs, detail=True, switches=switches) or []
     started = {row["definition"] for row in series}
     videos = videos if isinstance(videos, dict) else {}
@@ -489,11 +594,15 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     asked = sorted({tag for row in series if not benched(row) and specs[row["definition"]].get("by_player")
                     for key, result in row["played"] for tag in (result.get("tag") or key, key)})
     seated = seating(asked) if asked else {}
+    rated = sorted({tag for row in series if defined(row).get("indefinite") and not defined(row).get("by_player")
+                    for key, result in row["played"] for tag in (result.get("tag") or key, key)})
+    modded = {tag for tag, mods in (modding(rated) if rated else {}).items() if mods}
+    met = lambda row: frozenset() if defined(row).get("by_player") else modded
     views = [series_view(row, specs[row["definition"]], numbers[row["id"]], names, videos, descriptions, listed,
-                         seated)
+                         seated, met(row))
              for row in series if not benched(row)]
     # The benchmark: its newest series (an indefinite definition has one).
-    bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed)
+    bench = next((series_view(row, specs[row["definition"]], None, names, videos, descriptions, listed, None, met(row))
                   for row in series if benched(row) and row["category"] is None), None)
     # Its categories, in the order its definition lists them, each its
     # newest series (`series` is newest first).
@@ -501,8 +610,14 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     for row in series:
         if row["category"] is not None:
             newest.setdefault((row["definition"], row["category"]), row)
-    categories = [series_view(row, defined(row), None, names, videos, descriptions, listed)
-                  for _, row in sorted(newest.items())]
+    listed_kinds = [row for _, row in sorted(newest.items())]
+    categories = [series_view(row, defined(row), None, names, videos, descriptions, listed, None, met(row))
+                  for row in listed_kinds]
+    # Each category's games are the benchmark's own or a tournament's.
+    whose = {row["definition"]: f"Tournament {numbers[row['id']]}" for row in series if not benched(row)}
+    drawn = [(row["played"], "Benchmark", None) for row in series if benched(row) and row["category"] is None][:1]
+    drawn += [(row["played"], whose.get(row["definition"], "Benchmark"), place) for place, row in enumerate(listed_kinds)]
+    told = sorted({tag for played, _, _ in drawn for key, result in played for tag in (result.get("tag") or key, key)})
     number = len(numbers)
     scheduled = []
     for place, spec in enumerate(specs):
@@ -530,7 +645,9 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
     listed_games = {key for row in series for key, _ in row["played"]}
     since = sorted(utc for key, utc in ended.items() if key not in listed_games and utc > last) if last else []
     for view in views + [bench] * bool(bench) + categories:
-        view["resting"] = view["end"] is None and resting((view["last"] or "").replace(" ", "T"), newest)
+        ending = (view["last"] or "").replace(" ", "T")
+        # To the minute, as `last` is: a game of the same minute is its own.
+        view["resting"] = view["end"] is None and resting(ending, newest, sum(utc[:16] > ending for utc in ended.values()))
     return {
         "through": last[:16].replace("T", " ") if last else None,
         "elsewhere": {"games": len(since), "through": since[-1][:16].replace("T", " ")} if since else None,
@@ -539,6 +656,7 @@ def record(rows: list[dict], specs: list[dict], names: list[str], videos: dict |
         "finished": [view for view in views if view["end"] is not None],
         "benchmark": bench,
         "categories": categories,
+        "kinds": {"level": KIND_LEVEL, "kinds": kinds(drawn, switches(told) if told else {}, modded)},
         "totals": {
             "tournaments": len(views),
             "games": sum(view["games"] for view in views),
@@ -566,7 +684,8 @@ def tournaments(source: pathlib.Path) -> dict | None:
         names = list(json.loads(civs.read_text(encoding="utf-8"))) if civs.is_file() else []
         return record(rows, specs, names, defined.get("videos"), defined.get("descriptions"),
                       defined.get("hyperparameters"), lambda tags: research_page.victories_of(source, tags),
-                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")))
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("by_player")),
+                      lambda tags: research_page.summaries(source, tags, lambda summary: summary.get("rival_mods")))
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"tournaments_page: the tournaments could not be read ({error!r}); no record", file=sys.stderr)
         return None

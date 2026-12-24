@@ -85,6 +85,7 @@ fn plot(x: i32, y: i32, t: &str) -> Plot {
         vis: false,
         flooded: None,
         submerged: None,
+        fo: None,
     }
 }
 
@@ -1921,6 +1922,7 @@ fn a_revealed_land_plot_becomes_land_and_can_hold_a_city() {
             vis: false,
             flooded: None,
             submerged: None,
+            fo: None,
         }],
     }];
     let snapshot = Snapshot::from_chunks(&chunks);
@@ -3679,21 +3681,17 @@ fn own_tourist_counters_reach_the_observed_table() {
     assert_eq!(rebuilt.game.domestic_tourists(0), 31);
 }
 
-/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
-/// entire espionage layer — twelve missions, per-lane promotion
-/// priorities, a +90 weight on the denial target — iterated an empty map
-/// and could not choose anything. And the blanket production block is why
-/// the seat never held a Spy to seat: over twelve completed live games it
-/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
-/// zero Spies.
-#[test]
-fn live_spies_are_seated_and_the_block_follows_capacity() {
+fn spy_slot_fixture() -> (Snapshot, StateSnapshot) {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
         turn: 120,
         width: 8,
         height: 8,
         chunk: 1,
-        plots: vec![plot(3, 3, "TERRAIN_GRASS"), plot(4, 4, "TERRAIN_GRASS")],
+        plots: vec![
+            plot(3, 3, "TERRAIN_GRASS"),
+            plot(4, 4, "TERRAIN_GRASS"),
+            plot(6, 6, "TERRAIN_GRASS"),
+        ],
     }]);
     let mut state = StateSnapshot {
         turn: 120,
@@ -3718,6 +3716,153 @@ fn live_spies_are_seated_and_the_block_follows_capacity() {
         y: 3,
         ..StateUnit::default()
     });
+    (snapshot, state)
+}
+
+#[test]
+fn live_spy_capacity_reaches_the_menu_and_reserves_the_last_slot() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    state.cities.push(StateCity {
+        id: 2,
+        name: "Ostia".to_string(),
+        x: 6,
+        y: 6,
+        pop: 3,
+        ..StateCity::default()
+    });
+    let live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let first = live.cid_of[&1];
+    let second = live.cid_of[&2];
+    assert_eq!(live.game.spy_agents(0), 1);
+    assert_eq!(
+        live.game.spy_capacity(0),
+        2,
+        "one civic slot plus the host's leader slot"
+    );
+    assert_eq!(
+        live.game.spy_capacity(1),
+        0,
+        "our observation belongs only to us"
+    );
+    assert!(live.game.can_produce(0, first, &spy));
+    assert!(live.game.producible_items(0, first).contains(&spy));
+
+    let saved = serde_json::to_string(&live.game).unwrap();
+    let mut game: crate::game::Game = serde_json::from_str(&saved).unwrap();
+    assert_eq!(game.spy_capacity(0), 2);
+    assert!(game.can_produce(0, second, &spy));
+    game.cities.get_mut(&first).unwrap().queue = vec![spy.clone()];
+    assert!(
+        game.can_produce(0, first, &spy),
+        "the city may finish its own order"
+    );
+    assert!(
+        !game.can_produce(0, second, &spy),
+        "two cities cannot claim the same slot"
+    );
+}
+
+#[test]
+fn a_free_spy_slot_preserves_the_city_menu_and_refusal_cooldown() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let quote = |t: &str| {
+        Some(vec![StateMenuItem {
+            t: t.to_string(),
+            ..StateMenuItem::default()
+        }])
+    };
+    state.cities[0].buildable = quote("UNIT_WARRIOR");
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let city = live.cid_of[&1];
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "the host menu excludes the Spy"
+    );
+
+    state.cities[0].buildable = quote("UNIT_SPY");
+    state
+        .refused_production
+        .entry(1)
+        .or_default()
+        .insert("UNIT_SPY".to_string());
+    live.sync(&snapshot, &state, 0);
+    assert!(
+        !live.game.can_produce(0, city, &spy),
+        "a refusal lasts even if the menu still offers the item"
+    );
+    state.refused_production.clear();
+    live.sync(&snapshot, &state, 0);
+    assert!(live.game.can_produce(0, city, &spy));
+    assert!(live.game.producible_items(0, city).contains(&spy));
+}
+
+#[test]
+fn live_spy_capacity_refreshes_and_missing_observations_stay_blocked() {
+    let (snapshot, mut state) = spy_slot_fixture();
+    state.civics.push("CIVIC_DIPLOMATIC_SERVICE".to_string());
+    let mut live = LiveMirror::new(&snapshot, &state, 2, 1, 250, 0);
+    let spy = crate::game::Item::Unit {
+        unit: crate::name!("spy"),
+    };
+    let city = live.cid_of[&1];
+    assert!(live.game.producible_items(0, city).contains(&spy));
+    // Exercise the same-turn refresh as well as the next-turn reconstruction.
+    for (turn, quote, expected, allowed) in [
+        (120, Some(1), 1, false),
+        (120, Some(2), 2, true),
+        (121, Some(0), 0, false),
+        (122, Some(3), 3, true),
+        (122, Some(-1), 1, false),
+        (122, Some(2), 2, true),
+        (123, None, 1, false),
+    ] {
+        state.turn = turn;
+        state.spy_capacity = quote;
+        live.sync(&snapshot, &state, 0);
+        assert_eq!(live.game.spy_capacity(0), expected, "quote {quote:?}");
+        assert_eq!(
+            live.game.can_produce(0, city, &spy),
+            allowed,
+            "quote {quote:?}"
+        );
+        assert_eq!(
+            live.game.producible_items(0, city).contains(&spy),
+            allowed,
+            "cached menu for {quote:?}"
+        );
+    }
+    let old = serde_json::to_string(&live.game).unwrap();
+    assert!(!old.contains("observed_spy_capacity"));
+    let restored: crate::game::Game = serde_json::from_str(&old).unwrap();
+    assert_eq!(
+        restored.spy_capacity(0),
+        1,
+        "old saves derive the civic slot"
+    );
+    assert!(
+        !restored.can_produce(0, city, &spy),
+        "a silent live host still blocks production"
+    );
+}
+
+/// ★★★ `Game::spies` was empty for the whole of a live game, so the AI's
+/// entire espionage layer — twelve missions, per-lane promotion
+/// priorities, a +90 weight on the denial target — iterated an empty map
+/// and could not choose anything. And the blanket production block is why
+/// the seat never held a Spy to seat: over twelve completed live games it
+/// finished holding the Diplomatic Service civic in 12 of 12 and fielded
+/// zero Spies.
+#[test]
+fn live_spies_are_seated_and_the_block_follows_capacity() {
+    let (snapshot, state) = spy_slot_fixture();
     let rebuilt = rebuild_from_state(&snapshot, &state, 2, 1, 250, 0);
     let seated: Vec<_> = rebuilt
         .game
@@ -5529,6 +5674,7 @@ fn corrections_are_measured_after_population_and_dedications_are_on_the_board() 
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -5672,6 +5818,7 @@ fn a_rivals_route_into_our_city_is_seated_and_the_hosts_trade_policy_pays_it_bef
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -6334,9 +6481,11 @@ fn met_city_state_is_an_actor_instead_of_anonymous_blocked_land() {
 /// been exported per plot with no phase to read it against, so the Flood
 /// Barrier price, the clean-power premium and the flooding of the bands
 /// were all priced at phase 0 on every live turn. The flooded bands are
-/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5).
+/// the shipped `CoastalLowlands` rows (1 m at rise 2, 2 m at 3, 3 m at 5),
+/// and rise N comes at level N + 1: of 32 logged games that saw the 1 m band
+/// flood, 31 saw it on the very turn the level read 3.
 #[test]
-fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
+fn the_hosts_climate_level_is_one_above_the_boards_phase_and_floods_the_bands_it_names() {
     let mut one = plot(6, 7, "TERRAIN_PLAINS");
     one.cl = 0;
     let mut two = plot(7, 7, "TERRAIN_PLAINS");
@@ -6353,7 +6502,7 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     let mut state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 3,
+            level: 4,
             co2_ours: Some(1_200.0),
             co2_total: Some(9_000.0),
             storm_pct: Some(12.5),
@@ -6370,10 +6519,10 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     };
     let recon = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
     assert_eq!(recon.game.climate_phase, 3);
-    assert_eq!(recon.game.players[0].co2_emissions, 1_200.0);
+    assert_eq!(recon.game.players[0].co2_emissions, 1_200_000.0);
     assert_eq!(
         recon.game.global_co2_emissions(),
-        9_000.0,
+        9_000_000.0,
         "the world's CO2 is the host's total, not ours alone"
     );
     assert_eq!(
@@ -6384,11 +6533,11 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
             .and_then(|climate| climate.sea_level_turns),
         Some(17)
     );
-    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 2");
-    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 3");
+    assert!(flooded(&recon.game, 6, 7), "the 1 m band floods at level 3");
+    assert!(flooded(&recon.game, 7, 7), "the 2 m band floods at level 4");
     assert!(
         !flooded(&recon.game, 8, 7),
-        "the 3 m band waits for level 5"
+        "the 3 m band waits for level 6"
     );
 
     // The same on the live path; a later export without the key leaves it.
@@ -6399,6 +6548,20 @@ fn the_hosts_climate_level_is_the_boards_phase_and_floods_the_bands_it_names() {
     mirror.sync(&snapshot, &state, 0);
     assert_eq!(mirror.game.climate_phase, 3);
     assert!(flooded(&mirror.game, 7, 7));
+
+    // Past the last rise the level climbs on; the phase does not.
+    for (level, phase) in [(0, 0), (1, 0), (2, 1), (8, 7), (37, 7)] {
+        let state = StateSnapshot {
+            turn: 30,
+            climate: Some(StateClimate {
+                level,
+                ..StateClimate::default()
+            }),
+            ..StateSnapshot::default()
+        };
+        let board = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);
+        assert_eq!(board.game.climate_phase, phase, "level {level}");
+    }
 
     // And an export that never carried it is the pre-industrial board it was.
     let bare = rebuild_from_state(
@@ -6446,7 +6609,7 @@ fn city_yield_calibration_follows_capital_and_climate_state() {
     let state = StateSnapshot {
         turn: 30,
         climate: Some(StateClimate {
-            level: 2,
+            level: 3,
             ..StateClimate::default()
         }),
         cities: vec![
@@ -7368,6 +7531,88 @@ fn a_wonder_under_construction_keeps_the_city_queue_busy() {
     );
 }
 
+/// The wonder a city is producing stands on the plot the tiles export names, on
+/// the first reconstruction and on a later sync, so the board can still finish it:
+/// live `civvis-t12-20261220T164154Z` held a Statue of Liberty at the city centre,
+/// where `can_produce` refuses every wonder, and lost it at 545 of 620.
+#[test]
+fn a_wonder_in_production_stands_on_its_own_foundation() {
+    let snapshot = |ours: i32, parent: i64, wonder: &str| {
+        let mut plots: Vec<Plot> = (0..20)
+            .flat_map(|x| (0..20).map(move |y| plot(x, y, "TERRAIN_DESERT")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (5, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (6, 5) | (4, 5) => {
+                    tile.o = 0;
+                    tile.oc = Some(1);
+                }
+                (5, 6) => {
+                    tile.o = ours;
+                    tile.oc = Some(parent);
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some(wonder.to_string());
+                }
+                _ => {}
+            }
+        }
+        Snapshot::from_chunks(&[TilesChunk {
+            turn: 40,
+            width: 20,
+            height: 20,
+            chunk: 1,
+            plots,
+        }])
+    };
+    let mut state = StateSnapshot {
+        turn: 40,
+        techs: vec!["TECH_MASONRY".to_string()],
+        cities: vec![StateCity {
+            id: 1,
+            name: "Rome".to_string(),
+            x: 5,
+            y: 5,
+            pop: 6,
+            loyalty: 100.0,
+            producing: Some("BUILDING_PYRAMIDS".to_string()),
+            ..StateCity::default()
+        }],
+        ..StateSnapshot::default()
+    };
+    let head = |mirror: &LiveMirror| {
+        let city = mirror.cid_of[&1];
+        let item = mirror.game.cities[&city].queue[0].clone();
+        let crate::game::Item::Wonder { pos, .. } = &item else {
+            panic!("not a wonder: {item:?}");
+        };
+        (*pos, mirror.game.can_produce(0, city, &item))
+    };
+    let foundation = crate::hex::offset_to_axial(5, 6);
+    let centre = crate::hex::offset_to_axial(5, 5);
+    let placed = snapshot(0, 1, "BUILDING_PYRAMIDS");
+    let mut mirror = LiveMirror::new(&placed, &state, 4, 1, 250, 0);
+    assert_eq!(head(&mirror), (foundation, true), "fresh reconstruction");
+    state.turn = 41;
+    mirror.sync(&placed, &state, 0);
+    assert_eq!(head(&mirror), (foundation, true), "later sync");
+    // Another player's city may carry the same id, and another wonder or another
+    // city of ours may stand beside us: none of those plots is this wonder's.
+    for other in [
+        snapshot(3, 1, "BUILDING_PYRAMIDS"),
+        snapshot(0, 2, "BUILDING_PYRAMIDS"),
+        snapshot(0, 1, "BUILDING_PETRA"),
+    ] {
+        let mirror = LiveMirror::new(&other, &state, 4, 1, 250, 0);
+        assert_eq!(head(&mirror), (centre, false));
+    }
+}
+
 #[test]
 fn live_mirror_permanently_blocks_host_granted_spy_production() {
     let snapshot = Snapshot::from_chunks(&[TilesChunk {
@@ -8052,67 +8297,6 @@ fn a_mirrored_capital_is_not_paid_for_its_palace_twice() {
         recon.game.city_has_palace(city),
         "and it must still be paid ONCE — city_has_palace is the payer, and it \
              is true for exactly the city Civ 6 exported the palace in"
-    );
-}
-
-/// ★★★★★ AND IT MUST NAME THE PART THAT IS NOT A DEFECT.
-///
-/// CIVVIS's civilization abilities are not Civilization VI's — `data/civs.json`
-/// gives Arabia "House of Wisdom: +1 science and +1 faith in every city" where
-/// the real ability grants no flat per-city yield. A mirrored seat therefore
-/// runs hot by exactly `effect x cities`, and on run civvis-20260802T064240Z
-/// that was the ENTIRE residual: science +18% median, culture -0%.
-///
-/// Without attribution that 18% gets re-investigated every time somebody reads
-/// it. With it, a reader separates the known offset from a new defect at a
-/// glance.
-///
-/// ⚠ Asserted in BOTH directions. A civ with no flat effect must not grow the
-/// clause at all — a line that always fires says nothing.
-#[test]
-fn the_drift_attributes_the_civ_ability_it_knows_about() {
-    let snapshot = Snapshot::from_chunks(&[TilesChunk {
-        turn: 8,
-        width: 20,
-        height: 20,
-        chunk: 1,
-        plots: vec![plot(5, 5, "TERRAIN_GRASS"), plot(5, 6, "TERRAIN_GRASS")],
-    }]);
-    let mut state = StateSnapshot {
-        turn: 8,
-        science: Some(5.0),
-        culture: Some(3.0),
-        ..StateSnapshot::default()
-    };
-    state.cities.push(StateCity {
-        id: 1,
-        name: "Mecca".to_string(),
-        x: 5,
-        y: 5,
-        pop: 4,
-        capital: true,
-        ..StateCity::default()
-    });
-    let mut recon = rebuild_from_state(&snapshot, &state, 4, 1, 500, 0);
-
-    recon.game.players[0].civ = "Arabia".to_string();
-    let arabia = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        arabia.contains("of which civ ability Arabia"),
-        "the known offset must be named: {arabia}"
-    );
-    assert!(
-        arabia.contains("science +1.0"),
-        "and quantified at its real size — city_science 1 over one city: {arabia}"
-    );
-
-    // ⚠ Rome carries no flat per-city science or culture, so the clause must be
-    // absent entirely rather than reading "+0.0".
-    recon.game.players[0].civ = "Rome".to_string();
-    let rome = economy_drift(&recon.game, &state).expect("yields present");
-    assert!(
-        !rome.contains("of which civ ability"),
-        "a civ with no flat effect must not grow the clause: {rome}"
     );
 }
 
@@ -12706,6 +12890,7 @@ fn a_hostile_lands_on_the_barbarian_seat_and_not_on_dormant_free_cities() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13256,6 +13441,7 @@ fn open_grass_board(side: i32) -> Snapshot {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -13465,6 +13651,7 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
                 vis: false,
                 flooded: None,
                 submerged: None,
+                fo: None,
             })
         })
         .collect();
@@ -13580,6 +13767,99 @@ fn a_rivals_districts_and_wonders_cross_with_the_plots() {
     // Our own city takes nothing from this path.
     let rome_id = recon.game.player_city_ids(0)[0];
     assert!(recon.game.cities[&rome_id].districts.is_empty());
+}
+
+/// A rival's wonder plot is named from the turn its foundation is placed.
+/// While one of our cities has work in the same wonder and the host still
+/// offers it, nobody has built it: live `civvis-t12-20261220T164154Z` dropped a
+/// Statue of Liberty at 545 of 620 for fourteen turns. A wonder that pays
+/// Diplomatic Victory points is open while the host offers it, work or no work:
+/// live `civvis-20261224T030320Z` lost on 19 points with a Potala Palace on offer.
+#[test]
+fn a_rivals_foundation_does_not_end_our_own_wonder() {
+    let board_with = |wonder: &str, ours: Option<StateMenuItem>, producing: Option<&str>| {
+        let mut plots: Vec<Plot> = (0..16)
+            .flat_map(|x| (0..16).map(move |y| plot(x, y, "TERRAIN_GRASS")))
+            .collect();
+        for tile in &mut plots {
+            match (tile.x, tile.y) {
+                (2, 2) => {
+                    tile.o = 0;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 10) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_CITY_CENTER".to_string());
+                }
+                (10, 11) => {
+                    tile.o = 3;
+                    tile.d = Some("DISTRICT_WONDER".to_string());
+                    tile.dc = Some(true);
+                    tile.wo = Some(wonder.to_string());
+                }
+                _ => {}
+            }
+        }
+        let snapshot = Snapshot::from_chunks(&[TilesChunk {
+            turn: 169,
+            width: 16,
+            height: 16,
+            chunk: 1,
+            plots,
+        }]);
+        let city = |id, name: &str, x, y| StateCity {
+            id,
+            name: name.to_string(),
+            x,
+            y,
+            pop: 5,
+            loyalty: 100.0,
+            ..StateCity::default()
+        };
+        let mut state = StateSnapshot {
+            turn: 169,
+            ..StateSnapshot::default()
+        };
+        let mut rome = city(1, "Rome", 2, 2);
+        rome.capital = true;
+        rome.buildable = Some(ours.into_iter().collect());
+        rome.producing = producing.map(str::to_string);
+        state.cities.push(rome);
+        state.rivals.push(StateRival {
+            player: 3,
+            civ: "CIVILIZATION_SCOTLAND".to_string(),
+            cities: vec![city(3, "Stirling", 10, 10)],
+            ..StateRival::default()
+        });
+        rebuild_from_state(&snapshot, &state, 4, 1, 250, 0).game
+    };
+    let board = |ours, producing| board_with("BUILDING_PYRAMIDS", ours, producing);
+    let offer = |wonder: &str, work: Option<f64>| {
+        Some(StateMenuItem {
+            t: wonder.to_string(),
+            c: 220.0,
+            p: 3.0,
+            pr: work,
+            ..StateMenuItem::default()
+        })
+    };
+    let offered = |work| offer("BUILDING_PYRAMIDS", work);
+    // Ours in production, or paused with work in it: the race is open.
+    assert!(!board(offered(Some(0.0)), Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    assert!(!board(offered(Some(190.0)), Some("UNIT_WARRIOR")).wonder_built("pyramids"));
+    // No work of ours in it, or withdrawn from the menu: read as before.
+    assert!(board(offered(Some(0.0)), None).wonder_built("pyramids"));
+    assert!(board(offered(None), None).wonder_built("pyramids"));
+    assert!(board(None, Some("BUILDING_PYRAMIDS")).wonder_built("pyramids"));
+    // Points on offer are open with no work of ours in them, until withdrawn.
+    for (kind, name) in [
+        ("BUILDING_STATUE_LIBERTY", "statue_of_liberty"),
+        ("BUILDING_MAHABODHI_TEMPLE", "mahabodhi_temple"),
+        ("BUILDING_POTALA_PALACE", "potala_palace"),
+    ] {
+        assert!(!board_with(kind, offer(kind, None), None).wonder_built(name));
+        assert!(board_with(kind, None, None).wonder_built(name));
+    }
 }
 
 #[test]
@@ -13940,6 +14220,7 @@ fn a_seated_but_cityless_minors_ground_is_still_blocked() {
                     vis: false,
                     flooded: None,
                     submerged: None,
+                    fo: None,
                 })
             })
             .collect(),
@@ -14111,11 +14392,15 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_levies",
             "host_war_types",
             "rival_wars",
+            "previewed_cards",
             "great_person_points",
+            "great_people_used",
+            "great_commanders",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]
@@ -14134,11 +14419,15 @@ fn host_state_step_list_is_the_recorded_order() {
             "host_levies",
             "host_war_types",
             "rival_wars",
+            "previewed_cards",
             "great_person_points",
+            "great_people_used",
+            "great_commanders",
             "strategic_stockpiles",
             "player_ages",
             "host_congress",
             "host_climate",
+            "city_power",
             "observed_host_metrics",
             "loyalty_doomed_sites",
         ]

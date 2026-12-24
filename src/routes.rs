@@ -361,9 +361,10 @@ pub fn map_search_buildings(session: &Session) -> Value {
     crate::obs::map_search_buildings(&session.game, session.viewing_seat())
 }
 
-/// `GET /save` — the in-memory game save envelope.
-pub fn save(session: &Session) -> Value {
-    crate::protocol::save_value(&session.game).unwrap_or(Value::Null)
+/// `GET /save` — the in-memory game save envelope, written as text at the end
+/// of `out`. False if the game could not be written.
+pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
+    crate::protocol::write_save(&session.game, out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -460,10 +461,12 @@ pub struct AutoplayOutcome {
 /// `POST /autoplay` — validate the world, seat the requested strategy, and run
 /// the human seat. `server_instance` is `None` for wasm, which has no process
 /// handoff identity; native supplies its process id for stale-page protection.
+/// `state` reads the resulting world, as it does for [`action`].
 pub fn autoplay(
     session: &mut Session,
     parsed: &Value,
     server_instance: Option<u32>,
+    state: impl FnOnce(&Session) -> Value,
 ) -> Result<AutoplayOutcome, Value> {
     if session.params.spectate {
         return Err(json!({"error": "a spectated game is already playing itself"}));
@@ -484,7 +487,7 @@ pub fn autoplay(
         .filter(|id| !id.is_empty() && id.len() <= 128);
     if let Some(request_id) = request_id {
         if let Some(played) = session.completed_autoplay(request_id) {
-            let mut out = session.state();
+            let mut out = state(session);
             out["autoplayed"] = json!(played);
             out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
             return Ok(AutoplayOutcome {
@@ -510,7 +513,7 @@ pub fn autoplay(
     if let Some(request_id) = request_id {
         session.remember_autoplay(request_id.to_string(), played);
     }
-    let mut out = session.state();
+    let mut out = state(session);
     out["autoplayed"] = json!(played);
     out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
     Ok(AutoplayOutcome {
@@ -613,7 +616,18 @@ pub fn load_uploaded(session: &mut Session, parsed: &Value) -> Result<(), String
         let lane = parsed["mirror_strategy"]
             .as_str()
             .and_then(crate::strategies::LiveLane::from_id);
-        let table = server::MirrorTable { seat, lane };
+        // `mirror_rivals` is the AI mod the game reported its computer players
+        // use; absent, they are Civilization VI's own AI.
+        let rivals_mod = parsed["mirror_rivals"]
+            .as_str()
+            .map(str::trim)
+            .filter(|label| (1..=48).contains(&label.chars().count()))
+            .map(str::to_string);
+        let table = server::MirrorTable {
+            seat,
+            lane,
+            rivals_mod,
+        };
         let mut next = Session::from_mirror(params, game, table);
         next.set_view_player(Some(seat))?;
         next.set_spectator_paused(true);
@@ -956,7 +970,17 @@ impl ActionOutcome {
 /// afterwards to where the unit actually stopped: a move can be cut short by a
 /// zone of control or an ambush, and the client draws the path it really took,
 /// not the one it asked for.
-pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
+///
+/// `state` reads the resulting world: `Session::state` for the native server.
+/// It is called once, when the action and every rival's turn it set off are
+/// over. A caller that has the tiles of an observation marked
+/// (`obs::FrameTileMarks`) must mark this one's, not whatever a rival looked
+/// at on the way.
+pub fn action(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> ActionOutcome {
     let ending_turn = parsed["action"]["type"].as_str() == Some("end_turn");
     let movement_path = serde_json::from_value::<crate::game::Action>(parsed["action"].clone())
         .ok()
@@ -970,7 +994,7 @@ pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
             _ => None,
         });
     let err = session.act(&parsed["action"]);
-    let mut out = session.state();
+    let mut out = state(session);
     if err.is_none() {
         if let Some((unit, mut path)) = movement_path {
             if let Some(actual) = session.game.units.get(&unit).map(|unit| unit.pos) {
@@ -995,6 +1019,83 @@ pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
         ending_turn,
         refused,
     }
+}
+
+/// The most steps one order takes in a turn. A unit's movement ends its walk
+/// long before this does; it only bounds one that would not end.
+const TRAVEL_STEPS: usize = 12;
+
+/// Where a unit of the played seat stands, and the movement it has left as the
+/// page is told it.
+fn standing(session: &Session, unit: u32) -> Option<((i32, i32), f64)> {
+    let held = session.game.units.get(&unit)?;
+    (held.owner == 0).then(|| (held.pos, crate::obs::round1(held.moves_left)))
+}
+
+/// `POST /travel` — walk units under standing orders as far as this turn lets
+/// them, and answer with the world once they all stand.
+///
+/// `orders` is a list of `{unit, to}`, walked in the order given. Each walk is
+/// what the page used to do a step at a time: ask [`route_step`] for the next
+/// step, give it to [`action`] as a `move_to`, and stop on arrival, without
+/// movement or a route, or at a step that gains no ground. Only the answers in
+/// between are gone. Each was the whole world, built, sent and drawn, and a
+/// dozen units on the road held up the opening of every turn.
+///
+/// The answer is the state, with the path each unit walked in `movement_paths`,
+/// the last refusal in `error` and, in `walks`, which orders found no route.
+pub fn travel(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> Value {
+    let mut walks = Vec::new();
+    let mut paths = serde_json::Map::new();
+    let mut refused = Value::Null;
+    for order in parsed["orders"].as_array().into_iter().flatten() {
+        let Some(unit) = order["unit"].as_u64().map(|unit| unit as u32) else {
+            continue;
+        };
+        let id = unit.to_string();
+        let mut path: Vec<Value> = Vec::new();
+        let mut no_route = false;
+        for _ in 0..TRAVEL_STEPS {
+            let Some((at, moves)) = standing(session, unit) else {
+                break;
+            };
+            if order["to"] == json!([at.0, at.1]) || moves <= 0.0 {
+                break;
+            }
+            let step = route_step(session, order)["step"].take();
+            if !step.is_array() {
+                no_route = true;
+                break;
+            }
+            let ask = json!({"action": {"type": "move_to", "unit": unit, "to": step}});
+            let mut out = action(session, &ask, |_| json!({})).out;
+            if !out["error"].is_null() {
+                refused = out["error"].take();
+            }
+            if let Value::Array(walked) = out["movement_paths"][&id].take() {
+                // The next step sets out from the tile the last one ended on.
+                path.extend(walked.into_iter().skip(usize::from(!path.is_empty())));
+            }
+            if standing(session, unit).is_none_or(|(now, _)| now == at) {
+                break;
+            }
+        }
+        walks.push(json!({"unit": unit, "no_route": no_route}));
+        if path.len() > 1 {
+            paths.insert(id, Value::Array(path));
+        }
+    }
+    let mut out = state(session);
+    if !paths.is_empty() {
+        out["movement_paths"] = Value::Object(paths);
+    }
+    out["error"] = refused;
+    out["walks"] = Value::Array(walks);
+    out
 }
 
 #[cfg(test)]

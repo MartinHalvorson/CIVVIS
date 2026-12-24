@@ -216,9 +216,11 @@ resolve_forced_arm() {
     done
   fi
 }
-# `CIVVIS_SCREEN_GENE` / `~/.civvis-live-screen-gene`: one gene tag whose
-# on/off arm every game of the batch is DEALT from its own run tag
-# (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  Unlike the
+# `CIVVIS_SCREEN_GENE` / `~/.civvis-live-screen-gene`: the gene tags, commas
+# between them, whose on/off arms every game of the batch is DEALT from its own
+# run tag (`civ6_civvis_climb.py --screen-gene`, docs/LIVE_SCREEN.md).  The
+# climb decides which of them one game can carry (`live_screen.deal`); this
+# only reads the line and shouts about a slot that compares nothing.  Unlike the
 # force-on file, a bad screen loses the SCREEN and the batch plays unarmed:
 # the force file refuses a batch because a mislabelled arm would be filed as
 # deployment, whereas an undealt screen is exactly deployment, and a typo in
@@ -239,19 +241,19 @@ resolve_screen_gene() {
 
   if [[ -e "$SCREEN_FILE" ]]; then
     if [[ ! -r "$SCREEN_FILE" ]]; then
-      say "screen-gene file exists but is unreadable ($SCREEN_FILE); no screen this batch"
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file exists but is unreadable ($SCREEN_FILE); no screen this batch"
       SCREEN_GENE=""; SCREEN_SOURCE="none"
       return 0
     fi
     from_file=$(<"$SCREEN_FILE")
     if [[ "$from_file" == *[[:space:]]* ]]; then
-      say "screen-gene file contains whitespace ($SCREEN_FILE); no screen this batch"
+      say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file contains whitespace ($SCREEN_FILE); no screen this batch"
       SCREEN_GENE=""; SCREEN_SOURCE="none"
       return 0
     fi
     if [[ -n "$from_file" ]]; then
       if [[ -n "$SCREEN_GENE" && "$SCREEN_GENE" != "$from_file" ]]; then
-        say "screen-gene file conflicts with CIVVIS_SCREEN_GENE; no screen this batch"
+        say "⛔ LIVE SCREEN SLOT IDLE: screen-gene file conflicts with CIVVIS_SCREEN_GENE; no screen this batch"
         SCREEN_GENE=""; SCREEN_SOURCE="none"
         return 0
       fi
@@ -259,25 +261,23 @@ resolve_screen_gene() {
       SCREEN_SOURCE="file:$SCREEN_FILE"
     fi
   fi
-  # One gene, one arm per game. A comma would name a bundle, which is a
-  # force-on, not a screen.
-  if [[ "$SCREEN_GENE" == *,* ]]; then
-    say "screen-gene names several tags ($SCREEN_GENE); a screen deals ONE gene; no screen this batch"
-    SCREEN_GENE=""; SCREEN_SOURCE="none"
-    return 0
-  fi
   # The batch's own arm wins: a gene both forced (or withheld) and screened
-  # would have its coin overruled on every game.
+  # would have its coin overruled on every game.  Such a gene is still handed
+  # to the climb, which deals the others and writes the reason into the game's
+  # summary, so the ledger shows it too.  On 2026-12-22 a one-gene slot was
+  # idle all day behind a single quiet line here.
   if [[ -n "$SCREEN_GENE" ]]; then
-    local named
-    for named in ${(s:,:)FORCED} ${(s:,:)WITHHELD}; do
-      if [[ "$named" == "$SCREEN_GENE" ]]; then
-        say "screen-gene $SCREEN_GENE is also this batch's forced/withheld arm; no screen this batch"
-        SCREEN_GENE=""; SCREEN_SOURCE="none"
-        return 0
+    local gene
+    local -a batch_arms
+    batch_arms=(${(s:,:)FORCED} ${(s:,:)WITHHELD})
+    for gene in ${(s:,:)SCREEN_GENE}; do
+      if (( ${batch_arms[(Ie)$gene]} )); then
+        say "⛔ LIVE SCREEN SLOT IDLE: $gene is also this batch's forced/withheld arm, so every game plays it one way; take it off that list or out of $SCREEN_SOURCE"
       fi
     done
     SCREEN_ARGS=(--screen-gene "$SCREEN_GENE")
+  else
+    say "⛔ LIVE SCREEN SLOT IDLE: no gene is named, so this batch compares nothing"
   fi
   return 0
 }
@@ -641,6 +641,80 @@ verification_seat_owner() {
   python3 "$HEAD_REPO/tools/civ6_control/gamelock.py" --verification-owner 2>>"$SUP"
 }
 
+# >>> self-play reserved hold
+# Between-game hold handshake with `tools/self_play_hour.py run --reserved`.
+# Checked only between games (never interrupting a game in play). The fast
+# `[[ -e ... ]]` check costs zero subprocesses when no reserved hour is active;
+# `hold-status` verifies both PID liveness and TTL expiry so a crashed holder
+# can never wedge verification.
+SELF_PLAY_RESERVED_FILE=${CIVVIS_SELF_PLAY_RESERVED_FILE:-$HOME/.civvis-self-play-reserved.json}
+SELF_PLAY_HOLD_POLL_S=${CIVVIS_SELF_PLAY_HOLD_POLL_S:-30}
+reserved_self_play_hold() {
+  [[ -e "$SELF_PLAY_RESERVED_FILE" ]] || return 1
+  python3 "$HEAD_REPO/tools/self_play_hour.py" hold-status \
+    --hold-file "$SELF_PLAY_RESERVED_FILE" 2>/dev/null
+}
+# <<< self-play reserved hold
+
+# >>> scoreboard conductor
+# Opt-in between-game live policy conductor driven by
+# `tools/scoreboard_scheduler.py --next-policy --single-player-only`.
+# OFF by default so this supervisor NEVER mutates `~/.civvis-verification-policy`
+# unless an operator explicitly opts in via either:
+#   - `CIVVIS_SCOREBOARD_CONDUCTOR_AUTO=1` (env var; `0`/`off`/`false` forces off), OR
+#   - creating `~/.civvis-scoreboard-conductor-auto` (overridable via
+#     `CIVVIS_SCOREBOARD_CONDUCTOR_FILE`; contents `0`/`off`/`false` disable).
+# Runs strictly between games, validates every returned directive before
+# atomically merging into the policy file (preserving unrelated host keys), and
+# leaves the existing policy untouched on any failure.
+SCOREBOARD_CONDUCTOR_AUTO_ENV=${CIVVIS_SCOREBOARD_CONDUCTOR_AUTO:-}
+SCOREBOARD_CONDUCTOR_FILE=${CIVVIS_SCOREBOARD_CONDUCTOR_FILE:-$HOME/.civvis-scoreboard-conductor-auto}
+SCOREBOARD_LIVE_FILE=${CIVVIS_SCOREBOARD_LIVE_FILE:-$HOME/.civvis-scoreboard-live.json}
+
+scoreboard_conductor_enabled() {
+  (( ${CAPTURE_FREE:-0} )) && return 1
+  case "${SCOREBOARD_CONDUCTOR_AUTO_ENV:l}" in
+    1|true|yes|on|auto) return 0 ;;
+    0|false|no|off) return 1 ;;
+  esac
+  [[ -e "$SCOREBOARD_CONDUCTOR_FILE" && -r "$SCOREBOARD_CONDUCTOR_FILE" ]] || return 1
+  local val=""
+  val=$(<"$SCOREBOARD_CONDUCTOR_FILE")
+  val=${val//[[:space:]]/}
+  case "${val:l}" in
+    0|false|no|off) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+apply_scoreboard_conductor() {
+  scoreboard_conductor_enabled || return 0
+  local policy_file=${CIVVIS_VERIFICATION_POLICY:-$HOME/.civvis-verification-policy}
+  local scheduler="${REPO:-$HEAD_REPO}/tools/scoreboard_scheduler.py"
+  if [[ ! -f "$scheduler" ]]; then
+    say "scoreboard conductor: scheduler missing at $scheduler; keeping existing policy $policy_file"
+    return 0
+  fi
+  if [[ ! -r "$SCOREBOARD_LIVE_FILE" ]]; then
+    say "scoreboard conductor: scoreboard snapshot missing or unreadable ($SCOREBOARD_LIVE_FILE); keeping existing policy $policy_file"
+    return 0
+  fi
+  local out="" pick="" details=""
+  if ! out=$(python3 "$scheduler" \
+      --scoreboard "$SCOREBOARD_LIVE_FILE" \
+      --next-policy \
+      --single-player-only \
+      --apply-policy "$policy_file" 2>>"$SUP"); then
+    say "scoreboard conductor: scheduler failed or rejected policy; keeping existing policy $policy_file"
+    return 0
+  fi
+  pick=$(print -r -- "$out" | sed -n 's/^# Scoreboard scheduler pick: //p' | head -n 1)
+  details=$(print -r -- "$out" | sed -n 's/^# Status: //p' | head -n 1)
+  say "scoreboard conductor: selected ${pick:-cell} (${details:-validated}) -> $policy_file"
+  return 0
+}
+# <<< scoreboard conductor
+
 # The live display is a shared machine-level resource, so its owner must be
 # identified by the log it has open rather than by every `tools/follow.py` on
 # the machine.  This keeps one supervisor from tearing down an unrelated
@@ -761,12 +835,19 @@ PREBUILD_PID=""
 PREBUILD_INTERRUPTED_REVISION=""
 
 # "<sha256 civvis_orders> <sha256 civvis>" for a release directory.
+# Hash both binaries in one `shasum` invocation to avoid a redundant fork on
+# every boundary verification.
 release_digests() {
-  local dir=$1 orders="" mirror=""
+  local dir=$1 out="" line="" orders="" mirror=""
   [[ -f "$dir/civvis_orders" && -f "$dir/civvis" ]] || return 1
-  orders=$(shasum -a 256 "$dir/civvis_orders" 2>/dev/null) || return 1
-  mirror=$(shasum -a 256 "$dir/civvis" 2>/dev/null) || return 1
-  print -r -- "${orders%% *} ${mirror%% *}"
+  out=$(shasum -a 256 "$dir/civvis_orders" "$dir/civvis" 2>/dev/null) || return 1
+  local -a lines
+  lines=("${(@f)out}")
+  (( ${#lines} >= 2 )) || return 1
+  orders=${lines[1]%% *}
+  mirror=${lines[2]%% *}
+  [[ -n "$orders" && -n "$mirror" ]] || return 1
+  print -r -- "$orders $mirror"
 }
 
 write_build_stamp() {
@@ -777,11 +858,13 @@ write_build_stamp() {
 }
 
 # True only when the stamp names this revision AND both binaries are still
-# the bytes it hashed.
+# the bytes it hashed. Compare the revision prefix before hashing ~74 MB of
+# release binaries so a mismatched stamp returns in <1 ms instead of ~290 ms.
 build_stamp_matches() {
   local dir=$1 revision=$2 stamp="" digests=""
   [[ -f "$dir/$BUILD_STAMP_NAME" ]] || return 1
   stamp=$(<"$dir/$BUILD_STAMP_NAME")
+  [[ "${stamp%% *}" == "$revision" ]] || return 1
   digests=$(release_digests "$dir") || return 1
   [[ "$stamp" == "$revision $digests" ]]
 }
@@ -1095,7 +1178,7 @@ adopt_prebuilt() {
 # the foreground Cargo in the same exact tree so its own fingerprints can
 # reuse what completed. No background wait cap is extended by this retry.
 finish_interrupted_prebuild() {
-  local revision=$1 dest=$2 dirty=""
+  local revision=$1 dest=$2 dirty="" started=$SECONDS
   [[ "$PREBUILD_INTERRUPTED_REVISION" == "$revision" && -z "$PREBUILD_PID" ]] || return 1
   PREBUILD_INTERRUPTED_REVISION=""
   [[ "$(git -C "$PREBUILD_TREE" rev-parse HEAD 2>/dev/null)" == "$revision" ]] || return 1
@@ -1107,6 +1190,11 @@ finish_interrupted_prebuild() {
   dirty=$(git -C "$PREBUILD_TREE" status --porcelain 2>/dev/null) || return 1
   [[ -z "$dirty" ]] || return 1
   write_build_stamp "$PREBUILD_TREE/target/release" "$revision" || return 1
+  # Record slow foreground completion time and preserve the kept pair so the
+  # very next boundary knows whether `host_builds_slowly` holds (avoids
+  # paying a second 10-12m idle boundary build immediately after).
+  note_build_seconds $(( SECONDS - started ))
+  keep_prebuilt "$revision" || true
   install_prebuilt "$revision" "$dest"
 }
 # <<< next-head prebuild
@@ -1199,6 +1287,15 @@ while true; do
     say "verification intent is not running; exiting before the next game ($(intent_reason))"
     exit 0
   fi
+  # >>> self-play reserved boundary
+  if RESERVED_HOLD=$(reserved_self_play_hold); then
+    prebuild_stop
+    say "self-play benchmark hour holds the lane ($RESERVED_HOLD); waiting ${SELF_PLAY_HOLD_POLL_S}s"
+    LAUNCH_REACHED=1
+    sleep "$SELF_PLAY_HOLD_POLL_S"
+    continue
+  fi
+  # <<< self-play reserved boundary
   # ⚠ NEVER kill a HEALTHY game here. A global `pkill -f civ6_play.py` used to
   # terminate unrelated live runs. Wait for this supervisor's lock holder to
   # go quiet for two minutes, then ask only that exact harness to stop cleanly.
@@ -1248,11 +1345,23 @@ while true; do
     continue
   fi
 
+  # >>> steam ready wait
   if ! pgrep -x steam_osx >/dev/null; then
     say "steam is down; starting it"
     open -a Steam
-    sleep 45
+    # Poll for `steam_osx` up to 40s then settle 5s (preserving the 45s worst-case
+    # bound while cutting ~30-35s of dead wait when Steam boots in a few seconds).
+    STEAM_WAIT_MAX=${CIVVIS_STEAM_START_WAIT_S:-40}
+    STEAM_SETTLE=${CIVVIS_STEAM_SETTLE_S:-5}
+    STEAM_WAITED=0
+    while (( STEAM_WAITED < STEAM_WAIT_MAX )); do
+      pgrep -x steam_osx >/dev/null && break
+      sleep 1
+      STEAM_WAITED=$(( STEAM_WAITED + 1 ))
+    done
+    sleep "$STEAM_SETTLE"
   fi
+  # <<< steam ready wait
 
   # >>> host fault hold
   # ★ A HOST THAT CANNOT SHOW THE HARNESS ITS GAME IS NOT A REASON TO LAUNCH
@@ -1510,6 +1619,10 @@ while true; do
   fi
   # <<< head recheck
 
+  # >>> scoreboard conductor boundary
+  apply_scoreboard_conductor
+  # <<< scoreboard conductor boundary
+
   DIFFICULTY=$EXPLICIT_DIFFICULTY
   if ! DIFFICULTY=$(read_difficulty_policy "$DIFFICULTY"); then
     say "invalid or unreadable difficulty policy; refusing a stale rung and retrying in 60s"
@@ -1613,6 +1726,13 @@ while true; do
     exit 0
   fi
   reserve_native_capture_headroom
+  if RESERVED_HOLD=$(reserved_self_play_hold); then
+    prebuild_stop
+    say "self-play benchmark hour claimed the lane during preflight ($RESERVED_HOLD); waiting ${SELF_PLAY_HOLD_POLL_S}s"
+    LAUNCH_REACHED=1
+    sleep "$SELF_PLAY_HOLD_POLL_S"
+    continue
+  fi
   LAUNCH_UNOWNED_PID=$(unowned_harness_pid || true)
   if [[ -n "$LAUNCH_UNOWNED_PID" ]]; then
     say "an unowned Civ VI harness appeared during preflight (pid $LAUNCH_UNOWNED_PID); leaving it alone and retrying in 60s"

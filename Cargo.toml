@@ -83,6 +83,11 @@ path = "src/bin/odds_export.rs"
 required-features = ["developer-tools"]
 
 [[bin]]
+name = "clock_export"
+path = "src/bin/clock_export.rs"
+required-features = ["developer-tools"]
+
+[[bin]]
 name = "live_divergence"
 path = "src/bin/live_divergence.rs"
 required-features = ["developer-tools"]
@@ -95,6 +100,11 @@ required-features = ["developer-tools"]
 [[bin]]
 name = "science_race"
 path = "src/bin/science_race.rs"
+required-features = ["developer-tools"]
+
+[[bin]]
+name = "production_curve"
+path = "src/bin/production_curve.rs"
 required-features = ["developer-tools"]
 
 [features]

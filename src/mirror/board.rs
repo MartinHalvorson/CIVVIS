@@ -954,7 +954,8 @@ pub(super) fn apply_territory(
             }
         }
     }
-    apply_foreign_infrastructure(game, snapshot);
+    let still_open = wonders_still_open(&state.cities, &game.rules);
+    apply_foreign_infrastructure(game, snapshot, &still_open);
 }
 
 pub(crate) fn apply_explored(game: &mut crate::game::Game, snapshot: &Snapshot) {

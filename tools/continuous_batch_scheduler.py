@@ -131,6 +131,15 @@ PUBLICATION_GENERATED_FILES = (
 # for 223 waived genes; every scheduler check passed, and CI's ratchet then
 # failed the publication on "223 waivers have outlived their reason".
 PUBLICATION_PRUNED_FILES = ("tools/gene_fire_waivers.json",)
+# What the batch's seats said they were doing, turn by turn, which the site's
+# Civ AI Interpretability page draws (``refresh_plans``). The rows are only on
+# the machine that played them, so nobody else can refresh it: from 2026-11-21
+# to 2026-12-22 the page told of one build's 1,044 games while 150 later
+# batches were published.
+PUBLICATION_PLANS_FILE = "data/interpretability/self_play_plans.json"
+# Everything a publication may change besides its report.
+PUBLICATION_WRITTEN_FILES = (
+    *PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES, PUBLICATION_PLANS_FILE)
 STANDARD_PLAYERS = 6
 DEFAULT_GOAL_GAMES = 5_000
 DEFAULT_POLL_SECONDS = 300.0
@@ -195,6 +204,15 @@ PREBUILD_LEAD_SECONDS = 3600.0
 PREBUILD_LEAD_NAME = "prebuild-lead.json"
 PREBUILD_LEAD_MAX_SECONDS = 3 * 3600.0
 PREBUILD_LIFTED_SPEEDUP = 3.0
+# A prebuild still running this close to its boundary leaves the background
+# while the games play on. Lifted, a whole build takes about 16 minutes on an
+# idle machine, and most of it is one compiler thread; the rest of the time is
+# for a machine the games keep busy. One core for those minutes costs the games
+# far less than all of them standing still at the boundary: on mbp-m5-pro-64
+# four of five boundaries of 2026-12-22 waited 12 to 16 minutes, about 9% of
+# the time between them.
+PREBUILD_LIFT_SECONDS = 1500.0
+PREBUILD_LIFT_POLL_SECONDS = 30.0
 PREBUILD_READY_MARGIN_SECONDS = 900.0
 # Off macOS, where there is no darwin-background, the prebuild is niced.
 PREBUILD_NICENESS = 10
@@ -325,6 +343,17 @@ GOVERNOR_PEAK_SECONDS = 0.0
 # and the next game booted into a one-minute load of 40 on eighteen cores
 # (its rival turns have hung at 16).
 DEFAULT_BESIDE_LINGER_SECONDS = 300.0
+#: Reserved self-play benchmark hour hold file shared with `tools/self_play_hour.py`
+#: and `tools/ops/civvis-game-supervisor.sh`. While an active, unexpired hold
+#: owned by a live PID is present (and Civilization VI is no longer running),
+#: the governor raises its CPU ceiling to `DEFAULT_RESERVED_CPU_CEILING_PERCENT`
+#: (or `--reserved-cpu-ceiling`) and lifts its base load ceiling so the reserved
+#: benchmark hour captures full tournament throughput, then drops cleanly back
+#: to the normal background ceiling as soon as the hold expires or clears.
+RESERVED_HOLD_SCHEMA = "civvis_self_play_reserved/v1"
+RESERVED_HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
+DEFAULT_RESERVED_CPU_CEILING_PERCENT = 95.0
+RESERVED_CIV6_PROCESSES = ("Civ6_Exe_Child", "Civ6_Exe")
 # macOS darwin-background: where `taskpolicy -b` (and a host guard that parks
 # batch work that way) puts a process. A worker there is barely scheduled.
 BACKGROUND_PRIORITY = 4
@@ -620,6 +649,68 @@ def scripts_running(lines: Iterable[str], scripts: Iterable[str]) -> set[str]:
     return found
 
 
+def reserved_hold_path(override: str | Path | None = None) -> Path:
+    """Path to the atomic reserved self-play hour hold file."""
+    if override is not None and str(override).strip():
+        return Path(override).expanduser()
+    configured = os.environ.get(RESERVED_HOLD_FILE_ENV, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".civvis-self-play-reserved.json"
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def active_reserved_self_play_hold(
+    path: Path | None = None,
+    *,
+    now: float | None = None,
+    alive=_pid_is_alive,
+) -> dict[str, Any] | None:
+    """Return the active reserved-hour hold iff its schema, TTL, and PID are valid.
+
+    Fails open (returns `None`) when absent, unreadable, malformed, expired, or
+    owned by a dead PID so a crashed benchmark run can never keep an elevated
+    ceiling latched.
+    """
+    target = reserved_hold_path(path)
+    if not target.exists():
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    schema = data.get("schema")
+    if schema is not None and schema != RESERVED_HOLD_SCHEMA:
+        return None
+    pid = data.get("pid")
+    expires = data.get("expires_epoch")
+    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+            or isinstance(expires, bool) or not isinstance(expires, (int, float))
+            or not math.isfinite(expires)):
+        return None
+    moment = time.time() if now is None else now
+    if moment >= float(expires):
+        return None
+    if not alive(int(pid)):
+        return None
+    return data
+
+
 def lift_from_background(pid: int) -> None:
     """Take one of our own workers out of darwin-background (macOS only)."""
     if sys.platform != "darwin":
@@ -851,15 +942,38 @@ class CpuGovernor:
                  load_ceiling: float | None = None,
                  beside_loads: dict[str, float] | None = None,
                  beside_script_loads: dict[str, float] | None = None,
-                 loadavg=None) -> None:
+                 loadavg=None,
+                 reserved_hold_file: Path | None = None,
+                 reserved_ceiling_percent: float | None = None,
+                 reserved_load_ceiling: float | None = None,
+                 reserved_hold_probe=None) -> None:
         if not 0 < ceiling_percent <= 100:
             raise SchedulerError("--machine-cpu-ceiling must be a percentage in (0, 100]")
         self.ceiling = ceiling_percent / 100.0
         if load_ceiling is not None and load_ceiling <= 0:
             raise SchedulerError("--machine-load-ceiling must be positive")
+        if reserved_ceiling_percent is not None and not 0 < reserved_ceiling_percent <= 100:
+            raise SchedulerError("--reserved-cpu-ceiling must be a percentage in (0, 100]")
+        if reserved_load_ceiling is not None and reserved_load_ceiling <= 0:
+            raise SchedulerError("--reserved-load-ceiling must be positive")
         # One-minute load averages the whole-worker plan holds the host under:
         # always, and while named work or a named script is up.
         self.load_ceiling = load_ceiling
+        self.reserved_hold_file = (
+            Path(reserved_hold_file).expanduser() if reserved_hold_file is not None else None)
+        self.reserved_hold_probe = reserved_hold_probe
+        if self.reserved_hold_file is not None or self.reserved_hold_probe is not None:
+            elevated = (reserved_ceiling_percent if reserved_ceiling_percent is not None
+                        else DEFAULT_RESERVED_CPU_CEILING_PERCENT)
+            self.reserved_ceiling: float | None = max(self.ceiling, elevated / 100.0)
+        else:
+            self.reserved_ceiling = None
+        self.reserved_load_ceiling: float | None = (
+            max(self.load_ceiling, reserved_load_ceiling)
+            if reserved_load_ceiling is not None and self.load_ceiling is not None
+            else reserved_load_ceiling)
+        self.reserved_active = False
+        self._reserved_logged = False
         self.beside_loads = dict(beside_loads or {})
         self.beside_script_loads = dict(beside_script_loads or {})
         self.loadavg = loadavg or os.getloadavg
@@ -974,9 +1088,38 @@ class CpuGovernor:
             self.held.clear()
             self._signal(group, signal.SIGCONT)
 
+    def _check_reserved_hold(self) -> dict[str, Any] | None:
+        """Read the active reserved self-play hold if reserved boost is enabled."""
+        if self.reserved_ceiling is None:
+            return None
+        if self.reserved_hold_probe is not None:
+            return self.reserved_hold_probe()
+        if self.reserved_hold_file is None:
+            return None
+        return active_reserved_self_play_hold(self.reserved_hold_file)
+
     def _probe(self, group: int) -> tuple[tuple[int, ...] | None, float | None,
                                           list[ProcessRow], str | None]:
         """Host ticks, the group's CPU seconds, its workers, foreground work that is up."""
+        reserved_hold = self._check_reserved_hold()
+        reserved_now = reserved_hold is not None
+        if reserved_now != self._reserved_logged:
+            self._reserved_logged = reserved_now
+            if reserved_now and self.reserved_ceiling is not None:
+                load_note = (f", load under {self.reserved_load_ceiling:g}"
+                             if self.reserved_load_ceiling is not None
+                             else (", load cap lifted" if self.load_ceiling is not None else ""))
+                print(f"{utc_now()} cpu governor: reserved self-play hour active "
+                      f"(pid {reserved_hold.get('pid')}); raising ceiling "
+                      f"{self.ceiling * 100:g}% -> {self.reserved_ceiling * 100:g}%{load_note}",
+                      flush=True)
+            else:
+                load_note = (f", load under {self.load_ceiling:g}"
+                             if self.load_ceiling is not None else "")
+                print(f"{utc_now()} cpu governor: reserved self-play hour ended; "
+                      f"restoring ceiling {self.ceiling * 100:g}%{load_note}",
+                      flush=True)
+        self.reserved_active = reserved_now
         table = self.processes() if self.processes is not None else None
         workers: list[ProcessRow] = []
         foreground = None
@@ -995,16 +1138,24 @@ class CpuGovernor:
             else:
                 self.group_cpu_by_pid = None
             now = time.monotonic()
-            for name in {row.name for row in table} & set(self.beside):
+            active_beside = {row.name for row in table} & set(self.beside)
+            for name in active_beside:
                 self.last_seen[name] = (now, self.beside[name], self.beside_loads.get(name))
             if self.beside_scripts:
                 for path in scripts_running(self.commands() or (), self.beside_scripts):
                     self.last_seen[path.rsplit("/", 1)[-1]] = (
                         now, self.beside_scripts[path], self.beside_script_loads.get(path))
             # Work seen a moment ago still holds its ceilings: see
-            # DEFAULT_BESIDE_LINGER_SECONDS.
-            self.last_seen = {name: seen for name, seen in self.last_seen.items()
-                              if now - seen[0] <= self.linger}
+            # DEFAULT_BESIDE_LINGER_SECONDS. During a reserved self-play hour,
+            # the verification supervisor holds new Civ VI launches, so once
+            # Civ VI has exited we drop its stale linger immediately instead of
+            # idling for five minutes before the reserved ceiling takes effect.
+            self.last_seen = {
+                name: seen for name, seen in self.last_seen.items()
+                if now - seen[0] <= self.linger
+                and not (reserved_now and name in RESERVED_CIV6_PROCESSES
+                         and name not in active_beside)
+            }
             up = {name: ceiling for name, (_seen, ceiling, _load) in self.last_seen.items()}
             # The lowest ceiling that applies; the name breaks a tie the same way each time.
             foreground = min(up, key=lambda name: (up[name], name), default=None)
@@ -1124,9 +1275,14 @@ class CpuGovernor:
             running = 0.0
             duty = self.duty
             # The ceilings that applied at the probe that opened this window.
+            reserved_now = self.reserved_active
+            base_ceiling = (self.reserved_ceiling
+                            if reserved_now and self.reserved_ceiling is not None
+                            else self.ceiling)
+            base_load_ceiling = (self.reserved_load_ceiling if reserved_now else self.load_ceiling)
             ceilings_now = dict(self.standing_back)
             load_ceiling = min(
-                (limit for limit in (self.load_ceiling, self.standing_load) if limit is not None),
+                (limit for limit in (base_load_ceiling, self.standing_load) if limit is not None),
                 default=None)
             self._read_power(started)
             if self.on_battery:
@@ -1208,7 +1364,7 @@ class CpuGovernor:
                 rest_seen.popleft()
             rest_peak = max(rest for _at, rest in rest_seen)
             # The ceiling in force while foreground work was up during the window.
-            ceiling = ceilings_now.get(foreground_now, self.ceiling)
+            ceiling = ceilings_now.get(foreground_now, base_ceiling)
             reading: dict[str, Any] = {
                 "observed_at": utc_now(),
                 "ceiling_percent": round(ceiling * 100, 1),
@@ -1217,6 +1373,8 @@ class CpuGovernor:
                 "background_cores": round(background, 2),
                 "on_battery": self.on_battery,
             }
+            if reserved_now:
+                reading["reserved_self_play"] = True
             if foreground_now is not None:
                 reading["foreground"] = foreground_now
             if whole:
@@ -1351,6 +1509,8 @@ class ProgressLog:
                 parts.append(f"workers={governor['workers_running']}/{governor['workers']}")
             if governor.get("foreground"):
                 parts.append(f"ceiling={governor['ceiling_percent']}%({governor['foreground']})")
+            elif governor.get("reserved_self_play"):
+                parts.append(f"ceiling={governor['ceiling_percent']}%(reserved)")
             if governor.get("load_ceiling") is not None:
                 parts.append(f"load={governor['load']}/{governor['load_ceiling']:g}")
             if governor.get("on_battery"):
@@ -2301,7 +2461,11 @@ def learn_prebuild_lead(state_root: Path, *, waited: float, ready_for: float) ->
 
 
 class Prebuilder:
-    """Start one background ``prebuild`` a batch, once its boundary is near."""
+    """Start one background ``prebuild`` a batch, once its boundary is near.
+
+    One still running within ``PREBUILD_LIFT_SECONDS`` of the boundary is lifted
+    out of the background, so that the games do not stop to wait for it.
+    """
 
     def __init__(self, *, repo: Path, build_jobs: int | None, spawn: Any = None,
                  lead_seconds: float = PREBUILD_LEAD_SECONDS) -> None:
@@ -2310,6 +2474,8 @@ class Prebuilder:
         self.spawn = spawn or self._spawn
         self.lead_seconds = lead_seconds
         self.started_for: str | None = None
+        self.lifted_for: str | None = None
+        self.lift_due = 0.0
 
     def _spawn(self, command: list[str], log: Path) -> None:
         log.parent.mkdir(parents=True, exist_ok=True)
@@ -2317,14 +2483,29 @@ class Prebuilder:
             subprocess.Popen(command, cwd=self.repo, stdout=output,
                              stderr=subprocess.STDOUT, start_new_session=True)
 
+    def lift_when_late(self, state_root: Path, batch_id: str, eta: float | None) -> None:
+        """Lift a prebuild the boundary would otherwise find unfinished."""
+        if eta is None or eta > PREBUILD_LIFT_SECONDS or time.monotonic() < self.lift_due:
+            return
+        self.lift_due = time.monotonic() + PREBUILD_LIFT_POLL_SECONDS
+        lock_path = state_root / PREBUILD_LOCK_NAME
+        if not lock_is_held(lock_path) or not lift_prebuild_from_background(lock_path):
+            return
+        # Lifted again on later polls, for a compiler that started in between.
+        if self.lifted_for != batch_id:
+            self.lifted_for = batch_id
+            print(f"{utc_now()} lifted the prebuild out of the background "
+                  f"(boundary in about {eta / 60:.0f} min)", flush=True)
+
     def poll(self, state_root: Path, state: dict[str, Any]) -> str | None:
         batch = state["current"]
-        if self.started_for == batch["id"]:
-            return None
         key = pace_key(batch)
         recent = _PACE.games_per_hour(key) if key is not None else None
         eta = ((int(batch["goal_completed_games"]) - int(batch.get("complete_games") or 0))
                * 3600.0 / recent if recent is not None else boundary_eta_seconds(batch))
+        self.lift_when_late(state_root, batch["id"], eta)
+        if self.started_for == batch["id"]:
+            return None
         if eta is None or eta > learned_prebuild_lead(state_root, self.lead_seconds):
             return None
         if lock_is_held(state_root / PREBUILD_LOCK_NAME):
@@ -3281,7 +3462,7 @@ def with_colliding_prs(coordinated: str, worktree: Path, number: int) -> str:
         ).stdout)
     except (SchedulerError, json.JSONDecodeError):
         return coordinated
-    generated = {*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES}
+    generated = set(PUBLICATION_WRITTEN_FILES)
     named = re.findall(r"#(\d+)", coordinated)
     added = sorted(
         pull["number"] for pull in found
@@ -3315,8 +3496,7 @@ def publication_body(batch: dict[str, Any], report: str, *, machine: str, agent:
         f"- Agent/session ID: `{agent}`",
         f"- Task: publish validated {batch['complete_games']:,}-completed-game continuous batch `{batch['id']}`",
         "- Claimed paths: `" + report + "`, "
-        + ", ".join(f"`{path}`" for path in (*PUBLICATION_GENERATED_FILES,
-                                              *PUBLICATION_PRUNED_FILES))
+        + ", ".join(f"`{path}`" for path in PUBLICATION_WRITTEN_FILES)
         + ", `tools/test_genes.py`",
         f"- Coordinated with: {coordinated or 'none'}",
         "- Related issue/request: operator-directed automatic completed-game rotation",
@@ -3431,7 +3611,20 @@ RUST_TEST_RETRY_LIMIT = 3
 #: single-threaded in 178-188 s, after a 3.1-minute compile, with 15 of 16 cores
 #: idle. CI runs the same suite in parallel (nextest); a test that misses a
 #: wall-clock bound under the load still gets ``run_rust_tests``'s isolated retry.
-SHARED_HOST_RUST_TEST_ENV = {"RUST_TEST_THREADS": "1"}
+#:
+#: The compile before them is held to three jobs there and built as CI builds it
+#: (`.github/workflows/tests.yml`: no LTO across the crate's own codegen units,
+#: nothing kept for a next build, because there is none: ten publications of ten
+#: compiled once). Measured on mbp-m5-pro-64 (2026-12-23), three jobs both ways:
+#: 1,728 CPU seconds against 2,411, and 0.75 GB against 4.4. On every core it had
+#: pushed the host past its CPU limit, which parks the games: a median 390 of a
+#: 10,000-game batch lost to each publication, over seven.
+SHARED_HOST_RUST_TEST_ENV = {
+    "RUST_TEST_THREADS": "1",
+    "CARGO_BUILD_JOBS": "3",
+    "CARGO_INCREMENTAL": "0",
+    "CARGO_PROFILE_CI_LTO": "off",
+}
 FAILED_TEST = re.compile(r"^test (\S+) \.\.\. FAILED$", re.MULTILINE)
 
 
@@ -3519,8 +3712,13 @@ def validate_publication(state_root: Path, state_pathname: Path, state: dict[str
             continue
         log_path = batch_directory(state_root, state["current"]) / "logs" / f"{name}.log"
         if command is None:
-            publication["validation_retried"] = run_rust_tests(
-                worktree, description=description, env=env or {}, log_path=log_path)
+            try:
+                publication["validation_retried"] = run_rust_tests(
+                    worktree, description=description, env=env or {}, log_path=log_path)
+            except SchedulerError:
+                publication["rust_tests_failed"] = True
+                atomic_json(state_pathname, state)
+                raise
         else:
             run_checked(command, cwd=worktree, description=description, env=env,
                         log_path=log_path)
@@ -3551,7 +3749,53 @@ def write_publication_tables(worktree: Path, report: str, batch: dict[str, Any])
                 description="delete the fire waivers the report proves")
 
 
-def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bool:
+def refresh_plans(worktree: Path, batches: Path) -> None:
+    """Count the plans of the batch under ``batches`` for the site's page.
+
+    A page's figures never hold up a publication: whatever goes wrong here, or
+    a count the page's own tests refuse, leaves main's file and one log line.
+    The page's script keeps a newer batch's plans when an older one lands
+    second.
+    """
+    path = worktree / PUBLICATION_PLANS_FILE
+    held = path.read_bytes() if path.is_file() else None
+    try:
+        run_checked([sys.executable, "beta/interpretability_page.py", "--self-play", str(batches),
+                     PUBLICATION_PLANS_FILE], cwd=worktree, description="count the batch's plans")
+        run_checked([sys.executable, "beta/interpretability_page_test.py", "ThePlans"], cwd=worktree,
+                    description="check the batch's plans")
+    except (SchedulerError, OSError) as error:
+        if held is None:
+            path.unlink(missing_ok=True)
+        else:
+            path.write_bytes(held)
+        print(f"{utc_now()} the batch's plans were not refreshed: {error}", flush=True)
+
+
+def retry_on_latest_main(worktree: Path, publication: dict[str, Any]) -> None:
+    """Take the latest main into a publication whose Rust tests failed.
+
+    A batch that switches a gene can break a test that took the old default
+    genome for granted. The fix lands on main, and until 2026-12-23 every
+    retry tested the main the task was claimed on, so none could pass. The
+    generated files go back to that main first: the caller writes them again.
+    """
+    run_checked(["git", "fetch", "origin", "main"], cwd=worktree, description="fetch main")
+    if run_checked(["git", "rev-list", "--count", "HEAD..FETCH_HEAD"], cwd=worktree,
+                   description="compare with main").stdout.strip() == "0":
+        return
+    run_checked(["git", "checkout", "HEAD", "--", *PUBLICATION_WRITTEN_FILES], cwd=worktree,
+                description="put back the generated files")
+    run_checked(["git", "merge", "--no-edit", "-m", "Merge main into the publication",
+                 "-m", f"Computer: {publication.get('computer') or computer_name()}",
+                 "FETCH_HEAD"], cwd=worktree, description="merge main")
+    publication.pop("rust_tests_failed")
+    print(f"{utc_now()} the Rust tests failed on an older main; trying again on the latest",
+          flush=True)
+
+
+def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any],
+                       batches: Path | None = None) -> bool:
     """Redo a publication on the main that another publication just moved.
 
     Two machines publish into the same generated files, so whichever lands
@@ -3564,12 +3808,14 @@ def regenerate_on_main(worktree: Path, report: str, batch: dict[str, Any]) -> bo
     """
     unmerged = set(run_checked(["git", "diff", "--name-only", "--diff-filter=U"], cwd=worktree,
                                description="list unmerged paths").stdout.split())
-    generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+    generated = list(PUBLICATION_WRITTEN_FILES)
     if not unmerged or unmerged - set(generated):
         return False
     run_checked(["git", "checkout", "MERGE_HEAD", "--", *generated], cwd=worktree,
                 description="take main's generated files")
     write_publication_tables(worktree, report, batch)
+    if batches is not None:
+        refresh_plans(worktree, batches)
     for description, command in (
             ("verify generated ranking", [sys.executable, "tools/genes.py", "check"]),
             ("run generated-ranking regressions", [sys.executable, "tools/test_genes.py"])):
@@ -3619,8 +3865,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
             sys.executable, str(repo / "tools" / "civvis_collab.py"), "start",
             "publish-continuous-batch", "--machine", machine, "--agent", agent,
             "--path", report,
-            *(item for path in (*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES)
-              for item in ("--path", path)),
+            *(item for path in PUBLICATION_WRITTEN_FILES for item in ("--path", path)),
             "--path", "tools/test_genes.py",
             "--title", title,
         ]
@@ -3678,14 +3923,18 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
         raise SchedulerError(f"publication worktree is missing: {worktree}")
 
     if stage == "claimed":
+        if publication.get("rust_tests_failed"):
+            retry_on_latest_main(worktree, publication)
+            atomic_json(state_pathname, state)
         target = worktree / report
         target.parent.mkdir(parents=True, exist_ok=True)
-        generated = [*PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES]
+        generated = list(PUBLICATION_WRITTEN_FILES)
         # A restart at this stage writes the same bytes again; keeping their
         # mtimes spares cargo a full rebuild of the crate before the tests.
         unchanged = file_snapshots(worktree, [report, *generated])
         write_reporting_artifact(analysis_path(state_root, batch), target, batch)
         write_publication_tables(worktree, report, batch)
+        refresh_plans(worktree, batch_directory(state_root, batch).parent)
         restore_unchanged_mtimes(worktree, unchanged)
         changed = set(
             run_checked(["git", "status", "--porcelain"], cwd=worktree,
@@ -3705,7 +3954,7 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
     if stage == "prepared":
         computer = computer_name()
         run_checked(
-            ["git", "add", "--", report, *PUBLICATION_GENERATED_FILES, *PUBLICATION_PRUNED_FILES],
+            ["git", "add", "--", report, *PUBLICATION_WRITTEN_FILES],
             cwd=worktree,
             description="stage publication",
         )
@@ -3759,7 +4008,8 @@ def publish_batch(state_root: Path, state_pathname: Path, state: dict[str, Any],
                     batch, publication, worktree=worktree, number=number):
                 atomic_json(state_pathname, state)
                 return
-            if not regenerate_on_main(worktree, report, batch):
+            if not regenerate_on_main(worktree, report, batch,
+                                      batch_directory(state_root, batch).parent):
                 raise
             publication["regenerations"] = int(publication.get("regenerations") or 0) + 1
             publication["stage"] = "committed"
@@ -4682,8 +4932,9 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
                  if governor.get("workers") is not None
                  else f"at duty {governor.get('applied_duty')}")
         beside = f" beside {governor['foreground']}" if governor.get("foreground") else ""
+        reserved_tag = " [reserved self-play]" if governor.get("reserved_self_play") else ""
         print(f"  cpu governor: host {governor.get('host_busy_percent')}% of ceiling "
-              f"{governor.get('ceiling_percent')}%{beside}; games {governor.get('games_cores')} "
+              f"{governor.get('ceiling_percent')}%{beside}{reserved_tag}; games {governor.get('games_cores')} "
               f"cores, {share} ({governor.get('observed_at')})")
     for position, item in enumerate(report["publications"]):
         if "error" in item:
@@ -4791,6 +5042,22 @@ def main(argv: list[str] | None = None) -> int:
                         help=("how long a --beside or --beside-script ceiling holds after the "
                               "work was last seen (default: 300), for work that stops and "
                               "starts again, like a game between two matches"))
+    parser.add_argument("--reserved-cpu-ceiling", type=float,
+                        default=DEFAULT_RESERVED_CPU_CEILING_PERCENT, metavar="PERCENT",
+                        help=("CPU ceiling applied while an active, unexpired "
+                              "~/.civvis-self-play-reserved.json hold with a live PID is present "
+                              f"(default: {DEFAULT_RESERVED_CPU_CEILING_PERCENT:g}; never lowers "
+                              "--machine-cpu-ceiling)"))
+    parser.add_argument("--reserved-load-ceiling", type=float, default=None, metavar="LOAD",
+                        help=("optional one-minute load ceiling during a reserved self-play "
+                              "window (default: base --machine-load-ceiling is lifted while "
+                              "reserved); needs --machine-cpu-ceiling"))
+    parser.add_argument("--reserved-hold-file", type=Path, default=None, metavar="PATH",
+                        help=("path to the reserved self-play hold file "
+                              "(default: $CIVVIS_SELF_PLAY_RESERVED_FILE or "
+                              "~/.civvis-self-play-reserved.json)"))
+    parser.add_argument("--no-reserved-boost", action="store_true",
+                        help="do not raise the CPU/load ceiling during a reserved self-play hour")
     parser.add_argument("--pause-on-battery", action="store_true",
                         help=("pause the owned games while the host runs on battery or "
                               "discharges on an adapter that cannot keep up (macOS pmset); "
@@ -4905,10 +5172,14 @@ def main(argv: list[str] | None = None) -> int:
             raise SchedulerError("--jobs and --cpu-share are alternatives; pass one")
         jobs = (positive_int(args.jobs, name="--jobs") if args.jobs is not None
                 else workers_for_cores(logical_cores(), args.cpu_share or DEFAULT_WORKER_PERCENT))
-        if ((args.beside or args.beside_script or args.machine_load_ceiling is not None)
+        if ((args.beside or args.beside_script or args.machine_load_ceiling is not None
+                or args.reserved_load_ceiling is not None)
                 and args.machine_cpu_ceiling is None):
             raise SchedulerError(
-                "--beside, --beside-script and --machine-load-ceiling need --machine-cpu-ceiling")
+                "--beside, --beside-script, --machine-load-ceiling and "
+                "--reserved-load-ceiling need --machine-cpu-ceiling")
+        reserved_boost = (not args.no_reserved_boost
+                          and args.machine_cpu_ceiling is not None)
         governor = (CpuGovernor(
             args.machine_cpu_ceiling if args.machine_cpu_ceiling is not None else 100.0,
             cores=logical_cores(), workers=jobs, pause_on_battery=args.pause_on_battery,
@@ -4917,7 +5188,11 @@ def main(argv: list[str] | None = None) -> int:
             linger_seconds=args.beside_linger,
             load_ceiling=args.machine_load_ceiling,
             beside_loads=parse_beside_loads(args.beside),
-            beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"))
+            beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"),
+            reserved_hold_file=(reserved_hold_path(args.reserved_hold_file)
+                                if reserved_boost else None),
+            reserved_ceiling_percent=(args.reserved_cpu_ceiling if reserved_boost else None),
+            reserved_load_ceiling=(args.reserved_load_ceiling if reserved_boost else None))
             if args.machine_cpu_ceiling is not None or args.pause_on_battery else None)
         progress = ProgressLog(args.progress_minutes)
         if args.poll_seconds <= 0:
@@ -4967,6 +5242,10 @@ def main(argv: list[str] | None = None) -> int:
                       f"{governor.cores} logical cores; {jobs} game workers"
                       + (f"; load under {governor.load_ceiling:g}"
                          if governor.load_ceiling is not None else "")
+                      + (f"; reserved {governor.reserved_ceiling * 100:g}%"
+                         + (f" (load under {governor.reserved_load_ceiling:g})"
+                            if governor.reserved_load_ceiling is not None else "")
+                         if governor.reserved_ceiling is not None else "")
                       + "".join(
                           f"; {ceiling * 100:g}% beside {name}"
                           + (f" (load under {loads[name]:g})" if name in loads else "")

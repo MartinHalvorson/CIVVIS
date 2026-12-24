@@ -289,6 +289,7 @@ pub fn install_neutral_identities(rules: &mut Rules, identities: &[String]) {
                 traits: Vec::new(),
                 ability: "neutral_roster_identity".to_string(),
                 effects: Default::default(),
+                contextual_modifiers: Vec::new(),
                 unique_unit: None,
                 note: format!(
                     "{} of {} is a neutral roster identity without Civilization VI-specific mechanics.",

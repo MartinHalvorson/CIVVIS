@@ -136,7 +136,8 @@ local player = setmetatable({
 Players = setmetatable({}, { __index = function(_, pid)
 	if pid == PID then return player end
 	return setmetatable({
-		IsBarbarian = function() return true end,
+		IsMajor = function() return pid ~= 63 end,
+		IsBarbarian = function() return pid == 63 end,
 		GetUnits = function() return { Members = members({}) } end,
 		GetCities = function() return { Members = members({}) } end,
 	}, { __index = function() return stub() end })
@@ -154,6 +155,7 @@ NOW = 100
 UI = setmetatable({ GetElapsedTime = function() return NOW end },
 	{ __index = function() return stub() end })
 
+CivvisControlConfig = { CivvisDecides = true, DealSessions = true }
 local chunk, loadErr = loadfile(here .. "/CivvisControlAgent.lua")
 assert(chunk, "could not load agent: " .. tostring(loadErr))
 local ran, runtimeErr = pcall(chunk)
@@ -255,12 +257,13 @@ end
 -- The order in which the frame reached the host: unit orders through the
 -- real request, a deal ask as `CivvisTrade.ask` would open it (the shipped ask
 -- needs a whole rival behind it; what matters here is when it goes out).
-local SEQ = {}
+local SEQ, sessions = {}, {}
 local realApply = transitions.apply
 transitions.apply = function(p, pid, order, turn)
 	local kind = tostring(order.kind or "")
 	if trade.SESSION_ORDER_KINDS[kind] then
 		SEQ[#SEQ + 1] = "ask:" .. kind
+		sessions[#sessions + 1] = kind .. ":" .. order.subject
 		session(tonumber(order.subject), false, turn)
 		return true, "session"
 	end
@@ -288,6 +291,48 @@ for _, kind in ipairs({ "peace", "friendship", "alliance", "sell", "buy" }) do
 	check("…before the ask goes out", table.concat(SEQ, ","), "TOURISM_BOMB:true,ask:" .. kind)
 	check("…and the ask still goes out", trade.sessions[4] ~= nil, true)
 	check("…nothing is refused", refusedWhy(), false)
+end
+
+-- The T12 seat at turn 111 sold Favor to 3 and then never got to
+-- ask 1 for peace. A concert must still precede both requests.
+do
+	local function order(kind, rival) return { kind = kind, subject = tostring(rival) } end
+	local sale, peace = order("sell", 3), order("peace", 1)
+	local function dispatch(rows)
+		clear()
+		SEQ, sessions = {}, {}
+		applyOrders(player, PID, 7, rows)
+		return table.concat(sessions, ",")
+	end
+	check("peace opens before a sale to another player", dispatch({ sale, peace, concert() }),
+		"peace:1,sell:3")
+	check("the concert still plays first", table.concat(SEQ, ","), "TOURISM_BOMB:true,ask:peace,ask:sell")
+	check("only the first peace moves and every other order keeps its place",
+		dispatch({ sale, order("buy", 2), peace, order("peace", 4) }),
+		"peace:1,sell:3,buy:2,peace:4")
+	check("the same rival's working deal comes first", dispatch({ order("sell", 1), peace }),
+		"sell:1,peace:1")
+	check("no jumping over a reply", dispatch({ sale, order("deal", 2), peace }),
+		"sell:3,deal:2,peace:1")
+	check("a minor's direct peace opens no session", dispatch({ sale, order("peace", 63) }),
+		"sell:3,peace:63")
+	for _, mode in ipairs({ false, "peace", "trade" }) do
+		CivvisControlConfig.DealSessions = mode
+		check("direct deals stay in order " .. tostring(mode), dispatch({ sale, peace }), "sell:3,peace:1")
+	end
+	CivvisControlConfig.DealSessions = true
+	CivvisControlConfig.Hotseat = true
+	check("hotseat order stays intact", dispatch({ sale, peace }), "sell:3,peace:1")
+	CivvisControlConfig.Hotseat = nil
+	CivvisControlConfig.CivvisDecides = false
+	check("no autonomous seat", dispatch({ sale, peace }), "sell:3,peace:1")
+	CivvisControlConfig.CivvisDecides = true
+	trade.disabled = true
+	check("session circuit breaker", dispatch({ sale, peace }), "sell:3,peace:1")
+	trade.disabled = nil
+	check("a leading peace goes out only once", dispatch({ peace, sale }), "peace:1,sell:3")
+	check("a friendship request retains its position", dispatch({ order("friendship", 2), sale, peace }),
+		"friendship:2,sell:3,peace:1")
 end
 
 -- 3. A later frame of the same turn finds that session still opening: the

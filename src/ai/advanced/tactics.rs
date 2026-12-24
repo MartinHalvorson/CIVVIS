@@ -268,12 +268,15 @@ impl AdvancedAi {
         // was ordered back to (20,17) at 100 and to (17,17) at 101, and the
         // Krakow siege staged nothing for nineteen turns. Hold at the edge
         // instead; the next arrivals share the reach and lower the reading.
-        if self.battle_planner_2 || self.battle_planner_3 {
-            let hp = g.units[&uid].hp;
-            let mut field = battle_planner::DangerField::with_reach(g, pid, true);
+        let mut rotation = (self.battle_planner_2 || self.battle_planner_3).then(|| {
+            let mut field = self.danger_field(g, pid, true);
             if self.shared_danger {
                 field.share(g);
             }
+            field
+        });
+        if let Some(field) = rotation.as_mut() {
+            let hp = g.units[&uid].hp;
             if field.rotation_danger(next, uid)
                 > f64::from(hp - battle_planner::ROTATE_DANGER_MARGIN)
             {
@@ -292,13 +295,6 @@ impl AdvancedAi {
         // straight back out.
         if routed && self.march_uses_its_moves {
             let hp = g.units[&uid].hp;
-            let mut rotation = (self.battle_planner_2 || self.battle_planner_3).then(|| {
-                let mut field = battle_planner::DangerField::with_reach(g, pid, true);
-                if self.shared_danger {
-                    field.share(g);
-                }
-                field
-            });
             let unexposed = |_: &Game, pos: Pos, _: &[Pos]| {
                 rotation.as_mut().is_none_or(|field| {
                     field.rotation_danger(pos, uid)
@@ -1230,8 +1226,7 @@ impl AdvancedAi {
                         });
                         value -= self.base.w.mv_threat
                             * threat_caution
-                            * 30.0
-                            * ((attack - defense) / 25.0).exp();
+                            * crate::game::blow_centre(attack, defense);
                     }
                 }
             }

@@ -1,0 +1,998 @@
+use super::*;
+use crate::game::GameOptions;
+use serde_json::Value;
+
+/// The record `tools/victory_clock_fit/fit.py` wrote beside the table.
+fn record() -> Value {
+    serde_json::from_str(include_str!(
+        "../../../../../tools/victory_clock_fit/clock_model.json"
+    ))
+    .expect("clock_model.json parses")
+}
+
+/// A fit's part of the record: the engine's own games at its top, and the
+/// mirrored games' and the games' with the setup read each under a key of
+/// its own.
+fn part(record: &Value, fit: Fit) -> &Value {
+    match fit {
+        Fit::Played => record,
+        Fit::Mirrored => &record["mirror"],
+        Fit::SetUp => &record["set_up"],
+    }
+}
+
+/// A board that carries what a host showed its seat.
+fn mirrored(mut g: Game) -> Game {
+    std::sync::Arc::make_mut(&mut g.observed_public_empire_stats)
+        .entry(1)
+        .or_default();
+    g
+}
+
+fn numbers(value: &Value) -> Vec<f64> {
+    value
+        .as_array()
+        .expect("a list of numbers")
+        .iter()
+        .map(|number| number.as_f64().expect("a number"))
+        .collect()
+}
+
+fn world(speed: &str, limit: u32) -> Game {
+    Game::new_with(GameOptions {
+        speed: speed.into(),
+        ..GameOptions::new(3, 40, 28, 914_356_900, limit, 0)
+    })
+}
+
+/// A game set up as the recorded ones were: `seats` majors on the map size
+/// that many are dealt by default.
+fn table(seats: usize, speed: &str, limit: u32, difficulty: &str) -> GameOptions {
+    let size = crate::setup::MapSize::for_players(seats);
+    GameOptions {
+        speed: speed.into(),
+        difficulty: difficulty.into(),
+        ..GameOptions::new(seats, size.width, size.height, 914_356_900, limit, 0)
+    }
+}
+
+fn stock() -> GameOptions {
+    table(6, "online", 250, "prince")
+}
+
+fn speed_of(limit: u32) -> &'static str {
+    ["online", "quick", "standard", "epic", "marathon"]
+        .into_iter()
+        .find(|id| {
+            crate::setup::GameSpeed::from_id(id).map(|speed| speed.turn_limit()) == Some(limit)
+        })
+        .expect("a turn limit of one of the game's speeds")
+}
+
+/// A fit is published at the shapes the record lists for it, and the record
+/// lists a shape only where the fitted clocks were the closer on games held
+/// out of the fit: at its size, at its speed and at its difficulty.
+#[test]
+fn the_tables_published_to_are_the_records() {
+    let record = record();
+    // A setup of the player's own is read at the tables of the engine's own
+    // games, by whichever fit reads it.
+    assert_eq!(Fit::SetUp.tables(), Fit::Played.tables());
+    for fit in [Fit::Played, Fit::Mirrored] {
+        let listed: Vec<(usize, u32, usize)> = part(&record, fit)["tables"]["published"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|shape| {
+                let shape = numbers(shape);
+                (shape[0] as usize, shape[1] as u32, shape[2] as usize)
+            })
+            .collect();
+        let tables = fit.tables();
+        assert_eq!(tables.to_vec(), listed, "{}", fit.name());
+        assert!(
+            tables.windows(2).all(|pair| pair[0] < pair[1]),
+            "sorted, as the search for a game's own shape needs"
+        );
+        // Every size and every speed published to, once each, and the two
+        // ends of the list: a game dealt that way is spoken for.
+        let mut dealt = std::collections::BTreeSet::new();
+        for (slot, &(seats, limit, level)) in tables.iter().enumerate() {
+            let fresh = dealt.insert(("seats", seats as u32)) | dealt.insert(("limit", limit));
+            if !fresh && slot != 0 && slot != tables.len() - 1 {
+                continue;
+            }
+            let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
+            let mut g = Game::new_with(table(seats, speed_of(limit), limit, difficulty));
+            if fit == Fit::Mirrored {
+                g = mirrored(g);
+            }
+            assert_eq!(Fit::of(&g), fit);
+            assert!(
+                fitted_for(&g),
+                "{}: {seats} seats, {limit} turns, {difficulty}",
+                fit.name()
+            );
+            assert_eq!(
+                super::table(&g),
+                [
+                    seats as f64,
+                    libm::log(f64::from(limit) / 250.0),
+                    level as f64
+                ]
+            );
+        }
+    }
+    assert!(TABLES.contains(&(6, 250, 3)), "the stock table");
+    let levels: Vec<&str> = record["levels"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|level| level.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        levels,
+        crate::civ6::DIFFICULTIES.map(|rung| rung.civvis),
+        "a level is a rung of the game's own ladder"
+    );
+    let named: Vec<&str> = record["shape"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert_eq!(named, TABLE_READINGS);
+}
+
+fn shapes(listed: &Value) -> Vec<(usize, u32, usize)> {
+    listed
+        .as_array()
+        .expect("a list of shapes")
+        .iter()
+        .map(|shape| {
+            let shape = numbers(shape);
+            (shape[0] as usize, shape[1] as u32, shape[2] as usize)
+        })
+        .collect()
+}
+
+fn dealt((seats, limit, level): (usize, u32, usize)) -> Game {
+    let difficulty = crate::civ6::DIFFICULTIES[level].civvis;
+    Game::new_with(table(seats, speed_of(limit), limit, difficulty))
+}
+
+/// A board is a mirror when it carries anything a host showed its seat, and
+/// a mirror is read by the fit made on mirrored games, or at a table that
+/// fit is not published at by the fit of the engine's own games where the
+/// record shows it the closer on mirrored games. At any other shape a mirror
+/// keeps the forecaster's clocks.
+#[test]
+fn a_mirrored_game_is_read_by_the_fit_of_mirrored_games() {
+    let stock_game = Game::new_with(stock());
+    assert_eq!(Fit::of(&stock_game), Fit::Played);
+    let own = MIRROR_TABLES[0];
+    assert_eq!(Fit::of(&dealt(own)), Fit::Played);
+    let shown = mirrored(dealt(own));
+    assert_eq!(Fit::of(&shown), Fit::Mirrored);
+    let mut scored = dealt(own);
+    std::sync::Arc::make_mut(&mut scored.observed_score).insert(1, 40);
+    assert_eq!(Fit::of(&scored), Fit::Mirrored);
+    let mut seen = dealt(own);
+    std::sync::Arc::make_mut(&mut seen.host_observed).insert((3, 3));
+    assert_eq!(Fit::of(&seen), Fit::Mirrored);
+    for &shape in TABLES.iter() {
+        let g = mirrored(dealt(shape));
+        let lent = MIRROR_BORROWED_TABLES.contains(&shape);
+        assert_eq!(
+            Fit::of(&g),
+            if lent { Fit::Played } else { Fit::Mirrored },
+            "{shape:?}"
+        );
+        assert_eq!(
+            fitted_for(&g),
+            lent || MIRROR_TABLES.contains(&shape),
+            "{shape:?}"
+        );
+    }
+}
+
+/// The tables a mirror borrows the played fit at are the record's: each one
+/// the played fit is published at and the mirror's own fit is not, where at
+/// least the rule's fewest mirrored games were recorded and the whole
+/// interval of what the borrowed clocks took off the forecaster's, on the
+/// winner's own clock and on the soonest clock, is above zero. A table lent
+/// through lines of its own is judged as it is shown: each of its games read
+/// through lines made on the others.
+#[test]
+fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
+    let record = record();
+    let lent = &record["mirror"]["borrowed"];
+    assert_eq!(MIRROR_BORROWED_TABLES.to_vec(), shapes(&lent["tables"]));
+    assert!(MIRROR_BORROWED_TABLES
+        .windows(2)
+        .all(|pair| pair[0] < pair[1]));
+    let fewest = lent["fewest_games"].as_u64().expect("fewest games");
+    assert!(fewest >= 15);
+    for &(seats, limit, level) in MIRROR_BORROWED_TABLES.iter() {
+        assert!(TABLES.contains(&(seats, limit, level)));
+        assert!(!MIRROR_TABLES.contains(&(seats, limit, level)));
+        let key = format!("{seats},{limit},{level}");
+        let through_lines = MIRROR_BORROWED_LINES
+            .iter()
+            .any(|(table, _)| *table == (seats, limit, level));
+        let held = if through_lines {
+            &lent["through_lines"][&key]
+        } else {
+            &lent["held_out"][&key]
+        };
+        assert!(held["games"].as_u64().expect("games") >= fewest);
+        for clock in ["winner_mean", "soonest_mean"] {
+            let gain = numbers(&held["interval"][clock]["gain"]);
+            assert!(gain[0] > 0.0, "{clock}: {gain:?}");
+        }
+        let g = mirrored(dealt((seats, limit, level)));
+        assert!(fitted_for(&g));
+        assert_eq!(Fit::of(&g), Fit::Played);
+    }
+}
+
+/// A lent table's clock is read through the line its own mirrored games put
+/// on the road: the record's lines, on the record's tables, each a road
+/// enough of the table's games were won on, and read closer than the table
+/// as lent on games the lines were not made on. The line is the record's
+/// arithmetic, and no other game's clock goes through one.
+#[test]
+fn a_lent_tables_clock_is_read_through_the_line_its_own_games_put_on_the_road() {
+    const ROADS: [VictoryTarget; 6] = [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+        VictoryTarget::Domination,
+        VictoryTarget::Score,
+    ];
+    let record = record();
+    let lent = &record["mirror"]["borrowed"];
+    let recorded = lent["lines"].as_object().expect("lines by table");
+    assert_eq!(MIRROR_BORROWED_LINES.len(), recorded.len());
+    let fewest_won = lent["fewest_won_for_a_line"].as_u64().expect("fewest won");
+    assert!(fewest_won >= 5);
+    for &((seats, limit, level), lines) in MIRROR_BORROWED_LINES.iter() {
+        let table = (seats, limit, level);
+        let key = format!("{seats},{limit},{level}");
+        assert!(MIRROR_BORROWED_TABLES.contains(&table), "{key}");
+        let roads = recorded[&key].as_object().expect("lines by road");
+        assert_eq!(lines.len(), roads.len(), "{key}");
+        assert!(!lines.is_empty(), "{key}");
+        // What the lines did on games they were not made on, beside the table as lent.
+        let (as_lent, read) = (&lent["held_out"][&key], &lent["through_lines"][&key]);
+        for path in [["after", "winner_mean"], ["after", "phases"]] {
+            let mean = |held: &Value| {
+                let value = &held[path[0]][path[1]];
+                if path[1] == "phases" {
+                    value["all"]["mean"].as_f64()
+                } else {
+                    value.as_f64()
+                }
+                .expect("a mean")
+            };
+            assert!(mean(read) <= mean(as_lent), "{key} {path:?}");
+        }
+        let shown = mirrored(dealt(table));
+        let own = dealt(table);
+        for target in ROADS {
+            let line = lines.iter().find(|(road, _, _)| *road == target.as_str());
+            for turns in [0.0, 4.0, 25.0, 80.0, 200.0] {
+                assert_eq!(through_line(&own, target, turns), turns, "not a mirror");
+                let read = through_line(&shown, target, turns);
+                let Some(&(road, bias, slope)) = line else {
+                    assert_eq!(read, turns, "{key} {}: no line", target.as_str());
+                    continue;
+                };
+                assert_eq!(numbers(&roads[road]), vec![bias, slope], "{key} {road}");
+                let want =
+                    (libm::exp(bias + slope * libm::log(turns + LOG_OFFSET)) - LOG_OFFSET).max(0.0);
+                assert!((read - want).abs() < 1e-9, "{key} {road} {turns}");
+                // A line moves a clock and keeps the order of two clocks.
+                assert!(slope > 0.0, "{key} {road}");
+            }
+        }
+    }
+    // A mirror at a table of its own fit, and one at no fit's table, read no line.
+    let own_table = mirrored(dealt(MIRROR_TABLES[0]));
+    for target in ROADS {
+        assert_eq!(through_line(&own_table, target, 40.0), 40.0);
+    }
+}
+
+/// The fit speaks for a game set up as the recorded ones were. Anything
+/// else keeps the forecaster's clocks: no game like it was recorded.
+#[test]
+fn the_fit_speaks_only_for_a_game_set_up_as_the_recorded_ones_were() {
+    assert!(fitted_for(&Game::new_with(stock())));
+    let mut short = Game::new_with(stock());
+    short.players[5].alive = false;
+    assert!(fitted_for(&short), "a seat lost is still a seat dealt");
+
+    // A size or a difficulty the record does not carry the fit to.
+    for seats in (2..=12).filter(|seats| !TABLES.iter().any(|shape| shape.0 == *seats)) {
+        let unlisted = Game::new_with(table(seats, "online", 250, "prince"));
+        assert!(!fitted_for(&unlisted), "{seats} seats");
+    }
+    for (level, rung) in crate::civ6::DIFFICULTIES.iter().enumerate() {
+        if !TABLES.iter().any(|shape| shape.2 == level) {
+            let unlisted = Game::new_with(table(6, "online", 250, rung.civvis));
+            assert!(!fitted_for(&unlisted), "{}", rung.civvis);
+        }
+    }
+    let no_size = Game::new_with(GameOptions {
+        speed: "online".into(),
+        ..GameOptions::new(6, 58, 36, 914_356_900, 250, 0)
+    });
+    assert!(!fitted_for(&no_size), "a map of none of the game's sizes");
+    let handicapped = Game::new_with(GameOptions {
+        seat_cheat_levels: [(1, 5)].into_iter().collect(),
+        ..stock()
+    });
+    assert!(!fitted_for(&handicapped));
+    let mut unnamed = Game::new_with(stock());
+    unnamed.difficulty = "impossible".into();
+    assert!(!fitted_for(&unnamed));
+}
+
+/// The settings of a player's own in the record's order of them.
+fn settings(listed: &Value) -> Vec<(Setting, usize)> {
+    listed
+        .as_array()
+        .expect("a list of settings")
+        .iter()
+        .map(|entry| {
+            let name = entry[0].as_str().expect("a setting's name");
+            let setting = Setting::ALL
+                .into_iter()
+                .find(|setting| setting.name() == name)
+                .expect("a setting this build knows");
+            (
+                setting,
+                entry[1].as_u64().expect("how far it is set") as usize,
+            )
+        })
+        .collect()
+}
+
+/// What a game at the stock table is set up with beyond the table's own
+/// setup.
+#[derive(Clone, Copy, Debug)]
+struct Own {
+    era: usize,
+    limit: u32,
+    /// Sizes larger than six majors are dealt, fewer than none for smaller.
+    step: isize,
+    needed: usize,
+    teams: bool,
+}
+
+impl Own {
+    const NONE: Self = Self {
+        era: 0,
+        limit: 250,
+        step: 0,
+        needed: 1,
+        teams: false,
+    };
+
+    fn options(self) -> GameOptions {
+        let sizes = &crate::setup::CIV6_MAP_SIZES;
+        let small = sizes
+            .iter()
+            .position(|size| size.id == crate::setup::MapSize::for_players(6).id)
+            .expect("the size six majors are dealt");
+        let size = &sizes[small.checked_add_signed(self.step).expect("a size")];
+        GameOptions {
+            speed: "online".into(),
+            difficulty: "prince".into(),
+            start_era: self.era,
+            required_victory_types: self.needed,
+            teams: if self.teams {
+                vec![Some(0), Some(0), Some(1), Some(1), Some(2), Some(2)]
+            } else {
+                Vec::new()
+            },
+            ..GameOptions::new(6, size.width, size.height, 914_356_900, self.limit, 0)
+        }
+    }
+
+    /// What the gate should find set, counted here again.
+    fn settings(self) -> Vec<(Setting, usize)> {
+        let mut own = Vec::new();
+        if self.era != 0 {
+            own.push((Setting::StartEra, self.era));
+        }
+        if self.step < 0 {
+            own.push((Setting::MapSmaller, self.step.unsigned_abs()));
+        } else if self.step > 0 {
+            own.push((Setting::MapLarger, self.step.unsigned_abs()));
+        }
+        if self.limit > 250 {
+            own.push((Setting::LongerTurnLimit, 1));
+        } else if self.limit < 250 {
+            own.push((Setting::ShorterTurnLimit, 1));
+        }
+        if self.needed > 1 {
+            own.push((Setting::VictoriesNeeded, self.needed));
+        }
+        if self.teams {
+            own.push((Setting::Teams, 1));
+        }
+        own
+    }
+}
+
+/// A setup of the player's own is read by the fit the record names for it:
+/// one thing set, by the fit of the engine's own games where that reads it
+/// closest; otherwise by the fit that reads the setup, as far as each thing
+/// set is carried and as many at once as games played so read closer: on
+/// every road, or, with more at once, on the roads the forecaster has a
+/// clock for; at another table as many as games played there bore out.
+/// Never on a mirror, where none was recorded.
+#[test]
+fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
+    let record = record();
+    let readers = &record["setups"]["readers"];
+    assert_eq!(PLAYED_READS.to_vec(), settings(&readers["played"]));
+    assert_eq!(SET_UP_READS.to_vec(), settings(&readers["set_up"]));
+    assert_eq!(
+        SET_UP_TOGETHER as u64,
+        readers["together"]
+            .as_u64()
+            .expect("how many at once")
+            .max(1)
+    );
+    assert_eq!(
+        SET_UP_TOGETHER_WHERE_PRICED as u64,
+        readers["together_where_priced"]
+            .as_u64()
+            .expect("how many at once where the forecaster has a clock")
+            .max(SET_UP_TOGETHER as u64)
+    );
+    // At another table: the counts of the games played there, and never more
+    // than at the stock table.
+    assert_eq!(
+        SET_UP_TOGETHER_ELSEWHERE as u64,
+        readers["together_elsewhere"]
+            .as_u64()
+            .expect("how many at once at another table")
+            .max(1)
+    );
+    assert_eq!(
+        SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED as u64,
+        readers["together_elsewhere_where_priced"]
+            .as_u64()
+            .expect("how many at once at another table where the forecaster has a clock")
+            .max(SET_UP_TOGETHER_ELSEWHERE as u64)
+    );
+    assert!(SET_UP_TOGETHER_ELSEWHERE <= SET_UP_TOGETHER);
+    assert!(SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED <= SET_UP_TOGETHER_WHERE_PRICED);
+    assert_eq!(
+        OWN_SETUPS_AT_EVERY_TABLE,
+        readers["every_table"]
+            .as_bool()
+            .expect("every table or the stock one")
+    );
+    // The wait behind a seat's soonest road, where a winner needs more than
+    // one victory: the record's, and a wait at all only with a fit to read
+    // such a game.
+    let wait = record["set_up"]["wait_behind"]["turns"]
+        .as_f64()
+        .expect("the wait behind a seat's soonest road");
+    assert_eq!(WAIT_BEHIND, wait);
+    assert!(wait >= 0.0);
+    assert_eq!(
+        MERCY_RULE,
+        record["setups"]["mercy_rule"]["carried"]
+            .as_bool()
+            .expect("the Mercy Rule or not")
+    );
+    let wanted = |own: &[(Setting, usize)], stock: bool| match own {
+        [] => Some(Fit::Played),
+        [only] if PLAYED_READS.contains(only) => Some(Fit::Played),
+        _ => {
+            let at_once = if stock {
+                SET_UP_TOGETHER_WHERE_PRICED
+            } else {
+                SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED
+            };
+            (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
+                .then_some(Fit::SetUp)
+        }
+    };
+    let none = Own::NONE;
+    let mut games = vec![none];
+    // Each thing by itself, as far as it can be set.
+    games.extend((1..=crate::setup::last_start_era()).map(|era| Own { era, ..none }));
+    games.extend([-1, 1, 2, 3].map(|step| Own { step, ..none }));
+    games.extend([120, 400].map(|limit| Own { limit, ..none }));
+    games.extend((2..=5).map(|needed| Own { needed, ..none }));
+    games.push(Own {
+        teams: true,
+        ..none
+    });
+    // Several at once.
+    for era in [0, 1, 3] {
+        for (limit, step, needed, teams) in [
+            (400, 1, 1, false),
+            (400, -1, 1, true),
+            (250, 2, 2, false),
+            (250, 0, 3, true),
+            (120, 1, 1, false),
+        ] {
+            games.push(Own {
+                era,
+                limit,
+                step,
+                needed,
+                teams,
+            });
+        }
+    }
+    for era in [1, 2] {
+        games.extend([
+            Own {
+                era,
+                limit: 400,
+                ..none
+            },
+            Own {
+                era,
+                step: 1,
+                ..none
+            },
+            Own {
+                era,
+                needed: 2,
+                ..none
+            },
+            Own {
+                era,
+                teams: true,
+                ..none
+            },
+        ]);
+    }
+    // Four and five at once.
+    games.extend([
+        Own {
+            era: 2,
+            limit: 400,
+            step: 1,
+            needed: 1,
+            teams: true,
+        },
+        Own {
+            era: 1,
+            limit: 400,
+            step: -1,
+            needed: 2,
+            teams: false,
+        },
+        Own {
+            era: 3,
+            limit: 400,
+            step: 2,
+            needed: 2,
+            teams: true,
+        },
+    ]);
+    for own in games {
+        let g = Game::new_with(own.options());
+        assert_eq!(
+            (g.start_era, g.max_turns, g.effective_required_victories()),
+            (own.era, own.limit, own.needed),
+            "{own:?}"
+        );
+        let set = own.settings();
+        assert_eq!(own_settings(&g), Some(set.clone()), "{own:?}");
+        let fit = wanted(&set, true);
+        assert_eq!(reader(&g), fit, "{own:?}");
+        assert_eq!(
+            only_where_priced(&g),
+            set.len() > SET_UP_TOGETHER,
+            "{own:?}"
+        );
+        assert_eq!(fitted_for(&g), fit.is_some(), "{own:?}");
+        if let Some(fit) = fit {
+            assert_eq!(Fit::of(&g), fit, "{own:?}");
+        }
+        // The Mercy Rule ends a game and changes nothing before: a game
+        // under it is read as the same game without it is.
+        let under_the_rule = Game::new_with(GameOptions {
+            mercy_rule: Some(0.9),
+            ..own.options()
+        });
+        assert_eq!(
+            reader(&under_the_rule),
+            fit.filter(|_| MERCY_RULE),
+            "{own:?} under the Mercy Rule"
+        );
+        assert!(!fitted_for(&mirrored(under_the_rule)), "{own:?}");
+        if !set.is_empty() {
+            assert_eq!(reader(&mirrored(g)), None, "{own:?} on a mirror");
+        }
+    }
+    // At another table the fit of the engine's own games is published at:
+    // only once games with setups of their own were read closer there.
+    assert!(TABLES.contains(&(4, 250, 4)), "four majors at King");
+    let size = crate::setup::MapSize::for_players(4);
+    for (era, limit, needed, teams) in [
+        (1, 250, 1, false),
+        (0, 400, 1, false),
+        (2, 400, 1, false),
+        (2, 400, 2, false),
+        (2, 400, 2, true),
+    ] {
+        let mut set = Vec::new();
+        if era != 0 {
+            set.push((Setting::StartEra, era));
+        }
+        if limit != 250 {
+            set.push((Setting::LongerTurnLimit, 1));
+        }
+        if needed > 1 {
+            set.push((Setting::VictoriesNeeded, needed));
+        }
+        if teams {
+            set.push((Setting::Teams, 1));
+        }
+        let elsewhere = Game::new_with(GameOptions {
+            speed: "online".into(),
+            difficulty: "king".into(),
+            start_era: era,
+            required_victory_types: needed,
+            teams: if teams {
+                vec![Some(0), Some(0), Some(1), Some(1)]
+            } else {
+                Vec::new()
+            },
+            ..GameOptions::new(4, size.width, size.height, 914_356_900, limit, 0)
+        });
+        assert_eq!(own_settings(&elsewhere), Some(set.clone()));
+        // As many at once as games played at other tables bore out.
+        assert_eq!(
+            fitted_for(&elsewhere),
+            OWN_SETUPS_AT_EVERY_TABLE && wanted(&set, false).is_some(),
+            "four majors at King from era {era} to turn {limit}"
+        );
+        assert_eq!(
+            only_where_priced(&elsewhere),
+            set.len() > SET_UP_TOGETHER_ELSEWHERE,
+            "four majors at King from era {era} to turn {limit}"
+        );
+    }
+}
+
+/// Every regime ends with the table's shape and then the game's setup, so
+/// one fit can tell a duel from a table of twelve and a Marathon game from
+/// an Online one, and another a game begun in a later era or played in
+/// teams from one set up as dealt.
+#[test]
+fn every_regime_reads_the_tables_shape_and_the_setup_last() {
+    let record = record();
+    let recorded: Vec<&str> = record["setup_readings"]
+        .as_array()
+        .expect("the setup's readings")
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert_eq!(recorded, SETUP_READINGS);
+    for regime in Regime::ALL {
+        let names = regime.readings();
+        let setup = names.len() - SETUP_READINGS.len();
+        assert_eq!(names[setup..], SETUP_READINGS, "{}", regime.name());
+        assert_eq!(
+            names[setup - TABLE_READINGS.len()..setup],
+            TABLE_READINGS,
+            "{}",
+            regime.name()
+        );
+        // Only the fit that was shown games of other setups reads one.
+        for fit in [Fit::Played, Fit::Mirrored] {
+            assert!(
+                regime.model(fit).index.iter().all(|slot| *slot < setup),
+                "{} {}",
+                fit.name(),
+                regime.name()
+            );
+        }
+    }
+    let dealt = Game::new_with(stock());
+    assert_eq!(super::setup(&dealt, 0), [0.0; 5], "a game set up as dealt");
+    let mut own = Game::new_with(
+        Own {
+            era: 2,
+            limit: 250,
+            step: 1,
+            needed: 3,
+            teams: true,
+        }
+        .options(),
+    );
+    assert_eq!(super::setup(&own, 0), [2.0, 1.0, 2.0, 1.0, 0.0]);
+    own.victories_won
+        .entry(0)
+        .or_default()
+        .insert("culture".into());
+    assert_eq!(super::setup(&own, 0), [2.0, 1.0, 2.0, 1.0, 1.0]);
+    assert_eq!(super::setup(&own, 1)[4], 0.0, "a road is its own seat's");
+    let smaller = Game::new_with(
+        Own {
+            step: -1,
+            ..Own::NONE
+        }
+        .options(),
+    );
+    assert_eq!(super::setup(&smaller, 0), [0.0, -1.0, 0.0, 0.0, 0.0]);
+    let duel = Game::new_with(table(2, "marathon", 1500, "deity"));
+    assert_eq!(super::table(&duel), [2.0, libm::log(6.0), 7.0]);
+    assert_eq!(
+        super::table(&Game::new_with(stock())),
+        [6.0, 0.0, 3.0],
+        "the stock table"
+    );
+}
+
+#[test]
+fn the_table_is_the_recorded_fit() {
+    let record = record();
+    assert_eq!(record["log_offset"].as_f64(), Some(LOG_OFFSET));
+    assert_eq!(
+        record["fitted_turn_limit"].as_f64(),
+        Some(FITTED_TURN_LIMIT)
+    );
+    let listed: Vec<&str> = record["regimes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|name| name.as_str().unwrap())
+        .collect();
+    assert_eq!(
+        listed,
+        Regime::ALL.map(Regime::name),
+        "the table is laid out in the order of the regimes"
+    );
+    for regime in Regime::ALL {
+        let names: Vec<&str> = record["reading_names"][regime.name()]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|name| name.as_str().unwrap())
+            .collect();
+        assert_eq!(
+            names,
+            regime.readings(),
+            "{}: the fit read other readings than this build takes",
+            regime.name()
+        );
+        for fit in Fit::ALL {
+            let at = format!("{} {}", fit.name(), regime.name());
+            let model = regime.model(fit);
+            let fitted = &part(&record, fit)["models"][regime.name()];
+            if fitted.is_null() {
+                assert!(!model.fitted(), "{at}");
+                continue;
+            }
+            let index: Vec<usize> = fitted["index"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|slot| slot.as_u64().unwrap() as usize)
+                .collect();
+            assert_eq!(model.index, index, "{at}");
+            assert_eq!(model.low, numbers(&fitted["low"]), "{at}");
+            assert_eq!(model.high, numbers(&fitted["high"]), "{at}");
+            assert_eq!(model.mean, numbers(&fitted["mean"]), "{at}");
+            assert_eq!(model.scale, numbers(&fitted["scale"]), "{at}");
+            assert_eq!(model.linear, numbers(&fitted["linear"]), "{at}");
+            assert_eq!(model.out, numbers(&fitted["out"]), "{at}");
+            assert_eq!(Some(model.bias), fitted["bias"].as_f64(), "{at}");
+            let rows = fitted["hidden"].as_array().unwrap();
+            assert_eq!(model.hidden.len(), rows.len(), "{at}");
+            for (row, recorded) in model.hidden.iter().zip(rows) {
+                assert_eq!(*row, numbers(recorded), "{at}");
+            }
+        }
+    }
+}
+
+#[test]
+fn every_fitted_model_fits_its_regime() {
+    for (fit, regime) in Fit::ALL
+        .into_iter()
+        .flat_map(|fit| Regime::ALL.map(|regime| (fit, regime)))
+    {
+        let at = format!("{} {}", fit.name(), regime.name());
+        let model = regime.model(fit);
+        let used = model.index.len();
+        assert!(
+            model
+                .index
+                .iter()
+                .all(|slot| *slot < regime.readings().len()),
+            "{at}"
+        );
+        for part in [model.low, model.high, model.mean, model.scale, model.linear] {
+            assert_eq!(part.len(), used, "{at}");
+        }
+        assert!(model.scale.iter().all(|scale| *scale > 0.0), "{at}");
+        assert_eq!(model.hidden.len(), model.out.len(), "{at}");
+        assert!(
+            model.hidden.iter().all(|row| row.len() == used + 1),
+            "{at}: a hidden row is a weight for each reading and a bias"
+        );
+    }
+}
+
+/// The fit's own arithmetic and this build's agree on rows the fit recorded.
+#[test]
+fn the_recorded_rows_read_the_same_here() {
+    let record = record();
+    for fit in Fit::ALL {
+        let checks = part(&record, fit)["checks"].as_array().unwrap();
+        let fitted = Regime::ALL
+            .iter()
+            .filter(|regime| regime.model(fit).fitted())
+            .count();
+        assert!(
+            checks.len() >= 3 * fitted,
+            "{}: {} rows recorded for {fitted} fitted regimes",
+            fit.name(),
+            checks.len()
+        );
+        for check in checks {
+            let name = check["regime"].as_str().unwrap();
+            let regime = Regime::ALL
+                .into_iter()
+                .find(|regime| regime.name() == name)
+                .unwrap();
+            let expected = check["turns"].as_f64().unwrap();
+            let read = regime.model(fit).turns(&numbers(&check["readings"]));
+            assert!(
+                (read - expected).abs() <= 1e-9 * (1.0 + expected),
+                "{} {name}: {read} against the fit's {expected}",
+                fit.name()
+            );
+        }
+    }
+}
+
+#[test]
+fn a_reading_past_the_recorded_range_is_held_at_its_edge() {
+    for (fit, regime) in Fit::ALL
+        .into_iter()
+        .flat_map(|fit| Regime::ALL.map(|regime| (fit, regime)))
+    {
+        let model = regime.model(fit);
+        if !model.fitted() {
+            continue;
+        }
+        let at = format!("{} {}", fit.name(), regime.name());
+        let width = regime.readings().len();
+        let mut edge = vec![0.0; width];
+        for (slot, reading) in model.index.iter().enumerate() {
+            edge[*reading] = model.high[slot];
+        }
+        let far = vec![1.0e12; width];
+        assert_eq!(model.turns(&far), model.turns(&edge), "{at}");
+        assert!(model.turns(&vec![f64::NAN; width]).is_finite(), "{at}");
+    }
+}
+
+#[test]
+fn a_slower_game_reads_its_turns_at_the_fitted_speed() {
+    let online = world("online", 250);
+    let standard = world("standard", 500);
+    assert_eq!(stretch(&online), 1.0);
+    assert_eq!(stretch(&standard), 2.0);
+    assert_eq!(
+        turns_reading(&standard, 80.0),
+        turns_reading(&online, 40.0),
+        "eighty Standard turns are forty of the fitted speed's"
+    );
+    assert_eq!(turns_reading(&online, 40.0), libm::log(43.0));
+    assert_eq!(
+        turns_reading(&online, f64::INFINITY),
+        turns_reading(&online, MAX_CLOCK_TURNS)
+    );
+}
+
+#[test]
+fn a_fresh_board_gives_every_reading_its_regime_names() {
+    let mut g = world("online", 250);
+    for pid in 0..3 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let yields = empire_yields(&g, 0);
+    let seat = Seat::read(&g, 0);
+    for target in VictoryTarget::ALL {
+        let Some(read) = readings(&g, 0, target, yields, &seat) else {
+            continue;
+        };
+        assert_eq!(read.regime.target(), target);
+        assert_eq!(
+            read.values.len(),
+            read.regime.readings().len(),
+            "{}",
+            read.regime.name()
+        );
+        assert!(
+            read.values.iter().all(|value| value.is_finite()),
+            "{}: {:?}",
+            read.regime.name(),
+            read.values
+        );
+    }
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Religion, yields, &seat).map(|read| read.regime),
+        Some(Regime::ReligionOpen),
+        "no religion yet, and one still to be founded"
+    );
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Diplomacy, yields, &seat).map(|read| read.regime),
+        Some(Regime::DiplomacyOpen)
+    );
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Domination, yields, &seat).map(|read| read.regime),
+        Some(Regime::Domination),
+        "two capitals still to take"
+    );
+    assert_eq!(readings(&g, 0, VictoryTarget::Score, yields, &seat), None);
+}
+
+/// A seat with no city has nowhere to march from, and one holding every
+/// capital nothing left to take: neither has a Domination road to read.
+#[test]
+fn a_domination_road_needs_a_city_and_a_capital_still_to_take() {
+    let mut g = world("online", 250);
+    assert!(g.player_city_ids(0).is_empty());
+    let seat = Seat::read(&g, 0);
+    let yields = empire_yields(&g, 0);
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Domination, yields, &seat),
+        None
+    );
+    assert_eq!(DominationParts::read(&g, 0), None);
+
+    for pid in 0..3 {
+        let settler = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|uid| g.units[uid].kind == "settler")
+            .unwrap();
+        g.found_city_for(pid, g.units[&settler].pos, None);
+        g.remove_unit(settler);
+    }
+    let parts = DominationParts::read(&g, 0).unwrap();
+    assert_eq!(
+        (parts.capitals, parts.held, parts.remaining, parts.majors),
+        (3, 1, 2, 3)
+    );
+    assert!(parts.travel > 0.0);
+    for rival in 1..3 {
+        for cid in g.player_city_ids(rival) {
+            g.cities.get_mut(&cid).unwrap().owner = 0;
+        }
+    }
+    let parts = DominationParts::read(&g, 0).unwrap();
+    assert_eq!((parts.held, parts.remaining), (3, 0));
+    let seat = Seat::read(&g, 0);
+    assert_eq!(
+        readings(&g, 0, VictoryTarget::Domination, yields, &seat),
+        None,
+        "every capital held"
+    );
+}

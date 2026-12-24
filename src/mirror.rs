@@ -47,12 +47,21 @@ pub(crate) use board::*;
 mod capital_identity;
 mod cities;
 use cities::*;
+mod city_power;
+mod climate_history;
+pub use climate_history::note_rivals_since;
 mod dedication_history;
+mod era_history;
+pub use era_history::EraClock;
 mod great_people;
 use great_people::*;
+mod great_commanders;
+mod great_people_used;
 mod host_deaths;
 mod laser_power;
 mod native_builder_denials;
+mod previewed_cards;
+pub use great_people_used::UsedGreatPeople;
 pub use native_builder_denials::BuilderWorkVerb;
 mod policy_windows;
 pub use policy_windows::StatePolicyChange;
@@ -272,6 +281,10 @@ pub struct Plot {
     pub flooded: Option<bool>,
     #[serde(default)]
     pub submerged: Option<bool>,
+    /// The turn this plot's fallout is gone (`GetFalloutTurnsRemaining` plus the
+    /// turn it was read). Absent on clean ground and on older exports.
+    #[serde(default)]
+    pub fo: Option<u32>,
     /// Appeal as the host counts it (`Plot:GetAppeal`, the shipped
     /// PlotToolTip's read). The board derives appeal from its own six
     /// neighbours and cannot see a wonder's +2 in fog, a Governor's promotion
@@ -1119,6 +1132,13 @@ pub(crate) fn lines_containing<'a>(raw: &'a str, needle: &str) -> std::vec::Into
         .map(|&(start, end)| &raw[start..end])
         .collect::<Vec<_>>()
         .into_iter()
+}
+
+/// The lines of `raw` that contain `needle` and start before byte `end`.
+fn lines_through<'a>(raw: &'a str, needle: &str, end: usize) -> impl Iterator<Item = &'a str> {
+    let ranges = line_ranges_containing_rc(raw, needle);
+    let count = ranges.partition_point(|&(start, _)| start < end);
+    (0..count).map(move |at| &raw[ranges[at].0..ranges[at].1])
 }
 
 /// [`line_ranges_containing`] without the copy: the kept ranges themselves,
@@ -3408,6 +3428,8 @@ fn state_schema_gaps(value: &serde_json::Value) -> Vec<String> {
         "military",
         "at_war",
         "can_send_envoy",
+        "can_levy",
+        "levy_cost",
         "suzerain",
         "envoys",
         "most_envoys",
@@ -3699,6 +3721,8 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     if state.dedication_choices.is_some_and(|choices| choices > 0) {
         state.observed_dedication_activity = dedication_history::through(&raw, state.turn);
     }
+    state.world_era_since = era_history::through(&raw, best_start, &state);
+    climate_history::note_rivals(&raw, best_start, &mut state);
     state.refused_sites = refused_sites_of_kind_through(path, "found_refused", turn);
     (state.refused_improves, state.refused_improvement_names) =
         refused_improvements_through(path, turn);
@@ -3715,6 +3739,8 @@ pub fn state_from_events(path: &std::path::Path, turn: Option<u32>) -> Option<St
     state.refused_promotions = refused_promotions_through(path, turn);
     state.refused_strikes = refused_strikes_on(path, state.turn);
     state.refused_builder_sites = native_builder_denials::before(&raw, best_start, &state);
+    great_people_used::through(path, &raw, best_start).record_on(&mut state);
+    state.previewed_cards = previewed_cards::through(&raw, best_start, &state.rivals);
     state.host_previews = host_previews_on(path, state.turn);
     Some(state)
 }
@@ -5213,7 +5239,7 @@ fn host_queue_tail(rules: &crate::rules::Rules, city: &StateCity) -> Vec<crate::
         .iter()
         .filter_map(|row| {
             let item = civvis_production_item(rules, Some(&row.t), &city.districts, centre)?;
-            Some(match (item, row.f) {
+            Some(match (center_work_is_a_repair(item), row.f) {
                 (crate::game::Item::Unit { unit }, Some(tier @ 1..=2)) => {
                     crate::game::Item::Formation {
                         unit,
@@ -5247,47 +5273,30 @@ fn blocked_production_from(
     out
 }
 
-/// Civilization VI grants Spies through civics and governments; cities cannot train them.
-///
-/// CIVVIS models Spies as ordinary units for standalone simulations, so keep that model
-/// intact and block the host-only mismatch only on reconstructed live boards.
+/// Keep the production block and the AI's count of remaining Spy slots in
+/// agreement, including for leaders who earn a slot outside the civic tree.
 fn block_live_spy_production(game: &mut crate::game::Game, capacity: Option<i64>) {
-    // ★★★★ THE BLANKET BLOCK IS WHY THE SEAT HAS NEVER HELD A SPY, AND WITH
-    // IT THE WHOLE ESPIONAGE LAYER WAS DEAD.
-    //
-    // The block was a fair response to a real number — `UNIT_SPY` was the
-    // second most-requested production item in the fleet, 550 of 5,618 orders
-    // (9.8%), 84% refused as unplayable — but it treats "cannot right now" as
-    // "cannot ever". Civilization VI trains Spies in cities like any other
-    // unit (`Units.xml` gives `UNIT_SPY` a Cost of 225 and no purchase-only
-    // flag); what gates them is CAPACITY, and the refusals are what ordering
-    // past a full or unearned capacity looks like. Measured over twelve
-    // completed live games the seat finished holding the Diplomatic Service
-    // civic in **12 of 12** and fielded **zero** Spies, because this function
-    // refused every order before the host ever saw it.
-    //
-    // With `spy_capacity` on the wire the block becomes what it should always
-    // have been: refuse only when the empire is already at its limit. An older
-    // mod that cannot report capacity keeps the old unconditional behaviour,
-    // so this cannot loosen a bridge that has not been taught to measure it.
+    use crate::game::MIRRORED_SEAT;
+    // Each rebuild and sync replaces blocked_production with the host's
+    // current refusals before seating the Spies. Only add a capacity block.
+    // Removing a block here would undo an actual refusal in that city.
     let held = game
         .spies
         .values()
-        .filter(|spy| spy.owner == 0 && spy.captured_by.is_none())
+        .filter(|spy| spy.owner == MIRRORED_SEAT && spy.captured_by.is_none())
         .count() as i64;
-    let room = capacity.is_some_and(|capacity| held < capacity);
+    game.observed_spy_capacity = capacity.filter(|&limit| limit >= 0);
+    if game.observed_spy_capacity.is_some_and(|limit| held < limit) {
+        return;
+    }
+    // Older exports without a reliable limit keep the unconditional block.
     let spy = crate::game::Item::Unit {
         unit: crate::name!("spy"),
     };
     let key = crate::game::Game::production_block_key(&spy);
     let mut blocked = Arc::unwrap_or_clone(std::mem::take(&mut game.blocked_production));
-    for city in game.player_city_ids(0) {
-        let entry = blocked.entry(city).or_default();
-        if room {
-            entry.remove(&key);
-        } else {
-            entry.insert(key.clone());
-        }
+    for city in game.player_city_ids(MIRRORED_SEAT) {
+        blocked.entry(city).or_default().insert(key.clone());
     }
     // Replacing rather than mutating directly also invalidates a previously cached menu.
     game.replace_blocked_production(blocked);
@@ -6097,49 +6106,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         }
         format!("{:+.0}%", 100.0 * (ours - theirs) / theirs)
     };
-    // ★★★★★ A DRIFT THAT CANNOT NAME ITS OWN CAUSE GETS RE-INVESTIGATED FOREVER.
-    //
-    // The single largest term is known, expected, and has nothing to do with the
-    // reconstruction being wrong: **CIVVIS's civilization abilities are not
-    // Civilization VI's**. `data/civs.json` gives eleven civs a flat
-    // `city_science` and many more a flat `city_culture`/`city_gold` — Arabia's
-    // entry reads "House of Wisdom: +1 science and +1 faith in every city", where
-    // the real ability is a Madrasa/religion effect granting no flat per-city
-    // yield. So a mirrored seat plays a different civilization from the one the
-    // game dealt, by exactly `effect x cities`.
-    //
-    // Measured on run civvis-20260802T064240Z (Arabia, 4-5 cities): science ran
-    // **+18% median** while culture sat at **-0%** — the palace double-pay having
-    // been fixed — and the absolute gap was +3.2 to +3.6 against `city_science: 1`
-    // across four cities. That is the whole residual.
-    //
-    // ⚠ Reported, NOT silently subtracted. The gap is real: CIVVIS is planning on
-    // yields the game will not pay it, and hiding that would be the same class of
-    // error as the instruments this file exists to repair. What changes is that a
-    // reader can now tell the KNOWN offset from a NEW defect at a glance, which is
-    // the difference between a number and a shrug.
-    //
-    // Fixing the underlying data moves `Rules::source_fingerprint`, which only the
-    // pin in `src/rules/tests.rs` reads (checked 2026-11-29, #6141: no ledger or tool
-    // refuses a game on it). Until the data is fixed, this line is how the cost
-    // stays visible.
-    let cities = game.cities.values().filter(|city| city.owner == 0).count() as f64;
-    let civ_science = game.civ_effect(0, "city_science") * cities;
-    let civ_culture = game.civ_effect(0, "city_culture") * cities;
-    let attributed = if civ_science > 0.0 || civ_culture > 0.0 {
-        format!(
-            "; of which civ ability {} accounts for science {:+.1} culture {:+.1} over {} cities",
-            game.players
-                .get(0)
-                .map(|player| player.civ.as_str())
-                .unwrap_or("?"),
-            civ_science,
-            civ_culture,
-            cities as u32,
-        )
-    } else {
-        String::new()
-    };
     // Omitted rather than printed as 0.0/x when no city reported a figure, so an
     // older mod is silent here instead of claiming a 100% drift.
     let production_part = match host_production.filter(|value| *value > 0.0) {
@@ -6152,7 +6118,7 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         None => String::new(),
     };
     Some(format!(
-        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}{}",
+        "economy civ6/civvis science {:.1}/{:.1} {} culture {:.1}/{:.1} {}{}{}{}",
         science_host,
         science,
         pct(science, science_host),
@@ -6160,7 +6126,6 @@ pub fn economy_drift(game: &crate::game::Game, state: &StateSnapshot) -> Option<
         culture,
         pct(culture, culture_host),
         production_part,
-        attributed,
         host_amenity_report(state),
         host_envoy_report(state),
     ))
@@ -6218,7 +6183,7 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
     let known: Vec<&StateCity> = state
         .cities
         .iter()
-        .filter(|c| c.amenities >= 0.0 && c.amenities_needed >= 0.0)
+        .filter(|c| c.amenity_ledger().is_some())
         .collect();
     if known.is_empty() {
         return String::new();
@@ -6280,17 +6245,11 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
 /// representable by the integer rules engine; a partial query is not evidence
 /// that a city is content.
 fn host_city_amenity_surplus(city: &StateCity) -> Option<i64> {
-    if !city.amenities.is_finite()
-        || !city.amenities_needed.is_finite()
-        || city.amenities < 0.0
-        || city.amenities_needed < 0.0
-    {
-        return None;
-    }
-    let amenities = city.amenities.round();
-    let needed = city.amenities_needed.round();
-    if (city.amenities - amenities).abs() > 1e-6
-        || (city.amenities_needed - needed).abs() > 1e-6
+    let (host_amenities, host_needed) = city.amenity_ledger()?;
+    let amenities = host_amenities.round();
+    let needed = host_needed.round();
+    if (host_amenities - amenities).abs() > 1e-6
+        || (host_needed - needed).abs() > 1e-6
         || amenities < i64::MIN as f64
         || amenities > i64::MAX as f64
         || needed < i64::MIN as f64
@@ -6422,6 +6381,41 @@ fn blocked_pantheons_from(
         .collect()
 }
 
+/// The plot of the wonder `city` is producing: the ground of its own the tiles
+/// export names that wonder on, from the turn its foundation is placed. The city
+/// centre, a marker of busyness only, while no plot names it yet or for any other
+/// item.
+///
+/// The centre was the answer on every turn until 2026-12-23. `Game::can_produce`
+/// refuses a wonder there, so a rule that keeps a claimed wonder at the head while it
+/// is still legal (`AdvancedAi::diplo_wonder_holds`) let go of every live one, and
+/// only the governor's own price for it kept the city at work. In
+/// `civvis-t12-20261220T164154Z` that price went to its veto at t169 and a Send Aid
+/// project took the queue from a Statue of Liberty at 545 of 620, three turns from
+/// done. A rival finished it at t184.
+fn wonder_in_production_plot(snapshot: &Snapshot, city: &StateCity) -> crate::Pos {
+    let centre = crate::hex::offset_to_axial(city.x, city.y);
+    let Some(making) = city
+        .producing
+        .as_deref()
+        .map(str::trim)
+        .filter(|kind| kind.starts_with("BUILDING_"))
+    else {
+        return centre;
+    };
+    // City ids repeat from one player to the next, so the ground must be ours too.
+    let Some(ours) = snapshot.plot((city.x, city.y)).map(|plot| plot.o) else {
+        return centre;
+    };
+    snapshot
+        .revealed
+        .values()
+        .find(|plot| {
+            plot.o == ours && plot.oc == Some(city.id) && plot.wo.as_deref() == Some(making)
+        })
+        .map_or(centre, |plot| crate::hex::offset_to_axial(plot.x, plot.y))
+}
+
 /// A Civilization VI production type name as a CIVVIS queue [`Item`].
 ///
 /// ⚠ Returns None rather than guessing. A wrong item would tell CIVVIS a city is
@@ -6438,12 +6432,9 @@ fn blocked_pantheons_from(
 /// live wonder the seat ever started (Hagia Sophia, Rome, run
 /// civvis-20260815T202611Z t124, 14 turns) was replaced by a University the very
 /// next turn, `0 already banked` both times. `release_foreign_production` could
-/// not help: the host WAS building what we asked for. The export carries the plots
-/// of COMPLETED wonders only, so the queue item takes the city centre as its
-/// placeholder plot when `centre` is given — a committed queue is skipped by the
-/// planner and never re-emitted as an order, so the plot is a marker of busyness
-/// and nothing reads it as ground. Callers translating a bare name for a block key
-/// pass `None` and get the same wonder item keyed by name.
+/// not help: the host WAS building what we asked for. `centre` is the wonder's plot,
+/// [`wonder_in_production_plot`] for the item at the head. Callers translating a bare
+/// name for a block key pass `None` and get the same wonder item keyed by name.
 fn civvis_production_item(
     rules: &crate::rules::Rules,
     civ6: Option<&str>,
@@ -7058,6 +7049,16 @@ fn seed_mirrored_suzerainty(
 /// Apply public host measurements after the reconstructed economy and city
 /// roster are complete. Yield differences are stored as corrections so an AI
 /// clone can still measure the effect of a candidate policy or building.
+fn art_object(object: &str) -> Option<crate::name::Name> {
+    match object {
+        "GREATWORKOBJECT_LANDSCAPE" => Some(crate::name!("landscape")),
+        "GREATWORKOBJECT_PORTRAIT" => Some(crate::name!("portrait")),
+        "GREATWORKOBJECT_SCULPTURE" => Some(crate::name!("sculpture")),
+        "GREATWORKOBJECT_RELIGIOUS" => Some(crate::name!("religious")),
+        _ => None,
+    }
+}
+
 fn great_work_kind(object: &str) -> Option<&'static str> {
     match object {
         "GREATWORKOBJECT_WRITING" => Some("writing"),
@@ -7475,7 +7476,10 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             ("host_levies", BOTH, step_host_levies),
             ("host_war_types", BOTH, step_host_war_types),
             ("rival_wars", BOTH, step_rival_wars),
+            ("previewed_cards", BOTH, previewed_cards::apply),
             ("great_person_points", BOTH, step_great_person_points),
+            ("great_people_used", BOTH, great_people_used::apply),
+            ("great_commanders", BOTH, great_commanders::apply),
             ("strategic_stockpiles", BOTH, step_strategic_stockpiles),
             ("player_ages", BOTH, step_player_ages),
             ("host_congress", BOTH, step_host_congress),
@@ -7483,6 +7487,7 @@ const HOST_STATE_STEPS: &[(HostPhase, &[HostStep])] = &[
             // before host-to-model city and empire calibration below, or a
             // later flood invalidates the correction measured on the old map.
             ("host_climate", BOTH, step_host_climate),
+            ("city_power", BOTH, city_power::apply),
             ("observed_host_metrics", BOTH, step_observed_host_metrics),
             ("loyalty_doomed_sites", BOTH, step_loyalty_doomed_sites),
         ],
@@ -7908,6 +7913,19 @@ fn step_host_envoys(ctx: &mut HostStepCtx<'_>) {
             }
         }
     }
+    let quotes = Arc::make_mut(&mut Arc::make_mut(&mut ctx.game.host).host_levy_quotes);
+    quotes.retain(|(actor, _), _| *actor != 0);
+    for &(minor, owner) in ctx.minor_assignments {
+        let quote = match minor.can_levy {
+            Some(false) => None,
+            Some(true) => match minor.levy_cost {
+                Some(cost) if cost.is_finite() && cost >= 0.0 => Some(cost),
+                _ => continue,
+            },
+            None => continue,
+        };
+        quotes.insert((0, owner), (ctx.game.turn, quote));
+    }
 }
 
 /// Who each met rival is fighting besides us. See [`apply_rival_wars`].
@@ -8029,6 +8047,7 @@ fn step_host_climate(ctx: &mut HostStepCtx<'_>) {
             if let Some(submerged) = plot.submerged {
                 tile.submerged = submerged;
             }
+            tile.fallout_until = plot.fo.unwrap_or(0);
         }
     }
 }
@@ -8404,8 +8423,10 @@ pub fn rebuild_from_state(
                     &game_rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
-                ) {
+                    Some(wonder_in_production_plot(snapshot, city)),
+                )
+                .map(center_work_is_a_repair)
+                {
                     if built.queue.is_empty() {
                         built.queue.push(item);
                     }
@@ -10013,6 +10034,32 @@ impl LiveMirror {
                     self.uid_of.insert(unit.id, uid);
                     self.civ6_of.insert(uid, unit.id);
                     record_host_unit_facts(&mut self.game, uid, unit);
+                    // Newly appearing units (mid-turn recruited Great People,
+                    // purchased or trained units) often spawn with `moves == 0`
+                    // on the host. Sync their observed state and movement
+                    // budget identically to existing units so the decider does
+                    // not immediately emit `MOVE_TO` -> `move_unit_spent`.
+                    let progress =
+                        observed_unit_progress(&self.game.rules, unit, &mut self.unmapped);
+                    let allowance = mirror_unit_moves_for(
+                        &self.game,
+                        uid,
+                        Some(unit),
+                        state.seat.moves_at_turn_start,
+                    );
+                    let siege_moved = siege_unit_has_moved(&self.game, uid, allowance);
+                    if let Some(live) = self.game.units.get_mut(&uid) {
+                        apply_unit_observation(live, unit, progress);
+                        live.moves_left = allowance;
+                        live.acted = false;
+                        live.attacks_left = if state.seat.moves_at_turn_start {
+                            unit.attacks_remaining.unwrap_or(1).max(0)
+                        } else {
+                            1
+                        };
+                        live.moved = siege_moved;
+                        live.zoc_stopped = false;
+                    }
                 }
             }
         }
@@ -10122,8 +10169,9 @@ impl LiveMirror {
                     &self.game.rules,
                     city.producing.as_deref(),
                     &city.districts,
-                    Some(crate::hex::offset_to_axial(city.x, city.y)),
-                );
+                    Some(wonder_in_production_plot(snapshot, city)),
+                )
+                .map(center_work_is_a_repair);
                 // This must run before replacing `live.queue`: the old queue is the
                 // only exact identity of an abandoned district foundation.
                 apply_observed_city_infrastructure(&mut self.game, *cid, city, &mut self.unmapped);
@@ -10632,7 +10680,13 @@ mod gone_city_state_tests;
 mod native_levy_tests;
 
 #[cfg(test)]
+mod ruined_center_tests;
+
+#[cfg(test)]
 mod flood_state_tests;
+
+#[cfg(test)]
+mod fallout_tests;
 
 #[cfg(test)]
 mod war_type_permission_tests;
@@ -10700,3 +10754,83 @@ mod mongolia_combat_tests;
 
 #[cfg(test)]
 mod ranged_handicap_tests;
+
+#[cfg(test)]
+mod live_sync_new_unit_tests {
+    use super::*;
+
+    #[test]
+    fn sync_newly_appearing_unit_respects_zero_moves_and_observed_state() {
+        let plots = serde_json::json!({
+            "kind": "tiles",
+            "turn": 10,
+            "width": 20,
+            "height": 20,
+            "plots": [
+                {"x": 4, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true},
+                {"x": 5, "y": 4, "t": "TERRAIN_GRASS", "o": 0, "vis": true}
+            ]
+        });
+        let chunk: TilesChunk = serde_json::from_value(plots).unwrap();
+        let snapshot = Snapshot::from_chunks(&[chunk]);
+        let seat = Seat {
+            local_player: 0,
+            players: 2,
+            moves_at_turn_start: true,
+            ..Seat::default()
+        };
+        let mut frame0 = StateSnapshot {
+            turn: 10,
+            frame: 0,
+            seat: seat.clone(),
+            cities: vec![StateCity {
+                id: 65536,
+                name: "Capital".into(),
+                x: 4,
+                y: 4,
+                pop: 3,
+                capital: true,
+                ..StateCity::default()
+            }],
+            units: vec![StateUnit {
+                id: 131072,
+                kind: "UNIT_WARRIOR".into(),
+                x: 4,
+                y: 4,
+                hp: 100.0,
+                moves: 2.0,
+                max_moves: Some(2.0),
+                attacks_remaining: Some(1),
+                ..StateUnit::default()
+            }],
+            ..StateSnapshot::default()
+        };
+        let mut live = LiveMirror::new(&snapshot, &frame0, 2, 1, 200, 0);
+
+        // Frame 1: a newly purchased/trained Builder appears mid-turn with moves == 0.
+        frame0.frame = 1;
+        frame0.units.push(StateUnit {
+            id: 999001,
+            kind: "UNIT_BUILDER".into(),
+            x: 5,
+            y: 4,
+            hp: 100.0,
+            moves: 0.0,
+            max_moves: Some(2.0),
+            build_charges: Some(3),
+            attacks_remaining: Some(0),
+            ..StateUnit::default()
+        });
+        live.sync(&snapshot, &frame0, 0);
+
+        let uid = live
+            .uid_of
+            .get(&999001)
+            .copied()
+            .expect("new Builder should be tracked by LiveMirror::sync");
+        let synced = &live.game.units[&uid];
+        assert_eq!(synced.moves_left, 0.0);
+        assert_eq!(synced.attacks_left, 0);
+        assert_eq!(synced.charges, 3);
+    }
+}

@@ -13,10 +13,17 @@
 //!   never, and none of those seats won.
 //!
 //! With the gene on, once the standard clock passes
-//! [`STALLED_CONQUEST_STANDARD`] (live turn 120 at Online speed, about a
-//! hundred turns before our Science wins of t207-249) and no city of ours is
+//! [`STALLED_CONQUEST_STANDARD`] (live turn 119/120 at Online speed) **and**
+//! `phase_specialization_active` has opened (aligning Emperor–Deity, where
+//! `domination-specializes-earlier` does not apply and specialization opens at
+//! halfway turn 125 instead of King's turn 100), if no city of ours is
 //! a rival major's original capital, the seat retargets to Science (else
-//! Culture). A duel with only Conquest and Score has an earlier decision:
+//! Culture) — except during a narrow [`STALLED_CONQUEST_SIEGE_GRACE_STANDARD`]
+//! grace window (10 turns at Online speed) while our army is actively
+//! besieging a rival major's original capital (damaged capital HP with a
+//! melee taker within 2 tiles, damaged walls with besiegers in range, or an
+//! active `Reduce`/`Take` siege train on that capital). A duel with only
+//! Conquest and Score has an earlier decision:
 //! after a quarter of a normal game, if we are at peace with no foothold
 //! or military advantage, develop the empire for the score count. In
 //! civvis-t12-20261215T174136Z the game ran all the way to that count.
@@ -27,6 +34,11 @@ use super::*;
 /// Standard turns after which a capital-less conquest hands over: live turn
 /// 120 at the seat's Online speed.
 pub(crate) const STALLED_CONQUEST_STANDARD: u32 = 180;
+
+/// Standard turns past the handover clock that an active siege on a rival
+/// major's original capital may hold before pivoting to Science (10 turns at
+/// Online speed).
+pub(crate) const STALLED_CONQUEST_SIEGE_GRACE_STANDARD: u32 = 15;
 
 impl AdvancedAi {
     /// Whether any city of ours is a rival major's original capital. The
@@ -87,6 +99,104 @@ impl AdvancedAi {
         })
     }
 
+    /// The earliest turn on which the non-duel handover clock is eligible to
+    /// fire (the later of [`STALLED_CONQUEST_STANDARD`] and the turn
+    /// `phase_specialization_active` opens for a Domination seat).
+    fn stalled_conquest_handover_turn(&self, g: &Game) -> u32 {
+        let base = g.standard_duration(STALLED_CONQUEST_STANDARD);
+        if !self.victory_planning || g.max_turns == 0 {
+            return base;
+        }
+        let clock = g.max_turns.min(g.game_speed.turn_limit());
+        let spec_turn = if self.domination_specializes_earlier
+            && g.difficulty_spec().order <= DOMINATION_SPECIALIZATION_MAX_ORDER
+        {
+            (clock * DOMINATION_SPECIALIZATION_PERCENT).div_ceil(100)
+        } else {
+            clock.div_ceil(2)
+        };
+        base.max(spec_turn)
+    }
+
+    /// Whether our army is actively besieging a rival major's original capital
+    /// right now: visible, at war, and either (a) the capital has taken city
+    /// HP damage with a friendly melee taker within 2 tiles (imminent
+    /// capture), (b) its walls are damaged with at least two healthy combat
+    /// units within 3 tiles including a wall-breaker/shooter in range or an
+    /// adjacent melee attacker, or (c) our siege train is actively in
+    /// `Reduce` or `Take` on that capital with besiegers present.
+    pub(super) fn active_capital_siege(&self, g: &Game, pid: usize) -> Option<u32> {
+        let visible = g.player_vision_frame(pid);
+        g.cities.values().find_map(|city| {
+            if city.owner == pid
+                || !city.is_capital
+                || city.original_owner == pid
+                || !g.is_at_war(pid, city.owner)
+                || !g.players.get(city.original_owner).is_some_and(|owner| {
+                    !owner.is_minor && !owner.is_barbarian && !owner.is_free_city
+                })
+                || !g.sees(&visible, city.pos)
+            {
+                return None;
+            }
+            let mut close_combat = 0usize;
+            let mut adjacent_melee = 0usize;
+            let mut taker_within_2 = 0usize;
+            let mut siege_or_ranged_in_range = 0usize;
+            let mut has_adjacent_ram_or_tower = false;
+
+            for unit in g.units.values() {
+                if unit.owner != pid || unit.hp < 25 {
+                    continue;
+                }
+                let dist = g.wdist(unit.pos, city.pos);
+                if matches!(unit.kind.as_str(), "battering_ram" | "siege_tower") && dist <= 1 {
+                    has_adjacent_ram_or_tower = true;
+                    continue;
+                }
+                let spec = &g.rules.units[unit.kind];
+                if spec.class != "military" {
+                    continue;
+                }
+                let is_air = spec.domain.as_deref() == Some("air");
+                if !is_air && dist <= 3 {
+                    close_combat += 1;
+                }
+                if spec.is_melee_capable() {
+                    if dist <= 2 {
+                        taker_within_2 += 1;
+                    }
+                    if dist <= 1 {
+                        adjacent_melee += 1;
+                    }
+                }
+                if spec.has_ranged_attack() {
+                    let reach = spec.range.max(2);
+                    if dist <= reach && (spec.siege || !is_air) {
+                        siege_or_ranged_in_range += 1;
+                    }
+                }
+            }
+
+            let imminent_capture = city.hp < 200 && taker_within_2 >= 1;
+            let wall_max = g.city_max_wall_hp(city);
+            let breaching_walls = wall_max > 0
+                && city.wall_hp < wall_max
+                && close_combat >= 2
+                && (siege_or_ranged_in_range >= 1
+                    || adjacent_melee >= 1
+                    || (has_adjacent_ram_or_tower && taker_within_2 >= 1));
+            let active_train = self.sieges.get(&city.id).is_some_and(|siege| {
+                matches!(
+                    siege.stage,
+                    super::siege_train::SiegeStage::Reduce | super::siege_train::SiegeStage::Take
+                ) && g.turn.saturating_sub(siege.assessed) <= 1
+            }) && (close_combat >= 2 || siege_or_ranged_in_range >= 1);
+
+            (imminent_capture || breaching_walls || active_train).then_some(city.id)
+        })
+    }
+
     /// See the module. Runs once a turn, before the turn reads its target.
     pub(super) fn hand_over_a_stalled_conquest(&mut self, g: &Game, pid: usize) {
         if !self.stalled_conquest_takes_science
@@ -103,9 +213,23 @@ impl AdvancedAi {
             return;
         }
         if g.turn < g.standard_duration(STALLED_CONQUEST_STANDARD)
+            || !self.phase_specialization_active(g)
             || Self::holds_a_rival_capital(g, pid)
         {
             return;
+        }
+        let grace_until = self
+            .stalled_conquest_handover_turn(g)
+            .saturating_add(g.standard_duration(STALLED_CONQUEST_SIEGE_GRACE_STANDARD));
+        if g.turn < grace_until {
+            if let Some(capital) = self.active_capital_siege(g, pid) {
+                think!(self.journal(), Strategy, Strategy,
+                       "Holding Domination through active capital siege on {}",
+                       g.cities[&capital].name;
+                       "stalled-conquest-takes-science: turn {} within active-siege grace (until turn {})",
+                       g.turn, grace_until);
+                return;
+            }
         }
         let Some(lane) = Self::stalled_conquest_lane(g) else {
             return;

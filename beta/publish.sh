@@ -32,6 +32,12 @@
 #                                      build that revision's engine once: take
 #                                      it from <dir> when this build was made
 #                                      before, and keep it there when not
+#   ./beta/publish.sh --engine-profile <file>
+#                                      compile the engine from a record of
+#                                      games, when <file> is one that this
+#                                      compiler made (tools/engine_profile.py)
+#   ./beta/publish.sh --commit <ref> --make-engine-profile <file>
+#                                      make that record, and no lane
 #
 # Nothing in `web/` or `src/` is edited. The viewer is *copied* and the copy is
 # adjusted for living in a lane; if any of those adjustments stops matching,
@@ -44,6 +50,8 @@ out="$repo_root/beta/dist"
 commit_ref=""
 symbols_out=""
 engine_cache=""
+engine_profile=""
+profile_out=""
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -51,6 +59,8 @@ while [ $# -gt 0 ]; do
     --out) out="${2:?--out needs a directory}"; shift 2 ;;
     --symbols-out) symbols_out="${2:?--symbols-out needs a directory}"; shift 2 ;;
     --engine-cache) engine_cache="${2:?--engine-cache needs a directory}"; shift 2 ;;
+    --engine-profile) engine_profile="${2:?--engine-profile needs a file}"; shift 2 ;;
+    --make-engine-profile) profile_out="${2:?--make-engine-profile needs a file}"; shift 2 ;;
     *) echo "unknown option $1" >&2; exit 2 ;;
   esac
 done
@@ -67,15 +77,24 @@ rustup target list --installed | grep -qx wasm32-unknown-unknown \
   || rustup target add wasm32-unknown-unknown
 
 source_tree="$repo_root"
-scratch=""
+scratch="$(mktemp -d)"
+engine_pid=""
+clean_up() {
+  # The engine's process group (below), when the script stops before it: a
+  # compiler left behind runs on for minutes.
+  if [ -n "$engine_pid" ]; then
+    kill -- "-$engine_pid" 2>/dev/null || true
+    wait "$engine_pid" 2>/dev/null || true
+  fi
+  [ ! -e "$scratch/src" ] || git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true
+  rm -rf "$scratch"
+}
+trap clean_up EXIT
 if [ -n "$commit_ref" ]; then
   # A published build names one revision and is built from exactly it, not
   # from whatever happened to be in the tree at the time.
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
   git -C "$repo_root" worktree add --detach "$scratch/src" "$commit_ref" >/dev/null
   source_tree="$scratch/src"
-  trap 'git -C "$repo_root" worktree remove --force "$scratch/src" >/dev/null 2>&1 || true; rm -rf "$scratch"' EXIT
 fi
 
 commit="$(git -C "$source_tree" rev-parse HEAD)"
@@ -102,10 +121,6 @@ engine_tree="$source_tree"
 if [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ] && ! command -v rsync >/dev/null; then
   echo "   rsync is not installed; building the engine with every gene"
 elif [ "${CIVVIS_PRUNE_GENES:-1}" != 0 ]; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
   if [ "$source_tree" = "$repo_root" ]; then
     # A pinned revision is already a throwaway worktree; the working tree is
     # copied, uncommitted edits included, with the build cache kept shared.
@@ -144,23 +159,69 @@ fi
 # module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
 # same world hash.
 inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
+[[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
+  || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
+
+# What a record of games (below) adds to the build. No record, or another
+# compiler's, is no reason not to publish. It was measured with the inline
+# costs scaled and is only used with them.
+guide_args=()
+if [ -n "$engine_profile" ] && [ "$inline_scale" != 1 ]; then
+  while IFS= read -r word; do guide_args+=("$word"); done \
+    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
+fi
+
+# LLVM's -O3 values: threshold, hint, cold callee, locally hot call site and
+# cold call site.
+inline_limits=(inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45
+  locally-hot-callsite-threshold=525 inline-cold-callsite-threshold=45)
+# With a record the calls worth opening up are known, and the rest only make
+# functions larger, which a browser compiles whole. Measured 2026-12-24
+# together with the splitting in tools/engine_profile.py (GUIDED), and only
+# with a record: docs/VIEWER_SMOOTHNESS.md, "Cold code kept out of hot
+# functions". Twice the scale (24) made the engine 6% slower.
+if [ "${#guide_args[@]}" -gt 0 ]; then
+  inline_limits=(inline-threshold=30 inlinehint-threshold=75 inlinecold-threshold=5
+    locally-hot-callsite-threshold=250 inline-cold-callsite-threshold=5)
+fi
 inline_args=()
 if [ "$inline_scale" != 1 ]; then
-  [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
-    || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
-  # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
-  # site, cold call site, cost of an instruction and of a call in the callee.
-  for knob in inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45 \
-      hot-callsite-threshold=3000 locally-hot-callsite-threshold=525 \
-      inline-cold-callsite-threshold=45 inline-instr-cost=5 inline-call-penalty=25; do
+  # The hot call site's limit (LLVM's is 3000) is read only with a record,
+  # which has its own way of weighing a hot call: here it is an ordinary
+  # call's. The last two are the cost of an instruction and of a call.
+  for knob in "${inline_limits[@]}" hot-callsite-threshold=250 \
+      inline-instr-cost=5 inline-call-penalty=25; do
     inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
   done
 fi
 
-echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 engine_build=(cargo rustc --lib
   --target wasm32-unknown-unknown --release --crate-type cdylib
   ${inline_args[@]+-- "${inline_args[@]}"})
+
+# Which code a game runs, and how often, from two games played in an engine
+# that counts (tools/engine_profile.py). Told that, the compiler makes an
+# engine that takes 7% less time and is 13% smaller, and it plays the same
+# games. It is made once a day, apart from any publish
+# (engine-profile-auto-daily), of the tree and with the command below.
+if [ -n "$profile_out" ]; then
+  [ -n "$commit_ref" ] || { echo "--make-engine-profile needs --commit: it writes to the tree it compiles" >&2; exit 2; }
+  python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"
+  exit
+fi
+rm -rf "$out"
+mkdir -p "$out"
+
+# The engine is made beside the pages. Compiling it is one core's work for
+# minutes and shrinking it half a minute more, and no page reads it, so until
+# 2026-12-23 filling the pages was half a minute added to each lane with the
+# machine idle before it. Everything from here to the `&` runs apart, its lines
+# mixed with the pages' in the log, and what comes after the pages waits for
+# it ("the engine is made" below). `set -m` gives it a process group of its
+# own, so that a publish that stops can stop the compiler too.
+set -m
+{
+echo "==> building the engine for wasm32 from $short (inline cost scale $inline_scale)"
 raw_wasm="${CARGO_TARGET_DIR:-$engine_tree/target}/wasm32-unknown-unknown/release/civvis.wasm"
 if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
   # A pinned revision's engine is the same file every time it is built (the
@@ -173,17 +234,16 @@ if [ -n "$engine_cache" ] && [ -n "$commit_ref" ]; then
   mkdir -p "$engine_cache"
   raw_wasm="$(CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" \
     python3 "$repo_root/tools/engine_cache.py" --tree "$engine_tree" --commit "$commit" \
-      --cache "$(cd "$engine_cache" && pwd)" --built "$raw_wasm" -- "${engine_build[@]}")"
+      --cache "$(cd "$engine_cache" && pwd)" --built "$raw_wasm" \
+      ${guide_args[@]+"${guide_args[@]/#/--advice=}"} -- "${engine_build[@]}")"
 else
   (
     cd "$engine_tree"
-    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}"
+    CIVVIS_COMMIT="$commit" CIVVIS_COMMIT_TIME="$commit_time" CIVVIS_BUILT_AT="" "${engine_build[@]}" \
+      ${guide_args[@]+"${guide_args[@]}"}
   )
 fi
 [ -f "$raw_wasm" ] || { echo "the wasm build produced nothing at $raw_wasm" >&2; exit 1; }
-
-rm -rf "$out"
-mkdir -p "$out"
 
 if command -v wasm-opt >/dev/null; then
   echo "==> shrinking the module"
@@ -208,14 +268,37 @@ if command -v wasm-opt >/dev/null; then
     # The printing pass leaves the optimized module byte-for-byte unchanged.
     # Its indexes name the final functions, after inlining and reordering.
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" --symbolmap -o "$out/civvis.wasm" > "$symbols_out/functions.map"
-    python3 "$repo_root/tools/site_wasm_symbols.py" \
-      "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
   else
     wasm-opt -O3 -ocimfs=0 "$raw_wasm" -o "$out/civvis.wasm"
   fi
 else
   echo "==> wasm-opt is not installed; publishing the unshrunk module" >&2
   cp "$raw_wasm" "$out/civvis.wasm"
+fi
+
+# Which of its branches a game hardly ever takes, for the browser's own
+# compiler: 5 to 6% less engine time in Chrome and Safari, the same games
+# (tools/engine_hints.mjs). They are places in the finished file, so nothing
+# may rewrite the module after this. An engine without them is as good a one,
+# only slower, and is published.
+# --- the rare branches: tools/test_engine_hints.py runs from here ---
+if [ "${CIVVIS_ENGINE_HINTS:-1}" = 0 ]; then
+  echo "   CIVVIS_ENGINE_HINTS=0: the engine does not say which branches are rare"
+elif ! command -v node >/dev/null; then
+  echo "   node is not installed; the engine does not say which branches are rare"
+else
+  echo "==> counting which branches a game hardly ever takes"
+  if node "$repo_root/tools/engine_hints.mjs" "$out/civvis.wasm" "$scratch/hinted.wasm"; then
+    mv "$scratch/hinted.wasm" "$out/civvis.wasm"
+  else
+    echo "::warning::the engine's rare branches could not be counted; it is published without them and takes a browser some 5% longer (tools/engine_hints.mjs)"
+  fi
+fi
+# --- to here ---
+if [ -n "$symbols_out" ]; then
+  # Of the module as it is published: what it records is its sha256.
+  python3 "$repo_root/tools/site_wasm_symbols.py" \
+    "$out/civvis.wasm" "$symbols_out/functions.map" "$commit"
 fi
 
 # The engine's largest functions, named when the function map was kept. A
@@ -239,22 +322,9 @@ if [ -f "$size_tool" ]; then
   fi
 fi
 
-# The engine's brotli copy, started now and taken up with the others below.
-# Nothing after this line changes the engine, and at the slowest setting it is
-# one core's work for 47 s of the publish (2026-12-22), where every other file
-# of the viewer together is a second or two. Started last, as it was until
-# then, that was a wait at the end of each lane with the other cores idle.
-# Now the pages are filled and the openings baked beside it. Written outside
-# the lane until it is whole.
-engine_br_pid=""
-if command -v brotli >/dev/null; then
-  if [ -z "$scratch" ]; then
-    scratch="$(mktemp -d)"
-    trap 'rm -rf "$scratch"' EXIT
-  fi
-  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
-  engine_br_pid=$!
-fi
+} &
+engine_pid=$!
+set +m
 
 echo "==> assembling the pages"
 # The viewer's two scripts of its own are the lane's like the rest of it: the
@@ -372,11 +442,6 @@ if [ "$commit" != "$(git -C "$repo_root" rev-parse HEAD)" ]; then pinned_elsewhe
 # after it: a failure there costs its page the figures (the slot stays
 # `null`, which every page reads as "no record"), never the deployment,
 # which would hold /test back too.
-fill_cache=""
-if [ -z "$scratch" ]; then
-  scratch="$(mktemp -d)"
-  trap 'rm -rf "$scratch"' EXIT
-fi
 fill_cache="$scratch/fill-cache"
 mkdir -p "$fill_cache"
 
@@ -570,7 +635,7 @@ fi
 if [ -f "$random_page" ]; then
   mkdir -p "$out/$random_at"
   cp "$random_page" "$out/$random_at/index.html"
-  for filler in insights_page.py civs_page.py research_page.py elo_page.py performance_page.py; do
+  for filler in insights_page.py civs_page.py research_page.py performance_page.py; do
     fill "$filler" "$out/$random_at/index.html"
   done
   pages+=("$random_at")
@@ -630,6 +695,29 @@ fi
 if [ "${#without[@]}" -gt 0 ]; then
   echo "   $short does not have every page, and its lane is published without: ${without[*]}"
 fi
+# The pages are filled: the engine is made, or this waits until it is. What
+# comes after reads it.
+wait "$engine_pid" || { engine_pid=""; echo "the engine could not be made" >&2; exit 1; }
+engine_pid=""
+
+# The engine's brotli copy, started now and taken up with the others below.
+# Nothing after this line changes the engine, and at the slowest setting it is
+# one core's work for 47 s of the publish (2026-12-22), where every other file
+# of the viewer together is a second or two. Started last, as it was until
+# then, that was a wait at the end of each lane with the other cores idle.
+# Now the viewer is assembled and the openings baked beside it. Written
+# outside the lane until it is whole.
+engine_br_pid=""
+if command -v brotli >/dev/null; then
+  brotli -q 11 --lgwin=24 -f -o "$scratch/civvis.wasm.br" "$out/civvis.wasm" > "$scratch/engine-br.log" 2>&1 &
+  engine_br_pid=$!
+fi
+engine_gz_pid=""
+if command -v gzip >/dev/null; then
+  gzip -9 -n -c "$out/civvis.wasm" > "$scratch/civvis.wasm.gz" 2>"$scratch/engine-gz.log" &
+  engine_gz_pid=$!
+fi
+
 # The gate travels *inside* the deployed directory. See beta/_worker.js for
 # why this is not a `functions/` directory. These two are the serving shell
 # and the one part of a deployment that is not a lane's: a deployment has a
@@ -1091,8 +1179,8 @@ fi
 # holds. `engine_delta.mjs` learns the engines the site serves and has served
 # from the site itself, writes what turns each into this lane's, and fills
 # the table of them into shim.js (so before cache_bust, like the bank
-# above). Measured 2026-12-05: 205 to 290 KB a difference against the
-# engine's 3.3 MB. A failure here costs only that: the lane is published
+# above). Measured 2026-12-23: 0.4 to 1.7 MB a difference against the
+# engine's 4.0 MB, both in brotli. A failure here costs only that: the lane is published
 # with no differences and every visit downloads the engine, as before.
 # `CIVVIS_ENGINE_DELTAS=0` leaves the step out (a build with no network).
 if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
@@ -1107,15 +1195,21 @@ if [ "${CIVVIS_ENGINE_DELTAS:-1}" != "0" ] && command -v node >/dev/null \
   rm -f "$out/shim.js.before-deltas"
 fi
 
-# Strip comments and whitespace from shim.js and worker.js right before
-# cache_bust.py carries worker.js into shim.js and versions both. Both files
-# are ~40-47% comments in source, and shim.js is the first render-blocking
-# <head> script every visitor waits on. Done after bake_openings.mjs and
-# engine_delta.mjs so their source markers remain intact when they run.
+# Strip comments, whitespace and redundant syntax from shim.js, and fully
+# minify worker.js right before cache_bust.py carries worker.js into shim.js
+# and versions both. shim.js keeps its identifier names intact so cache_bust.py
+# and verify.py can still locate WASM_URL, WORKER_URL, WORKER_SOURCE,
+# OPENING_BANK and ENGINE_DELTAS; worker.js exposes no named symbols to either
+# tool and rides inside shim.js as WORKER_SOURCE, so full minification shrinks
+# both files directly on the render-blocking <head> path. Done after
+# bake_openings.mjs and engine_delta.mjs so their source markers remain intact
+# when they run.
 if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
   shim_min="$(mktemp -d)"
   shim_before=$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')
-  npx --yes "$ESBUILD" "$out/shim.js" "$out/worker.js" --minify-whitespace --charset=utf8 \
+  npx --yes "$ESBUILD" "$out/shim.js" --minify-whitespace --minify-syntax --charset=utf8 \
+    --legal-comments=none --log-level=warning --outdir="$shim_min"
+  npx --yes "$ESBUILD" "$out/worker.js" --minify --charset=utf8 \
     --legal-comments=none --log-level=warning --outdir="$shim_min"
   for script in shim.js worker.js; do
     [ -s "$shim_min/$script" ] \
@@ -1123,7 +1217,7 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ] && command -v npx >/dev/null; then
     mv "$shim_min/$script" "$out/$script"
   done
   rmdir "$shim_min"
-  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes without comments"
+  echo "   shim + worker $(printf "%'d" "$shim_before") -> $(printf "%'d" "$(cat "$out/shim.js" "$out/worker.js" | wc -c | tr -d ' ')") bytes minified"
 fi
 
 # Browser caches cannot be purged by a deployment. Give every JS, WASM, and
@@ -1139,17 +1233,18 @@ if [ "${CIVVIS_MINIFY:-1}" != "0" ]; then
   python3 "$repo_root/beta/minify_html.py" "$out"
 fi
 
-# Every compressible file of the game page but the page itself, at brotli's
-# slowest setting. `_worker.js` serves the `.br` beside a file when the
+# Every compressible file of the game page, and every page of the lane, at
+# brotli's slowest setting. `_worker.js` serves the `.br` beside a file when the
 # browser accepts it; Cloudflare's own on-the-fly compression favours speed
 # and comes out about 30% larger on the engine. They are alternate encodings
 # of files already counted, so the on-disk budget below does not count them.
 #
-# HTML is the exception: Cloudflare re-encodes every text/html response at
-# its edge, whatever the Worker sends. Measured on /test (2026-11-18): an
-# `index.html.br` of 85,864 bytes was served as 109,582 bytes of brotli, the
-# page byte-identical, and brotli quality 4 of that page is 109,317. So no
-# copy is written for it, and the count below prices it at quality 4.
+# The pages were left out until 2026-12-23, because Cloudflare packed each
+# again at its edge at quality 4, a quarter larger, whatever the Worker sent.
+# The Worker now sends a page's copy with `no-transform`, which stops that
+# (the note at `PAGE_COPY` in _worker.js), and only from a lane whose
+# build.json says it has them: `page_copies`, set here. All eleven take two
+# seconds of one core.
 #
 # The baked openings are a bank a visit takes one file of, so they are left
 # out here and the largest is added to the count below; bake_openings.mjs
@@ -1160,27 +1255,53 @@ viewer_files() {
       \( -path "$out/assets/openings" -o -path "$out/assets/engine-deltas" \) -prune \
       -o -type f ! -name '*.br' -print 2>/dev/null || true; } | sort
 }
+page_files() {
+  local page sidecar
+  printf '%s\n' "$out/index.html"
+  for page in ${pages[@]+"${pages[@]}"}; do
+    [ ! -f "$out/$page/index.html" ] || printf '%s\n' "$out/$page/index.html"
+    for sidecar in "$out/$page"/*.json; do
+      [ ! -f "$sidecar" ] || printf '%s\n' "$sidecar"
+    done
+  done
+}
+page_copies=false
 if command -v brotli >/dev/null; then
   jobs="$(nproc 2>/dev/null || sysctl -n hw.ncpu 2>/dev/null || echo 4)"
   [ "$jobs" -gt 8 ] && jobs=8
-  br_pids=()
+  # Queue largest files first with a sliding worker window (`wait -n "${pids[@]}"`
+  # on bash 5.1+, batched `wait "${pids[@]}"` on older bash) so heavy chart pages
+  # and sidecar JSONs never sit behind tiny scripts, while leaving the background
+  # engine brotli/gzip PIDs untouched until their explicit waits.
+  pids=()
   while IFS= read -r file; do
-    [ "$file" != "$out/civvis.wasm" ] || continue
-    case "$file" in *.wasm|*.js|*.json|*.css) ;; *) continue ;; esac
-    (
-      case "$file" in
-        *.wasm|*.js|*.json|*.css) brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" ;;
-      esac
-    ) &
-    br_pids+=($!)
-    if [ "${#br_pids[@]}" -ge "$jobs" ]; then
-      for pid in "${br_pids[@]}"; do wait "$pid"; done
-      br_pids=()
+    [ "$file" = "$out/civvis.wasm" ] && continue
+    case "$file" in *.wasm|*.js|*.json|*.css|*.html) ;; *) continue ;; esac
+    brotli -q 11 --lgwin=24 -f -o "$file.br" "$file" &
+    pids+=($!)
+    if [ "${#pids[@]}" -ge "$jobs" ]; then
+      if [ "${BASH_VERSINFO[0]:-0}" -gt 5 ] || { [ "${BASH_VERSINFO[0]:-0}" -eq 5 ] && [ "${BASH_VERSINFO[1]:-0}" -ge 1 ]; }; then
+        done_pid=""
+        wait -n -p done_pid "${pids[@]}"
+        alive=()
+        for pid in "${pids[@]}"; do
+          [ "$pid" = "$done_pid" ] || alive+=("$pid")
+        done
+        pids=("${alive[@]+"${alive[@]}"}")
+      else
+        wait "${pids[@]}"
+        pids=()
+      fi
     fi
-  done < <(viewer_files)
-  # The list is empty when the last batch was a full one, and the bash a Mac
-  # comes with (3.2) then stopped the script here, with 0 for its status.
-  for pid in ${br_pids[@]+"${br_pids[@]}"}; do wait "$pid"; done
+  done < <({ viewer_files; page_files; } | sort -u | python3 -c '
+import os, sys
+paths = [line.rstrip("\n") for line in sys.stdin if line.strip()]
+paths.sort(key=lambda path: os.path.getsize(path) if os.path.exists(path) else 0, reverse=True)
+for path in paths:
+    print(path)
+')
+  [ "${#pids[@]}" -gt 0 ] && wait "${pids[@]}"
+  page_copies=true
   wait "$engine_br_pid" || { cat "$scratch/engine-br.log" >&2; echo "the engine's brotli copy could not be written" >&2; exit 1; }
   mv "$scratch/civvis.wasm.br" "$out/civvis.wasm.br"
 fi
@@ -1194,7 +1315,10 @@ fi
 # where the engine was 17.9 MB and its brotli copy 3.8 MB. `-n`: no name and
 # no time in it, so the same engine is the same copy.
 # --- the engine's gzip copy: tools/test_bundle_budget.py runs from here ---
-if command -v gzip >/dev/null; then
+if [ -n "${engine_gz_pid:-}" ]; then
+  wait "$engine_gz_pid" || { cat "$scratch/engine-gz.log" >&2; echo "the engine's gzip copy could not be written" >&2; exit 1; }
+  mv "$scratch/civvis.wasm.gz" "$out/civvis.wasm.gz"
+elif command -v gzip >/dev/null; then
   gzip -9 -n -c "$out/civvis.wasm" > "$out/civvis.wasm.gz"
 fi
 # --- the engine's gzip copy: to here ---
@@ -1224,16 +1348,13 @@ python3 "$repo_root/beta/held_versions.py" "$out" || {
 }
 
 # The Build size civvis.ai shows: what a browser downloads for the game page —
-# each file's brotli copy where there is one, the page at the quality the edge
-# re-encodes it with, the file itself otherwise (the images are already
-# compressed). It counts the whole viewer, the map art a played game fetches
+# each file's brotli copy where there is one, the file itself otherwise (the
+# images are already compressed). It counts the whole viewer, the map art a played game fetches
 # later included, and nothing the landing or download pages carry.
 download_bytes=0
 while read -r file; do
   if [ -f "$file.br" ]; then
     bytes=$(wc -c < "$file.br")
-  elif [[ "$file" == *.html ]] && command -v brotli >/dev/null; then
-    bytes=$(brotli -q 4 -c "$file" | wc -c)
   else
     bytes=$(wc -c < "$file")
   fi
@@ -1329,6 +1450,7 @@ cat > "$out/build.json" <<JSON
   "built_at": "$built_at",
 ${ledger_json}
   "pages": [$pages_json],
+  "page_copies": $page_copies,
 ${simulator_json}
   "wasm_bytes": $wasm_bytes,
   "download_bytes": $download_bytes,

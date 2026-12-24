@@ -1,10 +1,80 @@
 -- A new Reports button, no replacement of a stock UI script. This context
 -- also exposes the current seat's own measurements to its gameplay callback.
 if not civvisGame then
-    if ExposedMembers then ExposedMembers.CivvisRivalsObserve = nil end
+    if ExposedMembers then
+        ExposedMembers.CivvisRivalsObserve = nil
+        ExposedMembers.CivvisRivalsBeyond = nil
+        ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = nil, nil
+        ExposedMembers.CivvisRivalsWars = nil
+        ExposedMembers.CivvisRivalsCards = nil
+        ExposedMembers.CivvisRivalsCities = nil
+    end
     return
 end
-if ExposedMembers then ExposedMembers.CivvisRivalsObserve = observe end
+
+-- The technologies a rival still needs past Mars, as far as the tree shows them
+-- to that rival (TechTree.lua:1248, :1423). If the path is hidden, also
+-- return the visible, unfinished Future Era choices separately from the
+-- Information Era branches. Only plain indexes cross into gameplay.
+local function beyond(id)
+    local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
+    -- The live tree names a technology by its hash, the player's calls by its index.
+    for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
+        needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
+    end
+    local function need(index)
+        if seen[index] or techs:HasTech(index) then return end
+        seen[index] = true
+        if not techs:IsTechRevealed(index) then hidden = true return end
+        list[#list+1] = index
+        for _, prereq in ipairs(needs[index] or {}) do need(GameInfo.Technologies[prereq].Index) end
+    end
+    for _, name in ipairs({"TECH_SMART_MATERIALS", "TECH_OFFWORLD_MISSION"}) do
+        local info = GameInfo.Technologies[name]
+        if info and not techs:HasTech(info.Index) then need(info.Index) break end
+    end
+    if hidden then
+        local visible = {}
+        for row in GameInfo.Technologies() do
+            if row.EraType == "ERA_INFORMATION" then
+                need(row.Index)
+            elseif row.EraType == "ERA_FUTURE" and not row.Repeatable
+                and techs:IsTechRevealed(row.Index) and not techs:HasTech(row.Index) then
+                visible[#visible+1] = row.Index
+            end
+        end
+        return list, visible
+    end
+    return list
+end
+-- Whether the civic chooser offers a civic to this rival now (CivicsChooser.lua:68).
+local function civicOpen(id, index)
+    return Players[id]:GetCulture():CanProgress(index)
+end
+-- Whether its present government is one of the last two tiers.
+local function modern(id)
+    local row = GameInfo.Governments[Players[id]:GetCulture():GetCurrentGovernment()]
+    return row ~= nil and (row.Tier == "Tier3" or row.Tier == "Tier4")
+end
+-- The war one rival may declare on another player now, by the check behind the
+-- buttons of the diplomacy screen (DiplomacyStatementSupport.lua:167). The ones
+-- that cost least in the eyes of the world come first.
+local function wars(id, target)
+    local diplo = Players[id]:GetDiplomacy()
+    for _, kind in ipairs({"GOLDEN_AGE_WAR", "HOLY_WAR", "WAR_OF_RETRIBUTION", "IDEOLOGICAL_WAR", "TERRITORIAL_WAR",
+        "FORMAL_WAR", "SURPRISE_WAR"}) do
+        local ok, can = pcall(diplo.IsDiplomaticActionValid, diplo, "DIPLOACTION_DECLARE_" .. kind, target, true)
+        if ok and can == true then return kind end
+    end
+end
+if ExposedMembers then
+    ExposedMembers.CivvisRivalsWars = wars
+    ExposedMembers.CivvisRivalsObserve = observe
+    ExposedMembers.CivvisRivalsBeyond = beyond
+    ExposedMembers.CivvisRivalsCivicOpen, ExposedMembers.CivvisRivalsModern = civicOpen, modern
+    ExposedMembers.CivvisRivalsCards = chooseCards
+    ExposedMembers.CivvisRivalsCities = directCities
+end
 
 local books = {
     {"HolyRoller", "Religion", "Rush a Prophet, establish a second Holy Site, then send Apostles.",
@@ -59,8 +129,8 @@ local reasons = {
     TRADE = "An unused trade route can fund the main plan.",
     FLEET = "The empire is at war and at least half its cities are on the coast.",
     DENY_SPACE = "A rival has reached the Moon or gone farther. Spies can slow the space race.",
-    DENY_FAITH = "Another religion holds at least a third of this empire's cities.",
-    DENY_VOTE = "A known rival is within four points of a diplomatic victory.",
+    DENY_FAITH = "At least one in six cities follows a rival religion.",
+    DENY_VOTE = "A rival this empire has met is within eight points of diplomatic victory.",
     DENY_TOUR = "A rival is drawing visitors close to the known tourism target. Culture raises the bar.",
 }
 
@@ -202,7 +272,7 @@ local function display(direction)
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."
-        or "Playbook guide   /   Create Game → Choose AI")
+        or "Playbook guide   /   Create Game   /   Choose AI")
 end
 
 local function close()

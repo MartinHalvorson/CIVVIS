@@ -135,6 +135,12 @@ overlays, and every other turn-bound surface. A partial update, a state merely
 delivered to a socket, or two published boundaries composited into one visible
 refresh does not satisfy the requirement.
 
+A page may draw a turn in two pictures, its map a refresh before its panels, or a heavy
+one in three, so that the globe keeps moving on a slow computer. All but the last are
+partial updates and count for nothing. The last is the turn's complete frame: it alone
+is acknowledged, and the next turn is asked for after it
+([VIEWER_SMOOTHNESS.md](VIEWER_SMOOTHNESS.md), "A turn in two pictures").
+
 The server enforces the requirement by holding a finished turn until every
 active viewer acknowledges painting that exact snapshot — at **every** pace,
 not only at Lightning. It accepts an acknowledgement only for a snapshot

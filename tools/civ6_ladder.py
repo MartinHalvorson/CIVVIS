@@ -1769,6 +1769,85 @@ def raid_marks(events_path: Path) -> dict | None:
     return raid_reading(events_of(events_path))
 
 
+#: The two halves of the first hundred turns `production_reading` tells apart,
+#: each under its first turn.
+PRODUCTION_SPANS = ((1, 50), (51, 100))
+#: What our Production goes to there. `other` is Traders, Scouts, Spies, the
+#: units of a religion, projects, and a city with nothing on record.
+PRODUCTION_KINDS = ("district", "building", "settler", "builder", "army", "walls", "other")
+WALL_BUILDINGS = frozenset({"BUILDING_WALLS", "BUILDING_CASTLE", "BUILDING_STAR_FORT"})
+UNARMED_UNITS = frozenset({
+    "UNIT_TRADER", "UNIT_SCOUT", "UNIT_SPY", "UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU",
+    "UNIT_ARCHAEOLOGIST", "UNIT_NATURALIST", "UNIT_ROCK_BAND"})
+
+
+def _production_kind(item) -> str:
+    """Which of `PRODUCTION_KINDS` a city's build is. A wonder is a building."""
+    if not isinstance(item, str) or item in UNARMED_UNITS:
+        return "other"
+    if item in ("UNIT_SETTLER", "UNIT_BUILDER"):
+        return item[5:].lower()
+    if item in WALL_BUILDINGS:
+        return "walls"
+    return {"DISTRICT": "district", "BUILDING": "building", "UNIT": "army"}.get(item.split("_")[0], "other")
+
+
+def production_reading(events) -> dict | None:
+    """What our cities' Production went to, as one run's `events` show it (see
+    `production_spent`). `None` when no board says what a city is building."""
+    opening: dict[int, dict] = {}
+    first: dict[tuple, str] = {}
+    last: dict[tuple, str] = {}
+    for event in events:
+        if (not isinstance(event, dict) or event.get("kind") != "state"
+                or not isinstance(event.get("turn"), int) or event["turn"] > PRODUCTION_SPANS[-1][1] + 1):
+            continue
+        opening.setdefault(event["turn"], event)
+        for city in event.get("cities") or []:
+            if isinstance(city, dict) and isinstance(city.get("producing"), str) and city["producing"]:
+                first.setdefault((event["turn"], city.get("id")), city["producing"])
+                last[(event["turn"], city.get("id"))] = city["producing"]
+    if not last:
+        return None
+    spans = {}
+    for start, end in PRODUCTION_SPANS:
+        spent = dict.fromkeys(PRODUCTION_KINDS, 0.0)
+        turns = [turn for turn in opening if start <= turn <= end]
+        for turn in turns:
+            for city in opening[turn].get("cities") or []:
+                if not isinstance(city, dict):
+                    continue
+                made = (city.get("yields") or {}).get("production")
+                made = _readable_rate(made if made is not None else city.get("production"))
+                at = city.get("id")
+                spent[_production_kind(last.get((turn, at)) or first.get((turn + 1, at)))] += made or 0
+        if turns:
+            spans[str(start)] = {"turns": len(turns), **{kind: round(spent[kind]) for kind in PRODUCTION_KINDS}}
+    return spans or None
+
+
+def production_spent(events_path: Path) -> dict | None:
+    """What our cities' Production went to in turns 1 to 50 and 51 to 100: under
+    each half's first turn, the `turns` on record and the Production of each
+    of `PRODUCTION_KINDS`.
+
+    A city's Production of a turn goes to what it had in hand at the end of
+    it: the opening board shows none where an item was finished that turn (one
+    city turn in six), and the order that follows fills it. Gold and Faith
+    purchases are not Production and are not here.
+
+    ⭐ WHY (2026-12-24). Nothing said what a game's Production bought. Over the
+    Deity games of the Science and Religious seats (2026-11-02 to 12-22) our
+    Production a turn at turn 100 told a win from a loss as well as our
+    districts did and better than our cities or science (a median 118 in the
+    wins, 77 in the losses). In turns 51 to 100 the losses put 23% of it into
+    soldiers and walls and the wins 14%. Of 336 such games no rival had
+    invaded by turn 100, set against those that began the span with like
+    Production, the half that put more into them won 11 points less
+    (4 to 19)."""
+    return production_reading(events_of(events_path))
+
+
 #: The wonders that pay Diplomatic Victory points (Statue of Liberty 4,
 #: Mahabodhi Temple 2, Potala Palace 1), by the live game's name for each and
 #: the name `diplo_wonder_marks` files it under.
@@ -2369,7 +2448,7 @@ def policy_tech_reading(events) -> dict | None:
     """The policy cards we had slotted turn by turn, and the turn each tech
     was first ours, as one run's `events` show them: `{"first": turn,
     "last": turn, "techs": {tech: turn}, "policies": {card: [[from, to],
-    ...]}}`.
+    ...]}, "offers": {card: [[from, to], ...]}}`.
 
     ⭐ THE POLICY CARDS AND THE TECHS, PER GAME (operator 2026-12-03: "add
     a graph to civ analytics on policy cards (maybe bucketed to every 5-10
@@ -2387,13 +2466,33 @@ def policy_tech_reading(events) -> dict | None:
     whose boards never carried the slots. `techs` is each tech we had, at
     the first board that lists it: the opening board of the turn after it
     was researched (a civ's starting tech reads as the run's first turn).
-    `first` and `last` are the turns of the run's first and last boards,
-    the span the cards could have been in play. `None` for a log with no
-    board that lists our techs.
+    `first` and `last` are the turns of the run's first and last boards.
+    `None` for a log with no board that lists our techs.
+
+    ⭐ `offers` (2026-12-23) is the turns each card was ours to slot, off the
+    boards' `available_policies`, in the same runs; `None` when no board said.
+    Without it a card was read against every game still being played, and the
+    late cards led because only games going well unlock them: of 19 cards
+    clearly over par at Deity, one still was against the games that could
+    have slotted it.
     """
     techs: dict = {}
     cards: dict = {}
-    carded = False
+    offers: dict = {}
+    carded = offered = False
+
+    def seen(runs_of: dict, names: list, turn: int, before: int | None) -> None:
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            runs = runs_of.setdefault(name, [])
+            if runs and runs[-1][1] >= turn:
+                continue  # already counted this turn (or a reload replaying it)
+            if runs and before is not None and runs[-1][1] >= before:
+                runs[-1][1] = turn
+            else:
+                runs.append([turn, turn])
+
     first = last = None
     for event in events:
         if not isinstance(event, dict) or event.get("kind") != "state":
@@ -2407,20 +2506,12 @@ def policy_tech_reading(events) -> dict | None:
         for tech in event["techs"]:
             if isinstance(tech, str) and tech not in techs:
                 techs[tech] = turn
-        slotted = event.get("policies")
-        if not isinstance(slotted, list):
-            continue
-        carded = True
-        for card in slotted:
-            if not isinstance(card, str):
-                continue
-            runs = cards.setdefault(card, [])
-            if runs and runs[-1][1] >= turn:
-                continue  # already in play this turn (or a reload replaying it)
-            if runs and before is not None and runs[-1][1] >= before:
-                runs[-1][1] = turn
-            else:
-                runs.append([turn, turn])
+        if isinstance(event.get("policies"), list):
+            carded = True
+            seen(cards, event["policies"], turn, before)
+        if isinstance(event.get("available_policies"), list):
+            offered = True
+            seen(offers, event["available_policies"], turn, before)
     if first is None:
         return None
     return {
@@ -2428,6 +2519,7 @@ def policy_tech_reading(events) -> dict | None:
         "last": last,
         "techs": techs,
         "policies": {card: cards[card] for card in sorted(cards)} if carded else None,
+        "offers": {card: offers[card] for card in sorted(offers)} if offered else None,
     }
 
 
@@ -2482,6 +2574,9 @@ SUMMARY_MARKS = (
     # The wonders that pay Diplomatic Victory points: offered, started, built
     # (`beta/civs_page.py`'s chart of the Statue of Liberty).
     ("diplo_wonder_marks", diplo_wonder_marks),
+    # What our cities' Production went to in each half of the first hundred
+    # turns (`beta/civs_page.py`'s chart of what it buys).
+    ("production_spent", production_spent),
 )
 
 
@@ -3829,8 +3924,9 @@ def result_entry(summary: dict) -> dict:
 #: The readings of a run's clock a result line carries, as the summary's
 #: `timing` names them: the whole run, the launch and setup of the game, and
 #: the play. What is left of the whole is the ending (the hold on the final
-#: screen, the quit, the summary).
-RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds")
+#: screen, the quit, the summary). The last is no time: how busy the computer
+#: was (`civ6_play.run_load`).
+RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds", "load")
 
 
 def run_seconds(timing) -> dict:

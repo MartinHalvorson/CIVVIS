@@ -3398,11 +3398,11 @@ class ResultRowTests(unittest.TestCase):
         # from before the clock keeps the line it had, key for key.
         timed = summary("civvis-1", won=True, started_utc="2026-11-24T15:00:35Z",
                         timing={"seconds": 756.4, "setup_seconds": 48.2,
-                                "play_seconds": 680.1, "end_seconds": 28.1})
+                                "play_seconds": 680.1, "end_seconds": 28.1, "load": 0.9})
         for project in (civ6_ladder.entry_from, civ6_ladder.result_entry):
             row = civ6_ladder.result_row(project(timed))
-            self.assertEqual((row["seconds"], row["setup_seconds"], row["play_seconds"]),
-                             (756.4, 48.2, 680.1), project.__name__)
+            self.assertEqual((row["seconds"], row["setup_seconds"], row["play_seconds"], row["load"]),
+                             (756.4, 48.2, 680.1, 0.9), project.__name__)
             self.assertNotIn("end_seconds", row)
             plain = civ6_ladder.result_row(project(summary("civvis-1", won=True)))
             self.assertEqual(set(row) - set(plain), set(civ6_ladder.RUN_SECONDS))
@@ -4428,6 +4428,34 @@ class TheProgressMarksGradeAGameWithoutAWin(unittest.TestCase):
                 "first": 100, "last": 100, "declared": 0, "first_declared": None,
                 "pillages": 0, "war_turns": 0, "edge_turns": 0, "soft": 0})
 
+    def test_production_goes_to_what_a_city_had_in_hand_at_the_end_of_the_turn(self):
+        def city(number, producing, made, **extra):
+            return {"id": number, "producing": producing, "yields": {"production": made}, **extra}
+
+        spent = self._read(civ6_ladder.production_spent, [
+            self._board(50, cities=[city(1, "UNIT_SETTLER", 10.4)]),
+            # Its Settler is done: what the turn's later board shows it was
+            # given is where the turn's Production goes.
+            self._board(51, cities=[city(1, None, 10), city(2, "DISTRICT_CAMPUS", 5)]),
+            self._board(51, frame=1, cities=[city(1, "UNIT_ARCHER", 11), city(2, "DISTRICT_CAMPUS", 5)]),
+            # And where no later board shows it, the next turn's does.
+            self._board(52, cities=[city(1, "", 12), city(2, "BUILDING_WALLS", 5)]),
+            self._board(53, cities=[city(1, "BUILDING_LIBRARY", 12), city(2, "UNIT_TRADER", 5)]),
+            # A board from a mod with no yields a city has its Production.
+            self._board(100, cities=[{"id": 1, "producing": "UNIT_BUILDER", "production": 20}, city(2, "PROJECT_X", -1)]),
+            # Past the span: turn 101 only names what turn 100 left open.
+            self._board(101, cities=[city(1, "UNIT_TANK", 90)]),
+        ])
+        none = dict.fromkeys(civ6_ladder.PRODUCTION_KINDS, 0)
+        self.assertEqual(spent, {
+            "1": {"turns": 1, **none, "settler": 10},
+            "51": {"turns": 4, **none, "army": 10, "district": 5, "building": 24, "walls": 5, "builder": 20, "other": 5}})
+        kind = civ6_ladder._production_kind
+        self.assertEqual([kind(item) for item in ("DISTRICT_AQUEDUCT", "BUILDING_PYRAMIDS", "BUILDING_CASTLE", "UNIT_SCOUT", "UNIT_KNIGHT", None)],
+                         ["district", "building", "walls", "other", "army", "other"])
+        self.assertIsNone(civ6_ladder.production_reading([self._board(60)]))
+        self.assertIn(("production_spent", civ6_ladder.production_spent), civ6_ladder.SUMMARY_MARKS)
+
     def test_diplo_wonders_date_the_offer_the_start_and_the_build(self):
         statue, mahabodhi = "BUILDING_STATUE_LIBERTY", "BUILDING_MAHABODHI_TEMPLE"
 
@@ -4947,10 +4975,12 @@ class TheSummaryCarriesThePolicyCardsAndTechs(unittest.TestCase):
     run's summary; this is how they are read off the boards."""
 
     @staticmethod
-    def _board(turn, techs, policies=None, frame=0):
+    def _board(turn, techs, policies=None, frame=0, offered=None):
         board = {"kind": "state", "turn": turn, "frame": frame, "techs": techs,
-                 # A rival's techs and the cards on offer are not ours.
-                 "rivals": [{"techs": ["TECH_SAILING"]}], "available_policies": ["POLICY_SURVEY"]}
+                 # A rival's techs are not ours.
+                 "rivals": [{"techs": ["TECH_SAILING"]}]}
+        if offered is not None:
+            board["available_policies"] = offered
         if policies is not None:
             board["policies"] = policies
         return board
@@ -4983,11 +5013,23 @@ class TheSummaryCarriesThePolicyCardsAndTechs(unittest.TestCase):
                 "POLICY_GOD_KING": [[9, 10], [14, 14]],
                 "POLICY_URBAN_PLANNING": [[13, 13]],
             },
+            "offers": None,
         })
+
+    def test_a_card_on_offer_is_a_run_of_turns_too(self):
+        reading = civ6_ladder.policy_tech_reading([
+            self._board(1, [], [], offered=[]),
+            self._board(9, [], ["POLICY_SURVEY"], offered=["POLICY_SURVEY", "POLICY_AGOGE"]),
+            self._board(12, [], ["POLICY_SURVEY"], offered=["POLICY_SURVEY", "POLICY_AGOGE"]),
+            # Its upgrade came: Agoge is on offer no more.
+            self._board(13, [], ["POLICY_SURVEY"], offered=["POLICY_SURVEY"]),
+        ])
+        self.assertEqual(reading["policies"], {"POLICY_SURVEY": [[9, 13]]})
+        self.assertEqual(reading["offers"], {"POLICY_AGOGE": [[9, 12]], "POLICY_SURVEY": [[9, 13]]})
 
     def test_boards_without_the_slots_read_no_cards_and_no_boards_nothing(self):
         reading = civ6_ladder.policy_tech_reading([self._board(3, ["TECH_POTTERY"])])
-        self.assertEqual(reading, {"first": 3, "last": 3, "techs": {"TECH_POTTERY": 3}, "policies": None})
+        self.assertEqual(reading, {"first": 3, "last": 3, "techs": {"TECH_POTTERY": 3}, "policies": None, "offers": None})
         self.assertIsNone(civ6_ladder.policy_tech_reading([{"kind": "found", "turn": 1}, {"kind": "state", "turn": 2}]))
 
     def test_every_summary_carries_it_and_the_ladder_row_does_not(self):
@@ -4995,11 +5037,12 @@ class TheSummaryCarriesThePolicyCardsAndTechs(unittest.TestCase):
             path = Path(tmp) / "events.jsonl"
             path.write_text("".join(json.dumps(record) + "\n" for record in [
                 self._board(1, [], []),
-                self._board(2, ["TECH_MINING"], ["POLICY_DISCIPLINE"]),
+                self._board(2, ["TECH_MINING"], ["POLICY_DISCIPLINE"], offered=["POLICY_DISCIPLINE"]),
             ]), encoding="utf-8")
             marks = civ6_ladder.progress_marks(path)
         self.assertEqual(marks["policy_tech_marks"], {
-            "first": 1, "last": 2, "techs": {"TECH_MINING": 2}, "policies": {"POLICY_DISCIPLINE": [[2, 2]]}})
+            "first": 1, "last": 2, "techs": {"TECH_MINING": 2}, "policies": {"POLICY_DISCIPLINE": [[2, 2]]},
+            "offers": {"POLICY_DISCIPLINE": [[2, 2]]}})
         self.assertIn(("policy_tech_marks", civ6_ladder.policy_tech_marks), civ6_ladder.SUMMARY_MARKS)
         self.assertNotIn("policy_tech_marks", dict(civ6_ladder.PROGRESS_MARKS))
         self.assertNotIn("policy_tech_marks", civ6_ladder.entry_from({"tag": "civvis-s", "policy_tech_marks": {"first": 1}}))

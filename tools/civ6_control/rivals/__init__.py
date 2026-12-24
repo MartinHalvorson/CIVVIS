@@ -12,7 +12,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path
 
 from civ6_control import install
-from . import priorities
+from . import levers, priorities  # noqa: F401 (levers: read as rivals.levers)
 
 SOURCE = Path(__file__).resolve().parent
 DATA = SOURCE.parents[2] / "data"
@@ -105,15 +105,17 @@ def files() -> dict[str, str]:
         pace,
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
-        source("Plan.lua"), source("Observe.lua"), source("CivvisRivals.lua"),
+        source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
+        source("Coalition.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),
         "CivvisSetup.sql": source("CivvisSetup.sql"),
         "CivvisPriorities.sql": priorities.sql(),
+        "CivvisVotes.sql": source("CivvisVotes.sql"),
         "CivvisRivals.lua": game,
         "CivvisReport.xml": source("CivvisReport.xml"),
-        "CivvisReport.lua": pace + source("Observe.lua") + source("CivvisReport.lua"),
+        "CivvisReport.lua": pace + source("Observe.lua") + source("Governments.lua") + source("Cards.lua") + source("Cities.lua") + source("CivvisReport.lua"),
     }
     # Which build a game played, read back from inside it by the strength test.
     # Hashed before the line is added: a file cannot hold its own digest.
@@ -130,7 +132,7 @@ def files() -> dict[str, str]:
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
-                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities)"), "CivvisTrial"))
+                (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 
 
 def trial_names(text: str) -> str:

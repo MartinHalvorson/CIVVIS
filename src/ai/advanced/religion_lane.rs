@@ -70,7 +70,7 @@ impl AdvancedAi {
         let best_site = city_ids
             .iter()
             .flat_map(|cid| g.district_sites(*cid, crate::name!("holy_site")))
-            .map(|pos| g.district_site_yields(crate::name!("holy_site"), pos).faith)
+            .map(|pos| g.district_yields(crate::name!("holy_site"), pos).faith)
             .max_by(f64::total_cmp);
         if !has_holy_site && !holy_site_planned && best_site.is_none() {
             return None;
@@ -234,9 +234,26 @@ impl AdvancedAi {
     /// beeline and the 2026-09-01 deployment screen showed the race cutting
     /// its Science wins from 12/16 to 3/16 when it pulled that lane into
     /// Astrology, Holy Sites, and Prophet patronage.
-    pub(super) fn prophet_race_enabled_for(&self, target: Option<VictoryTarget>) -> bool {
+    pub(super) fn prophet_race_enabled_for(&self, g: &Game, target: Option<VictoryTarget>) -> bool {
         self.rival_races_for_the_prophet
             || (self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science))
+            || self.diplomat_needs_a_religion(g, target)
+    }
+
+    /// Whether a seat racing for Diplomacy enters the Prophet race for the
+    /// Mahabodhi Temple, which only a founder may build. It does in a lobby
+    /// Diplomacy settles (`BasicAi::diplomacy_settles_the_game`), under
+    /// `diplo-seat-wonder-claim`, the gene that builds the Temple.
+    ///
+    /// Everyone there ends near 17 of the 20 points, so the wonders decide
+    /// which session of the Congress wins the game: the Statue of Liberty
+    /// alone won 54 in 100 games, with the Temple beside it 86. Over 1,800
+    /// games of the default genome, half the seats racing, the race gained
+    /// 3.1 points of win rate (standard error 0.9) and lost no more cities.
+    fn diplomat_needs_a_religion(&self, g: &Game, target: Option<VictoryTarget>) -> bool {
+        self.diplo_seat_wonder_claim
+            && target == Some(VictoryTarget::Diplomacy)
+            && BasicAi::diplomacy_settles_the_game(g)
     }
 
     /// A Domination or Score seat enters a secondary Prophet race to avoid
@@ -262,7 +279,7 @@ impl AdvancedAi {
         target: Option<VictoryTarget>,
     ) -> bool {
         Self::prophet_race_matches_victories(g, target)
-            && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
+            && (self.prophet_race_enabled_for(g, target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
             && self.religious_opening_viable(g, pid)
     }
@@ -301,7 +318,7 @@ impl AdvancedAi {
                     if district != "holy_site" {
                         continue;
                     }
-                    let faith = g.district_site_yields(crate::name!("holy_site"), pos).faith;
+                    let faith = g.district_yields(crate::name!("holy_site"), pos).faith;
                     if best
                         .map(|old| {
                             faith > old.0 || (faith == old.0 && (*cid, pos) > (old.1, old.2))

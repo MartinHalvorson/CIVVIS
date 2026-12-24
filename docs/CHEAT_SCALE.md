@@ -14,15 +14,15 @@ seat, and in the real game a CIVVIS seat or a row Civ VI's own AI plays.
 
 ## What each level hands an AI
 
-| Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Free Eurekas and Inspirations each era | Extra Warriors | Builders | Extra Settlers |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| 0 | Lv 4 Prince | none | none | none | 0 | 0 | 0 | 0 | 0 |
-| 1 | Lv 5 King | +8% | +20% | +10% | 0 | 1 | 1 | 1 | 0 |
-| 2 | Lv 6 Emperor | +16% | +40% | +20% | +1 | 2 | 2 | 1 | 1 |
-| 3 | Lv 7 Immortal | +24% | +60% | +30% | +2 | 3 | 3 | 2 | 1 |
-| 4 | Lv 8 Deity | +32% | +80% | +40% | +4 | 4 | 4 | 2 | 2 |
-| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 5 | 3 | 2 |
-| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 6 | 3 | 3 |
+| Level | Name | Science, Culture, Faith | Production, Gold | Unit XP | Combat Strength | Extra Warriors | Builders | Extra Settlers |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 0 | Lv 4 Prince | none | none | none | 0 | 0 | 0 | 0 |
+| 1 | Lv 5 King | +8% | +20% | +10% | +1 | 1 | 1 | 0 |
+| 2 | Lv 6 Emperor | +16% | +40% | +20% | +2 | 2 | 1 | 1 |
+| 3 | Lv 7 Immortal | +24% | +60% | +30% | +3 | 3 | 2 | 1 |
+| 4 | Lv 8 Deity | +32% | +80% | +40% | +4 | 4 | 2 | 2 |
+| 5 | Lv 9 | +40% | +100% | +50% | +5 | 5 | 3 | 2 |
+| 6 | Lv 10 | +48% | +120% | +60% | +6 | 6 | 3 | 3 |
 
 Levels 0 to 4 are the game's own rungs, audited row by row against the
 shipped database ([FIDELITY.md](FIDELITY.md), "The difficulty ladder, table by
@@ -31,7 +31,7 @@ table"). Food is never handicapped.
 Levels 5 and 6 are not in the game: it ships no difficulty past Deity. They
 are the same shipped amounts carried one and two steps on:
 
-- The yields, XP and era boosts are `LinearScaleFromDefaultHandicap` in the
+- The yields and XP are `LinearScaleFromDefaultHandicap` in the
   game's `Leaders.xml`: one fixed amount a step, so a ninth and tenth level
   are the same formula read two steps further.
 - Combat Strength goes up 1 a step from Deity's 4. That 4 is what the game's
@@ -56,7 +56,7 @@ with the game's own difficulty.
 
 `GameOptions::seat_cheat_levels` deals a major seat its own level. That level
 is then the whole of the seat's handicap (yields, Combat Strength, XP, start
-units, era boosts), whatever the game's difficulty gives the other seats and
+units), whatever the game's difficulty gives the other seats and
 whoever plays the seat. A seat that is not dealt one plays the game's rung as
 before, so nothing changes for a table that deals none.
 
@@ -223,7 +223,7 @@ also join each other's wars):
 | Part | Set from |
 | --- | --- |
 | Army: a chair short of the live army upgrades, buys and trains soldiers (`rival_army`) | the live rivals' mean army by turn, 33 games |
-| Assaults on our cities (`RHAI_RATES`) | 35 live games; odds x2.5, so that as many strikes land as live |
+| Land assaults on our cities (`RHAI_RATES`) | 35 live games, assault odds ×2.5 |
 | Advance on our cities | x1.6: 2.1 soldiers a rival within 3 tiles on a war turn, live 2.06 |
 | Joint wars: 35% to join a war just opened on us (`JOINS`) | 1.48 rivals at war with us on a live war turn, 1.15 before |
 | +3 Combat Strength | RHAI's extra level of Diplomatic Visibility |
@@ -249,6 +249,339 @@ of 12-20..22 against RHAI v5.222:
 Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
 64% is good to about 8 points either way.
 
-Still off: the chairs hold about half as many cities as live rivals from turn 50
-and make over half again as much Science, sail no ships at our cities (22% of
-the live strikes on them), and win too late.
+The chairs hold about half as many cities as live rivals from turn 50,
+make over half again as much Science and win too late. **Ships account for
+too few of their attacks on cities.** Use this field with care
+when judging coastal settlements, fleets or garrisons.
+
+Count each attack by another major on one of our city centers, including
+repeat shots. Through turn 100 the 35 live games had 12.9 attacks per game
+by land and air combined. The two simulator samples had 25.9 and 31.8. All three
+samples used six players, Small Continents and Online speed at Deity.
+
+| Sample | Naval attacks / all attacks through turn 100 | Games with one by turn 100 | Naval attacks / all attacks over the game |
+| --- | ---: | ---: | ---: |
+| Live RHAI v5, Dec 20–22 | 122 / 574 | 17 / 35 | 434 / 1,226 |
+| Religion, Diplomacy off, seeds 87427000–29 | 19 / 796 | 2 / 30 | 19 / 1,187 |
+| Science, Diplomacy and Religion off, seeds 87362000–29 | 23 / 978 | 5 / 30 | 44 / 1,665 |
+
+The two simulator samples use different maps and victory settings. Their
+counts describe the field and do not estimate the effect of a target.
+The full-game totals also depend on when a game ends.
+
+In the measured seat's `chair_tactics`, sum both elements of each
+`naval share of city strikes` pair across games before dividing. The first
+counts attacks by sea units and the second counts attacks with a known
+domain. The keys ending in `through turn 60` and `through turn 100` include
+the named turn. Check `city strikes with known domain` for coverage. A unit
+created and lost within one turn can leave only its ID in the log. The
+older land-unit measures still use their own visibility and war filters.
+
+### `--rival-mod rhai-5-moods`: rivals whose wars follow what they think of us
+
+**Use this field for a rule about friendship, delegations or deterrence, not for
+early defence** (2026-12-23). Its first war comes too late; `rhai-5-live` times
+that better. In the two fields above a denouncement moves a rival's war odds by
+x1.27, no rival ever denounces our seat, and friendships are dealt by turn
+whatever our seat does. `rhai-5-moods` is `rhai-5-live` with those three
+replaced. It takes the same flags, but `--rival-war-pace 100`: 100 is the live
+rate here.
+
+| Part | Set from (six-player RHAI v5 games of 2026-12-20..22) |
+| --- | --- |
+| Opinion: a drawn part, plus Delegation +3, Embassy +5, Open Borders +3, friendship +8 | the live opinion by turns since contact; its shape at contact from 227 contacts |
+| Contact: 31% to turn 30, then 69%, leave our seat time for a Delegation and an ask (`WINDOW`) | our Delegation stood within three turns of 17 of 54 contacts, then 119 of 173 |
+| States: Neutral, Friendly, Unfriendly, Denounced, friend (`next_mood`) | the live chance per turn of each change, by opinion |
+| Answer to our friendship ask, by state and turn (`accepts`) | 170 answers; no Neutral rival said yes before turn 46 (0 of 20) |
+| War odds: a denouncer x2.2 an Unfriendly rival, a friend none (`turn_chance`) | 116 first declarations in 10,214 rival-turns, Emperor to Deity |
+| Joint wars: Unfriendly 10.7%, Denounced 17%, a friend never (`joins`) | rivals that declared on the turn another did |
+
+Each rival writes its state where the live bridge does
+(`Player::observed_diplomatic_state`), and the seat's planning view carries it.
+The friendship, delegation, garrison and wall rules that wait for that reading
+run here; on every other simulated board they are idle.
+
+Deity, 6p Continents, the live seat's genome, 100 fresh maps (seeds 906200000+)
+an arm, against 34 live Deity games, 27 of which the fit used:
+
+| | Live | `rhai-5-live` | `rhai-5-moods` |
+| --- | ---: | ---: | ---: |
+| Wars per 100 rival-turns met and at peace, t1-30 / 31-60 / 61-100 | 2.0 / 2.2 / 1.4 | 14.5 / 3.6 / 2.3 | 1.9 / 1.9 / 1.2 |
+| Denounced over Unfriendly, to turn 100 (95% range) | 2.2 (1.3-3.8) | none denounce | 1.7 (1.2-2.5) |
+| Wars opened by a declared friend, to turn 100 | 0 of 233 | 0 | 2 of 3,534 |
+| Wars on our seat by turn 100 | 1.97 | 2.39 | 1.57 |
+| Median first war | t47 | t44 | t64 |
+| Cities lost by turn 100 | 1.85 | 1.53 | 1.54 |
+| Seat alive at turn 100 | 67% | 69% | 73% |
+| Eliminated in the end | 59% | 78% | 63% |
+
+Against only the live games held back from the fit:
+
+| | Live Deity (7) | Live Emperor+ (16) | `rhai-5-live` | `rhai-5-moods` |
+| --- | ---: | ---: | ---: | ---: |
+| At war by turn 45 | 71% | 56% | 53% | 20% |
+| At war by turn 60 | 86% | 75% | 63% | 45% |
+| Median first war | t36 | t41 | t44 | t64 |
+| Wars on our seat by turn 100 | 2.29 | 1.81 | 2.39 | 1.57 |
+| Cities lost by turn 100 | 2.29 | 1.69 | 1.53 | 1.54 |
+
+The seven Deity games are among the 16. The first three rows put `rhai-5-moods`
+outside the 95% range of both live groups, and `rhai-5-live` inside it; the last
+two rows separate neither field from live.
+
+`friendship-asks-the-neutral` on and off, the same 40 maps: friends within three
+turns of 37 of 151 contacts and 7 of 142 (25% and 5%). Live with it on: 14 of 72
+(19%); off: 4% in the games fitted, 11% in those held back.
+
+Still off:
+
+- The first war comes 17 turns late against all 34 games and 24 to 28 against
+  those held back, and there are fewer by turn 100. Our seat meets about half as
+  many rivals before turn 30 as it does live, and more of them befriend it.
+- Too many friends: 22% of rival-turns in t31-60 and 37% in t61-100. The live
+  games where our seat asks Neutral rivals had 4% and 20% (18 games).
+- The chairs stand closer when they declare: 5 or more fighters in sight of one
+  of our cities at 41% of starts, live 13%. RHAI's gathering for ten turns near
+  one city is not modelled; the soldiers a chair has near us stand for it.
+- No Gold gifts, first impressions by leader, agendas or grievances. A drawn
+  opinion stands for them, so conduct that angers RHAI does not anger a chair.
+- Whether RHAI itself would answer a new rule this way is not shown here. Only a
+  live game shows that.
+
+### `--rival-lanes` and `--rival-no-era-boosts`: rivals that also win on Culture
+
+**Use this field to test victory timing and rival openings** (2026-12-23).
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-pace --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
+  --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
+  --rival-rung -1 --rival-no-era-boosts \
+  --rival-lanes culture:40,science:50,own-choice:10
+```
+
+**No rival gets free boosts any more** (2026-12-23). Until then the engine gave
+every AI above Prince 1 to 4 free Eurekas and as many Inspirations at each new
+era. That is a base game rule that both expansions remove. The rows are gone
+from `data/difficulties.json` and `data/cheat_scale.json`, so every field below
+plays as if `--rival-no-era-boosts` were given: the switch is still there and has
+nothing left to take away. **A King or higher result from an older build that did
+not pass it is not comparable with a newer one**, in any field: `oldguard`,
+`rhai-5`, `rhai-5-live`, `rhai-5-moods` or all seats alike. That covers the
+`oldguard` and `rhai-5` columns below and the tables above. Prince games are the
+same as before.
+
+**Keep passing the flag with `--handicap rivals`.** A file records the flag, not
+the data it was played on. So a new file without it would merge with an old file
+whose rivals had the boosts, and is refused beside an old file played with the
+flag, which it matches.
+
+Live RHAI v5 wins about as often on Culture as on Science. The fields above win
+on Science nine times in ten, for two reasons:
+
+- **Few chairs try.** About one chair in ten draws Culture (`LIVE_IMMORTAL_LANES`,
+  fitted before RHAI v5). `--rival-lanes` states the mix. It needs `--rivals
+  firaxis-faithful` and refuses a victory the lobby has closed.
+- **The bar was too high.** The free boosts fell on techs and civics of any era,
+  and an Inspiration credits 40% of its civic's cost to lifetime Culture. The
+  chairs held two to three times the live rivals' home tourists for the Culture
+  they earned, and a Culture victory has to pass the largest of those. They are
+  the base game's `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`, and the expansions
+  delete both attachments (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136`).
+  RHAI does not restore them.
+
+**Check the first turn.** The row's `rival_target` records the draw. Compare
+it with `victory_portfolio.trace[0].primary` to see what the chair actually
+played. A Culture draw from `--rival-lanes` now skips the automatic Deity
+switch to Science. The measured player, `own-choice` and fields without
+`--rival-lanes` keep their ordinary decisions. A rival can still change
+course in response to the board.
+
+**Earlier calibration (#8684).** In the 60 fresh games below, 39 Deity
+rivals drew Culture. All 39 opened on Science. On Emperor and Immortal all
+74 Culture draws opened on Culture. Those two difficulties accounted for
+all 20 Culture wins among the 35 Culture or Science finishes with our seat
+alive. On Deity all 20 games ended in Science, six with our seat alive.
+Use the earlier build to reproduce these historical comparisons. Check
+the finish mix by difficulty when using a newer build.
+
+On the same 48 maps the rivals won on Culture 5 times with neither switch, 8
+without the boosts, 13 with the lanes (45:45:10) and 18 with both.
+`--rival-rung -1` then sets the date: without it both victories come about ten
+turns early.
+
+Six players, a Religion seat on the live rule list, Emperor, Immortal and Deity
+in equal parts, against live Emperor+ games of 12-15..22. Rival wins are counted
+while our seat lives, since a live game ends with it:
+
+| | Live, all (81 games) | Live, not fitted to (32) | `oldguard` (60) | `rhai-5` (150) | This field, tuned maps (60) | This field, fresh maps (60) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Rival win turn, quartiles | 149 / 160 / 175 | 154 / 166 / 176 | 194 / 206 / 224 | 144 / 155 / 168 | 153 / 163 / 182 | 154 / 162 / 175 |
+| Culture among Culture and Science wins | 14 of 28 | 4 of 8 | 0 of 9 | 12 of 77 | 17 of 38 | 20 of 35 |
+| Rivals' mean Science at turn 100 | 129 | 127 | 87 | 159 | 122 | 121 |
+| Rivals' mean Culture at turn 100 | 129 | 121 | 91 | 148 | 133 | 129 |
+| Most home tourists at turn 150 | 328 | 320 | 237 | 373 | 287 | 267 |
+| Most techs at turn 150 | 66 | 67 | 53 | 68 | 63 | 62 |
+| Our seat wins | 4 (5%) | 2 (6%) | 46 (77%) | 0 | 0 | 0 |
+| Our seat eliminated | 57% | 66% | 7% | 48% | 37% | 42% |
+
+Tuned on seeds 77100000+ and 84100000+, confirmed on 84200000+. "Not fitted to"
+is the live games of 12-22 and of before 12-20: the targets were set on those of
+12-20..21, but the later ones had been looked at when the rung was picked, so the
+fresh maps are the stricter test.
+
+**What it is not for.**
+
+- **Survival, armies and wars.** Our seat dies too late: 9% of seats are gone by
+  turn 125, live 37%. Use `rhai-5-live` with the same two switches and no
+  `--rival-rung`: 47% gone by turn 125, rivals winning at 155 / 164 / 174, on
+  Culture 30 times in 93. The war pace of 1500 also opens too many wars on a
+  Deity seat before turn 60 (1.35 a game, live 0.88); 500 leaves the rivals' win
+  turns where they are, but then only 22% of seats are eliminated.
+- **The Statue of Liberty, and Diplomatic win rates,** unless you add
+  `--rival-statue 70:90-138` (next section). Without it a faithful chair never
+  builds the Statue (`rivals_leave_the_statue`, fitted to the Firaxis AI). Live
+  RHAI finished it in 21 of 37 Immortal and Deity games.
+- **How rivals answer our diplomacy.** The chairs play our strategy, not RHAI's.
+- **Win rates on a Religion seat.** It won 0 of 120 here and 1 of 30 live, so a
+  win count cannot tell two rules apart.
+
+The other two lanes, 48 games each with every victory on: a Science seat won 11,
+all Diplomatic (live 2 of 17, both Diplomatic; 2 of 48 on `rhai-5-live` with the
+two switches), and a Diplomatic seat 8. To compare two rules, score our techs as a
+share of the leading rival's at turn 125, 0 for a seat already eliminated: 100
+paired maps show a 5-point difference four times in five. Wins need about 600.
+
+The chairs also hold about eight cities at turn 125 where live rivals hold
+thirteen. Like the other fields but `rhai-5-live`, this one plays the defaults of
+the day, so check the turns again after a publication moves many of them.
+
+Neither switch changes a game that does not name it: 6 games on a build of the
+base commit gave the same 36 rows. The standing tournament passes neither, and
+its Prince games never granted era boosts.
+
+#### `--rival-statue`: rivals that also build the Statue of Liberty
+
+**Add this to test anything about the Statue or a Diplomatic victory**
+(2026-12-23).
+
+```
+  --rival-statue 70:90-138
+```
+
+In 70% of games the chairs may build the Statue from a turn drawn evenly from 90
+to 138. In the rest they leave it to our seat, as they do without the flag. The
+turn is the same for every chair of a game. From then on each chair decides for
+itself, and the first of them finishes about 9 turns later (quartiles 7 and 13).
+The setting is `PCT:FROM-TO`, works with `--rivals firaxis-faithful` or
+`oldguard` under `--handicap rivals`, and leaves the chairs' answers to Aid
+Requests alone.
+
+A chair that is free from the start finishes far too early (median t101 in 20
+games), because it plays our own Statue rules. The drawn turn is what sets the
+date.
+
+Share of games in which a rival has finished it. A game stops counting when it
+ends, when our seat is eliminated or when our seat finishes the Statue first.
+Six players, Immortal and Deity, games that reach turn 100:
+
+| By turn | Live RHAI v5 (42 games) | `70:90-138` (160 maps) | `85:90-138` (160 maps) |
+| --- | ---: | ---: | ---: |
+| 110 | 10% | 15% | 17% |
+| 120 | 24% | 30% | 35% |
+| 130 | 46% | 44% | 53% |
+| 140 | 64% | 66% | 79% |
+| 150 | 70% | 76% | 90% |
+
+**The 70 has not been checked on games it was not fitted to.** `85:90-138` was
+fitted first, to 22 live games of 12-20, and tested on the 20 others (12-16, 12-21
+and 12-22). It was inside their 95% range at turns 120, 130 and 140 and outside at
+150: 90% against a live 50%, whose range ends at 84%. The share was then refitted
+to all 42 games. The draw is one number per seed, so a lower share is a subset of
+the same games, and both columns come from one set of 160. The live column is good to about 17 points either way at turn 130.
+Compare it with new live games before you lean on the share.
+
+- **Fitted at Immortal and Deity only.** Live RHAI is later at lower levels: the
+  median finish is t134 at Emperor (9 of 14 games), t157 at King (9 of 12) and
+  t177 at Prince (8 of 11). The same setting there builds it too early.
+- **Not for the stock AI.** No rival built it in 73 live Deity games against the
+  Firaxis AI. Leave the flag off with `oldguard` unless you mean RHAI.
+- **Fitted on the RHAI-lanes field above.** The first chair has both the Harbor
+  and Civil Engineering at a median turn 84, before most draws, so the draw sets
+  the date. In a field with weaker chairs, print `statue_built_turn` on the
+  `rival` rows and check the dates again.
+- **A Statue that lands on the turn that ends the game** leaves
+  `statue_built_turn` empty. Read `statue_of_liberty` (`ours` or `rival`) as well.
+
+#### `--rival-contests-diplomacy`: rivals that fight a Diplomatic win
+
+**Add this to test anything about a Diplomatic victory against the CIVVIS
+opponents** (2026-12-23). Since #9035 the live opponents do three things, and
+with the flag the chairs do them too:
+
+- **World Leader.** Every chair behind the leader votes to take two points from
+  it, in every session, with 2 votes to turn 120 (Online), 4 to turn 140 and 7
+  after. Live, five rivals cast 10, 19 and 37 votes at t111, t131 and t151.
+- **The Statue of Liberty.** Once another major holds eight points, and more
+  than the chair does, the chair may build it.
+- **Aid Requests.** From twelve points it answers every one.
+
+On 48 paired Russia maps (Deity, Religion target, every victory on) our seat won
+28 games without the flag, all Diplomatic, and 3 with it, all Religious. A rival
+held the Statue in 47 of the 48.
+
+**Its limits.** The votes are fitted to one live Deity game
+(`civvis-20261224T030320Z`). That seat reached 19 points and lost to a rival's
+launch at t155; the simulated one ends on 13 at the median, so the field may be
+harsher than the live one. Read the flag again when more games are in.
+
+#### A second check for the size of Deity rival economies
+
+The field above still gives rivals too few cities after #8813. To check
+whether a conclusion about the economy holds against larger empires, run
+the same maps again with these rival options. Omit `--rival-pace`, lower
+the yield bonus one more level and draw one Culture rival on average.
+
+```
+gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
+  --rival-host-tactics --rival-mod rhai-5 --rival-war-pace 1500 \
+  --rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175 \
+  --rival-rung -2 --rival-no-era-boosts \
+  --rival-lanes culture:20,science:70,own-choice:10
+```
+
+At `601bb87877` I checked the combination on 120 initial maps, then kept
+it fixed for 120 separate maps. Each row below uses 60 of the separate maps
+and compares the field above with this second check. The reference is 35
+Online Deity games against RHAI v5 from December 20–22, 2026.
+
+| Target | Mean rival cities at 100 | Economy error | Rival finish turn | Culture finishes | CPU time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Live, known rivals | 12.46 | — | 158 | 4/11 | — |
+| Science | 6.79 → 9.51 | 23.77% → 7.62% | 146.5 → 154 | 26/38 → 20/38 | +9.9% |
+| Religion | 6.73 → 9.61 | 24.61% → 7.82% | 152 → 151 | 23/39 → 20/36 | +8.9% |
+
+For cities, population, Production, Science and Culture, average living
+rivals within each game, then average games. Economy error is the mean of
+the ten absolute percentage differences from the live means at turns 50 and
+100. The live side had known rivals in 33 and 24 games respectively. The
+simulation sees every living opponent. CPU deltas are geometric means of
+paired ratios on a shared machine.
+
+Finish dates are medians for rival wins while CIVVIS was alive. The
+aggregate date hides early Culture wins. Their medians in the second field
+were 130 and 135.5, versus 148.5 in just four live games. CIVVIS won no
+games in either field here. Use this comparison for economy sensitivity.
+Keep `rhai-5-live` for survival.
+
+To reproduce the separate maps, use 30 games per block, the Continents
+script on a Small map (74 × 46), six players, nine city-states, Online,
+Deity, a 250-turn limit and `--deployment-genome --trace`. Read each
+`--live-genome` from the named run's `summary.json`. Set `--target-mix`
+to the indicated target. Use the `trace` snapshots on the `rival` rows for
+the economy and the single measured `game` row for each result.
+
+| Target | Run | Start seeds | Victories |
+| --- | --- | --- | --- |
+| `science` | `civvis-t12-20261220T151253Z` | 88545000, 88547000 | `domination,science,culture,score` |
+| `religion` | `civvis-t12-20261222T154244Z` | 88546000, 88548000 | `domination,science,culture,religious,score` |

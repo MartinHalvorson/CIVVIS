@@ -123,6 +123,26 @@ class TheReferenceIsChecked(unittest.TestCase):
             )
             self.assertEqual(allowed.tables, {})
 
+    def test_the_newest_database_wins_over_the_first_path(self):
+        """The old user directory outlives the move to the new one."""
+        import os
+        import tempfile
+        import unittest.mock as mock
+
+        with tempfile.TemporaryDirectory() as directory:
+            old, new = Path(directory) / "old.sqlite", Path(directory) / "new.sqlite"
+            for path, stamp in ((old, 1_678_600_000), (new, 1_797_900_000)):
+                path.touch()
+                os.utime(path, (stamp, stamp))
+            absent = str(Path(directory) / "absent.sqlite")
+            for paths in ((str(old), str(new)), (str(new), str(old)), (absent, str(new))):
+                with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", paths):
+                    self.assertEqual(civ6_fidelity.find_cache_database(), new)
+            with mock.patch.object(civ6_fidelity, "CACHE_DATABASE_PATHS", (absent,)):
+                self.assertIsNone(civ6_fidelity.find_cache_database())
+            self.assertEqual(civ6_fidelity.find_cache_database(str(old)), old)
+            self.assertIn("2023-03-", civ6_fidelity.written(old))
+
     def test_one_sentinel_is_not_enough_to_pass(self):
         """Sentinels are spread across three tables so a partial or corrupt
         reference cannot pass by carrying one of them."""
@@ -571,6 +591,16 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                  "OwnerRequirementSetId": "PLAYER_IS_LOW_DIFFICULTY_HUMAN"},
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING",
                  "OwnerRequirementSetId": "PLAYER_IS_HUMAN"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS",
+                 "OwnerRequirementSetId": "PLAYER_IS_HIGH_DIFFICULTY_AI"},
+            ],
+            # The free boosts keep their definition and lose this row, as the
+            # expansions ship them.
+            "TraitModifiers": [
+                {"TraitType": "TRAIT_LEADER_MAJOR_CIV", "ModifierId": modifier}
+                for modifier in ("HIGH_DIFFICULTY_SCIENCE_SCALING",
+                                 "LOW_DIFFICULTY_COMBAT_SCALING",
+                                 "BARBARIAN_CAMP_GOLD_SCALING")
             ],
             "ModifierArguments": [
                 {"ModifierId": "HIGH_DIFFICULTY_SCIENCE_SCALING", "Name": "Amount",
@@ -581,6 +611,8 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
                 {"ModifierId": "BARBARIAN_CAMP_GOLD_SCALING", "Name": "Amount",
                  "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "-5",
                  "SecondExtra": "DIFFICULTY_PRINCE"},
+                {"ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS", "Name": "Amount",
+                 "Type": "LinearScaleFromDefaultHandicap", "Value": "0", "Extra": "1"},
             ],
             "Requirements": [
                 {"RequirementId": "REQUIRES_HIGH_DIFFICULTY",
@@ -646,6 +678,18 @@ class TheDifficultyLadderIsProjected(unittest.TestCase):
         self.assertEqual(projected["deity"]["ai_science_pct"], 32)
         # Below the requirement's floor the modifier is not attached at all.
         self.assertEqual(projected["warlord"]["ai_science_pct"], 0)
+
+    def test_a_modifier_no_trait_attaches_is_granted_to_nobody(self):
+        """`Expansion1_Leaders.xml` deletes the free boosts' `TraitModifiers`
+        rows and leaves their definitions in place."""
+        database = self.ladder_database()
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual({entry["ai_era_tech_boosts"] for entry in projected.values()}, {0})
+        database.tables["TraitModifiers"][("base game",)] = {
+            "TraitType": "TRAIT_LEADER_MAJOR_CIV",
+            "ModifierId": "HIGH_DIFFICULTY_FREE_TECH_BOOSTS"}
+        projected = civ6_fidelity.project_difficulties(database)
+        self.assertEqual(projected["deity"]["ai_era_tech_boosts"], 4)
 
     def test_an_inverse_requirement_stops_below_its_rung(self):
         """`REQUIRES_LOW_DIFFICULTY` is the inverse of at-or-above Warlord, so

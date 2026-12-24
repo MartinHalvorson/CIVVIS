@@ -637,21 +637,22 @@ fn format_continent_key(buf: &mut [u8; 48], continent: usize) -> &str {
     std::str::from_utf8(&buf[..PREFIX.len() + dlen]).expect("ascii key")
 }
 
-/// Every meetable city and unit tile index, grouped by owning seat id.
+/// The index of every tile a meetable seat owns, and of every tile a unit of
+/// its stands on, grouped by owning seat id.
 struct ContactRoster {
-    city_tiles: Vec<u32>,
-    city_ranges: Vec<(u32, u32)>,
+    land_tiles: Vec<u32>,
+    land_ranges: Vec<(u32, u32)>,
     unit_tiles: Vec<u32>,
     unit_ranges: Vec<(u32, u32)>,
 }
 
 impl ContactRoster {
     #[inline]
-    fn cities_of(&self, owner: usize) -> &[u32] {
-        let Some(&(start, end)) = self.city_ranges.get(owner) else {
+    fn land_of(&self, owner: usize) -> &[u32] {
+        let Some(&(start, end)) = self.land_ranges.get(owner) else {
             return &[];
         };
-        &self.city_tiles[start as usize..end as usize]
+        &self.land_tiles[start as usize..end as usize]
     }
 
     #[inline]
@@ -788,6 +789,7 @@ impl Game {
             return *observed;
         }
         self.tree_effect(source, "diplomatic_visibility")
+            + self.great_person_bonus(source, "great_person:diplomatic_visibility")
             + self.diplomatic_mission_to(source, target).is_some() as u8 as f64
             + self.routes.iter().any(|route| {
                 route.ends > self.turn
@@ -1109,14 +1111,10 @@ impl Game {
     /// a ray across the seam is drawn as the short way round rather than back
     /// across the whole cylinder. The ray consumes both values, and retaining
     /// the winning comparison avoids measuring the same three images again.
-    ///
-    /// A Möbius strip's seam is east and west too, but the copy across it is
-    /// the tile turned over.
     pub(super) fn unwrapped_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
-        if self.map.turns_over() {
-            return self.map.mobius_toward(from, to);
-        }
-        if self.map.topology == crate::world::Topology::Rectangle {
+        if self.map.topology == crate::world::Topology::Rectangle
+            || self.map.portal_zones().is_some()
+        {
             return (to, hex::distance(from, to));
         }
         let width = self.map.width;
@@ -1144,8 +1142,7 @@ impl Game {
     /// enough to know whether the tile just passed was an interior one — so a
     /// sight ray costs no allocation at all.
     #[allow(clippy::too_many_arguments)]
-    /// Where a point of a flat sight line lies: folded across a strip's seam,
-    /// wrapped on a cylinder, and left where it is on a map that does not
+    /// Where a point of a flat sight line lies: wrapped on a cylinder, and left where it is on a map that does not
     /// wrap, where a point past the wall reads no tile and so gives no cover.
     ///
     /// ★ A Rectangle used to be wrapped like a cylinder, so a ray on its east
@@ -1155,9 +1152,9 @@ impl Game {
     /// 6-player Deity Inland Sea, turn 160).
     #[inline]
     fn sight_line_cell(&self, p: Pos) -> Pos {
-        if self.map.turns_over() {
-            self.map.folded(p)
-        } else if self.map.topology == crate::world::Topology::Rectangle {
+        if self.map.topology == crate::world::Topology::Rectangle
+            || self.map.portal_zones().is_some()
+        {
             p
         } else {
             hex::canon(p, self.map.width)
@@ -1395,6 +1392,18 @@ impl Game {
         if from == to || known_distance.is_some_and(|d| d <= 1) {
             return true;
         }
+        if self.map.portal_zones().is_some() {
+            let target_height = self.sight_height_via(heights, to);
+            return self.tile_has_line_to(
+                heights,
+                from,
+                to,
+                known_distance,
+                viewer_height,
+                target_height,
+                see_through_woods,
+            );
+        }
         if self.map.sphere().is_some() {
             let distance = known_distance.unwrap_or_else(|| self.wdist(from, to));
             if distance <= 1 {
@@ -1478,6 +1487,37 @@ impl Game {
         target_height: i32,
         see_through_woods: bool,
     ) -> bool {
+        // Beyond a portal there is no straight line on the displayed
+        // sheet. A ray may take any shortest corridor through the gate,
+        // with the same cover test as an ordinary flat ray.
+        if self.map.portal_zones().is_some() {
+            let distance = known_distance.unwrap_or_else(|| self.wdist(from, to));
+            if distance <= 1 {
+                return true;
+            }
+            if distance != hex::distance(from, to) {
+                let mut front = vec![from];
+                for remaining in (1..distance).rev() {
+                    let mut next = Vec::new();
+                    for pos in front {
+                        for step in self.map.neighbors(pos) {
+                            if self.wdist(step, to) != remaining || next.contains(&step) {
+                                continue;
+                            }
+                            let cover = self.blocker_height_via(heights, step, see_through_woods);
+                            if cover <= viewer_height || cover < target_height {
+                                next.push(step);
+                            }
+                        }
+                    }
+                    if next.is_empty() {
+                        return false;
+                    }
+                    front = next;
+                }
+                return true;
+            }
+        }
         let sphere = self.map.sphere().is_some();
         let wraps = self.map.topology.wraps_east_west();
         // On a cylinder `unwrapped_toward` chooses the same minimum as
@@ -1657,7 +1697,6 @@ impl Game {
         if !flying
             && wraps
             && self.map.sphere().is_none()
-            && !self.map.turns_over()
             && self.map.width > 4
             && self.map.width > radius.saturating_mul(2)
         {
@@ -1902,6 +1941,26 @@ impl Game {
         self.map.tiles.positions(bits).collect()
     }
 
+    /// Elevation a ranged shooter fires from. A City Center or defending
+    /// district gives flat ground a hill-like vantage (1), never stacking on
+    /// top of Hills to reach Mountain height (2): across 40 live Deity games
+    /// (2026-12), 280 of 291 range-2 strikes from flat cities over height-1
+    /// cover landed, while 0 of 54 strikes from Hills cities over Mountains
+    /// or wooded Hills (`SightThroughModifier` 2) ever fired (17 unit
+    /// `RANGE_ATTACK` host refusals, 37 `city_strike` no-combats).
+    fn strike_vantage_level(&self, from: Pos, unit_in_district: bool) -> i32 {
+        let Some(index) = self.map.tiles.index_of(from) else {
+            return 0;
+        };
+        let tile = &self.map.tiles.values().as_slice()[index];
+        let terrain = Self::terrain_sight_level(tile);
+        if unit_in_district && self.district_viewpoint_bonus_at(index, tile) > 0 {
+            terrain.max(1)
+        } else {
+            terrain
+        }
+    }
+
     /// Civ VI line of sight for the ranges represented by this ruleset. At
     /// range 2 either unobstructed hex corridor is enough; hills provide a
     /// vantage point, while wooded hills and mountains remain taller cover.
@@ -1910,12 +1969,7 @@ impl Game {
         if distance <= 1 || distance >= 3 {
             return true; // adjacent fire is unconditional; range 3+ lobs shots
         }
-        let attacker_height = Self::terrain_sight_level(&self.map.tiles[&from])
-            + if unit_in_district {
-                self.district_viewpoint_bonus(from)
-            } else {
-                0
-            };
+        let attacker_height = self.strike_vantage_level(from, unit_in_district);
         self.tile_has_strike_line(from, to, attacker_height, false)
     }
 
@@ -1940,7 +1994,7 @@ impl Game {
         let unit = &self.units[&uid];
         if self.unit_effect(unit, "see_through_woods") > 0.0 && self.wdist_capped(from, to, 2) == 2
         {
-            let attacker_height = self.see_from_level(from);
+            let attacker_height = self.strike_vantage_level(from, true);
             return self.tile_has_strike_line(from, to, attacker_height, true);
         }
         self.has_line_of_sight(from, to, true)
@@ -1964,7 +2018,7 @@ impl Game {
         } else {
             self.rules.units[unit.kind].sight
         };
-        base + unit_vis.promo_sight(unit)
+        base + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit)
     }
 
     /// Terrain-aware sight from a proposed observation post. This prices a
@@ -2043,7 +2097,7 @@ impl Game {
                     > 0.0;
             (spec.sight, stw, spec.domain.as_deref() == Some("air"))
         };
-        let sight = base_sight + unit_vis.promo_sight(unit);
+        let sight = base_sight + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit);
         let see_through_woods = base_stw || unit_vis.promo_see_through_woods(unit);
         // Under a fixed `heights.stamp` (`vision_geometry_stamp`), `origin`
         // uniquely determines `see_from_level(origin)`, so defer reading the
@@ -2334,7 +2388,7 @@ impl Game {
                     > 0.0;
             (spec.sight, stw, spec.domain.as_deref() == Some("air"))
         };
-        let sight = base_sight + unit_vis.promo_sight(unit);
+        let sight = base_sight + unit_vis.promo_sight(unit) + self.unit_conditional_sight(unit);
         let see_through_woods = base_stw || unit_vis.promo_see_through_woods(unit);
         let key = vision_key(&[
             (u64::from(origin.0 as u32) << 32) | u64::from(origin.1 as u32),
@@ -2485,13 +2539,16 @@ impl Game {
                 return;
             }
             if !audit {
-                if let Some(seen) =
-                    self.vision
-                        .borrow()
-                        .unit_union(stamp, pid, tiles_len, owner_epoch)
-                {
-                    seen.add_to(into);
-                    return;
+                let has_unit_sight_mods = self.player_has_unit_sight_modifiers(pid);
+                if !has_unit_sight_mods {
+                    if let Some(seen) =
+                        self.vision
+                            .borrow()
+                            .unit_union(stamp, pid, tiles_len, owner_epoch)
+                    {
+                        seen.add_to(into);
+                        return;
+                    }
                 }
                 self.vision.borrow_mut().clear_unit_union(pid);
                 self.rebase_ray_cache(stamp);
@@ -2509,10 +2566,15 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() {
+                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
                             0
                         } else {
-                            let sight_delta = unit_vis.promo_sight(unit);
+                            let sight_delta = unit_vis.promo_sight(unit)
+                                + if has_unit_sight_mods {
+                                    self.unit_conditional_sight(unit)
+                                } else {
+                                    0
+                                };
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -2537,10 +2599,15 @@ impl Game {
                             continue;
                         };
                         let origin = unit.air_patrol_pos.unwrap_or(unit.pos);
-                        let promo_packed = if unit.promotions.is_empty() {
+                        let promo_packed = if unit.promotions.is_empty() && !has_unit_sight_mods {
                             0
                         } else {
-                            let sight_delta = unit_vis.promo_sight(unit);
+                            let sight_delta = unit_vis.promo_sight(unit)
+                                + if has_unit_sight_mods {
+                                    self.unit_conditional_sight(unit)
+                                } else {
+                                    0
+                                };
                             let stw_promo = unit_vis.promo_see_through_woods(unit);
                             ((sight_delta as i16 as u16 as u32) << 1) | u32::from(stw_promo)
                         };
@@ -3042,6 +3109,9 @@ impl Game {
             crate::world::Topology::Cylinder => 0,
             crate::world::Topology::Rectangle => 1,
             crate::world::Topology::Mobius => 1 << 31,
+            crate::world::Topology::Portals { zones, radius } => {
+                (1 << 63) | (u64::from(zones) << 16) | u64::from(radius)
+            }
             crate::world::Topology::Globe(frequency) => 2_u64.wrapping_add(frequency as i64 as u64),
             crate::world::Topology::Solid(solid, frequency) => (solid as u64 + 1)
                 .wrapping_mul(1 << 32)
@@ -4650,9 +4720,12 @@ impl Game {
 
     /// Meet everyone standing in `pid`'s sight.
     ///
-    /// A city or a unit is what makes an empire meetable; territory alone is
-    /// not, which is why a border can be drawn on the map before its owner is
-    /// anybody you have heard of. The unmet list is built first and the whole
+    /// A unit, a city or a tile of its land makes an empire meetable. In 222
+    /// live games to turn 60 our own move brought an unmet empire's land into
+    /// sight 96 times with no unit of theirs in sight, and every one of them
+    /// was met by the next frame the log holds. (Land that grows into sight
+    /// already held waits for the next look there: 7 of 8. Here it counts at
+    /// once.) The unmet list is built first and the whole
     /// pass is skipped once it is empty, so a table that has already been
     /// introduced pays one loop over the seats and nothing else — the common
     /// case, since this runs behind every action a player takes.
@@ -4715,10 +4788,19 @@ impl Game {
                             ^ self.units.owner_sight_epoch(other);
                     }
                 }
-                // Unmet-city contact checks read only city ownership and
-                // position, so key off `location_stamp` rather than
-                // `generation` to survive routine city ticks.
-                let city_gen = self.cities.location_stamp();
+                // Land contact checks read only which tiles each unmet seat's
+                // cities own, so key off that rather than `generation` to
+                // survive routine city ticks.
+                let land_gen = self.cities.with_vision_stamps(|stamps| {
+                    let mut key = 0xcbf2_9ce4_8422_2325u64;
+                    let mut rem = initial_unmet;
+                    while rem != 0 {
+                        let other = rem.trailing_zeros() as usize;
+                        rem &= rem - 1;
+                        key = key.wrapping_mul(0x1000_0000_01b3) ^ stamps.owned(other);
+                    }
+                    key
+                });
                 let map_len = tiles.len();
                 let slot_ptr = Arc::as_ptr(tiles.slot_arc()) as usize;
                 let memo_valid = {
@@ -4726,7 +4808,7 @@ impl Game {
                     if let Some(Some(memo)) = contacts.get(pid) {
                         if memo.unmet_mask == initial_unmet
                             && memo.unmet_units_epoch == unmet_units_epoch
-                            && memo.city_gen == city_gen
+                            && memo.land_gen == land_gen
                             && memo.map_len == map_len
                             && memo.slot_ptr == slot_ptr
                         {
@@ -4759,7 +4841,7 @@ impl Game {
                     seats,
                     initial_unmet,
                     unmet_units_epoch,
-                    city_gen,
+                    land_gen,
                     map_len,
                     slot_ptr,
                     visible,
@@ -4838,7 +4920,7 @@ impl Game {
                 return false;
             }
             delta_len = n;
-            for &(owner, tile_idx) in &memo.unmet_cities {
+            for &(owner, tile_idx) in &memo.unmet_land {
                 let bit = 1u64 << owner;
                 if (unmet_mask & bit) != 0 && visible.contains(tile_idx as usize) {
                     found_mask |= bit;
@@ -4902,7 +4984,7 @@ impl Game {
         seats: usize,
         initial_unmet: u64,
         unmet_units_epoch: u64,
-        city_gen: u64,
+        land_gen: u64,
         map_len: usize,
         slot_ptr: usize,
         visible: &TileBits,
@@ -4934,7 +5016,7 @@ impl Game {
                 while rem != 0 {
                     let other = rem.trailing_zeros() as usize;
                     rem &= rem - 1;
-                    if roster.cities_of(other).iter().copied().any(tile_visible)
+                    if roster.land_of(other).iter().copied().any(tile_visible)
                         || roster.units_of(other).iter().copied().any(tile_visible)
                     {
                         found_mask |= 1u64 << other;
@@ -4952,7 +5034,7 @@ impl Game {
                     let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
                     let same_world = memo.unmet_mask == initial_unmet
                         && memo.unmet_units_epoch == unmet_units_epoch
-                        && memo.city_gen == city_gen
+                        && memo.land_gen == land_gen
                         && memo.map_len == map_len
                         && memo.slot_ptr == slot_ptr;
                     if same_world {
@@ -4963,18 +5045,18 @@ impl Game {
                     } else {
                         memo.unmet_mask = initial_unmet;
                         memo.unmet_units_epoch = unmet_units_epoch;
-                        memo.city_gen = city_gen;
+                        memo.land_gen = land_gen;
                         memo.map_len = map_len;
                         memo.slot_ptr = slot_ptr;
                         memo.full_frame_stamp = frame_stamp;
                         memo.checked_sight.clone_from(visible);
-                        memo.unmet_cities.clear();
-                        let mut rem_cities = initial_unmet;
-                        while rem_cities != 0 {
-                            let other = rem_cities.trailing_zeros() as usize;
-                            rem_cities &= rem_cities - 1;
-                            for &tile in roster.cities_of(other) {
-                                memo.unmet_cities.push((other as u8, tile));
+                        memo.unmet_land.clear();
+                        let mut rem_land = initial_unmet;
+                        while rem_land != 0 {
+                            let other = rem_land.trailing_zeros() as usize;
+                            rem_land &= rem_land - 1;
+                            for &tile in roster.land_of(other) {
+                                memo.unmet_land.push((other as u8, tile));
                             }
                         }
                     }
@@ -4995,13 +5077,13 @@ impl Game {
                         && (unmet_mask.count_ones() as i32) * 20 > disk_tiles
                         && self.map.topology.wraps_east_west()
                         && self.map.sphere().is_none()
-                        && !self.map.turns_over()
                         && tiles.is_complete_dense()
                         && height > 0
                         && width > radius * 2
                         && (0..width).contains(&(center.0 + (center.1 >> 1)))
                         && slots.len() == (width * height) as usize;
                     if dense_disk {
+                        let tile_slice = tiles.values().as_slice();
                         let owners_mask = self.cities.owners_mask();
                         let unmet_has_cities =
                             (owners_mask & (1u64 << 63)) != 0 || (unmet_mask & owners_mask) != 0;
@@ -5025,7 +5107,7 @@ impl Game {
                                     continue;
                                 }
                                 if unmet_has_cities {
-                                    if let Some(cid) = self.city_by_pos.get_index(idx) {
+                                    if let Some(cid) = tile_slice[idx].owner_city {
                                         if let Some(city) = self.cities.get(&cid) {
                                             let owner = city.owner;
                                             if owner < seats {
@@ -5121,10 +5203,13 @@ impl Game {
                     while remaining != 0 {
                         let other = remaining.trailing_zeros() as usize;
                         remaining &= remaining - 1;
-                        let seen_city = self.cities.with_ids_for_owner(other, |cids| {
-                            cids.iter().any(|cid| pos_visible(self.cities[cid].pos))
+                        let seen_land = self.cities.with_ids_for_owner(other, |cids| {
+                            cids.iter().any(|cid| {
+                                let land = &self.cities[cid].owned_tiles;
+                                land.iter().any(|pos| pos_visible(*pos))
+                            })
                         });
-                        if seen_city {
+                        if seen_land {
                             let bit = 1u64 << other;
                             found_mask |= bit;
                             unmet_mask &= !bit;
@@ -5159,7 +5244,7 @@ impl Game {
                         let memo = contacts[pid].get_or_insert_with(ContactsMemo::default);
                         let same_world = memo.unmet_mask == initial_unmet
                             && memo.unmet_units_epoch == unmet_units_epoch
-                            && memo.city_gen == city_gen
+                            && memo.land_gen == land_gen
                             && memo.map_len == map_len
                             && memo.slot_ptr == slot_ptr;
                         if same_world {
@@ -5170,20 +5255,21 @@ impl Game {
                         } else {
                             memo.unmet_mask = initial_unmet;
                             memo.unmet_units_epoch = unmet_units_epoch;
-                            memo.city_gen = city_gen;
+                            memo.land_gen = land_gen;
                             memo.map_len = map_len;
                             memo.slot_ptr = slot_ptr;
                             memo.full_frame_stamp = frame_stamp;
                             memo.checked_sight.clone_from(visible);
-                            memo.unmet_cities.clear();
-                            let mut rem_cities = unmet_city_owners;
-                            while rem_cities != 0 {
-                                let other = rem_cities.trailing_zeros() as usize;
-                                rem_cities &= rem_cities - 1;
+                            memo.unmet_land.clear();
+                            let mut rem_land = unmet_city_owners;
+                            while rem_land != 0 {
+                                let other = rem_land.trailing_zeros() as usize;
+                                rem_land &= rem_land - 1;
                                 self.cities.with_ids_for_owner(other, |cids| {
-                                    for cid in cids {
-                                        if let Some(idx) = pos_index(self.cities[cid].pos) {
-                                            memo.unmet_cities.push((other as u8, idx as u32));
+                                    for pos in cids.iter().flat_map(|c| &self.cities[c].owned_tiles)
+                                    {
+                                        if let Some(idx) = pos_index(*pos) {
+                                            memo.unmet_land.push((other as u8, idx as u32));
                                         }
                                     }
                                 });
@@ -5253,7 +5339,7 @@ impl Game {
                     if !is_unmet {
                         continue;
                     }
-                    if roster.cities_of(owner).iter().copied().any(tile_visible)
+                    if roster.land_of(owner).iter().copied().any(tile_visible)
                         || roster.units_of(owner).iter().copied().any(tile_visible)
                     {
                         found[owner] = true;
@@ -5269,9 +5355,11 @@ impl Game {
                     let owner = city.owner;
                     if unmet.get(owner).copied().unwrap_or(false)
                         && !found[owner]
-                        && tiles
-                            .index_of(city.pos)
-                            .is_some_and(|tile| visible.contains(tile))
+                        && city.owned_tiles.iter().any(|pos| {
+                            tiles
+                                .index_of(*pos)
+                                .is_some_and(|tile| visible.contains(tile))
+                        })
                     {
                         found[owner] = true;
                         found_count += 1;
@@ -5343,7 +5431,7 @@ impl Game {
         }
     }
 
-    /// Where every unmet meetable city and unit stands, grouped by owner so
+    /// Where every unmet meetable unit stands and land lies, grouped by owner so
     /// each seat checks only the owners it has not met yet.
     fn contact_roster(&self, targets_mask: Option<u64>) -> ContactRoster {
         let tiles = &self.map.tiles;
@@ -5379,21 +5467,21 @@ impl Game {
                 .unwrap_or(0)
                 .max(seats)
         };
-        let mut city_tiles = Vec::new();
+        let mut land_tiles = Vec::new();
         let mut unit_tiles = Vec::new();
-        let mut city_ranges = vec![(0u32, 0u32); range_len];
+        let mut land_ranges = vec![(0u32, 0u32); range_len];
         let mut unit_ranges = vec![(0u32, 0u32); range_len];
         let mut populate_owner = |owner: usize| {
             if has_high_city_owner || (owner < 63 && (owners_mask & (1u64 << owner)) != 0) {
-                let c0 = city_tiles.len() as u32;
+                let c0 = land_tiles.len() as u32;
                 self.cities.with_ids_for_owner(owner, |cids| {
-                    for cid in cids {
-                        if let Some(tile) = index_fast(self.cities[cid].pos) {
-                            city_tiles.push(tile as u32);
+                    for pos in cids.iter().flat_map(|cid| &self.cities[cid].owned_tiles) {
+                        if let Some(tile) = index_fast(*pos) {
+                            land_tiles.push(tile as u32);
                         }
                     }
                 });
-                city_ranges[owner] = (c0, city_tiles.len() as u32);
+                land_ranges[owner] = (c0, land_tiles.len() as u32);
             }
             let u0 = unit_tiles.len() as u32;
             self.units.with_owner_ids(owner, |uids| {
@@ -5421,8 +5509,8 @@ impl Game {
             }
         }
         ContactRoster {
-            city_tiles,
-            city_ranges,
+            land_tiles,
+            land_ranges,
             unit_tiles,
             unit_ranges,
         }

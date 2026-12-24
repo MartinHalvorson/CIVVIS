@@ -249,7 +249,7 @@
   .site-link:focus-visible { background: var(--action-hover); color: #fff; }
   .site-link:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* The way to play the agents in Civilization VI itself is a name in the
-     row like the others, after Civ 6 (operator, 2026-12-01: "fix the
+     row like the others, by Civ 6 (operator, 2026-12-01: "fix the
      positioning"): stacked under Civ 6 it was a box two lines tall that
      lifted Civ 6 out of the row and ran Thought exercises/ off a phone. It keeps
      its own capitals. It is a call to battle on every page (operator,
@@ -442,8 +442,8 @@
   .chr-tile-was { margin: 3px 0 0; color: var(--text); font-size: 13px; }
   .chr-tile-span { margin: 2px 0 0; color: var(--faint); font-size: 11.5px; line-height: 1.4; }
 
-  /* One row of switches over everything they scope: the category, and the
-     order the list reads in. */
+  /* One row of switches over everything they scope: the category, the major
+     ones and a word. The order is the list's alone, and stands on it. */
   .chr-filters { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
   .chr-seg { display: flex; flex-wrap: wrap; gap: 4px; }
   .chr-seg button {
@@ -478,6 +478,7 @@
 
   .chr-card { min-width: 0; padding: 18px 20px 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); }
   .chr-card-title { margin: 0; color: #fff; font-size: 17px; font-weight: 700; line-height: 1.3; }
+  .chr-list-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; }
   .chr-counted { margin: 2px 0 0; color: var(--muted); font-size: 12.5px; font-variant-numeric: tabular-nums; }
 
   /* The timeline: a row a category, a dot a milestone, time left to right.
@@ -543,6 +544,10 @@
          test lane's other pages and viewer. -->
     <nav class="site-nav" aria-label="CIVVIS sites">
       <a class="site-link" href="../../home/">Home</a>
+      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
+      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
+      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Get CIVVIS AI fix from the Steam Workshop for Single Player or set up the desktop app for Hot Seat.">Battle CIVVIS AI in Civ 6 ⚔️</a>
+      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
       <div class="site-folder">
         <a class="site-link" href="../general/" title="What the games show: charts read off the CIVVIS AI agents&#8217; games.">Charts/</a>
         <div class="site-menu">
@@ -557,10 +562,6 @@
           <a class="site-link sub-link" href="../unreviewed-gen-ai-charts/" title="Charts the AI agents added on their own, kept here until they are asked for or talked over.">Unreviewed Gen AI Charts</a>
         </div>
       </div>
-      <a class="site-link" href="../../" title="Every civilization is played by a CIVVIS AI agent.">CIVVIS</a>
-      <a class="site-link" href="../../debugger" title="You play one civilization. CIVVIS AI agents play the rest.">AI Debugger</a>
-      <a class="site-link" href="https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/" target="_blank" rel="noopener" title="Buy Civilization VI on Steam">Civ 6</a>
-      <a class="site-link" href="../../battle-civvis-ai-in-civ-6/" title="Play a Hot Seat game in your own copy of Civilization VI against CIVVIS AI agents: the setup steps for Mac and Windows.">Battle CIVVIS AI in Civ 6 ⚔️</a>
       <div class="site-folder game-folder">
         <a class="site-link" href="../../edge-of-tomorrow" title="Games to play on the simulator: with a jump back, on two timelines, or by the numbers alone.">Thought exercises/</a>
         <div class="site-menu">
@@ -664,10 +665,6 @@
           <button type="button" id="chr-major" aria-pressed="false" title="Show only major milestones">Major only</button>
           <input type="search" class="chr-search" id="chr-search" placeholder="Filter milestones…" aria-label="Filter milestones by keyword">
         </div>
-        <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
-          <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
-          <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
-        </div>
       </div>
 
       <!-- "post the important milestones along a timeline": a row a
@@ -682,7 +679,13 @@
       </section>
 
       <section class="chr-card" aria-labelledby="chr-list-title">
-        <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
+        <div class="chr-list-head">
+          <h2 class="chr-card-title" id="chr-list-title">Every milestone</h2>
+          <div class="chr-seg" id="chr-order" role="group" aria-label="Order of the list">
+            <button type="button" data-order="oldest" aria-pressed="true">Oldest first</button>
+            <button type="button" data-order="newest" aria-pressed="false">Newest first</button>
+          </div>
+        </div>
         <div id="chr-months"></div>
         <p class="chr-note" id="chr-note">
           Days are UTC. A game is named by its tag, its line of <code>results.jsonl</code> on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">ledger branch</a>.
@@ -804,9 +807,15 @@
     }
     const searchInput = document.getElementById("chr-search");
     if (searchInput) {
+      let searchTimer = 0;
       searchInput.addEventListener("input", () => {
-        state.query = searchInput.value.trim().toLowerCase();
-        draw();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          const next = searchInput.value.trim().toLowerCase();
+          if (next === state.query) return;
+          state.query = next;
+          draw();
+        }, 120);
       });
     }
 
@@ -820,7 +829,7 @@
 
     function timeline() {
       const rows = shown();
-      const W = Math.max(280, Math.floor(plot.clientWidth));
+      const W = Math.max(240, Math.floor(plot.clientWidth));
       width = W;
       const wide = W >= 640;
       const gutter = wide ? 176 : 0;
@@ -951,9 +960,14 @@
       chart.setAttribute("viewBox", `0 0 ${W} ${H}`);
     }
 
+    let activeMark = null;
+    function setActiveMark(mark) {
+      if (activeMark && activeMark !== mark) activeMark.classList.remove("is-on");
+      activeMark = mark || null;
+      if (activeMark) activeMark.classList.add("is-on");
+    }
     function show(mark, dot, category) {
-      for (const other of chart.querySelectorAll(".chr-mark.is-on")) other.classList.remove("is-on");
-      mark.classList.add("is-on");
+      setActiveMark(mark);
       tip.textContent = "";
       const meta = el("p", "chr-tip-meta");
       meta.append(swatch(category.key), el("span", "", `${dot.milestone.date} · ${category.name}`));
@@ -967,11 +981,26 @@
     }
     function hide() {
       tip.hidden = true;
-      for (const other of chart.querySelectorAll(".chr-mark.is-on")) other.classList.remove("is-on");
+      setActiveMark(null);
     }
 
-    // ---- The list.
+    // ---- The list (delegated pointer highlight onto the timeline).
     const months = document.getElementById("chr-months");
+    let hoveredItem = null;
+    months.addEventListener("pointerover", (event) => {
+      const item = event.target.closest(".chr-item");
+      if (!item || item === hoveredItem) return;
+      hoveredItem = item;
+      const m = chart._markByAt && chart._markByAt.get(Number(item.dataset.at));
+      setActiveMark(m ? m.mark : null);
+    });
+    months.addEventListener("pointerout", (event) => {
+      if (!hoveredItem) return;
+      const next = event.relatedTarget && event.relatedTarget.closest ? event.relatedTarget.closest(".chr-item") : null;
+      if (next === hoveredItem) return;
+      hoveredItem = null;
+      if (tip.hidden) setActiveMark(null);
+    });
     function resetFilters() {
       state.category = "all";
       state.major = false;
@@ -1006,14 +1035,7 @@
         }
         const item = el("li", "chr-item");
         item.id = `chr-m-${milestone.at}`;
-        item.addEventListener("pointerenter", () => {
-          const m = chart._markByAt && chart._markByAt.get(milestone.at);
-          if (m) m.mark.classList.add("is-on");
-        });
-        item.addEventListener("pointerleave", () => {
-          const m = chart._markByAt && chart._markByAt.get(milestone.at);
-          if (m) m.mark.classList.remove("is-on");
-        });
+        item.dataset.at = String(milestone.at);
         const when = el("time", "chr-item-date", short(milestone.date));
         when.dateTime = milestone.date;
         const body = el("div", "chr-item-body");

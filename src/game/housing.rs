@@ -36,11 +36,13 @@ fn stored_city_matches_fields(stored: &City, city: &City) -> bool {
         && stored.encampment_pillaged == city.encampment_pillaged
         && stored.buildings == city.buildings
         && stored.pillaged_buildings == city.pillaged_buildings
+        && stored.ruined == city.ruined
         && stored.districts.0 == city.districts.0
         && stored.wonders == city.wonders
         && stored.owned_tiles == city.owned_tiles
         && stored.pressure == city.pressure
         && stored.products == city.products
+        && stored.keepsakes == city.keepsakes
 }
 
 struct HousingNames {
@@ -130,7 +132,9 @@ impl Game {
         } else {
             self.observed_fresh_water.get(&pos).copied()
         };
-        let mut fresh = observed_fresh.unwrap_or_else(|| center.has_river() || mohenjo_daro);
+        // The host's answer is the plot's own. Mohenjo-Daro waters the city on
+        // top of it: `housing_from_water` 5 on plots that answer false.
+        let mut fresh = mohenjo_daro || observed_fresh.unwrap_or_else(|| center.has_river());
         let need_fresh_nbr = observed_fresh.is_none() && !fresh;
         let mut coastal = false;
         let names = HousingNames::get();
@@ -168,11 +172,7 @@ impl Game {
             .index_of(pos)
             .expect("tile position outside the world map");
         let (mut fresh, coastal) = self.city_site_water_indexed(pos, index, false);
-        if !fresh
-            && (self.observed_fresh_water.is_empty()
-                || !self.observed_fresh_water.contains_key(&pos))
-            && self.mohenjo_daro_waters_every_city(pid)
-        {
+        if !fresh && self.mohenjo_daro_waters_every_city(pid) {
             fresh = true;
         }
         (fresh, coastal)
@@ -297,7 +297,10 @@ impl Game {
     pub(super) fn city_housing_sources_uncached(&self, city: &City) -> HousingSources {
         let names = HousingNames::get();
         let tables = amenity_rule_tables(&self.rules);
-        let mut s = HousingSources::default();
+        let mut s = HousingSources {
+            great_people: f64::from(city.keepsakes.housing),
+            ..HousingSources::default()
+        };
         let (fresh, coastal) = self.city_water(city);
         let owner = city.owner;
         let player = &self.players[owner];
@@ -428,7 +431,7 @@ impl Game {
             }
         }
         s.water = Self::city_housing_floor(fresh, coastal, has_aqueduct);
-        if self.city_has_palace(city) {
+        if self.palace_works(city) {
             s.buildings += tables.palace_housing;
         }
         // Single pass over owned tiles: skip zero-housing improvements before
@@ -512,7 +515,7 @@ impl Game {
             }
         }
         if !city.wonders.is_empty() {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 s.buildings += tables.wonder_housing(*wonder);
             }
         }
@@ -553,6 +556,7 @@ impl Game {
         if count_walls {
             s.other += government.wall_level_housing * active_wall_levels;
         }
+        self.add_leader_housing(city, has_aqueduct, &mut s);
         s
     }
 

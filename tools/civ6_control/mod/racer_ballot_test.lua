@@ -494,6 +494,78 @@ session = { "WC_RES_DIPLOVICTORY", "WC_RES_BORDER_CONTROL", "WC_RES_PUBLIC_RELAT
 config.VictoryLane = "diplomatic"
 config.ScienceCongressRacer = nil
 
+-- A disabled victory still awards points. Exercise the real ballot with both
+-- an early participation purchase and a late rival above the denial floor.
+do
+    session = { "WC_RES_BORDER_CONTROL" }
+    local enabled, culture = false, true
+    Game.IsVictoryEnabled = function(key)
+        if key == "VICTORY_DIPLOMATIC" then return enabled end
+        if key == "VICTORY_CULTURE" then return culture end
+    end
+    config.ScienceCongressRacer, config.LaneCongressRacer = true, true
+    for _, lane in ipairs({ "science", "culture", "religious", "diplomatic" }) do
+        config.VictoryLane = lane
+        check(lane .. " no participation buy", run(300, 8, 6, 6), 0)
+        check(lane .. " still votes", requests[1].votes, 1)
+        check(lane .. " no point denial", run(300, 19, 18, 6), 0)
+        check(lane .. " no reserve", tally.racer_reserve, nil)
+    end
+    config.VictoryLane = "science"
+    enabled = true
+    local normal = run(300, 8, 6, 6)
+    check("settings refreshed without mutating the tag", normal > 0, true)
+    enabled = nil
+    check("unknown setting keeps the racer", run(300, 8, 6, 6), normal)
+    local query = Game.IsVictoryEnabled
+    Game.IsVictoryEnabled = function() error("unavailable") end
+    check("failed lookup keeps the racer", run(300, 8, 6, 6), normal)
+    Game.IsVictoryEnabled, enabled = query, false
+
+    -- A cast majority on an unoffered target would buy participation on
+    -- player 2. Keep the free vote and the bank with points switched off.
+    config.WcJoinCast, config.WcCarryOffered, config.WcCarryTie = true, true, true
+    wc.GetReview = function()
+        local function pick(id, target, votes)
+            return { PlayerID = id, OptionChosen = 1, ResolutionTarget = target, Votes = votes }
+        end
+        return { Resolutions = { { Type = session[1], PlayerSelections = {
+            pick(1, "4", 2), pick(2, "2", 1), pick(3, "3", 1) } } } }
+    end
+    check("review cannot buy a disabled point", run(300, 8, 6, 6), 0)
+    check("review leaves our target", requests[1].selection, 0)
+    -- The same review is still usable to win an extra trade route.
+    session = { "WC_RES_TRADE_TREATY" }
+    GameInfo.Units = { UNIT_TRADER = { Index = 7 } }
+    Players[0].GetTrade = function() return { GetOutgoingRouteCapacity = function() return 1 end } end
+    Players[0].GetUnits = function() return { Members = function()
+        return ipairs({ { GetUnitType = function() return 7 end } })
+    end } end
+    check("three votes win the extra route", run(12, 8, 6, 6), 12)
+    check("the route goes to us", requests[1].selection, 0)
+    session = { "WC_RES_DIPLOVICTORY" }
+    config.DvJoinCast, config.DvClaimCast = true, true
+    check("unexpected points row is free", run(300, 19, 18, 6), 0)
+    check("unexpected row submitted", requests[1].votes, 1)
+    wc.GetReview = nil
+
+    -- Player 3 has 19 points. Player 2 has 80% of the tourists needed.
+    session = { "WC_RES_TRADE_TREATY" }
+    config.CounterResolutions = true
+    for i = 0, 3 do
+        local id = i
+        Players[i].GetCulture = function() return {
+            GetStaycationers = function() return 100 end,
+            GetTouristsTo = function() return id == 2 and 80 or 0 end,
+        } end
+    end
+    check("no point reserve starves a real embargo", run(112, 19, 18, 6), 112)
+    check("embargo the Culture threat", requests[1].option .. "/" .. requests[1].selection, "2/2")
+    culture = false
+    check("neither victory is available", run(112, 19, 18, 6), 0)
+    check("no phantom embargo", requests[1].option .. "/" .. requests[1].selection, "1/0")
+end
+
 if failures > 0 then
     print(failures .. " failure(s)")
     os.exit(1)

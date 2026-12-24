@@ -1100,6 +1100,10 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
     let city = game.player_city_ids(0)[0];
     game.turn = 180;
     install_ai_test_district(&mut game, city, "government_plaza");
+    // Its buildings wait for a government of their tier.
+    game.players[0]
+        .past_governments
+        .insert("democracy".to_string());
     game.cities
         .get_mut(&city)
         .expect("capital")
@@ -5642,6 +5646,9 @@ fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
 
     let mut live = AdvancedAi::new();
     live.enable_live_bridge();
+    // Which plan answers a Culture leader is `counter-culture-by-conquest`'s to
+    // say, and the ledger may switch it; this test is about when.
+    live.disable_counter_culture_by_conquest();
     assert!(
         live.projected_stock_denial,
         "the live seat carries the treatment"
@@ -5680,6 +5687,7 @@ fn a_rising_stock_pressure_reads_urgent_a_congress_earlier() {
 
     let mut targeted = AdvancedAi::targeting(VictoryTarget::Culture);
     targeted.enable_live_bridge();
+    targeted.disable_counter_culture_by_conquest();
     targeted.deny_while_targeted = true;
     targeted.stock_pressure_history = live.stock_pressure_history.clone();
     assert_eq!(
@@ -7917,6 +7925,20 @@ fn envoy_dividends_remains_a_drawable_opt_in_gene() {
     assert!(ai.envoy_building_dividends);
     (gene.disable)(&mut ai);
     assert!(!ai.envoy_building_dividends);
+}
+
+/// `gene_screen`'s rival chairs play our published rules, which open with a
+/// Slinger and train no Scout. Live rivals look for the other players.
+#[test]
+fn a_rival_chair_opens_with_a_scout() {
+    let mut chair = AdvancedAi::new();
+    chair.enable_opening_ranged_support();
+    chair.disable_recon_replacement();
+    assert!(!chair.base.scout_first_opening);
+    chair.set_rival_scouts();
+    assert!(!chair.opening_ranged_support && !chair.base.opening_ranged_support);
+    assert!(chair.scout_first_opening && chair.base.scout_first_opening);
+    assert!(chair.base.recon_replacement);
 }
 
 #[test]

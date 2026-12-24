@@ -316,7 +316,7 @@ function gameStatsButton(st) {
 }
 // A watched game's count belongs to the simulation, and five seconds is no
 // time to read a chart, so opening them holds the result with the card's own
-// Pause here. Closing them lets it go again, if the charts were what held it.
+// Pause. Closing them lets it go again, if the charts were what held it.
 function toggleGameStats() {
   const card = document.querySelector("#winner .winner-content");
   const button = document.getElementById("finale-charts");

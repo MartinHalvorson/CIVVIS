@@ -738,6 +738,15 @@ pub struct DistrictSpec {
     pub effects: BTreeMap<String, f64>,
 }
 
+impl DistrictSpec {
+    /// The districts Vietnam must place on Woods, Rainforest or Marsh. The
+    /// shipped text of Nine Dragon River Delta says "all land specialty
+    /// districts", so a Harbor or a Water Park goes on the open coast.
+    pub fn is_land_specialty(&self) -> bool {
+        self.specialty && !self.water
+    }
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 pub struct BuildingSpec {
     pub cost: f64,
@@ -780,6 +789,11 @@ pub struct BuildingSpec {
     /// choice.
     #[serde(default)]
     pub excludes: Vec<Name>,
+    /// The government tier its owner must have reached, 0 for none
+    /// (`Buildings.GovernmentTierRequirement`: the Government Plaza's
+    /// buildings are Tier1, Tier2 and Tier3).
+    #[serde(default)]
+    pub government_tier: u8,
     #[serde(default)]
     pub power: f64,
     #[serde(default)]
@@ -888,6 +902,110 @@ pub struct GreatPersonSpec {
     pub charges: usize,
     #[serde(default)]
     pub effects: BTreeMap<String, f64>,
+    /// Restricts `tech_boosts` when the action names an era or technology.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub boost_targets: Option<Box<GreatPersonBoostTargets>>,
+    #[serde(default)]
+    pub gifts: Option<Box<GreatPersonGifts>>,
+}
+
+#[derive(Clone, Serialize, Deserialize)]
+pub struct GreatPersonBoostTargets {
+    /// Named technologies each occupy one slot, even if already learned.
+    #[serde(default)]
+    pub technologies: Vec<Name>,
+    #[serde(default)]
+    pub grant_if_boosted: bool,
+    /// Inclusive window for the random Eurekas and Inspirations only.
+    #[serde(default)]
+    pub eras: Option<[usize; 2]>,
+    #[serde(default)]
+    pub inspirations: usize,
+}
+
+/// What a Great Person hands over that an amount alone cannot name.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GreatPersonGifts {
+    /// `ActionRequiresCompletedDistrictType`, when it is not the City Center.
+    pub district: Option<Name>,
+    /// A unit, in the owner's own version of it.
+    pub unit: Option<Name>,
+    /// The newest unit of a promotion class the owner can train.
+    pub unit_class: Option<String>,
+    /// Whether that unit has its first promotion earned.
+    pub unit_promoted: bool,
+    /// Building families one city gets, where it lacks them.
+    pub buildings: Vec<Name>,
+    /// What stays for good with the city, or the district, they retire in.
+    pub keeps: CityKeepsakes,
+}
+
+/// What Great People who retired in one city left there for good.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct CityKeepsakes {
+    pub housing: i16,
+    pub amenities: i16,
+    /// Loyalty a turn.
+    pub loyalty: i16,
+    /// Appeal of every tile the city owns.
+    pub appeal: i16,
+    /// Specialty districts beyond what the population allows.
+    pub district_slots: i16,
+    /// Production each regional building of its Industrial Zone also provides.
+    pub industry_production: i16,
+    /// How many tiles farther those buildings reach.
+    pub industry_reach: i16,
+    /// Amenities each regional building of its Entertainment Complex also
+    /// provides, and how many tiles farther those reach.
+    pub entertainment_amenities: i16,
+    pub entertainment_reach: i16,
+}
+
+impl CityKeepsakes {
+    fn fields(&self) -> [i16; 9] {
+        [
+            self.housing,
+            self.amenities,
+            self.loyalty,
+            self.appeal,
+            self.district_slots,
+            self.industry_production,
+            self.industry_reach,
+            self.entertainment_amenities,
+            self.entertainment_reach,
+        ]
+    }
+
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
+
+    pub fn add(&mut self, other: &Self) {
+        self.housing += other.housing;
+        self.amenities += other.amenities;
+        self.loyalty += other.loyalty;
+        self.appeal += other.appeal;
+        self.district_slots += other.district_slots;
+        self.industry_production += other.industry_production;
+        self.industry_reach += other.industry_reach;
+        self.entertainment_amenities += other.entertainment_amenities;
+        self.entertainment_reach += other.entertainment_reach;
+    }
+
+    /// For the keys of kept answers: 0 for a city nobody retired in.
+    pub fn stamp(&self) -> u64 {
+        if self.is_empty() {
+            return 0;
+        }
+        self.fields().iter().fold(1, |stamp: u64, &field| {
+            stamp
+                .wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                .rotate_left(17)
+                .wrapping_add(u64::from(field as u16))
+        })
+    }
 }
 
 #[derive(Clone, Serialize, Deserialize)]
@@ -1212,9 +1330,10 @@ pub struct CivSpec {
     /// `city_faith` are flat yields every city of this civilization earns;
     /// `unit_production_pct`, `settler_production_pct`,
     /// `building_production_pct`, `district_production_pct`,
-    /// `encampment_district_production_pct`, `holy_site_district_production_pct`,
-    /// `theater_square_district_production_pct`, `dam_district_production_pct`
-    /// and `wonder_production_pct` speed what a city is building;
+    /// `dam_district_production_pct` and `wonder_production_pct` speed what a
+    /// city is building (what asks for a leader, a river or a class of unit is
+    /// in `game/leader_production.rs`);
+    /// `science_pct` is a percentage of every city's Science (Babylon's -50);
     /// `happy_science_pct`, `happy_production_pct`,
     /// `happy_campus_scientist_gpp`, and `happy_industrial_engineer_gpp` are
     /// Scotland's Happy-city effects, which double in Ecstatic cities;
@@ -1229,6 +1348,11 @@ pub struct CivSpec {
     /// healing — stays keyed by name in `has_ability` instead.
     #[serde(default)]
     pub effects: crate::effect_map::EffectMap,
+    /// Named modifier bundles whose collection or requirements cannot be
+    /// flattened statically (e.g. `player_units` sight or tech-gated spy
+    /// capacity). Evaluated dynamically against [`ModifierContext`].
+    #[serde(default)]
+    pub contextual_modifiers: Vec<String>,
     #[serde(default)]
     pub unique_unit: Option<String>,
     #[serde(default)]
@@ -1373,10 +1497,12 @@ pub enum ModifierCollection {
 /// One atomic predicate in a modifier requirement set.
 ///
 /// Civ VI's requirement tables are much larger than this deliberately small
-/// first slice. These predicates are the high-frequency player facts needed by
-/// the existing consumers: government, identity, religion, age, and completed
-/// research/cards. A row may combine fields with AND semantics; requirement
-/// sets provide `all`, `any`, and `none` groups around them.
+/// slice. These predicates cover the high-frequency player facts (government,
+/// identity, religion, age, and completed research/cards) plus unit state and
+/// identity (`unit_embarked`, `unit_wounded`, `unit_kind`, `unit_tag`,
+/// `unit_promotion_class`, `unit_domain`). A row may combine fields with AND
+/// semantics; requirement sets provide `all`, `any`, and `none` groups around
+/// them.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct ModifierRequirement {
@@ -1393,6 +1519,12 @@ pub struct ModifierRequirement {
     #[serde(alias = "tech")]
     pub technology: Option<String>,
     pub civic: Option<String>,
+    pub unit_embarked: Option<bool>,
+    pub unit_wounded: Option<bool>,
+    pub unit_kind: Option<String>,
+    pub unit_tag: Option<String>,
+    pub unit_promotion_class: Option<String>,
+    pub unit_domain: Option<String>,
 }
 
 impl ModifierRequirement {
@@ -1407,6 +1539,12 @@ impl ModifierRequirement {
             && self.policy.is_none()
             && self.technology.is_none()
             && self.civic.is_none()
+            && self.unit_embarked.is_none()
+            && self.unit_wounded.is_none()
+            && self.unit_kind.is_none()
+            && self.unit_tag.is_none()
+            && self.unit_promotion_class.is_none()
+            && self.unit_domain.is_none()
     }
 
     fn validate(&self, modifier: &str, group: &str, index: usize) -> Result<(), String> {
@@ -1426,6 +1564,10 @@ impl ModifierRequirement {
             ("policy", self.policy.as_deref()),
             ("technology", self.technology.as_deref()),
             ("civic", self.civic.as_deref()),
+            ("unit_kind", self.unit_kind.as_deref()),
+            ("unit_tag", self.unit_tag.as_deref()),
+            ("unit_promotion_class", self.unit_promotion_class.as_deref()),
+            ("unit_domain", self.unit_domain.as_deref()),
         ] {
             if value.is_some_and(str::is_empty) {
                 return Err(format!(
@@ -1442,10 +1584,24 @@ impl ModifierRequirement {
                 actual.is_some_and(|actual| expected.eq_ignore_ascii_case(actual))
             })
         }
+        fn same_bool(expected: Option<bool>, actual: Option<bool>) -> bool {
+            expected.is_none_or(|expected| actual == Some(expected))
+        }
         fn contains(expected: Option<&String>, actual: Option<&BTreeSet<Name>>) -> bool {
             expected.is_none_or(|expected| {
                 actual.is_some_and(|actual| actual.contains(&Name::new(expected)))
             })
+        }
+        fn tag_matches(expected: Option<&String>, context: &ModifierContext<'_>) -> bool {
+            let Some(expected) = expected else {
+                return true;
+            };
+            if expected.eq_ignore_ascii_case("class_all_units") {
+                return context.unit_kind.is_some() || context.unit_tag.is_some();
+            }
+            context
+                .unit_tag
+                .is_some_and(|actual| expected.eq_ignore_ascii_case(actual))
         }
 
         same(self.player_type.as_ref(), context.player_type)
@@ -1458,6 +1614,15 @@ impl ModifierRequirement {
             && contains(self.policy.as_ref(), context.policies)
             && contains(self.technology.as_ref(), context.technologies)
             && contains(self.civic.as_ref(), context.civics)
+            && same_bool(self.unit_embarked, context.unit_embarked)
+            && same_bool(self.unit_wounded, context.unit_wounded)
+            && same(self.unit_kind.as_ref(), context.unit_kind)
+            && tag_matches(self.unit_tag.as_ref(), context)
+            && same(
+                self.unit_promotion_class.as_ref(),
+                context.unit_promotion_class,
+            )
+            && same(self.unit_domain.as_ref(), context.unit_domain)
     }
 }
 
@@ -1477,6 +1642,12 @@ pub struct ModifierContext<'a> {
     pub policies: Option<&'a BTreeSet<Name>>,
     pub technologies: Option<&'a BTreeSet<Name>>,
     pub civics: Option<&'a BTreeSet<Name>>,
+    pub unit_embarked: Option<bool>,
+    pub unit_wounded: Option<bool>,
+    pub unit_kind: Option<&'a str>,
+    pub unit_tag: Option<&'a str>,
+    pub unit_promotion_class: Option<&'a str>,
+    pub unit_domain: Option<&'a str>,
 }
 
 /// A Civ VI-style requirement set with explicit Boolean grouping.
@@ -1545,6 +1716,24 @@ pub struct ModifierSpec {
     /// Faith, matching `ADJUST_UNIT_PURCHASE_COST`.
     #[serde(default)]
     pub unit_purchase_discount_pct: BTreeMap<String, f64>,
+    /// Extra Rock Band performance levels keyed by venue district (or `"wonder"`
+    /// for World Wonders, matching Civ VI's `DISTRICT_WONDER`), matching
+    /// `ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT`.
+    #[serde(default)]
+    pub rock_band_level_district: BTreeMap<String, f64>,
+    /// Flat Tourism Bomb venue bonus keyed by district, matching
+    /// `ADJUST_UNIT_TOURISM_BOMB_DISTRICT`. A positive bonus on a district also
+    /// unlocks that district as a valid concert venue.
+    #[serde(default)]
+    pub tourism_bomb_district: BTreeMap<String, f64>,
+    /// Extra Rock Band performance levels keyed by venue improvement, matching
+    /// `ADJUST_UNIT_ROCK_BAND_LEVEL_IMPROVEMENT`.
+    #[serde(default)]
+    pub rock_band_level_improvement: BTreeMap<String, f64>,
+    /// Flat Tourism Bomb venue bonus keyed by improvement, matching
+    /// `ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT`.
+    #[serde(default)]
+    pub tourism_bomb_improvement: BTreeMap<String, f64>,
     /// Ability identities granted while this modifier is active. Ability
     /// semantics remain in their normal engine consumers; this removes the
     /// fixed owner list from `GRANT_ABILITY` itself.
@@ -1556,8 +1745,8 @@ pub struct ModifierSpec {
     /// Collection targeted by this bundle when it is attached at runtime.
     #[serde(default)]
     pub collection: ModifierCollection,
-    /// Optional player-state predicates. Requirements are evaluated when a
-    /// live attachment is collected, not when the ruleset is loaded.
+    /// Optional player/unit predicates. Requirements are evaluated when a live
+    /// attachment or contextual modifier is collected, not at load time.
     #[serde(default)]
     pub requirements: ModifierRequirements,
 }
@@ -1565,6 +1754,10 @@ pub struct ModifierSpec {
 const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
 const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
 const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
+pub const ROCK_BAND_LEVEL_DISTRICT_PREFIX: &str = "rock_band_level_district:";
+pub const TOURISM_BOMB_DISTRICT_PREFIX: &str = "tourism_bomb_district:";
+pub const ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX: &str = "rock_band_level_improvement:";
+pub const TOURISM_BOMB_IMPROVEMENT_PREFIX: &str = "tourism_bomb_improvement:";
 
 pub fn building_yield_effect_key(building: &str, yield_type: &str) -> String {
     format!("{BUILDING_YIELD_EFFECT_PREFIX}{building}:{yield_type}")
@@ -1576,6 +1769,22 @@ pub fn unit_purchase_discount_effect_key(unit: &str) -> String {
 
 pub fn grant_ability_effect_key(ability: &str) -> String {
     format!("{GRANT_ABILITY_EFFECT_PREFIX}{ability}")
+}
+
+pub fn rock_band_level_district_effect_key(district: &str) -> String {
+    format!("{ROCK_BAND_LEVEL_DISTRICT_PREFIX}{district}")
+}
+
+pub fn tourism_bomb_district_effect_key(district: &str) -> String {
+    format!("{TOURISM_BOMB_DISTRICT_PREFIX}{district}")
+}
+
+pub fn rock_band_level_improvement_effect_key(improvement: &str) -> String {
+    format!("{ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX}{improvement}")
+}
+
+pub fn tourism_bomb_improvement_effect_key(improvement: &str) -> String {
+    format!("{TOURISM_BOMB_IMPROVEMENT_PREFIX}{improvement}")
 }
 
 fn compile_modifier_selectors(
@@ -1612,6 +1821,46 @@ fn compile_modifier_selectors(
         }
         *effects
             .entry(unit_purchase_discount_effect_key(unit))
+            .or_insert(0.0) += value;
+    }
+    for (district, value) in &spec.rock_band_level_district {
+        if district.is_empty() || district.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid rock-band district selector {district:?}"
+            ));
+        }
+        *effects
+            .entry(rock_band_level_district_effect_key(district))
+            .or_insert(0.0) += value;
+    }
+    for (district, value) in &spec.tourism_bomb_district {
+        if district.is_empty() || district.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid tourism-bomb district selector {district:?}"
+            ));
+        }
+        *effects
+            .entry(tourism_bomb_district_effect_key(district))
+            .or_insert(0.0) += value;
+    }
+    for (improvement, value) in &spec.rock_band_level_improvement {
+        if improvement.is_empty() || improvement.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid rock-band improvement selector {improvement:?}"
+            ));
+        }
+        *effects
+            .entry(rock_band_level_improvement_effect_key(improvement))
+            .or_insert(0.0) += value;
+    }
+    for (improvement, value) in &spec.tourism_bomb_improvement {
+        if improvement.is_empty() || improvement.contains(':') {
+            return Err(format!(
+                "modifier {name} has invalid tourism-bomb improvement selector {improvement:?}"
+            ));
+        }
+        *effects
+            .entry(tourism_bomb_improvement_effect_key(improvement))
             .or_insert(0.0) += value;
     }
     for ability in &spec.abilities {
@@ -1690,6 +1939,15 @@ pub struct DifficultySpec {
     /// Percentage added to AI experience awards.
     pub ai_xp_pct: f64,
     /// Random Eurekas and Inspirations granted to each AI on a new world era.
+    ///
+    /// Zero on every shipped rung, because Gathering Storm grants none. The
+    /// base game attaches one a rung above Prince
+    /// (`HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS`), and both expansions take
+    /// the attachment away: `DLC/Expansion2/Data/Expansion1_Leaders.xml:136`,
+    /// `<Delete TraitType="TRAIT_LEADER_MAJOR_CIV"
+    /// ModifierId="HIGH_DIFFICULTY_FREE_TECH_BOOSTS"/>`, and 137 for the civic
+    /// one. A mod's `difficulties.json` can still set it, which plays the base
+    /// game's rule. King to Deity carried 1 to 4 here until 2026-12-23.
     pub ai_era_boosts: usize,
     /// Extra units each AI receives on its start tile.
     pub ai_bonus_units: BTreeMap<String, usize>,
@@ -1958,6 +2216,9 @@ pub enum AdjacencyCount {
     Pamukkale,
     /// `district`: every standing district or City Center.
     District,
+    /// Coast and lake tiles, which Civilization VI calls one terrain. No
+    /// district lists it; Indonesia's own rule counts it.
+    Coast,
     CityCenter,
     Wonder,
     /// `coast_resource` or `sea_resource`.
@@ -3033,6 +3294,10 @@ fn resolve_modifiers(source: &SpecMap<ModifierSpec>) -> Result<SpecMap<ModifierS
             effects,
             building_yields: BTreeMap::new(),
             unit_purchase_discount_pct: BTreeMap::new(),
+            rock_band_level_district: BTreeMap::new(),
+            tourism_bomb_district: BTreeMap::new(),
+            rock_band_level_improvement: BTreeMap::new(),
+            tourism_bomb_improvement: BTreeMap::new(),
             abilities: BTreeSet::new(),
             modifiers: Vec::new(),
             collection: spec.collection,
@@ -3493,6 +3758,15 @@ impl Rules {
             imp_fortification_table: DerivedRuleCache::default(),
             turn_unit_land_military: DerivedRuleCache::default(),
         };
+        for (civ, spec) in &rules.civs {
+            for name in &spec.contextual_modifiers {
+                if !rules.modifiers.contains_key(name) {
+                    return Err(format!(
+                        "civs.json.{civ} attaches missing contextual modifier {name}"
+                    ));
+                }
+            }
+        }
         let effects: TreeEffectsData = take(&mut files, "tree_effects")?;
         for (node, values) in effects.techs {
             let spec = rules
@@ -3641,7 +3915,7 @@ impl Rules {
     /// The base family `district` replaces, following the chain. The
     /// ruleset-side twin of `Game::district_family`, which cannot be used here
     /// because no `Game` exists while the ruleset is still being built.
-    fn district_family_of(&self, district: Name) -> Name {
+    pub(crate) fn district_family_of(&self, district: Name) -> Name {
         let mut current = district;
         for _ in 0..self.districts.len() {
             let Some(parent) = self

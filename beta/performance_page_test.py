@@ -11,11 +11,14 @@ import json
 import os
 import pathlib
 import re
+import shutil
 import tempfile
+import time
 import unittest
 
 import performance_page
 import speedup_timeline
+from pages_draw_test import browser, opened
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -244,12 +247,13 @@ class TheSpeedup(unittest.TestCase):
         # Under the speed timeline, the page's first part since 2026-11-27
         # (operator: "move civ game speedup - synthetic data pipeline up to
         # the top of civvis.ai performance"), and the computer control chart
-        # (`control_times_test.py`). After the tables come each way of
-        # playing over time and the path through one game. The headless
-        # game stands right under the tables since 2026-12-09: they are the
-        # sums, and it is the simulator's two ends as they were run.
+        # (`control_times_test.py`). Each way of playing over time stands
+        # before the tables since 2026-12-24, which are folded (operator:
+        # "Headline, trend, then folds"). The headless game stands right
+        # under the tables since 2026-12-09: they are the sums, and it is
+        # the simulator's two ends as they were run.
         self.assertEqual(re.findall(r'<section class="res-section" id="([\w-]+)"', record),
-                         ["perf-line", "perf-control", "perf-speedup", "perf-headless", "perf-history", "perf-path", "perf-video", "perf-times"])
+                         ["perf-line", "perf-control", "perf-history", "perf-speedup", "perf-headless", "perf-path", "perf-video", "perf-times"])
         self.assertIn('<section class="res-section" id="perf-speedup" aria-labelledby="perf-speedup-title" hidden>', PAGE)
         self.assertIn('document.getElementById("perf-speedup").hidden = false;', PAGE)
         # The sentence, the tiles, one game at a time, the machine, the
@@ -311,7 +315,7 @@ class TheSpeedup(unittest.TestCase):
         # has our benchmarks (and age) across each processor. we should
         # also list the single thread score and multithread score from the
         # website".
-        self.assertIn('<div class="res-kind" id="perf-processors" hidden>', self.SECTION)
+        self.assertIn('<details class="res-kind res-fold" id="perf-processors" hidden>', self.SECTION)
         self.assertIn('document.getElementById("perf-processors").hidden = false;', PAGE)
         self.assertIn('<table class="rank-table perf-sum-table perf-proc-table" id="perf-processors-table">', self.SECTION)
         self.assertIn("Theoretical is a calculation from two scores, not a run.", self.SECTION)
@@ -325,7 +329,7 @@ class TheSpeedup(unittest.TestCase):
         # of the table above, and a figure worked out has its sum under it.
         self.assertIn('el("span", "perf-kind is-" + kind, KINDS[kind])', script)
         self.assertIn('figured(every.a_minute, every.kind === "theory" ? every.sum : "counted in a run")', script)
-        self.assertIn('tr.append(figured(game.time, game.kind === "theory" ? game.sum : "measured"));', script)
+        self.assertIn('game.kind === "theory" ? game.sum : game.kind === "worked" ? "worked out: " + text(game.sum) : "measured"', script)
         # The age is counted on the day the page is read, from the day of
         # the oldest reading the row rests on.
         self.assertIn("Math.floor((Date.now() - then) / DAY)", script)
@@ -365,7 +369,7 @@ class TheSpeedup(unittest.TestCase):
         # The cloud's cost is hidden until the slot has it, opens on whose
         # estimate it is, and no name is written in the page: it is the
         # slot's.
-        self.assertIn('<div class="res-kind" id="perf-cloud" hidden>', self.SECTION)
+        self.assertIn('<details class="res-kind res-fold" id="perf-cloud" hidden>', self.SECTION)
         self.assertIn("The rest of the way, rented: an estimate of the cloud cost", self.SECTION)
         self.assertIn('el("b", "", "A best estimate by " + text(cloud.by) + (cloud.taken ? ", " + day(cloud.taken) : "") + "."),', script)
         self.assertIn('" Not a quote and not a run: nothing has been played in a cloud. "', script)
@@ -404,7 +408,7 @@ class EachWayOverTime(unittest.TestCase):
     """Operator 2026-11-24: "in civvis performance, we should have charts
     studying the improvements rates of each of these over time"."""
 
-    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-history"'):PAGE.index('<section class="res-section" id="perf-path"')]
+    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-history"'):PAGE.index('<section class="res-section" id="perf-speedup"')]
     SCRIPT = PAGE[PAGE.index("// ---- Each way of playing over time"):PAGE.index("// ---- The path through one game")]
 
     def test_the_record_carries_every_stop_s_readings_and_pace(self):
@@ -463,7 +467,7 @@ class TheHeadlessGame(unittest.TestCase):
     """Operator 2026-12-09: "we should visibly benchmark headless game
     fastest latency and highest throughput"."""
 
-    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-headless"'):PAGE.index('<section class="res-section" id="perf-history"')]
+    SECTION = PAGE[PAGE.index('<section class="res-section" id="perf-headless"'):PAGE.index('<section class="res-section" id="perf-path"')]
     SCRIPT = PAGE[PAGE.index("// ---- The headless game"):PAGE.index("// ---- The self-play games' times.")]
 
     SETUPS = [{"key": "standard", "name": "6P Continents", "about": "the standard game"},
@@ -497,15 +501,17 @@ class TheHeadlessGame(unittest.TestCase):
             (source / performance_page.GAMES_PER_MINUTE).write_text(json.dumps({"runs": every_core}), encoding="utf-8")
         return source
 
-    def test_a_games_figure_is_its_record_among_the_runs(self):
-        runs = [self.timed("standard", "sequential", 21.0, 30.0), self.timed("standard", "sequential", 19.5, 31.0, taken="2026-12-11T01:00:00Z"),
+    def test_a_latency_is_its_games_newest_run_and_a_throughput_its_record(self):
+        # Three games timed again are no run of the twelve.
+        runs = [self.timed("standard", "sequential", 19.5, 31.0, taken="2026-12-11T01:00:00Z"), self.timed("standard", "sequential", 18.0, 32.0),
+                self.timed("standard", "sequential", 9.0, 9.5, taken="2026-12-12T01:00:00Z", games=[{"seed": seed} for seed in range(3)]),
                 self.timed("standard", "simultaneous", 8.0, 9.5), self.counted("duel", 600.0), self.counted("duel", 660.0)]
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.headless(self.book(scratch, runs))
         standard, duel = shown["rows"]
         self.assertEqual((standard["key"], standard["name"], standard["about"]), ("standard", "6P Continents", "the standard game"))
-        # The latency run whose fastest game took the fewest seconds, with
-        # what that game was and the middle game beside it.
+        # The newest run of all twelve, not the one with the luckiest game,
+        # with what its fastest was and the median beside it.
         self.assertEqual(standard["latency"]["sequential"], {
             "seconds": 19.5, "median": 31.0, "turn": 120, "victory": "science", "threads": 1, "games": 12, "turns": 190.4,
             "ms_per_turn": 130.2, "taken": "2026-12-11", "build": "0d32f9725a", "machine": "Apple M5 Max, 18 cores", "quiesced": False})
@@ -521,11 +527,13 @@ class TheHeadlessGame(unittest.TestCase):
     def test_the_two_records_are_of_every_game_and_say_which_game(self):
         runs = [self.timed("standard", "sequential", 21.0, 30.0), self.timed("standard", "simultaneous", 8.0, 9.5),
                 self.timed("duel", "sequential", 2.5, 3.0), self.timed("duel", "simultaneous", 1.9, 2.4),
+                self.timed("duel", "simultaneous", 2.1, 2.2, taken="2026-12-11T05:00:00Z"),
                 self.counted("standard", 30.0), self.counted("duel", 660.0)]
         with tempfile.TemporaryDirectory() as scratch:
             shown = performance_page.headless(self.book(scratch, runs))
         quick, most = shown["latency"], shown["throughput"]
         self.assertEqual((quick["key"], quick["name"], quick["mode"], quick["seconds"]), ("duel", "2P Pangaea duel", "simultaneous", 1.9))
+        self.assertEqual(shown["rows"][1]["latency"]["simultaneous"]["seconds"], 2.1)
         self.assertEqual((most["key"], most["name"], most["games_per_second"]), ("duel", "2P Pangaea duel", 11.0))
 
     def test_the_standard_games_every_core_runs_are_the_games_per_minute_ledgers_too(self):
@@ -559,7 +567,12 @@ class TheHeadlessGame(unittest.TestCase):
         # It is the most games of any, though the duel is the quicker game:
         # the page dates the two bars.
         self.assertEqual((shown["throughput"]["key"], shown["rows"][1]["throughput"]["games_per_minute"]), ("standard", 138.0))
-        self.assertIn('(dated ? ", " + day(r.throughput.taken) : "")', self.SCRIPT)
+        self.assertIn('(dated ? ", " + day(run.taken) : "")', self.SCRIPT)
+        # Beside the duel stands the standard game's own run of that day, the
+        # one of its build: 31 a minute to 138, and not 184 of twelve days on.
+        then = shown["rows"][0]["throughput_then"]
+        self.assertEqual((then["games_per_minute"], then["taken"], then["build"]), (31.0, "2026-12-10", "0d32f9725a"))
+        self.assertNotIn("throughput_then", shown["rows"][1])
         # The latencies are of 12-10, and the simulator has moved since.
         self.assertEqual(shown["behind"], {"taken": "2026-12-10", "times": "5.9x"})
         self.assertIn('id="perf-headless-behind" hidden', self.SECTION)
@@ -572,6 +585,88 @@ class TheHeadlessGame(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             other = performance_page.headless(self.book(scratch, runs))
         self.assertEqual((other["rows"][0]["throughput"]["games_per_minute"], "behind" in other), (31.0, False))
+
+    def test_the_bars_set_the_games_of_one_day_together_and_say_what_moved_since(self):
+        """Six players stood at 3.07 games a second over a duel's 2.30, on a
+        simulator that had become 5.9x faster between the two counts."""
+        read = {"taken": "2026-12-22T16:00:04Z", "games": 11105, "games_an_hour": 11046.5, "p": [3.8, 5.0, 6.4], "cpu_a_game": 4.9, "turns": 201,
+                "workers": 16, "cores": 16.2, "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 18, "full": True}
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [read]}
+        runs = [self.timed("standard", "sequential", 14.2, 28.1), self.counted("standard", 31.0), self.counted("duel", 138.0)]
+        again = [*runs, self.counted("duel", 800.0, taken="2026-12-22T18:00:00Z")]
+        dev = browser(self)
+        for counted, bars, said in (
+            (runs, [["6P Continents, Dec 10", "0.52 games/s", "is-third"], ["2P Pangaea duel, Dec 10", "2.30 games/s", "is-third"],
+                    ["6P Continents, Dec 22", "3.07 games/s", "is-now"]],
+             "On Dec 10, 2P Pangaea duel ran 4.5x the games of 6P Continents. 6P Continents is up 5.9x since; the others have not been run again."),
+            # Counted on one day, the records are the comparison.
+            (again, [["6P Continents", "3.07 games/s", "is-third"], ["2P Pangaea duel", "13.3 games/s", "is-third"]], None),
+        ):
+            with self.subTest(said=said), tempfile.TemporaryDirectory() as scratch:
+                shown = performance_page.headless(self.book(scratch, counted))
+                page = pathlib.Path(scratch) / "index.html"
+                page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                       lambda m: m[1] + json.dumps({"headless": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+                opened(dev, page.as_uri(), 1280)
+                seen = dev.evaluate("""(() => { const said = document.getElementById("perf-headless-alike");
+                  return {bars: [...document.querySelectorAll("#perf-headless-throughput-bars .perf-hbars-name")].map((n) => [
+                    n.textContent, n.nextSibling.nextSibling.textContent, n.nextSibling.firstChild.classList[1]]), said: said.hidden ? null : said.textContent}; })()""")
+                self.assertEqual((seen["bars"], seen["said"]), (bars, said))
+
+    def test_the_tiles_and_the_tables_say_what_was_run_and_what_was_worked_out(self):
+        """The run of 16 games at once was said to be on all 18 cores, and a
+        game last timed in November stood beside one of December."""
+        read = {"taken": "2026-12-22T16:00:04Z", "games": 11105, "games_an_hour": 11046.5, "p": [3.8, 5.0, 6.4], "cpu_a_game": 4.9, "turns": 201,
+                "workers": 16, "cores": 16.2, "minutes": 60.3, "build": "60eb43fec", "machine": "Apple M5 Max", "machine_cores": 18, "full": True}
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [read]}
+        ratio = next(stop for stop in json.loads((ROOT / speedup_timeline.LEDGER).read_text(encoding="utf-8"))["stops"] if stop["key"] == "deity_sim")["beside"]["ratio"]
+        shown = speedup_timeline.worked(ROOT)
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                   lambda m: m[1] + json.dumps({"speedup": shown}).replace("<", "\\u003c") + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            tiles = dev.evaluate("[...document.querySelectorAll('#perf-speed-tiles .perf-tile')].map((n) => [...n.children].map((c) => c.textContent))")
+            games = dev.evaluate("[...document.querySelectorAll('#perf-games-table tbody tr')].map((n) => [...n.cells].map((c) => c.textContent))")
+            chip = dev.evaluate("[...document.querySelector('#perf-processors tbody tr').cells].map((c) => c.textContent)")
+            folds = "[...document.querySelectorAll('#perf-speedup .res-fold')].map((n) => [n.id, n.open, n.querySelector('.res-fold-say').textContent])"
+            closed = dev.evaluate(folds)
+            tall = dev.evaluate("document.querySelector('#perf-speedup').offsetHeight")
+            # A link to a folded table opens it, and that one only.
+            dev.evaluate("void (location.hash = '#perf-cloud')")
+            deadline = time.time() + 5
+            while time.time() < deadline and not dev.evaluate("document.getElementById('perf-cloud').open"):
+                time.sleep(0.05)
+            opened_by_link = [name for name, is_open, _ in dev.evaluate(folds) if is_open]
+        # The tables are one press away, each with what it comes to on its
+        # closed line (operator, 2026-12-23: "Headline, trend, then folds").
+        self.assertEqual([[name, is_open] for name, is_open, _ in closed],
+                         [["perf-games", False], ["perf-throughput", False], ["perf-processors", False], ["perf-cloud", False]])
+        said = {name: words for name, _, words in closed}
+        self.assertEqual(said["perf-games"], "CIVVIS self-play: 3,600x")
+        self.assertEqual(said["perf-throughput"], "55,232x measured, 64,800x in theory")
+        self.assertRegex(said["perf-processors"], r"^\d+ processors, up to [\d,]+x in theory$")
+        self.assertRegex(said["perf-cloud"], r"^about \$[\d,.]+ an hour to reach 1,000,000x$")
+        self.assertLess(tall, 800)
+        self.assertEqual(opened_by_link, ["perf-cloud"])
+        self.assertEqual(tiles[1], ["16 games at once, measured", "55,232x", "a game every 326 ms", "11,046 games an hour on one Apple M5 Max"])
+        self.assertEqual(tiles[2], ["Every core, in theory", "64,800x", "the measured run reaches 85%, with 16 games at once", "18 cores as fast as one core was measured"])
+        deity = next(row for row in games if row[0].startswith("CIVVIS against Deity rivals"))
+        self.assertIn("Worked out, not timed", deity[0])
+        self.assertEqual((deity[2], deity[-1]), (speedup_timeline.clock(5 * ratio), "Dec 22"))
+        self.assertIn(f"{speedup_timeline.clock(5 * ratio)}worked out: {ratio:g} × 5 s", chip)
+
+    def test_no_page_calls_the_median_the_middle_game(self):
+        # In Civilization the middle game is the middle of a match: "Where the
+        # middle game's time goes" said another thing than it meant.
+        for page in sorted((ROOT / "beta").glob("*.html")):
+            told = re.sub(r"<!--.*?-->|/\*.*?\*/|^\s*//[^\n]*", "", page.read_text(encoding="utf-8"), flags=re.S | re.M)
+            self.assertIsNone(re.search(r"middle game", told, re.I), page.name)
 
     def test_a_revision_without_runs_has_no_part(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -592,11 +687,56 @@ class TheHeadlessGame(unittest.TestCase):
                 self.assertGreater(row["latency"][mode]["seconds"], 0, (row["key"], mode))
                 self.assertGreaterEqual(row["latency"][mode]["median"], row["latency"][mode]["seconds"])
             self.assertGreater(row["throughput"]["games_per_second"], 0, row["key"])
-        self.assertEqual(shown["latency"]["seconds"], min(row["latency"][mode]["seconds"] for row in shown["rows"] for mode in performance_page.MODES))
+        self.assertEqual(shown["latency"]["seconds"], round(min(run["fastest_seconds"] for run in book["runs"] if run["kind"] == "latency"), 3))
         self.assertEqual(shown["throughput"]["games_per_second"], max(row["throughput"]["games_per_second"] for row in shown["rows"]))
         self.assertIn("docs/HEADLESS_BENCHMARK.md", book["about"])
         self.assertTrue((ROOT / "docs/HEADLESS_BENCHMARK.md").is_file())
         self.assertTrue((ROOT / "tools/headless_benchmark.py").is_file())
+
+    def test_the_first_timing_of_the_standard_game_stands_beside_its_newest(self):
+        old, new = self.timed("standard", "sequential", 14.2, 28.106), self.timed("standard", "sequential", 2.0, 3.0, taken="2026-12-23T20:30:00Z", machine={"chip": "Apple M4 Max", "cores": 16})
+        between = self.timed("standard", "sequential", 9.0, 15.0, taken="2026-12-15T05:00:00Z")
+        with tempfile.TemporaryDirectory() as scratch:
+            first = performance_page.headless(self.book(scratch, [old, between, new]))["first"]
+            self.assertEqual(first, {"median": 28.106, "taken": "2026-12-10", "machine": "Apple M5 Max, 18 cores", "times": "9.4x", "a_turn": ""})
+            # The games are shorter now as well, so a turn's own gain is beside it.
+            self.assertEqual(performance_page.headless(self.book(scratch, [old, {**new, "ms_per_turn": 18.0}]))["first"]["a_turn"], "7.2x")
+            # A later run says it though its fastest game is no record. One
+            # day's runs, another game's and a slower one say nothing of how
+            # far this one has come.
+            self.assertEqual(performance_page.headless(self.book(scratch, [old, {**new, "fastest_seconds": 15.0}]))["first"]["times"], "9.4x")
+            for runs in ([old], [old, {**new, "taken": old["taken"]}], [old, {**new, "setup": "duel"}], [old, {**new, "median_seconds": 29.0}]):
+                self.assertNotIn("first", performance_page.headless(self.book(scratch, runs)))
+
+    def test_a_latency_is_drawn_to_its_median_and_says_what_it_was_run_on(self):
+        """The bars were the fastest of twelve games alone, a duel won on turn
+        78 in 0.74 s where the median took 3.06; and on a phone the names left
+        them eight pixels."""
+        other = {"chip": "Apple M4 Max", "cores": 16}
+        runs = [self.timed("standard", "sequential", 14.2, 28.106), self.timed("standard", "sequential", 2.0, 4.0, taken="2026-12-23T20:30:00Z", machine=other, ms_per_turn=20.0),
+                self.timed("duel", "simultaneous", 0.5, 1.0, taken="2026-12-23T20:40:00Z", machine=other), self.counted("standard", 31.0), self.counted("duel", 138.0)]
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.headless(self.book(scratch, runs))
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"headless": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            for width in (1280, 390, 320):
+                opened(dev, page.as_uri(), width)
+                seen = json.loads(dev.evaluate("""JSON.stringify((() => { const box = document.getElementById("perf-headless-latency-bars");
+                    return { names: [...box.querySelectorAll(".perf-hbars-name")].map((n) => n.textContent), values: [...box.querySelectorAll(".perf-hbars-value")].map((n) => n.textContent),
+                      bars: [...box.querySelectorAll(".perf-hbars-track")].map((t) => { const w = t.getBoundingClientRect().width; return [w, ...[...t.children].map((c) => +(c.getBoundingClientRect().width / w).toFixed(2))]; }),
+                      over: document.documentElement.scrollWidth - innerWidth, said: document.getElementById("perf-headless-behind").textContent.trim(),
+                      keys: [...document.querySelectorAll("#perf-headless-keys li")].map((n) => n.textContent), note: document.getElementById("perf-headless-note").textContent }; })())"""))
+                self.assertEqual(seen["names"], ["6P Continents, a seat at a time", "2P Pangaea duel, every seat at once"])
+                self.assertEqual(seen["values"], ["2.00 s median 4.00 s", "0.50 s median 1.00 s"])
+                for (_, median, fastest), (faded, solid) in zip(seen["bars"], ((1, 0.5), (0.25, 0.125))):
+                    self.assertAlmostEqual(median, faded, delta=0.02)
+                    self.assertAlmostEqual(fastest, solid, delta=0.02)
+                self.assertGreater(min(bar[0] for bar in seen["bars"]), 100, width)
+                self.assertLessEqual(seen["over"], 0, width)
+                self.assertEqual(seen["said"], "The median 6P Continents game is 7x as fast as on Dec 10, a turn 6.5x. It took 28.1 s then and 4.00 s on Dec 23.")
+                self.assertEqual(seen["keys"][-1], "Solid: the fastest of 12 games. Faded: the median")
+                self.assertTrue(seen["note"].startswith("Latency was timed on one Apple M4 Max, 16 cores, throughput on one Apple M5 Max, 18 cores. "), seen["note"])
 
     def test_it_is_two_record_tiles_then_a_bar_for_every_game(self):
         self.assertIn('<section class="res-section" id="perf-headless" aria-labelledby="perf-headless-title" hidden>', PAGE)
@@ -614,7 +754,7 @@ class TheHeadlessGame(unittest.TestCase):
         # a bar's length is its share of the longest.
         self.assertIn('const lap = (x) => (x < 9.995 ? Number(x).toFixed(2) + " s" : secs(x));', self.SCRIPT)
         self.assertIn("l.cell.seconds / longest", self.SCRIPT)
-        self.assertIn("r.throughput.games_per_second / top", self.SCRIPT)
+        self.assertIn("run.games_per_second / top", self.SCRIPT)
         # Blue is a seat at a time and orange every seat at once.
         self.assertIn('["sequential", "A seat at a time, one thread", "a seat at a time", ""]', self.SCRIPT)
         self.assertIn('["simultaneous", "Every seat at once, a thread a seat", "every seat at once", "is-second"]', self.SCRIPT)
@@ -626,6 +766,42 @@ class TheHeadlessGame(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", text), re.findall(r".{0,20}\d.{0,20}", text)[:3])
         for unsafe in ("innerHTML", "insertAdjacentHTML", "outerHTML"):
             self.assertNotIn(unsafe, self.SCRIPT)
+
+
+class TheLine(unittest.TestCase):
+    def test_words_raised_off_their_point_have_a_stem_to_it_and_no_others_do(self):
+        """A stem stood over "Hyperscale" with nothing at its end: the words
+        were at their point and not raised."""
+        line = speedup_timeline.timeline(ROOT)
+        self.assertTrue(line and line.get("lanes"), "the committed readings have a line in rows")
+        # The two that share a row, set where they are neighbours and one is
+        # raised: a checkout without the history reads its dates otherwise
+        # and has them apart.
+        next(row for row in line["projected"] if row["key"] == "m5_max").update(at=0.72, side="above", far=False)
+        next(row for row in line["spans"] if row["key"] == "hyperscale").update(at=0.93, side="above", far=True)
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "page.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)', lambda m: m[1] + json.dumps({"timeline": line}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            # With words clear of those beside them, and wide enough to meet them.
+            # The widths are given: letters are not as wide on every computer.
+            for name, wide, raised in (("clear", 60, False), ("meeting", 360, True)):
+                opened(dev, page.as_uri(), 1280)
+                seen = json.loads(dev.evaluate("""JSON.stringify((() => { const entry = document.querySelector('[data-span="hyperscale"]'), word = entry.querySelector(".speed-name");
+                    word.style.cssText = "display: inline-block; overflow: hidden; width: %dpx"; dispatchEvent(new Event("resize"));
+                    const label = entry.querySelector(".speed-label").getBoundingClientRect(), at = entry.getBoundingClientRect(), stem = getComputedStyle(entry, "::before");
+                    const boxes = [...entry.closest(".speed-run").querySelectorAll(".speed-stop.is-above")].map((n) => [...n.querySelector(".speed-label").children].map((l) => l.getBoundingClientRect()).filter((b) => b.width));
+                    const own = boxes.find((b) => Math.abs(b[0].left - word.getBoundingClientRect().left) < 1);
+                    const met = boxes.filter((b) => b !== own).flat().some((b) => own.some((o) => o.left < b.right && b.left < o.right && o.top < b.bottom - 1 && b.top < o.bottom - 1));
+                    return { over: Math.round(at.top - label.bottom), stem: parseFloat(stem.height) || 0, met }; })())""" % wide))
+                self.assertFalse(seen["met"], name)
+                if raised:
+                    self.assertGreater(seen["over"], 40)
+                    # From just clear of the point's dot to just under the words.
+                    self.assertAlmostEqual(seen["stem"], seen["over"] - 11, delta=1)
+                else:
+                    self.assertLess(seen["over"], 14)
+                    self.assertEqual(seen["stem"], 0)
 
 
 class ThePath(unittest.TestCase):
@@ -656,6 +832,63 @@ class ThePath(unittest.TestCase):
         self.assertEqual((newest["steps"], newest["kept"], newest["saved"], newest["bytes"], newest["build"]), (1000, 700, 300, 40000, "f55bc35436"))
         self.assertEqual(newest["kept"] + newest["saved"], newest["steps"])
         self.assertEqual((newest["instructions"], newest["replay_instructions"], newest["replay_share"]), (2000, 500, 0.25))
+
+    def test_a_build_stands_on_the_day_it_was_built_whenever_it_was_counted(self):
+        # An old build can be counted any day, and is no news for that.
+        old = dict(self.READING, taken="2026-12-23", built="2026-11-24", steps=1200, hops=800, walks=500, steps_error=40, instructions_error=90)
+        new = dict(self.READING, taken="2026-12-22", built="2026-12-22")
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, new, old))
+        self.assertEqual([(row["built"], row["steps"]) for row in shown["readings"]], [("2026-11-24", 1200), ("2026-12-22", 1000)])
+        self.assertEqual((shown["readings"][0]["steps_error"], shown["readings"][0]["instructions_error"]), (40, 90))
+        self.assertNotIn("steps_error", shown["readings"][1])
+        # The kinds are the newest build's.
+        self.assertEqual(sum(row["steps"] for row in shown["kinds"]), 1000)
+
+    def drawn(self, *readings: dict, width: int = 1280) -> dict:
+        """What the page shows of a ledger, in a browser."""
+        with tempfile.TemporaryDirectory() as scratch:
+            shown = performance_page.path(self.book(scratch, *readings))
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(re.sub(r'(<script type="application/json" id="performance-data">).*?(</script>)',
+                                   lambda m: m[1] + json.dumps({"path": shown}) + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = browser(self)
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => {
+              const panel = (id) => { const at = document.getElementById(id), svg = at.querySelector("svg");
+                return !at.offsetWidth || !svg ? null : {columns: svg.querySelectorAll("rect[fill=transparent]").length,
+                  margins: svg.querySelectorAll(".perf-margin").length, total: svg.querySelector(".perf-end").textContent,
+                  days: [...svg.querySelectorAll(".res-tick")].map((n) => n.textContent).filter((s) => /^[A-Z]/.test(s))}; };
+              return {said: document.getElementById("perf-path-say").textContent, steps: panel("perf-path-plot"), work: panel("perf-path-work-plot"),
+                rows: [...document.querySelectorAll("#perf-path-table tbody tr")].map((n) => [n.cells[0].textContent, n.cells[4].textContent]),
+                wide: [document.documentElement.scrollWidth, document.documentElement.clientWidth]}; })()""")
+
+    def builds(self, *steps: int, error: int = 20) -> list[dict]:
+        return [dict(self.READING, taken="2026-12-23", built=f"2026-12-{day:02d}", steps=count, hops=count - 300, walks=count - 600, merged=count - 300,
+                     kinds={"move": count - 300, "end_turn": 300}, instructions=2_000_000_000 * count, replay_instructions=500_000_000 * count,
+                     steps_error=error, instructions_error=error * 2_000_000_000) for day, count in zip((1, 8, 15, 22), steps)]
+
+    def test_each_build_is_a_column_of_steps_and_one_of_instructions(self):
+        for width in (1280, 360, 305):
+            with self.subTest(width=width):
+                seen = self.drawn(*self.builds(1000, 900, 800, 750), width=width)
+                self.assertEqual(seen["said"], "Since the build of Dec 1, a game takes 25% fewer steps and 25% fewer processor instructions.")
+                self.assertEqual((seen["steps"]["columns"], seen["steps"]["margins"], seen["steps"]["total"]), (4, 4, "750"))
+                self.assertEqual((seen["work"]["columns"], seen["work"]["total"]), (4, "1500 bn"))
+                # The newest build's day is always under its column.
+                self.assertEqual(seen["steps"]["days"][0], "Dec 22")
+                self.assertEqual(seen["rows"][0], ["Dec 22", "750 ±40"])
+                self.assertLessEqual(seen["wide"][0], seen["wide"][1])
+
+    def test_a_change_luck_could_make_is_not_said(self):
+        # Three-game readings differed by a quarter on one build.
+        self.assertEqual(self.drawn(*self.builds(1000, 960, error=20))["said"], "")
+        self.assertIn("more steps", self.drawn(*self.builds(1000, 1200, error=20))["said"])
+
+    def test_one_reading_is_its_tiles_alone(self):
+        seen = self.drawn(self.READING)
+        self.assertEqual((seen["said"], seen["steps"], seen["work"]), ("", None, None))
+        self.assertEqual(seen["rows"], [["Nov 24", "1,000"]])
 
     def test_the_newest_reading_s_steps_are_listed_by_kind_and_the_rest_together(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -703,9 +936,11 @@ class ThePath(unittest.TestCase):
         # one go-to), and the tile says so.
         self.assertIn('"up to " + part(newest.saved / newest.steps) + " fewer"', self.SCRIPT)
         self.assertIn('upper.style.fill = "var(--series-2)";', self.SCRIPT)
+        # What a game costs is split the same way: the path, and the deciding.
+        self.assertIn('const WORK_KEYS = [["The path alone", ""], ["The agents deciding", "is-second"]];', self.SCRIPT)
         # A column stands on nought, and the pointer reads a reading out.
         self.assertIn("y = (v) => m.t + (1 - v / ceiling) * (height - m.t - m.b);", self.SCRIPT)
-        self.assertIn('showTip(event, day(r.taken) + (r.build ? " · build " + r.build : ""), [', self.SCRIPT)
+        self.assertIn('showTip(event, day(r.built) + (r.build ? " · build " + r.build : ""), tip(r))', self.SCRIPT)
         for link in ("data/performance/path_steps.json", "docs/PATH_STEPS.md", "docs/CORE_STATE.md"):
             self.assertIn(f'href="https://civvis.ai/github/blob/main/{link}"', self.SECTION)
 
@@ -714,6 +949,68 @@ class ThePath(unittest.TestCase):
         self.assertIsNone(re.search(r"\d", text), re.findall(r".{0,20}\d.{0,20}", text)[:3])
         for unsafe in ("innerHTML", "insertAdjacentHTML", "outerHTML"):
             self.assertNotIn(unsafe, self.SCRIPT)
+
+
+class WhereATurnGoes(unittest.TestCase):
+    """The time of a turn at Civilization VI's controls, in three parts."""
+
+    READING = {
+        "taken": "2026-12-23", "from": "2026-12-11", "to": "2026-12-22", "games": 40, "turns": 7000, "parts": ["others", "orders", "deciding"],
+        "a_turn": [2.0, 1.5, 0.5],
+        "stretches": [{"from": 1, "to": 25, "games": 40, "a_turn": [0.3, 1.0, 0.2]}, {"from": 26, "to": 50, "games": 39, "a_turn": [1.2, 0.8, 0.0]},
+                      {"from": 51, "to": 75, "games": 21, "a_turn": [4.0, 2.0, 0.6]}],
+    }
+
+    def read(self, reading) -> dict | None:
+        root = pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        (root / "data" / "performance").mkdir(parents=True)
+        (root / performance_page.TURN).write_text(json.dumps(reading), encoding="utf-8")
+        return performance_page.turn_split(root)
+
+    def test_a_reading_that_is_not_three_parts_of_seconds_shows_nothing(self):
+        shown = self.read(self.READING)
+        self.assertEqual((shown["games"], shown["a_turn"], len(shown["stretches"])), (40, [2.0, 1.5, 0.5], 3))
+        bad = [{**self.READING, "parts": ["others", "deciding", "orders"]}, {**self.READING, "stretches": []}, {**self.READING, "a_turn": [1.0, 2.0]},
+               {**self.READING, "a_turn": [1.0, 2.0, -1.0]}, {**self.READING, "a_turn": [0, 0, 0]}, {"parts": performance_page.TURN_PARTS}, [], None]
+        for reading in bad:
+            self.assertIsNone(self.read(reading), reading)
+        self.assertIsNone(performance_page.turn_split(pathlib.Path("/nowhere")))
+
+    def test_the_committed_reading_reaches_the_page(self):
+        shown = performance_page.performance(ROOT)["turn"]
+        self.assertEqual([row["from"] for row in shown["stretches"]], [1 + 25 * n for n in range(len(shown["stretches"]))])
+        self.assertLessEqual(max(row["games"] for row in shown["stretches"]), shown["games"])
+
+    def test_it_says_who_takes_the_time_and_draws_a_column_a_stretch(self):
+        control = {"days": [{"day": "2026-12-22", "games": 3, "p": [600, 700, 800], "a_turn": [3, 4, 5]}], "week": {"from": "2026-12-22", "to": "2026-12-22", "games": 3, "p": [600, 700, 800]}}
+        dev, stage = browser(self), pathlib.Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, stage, ignore_errors=True)
+
+        def look(turn: dict | None, width: int) -> list:
+            page = stage / "index.html"
+            page.write_text(performance_page.fill(PAGE, {"control": control, "turn": turn}), encoding="utf-8")
+            opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const part = document.getElementById("perf-turn"), plot = document.getElementById("perf-turn-plot"), of = (name) => [...part.querySelectorAll(name)];
+              const edge = plot.getBoundingClientRect();
+              return [part.hidden, document.getElementById("perf-turn-say").textContent, of("#perf-turn-keys li").map((li) => li.textContent),
+                of("#perf-turn-plot svg path").map((path) => [Math.round(path.getBBox().height), path.style.fill]), of("#perf-turn-plot .perf-end").map((text) => text.textContent),
+                [...part.querySelectorAll("tbody tr")].map((row) => [...row.cells].map((cell) => cell.textContent)),
+                of("#perf-turn-plot text").every((text) => { const at = text.getBoundingClientRect(); return at.left >= edge.left - 1 && at.right <= edge.right + 1; }),
+                document.getElementById("perf-turn-note").hidden]; })()""")
+
+        for width in (1280, 320):
+            hidden, say, keys, blocks, ends, table, inside, quiet = look(self.READING, width)
+            self.assertEqual((hidden, quiet, inside), (False, False, True), width)
+            self.assertEqual(say, "Civilization VI takes 88% of a turn: 50% to play the other seats and 38% to carry out CIVVIS’s orders. CIVVIS decides in 0.50 s.")
+            self.assertEqual(keys, ["Civilization VI plays the other seats", "Civilization VI carries out CIVVIS’s orders", "CIVVIS decides"])
+            self.assertEqual(len(blocks), 9)
+            # Each block's height is its seconds, less the gap between two.
+            tall = [height for height, _ in blocks]
+            self.assertAlmostEqual(tall[6] / tall[3], 4.0 / 1.2, delta=0.2)
+            self.assertEqual(ends, ["1.5 s", "6.6 s"])
+            self.assertEqual(table[2], ["51–75", "21", "4.00 s", "2.00 s", "0.60 s", "6.60 s"])
+        self.assertEqual((look(None, 1280)[0], look({**self.READING, "stretches": self.READING["stretches"][:1]}, 1280)[0]), (True, True))
 
 
 class ThePage(unittest.TestCase):
@@ -824,21 +1121,54 @@ class ThePage(unittest.TestCase):
         self.assertEqual(performance_page.newest_hour(ROOT), {
             "taken": "2026-12-22", "games": 11105, "minutes": 60, "p": [3.8, 5.0, 6.4], "cpu": 4.9, "turns": 201, "workers": 16,
             "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP})
+        # How the hour's games were spread goes with it once an hour says it.
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [older, {**read, "spans": {"13": 11105}}]}
+        spread = performance_page.newest_hour(ROOT)
+        self.assertEqual((spread["spans"], spread["per_tenfold"]), ({"13": 11105}, 40))
         speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [held, elsewhere]}
         self.assertIsNone(performance_page.newest_hour(ROOT))
+        self.assertEqual(performance_page.daily_hours(ROOT), [])
         # Three percentiles, so three tiles: the two it does not keep are not drawn.
         self.assertIn("p: [null, ...HOUR.p, null]", PAGE)
         self.assertIn("if (w.p[i] == null) return;", PAGE)
         # The machine is the one the snapshot's batches were played on.
         self.assertIn("on one MacBook Pro (M5 Max)", PAGE)
 
+    def test_a_day_of_hours_is_its_middle_one(self):
+        def hour(taken: str, middle: float, **more: object) -> dict:
+            return {"taken": taken + ":00:04Z", "minutes": 60.0, "games": 9000, "games_an_hour": 9000.0, "p": [middle - 1, middle, middle + 2],
+                    "cpu_a_game": 4.9, "turns": 200, "workers": 16, "build": "60eb43fec", "machine": performance_page.SELF_PLAY_CHIP, "full": True, **more}
+
+        real = speedup_timeline.self_play_hours.self_play
+        self.addCleanup(setattr, speedup_timeline.self_play_hours, "self_play", real)
+        speedup_timeline.self_play_hours.self_play = lambda source: {"hours": [
+            hour("2026-12-20T22", 9.0), hour("2026-12-20T04", 5.0), hour("2026-12-20T10", 6.0),
+            # Of two, the faster (nearest rank); and never an hour the machine
+            # was busy through, or another machine's.
+            hour("2026-12-22T04", 8.0), hour("2026-12-22T10", 7.0), hour("2026-12-22T16", 1.5, full=False),
+            hour("2026-12-23T04", 1.5, machine="AMD Threadripper 9985WX")]}
+        days = performance_page.daily_hours(ROOT)
+        self.assertEqual([(day["taken"], day["p"]) for day in days],
+                         [("2026-12-20T10:00", [5.0, 6.0, 8.0]), ("2026-12-22T10:00", [6.0, 7.0, 9.0])])
+        self.assertEqual(days[0], {"taken": "2026-12-20T10:00", "games": 9000, "p": [5.0, 6.0, 8.0], "turns": 200, "workers": 16, "build": "60eb43fec"})
+        # Unreviewed draws them and is sent them; this page is not.
+        record = {"days": days, "hour": {"p": [1, 2, 3]}, "videos": [1], "windows": {}}
+        random = (pathlib.Path(performance_page.__file__).resolve().parent / "random.html").read_text(encoding="utf-8")
+        self.assertEqual(performance_page.for_page(record, random), {"days": days, "hour": {"p": [1, 2, 3]}, "windows": {}})
+        self.assertEqual(performance_page.for_page(record, PAGE), {key: value for key, value in record.items() if key != "days"})
+
     def test_a_chart_is_drawn_from_its_second_reading(self):
-        self.assertIn('<div class="res-kind" id="perf-path-kind" hidden>', PAGE)
+        self.assertIn('<div class="res-kind perf-path-pair" id="perf-path-kind" hidden>', PAGE)
         self.assertIn('document.getElementById("perf-path-kind").hidden = walked.length < 2;', PAGE)
 
     def test_a_band_cut_at_the_edge_is_said_in_the_key_not_on_the_plot(self):
         self.assertNotIn("band clipped", PAGE)
         self.assertIn('document.getElementById("perf-control-cut").hidden = !clippedAny;', PAGE)
+
+    def test_keyboard_tooltip_busy_only_days_and_hour_only_tiles_are_handled(self):
+        self.assertIn("event.pageX != null ? event.pageX : (event.clientX || 0) + window.scrollX", PAGE)
+        self.assertIn("const inspectable = [...new Set([...points.map((d) => d.day), ...busy.map((d) => d.day)])].sort()", PAGE)
+        self.assertIn("if (win() && (HOUR || BATCHES.length)) drawTiles();", PAGE)
 
 
 class TheSiteList(unittest.TestCase):
@@ -861,6 +1191,13 @@ class TheSiteList(unittest.TestCase):
                 # chronology, less refined gen ai charts"),
                 # and Charts/ opens General.
                 ("site-link", "../../home/", "Home"),
+                # The order asked on 2026-12-22 (operator: "lets reorder to: home,
+                # civvis, ai debugger, battle civvis..., civ 6, charts/, thought
+                # exercises/").
+                ("site-link", "../../", "CIVVIS"),
+                ("site-link", "../../debugger", "AI Debugger"),
+                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
+                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
                 ("site-link", "../general/", "Charts/"),
                 ("site-link sub-link", "../general/", "General"),
                 ("site-link sub-link", "../elo-rankings/", "ELO Rankings"),
@@ -871,10 +1208,6 @@ class TheSiteList(unittest.TestCase):
                 ("site-link sub-link", "./", "CIVVIS Performance"),
                 ("site-link sub-link", "../project-chronology/", "Project Chronology"),
                 ("site-link sub-link", "../unreviewed-gen-ai-charts/", "Unreviewed Gen AI Charts"),
-                ("site-link", "../../", "CIVVIS"),
-                ("site-link", "../../debugger", "AI Debugger"),
-                ("site-link", "https://store.steampowered.com/app/289070/Sid_Meiers_Civilization_VI/", "Civ 6"),
-                ("site-link", "../../battle-civvis-ai-in-civ-6/", 'Battle CIVVIS AI in Civ 6 ⚔️'),
                 # The folder of the three games ends the list (operator
                 # 2026-11-28: "move our minigames into a new folder:
                 # minigames/ that can sit below civ 6 in the list. the order
