@@ -14,12 +14,18 @@ use crate::setup::{GameSpeed, MapScript, MapTopology};
 
 /// A small world with a person at seat zero.
 fn played() -> Session {
+    played_on(20, 14)
+}
+
+/// The same on a world of the size asked for. On the smallest one a neighbour
+/// can be conquered, and the game over, inside forty turns.
+fn played_on(width: i32, height: i32) -> Session {
     let mut params = stock_opening_params(20_261_118);
     params.spectate = false;
     params.num_players = 2;
     params.num_city_states = 1;
-    params.width = 20;
-    params.height = 14;
+    params.width = width;
+    params.height = height;
     params.map_topology = MapTopology::Flat;
     params.map_script = MapScript::Pangaea;
     params.game_speed = GameSpeed::Standard;
@@ -726,7 +732,7 @@ fn a_future_played_a_turn_at_a_time_is_the_one_played_in_one_go() {
             Some(turns as usize)
         );
     }
-    let mut session = played();
+    let mut session = played_on(34, 22);
     for _ in 0..24 {
         step_as(&mut session, "jack");
     }
