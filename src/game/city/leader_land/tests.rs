@@ -179,9 +179,16 @@ fn a_nubian_pyramid_takes_a_yield_from_each_district_beside_it() {
 }
 
 /// civvis-t12-20261222T142711Z, Kupe: 107 of 107 tile-turns of an unimproved wood
-/// paid 1 or 2 Production more, and none of the Lumber Mills did.
+/// paid 1 or 2 Production more, and none of the Lumber Mills did, standing or
+/// pillaged.
 #[test]
 fn a_maori_wood_pays_until_somebody_improves_it() {
+    for pillaged in [false, true] {
+        maori_wood_against_rome(pillaged);
+    }
+}
+
+fn maori_wood_against_rome(pillaged: bool) {
     let paid = |civ: &str, feature: &str, improvement: Option<&str>, civics: &[&str]| {
         let (mut g, id, plot, _) = land_of(civ);
         for civic in civics {
@@ -190,6 +197,7 @@ fn a_maori_wood_pays_until_somebody_improves_it() {
         let tile = g.map.tiles.get_mut(&plot).unwrap();
         tile.feature = Some(Name::new(feature));
         tile.improvement = improvement.map(Name::new);
+        tile.pillaged = pillaged && improvement.is_some();
         let alone = g.modeled_tile_yields(plot);
         let tables = worked_yield_tables(&g.rules);
         let city = &g.cities[&id];
@@ -236,6 +244,13 @@ fn a_maori_builder_counts_the_wood_it_would_lose() {
     assert_eq!(job(&g, "lumber_mill"), yields(0.0, -1.0, 0.0, 0.0, 0.0));
     g.players[0].civics.insert(crate::name!("mercantilism"));
     assert_eq!(job(&g, "lumber_mill"), yields(0.0, -2.0, 0.0, 0.0, 0.0));
+    // One that is improved already, or lies pillaged, has nothing to lose.
+    g.map.tiles.get_mut(&plot).unwrap().improvement = Some(crate::name!("lumber_mill"));
+    assert_eq!(job(&g, "lumber_mill"), Yields::default());
+    g.map.tiles.get_mut(&plot).unwrap().pillaged = true;
+    assert_eq!(job(&g, "lumber_mill"), Yields::default());
+    g.map.tiles.get_mut(&plot).unwrap().improvement = None;
+    g.map.tiles.get_mut(&plot).unwrap().pillaged = false;
     g.map.tiles.get_mut(&plot).unwrap().feature = None;
     assert_eq!(job(&g, "fishing_boats"), yields(1.0, 0.0, 0.0, 0.0, 0.0));
 }

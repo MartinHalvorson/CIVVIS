@@ -62,7 +62,8 @@ impl Game {
     }
 
     /// Production `land` pays a wood nobody has improved. A park is no
-    /// improvement to the host.
+    /// improvement to the host, and a pillaged Lumber Mill still is one: the
+    /// yield readers take it off the tile and leave the tile `pillaged`.
     pub(super) fn standing_wood_production(land: LeaderLand, tile: &crate::world::Tile) -> f64 {
         let LeaderLand::Maori { woods } = land else {
             return 0.0;
@@ -70,19 +71,17 @@ impl Game {
         let standing = tile
             .improvement
             .is_none_or(|imp| imp == crate::name!("national_park"))
+            && !tile.pillaged
             && tile.district.is_none()
             && tile.wonder.is_none();
-        if standing && Self::is_wood(tile) {
+        let wood = tile.feature.is_some_and(|feature| {
+            feature == crate::name!("forest") || feature == crate::name!("jungle")
+        });
+        if standing && wood {
             f64::from(woods)
         } else {
             0.0
         }
-    }
-
-    fn is_wood(tile: &crate::world::Tile) -> bool {
-        tile.feature.is_some_and(|feature| {
-            feature == crate::name!("forest") || feature == crate::name!("jungle")
-        })
     }
 
     /// What `pid`'s own rows add to `improvement` on the plot at `pos`.
@@ -113,10 +112,8 @@ impl Game {
                     .and_then(|tile| tile.resource)
                     .filter(|resource| self.resource_visible_to(pid, *resource));
                 let mut yields = self.leader_land_plot(land, pos, resource, improvement);
-                if let (LeaderLand::Maori { woods }, Some(tile)) = (land, self.map.get(pos)) {
-                    if Self::is_wood(tile) {
-                        yields.production -= f64::from(woods);
-                    }
+                if let Some(tile) = self.map.get(pos) {
+                    yields.production -= Self::standing_wood_production(land, tile);
                 }
                 yields
             }
