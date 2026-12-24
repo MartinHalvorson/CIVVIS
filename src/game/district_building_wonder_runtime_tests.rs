@@ -1576,6 +1576,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         .map(Name::new),
     );
 
+    let gold = game.players[0].gold;
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
     let host_tourism = game.players[0].targeted_tourism[&host_rival];
@@ -1584,7 +1585,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.players[0].targeted_tourism[&nearby_rival],
         host_tourism * 0.5
     );
-    assert_eq!(game.players[0].gold, host_tourism * 0.25);
+    assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
     assert_eq!(
         game.city_religion(&game.cities[&host_city]),
@@ -2131,6 +2132,7 @@ fn climate_accords_projects_consume_the_exact_host_power_plant() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 100.0,
+        rival: None,
     }]);
     assert!(
         !game.can_produce(0, city, &coal),

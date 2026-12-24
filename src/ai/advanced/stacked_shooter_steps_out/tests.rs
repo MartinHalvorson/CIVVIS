@@ -201,7 +201,7 @@ fn of_two_archers_the_other_steps_to_a_tile_with_a_shot() {
 }
 
 #[test]
-fn a_step_across_a_river_is_no_shot() {
+fn a_step_that_takes_all_the_movement_is_no_shot() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
     let first = spawn(&mut g, "archer", 0, home);
@@ -209,29 +209,28 @@ fn a_step_across_a_river_is_no_shot() {
     g.units.get_mut(&second).unwrap().hp = 80;
     let enemy = east(&g, home, 3);
     spawn(&mut g, "swordsman", 1, enemy);
-    // A river between the centre and the tile east of it: crossing it costs
-    // the Archer its whole allowance, so that tile is no firing stand.
-    let across = east(&g, home, 1);
-    assert!(g.map.set_river_edge(home, across, true));
-    let tiles = AdvancedAi::step_out_tiles(
-        &g,
-        0,
-        second,
-        home,
-        &AdvancedAi::step_out_enemies(&g, 0, home, STEP_OUT_THREAT_TILES + 2),
-    );
-    let (_, _, shot) = tiles
-        .iter()
-        .copied()
-        .find(|(_, tile, _)| *tile == across)
-        .expect("the tile across the river is open");
-    assert!(!shot, "no shot after a crossing: {tiles:?}");
+    let beside = east(&g, home, 1);
+    let shot_from = |g: &Game| {
+        let enemies = AdvancedAi::step_out_enemies(g, 0, home, STEP_OUT_THREAT_TILES + 2);
+        AdvancedAi::step_out_tiles(g, 0, second, home, &enemies)
+            .into_iter()
+            .find(|(_, tile, _)| *tile == beside)
+            .expect("the tile east of the centre is open")
+            .2
+    };
+    // A river at a City Center's edge costs nothing extra to cross.
+    assert!(g.map.set_river_edge(home, beside, true));
+    assert!(shot_from(&g), "out of the centre over a river, and a shot");
+    // A wooded hill costs the Archer its whole allowance, so that tile is no
+    // firing stand.
+    let tile = g.map.tiles.get_mut(&beside).unwrap();
+    tile.hills = true;
+    tile.feature = Some(crate::name!("forest"));
+    assert!(!shot_from(&g), "no shot after a wooded hill");
     let mut ai = gene_on();
     assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 1);
     assert_eq!(g.units[&first].pos, home);
-    let stand = g.units[&second].pos;
-    assert_ne!(stand, across, "it did not wade the river for nothing");
-    assert_eq!(g.wdist(stand, home), 1);
+    assert_eq!(g.wdist(g.units[&second].pos, home), 1);
 }
 
 #[test]

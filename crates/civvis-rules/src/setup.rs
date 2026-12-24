@@ -2166,6 +2166,25 @@ impl GameSpeed {
         standard * self.cost_percent() as f64 / 100.0
     }
 
+    /// A whole number scaled as costs are and cut to a whole number, as the
+    /// game's `AdjustForGameSpeed` does. Some lengths of time go this way and
+    /// not through [`Self::scale_turns`]: a levy, an era, an alliance's points.
+    pub const fn scale_whole(self, standard: u32) -> u32 {
+        standard * self.cost_percent() / 100
+    }
+
+    /// `GameSpeed_Scalings` `SCALING_SLIGHT`, the gentlest of the shipped
+    /// curves, which the era-score thresholds follow.
+    pub const fn slight_percent(self) -> u32 {
+        match self {
+            Self::Online => 80,
+            Self::Quick => 90,
+            Self::Standard => 100,
+            Self::Epic => 110,
+            Self::Marathon => 120,
+        }
+    }
+
     /// Percentage a turn *duration* scales by, which is not the cost curve.
     /// `GameSpeed_Scalings` keeps a separate SCALING_HALF row per speed for
     /// exactly this, and it is far gentler: Marathon doubles a duration where

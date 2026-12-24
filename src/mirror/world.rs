@@ -371,6 +371,13 @@ pub(super) fn apply_host_competitions(game: &mut crate::game::Game, state: &Stat
                 .map(|score| score.score)
                 .filter(|score| score.is_finite())
                 .fold(ours, f64::max);
+            let seat = i64::from(state.seat.local_player);
+            let rival = emergency
+                .scores
+                .iter()
+                .filter(|score| score.player != seat && score.score.is_finite())
+                .map(|score| score.score)
+                .reduce(f64::max);
             let remaining = u32::try_from(emergency.turns_left).unwrap_or(u32::MAX);
             Some(crate::game::HostCompetition {
                 kind: emergency.kind.trim().to_string(),
@@ -378,6 +385,7 @@ pub(super) fn apply_host_competitions(game: &mut crate::game::Game, state: &Stat
                 ends: turn.saturating_add(remaining).saturating_add(1),
                 ours,
                 leader,
+                rival,
             })
         })
         .collect();
@@ -463,6 +471,9 @@ pub(super) fn apply_host_quest(
                 .copied()
                 .unwrap_or(0),
         ),
+        // What stands already does not count: the host asks for a new one.
+        "train_unit_type" => (None, game.quest_unit_count(0, &target)),
+        "zone_district_type" => (None, game.quest_district_count(0, &target)),
         _ => (None, 0),
     };
     game.players[0].quests.insert(

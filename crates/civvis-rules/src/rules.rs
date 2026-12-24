@@ -810,8 +810,8 @@ pub struct DistrictSpec {
     #[serde(default = "default_true")]
     pub buildable: bool,
     /// `null` means that a city may construct multiple copies (for example
-    /// Neighborhoods, Canals, eligible Dams, and Spaceports); omitted entries
-    /// default to the normal one-per-city rule.
+    /// Neighborhoods, Canals and eligible Dams); omitted entries default to the
+    /// normal one-per-city rule.
     #[serde(default = "default_one_limit")]
     pub max_per_city: Option<usize>,
     /// `null` means no empire-wide cap. Government Plaza and Diplomatic
@@ -2238,6 +2238,10 @@ pub struct DifficultySpec {
     pub human_xp_pct: f64,
     /// Extra Gold a human receives for clearing a Barbarian camp.
     pub human_camp_gold: f64,
+    /// What this rung adds to the 8 Loyalty a turn a human's garrison is worth
+    /// in a city they occupy: `LOW_DIFFICULTY_HUMAN_MARTIAL_LAW` +7 below
+    /// Warlord, `HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW` -3 from Emperor up.
+    pub human_garrison_loyalty: f64,
     /// Scales the size of barbarian raiding parties. Read from the barbarian
     /// seat's own rung (`Game::barbarian_spec`, Emperor by default), not the
     /// majors' — see `Game::default_barbarian_difficulty`.

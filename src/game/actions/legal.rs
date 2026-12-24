@@ -976,7 +976,7 @@ impl Game {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) {
+                if state.city != Some(city) && self.turn >= state.disabled_until {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -989,6 +989,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for &city in &cities {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -1054,7 +1055,8 @@ impl Game {
         let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
         let faith_buys_beyond_belief = (can_cs
             && self.grants_city_state_unique_bonus(pid, "Valletta"))
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality =
             !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
@@ -1400,7 +1402,8 @@ impl Game {
                 || (has_faith_land_combat
                     && is_land_military
                     && (flags & PU_FAITH_PURCHASABLE) != 0)
-                || (is_indonesia && is_military && is_sea);
+                || (is_indonesia && is_military && is_sea)
+                || Self::aksumite_archaeologist(p, &row.unit);
             if can_gold || can_faith {
                 units.push(UnitPrefilter {
                     unit: row.unit,
@@ -1504,14 +1507,10 @@ impl Game {
             if self.map.tiles[pos].district_foundation.is_some() {
                 continue;
             }
-            let modelled = self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * 4.0;
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(modelled),
+                None => Some(self.district_purchase_cost(pid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
@@ -2246,7 +2245,8 @@ impl Game {
         let host_menu =
             !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
         let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let city_district_families: Vec<Name> = self
             .cities
             .get(&cid)
@@ -3473,6 +3473,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for city in self.player_city_ids(pid) {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -3620,15 +3621,18 @@ impl Game {
                             });
                         }
                     }
-                    if !self.denounced_active(pid, o.id) && !self.are_friends(pid, o.id) {
+                    if !self.denounced_active(pid, o.id)
+                        && !self.denounced_active(o.id, pid)
+                        && !self.are_friends(pid, o.id)
+                    {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= DELEGATION_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= EMBASSY_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
                         && p.civics.contains(&crate::name!("diplomatic_service"))
                         && !self
                             .diplomatic_mission_to(pid, o.id)

@@ -2287,6 +2287,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut wrong_nobel);
     assert!(wrong_nobel.players[0]
@@ -2302,6 +2303,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut peace);
     assert!(peace.players[0]
@@ -2335,6 +2337,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut expiring);
     assert!(expiring.players[0]
@@ -5453,9 +5456,14 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
         Some(Item::District { district, .. }) if district == "spaceport"
     ));
 
+    // The rules hold a city to one Spaceport; the plan has no use for a second
+    // either.
+    assert!(game
+        .district_sites(cities[0], crate::name!("spaceport"))
+        .is_empty());
     let duplicate = Item::District {
         district: crate::name!("spaceport"),
-        pos: game.district_sites(cities[0], crate::name!("spaceport"))[0],
+        pos: game.cities[&cities[0]].pos,
     };
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
