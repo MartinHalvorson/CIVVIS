@@ -420,3 +420,110 @@ fn mature_science_idle_queues_run_campus_research_grants_and_dark_lab_logistics(
         "dark Research Lab with active IZ and no fuel runs Industrial Zone Logistics"
     );
 }
+
+#[test]
+fn mature_science_idle_queues_catch_up_culture_and_protect_pop10_amenities_before_crg() {
+    let (mut g, ranked) = crate::ai::industrial_zones::tests::producer_empire("SCICAM", 94_207, 4);
+    g.turn = 120;
+    g.players[0].techs.insert(crate::name!("industrialization"));
+    g.players[0].techs.insert(crate::name!("education"));
+    g.players[0].civics.insert(crate::name!("drama_poetry"));
+    g.players[0].civics.insert(crate::name!("games_recreation"));
+    g.players[0].civics.insert(crate::name!("natural_history"));
+    for &id in &ranked {
+        if !g.city_has_district_family(&g.cities[&id], crate::name!("campus")) {
+            crate::game::install_test_district(&mut g, id, "campus");
+        }
+        if !g.city_has_district_family(&g.cities[&id], crate::name!("industrial_zone")) {
+            crate::game::install_test_district(&mut g, id, "industrial_zone");
+        }
+        let city = g.cities.get_mut(&id).unwrap();
+        city.pop = 10;
+        city.buildings.extend([
+            crate::name!("monument"),
+            crate::name!("library"),
+            crate::name!("university"),
+            crate::name!("workshop"),
+            crate::name!("factory"),
+        ]);
+        city.queue.clear();
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&g, 0);
+    let p = plan();
+
+    // 1. Mid-game Culture catch-up: keep Amenities healthy (+2) so Culture
+    // catch-up is tested in isolation; before Class Struggle, a calm non-launch
+    // Campus city with lagging Culture builds its Amphitheater before looping
+    // Campus Research Grants.
+    let modeled: Vec<(u32, i64)> = g
+        .player_city_ids(0)
+        .into_iter()
+        .map(|id| (id, g.city_amenity_surplus(&g.cities[&id])))
+        .collect();
+    for (id, surplus) in modeled {
+        std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(id, 4 - surplus);
+    }
+    assert!(g
+        .player_city_ids(0)
+        .into_iter()
+        .all(|id| g.city_amenity_surplus(&g.cities[&id]) > 0));
+    let target = ranked[1];
+    crate::game::install_test_district(&mut g, target, "theater_square");
+    g.cities.get_mut(&target).unwrap().queue.clear();
+    // Keep other cities busy so we test `target` in isolation.
+    for &id in &ranked {
+        if id != target {
+            g.cities.get_mut(&id).unwrap().queue.push(monument());
+        }
+    }
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&target].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("amphitheater")
+        }),
+        "mature Science city with Theater Square builds Amphitheater before CRG while Communism is locked"
+    );
+
+    // Once Class Struggle is owned, the same city returns to Campus Research Grants.
+    g.players[0].civics.insert(crate::name!("class_struggle"));
+    g.cities.get_mut(&target).unwrap().queue.clear();
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&target].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("campus_research_grants")
+        }),
+        "once Communism is unlocked, mature Campus city resumes CRG"
+    );
+
+    // 2. Mid-game Pop-10+ Amenity protection: when >= 2 cities dip negative,
+    // an idle city with an Entertainment Complex + Arena builds its regional
+    // Zoo before looping Campus Research Grants.
+    crate::game::install_test_district(&mut g, target, "entertainment_complex");
+    g.cities
+        .get_mut(&target)
+        .unwrap()
+        .buildings
+        .push(crate::name!("arena"));
+    std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).clear();
+    let modeled_short: Vec<(u32, i64)> = g
+        .player_city_ids(0)
+        .into_iter()
+        .map(|id| (id, g.city_amenity_surplus(&g.cities[&id])))
+        .collect();
+    for (id, surplus) in modeled_short {
+        std::sync::Arc::make_mut(&mut g.observed_city_amenity_adjustments).insert(id, -2 - surplus);
+    }
+    g.cities.get_mut(&target).unwrap().queue.clear();
+    ai.claim_queues_for_the_space_people(&mut g, 0, &p);
+    assert_eq!(
+        g.cities[&target].queue.first(),
+        Some(&Item::Building {
+            building: crate::name!("zoo")
+        }),
+        "Pop-10+ Science empire with negative Amenities builds regional Zoo before CRG"
+    );
+}

@@ -898,7 +898,7 @@ fn default_decision_arm() -> DecisionArm<'static> {
 }
 
 #[test]
-fn host_peace_backoff_matches_firaxis_retry_window() {
+fn host_peace_backoff_matches_the_mods_floor() {
     let mut retries = HostPeaceRetries::default();
     let mut state = StateSnapshot {
         turn: 58,
@@ -920,19 +920,14 @@ fn host_peace_backoff_matches_firaxis_retry_window() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    for turn in 59..63 {
-        state.turn = turn;
-        let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-        assert!(
-            orders.is_empty(),
-            "turn {turn} remains inside host cooldown"
-        );
-        assert_eq!(deferred, vec![2]);
-    }
-
-    state.turn = 63;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the fifth turn is legal again");
+    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert_eq!(deferred, vec![2]);
+
+    state.turn = 60;
+    let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
+    assert_eq!(orders.len(), 1, "the second turn is legal again");
     assert!(deferred.is_empty());
 }
 

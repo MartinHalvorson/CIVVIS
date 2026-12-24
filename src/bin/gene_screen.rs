@@ -140,6 +140,9 @@ use std::time::Instant;
 #[cfg(test)]
 #[path = "gene_screen/combat_genes_outclassed_tests.rs"]
 mod combat_genes_outclassed_tests;
+#[cfg(test)]
+#[path = "gene_screen/deity_field.rs"]
+mod deity_field;
 #[path = "gene_screen/edge_ledger.rs"]
 mod edge_ledger;
 #[cfg(test)]
@@ -170,16 +173,11 @@ mod options;
 mod play;
 #[path = "gene_screen/replay.rs"]
 mod replay;
-#[path = "gene_screen/rival_army.rs"]
-mod rival_army;
 #[path = "gene_screen/rival_lanes.rs"]
 mod rival_lanes;
-#[path = "gene_screen/rival_moods.rs"]
-mod rival_moods;
 #[path = "gene_screen/rival_statue.rs"]
 mod rival_statue;
-#[path = "gene_screen/rival_war_pace.rs"]
-mod rival_war_pace;
+use civvis::rival_war_pace::{self, rival_moods};
 #[path = "gene_screen/seat_fit.rs"]
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]

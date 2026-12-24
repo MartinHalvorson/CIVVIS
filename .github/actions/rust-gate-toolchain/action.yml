@@ -38,3 +38,18 @@ runs:
         key: cargo-ci-deps-${{ runner.os }}-${{ hashFiles('**/Cargo.lock') }}
         restore-keys: |
           cargo-ci-deps-${{ runner.os }}-
+    # On a pull request the compiler reads the crate on every core
+    # (`tools/rustc_threads.sh` has the figures, and why `main` is left out).
+    # The option is unstable, so a new stable compiler may call it something
+    # else; it is tried on an empty crate first, and where it is refused the
+    # job compiles as it did before, with a notice and not a failure.
+    - name: Read the crate on every core
+      if: github.event_name == 'pull_request'
+      shell: bash
+      run: |
+        wrapper="$GITHUB_WORKSPACE/tools/rustc_threads.sh"
+        if "$wrapper" rustc --crate-name probe --crate-type lib --emit metadata -o "$RUNNER_TEMP/probe.rmeta" - < /dev/null; then
+          echo "RUSTC_WORKSPACE_WRAPPER=$wrapper" >> "$GITHUB_ENV"
+        else
+          echo "::notice title=One compiler thread::this Rust does not take the options of tools/rustc_threads.sh, so the crate is read on one core"
+        fi

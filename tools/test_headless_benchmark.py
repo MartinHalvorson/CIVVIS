@@ -15,7 +15,7 @@ import games_per_minute as gpm  # noqa: E402
 import headless_benchmark as bench  # noqa: E402
 
 REPO = Path(__file__).resolve().parent.parent
-SETUP_RS = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+SETUP_RS = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
 GENE_SCREEN = (REPO / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
 OPTIONS = (REPO / "src" / "bin" / "gene_screen" / "options.rs").read_text(encoding="utf-8")
 
