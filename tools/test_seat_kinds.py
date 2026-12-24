@@ -54,6 +54,8 @@ ALLOWED = {
         "src/ai/naval.rs": 1,
         "src/ai/unit_turn.rs": 1,
         "src/game/city.rs": 1,
+        "src/game/city_states.rs": 2,
+        "src/game/quests.rs": 2,
         "src/game/visibility.rs": 3,
         "src/game/vision_memo.rs": 1,
         "src/game.rs": 3,

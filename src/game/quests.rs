@@ -61,7 +61,7 @@ impl Game {
     pub(crate) fn has_met_city_state(&self, pid: usize, minor: usize) -> bool {
         self.players
             .get(minor)
-            .is_some_and(|state| state.alive && state.is_city_state())
+            .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
             && self
                 .cities
                 .values()
@@ -377,7 +377,7 @@ impl Game {
         let minors: Vec<usize> = self
             .players
             .iter()
-            .filter(|state| state.alive && state.is_city_state())
+            .filter(|state| state.alive && state.is_minor && !state.is_barbarian)
             .map(|state| state.id)
             .collect();
         for minor in minors {

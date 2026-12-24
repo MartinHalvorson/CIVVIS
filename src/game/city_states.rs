@@ -695,7 +695,7 @@ impl Game {
             && self
                 .players
                 .get(minor)
-                .is_some_and(|player| player.is_city_state() && player.alive)
+                .is_some_and(|player| player.is_minor && !player.is_barbarian && player.alive)
             && self.has_met(pid, minor)
             && self
                 .host_envoy_permissions
@@ -826,7 +826,7 @@ impl Game {
         if !self
             .players
             .get(minor)
-            .is_some_and(|player| player.is_city_state() && player.alive)
+            .is_some_and(|player| player.is_minor && !player.is_barbarian && player.alive)
             || self.suzerain_of(minor) != Some(pid)
             || self.is_at_war(pid, minor)
             || self.players[minor]
