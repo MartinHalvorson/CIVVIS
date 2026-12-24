@@ -575,9 +575,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: Twilight Valor joins the Dark Age cards.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:46c75983b51852a2"
+        "fnv1a64:e8ec8741efb359dc"
     );
 }
 
