@@ -237,7 +237,6 @@ fn world_events(check: &mut Check) {
                 "fertility_production_chance",
                 spec.fertility_production_chance.len(),
             ),
-            ("population_loss", spec.population_loss.len()),
             ("radius", spec.radius.len()),
         ]
         .into_iter()

@@ -78,6 +78,12 @@ impl Game {
         } else {
             0.0
         };
+        // Asked before the improvement goes: a citizen leaves a pillaged Farm.
+        let at_work = if rows.citizen_killed > 0.0 {
+            self.citizen_at_work(position)
+        } else {
+            None
+        };
         let mut struck = false;
         if improvement && rng.chance(rows.improvement_destroyed) {
             let tile = self.map.tiles.get_mut(&position).unwrap();
@@ -148,6 +154,53 @@ impl Game {
             self.scatter_aircraft_from(position);
         }
         self.lost_among(stood);
+        if let Some(city_id) = self.city_at(position) {
+            self.wound_city(city_id, rows, rng);
+        }
+        if let Some(city_id) = at_work {
+            if rng.chance(rows.citizen_killed) {
+                self.disaster_population_loss(city_id, 1);
+            }
+        }
+    }
+
+    /// The city whose citizen works this tile: on a City Center always, on
+    /// other ground when the city's plan puts a citizen there, and on a
+    /// district when a specialist sits in it.
+    ///
+    /// `RandomEvent_Damages.POPULATION_LOSS` kills that citizen. The live
+    /// counts behind it are in `docs/FIDELITY.md`.
+    pub(super) fn citizen_at_work(&self, position: Pos) -> Option<u32> {
+        let tile = self.map.get(position)?;
+        let city = self.cities.get(&tile.owner_city?)?;
+        if city.pos == position {
+            return Some(city.id);
+        }
+        let plan = self.city_citizen_plan(city.id);
+        let seated = tile.district.is_some_and(|district| {
+            plan.specialists
+                .iter()
+                .any(|family| self.district_is_family(district, Name::new(family)))
+        });
+        (seated || plan.worked_tiles.contains(&position)).then_some(city.id)
+    }
+
+    /// `CITY_GARRISON` and `CITY_WALLS`: what a disaster takes from the City
+    /// Center it strikes, each rolled on its own.
+    fn wound_city(&mut self, city_id: u32, rows: DisasterDamage, rng: &mut Rng) {
+        let mut taken = |[chance, least, most]: [f64; 3]| {
+            if chance > 0.0 && rng.chance(chance) {
+                rng.randint(least as i32, most as i32)
+            } else {
+                0
+            }
+        };
+        let (garrison, walls) = (taken(rows.city_garrison), taken(rows.city_walls));
+        let city = self.cities.get_mut(&city_id).unwrap();
+        city.hp = (city.hp - garrison).max(0);
+        if city.wall_hp > 0 {
+            city.wall_hp = (city.wall_hp - walls).max(0);
+        }
     }
 
     /// Take `damage` HP from a unit a disaster caught, and remove it when
@@ -325,7 +378,6 @@ impl Game {
             } else if !self.disaster_immune(position, None) {
                 self.strike_tile_by_rows(position, spec.damage(storm.severity), &mut rng);
             }
-            self.disaster_population_loss(position, spec.population_loss(storm.severity));
         }
     }
 
@@ -661,22 +713,8 @@ impl Game {
         district_effect.is_some_and(|effect| self.city_district_effect(city, effect) > 0.0)
     }
 
-    /// Kill citizens in a city a disaster reached, never below one.
-    pub(super) fn disaster_population_loss(&mut self, position: Pos, loss: i32) {
-        if loss <= 0 {
-            return;
-        }
-        let Some(city_id) = self.city_at(position) else {
-            return;
-        };
-        if self.governor_effect(
-            self.cities[&city_id].owner,
-            city_id,
-            crate::name!("disaster_immunity"),
-        ) > 0.0
-        {
-            return;
-        }
+    /// Kill citizens of a city a disaster reached, never below one.
+    pub(super) fn disaster_population_loss(&mut self, city_id: u32, loss: i32) {
         let owner = self.cities[&city_id].owner;
         let city = self.cities.get_mut(&city_id).unwrap();
         let before = city.pop;
@@ -767,7 +805,6 @@ impl Game {
             let can_leave_soil = volcanic_soil_valid_terrain(tile) && replaceable_feature;
             let immune = self.disaster_immune(position, None);
             let fertilized = self.strike_disaster_tile(position, &spec, severity, None, &mut rng);
-            self.disaster_population_loss(position, spec.population_loss(severity));
             if immune {
                 continue;
             }
@@ -842,11 +879,6 @@ impl Game {
             })
             .collect();
         self.resolve_flood(&reach, severity, rng);
-        for position in &reach {
-            if self.flood_shelter(*position).is_none() {
-                self.disaster_population_loss(*position, spec.population_loss(severity));
-            }
-        }
         self.tally_disaster("river_flood");
         self.note_disaster(source, "a river flooded".to_string());
     }
@@ -1387,6 +1419,9 @@ impl Game {
         }
     }
 }
+
+#[cfg(test)]
+mod citizen_loss_tests;
 
 #[cfg(test)]
 mod drowned_work_tests;

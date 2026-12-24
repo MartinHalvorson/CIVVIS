@@ -835,6 +835,27 @@ class RandomEventsAreAudited(unittest.TestCase):
         self.assertEqual(row["naval_units"], [0.6, 40.0, 60.0])
         self.assertEqual(row["land_units"], [0.0, 0.0, 0.0])
 
+    def test_a_flood_projects_what_it_takes_from_a_city(self):
+        event = "RANDOM_EVENT_FLOOD_MAJOR"
+        db = database_with(
+            {
+                "RandomEvent_Damages": [
+                    {"RandomEventType": event, "DamageType": "POPULATION_LOSS", "Percentage": "15"},
+                    {
+                        "RandomEventType": event,
+                        "DamageType": "CITY_GARRISON",
+                        "Percentage": "100",
+                        "MinHP": "30",
+                        "MaxHP": "50",
+                    },
+                ],
+            }
+        )
+        row = civ6_fidelity.project_random_events(db)["river_flood:2"]
+        self.assertEqual(row["citizen_killed"], 0.15)
+        self.assertEqual(row["city_garrison"], [1.0, 30.0, 50.0])
+        self.assertEqual(row["city_walls"], [0.0, 0.0, 0.0])
+
     def test_every_shipped_class_reaches_the_audit(self):
         ours = civ6_fidelity.ours_random_events()
         self.assertEqual(set(ours), {
