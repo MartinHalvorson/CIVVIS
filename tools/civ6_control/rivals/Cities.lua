@@ -371,7 +371,7 @@ end
 -- wait. A soldier under way only waits when every city has one, and a rival without
 -- any gets that first: a Settler does not travel alone.
 local trainees = {EXPAND = "UNIT_SETTLER", TRADE = "UNIT_TRADER"}
-local function train(player, taken, atWar, lane, support)
+local function train(player, taken, atWar, support)
     local unit = trainees[support] and GameInfo.Units[trainees[support]]
     if not unit then return end
     local guards = soldiers(player)
@@ -384,7 +384,7 @@ local function train(player, taken, atWar, lane, support)
         local queue = city:GetBuildQueue()
         local now = queue:GetCurrentProductionTypeHash()
         if now == unit.Hash then return end
-        local free = not now or now == 0 or canWait(now, atWar, lane)
+        local free = not now or now == 0 or canWait(now, atWar)
             and (not GameInfo.Units[now] or guards >= player:GetCities():GetCount())
         if free and not taken[city:GetID()] and city:GetPopulation() > (unit.PopulationCost or 0) then
             local turns = (read(queue, "GetUnitCost", math.huge, unit.Index) - read(queue, "GetUnitProgress", 0, unit.Index))
@@ -801,7 +801,7 @@ local function directCities(id, lane, job, support)
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
     if lane == "siege" and not guard and plays(id, "c") then bringSiege(player, taken, atWar, lane) end
-    if plays(id, "s") then train(player, taken, atWar, lane, support) end
+    if plays(id, "s") then train(player, taken, atWar, support) end
     local settled = pastOpening(player)
     local site = settled and not guard and launchSite(player) or nil
     if settled and not guard and job ~= "LASER" then

@@ -355,7 +355,7 @@ gets({can = {LIBRARY, SETTLER}}, wants({army = 0, scouts = 2}), LIBRARY)
 gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5}), SETTLER)
 gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 4, scouts = 1}), nil)
 gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5, war = 2}), nil)
-gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5, lane = "siege"}), nil)
+gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5, lane = "siege"}), SETTLER)
 gets({now = WALLS, can = {SETTLER}}, wants({war = 2}), SETTLER)
 -- 12 turns at most on Online speed, 24 on Standard. Work already done counts.
 gets({can = {LIBRARY, SETTLER}, settler = 120}, wants(), SETTLER)

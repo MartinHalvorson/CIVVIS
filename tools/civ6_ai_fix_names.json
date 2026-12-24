@@ -109,6 +109,7 @@
 "GetTurnsLeftOnCurrentCivic": "brg",
 "GetType": "brga",
 "GetUnitCost": "brg",
+"GetUnitProgress": "brg",
 "GetUnitType": "brg",
 "GetUnits": "brg",
 "GetUnitsInPlot": "brg",
