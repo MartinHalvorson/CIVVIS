@@ -71,7 +71,8 @@ SUBSYSTEM_ORDER = [
     # The same board read by both, with no turn played in between.
     "board_science", "board_culture", "board_gold", "board_faith",
     "board_food", "board_production",
-    "board_housing", "board_amenities", "board_amenities_needed",
+    "board_housing", "board_amenities", "board_amenities_without_luxuries",
+    "board_amenities_needed",
     "board_loyalty_per_turn", "board_growth_threshold", "board_city_strength",
     "board_city_ranged_strength", "board_district_capacity",
     "board_power_required", "board_item_cost", "board_gold_price",

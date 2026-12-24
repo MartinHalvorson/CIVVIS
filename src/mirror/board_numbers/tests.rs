@@ -25,6 +25,7 @@ fn frame() -> (Snapshot, StateSnapshot) {
             "cities": [{
                 "id": 7, "name": "Rome", "x": 3, "y": 3, "pop": 3, "loyalty": 100.0,
                 "housing": 40, "amenities": 30, "amenities_needed": 2,
+                "amenities_luxuries": 4,
                 "defense": 90, "growth_threshold": 24.0,
                 "yields": {"food": 4.0, "production": 5.0, "gold": 6.0,
                            "science": 2.0, "culture": 2.0, "faith": 1.0},
@@ -56,6 +57,7 @@ fn a_number_is_ours_and_not_the_one_the_game_reported() {
     for (name, key, live) in [
         ("board_housing", "Rome", 40.0),
         ("board_amenities", "Rome", 30.0),
+        ("board_amenities_without_luxuries", "Rome", 26.0),
         ("board_city_strength", "Rome", 90.0),
         ("board_trade_capacity", "seat", 9.0),
         ("board_item_cost", "unit:warrior", 77.0),

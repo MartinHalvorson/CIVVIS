@@ -6403,7 +6403,7 @@ What is left is mostly in the reading:
 
 ## Prices, upkeep and city Strength read on the same turn (2026-12-24)
 
-`live_divergence` also compares 22 other figures the game reports about our seat
+`live_divergence` also compares 23 other figures the game reports about our seat
 (`src/mirror/board_numbers.rs`). The live board plans on the game's own prices and
 Housing, which hides a wrong rule of ours, so the comparison takes those answers
 away first. Over the same 40 Online games, the share that matched to 0.05:

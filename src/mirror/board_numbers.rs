@@ -87,6 +87,11 @@ pub const BOARD_NUMBERS: &[(&str, &str, &str)] = &[
         "per-city Amenities before what Citizens need",
     ),
     (
+        "board_amenities_without_luxuries",
+        "amenities",
+        "per-city Amenities of every source but luxuries",
+    ),
+    (
         "board_amenities_needed",
         "amenities",
         "per-city Amenities its Citizens need",
@@ -199,6 +204,14 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
             key(),
             Some(held.amenities),
             game.city_amenities(city) as f64,
+        );
+        // Which city a luxury serves hangs on ties the logs do not settle, so
+        // every other source is compared by itself.
+        put(
+            "board_amenities_without_luxuries",
+            key(),
+            (held.amenities_luxuries >= 0.0).then(|| held.amenities - held.amenities_luxuries),
+            game.city_local_amenities(city) as f64,
         );
         put(
             "board_amenities_needed",
