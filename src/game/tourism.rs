@@ -898,7 +898,9 @@ impl Game {
         let tiles = self.map.tiles.values().as_slice();
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
-        let mut sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
+        let mut sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
         with_tourism_tables(&self.rules, |tables| {
             self.cities.with_ids_for_owner(pid, |cids| {
                 sig = (sig ^ (cids.len() as u64)).key_mix();
@@ -1028,7 +1030,9 @@ impl Game {
         let has_any_wonder = self.cities.player_has_any_wonder(pid);
         let by_table = super::BuildingYieldTable::get(&self.rules);
         let check_relics = counts[3] > 0 || legacy_artists > 0;
-        let mut slots_sig = (pid as u64).key_mix() ^ u64::from(palace_cid);
+        let mut slots_sig = (pid as u64).key_mix()
+            ^ u64::from(palace_cid)
+            ^ ((self.leader_palace_slots(pid) as u64) << 40);
         with_tourism_tables(&self.rules, |tables| {
             let any_reliquaries = check_relics
                 && !tables.reliquaries_beliefs.is_empty()
@@ -1419,6 +1423,10 @@ impl Game {
                                 (*count).max(0) as usize,
                             ));
                         }
+                        slots.extend(std::iter::repeat_n(
+                            (city.id, "any".to_owned()),
+                            self.leader_palace_slots(pid),
+                        ));
                     }
                     // A building with no slots adds nothing however its district
                     // stands, so it is passed over before its district is asked about:

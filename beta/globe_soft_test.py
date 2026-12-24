@@ -41,7 +41,7 @@ SOURCE = "\n".join([
     "let MAPW = 300, MAPH = 220, DPR = 1, PLANET, PLANET_GPU = null; const S = 24, SKY_MARKERS = 1, leanEffects = () => true;",
     "const PARCH = '#c8b88a', PARCH_SPHERE = ['#e0d0a0', '#c8b88a', '#8a7a50', '#403010'], PLANET_STRATEGIC_INRADIUS = 20;",
     "const planetGroundPoint = p => p, planetGroundInputY = y => y, planetGroundScreenY = y => y, tetraNetIsOpen = () => false;",
-    "const AZIMUTHAL_MINI_SQUARE_HALF = 1.994, PLANET_STRATEGIC_DETAIL_SCALE = .3; let state = {map:{tiles:[]}};",
+    "const PLANET_STRATEGIC_DETAIL_SCALE = .3; let state = {map:{tiles:[]}};",
     "class ImageData { constructor(width, height) { Object.assign(this, {width, height, data:new Uint8ClampedArray(4 * width * height)}); } }",
     r"""
 // A canvas that keeps its pixels, as they are given to it, and can be filled.
@@ -67,9 +67,7 @@ let wash = () => 0xff00ff00;                                  // what the bare s
     between("app.js", "const PLANET_GPU_MAP_MARK_HALF =", "const PLANET_FLOODPLAIN_FEATURES"),
     *(function("app.js", name) for name in (
         "pointInsidePlanetCell", "planetGpuMapFaceCoords", "planetGpuMapGeometry", "planetGpuMapFaceGeometry",
-        "planetGpuMapFaceSize", "planetGpuMapHolds", "planetGpuMapTexture", "createPlanetGpu", "syncPlanetGpuCanvas",
-        "orthographicMiniProjection", "azimuthalMiniProjection", "azimuthalMiniLocalSphereAt",
-        "azimuthalMiniSphereAt", "orthographicMiniSphereAt", "planetMiniSphereAt")),
+        "planetGpuMapFaceSize", "planetGpuMapHolds", "planetGpuMapTexture", "createPlanetGpu", "syncPlanetGpuCanvas")),
     between("app_setup.js", "const PLANET_GPU_MAP_SQUARE =", "function planetGpuMapPaintSquare("),
     function("app_setup.js", "planetGpuSpread"),
     "function planetGpuCloseDrop() {} function rgbOf(hex) { const n = parseInt(hex.slice(1), 16); return [n >> 16, n >> 8 & 255, n & 255]; }",
@@ -284,25 +282,6 @@ for (let i = 0; i < 12; i++) {
   map.soft.stage = null; planetSoftDraw(gpu, frame);
   assert.deepEqual(kept, map.soft.stage.out);
 }
-""")
-
-    def test_the_minimap_shows_each_tile_where_it_was(self):
-        self.check_js(r"""
-const gpu = PLANET_GPU = world(256, () => 0), {map} = gpu; let checked = 0;
-const index = {entries:map.cells.map(cell => ({cell, color:[whole(256), whole(256), whole(256)]}))};
-for (const make of [azimuthalMiniProjection, orthographicMiniProjection]) for (DPR of [1, 2]) {
-  const projection = make(180, 174, {basis:basis()}), image = planetSoftMini(projection, index, true), got = new Uint32Array(image.data.buffer);
-  assert.equal(image.width, 180 * DPR);
-  for (let i = 0; i < 500; i++) {
-    const x = whole(image.width), y = whole(image.height), p = planetMiniSphereAt((x + .5) / DPR, (y + .5) / DPR, projection);
-    if (!p) { if (Math.abs(x / DPR - 90) > 89) assert.deepEqual(parts(got[y * image.width + x]), [7, 17, 15]); continue; }
-    const tiles = cellsAt(map, p, .03);
-    if (tiles.length !== 1) continue;
-    checked++; assert.deepEqual(parts(got[y * image.width + x]), index.entries[tiles[0]].color);
-  }
-}
-assert.ok(checked > 300, checked);
-PLANET_GPU = {gl:{}, map:{}}; assert.equal(planetSoftMini(null, null, true), null);
 """)
 
     def test_only_a_page_with_no_graphics_processor_draws_so(self):

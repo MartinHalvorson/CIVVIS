@@ -358,7 +358,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: its Great Work bonuses are not modelled yet; the Mbanza is",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -522,7 +522,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: its Culture Bomb and policy slot are not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1454,7 +1454,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
     "traits": [
       "cultural_major_civ"
     ]

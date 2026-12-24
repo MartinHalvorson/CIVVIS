@@ -1659,7 +1659,8 @@ impl Game {
                 } else {
                     1.0
                 };
-                earn_slots[slot] *= mult * congress_mult;
+                let leader_mult = mult + self.leader_great_person_pct(pid, kind) / 100.0;
+                earn_slots[slot] *= leader_mult * congress_mult;
             }
         }
         for (t, amt) in earn_extra.iter_mut() {

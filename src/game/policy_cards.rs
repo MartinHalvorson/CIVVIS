@@ -231,6 +231,7 @@ impl Game {
             slots.wildcard += slots.diplomatic;
             slots.diplomatic = 0;
         }
+        self.leader_replaces_a_policy_slot(pid, &mut slots);
         if !self.active_congress_effects.is_empty() {
             if let Some(government) = self.players[pid].government.as_deref() {
                 if self.congress_effect_active("world_ideology", "A", government) {

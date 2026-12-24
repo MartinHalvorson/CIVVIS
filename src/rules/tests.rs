@@ -451,17 +451,21 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/great_mountains.rs`.
     // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
     // their land now pays; the rules are in `game/city/leader_land.rs`.
+    // 2026-12-23: the Maori note says what their standing Woods pay; the rule is
+    // in `game/city/leader_land.rs`.
     // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
     // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
     // Rock Band district/improvement level and Tourism Bomb selectors, and
     // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
     // duplicate spy_capacity and near_future_governance governor_titles rows
     // from tree_effects.json.
+    // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
+    // slots and borders now do; the rules are in `game/leader_great_works.rs`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:8ff903554a4ac187"
+        "fnv1a64:865e9e9485b2dc9d"
     );
 }
 

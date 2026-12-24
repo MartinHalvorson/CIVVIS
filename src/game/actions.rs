@@ -1847,6 +1847,12 @@ impl Game {
         } else {
             Vec::new()
         };
+        let was_embarked = self.is_embarked(&self.units[&uid]);
+        let peer_was_embarked = linked.map(|peer| self.is_embarked(&self.units[&peer]));
+        let old_unit_sight = (pid == super::MIRRORED_SEAT
+            && self.observed_by == Some(pid)
+            && !self.host_observed.is_empty())
+        .then(|| self.unit_visible_tiles(uid));
         self.units.update_in_place(&uid, |mu| {
             mu.fortified = false;
             mu.fortify_turns = 0;
@@ -1865,11 +1871,19 @@ impl Game {
             } else {
                 self.unit_step_cost(peer, from, to)
             };
-            let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
-            let peer_moves = if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
-                peer_rem.min(self.unit_max_moves(peer))
+            let peer_now_embarked = self.is_embarked(&self.units[&peer]);
+            let peer_preclamp = peer_was_embarked.is_some_and(|was| was != peer_now_embarked)
+                && !self.unit_ignores_embark_disembark_cost(&self.units[&peer]);
+            let peer_moves = if peer_preclamp {
+                let dest_max = self.unit_max_moves(peer);
+                (self.units[&peer].moves_left.min(dest_max) - peer_cost).max(0.0)
             } else {
-                0.0
+                let peer_rem = (self.units[&peer].moves_left - peer_cost).max(0.0);
+                if peer_rem > 0.0 || !self.unit_max_moves_positive_fast(peer) {
+                    peer_rem.min(self.unit_max_moves(peer))
+                } else {
+                    0.0
+                }
             };
             self.units.update_in_place(&peer, |passenger| {
                 passenger.moves_left = peer_moves;
@@ -1877,11 +1891,70 @@ impl Game {
                 passenger.moved = true;
             });
         }
-        let rem = (self.units[&uid].moves_left - cost).max(0.0);
-        let new_moves = if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
-            rem.min(self.unit_max_moves(uid))
+        if let Some(old_sight) = old_unit_sight {
+            // `host_observed` holds the frame-opening `IsVisible` union. Once a
+            // unit sails or marches away from ground only it was spotting (e.g.
+            // a Battleship moving from dist 1 to dist 3 with BaseSightRange=2,
+            // `Base/Assets/Gameplay/Data/Units.xml`), those tiles fall back into
+            // fog of war and cannot remain valid ranged targets in this frame.
+            let new_sight = self.unit_visible_tiles(uid);
+            let candidates: Vec<Pos> = old_sight
+                .into_iter()
+                .filter(|pos| !new_sight.contains(pos) && self.host_observed.contains(pos))
+                .collect();
+            if !candidates.is_empty() {
+                let derived = self.with_tls_height_field(None, |heights| {
+                    self.with_visibility_viewers(pid, |viewers| {
+                        let mut iter = viewers.iter().copied();
+                        let Some(first) = iter.next() else {
+                            return TileBits::with_capacity(self.map.tiles.len());
+                        };
+                        let mut vis = self.base_player_visibility(heights, first);
+                        for viewer in iter {
+                            self.union_base_player_visibility(&mut vis, heights, viewer);
+                        }
+                        vis
+                    })
+                });
+                let lost: Vec<Pos> = candidates
+                    .into_iter()
+                    .filter(|pos| {
+                        self.map
+                            .tiles
+                            .index_of(*pos)
+                            .is_none_or(|idx| !derived.contains(idx))
+                    })
+                    .collect();
+                if !lost.is_empty() {
+                    let observed = Arc::make_mut(&mut self.host_observed);
+                    // Keep the unit's current tile in `host_observed` so live-board
+                    // checks (`!g.host_observed.is_empty()`) never flip to false.
+                    observed.insert(to);
+                    for pos in lost {
+                        if pos != to {
+                            observed.remove(&pos);
+                        }
+                    }
+                }
+            }
+        }
+        let now_embarked = self.is_embarked(&self.units[&uid]);
+        let preclamp_embark = was_embarked != now_embarked
+            && !self.unit_ignores_embark_disembark_cost(&self.units[&uid]);
+        let new_moves = if preclamp_embark {
+            // Civ VI clamps a unit's remaining movement to the destination
+            // domain's max allowance before deducting embark/disembark cost
+            // (measured 327/327 embarks, 274/278 disembarks across 5 live games;
+            // `GlobalParameters.xml:402` `MOVEMENT_EMBARK_COST = 2`).
+            let dest_max = self.unit_max_moves(uid);
+            (self.units[&uid].moves_left.min(dest_max) - cost).max(0.0)
         } else {
-            0.0
+            let rem = (self.units[&uid].moves_left - cost).max(0.0);
+            if rem > 0.0 || !self.unit_max_moves_positive_fast(uid) {
+                rem.min(self.unit_max_moves(uid))
+            } else {
+                0.0
+            }
         };
         self.units.update_in_place(&uid, |mu| {
             mu.moves_left = new_moves;
@@ -2685,6 +2758,8 @@ impl Game {
                     .tech
                     .as_deref()
                     .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
+                    // Mana: `TRAIT_MAORI_PREVENT_HARVEST`.
+                    && !self.has_ability(pid, "mana")
                 {
                     operations.push("harvest_resource".to_string());
                 }
@@ -2968,6 +3043,12 @@ impl Game {
         mu.moves_left = 0.0;
         mu.acted = true;
         bump(&mut self.players[pid], "improvements");
+        if self.leader_claims_land_around(pid, imp) {
+            let city = self.map.tiles[&improvement_position].owner_city;
+            if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
+                self.culture_bomb(cid, improvement_position);
+            }
+        }
         if first_mahavihara {
             let technologies = self.rules.improvements[imp]
                 .effects

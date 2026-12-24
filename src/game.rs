@@ -566,6 +566,9 @@ mod leader_appeal;
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
+/// Kongo's and Poland's traits on Great Works, Great People, policy slots and
+/// borders. See `game/leader_great_works.rs`.
+mod leader_great_works;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
