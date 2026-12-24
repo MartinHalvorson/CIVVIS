@@ -706,6 +706,10 @@ def report(profile: Profile, top: int = 40, parents: Optional[str] = None,
 # Running the thing
 # --------------------------------------------------------------------------
 
+#: Where `gene_screen` sets the `GameOptions` of the world a batch plays.
+SCREEN_WORLD = Path("src", "bin", "gene_screen", "one_game.rs")
+
+
 def screen_topology(repo: Path = REPO) -> str:
     """The map TOPOLOGY `gene_screen` plays: `flat` or `planet`.
 
@@ -730,7 +734,7 @@ def screen_topology(repo: Path = REPO) -> str:
     for, and when it asks for nothing that is the enum's own `#[default]`. If
     the screen ever starts naming one, this reads that instead.
     """
-    screen = (repo / "src" / "bin" / "gene_screen.rs").read_text(encoding="utf-8")
+    screen = (repo / SCREEN_WORLD).read_text(encoding="utf-8")
     named = re.search(r"map_topology:\s*MapTopology::(\w+)", screen)
     if named:
         return named.group(1).lower()
