@@ -697,7 +697,8 @@ impl Game {
         // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
         // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
         // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8, which is why holding a
+        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
+        // Emperor and above, `extra_martial_law`), which is why holding a
         // fresh conquest down with troops raises its Loyalty rather than
         // merely stopping the bleed.
         if let Some(former) = occupier {
