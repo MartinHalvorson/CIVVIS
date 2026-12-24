@@ -34,32 +34,35 @@ and no number a tool can print; the one table below is a dated snapshot.
   work is fidelity against real Civilization VI (`docs/FIDELITY.md`).
 - **The live seat plays real Civilization VI, and Deity is the front line.**
   One CIVVIS agent against five Firaxis AI on 6P Continents at Online speed,
-  played one game at a time by one live host. It has won at every level, wins
-  most games up to Emperor, and at Lv 8 Deity wins about one game in five,
-  barely above the one in six an even seat would. The Settler-to-Deity ladder
-  the 2026-08-17 roadmap below was climbing is done; making Deity a winning
-  level is the work.
-- **How Deity is lost.** Most losses are a rival's Science victory late in
-  the game; a rival's Culture victory and our own elimination in the middle
-  game make up most of the rest. Our wins are Religious and Diplomatic, and
-  they land before the rival Science clock does. Our score is about half the
-  best rival's even in the games we win: we win with a smaller empire.
+  played one game at a time by one live host. It has won at every level, and at
+  Lv 8 Deity it wins about one game in four, above the one in six an even seat
+  would. The Settler-to-Deity ladder the 2026-08-17 roadmap below was climbing
+  is done; making Deity a winning level is the work.
+- **How Deity is lost depends on the AI across the table** (read 2026-12-24
+  over the games since 12-13; `live_status.py` prints it by opponent). Against
+  RHAI we win almost nothing, and most losses are our own elimination in the
+  middle game: its armies are several times ours by turn 80. RHAI made nearly
+  all of our eliminations, so work on early defence is work against RHAI.
+  Against the other AIs taken together we win more than an even seat would, and
+  most losses are a rival's Science victory late in the game. Our wins are
+  mostly Diplomatic, then Science and Religious; the Diplomatic and Religious
+  ones land before the rival Science clock does. Our score is little more than
+  half the best rival's even in the games we win: we win with a smaller empire.
 - **What the measurements say about themselves.** The gene screen prices
   genes at Prince with all six seats ours (`docs/GENE_SCREEN.md`), and
   `data/strategy_elo.json`'s 4-player simulation rates our best agent below
   its own sim Emperor and far below its sim Deity. The live seat beats the
   Firaxis Emperor most games, so the simulator's difficulty scale does not
   describe live play, and a gene priced there has not been priced for Deity.
-- **The live seat's armed genome is not the repository's.** `deploy/live-force-on.txt`
-  (read by `tools/ops/civvis-game-supervisor.sh` at every batch, and what
-  `codemap.py --gene` reports as "armed live") has not changed since
-  2026-11-06. Every finished run's `summary.json` on the ledger branch
-  records the `forced` list it was launched with, and that list has grown
-  almost daily since: the live host plays a larger list the repository does
-  not hold. The verified-head launcher clears `CIVVIS_WITH` and
-  `CIVVIS_WITH_FILE`, which leaves the supervisor's local override,
-  `~/.civvis-live-force-on` on the live host, as the place genes are really
-  armed. `tools/live_status.py` prints the played list against the file.
+- **The live seat's armed genome is not always the repository's.**
+  `deploy/live-force-on.txt` (read by `tools/ops/civvis-game-supervisor.sh` at
+  every batch, and what `codemap.py --gene` reports as "armed live") changes
+  most days. A live host can add rules of its own in
+  `~/.civvis-live-force-on`, and does: the verified-head launcher clears
+  `CIVVIS_WITH` and `CIVVIS_WITH_FILE` and leaves that file. Every finished
+  run's `summary.json` on the ledger branch records the `forced` list it was
+  launched with, and `tools/live_status.py` prints the newest played list
+  against the file. Read it there before saying what a live game plays.
 - **The opt-in pile.** Most registry rows are opt-in genes that no live game
   has played and no screen at Deity has priced; `live_status.py` counts them.
 
@@ -137,32 +140,6 @@ measured ranking in CI; it moved with the rest of that section unchanged.
     and held to the memory budget (a civvis.ai tab under about 1–1.5 GB, sized
     for an 8 GB laptop, every cache capped or evicted) before new pages are
     added. Wizard Chess and new chart pages wait.
-
-## Future work
-
-Not ranked against the objectives above. The item below shows on the site as
-a disabled control marked Later, and `beta/llm_players_test.py` fails if the
-control or this entry goes without the other.
-
-- [ ] **TODO: LLMs as human players.** A large language model can take a
-  human seat, not only a CIVVIS AI seat (operator, 2026-12-10). It plays the
-  way a person does. It sees only what a person in that seat would see (the
-  fog-honest view), and it sends only the moves a person in that seat could
-  make. On civvis.ai this is the
-  disabled "LLMs as human players" checkbox (`#llmplayers`) on the New game
-  panel. In the Civilization VI hot seat it is an LLM in a person's seat.
-  Credit: DeepMind's work on LLMs as game players, as the operator recalls
-  it; confirm which work before this is cited anywhere else. Related work on
-  Civilization-style games: Digital Player / CivAgent on Unciv
-  (arXiv 2502.20807), Vox Deorum on Civilization V (arXiv 2512.18564) and
-  CivBench (arXiv 2604.07733). Steps:
-  1. A text view of the seat's own observation, plus a short list of the
-     legal moves. An LLM reads text, not the map's pixels.
-  2. A driver that keeps the model's API key in the visitor's browser and
-     never sends it to CIVVIS. It asks the model for one move at a time and
-     sends back only legal moves.
-  3. Turn the checkbox on and give each LLM seat a name, so its games land in
-     the record under that name.
 
 ## History
 
@@ -261,7 +238,10 @@ Everything the old roadmap called planned has shipped and then some:
 
    | file | merges touching it | why it is contended |
    |---|---:|---|
-   | `src/ai/advanced.rs` | 34% | size — 28.8k lines, and its struct alone is 7.9k |
+   | `src/ai/advanced.rs` | 34% (8% on 2026-12-22) | size — 28.8k lines, and its struct alone is 7.9k |
+
+   Since 2026-12-22 the check reads 1,000 merges, not 200. At this pace 200 is
+   13 hours, and the row passed one night and failed the next.
 
    On 2026-09-11, the same check removes `src/bin/civvis_orders.rs`
    from this target table: its current 200-merge touch rate is 4%, below the

@@ -3,8 +3,6 @@ use crate::rules::Yields;
 use crate::setup::GameSpeed;
 use std::sync::Arc;
 
-#[path = "opening_campus_tests.rs"]
-mod opening_campus_tests;
 #[path = "university_tests.rs"]
 mod university_tests;
 
@@ -86,7 +84,6 @@ fn the_opening_floor_finishes_paid_first_writing_slots_with_a_settler_already_ou
     let mut plan = ai.assess(&game, 0);
     plan.desired_cities = 8;
     plan.threatened_city = None;
-    plan.rush = false;
     assert!(ai.base.has_practical_settle_site(&game, 0));
     let mut no_walker = game.clone();
     ai.claim_early_settler_floor(&mut no_walker, 0, &plan);
@@ -116,7 +113,6 @@ fn a_fresh_unquoted_or_contested_build_does_not_take_the_repeat_settler_queue() 
     let ai = seat(VictoryTarget::Culture, true);
     let mut plan = ai.assess(&game, 0);
     plan.threatened_city = None;
-    plan.rush = false;
     for case in [
         "no quote",
         "unpaid",
@@ -474,7 +470,7 @@ fn theater_less_empire() -> (Game, Vec<u32>) {
 fn seat(target: VictoryTarget, gene: bool) -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(target);
     if gene {
-        ai.enable_culture_seat_theater_first();
+        ai.enable_culture_seat_theater_first_2();
     }
     ai
 }
@@ -495,125 +491,10 @@ fn claim(ai: &AdvancedAi, game: &mut Game) {
     ai.claim_culture_theaters(game, 0, &plan);
 }
 
-/// A Culture seat's cities training Warriors put the Theater first; off, or
-/// for a Domination seat, nothing moves; a Settler keeps its queue.
-#[test]
-fn a_culture_seat_claims_its_theaters_over_routine_units() {
-    let (game, cities) = theater_less_empire();
-    let mut busy = game.clone();
-    for cid in &cities {
-        busy.cities.get_mut(cid).unwrap().queue = vec![unit("warrior")];
-    }
-
-    for (ai, why) in [
-        (seat(VictoryTarget::Culture, false), "off"),
-        (seat(VictoryTarget::Domination, true), "a Domination seat"),
-    ] {
-        let mut kept = busy.clone();
-        claim(&ai, &mut kept);
-        for cid in &cities {
-            assert_eq!(
-                kept.cities[cid].queue.first(),
-                Some(&unit("warrior")),
-                "{why}: no claim"
-            );
-        }
-    }
-
-    let ai = seat(VictoryTarget::Culture, true);
-    let mut on = busy.clone();
-    claim(&ai, &mut on);
-    let plan = ai.assess(&on, 0);
-    for cid in &cities {
-        let head = on.cities[cid].queue.first().cloned();
-        assert!(is_theater(&on, head.as_ref()), "the Theater goes first");
-        assert!(ai.culture_theater_holds(&on, 0, *cid, &plan, head.as_ref().unwrap()));
-    }
-
-    let mut pump = busy.clone();
-    pump.cities.get_mut(&cities[0]).unwrap().queue = vec![unit("settler")];
-    claim(&ai, &mut pump);
-    assert_eq!(
-        pump.cities[&cities[0]].queue.first(),
-        Some(&unit("settler")),
-        "a Settler keeps its queue"
-    );
-}
-
-/// The free-slot Campus claim yields a Culture seat's city to its Theater;
-/// with the gene off it takes the slot as before.
-#[test]
-fn the_free_slot_campus_yields_to_the_theater() {
-    let (game, cities) = theater_less_empire();
-    let mut on = seat(VictoryTarget::Culture, true);
-    on.enable_campus_claims_the_free_slot_2();
-    let plan = on.assess(&game, 0);
-    assert!(on
-        .free_slot_campus_item(&game, 0, cities[0], &plan)
-        .is_none());
-
-    let mut off = seat(VictoryTarget::Culture, false);
-    off.enable_campus_claims_the_free_slot_2();
-    let plan = off.assess(&game, 0);
-    assert!(off
-        .free_slot_campus_item(&game, 0, cities[0], &plan)
-        .is_some());
-}
-
 fn seat_two() -> AdvancedAi {
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_culture_seat_theater_first_2();
     ai
-}
-
-/// Version two: with no Campus the empire claims one Theater, then the rest
-/// wait; two standing Campuses admit a second.
-#[test]
-fn version_two_balances_theaters_against_campuses() {
-    let (game, cities) = theater_less_empire();
-    let mut busy = game.clone();
-    for cid in &cities {
-        busy.cities.get_mut(cid).unwrap().queue = vec![unit("warrior")];
-    }
-    let ai = seat_two();
-    assert!(!ai.culture_seat_theater_first, "version two turns one off");
-
-    let mut none = busy.clone();
-    claim(&ai, &mut none);
-    let claimed = cities
-        .iter()
-        .filter(|cid| is_theater(&none, none.cities[cid].queue.first()))
-        .count();
-    assert_eq!(claimed, 1, "the first Theater always goes ahead");
-
-    let mut two_campuses = busy.clone();
-    for cid in &cities[1..] {
-        crate::game::install_test_district(&mut two_campuses, *cid, "campus");
-    }
-    claim(&ai, &mut two_campuses);
-    let claimed = cities
-        .iter()
-        .filter(|cid| is_theater(&two_campuses, two_campuses.cities[cid].queue.first()))
-        .count();
-    assert_eq!(claimed, 2, "two Campuses admit two Theaters");
-}
-
-/// Version two: once the Theaters lead, the free-slot Campus keeps the slot.
-#[test]
-fn version_two_returns_the_slot_to_the_campus() {
-    let (mut game, cities) = theater_less_empire();
-    let theater = BasicAi::first_theater_item(&game, 0, cities[0]).unwrap();
-    game.cities.get_mut(&cities[0]).unwrap().queue = vec![theater];
-    let mut ai = seat_two();
-    ai.enable_campus_claims_the_free_slot_2();
-    let plan = ai.assess(&game, 0);
-
-    assert!(ai
-        .culture_theater_item(&game, 0, cities[1], &plan)
-        .is_none());
-    assert!(ai
-        .free_slot_campus_item(&game, 0, cities[1], &plan)
-        .is_some());
 }
 
 fn theaters_ready_for_art() -> (Game, Vec<u32>, Item) {
@@ -994,4 +875,38 @@ fn balanced_theater_policy_does_not_buy_a_site_ahead_of_its_campus_gap() {
         .culture_acropolis_site_purchase(&mut game, 0, &plan)
         .is_none());
     assert_eq!(game.players[0].gold, 250.0);
+}
+
+#[test]
+fn culture_theater_and_amphitheater_keep_queue_against_settlers() {
+    let (mut game, mut cities) = theater_less_empire();
+    let fourth = game.found_city_for(0, (5, 14), None);
+    game.cities.get_mut(&fourth).unwrap().pop = 4;
+    cities.push(fourth);
+    let ai = seat_two();
+    let plan = ai.assess(&game, 0);
+
+    let theater = BasicAi::first_theater_item(&game, 0, cities[0]).unwrap();
+    game.cities.get_mut(&cities[0]).unwrap().queue = vec![theater];
+    game.cities.get_mut(&cities[0]).unwrap().production = 0.0;
+    assert!(ai.culture_queue_holds_settler(&game, 0, cities[0], &plan, cities.len()));
+
+    crate::game::install_test_district(&mut game, cities[1], "theater_square");
+    game.cities.get_mut(&cities[1]).unwrap().queue = vec![Item::Building {
+        building: crate::name!("amphitheater"),
+    }];
+    assert!(ai.culture_queue_holds_settler(&game, 0, cities[1], &plan, cities.len()));
+}
+
+#[test]
+fn government_plaza_is_not_deferred_by_monument_or_theater_claims() {
+    let (game, cities) = theater_less_empire();
+    let cid = cities[0];
+    let plaza = Item::District {
+        district: crate::name!("government_plaza"),
+        pos: game.cities[&cid].pos,
+    };
+    assert!(!AdvancedAi::culture_theater_may_defer(
+        &game, 0, cid, &plaza, false
+    ));
 }

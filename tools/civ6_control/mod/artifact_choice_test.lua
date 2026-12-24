@@ -59,4 +59,12 @@ local file = assert(io.open(here .. '/CivvisControlAgent.lua'))
 local source = file:read('*a'); file:close()
 assert(source:find('elseif name == "ENDTURN_BLOCKING_ARTIFACT" then', 1, true))
 assert(source:find('answered = CivvisChooseArtifactPlayer(pid)', 1, true))
-print('Artifact choice: pending, absent, unavailable, player zero and failed request passed')
+assert(source:find('answered = "artifact_player:waiting"', 1, true))
+assert(source:find('CivvisChooseArtifactPlayer(pid, true)', 1, true))
+-- Verify optional TargetPlayerID fallback works when preferTarget is set.
+artifact = { ActingPlayerID = 7, TargetPlayerID = 3 }
+UI.RequestPlayerOperation = function(pid, op, params)
+    requests[#requests + 1] = { pid = pid, op = op, chosen = params.player_one }
+end
+assert(choose(0, true) and requests[#requests].chosen == 3, 'second-choice fallback uses TargetPlayerID')
+print('Artifact choice: pending, absent, unavailable, player zero, target fallback and failed request passed')

@@ -16,7 +16,10 @@
 // or a result is on screen, and a new world starts it over from zero. A
 // restart that comes back paused at the opening position therefore sits at
 // 0.00 until somebody presses Start — an unstarted game has no live time.
-let liveClock = {seed: undefined, ms: 0, runningSince: null};
+//
+// `whole` says the clock has run since the world's opening. A page opened on a
+// game already under way times only the part it watched.
+let liveClock = {seed: undefined, ms: 0, runningSince: null, whole: false};
 const LIVE_CLOCK_STORE = "civvis-live-time-v1";
 function liveClockMs() {
   return liveClock.ms +
@@ -45,6 +48,15 @@ function liveClockReading() {
     spoken: total < 60 ? `${total} second${total === 1 ? "" : "s"}` : text,
     hundredths: two(Math.floor(ms / 10) % 100),
   };
+}
+// The time a finished game took, for the first line of its result card
+// (operator 2026-12-23: "maybe have turn|time on top"): the clock's own reading,
+// so the card and the plate never disagree, with the unit a bare number under a
+// minute needs. Null when this page did not time the whole game.
+function liveClockResult() {
+  if (!liveClock.whole || !liveClockMs()) return null;
+  const {text, hundredths} = liveClockReading();
+  return `${text}.${hundredths}${text.includes(":") ? "" : "s"}`;
 }
 // Start or stop the accumulator against what the page is showing right now.
 // Paused covers the unstarted opening as well: a clock that has never run
@@ -77,6 +89,8 @@ function syncLiveClockRun() {
     liveClock.runningSince = null;
   }
 }
+// A page at the fastest pace may be handed turn 2 as a world's first frame.
+const opensHere = st => (st.turn ?? 0) <= 2;
 function syncLiveClock(st, newWorld) {
   if (newWorld) {
     // A page's first world may be the one it was already showing — a reload,
@@ -84,14 +98,14 @@ function syncLiveClock(st, newWorld) {
     // resumes the reading the predecessor document banked. Every later new
     // world is a restart and starts over from zero.
     if (liveClock.seed === undefined) restoreLiveClock(st);
-    else { liveClock.ms = 0; liveClock.runningSince = null; }
+    else { liveClock.ms = 0; liveClock.runningSince = null; liveClock.whole = opensHere(st); }
     liveClock.seed = st.seed ?? null;
     // The game's other clock, the gold bar up the victory tracker, starts
     // over with it.
     settleTurnGauge();
   }
   syncLiveClockRun();
-  saveLiveClock(st);
+  saveLiveClock(st, newWorld);
 }
 // The victory tracker's gold turn bar (`turnGauge` in app.js) glides to each
 // new turn, and so a new game began with the bar gliding down, from wherever
@@ -119,17 +133,24 @@ function settleTurnGauge() {
   void gauge.offsetHeight;
   gauge.classList.remove("turn-gauge-settling");
 }
-function saveLiveClock(st) {
+const LIVE_CLOCK_SAVE_MS = 2000;
+let liveClockSavedAt = -Infinity, liveClockSavedSeed = undefined, liveClockSavedRunning = null;
+function saveLiveClock(st, force = false) {
+  const now = Date.now(), seed = st.seed ?? null, running = liveClock.runningSince !== null;
+  if (!force && seed === liveClockSavedSeed && running === liveClockSavedRunning &&
+      now - liveClockSavedAt < LIVE_CLOCK_SAVE_MS) return;
+  liveClockSavedAt = now; liveClockSavedSeed = seed; liveClockSavedRunning = running;
   try {
     sessionStorage.setItem(LIVE_CLOCK_STORE, JSON.stringify({
-      seed: st.seed ?? null, turn: st.turn ?? 0, wall: Date.now(),
-      ms: liveClockMs(), running: liveClock.runningSince !== null,
+      seed, turn: st.turn ?? 0, wall: now,
+      ms: liveClockMs(), running, whole: liveClock.whole,
     }));
   } catch (e) {}
 }
 function restoreLiveClock(st) {
   liveClock.ms = 0;
   liveClock.runningSince = null;
+  liveClock.whole = opensHere(st);
   let stored = null;
   try { stored = JSON.parse(sessionStorage.getItem(LIVE_CLOCK_STORE)); } catch (e) {}
   // The banked reading belongs to this world only while the world is the same
@@ -137,6 +158,7 @@ function restoreLiveClock(st) {
   // and its clock must return to zero with it.
   if (!stored || stored.seed !== (st.seed ?? null) || stored.turn > (st.turn ?? 0)) return;
   liveClock.ms = Math.max(0, Number(stored.ms) || 0);
+  liveClock.whole = stored.whole === true;
   // The world kept playing while no document watched it, so the time away is
   // live time too — but only when the clock was running on both sides of the
   // gap; a pause of unknown length inside it would otherwise be counted.
@@ -152,6 +174,10 @@ function restoreLiveClock(st) {
 // answered by the type fitter, which measures the whole masthead; an
 // attribute is not one of the changes it follows, so the fraction can move
 // with every painted frame.
+//
+// Printed text that changes is still laid out again, and a layout starts at the
+// document unless a box on the way up is sealed. So the fraction has a sealed
+// box of its own (`.live-fraction` in index.html): nothing past it is laid out.
 //
 // The seconds are words, and the fitter answered each one with a pass of its
 // own, once a second between turns. A masthead changed every second is never
@@ -175,7 +201,8 @@ function paintLiveClock() {
   if (!value) return;
   const {text, hundredths} = liveClockReading();
   if (value.textContent !== text) value.textContent = text;
-  if (value.dataset.hundredths !== hundredths) value.dataset.hundredths = hundredths;
+  const fraction = value.nextElementSibling?.firstElementChild;
+  if (fraction && fraction.dataset.hundredths !== hundredths) fraction.dataset.hundredths = hundredths;
 }
 setInterval(paintLiveClock, 500);
 // The awaited engine has answered. A world is on screen by then or it is not:
@@ -186,11 +213,23 @@ window.addEventListener("civvis-engine-ready", () => {
   syncLiveClockRun();
   paintLiveClock();
 });
+window.addEventListener("pagehide", () => {
+  if (typeof state !== "undefined" && state) saveLiveClock(state, true);
+});
 // The hundredths have no timer of their own (operator 2026-11-21: "not every
 // one will post... only when frames are already updating"). A frame the map
 // is painting anyway carries the clock's reading with it, so a busy world
 // shows the fraction running and a still one keeps the half-second tick
-// above. A stopped clock has nothing new to post.
+// above. A stopped clock has nothing new to post. On lean devices throttle
+// sub-second hundredth attribute writes to ~10 Hz (while snapping whole seconds)
+// to avoid 60 Hz style recalcs on #playerhud.
+let liveClockFramePaintedAt = -Infinity, liveClockFrameSecond = -1;
 function paintLiveClockWithFrame() {
-  if (liveClock.runningSince !== null) paintLiveClock();
+  if (liveClock.runningSince === null) return;
+  if (typeof leanEffects === "function" && leanEffects()) {
+    const ms = liveClockMs(), sec = Math.floor(ms / 1000);
+    if (liveClockValue?.isConnected && sec === liveClockFrameSecond && ms - liveClockFramePaintedAt < 100) return;
+    liveClockFramePaintedAt = ms; liveClockFrameSecond = sec;
+  }
+  paintLiveClock();
 }

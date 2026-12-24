@@ -80,9 +80,7 @@ impl AdvancedAi {
         let credible_rival = g.players.iter().any(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_barbarian
-                && !rival.is_minor
-                && !rival.is_free_city
+                && rival.is_major()
                 && !g.same_team(pid, rival.id)
                 && g.has_met(pid, rival.id)
                 && (g.is_at_war(pid, rival.id)
@@ -299,7 +297,6 @@ mod tests {
             threatened_city: None,
             desired_cities: 8,
             assessed_turn: g.turn,
-            rush: false,
         };
         (g, ai, plan, ids)
     }

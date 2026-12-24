@@ -63,6 +63,26 @@ fn stalled_spreader_braves_the_march_is_opt_in() {
     });
 }
 
+#[test]
+fn a_hold_follows_its_native_unit_and_never_a_reused_board_id() {
+    let (mut g, mine, _) = chased().expect("a spreader in reach");
+    let mut ai = religion_seat();
+    let old = mine + 100;
+    let gone = mine + 101;
+    hold_on(&ai, &mut g, old, &[40, 41]);
+    hold_on(&ai, &mut g, gone, &[39, 40, 41]);
+    ai.remap_unit_memory(&[(old, mine)].into());
+    assert!(!ai.spreader_braves_the_march(&g, gone));
+    assert!(!ai.spreader_braves_the_march(&g, mine));
+    hold_on(&ai, &mut g, mine, &[41, 42]);
+    assert!(ai.spreader_braves_the_march(&g, mine));
+    ai.remap_unit_memory(&[(mine, old)].into());
+    assert!(!ai.spreader_braves_the_march(&g, mine));
+    assert!(ai.spreader_braves_the_march(&g, old));
+    ai.forget_unit_memory();
+    assert!(!ai.spreader_braves_the_march(&g, old));
+}
+
 /// Three consecutive held turns (several holds in one turn count once) make
 /// the unit brave for [`BRAVE_TURNS`] after its last hold; a gap restarts the
 /// streak; only a Religion seat with the gene braves.

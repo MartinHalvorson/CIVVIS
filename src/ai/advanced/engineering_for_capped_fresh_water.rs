@@ -3,9 +3,9 @@
 //! the Aqueduct's technology would give each a legal Aqueduct site, the
 //! research slot takes that technology (Engineering) when the whole path costs
 //! at most [`ENGINEERING_MAX_RESEARCH_STANDARD`] standard turns of our current
-//! science, priced on the host's own research quote. It ranks behind the openings, the defensive walls, the conversion
-//! upgrade, the appointed war's breakthrough, the Prophet-race Astrology and
-//! the decisive window's breaker, and ahead of the air surge, the production
+//! science, priced on the host's own research quote. It ranks behind the
+//! openings, the defensive walls, the conversion upgrade, the Prophet-race
+//! Astrology and the decisive window's breaker, and ahead of the air surge, the production
 //! technology goal and every later lane goal, which resume the turn it lands.
 //!
 //! **Why (2026-10-11 census, 25 live Immortal and 45 Emperor GC runs).** At
@@ -19,8 +19,9 @@
 //! capped fresh-water city-turns at Immortal and 1,241 at Emperor (1,115 and
 //! 1,934 counting every capped city with its Granary) sat at the host's ×0.25
 //! or ×0.5 housing growth for want of a technology a turn or two away.
-//! `housing-research` reads only when nothing else holds the slot and
-//! `housing-research-2` sits last in the chain, so neither reached it.
+//! `housing-research` read only when nothing else held the slot and
+//! `housing-research-2` sat last in the chain, so neither reached it (both
+//! since removed).
 //!
 //! The rule is one-shot by construction — the technology, once known, ends it
 //! — and cheap by gate: a path dearer than the cap leaves the beeline alone.
@@ -92,15 +93,10 @@ impl AdvancedAi {
         g: &Game,
         pid: usize,
     ) -> Option<CappedEngineering> {
-        let one_city = self.one_capped_city_calls_engineering;
-        if !self.engineering_for_capped_fresh_water && !one_city {
+        if !self.engineering_for_capped_fresh_water {
             return None;
         }
-        let min_cities = if one_city {
-            1
-        } else {
-            ENGINEERING_MIN_CAPPED_CITIES
-        };
+        let min_cities = ENGINEERING_MIN_CAPPED_CITIES;
         let aqueduct = BasicAi::civ_district(g, pid, "aqueduct");
         let tech = g.rules.districts.get(&aqueduct)?.tech?;
         if g.players[pid].techs.contains(&tech) {
@@ -113,7 +109,7 @@ impl AdvancedAi {
                 let city = &g.cities[cid];
                 city.pop >= aqueduct_claims_the_capped_queue::CAPPED_AQUEDUCT_MIN_POP
                     && city.pop as f64 + 1.0 - g.city_housing(city) >= 0.0
-                    && (one_city || BasicAi::civ_building(g, pid, *cid, "granary").is_none())
+                    && (BasicAi::civ_building(g, pid, *cid, "granary").is_none())
                     && !g.city_has_district_family(city, crate::name!("aqueduct"))
             })
             .collect();
@@ -186,11 +182,11 @@ impl AdvancedAi {
     pub(super) fn capped_engineering_pick(&self, pick: &CappedEngineering) -> &'static str {
         think!(self.journal(), Research, Decision, "Engineering for the capped fresh-water cities";
                "{}: {} {} within one of {} housing {} a legal {} site once {} is known, about {:.1} turns of research",
-               if self.one_capped_city_calls_engineering { "one-capped-city-calls-engineering" } else { "engineering-for-capped-fresh-water" },
+               "engineering-for-capped-fresh-water",
                pick.cities,
                if pick.cities == 1 { "city" } else { "cities" },
                if pick.cities == 1 { "its" } else { "their" },
-               if self.one_capped_city_calls_engineering { "has" } else { "have their Granary and" },
+               "have their Granary and",
                plain(pick.aqueduct.as_str()), plain(pick.tech.as_str()), pick.turns);
         pick.tech.as_str()
     }

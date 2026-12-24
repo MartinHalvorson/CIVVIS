@@ -69,6 +69,32 @@ fn is_coal_plant(g: &Game, building: &Name) -> bool {
             .is_some_and(|spec| spec.replaces == Some(crate::name!("coal_power_plant")))
 }
 
+/// Whether `building` is a fuel-burning power plant (Coal, Oil or Nuclear).
+fn is_fuel_plant(g: &Game, building: &Name) -> bool {
+    is_coal_plant(g, building)
+        || matches!(
+            g.rules
+                .buildings
+                .get(building)
+                .and_then(|spec| spec.replaces)
+                .unwrap_or(*building)
+                .as_str(),
+            "oil_power_plant" | "nuclear_power_plant"
+        )
+}
+
+/// Whether `city` holds an unpillaged building whose powered yields include
+/// Production or Science (Factory, Research Lab or their replacements).
+fn city_has_powered_industry_or_lab(g: &Game, city: &crate::game::City) -> bool {
+    city.buildings.iter().any(|b| {
+        !city.pillaged_buildings.contains(b)
+            && (is_factory(g, b)
+                || g.rules.buildings.get_interned(*b).is_some_and(|spec| {
+                    spec.effects.get("powered_science").copied().unwrap_or(0.0) > 0.0
+                }))
+    })
+}
+
 /// Where `city`'s regional buildings reach from: its Industrial Zone, else
 /// its centre.
 fn industry_origin(g: &Game, city: &crate::game::City) -> Pos {
@@ -108,8 +134,8 @@ impl AdvancedAi {
             .count()
     }
 
-    /// Our unpowered Factory cities a Coal Power Plant in `cid` would power:
-    /// within the plant's regional range of `cid`'s zone.
+    /// Our unpowered Factory or Research Lab cities a Power Plant in `cid`
+    /// would power: within the plant's regional range of `cid`'s zone.
     pub(super) fn plant_new_power(g: &Game, pid: usize, cid: u32) -> usize {
         let range = g
             .rules
@@ -124,7 +150,7 @@ impl AdvancedAi {
             .values()
             .filter(|other| {
                 other.owner == pid
-                    && other.buildings.iter().any(|b| is_factory(g, b))
+                    && city_has_powered_industry_or_lab(g, other)
                     && !g.city_is_powered(other)
                     && g.wdist(origin, other.pos) <= range
             })
@@ -169,23 +195,35 @@ impl AdvancedAi {
             // See `advanced/plant_reads_the_grid.rs`.
             plant
         } else {
-            // See `diplomatic_lane_refuses_fossil_power`: this claim builds
-            // the plant outside both the strategic scorer and the delegated
-            // governor, so it asks too. Live King civvis-20261030T080237Z
-            // (a Diplomatic seat on f29a6d2, both vetoes live) claimed five
-            // Coal Power Plants here from t99 to t135 and paid the -20
-            // Carbon Emissions Penalty cap from t144, its bank at 0 through
-            // the t162 Congress.
-            if self.diplomatic_lane_refuses_fossil_power("coal_power_plant") {
+            // Try Coal first; on a driving Science seat also fall back to Oil
+            // and Nuclear Power Plants when Coal is unavailable, keeping the
+            // diplomatic lane's fossil-power refusal on Coal and Oil plants.
+            let reach = Self::plant_new_power(g, pid, cid);
+            if reach == 0 {
                 return None;
             }
-            let coal = g.strategic_resource_rate(pid, "coal") > 0.0
-                || g.strategic_stockpile(pid, crate::name!("coal")) >= FACTORY_CLAIM_COAL_STOCK;
-            if !coal {
-                return None;
-            }
-            let plant = BasicAi::civ_building(g, pid, cid, "coal_power_plant")?;
-            (plant, Self::plant_new_power(g, pid, cid))
+            let science_alt_plants =
+                self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
+            let candidates: &[(&str, &str)] = if science_alt_plants {
+                &[
+                    ("coal", "coal_power_plant"),
+                    ("oil", "oil_power_plant"),
+                    ("uranium", "nuclear_power_plant"),
+                ]
+            } else {
+                &[("coal", "coal_power_plant")]
+            };
+            let plant = candidates.iter().find_map(|&(fuel, building)| {
+                if self.diplomatic_lane_refuses_fossil_power(building) {
+                    return None;
+                }
+                let fuelled = g.strategic_resource_rate(pid, fuel) > 0.0
+                    || g.strategic_stockpile(pid, Name::new(fuel)) >= FACTORY_CLAIM_COAL_STOCK;
+                fuelled
+                    .then(|| BasicAi::civ_building(g, pid, cid, building))
+                    .flatten()
+            })?;
+            (plant, reach)
         };
         if reach == 0 {
             return None;
@@ -223,11 +261,13 @@ impl AdvancedAi {
         {
             return false;
         }
+        let science_alt_plants =
+            self.science_drive_active() && self.victory_target == Some(VictoryTarget::Science);
         let industry = matches!(item, Item::Building { building }
             if is_factory(g, building)
                 || is_coal_plant(g, building)
-                || (self.plant_reads_the_grid
-                    && matches!(building.as_str(), "oil_power_plant" | "nuclear_power_plant")));
+                || ((self.plant_reads_the_grid || science_alt_plants)
+                    && is_fuel_plant(g, building)));
         industry && g.can_produce(pid, cid, item)
     }
 
@@ -282,27 +322,13 @@ impl AdvancedAi {
         if !self.industrial_zone_claims_the_factory {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
-        // `rear-cities-industrialize-through-the-war`: at war, a rear city's
-        // soldier may yield to a quick build; under the war hold only the
-        // rear cities are read. Empty and open with the gene off. See
-        // `advanced/rear_cities_industrialize_through_the_war.rs`.
-        let rear = self.rear_industry_cities(g, pid, plan, at_major_war);
+        let at_major_war = g.at_war_with_a_major(pid);
         let city_ids = g.player_city_ids(pid);
         let n_cities = city_ids.len();
         let counts = self.counts(g, pid);
         let settlers = counts.settlers;
         let mut best: Option<(usize, f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            if !self.rear_industry_open(cid) {
-                continue;
-            }
             let Some((item, reach, turns)) = self.factory_claim_item(g, pid, cid, plan) else {
                 continue;
             };
@@ -325,17 +351,10 @@ impl AdvancedAi {
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)
                     || self.capped_aqueduct_holds(g, pid, cid, plan, head)
-                    || self.capped_neighborhood_holds(g, pid, cid, plan, head)
                     || self.producer_zone_claim_holds(g, pid, cid, plan, head)
                     || self.trade_district_claim_holds(g, pid, cid, plan, head)
                     || Self::queued_wall_breaker(g, head)
-                    || !Self::capped_aqueduct_may_defer(
-                        g,
-                        pid,
-                        cid,
-                        head,
-                        Self::rear_industry_war_flag(&rear, cid, turns, at_major_war),
-                    )
+                    || !Self::capped_aqueduct_may_defer(g, pid, cid, head, at_major_war)
                 {
                     continue;
                 }
@@ -363,7 +382,6 @@ impl AdvancedAi {
         };
         let head = g.cities[&cid].queue.first().cloned();
         let name = g.cities[&cid].name.clone();
-        let rear_note = self.rear_industry_note(g, head.as_ref(), at_major_war);
         if g.apply(
             pid,
             &Action::Produce {
@@ -376,7 +394,7 @@ impl AdvancedAi {
             think!(self.journal(), Cities, Decision,
                    "{name} claims its {} for the region's industry", Self::plain_item(&item);
                    "industrial-zone-claims-the-factory: reaches {reach} more of our cities, \
-                    {production:.0} Production, {turns:.1} turns, ahead of {}{rear_note}",
+                    {production:.0} Production, {turns:.1} turns, ahead of {}",
                    head.map_or_else(|| "an idle queue".to_string(), |item| format!(
                        "{} (it keeps its progress)", Self::plain_item(&item))));
         }

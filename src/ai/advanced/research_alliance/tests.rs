@@ -54,7 +54,6 @@ fn plan(strategy: GrandStrategy, turn: u32) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: turn,
-        rush: false,
     }
 }
 
@@ -475,7 +474,7 @@ fn research_alliance_whole_game_instrument() {
         });
         let mut ais: Vec<AdvancedAi> = (0..world.players.len())
             .map(|pid| {
-                if world.players[pid].is_minor || world.players[pid].is_barbarian || pid >= 3 {
+                if !world.players[pid].is_major() || pid >= 3 {
                     AdvancedAi::new()
                 } else {
                     ally_ai()

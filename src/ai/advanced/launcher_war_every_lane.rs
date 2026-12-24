@@ -2,7 +2,7 @@
 //! space racer past its Moon, as a Domination seat already does.
 //!
 //! The launcher war (`launcher-war-ignores-the-edge`, `war-raids-the-pads`,
-//! `launcher-war-skips-the-reserve`, `no-peace-with-a-launcher`; see
+//! `launcher-war-skips-the-reserve`; see
 //! `advanced/launcher_war.rs`) opens from the declaration step, and that step
 //! returns at once unless the plan is Conquest. On a Domination seat
 //! `domination_military_counter` hands the plan a Conquest counter against a
@@ -99,9 +99,8 @@ impl AdvancedAi {
         for rival in g.players.iter().filter(|rival| {
             rival.id != pid
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
-                && !g.same_team(pid, rival.id)
+                && rival.is_major()
+                && !g.shares_the_win(pid, rival.id)
                 && g.has_met(pid, rival.id)
                 && Self::science_denial_stages(g, rival.id) == lead
         }) {
@@ -127,16 +126,6 @@ impl AdvancedAi {
                    "No launcher war on {}", rival.civ;
                    "launcher-war-serves-every-lane: {} space projects landed; {}", lead, gate);
         }
-    }
-
-    /// Whether the war on `target` is the launcher war this gene names, which
-    /// `one_war_holds_declaration` lets open beside a war already burning.
-    /// Live 022405Z named Rome, the eventual winner, at 3.3x its power at
-    /// turn 145; a war on Poland held the declaration to 157, eight turns
-    /// before Rome launched. `false` with the gene off.
-    pub(crate) fn launcher_lane_war(&self, g: &Game, pid: usize, target: usize) -> bool {
-        self.launcher_lane_counter(g, pid)
-            .is_some_and(|(rival, _)| rival == target)
     }
 
     /// See the module. `None` with the gene off, on a Domination seat, or
@@ -165,9 +154,8 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && rival.is_major()
+                    && !g.shares_the_win(pid, rival.id)
             })
             .map(|rival| Self::science_denial_stages(g, rival.id))
             .max()
@@ -178,9 +166,8 @@ impl AdvancedAi {
             .filter(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                    && rival.is_major()
+                    && !g.shares_the_win(pid, rival.id)
                     && g.has_met(pid, rival.id)
                     && Self::science_denial_stages(g, rival.id) == lead
             })
@@ -212,11 +199,6 @@ impl AdvancedAi {
             self.journal_launcher_gate(g, pid, lead);
             return None;
         };
-        // `religion-seat-spares-the-launcher`: the war is not opened. One
-        // already running keeps its name.
-        if !g.is_at_war(pid, counter) && self.launcher_is_spared(g, pid, counter) {
-            return None;
-        }
         // A Science seat races in lane while it keeps pace: the war is only
         // its counter once the racer is ahead of our own launches.
         if self.active_victory_target(g) == Some(VictoryTarget::Science)

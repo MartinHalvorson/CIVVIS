@@ -26,7 +26,7 @@ local function check(ok, what)
 	end
 end
 
-local AI, HUMAN, CLOSED = 3, 2, 1
+local AI, HUMAN, CLOSED, OPEN = 3, 2, 1, 0
 
 -- One front end: the globals the shipped menu script and the engine give.
 local function world(opts)
@@ -46,19 +46,32 @@ local function world(opts)
 	local configs = setmetatable({}, { __index = function(_, id)
 		return w.rows[id] and w.rows[id].config or nil
 	end })
+	local maxState = opts.map_state or { max_majors = 6, hidden_players = 0, participating = nil }
 	local env = {
 		tostring = tostring, tonumber = tonumber, type = type, pcall = pcall, error = error,
 		ipairs = ipairs, pairs = pairs, table = table, string = string,
 		print = function(text) w.lines[#w.lines + 1] = tostring(text) end,
 		CivvisFrontLobbyConfig = opts.config,
-		SlotStatus = { SS_COMPUTER = AI, SS_TAKEN = HUMAN, SS_CLOSED = CLOSED },
+		SlotStatus = { SS_OPEN = OPEN, SS_COMPUTER = AI, SS_TAKEN = HUMAN, SS_CLOSED = CLOSED },
 		PlayerConfigurations = configs,
+		MapConfiguration = {
+			GetMaxMajorPlayers = function() return maxState.max_majors end,
+			SetMaxMajorPlayers = function(n)
+				maxState.max_majors = n
+				note("SetMaxMajorPlayers:" .. tostring(n))
+			end,
+		},
 		GameConfiguration = {
 			IsHotseat = function() return opts.hotseat ~= false end,
 			GetValue = function(key) return (opts.values or {})[key] end,
 			SetValue = function(key, value)
 				note("config:" .. key .. "=" .. tostring(value))
 				if opts.values then opts.values[key] = value end
+			end,
+			GetHiddenPlayerCount = function() return maxState.hidden_players or 0 end,
+			SetParticipatingPlayerCount = function(n)
+				maxState.participating = n
+				note("SetParticipatingPlayerCount:" .. tostring(n))
 			end,
 			GetParticipatingPlayerIDs = function()
 				local ids = {}
@@ -134,7 +147,30 @@ local function world(opts)
 		end
 	end
 	if role == "room" and not opts.no_handler then
-		env.OnReadyButton = function() note("OnReadyButton") end
+		env.OnReadyButton = function()
+			note("OnReadyButton")
+			if opts.player_parameters then
+				local p = opts.player_parameters.Parameters
+				w.launched_with = {}
+				for pid, parameter in pairs(p) do
+					local value = parameter.Value
+					w.launched_with[pid] = type(value) == "table" and value.Value or value
+				end
+			end
+		end
+	end
+	if role == "room" and opts.player_parameters then
+		if opts.create_player_parameters then
+			env.GetPlayerParameters = function() return nil end
+			env.CreatePlayerParameters = function(id)
+				note("CreatePlayerParameters:" .. tostring(id))
+				return id == 0 and opts.player_parameters or nil
+			end
+		else
+			env.GetPlayerParameters = function(id)
+				return id == 0 and opts.player_parameters or nil
+			end
+		end
 	end
 	-- The shipped input handlers, each in its own script's shape.
 	if role == "setup" then
@@ -356,7 +392,9 @@ local function launch(over)
 		controls = { ConfirmButton = button(l.confirm) }, press_raises = over.press_raises,
 		no_update = over.no_update, parameters = over.parameters, values = over.values })
 	l.room = world({ config = config("room"), now = now, bus = l.bus, rows = rows,
-		controls = { ReadyButton = button(l.ready) } })
+		controls = { ReadyButton = button(l.ready) },
+		player_parameters = over.player_parameters,
+		create_player_parameters = over.create_player_parameters })
 	return l
 end
 local function raise(w)
@@ -385,6 +423,9 @@ do
 	check(count(l.setup, "OnShow") == 1 and l.setup.update ~= nil, "its shipped OnShow ran, and the wait began")
 	ticks(l.setup, 0.75)
 	check(count(l.setup, "OnConfirmClick") == 0, "not pressed in the page's first second")
+	ticks(l.setup, 2.5)
+	check(count(l.setup, "OnConfirmClick") == 0 and l.setup.update ~= nil,
+		"nor before the page has been up, as it will be confirmed, long enough to read")
 	ticks(l.setup, 0.5)
 	check(count(l.setup, "OnConfirmClick") == 1 and l.setup.update == nil,
 		"then Confirm Settings is pressed, once, and the wait ends")
@@ -398,28 +439,42 @@ do
 	check(count(l.room, "OnReadyButton") == 0 and l.room.update ~= nil,
 		"Start Game is not pressed while a person could not press it")
 	l.ready.disabled = false
+	ticks(l.room, 2.5)
+	check(count(l.room, "OnReadyButton") == 0 and l.room.update ~= nil,
+		"nor before the rows have been up long enough to read")
 	ticks(l.room, 0.25)
 	check(count(l.room, "OnReadyButton") == 1 and l.room.update == nil, "then it is, once")
 	check(written(l.room, "CIVVIS_FRONT_LOBBY start ok=true"), "and said")
 	-- The same screens again, by the player's hand: theirs.
 	raise(l.setup)
-	ticks(l.setup, 3)
+	ticks(l.setup, 6)
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 3)
+	ticks(l.room, 6)
 	check(count(l.setup, "OnConfirmClick") == 1 and count(l.room, "OnReadyButton") == 1,
 		"a page the player opens again is not pressed for them")
+end
+-- Frames that take seconds (a slow computer, still loading) draw the page once
+-- each: they do not use up the time a person has to read it.
+do
+	local l = launch()
+	raise(l.menu)
+	raise(l.setup)
+	for _ = 1, 5 do l.setup.update(6) end
+	check(count(l.setup, "OnConfirmClick") == 0, "five long frames are not yet a page that could be read")
+	l.setup.update(6)
+	check(count(l.setup, "OnConfirmClick") == 1, "the sixth is")
 end
 -- The room already up when the word comes: the wait starts at the word.
 do
 	local l = launch()
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	l.room.hidden = false
 	l.menu.staging()
 	check(l.room.update ~= nil, "a staging room that is already up starts counting at once")
-	ticks(l.room, 2)
+	ticks(l.room, 6)
 	check(count(l.room, "OnReadyButton") == 1, "and Start Game is pressed")
 end
 -- Not a quick game: the two extra copies do nothing, the menu says no word.
@@ -439,7 +494,7 @@ do
 	raise(l.menu)
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 3)
+	ticks(l.room, 6)
 	check(count(l.room, "OnReadyButton") == 0, "settings the player confirmed are started by the player")
 end
 -- A row that could not be seated: the room is left to the player, and said.
@@ -447,10 +502,10 @@ do
 	local l = launch({ rows = { [0] = HUMAN, [1] = AI, [2] = CLOSED } })
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 3)
+	ticks(l.room, 6)
 	check(count(l.room, "OnReadyButton") == 0 and said(l.menu, "start declined"),
 		"with a CIVVIS row missing, Start Game is left and that is said")
 end
@@ -466,7 +521,7 @@ do
 	l.confirm.disabled = false
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 3)
+	ticks(l.room, 6)
 	check(count(l.room, "OnReadyButton") == 0, "and Start Game is then the player's too")
 end
 -- A press that raises, a page that did not open, no update handler: said, never raised.
@@ -474,17 +529,17 @@ do
 	local l = launch({ press_raises = true })
 	raise(l.menu)
 	raise(l.setup)
-	check(pcall(ticks, l.setup, 2) and said(l.setup, "confirm ok=false"), "a failing Confirm is reported")
+	check(pcall(ticks, l.setup, 6) and said(l.setup, "confirm ok=false"), "a failing Confirm is reported")
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 3)
+	ticks(l.room, 6)
 	check(count(l.room, "OnReadyButton") == 0, "and nothing is started after it")
 end
 do
 	local l = launch({ hotseat_raises = true })
 	check(pcall(raise, l.menu), "a failing Hot Seat press does not raise")
 	raise(l.setup)
-	ticks(l.setup, 3)
+	ticks(l.setup, 6)
 	check(count(l.setup, "OnConfirmClick") == 0, "a page the hook could not open is not confirmed")
 end
 do
@@ -503,7 +558,7 @@ do
 	check(l.setup.input(257, 27, 0) == true and count(l.setup, "input:257:27:0") == 1
 		and not said(l.setup, "declined"), "a key before the wait: the shipped handler's, and nothing ends")
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	l.menu.staging()
 	raise(l.room)
 	ticks(l.room, 0.5)
@@ -526,10 +581,10 @@ do
 	l.setup.input(256, 13, 0)
 	check(l.setup.update == nil and said(l.setup, "confirm declined: the player is at the screen"),
 		"a key on the setup page during the wait: Confirm Settings is the player's")
-	ticks(l.setup, 5)
+	ticks(l.setup, 6)
 	l.menu.staging()
 	raise(l.room)
-	ticks(l.room, 5)
+	ticks(l.room, 6)
 	check(count(l.setup, "OnConfirmClick") == 0 and count(l.room, "OnReadyButton") == 0,
 		"and nothing is pressed after it")
 end
@@ -548,7 +603,7 @@ do
 	check(count(l.menu, "OnHotSeat") == 0, "a stale quick install opens nothing")
 	for _, fn in ipairs(l.bus.CivvisFrontLobby_Quick) do fn("confirm", 1000) end
 	raise(l.setup)
-	ticks(l.setup, 3)
+	ticks(l.setup, 6)
 	check(count(l.setup, "OnConfirmClick") == 0, "and confirms nothing, even told to")
 end
 -- Another install's word is not this one's.
@@ -556,7 +611,7 @@ do
 	local l = launch()
 	raise(l.setup)
 	for _, fn in ipairs(l.bus.CivvisFrontLobby_Quick) do fn("confirm", 999) end
-	ticks(l.setup, 3)
+	ticks(l.setup, 6)
 	check(count(l.setup, "OnConfirmClick") == 0, "a word from another install is ignored")
 end
 -- A script that is not the one these lines were written against.
@@ -612,6 +667,9 @@ do
 	ticks(l.setup, 0.75)
 	check(#P.order == 0, "nothing is set in the page's first second")
 	ticks(l.setup, 0.5)
+	check(#P.order == 4 and count(l.setup, "OnConfirmClick") == 0,
+		"then the table is set, and the page stays up with it before it is confirmed")
+	ticks(l.setup, 2.5)
 	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is still pressed")
 	local with = l.setup.confirmed_with or {}
 	check(with.Map == "Continents.lua" and with.MapSize == "MAPSIZE_SMALL"
@@ -650,7 +708,7 @@ do
 	local l = launch({ table = TABLE, parameters = P, values = {} })
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	check(count(l.setup, "OnConfirmClick") == 1, "Confirm Settings is pressed anyway")
 	check(said(l.setup, "Map=refused:Pangaea.lua") and said(l.setup, "MapSize=not-offered:MAPSIZE_TINY"),
 		"and what could not be set is said")
@@ -661,14 +719,14 @@ do
 	local l = launch({ table = TABLE, parameters = P, values = {} })
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	check(said(l.setup, "StartPosition=set") and (l.setup.confirmed_with or {}).StartPosition == "2",
 		"a start position held as the text \"2\" is chosen as our 2")
 	P.Parameters.StartPosition.Value = { Value = "2" }
 	local again = launch({ table = TABLE, parameters = P, values = {} })
 	raise(again.menu)
 	raise(again.setup)
-	ticks(again.setup, 2)
+	ticks(again.setup, 6)
 	check(said(again.setup, "StartPosition=kept"), "and one already at \"2\" is kept")
 end
 -- A page with no setup parameters: said, and still confirmed.
@@ -676,7 +734,7 @@ do
 	local l = launch({ table = TABLE })
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	check(count(l.setup, "OnConfirmClick") == 1 and said(l.setup, "table ok=true no setup parameters"),
 		"no parameters: said, and Confirm Settings still pressed")
 end
@@ -687,7 +745,7 @@ do
 	raise(l.menu)
 	raise(l.setup)
 	l.setup.input(256, 0, 0)
-	ticks(l.setup, 3)
+	ticks(l.setup, 6)
 	check(#P.order == 0 and count(l.setup, "OnConfirmClick") == 0, "nothing of the table is set")
 	l.menu.staging()
 	check(l.menu.rows[0].values.HANDICAP_TYPE_ID == nil, "and no row's difficulty is changed")
@@ -700,10 +758,289 @@ do
 	local l = launch({ parameters = P, values = {} })
 	raise(l.menu)
 	raise(l.setup)
-	ticks(l.setup, 2)
+	ticks(l.setup, 6)
 	l.menu.staging()
 	check(#P.order == 0 and l.menu.rows[0].values.HANDICAP_TYPE_ID == nil
 		and count(l.setup, "OnConfirmClick") == 1, "no table: the game's own defaults, as before")
+end
+
+-- 7: row 0's leader in the staging room (`Table.Leader`), before Start Game.
+local function room_params(over)
+	over = over or {}
+	local P = { Parameters = {}, order = {} }
+	local values = {}
+	for _, value in ipairs(over.offered or { "RANDOM", "LEADER_TRAJAN", "LEADER_GANDHI" }) do
+		values[#values + 1] = { Value = value }
+	end
+	P.Parameters.PlayerLeader = { ParameterId = "PlayerLeader",
+		Value = { Value = over.now or "RANDOM" }, Values = values }
+	P.Parameters.PlayerColorAlternate = { ParameterId = "PlayerColorAlternate", Value = 2 }
+	function P:SetParameterValue(parameter, value)
+		self.order[#self.order + 1] = parameter.ParameterId
+		parameter.Value = value
+	end
+	return P
+end
+do
+	local RP = room_params()
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY",
+		Leader = "LEADER_TRAJAN", ModesOff = true }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 1.0)
+	check(#RP.order == 0, "leader is not set while the room wait is still running")
+	ticks(l.room, 1.0)
+	check(#RP.order == 2 and count(l.room, "OnReadyButton") == 0,
+		"the leader is set, and the rows stay up with it before the game is started")
+	ticks(l.room, 2.5)
+	check(count(l.room, "OnReadyButton") == 1, "Start Game is pressed after setting leader")
+	check((l.room.launched_with or {}).PlayerLeader == "LEADER_TRAJAN",
+		"row 0 launches with the chosen leader")
+	check((l.room.launched_with or {}).PlayerColorAlternate == 0,
+		"jersey color alternate is reset alongside PlayerLeader")
+	check(RP.order[1] == "PlayerLeader" and RP.order[2] == "PlayerColorAlternate",
+		"leader set before color reset")
+	check(said(l.room, "leader ok=true PlayerLeader=set"), "leader choice is logged")
+end
+-- CreatePlayerParameters(0) fallback when GetPlayerParameters(0) returns nil.
+do
+	local RP = room_params()
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_DEITY",
+		Leader = "LEADER_GANDHI", ModesOff = true }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP,
+		create_player_parameters = true, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 6)
+	check(count(l.room, "CreatePlayerParameters:0") == 1, "falls back to CreatePlayerParameters(0)")
+	check((l.room.launched_with or {}).PlayerLeader == "LEADER_GANDHI",
+		"and sets the chosen leader")
+end
+-- Unoffered leader: logged cleanly, Start Game still proceeds.
+do
+	local RP = room_params({ offered = { "RANDOM", "LEADER_TRAJAN" } })
+	local tbl = { Leader = "LEADER_UNKNOWN" }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 6)
+	check(count(l.room, "OnReadyButton") == 1 and said(l.room, "PlayerLeader=not-offered:RANDOM"),
+		"an unoffered leader is logged and does not block Start Game")
+end
+-- Player touches the staging room before the press: leader is left to the player.
+do
+	local RP = room_params()
+	local tbl = { Leader = "LEADER_TRAJAN" }
+	local l = launch({ table = tbl, parameters = page(), player_parameters = RP, values = {} })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	raise(l.room)
+	ticks(l.room, 0.5)
+	l.room.input(struct(513))
+	ticks(l.room, 6)
+	check(#RP.order == 0 and count(l.room, "OnReadyButton") == 0,
+		"player input in the room leaves both leader and Start Game to the player")
+end
+
+-- 8: Saved Hot Seat games keep their original seat assignments (never turning
+-- Firaxis AI rows into CIVVIS humans), and hiding HostGame cancels any pending press.
+do
+	local w = world({ config = CONFIG, now = 1090,
+		rows = { [0] = HUMAN, [1] = AI, [2] = AI } })
+	w.env.GameConfiguration.IsSavedGame = function() return true end
+	w.show()
+	w.staging()
+	check(w.rows[1].status == AI and w.rows[2].status == AI and #w.raised == 0,
+		"saved game (IsSavedGame): Firaxis AI rows are untouched")
+	check(said(w, "saved game, left alone"), "logs that saved game was left alone")
+end
+do
+	local w = world({ config = CONFIG, now = 1090,
+		rows = { [0] = HUMAN, [1] = AI } })
+	w.env.GameStateTypes = { GAMESTATE_PREGAME = 1, GAMESTATE_LAUNCHED = 2 }
+	w.env.GameConfiguration.GetGameState = function() return 2 end
+	w.show()
+	w.staging()
+	check(w.rows[1].status == AI and #w.raised == 0,
+		"saved game (GAMESTATE_LAUNCHED): Firaxis AI rows are untouched")
+end
+do
+	local hideFn, stockHid = nil, 0
+	local l = launch()
+	-- Re-load setup with SetHideHandler and shipped OnHide exposed.
+	local bus = {}
+	local menu = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true },
+		now = 1000, rows = { [0] = HUMAN, [1] = AI }, bus = bus })
+	local setup = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, bus = bus,
+		controls = { ConfirmButton = { IsHidden = function() return false end, IsDisabled = function() return false end } } })
+	-- Attach SetHideHandler directly to verify hiding HostGame cancels the timer.
+	local setup2 = world({ config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1 }, Quick = true,
+		Role = "setup" }, now = 1000, bus = bus,
+		above = "function OnHide(isHide, isInit) _G_hid = (_G_hid or 0) + 1 end\n"
+			.. "ContextPtr.SetHideHandler = function(_, fn) _G_hide_cb = fn end\n",
+		controls = { ConfirmButton = { IsHidden = function() return false end, IsDisabled = function() return false end } } })
+	raise(menu)
+	raise(setup2)
+	ticks(setup2, 0.4)
+	check(setup2.update ~= nil and type(setup2.env._G_hide_cb) == "function",
+		"setup registers SetHideHandler while timer is active")
+	setup2.env._G_hide_cb(true, false)
+	check(setup2.update == nil and setup2.env._G_hid == 1,
+		"hiding setup cancels active quick press and preserves shipped OnHide")
+	ticks(setup2, 6)
+	check(count(setup2, "OnConfirmClick") == 0, "returning after hide never auto-confirms")
+end
+
+-- 9: Low-difficulty quick tables (Settler, Chieftain, Warlord) keep CIVVIS
+-- Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE so Civ VI's
+-- PLAYER_IS_LOW_DIFFICULTY_HUMAN modifiers never give CIVVIS combat or XP
+-- bonuses, while row 0 (the person) and Firaxis AI rows (SS_COMPUTER) get
+-- the requested low Difficulty.
+for _, low in ipairs({ "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD" }) do
+	local values = {}
+	local tbl = { Map = "Continents.lua", MapSize = "MAPSIZE_SMALL", StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = low, ModesOff = true }
+	-- Row 0 = person (SS_TAKEN), rows 1-2 = CIVVIS (seated to SS_TAKEN),
+	-- row 3 = Firaxis AI (left SS_COMPUTER), row 4 = closed.
+	local l = launch({ table = tbl, rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED },
+		parameters = page(), values = values })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	local rows = l.menu.rows
+	check(rows[0].values.HANDICAP_TYPE_ID == "#" .. low,
+		low .. ": row 0 (person) gets chosen difficulty")
+	check(rows[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and rows[2].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		low .. ": CIVVIS human rows clamped to DIFFICULTY_PRINCE (no low-difficulty human cheats)")
+	check(rows[3].values.HANDICAP_TYPE_ID == "#" .. low,
+		low .. ": Firaxis AI row gets chosen difficulty")
+	check(rows[4].values.HANDICAP_TYPE_ID == nil,
+		low .. ": closed row untouched")
+end
+
+-- 10: Crowded 7/4P Pangaea: 7 players on MAPSIZE_TINY (default 4, stock MaxPlayers 6),
+-- 3 CIVVIS agents (seats 1..3, Prince/fair), 2 Firaxis Deity AIs (seats 4..5),
+-- and 1 no-cheat Prince AI (seat 6). Verifies MaxMajorPlayers raise, participating
+-- count with hidden players, opening closed slots 4..6, MapSize_ValueNeedsChanging
+-- guard in StagingRoom, OnMapMaxMajorPlayersChanged sync, and SeatDifficulties.
+do
+	local bus, values = {}, {}
+	local mapState = { max_majors = 6, hidden_players = 6, participating = 10 }
+	local crowdedTable = {
+		Map = "Pangaea.lua", MapSize = "MAPSIZE_TINY", Players = 7, StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_PRINCE",
+		SeatDifficulties = { ["4"] = "DIFFICULTY_DEITY", ["5"] = "DIFFICULTY_DEITY",
+			["6"] = "DIFFICULTY_PRINCE" },
+		ModesOff = true,
+	}
+	local names = { [1] = "CIVVIS HolyRoller", [2] = "CIVVIS TouristTrap", [3] = "CIVVIS JackOfAllTrades" }
+	local rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = CLOSED, [5] = CLOSED, [6] = CLOSED }
+	local P = page()
+	local readyBtn = { IsHidden = function() return false end, IsDisabled = function() return false end }
+	local menu = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+	})
+	local setup = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable, Modes = MODES, Role = "setup" },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+		parameters = P, controls = { ConfirmButton = readyBtn },
+		above = "function MapSize_ValueNeedsChanging(p) return true end\n",
+	})
+	local room = world({
+		config = { ArmedAt = 1000, WindowSeconds = 1200, Seats = { 1, 2, 3 }, Names = names,
+			Quick = true, Table = crowdedTable, Role = "room" },
+		now = 1000, bus = bus, values = values, map_state = mapState, rows = rows,
+		controls = { ReadyButton = readyBtn },
+		above = "stock_needs_calls = 0\n"
+			.. "function MapSize_ValueNeedsChanging(p) stock_needs_calls = stock_needs_calls + 1; return true end\n"
+			.. "synced_max = nil\n"
+			.. "function OnMapMaxMajorPlayersChanged(n) synced_max = n end\n",
+	})
+	raise(menu)
+	raise(setup)
+	ticks(setup, 6)
+	check(count(setup, "OnConfirmClick") == 1, "crowded: Confirm Settings pressed")
+	check(mapState.max_majors == 7, "crowded: MaxMajorPlayers raised from 6 to 7")
+	check(mapState.participating == 13, "crowded: participating count is 7 majors + 6 hidden = 13")
+	check(values.CIVVIS_QUICK_PLAYERS == 7, "crowded: CIVVIS_QUICK_PLAYERS stamped")
+	check(said(setup, "Players=7"), "crowded: setup logs Players=7")
+	-- StagingRoom's RealizeGameSetup -> FullRefresh -> MapSize_ValueNeedsChanging must NOT
+	-- reset Tiny's MaxMajorPlayers back to 6 while our crowded table is active.
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_TINY" } }) == false,
+		"crowded: MapSize_ValueNeedsChanging preserves raised MaxMajorPlayers on Tiny")
+	check(room.env.stock_needs_calls == 0, "crowded: stock MapSize_ValueNeedsChanging bypassed on crowded Tiny")
+	-- Another map size still delegates to stock MapSize_ValueNeedsChanging.
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_SMALL" } }) == true
+		and room.env.stock_needs_calls == 1,
+		"crowded: other map sizes still delegate to stock MapSize_ValueNeedsChanging")
+	-- Staging room seating + per-seat difficulties.
+	menu.staging()
+	local r = menu.rows
+	check(r[0].status == HUMAN and r[1].status == HUMAN and r[2].status == HUMAN and r[3].status == HUMAN,
+		"crowded: row 0 (human) and rows 1..3 (CIVVIS) are SS_TAKEN")
+	check(r[1].name == "CIVVIS HolyRoller" and r[2].name == "CIVVIS TouristTrap"
+		and r[3].name == "CIVVIS JackOfAllTrades",
+		"crowded: top 3 CIVVIS agents named cleanly")
+	check(r[4].status == AI and r[5].status == AI and r[6].status == AI
+		and r[4].major and r[5].major and r[6].major,
+		"crowded: rows 4..6 opened as major Firaxis AI slots")
+	check(r[0].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[2].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE"
+		and r[3].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: human and 3 CIVVIS seats set to DIFFICULTY_PRINCE (fair, no cheats)")
+	check(r[4].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY"
+		and r[5].values.HANDICAP_TYPE_ID == "#DIFFICULTY_DEITY",
+		"crowded: 2 Firaxis AI seats set to DIFFICULTY_DEITY")
+	check(r[6].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: 1 Firaxis AI seat set to no-cheat DIFFICULTY_PRINCE")
+	raise(room)
+	ticks(room, 6)
+	check(room.env.synced_max == 7, "crowded: StagingRoom syncs OnMapMaxMajorPlayersChanged(7)")
+	check(count(room, "OnReadyButton") == 1, "crowded: Start Game pressed")
+	-- Once CIVVIS_QUICK_PLAYERS is cleared (a later non-crowded game), stock check runs again.
+	values.CIVVIS_QUICK_PLAYERS = nil
+	check(room.env.MapSize_ValueNeedsChanging({ Value = { Value = "MAPSIZE_TINY" } }) == true,
+		"crowded: guard releases once CIVVIS_QUICK_PLAYERS is cleared")
+end
+-- Low-difficulty per-seat override on a CIVVIS Human row is still clamped to Prince.
+do
+	local values = {}
+	local tbl = { Map = "Pangaea.lua", MapSize = "MAPSIZE_TINY", Players = 7, StartPosition = 2,
+		GameSpeed = "GAMESPEED_ONLINE", Difficulty = "DIFFICULTY_PRINCE",
+		SeatDifficulties = { ["1"] = "DIFFICULTY_SETTLER", ["4"] = "DIFFICULTY_SETTLER" },
+		ModesOff = true }
+	local l = launch({ table = tbl, seats = { 1, 2, 3 },
+		rows = { [0] = HUMAN, [1] = AI, [2] = AI, [3] = AI, [4] = AI, [5] = AI, [6] = AI },
+		parameters = page(), values = values })
+	raise(l.menu)
+	raise(l.setup)
+	ticks(l.setup, 6)
+	l.menu.staging()
+	check(l.menu.rows[1].values.HANDICAP_TYPE_ID == "#DIFFICULTY_PRINCE",
+		"crowded: CIVVIS human seat clamps Settler override to DIFFICULTY_PRINCE")
+	check(l.menu.rows[4].values.HANDICAP_TYPE_ID == "#DIFFICULTY_SETTLER",
+		"crowded: Firaxis AI seat keeps low-difficulty override")
 end
 
 if failures > 0 then

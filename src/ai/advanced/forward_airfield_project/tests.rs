@@ -64,7 +64,6 @@ fn fixture_players(players: usize) -> (Game, AdvancedAi, StrategicPlan, u32, u32
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, producer, capital, (14, 10))
 }
@@ -176,7 +175,7 @@ fn one_idle_producer_starts_a_legal_encampment_and_keeps_it_through_both_governo
         1
     );
     assert!(ai.forward_airfield_project_holds(&g, 0, producer, &plan, &item));
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&producer].queue.first(),
         Some(&item),

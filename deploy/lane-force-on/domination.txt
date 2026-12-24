@@ -26,26 +26,6 @@ surge-arm-yields-to-the-capture
 # the score loss at t251 with 1.5-3x the Ottoman army.
 guns-keep-the-oil
 
-# In the live duel the capital is the game: its fall is the rival's Conquest
-# victory. Three of the five duel Conquest losses of 12-11..13 fell behind
-# Ancient Walls with Castles never learned; in Immortal 000445Z Georgia's
-# engines or a war party stood within eight tiles of Canberra at peace on 35
-# turns while it fielded 1.0-1.7x our power, then declared at t142 and took
-# the capital at t144 (`advanced/duel_war_learns_the_castle_2.rs`). The gene
-# reads only the live duel board (the mirrored host seat at Online speed), so
-# the native screen never fires it and cannot price it.
-duel-war-learns-the-castle-2
-
-# A city away from the front keeps building its Industrial Zone and Factory
-# through a war with a major: in 15 lost live Domination games of 12-11/12,
-# 51% of the city-turns with an Industrial Zone, a Workshop and
-# Industrialization had no Factory, against 22% in the 6 won
-# (`advanced/rear_cities_industrialize_through_the_war.rs`). Domination duel
-# probe on 96 seats (48 games, Emperor): win +14.7 pp (z +1.42), score share
-# +4.0 pp (z +1.05), techs at t150 +1.6 (z +1.60), cities lost -0.26, units
-# lost -6.0; no harmful reading.
-rear-cities-industrialize-through-the-war
-
 # A warring Domination seat's stranded Faith bank raises the Grand Master's
 # Chapel, the only building that puts soldiers on the host's Faith menu
 # (`advanced/faith_bank_raises_the_chapel.rs`). In the 25 Emperor-to-Deity
@@ -56,3 +36,15 @@ rear-cities-industrialize-through-the-war
 # (win 16.78% on against 16.63% off, score share -0.05 +/- 0.28 pp); the host
 # menu it opens is not modelled there.
 faith-bank-raises-the-chapel
+
+# Late-game wall-breach readings recognize Particle-Beam Giant Death Robots
+# (`advanced_power_cells`) and fielded Bomber/Jet Bomber wings reaching the
+# finishing capital (`advanced/capital_breach_reads_wing_and_robot.rs`).
+capital-breach-reads-wing-and-robot
+
+# A breached hostile city at <=50 HP calls nearby fit melee bodies to finish the
+# capture instead of letting it heal (`advanced/falling_city_takers.rs`). Paired
+# 2P Domination re-screen on top of DEPLOYMENT_GENOME (64 Deity + 64 King/Emperor):
+# +4 Domination wins (25 -> 29), +8 city captures (91 -> 99), score share +0.21 pp;
+# dropping it from the full live Domination genome lost a Deity Domination win.
+falling-city-calls-the-takers

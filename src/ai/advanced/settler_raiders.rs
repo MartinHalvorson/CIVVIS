@@ -130,7 +130,9 @@ impl AdvancedAi {
             let attack = g
                 .unit_strength(unit, false)
                 .max(g.unit_ranged_attack_strength(unit));
-            pressure += (1.2 * crate::game::expected_damage(attack, defense)).min(100.0);
+            pressure += (crate::ai::COMBAT_ROLL_MAX
+                * crate::game::expected_damage(attack, defense))
+            .min(100.0);
         }
         pressure < hp * RAIDER_CITY_HP_MARGIN
     }

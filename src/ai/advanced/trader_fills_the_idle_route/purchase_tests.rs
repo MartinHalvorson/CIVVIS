@@ -91,3 +91,83 @@ fn a_city_training_a_trader_is_where_it_is_bought() {
         .unwrap();
     assert_eq!(bought.pos, game.cities[&last].pos);
 }
+
+fn luxury_opening() -> (Game, AdvancedAi, [Pos; 2]) {
+    let (mut g, cid) = two_city_trade_empire().unwrap();
+    g.victory_conditions.religious = false;
+    g.victory_conditions.diplomatic = false;
+    g.turn = 17;
+    let mut ai = armed();
+    ai.enable_gold_buys_the_opening_builder();
+    ai.victory_target = Some(VictoryTarget::Science);
+    let city = &g.cities[&cid];
+    let plots: Vec<_> = city
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&p| p != city.pos)
+        .take(2)
+        .collect();
+    for tile in g.map.tiles.values_mut() {
+        tile.resource = None;
+    }
+    for (&pos, resource) in plots
+        .iter()
+        .zip([crate::name!("spices"), crate::name!("tea")])
+    {
+        let tile = g.map.tiles.get_mut(&pos).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.improvement = None;
+        tile.resource = Some(resource);
+    }
+    g.players[0].techs.insert(crate::name!("irrigation"));
+    g.players[0].gold = 400.0;
+    g.players[0].gold_per_turn = 5.0;
+    let price = g.unit_purchase_cost(0, cid, "builder", "gold").unwrap();
+    g.players[0].gold = price - 10.0;
+    (g, ai, [plots[0], plots[1]])
+}
+
+#[test]
+fn two_luxuries_save_the_builder_price_then_release_the_route() {
+    let (mut g, ai, _) = luxury_opening();
+    let plan = ai.assess(&g, 0);
+    assert!(!ai.idle_trader_purchase(&mut g, 0, &plan));
+    assert_eq!(traders(&g), 0);
+    g.players[0].gold += 10.0;
+    assert!(ai.opening_builder_purchase(&mut g, 0, &plan));
+    g.players[0].gold = 400.0;
+    assert!(ai.idle_trader_purchase(&mut g, 0, &plan));
+}
+
+#[test]
+fn duplicates_a_long_wait_and_other_lanes_keep_the_trader() {
+    let (g, ai, [_, second]) = luxury_opening();
+    let plan = ai.assess(&g, 0);
+    let mut duplicate = g.clone();
+    duplicate.map.tiles.get_mut(&second).unwrap().resource = Some(crate::name!("spices"));
+    assert!(ai.idle_trader_purchase(&mut duplicate, 0, &plan));
+    let mut poor = g.clone();
+    poor.players[0].gold_per_turn = 1.0;
+    assert!(ai.idle_trader_purchase(&mut poor, 0, &plan));
+    let mut other = g.clone();
+    other.victory_conditions.religious = true;
+    assert!(ai.idle_trader_purchase(&mut other, 0, &plan));
+    let mut off = g.clone();
+    assert!(armed().idle_trader_purchase(&mut off, 0, &plan));
+}
+
+#[test]
+fn only_count_a_pending_plantation_if_irrigation_is_close() {
+    let (mut g, ai, _) = luxury_opening();
+    g.players[0].techs.remove(&crate::name!("irrigation"));
+    g.players[0].techs.insert(crate::name!("pottery"));
+    let plan = ai.assess(&g, 0);
+    assert!(ai.idle_trader_purchase(&mut g.clone(), 0, &plan));
+    g.players[0].research = Some("irrigation".into());
+    g.players[0].research_progress = g.science_left(0, crate::name!("irrigation")) - 1.0;
+    assert!(!ai.idle_trader_purchase(&mut g, 0, &plan));
+    assert!(!g.players[0].techs.contains(&crate::name!("irrigation")));
+}

@@ -19,13 +19,18 @@
 -- HostGame.lua and StagingRoom.lua (`Role` "setup" and "room"; none: "menu"),
 -- each in its own Lua state, and they pass the game along by `LuaEvents`:
 --   menu   opens the page and says "confirm";
---   setup  a second after its page shows, sets `Table` on it (below), presses
---          Confirm Settings (the shipped `OnConfirmClick`) and says
---          "confirmed";
---   menu   seats the rows and sets every row's Difficulty to `Table`'s; if
---          every one of `Seats` was seated, says "start";
---   room   once Start Game is enabled, presses it (the shipped
---          `OnReadyButton`).
+--   setup  a second after its page shows, sets `Table` on it (below), applies
+--          `Table.Players` when crowded (raising `MaxMajorPlayers` and
+--          participating player count), leaves the page up for `HOLD` seconds
+--          so the settings can be read, presses Confirm Settings (the shipped
+--          `OnConfirmClick`) and says "confirmed";
+--   menu   ensures `Table.Players` slots are open, seats the rows, and sets
+--          each row's Difficulty to `Table.SeatDifficulties[id]` or `Table`'s;
+--          if every one of `Seats` was seated, says "start";
+--   room   once Start Game is enabled, sets row 0's Leader when `Table.Leader`
+--          asks for one (`StagingRoom.lua:1813-1819, 2796-2802`;
+--          `PlayerSetupLogic.lua:57-90`), leaves the rows up for `HOLD`
+--          seconds and presses it (the shipped `OnReadyButton`).
 --
 -- THE TABLE (`Table`, quick game only): the game our single-player ladder
 -- plays, not Civ VI's own Hot Seat defaults (civ6_hotseat.py `QUICK_TABLE`
@@ -150,6 +155,46 @@
 		end
 		return "modes=off(" .. switched .. "+" .. raw .. ")";
 	end
+	-- Raise MaxMajorPlayers when needed and set participating major player count
+	-- (Base/Assets/UI/FrontEnd/GameSetupLogic.lua:812,819,825;
+	-- Base/Assets/UI/FrontEnd/AdvancedSetup.lua:1383-1386;
+	-- Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:832-839).
+	local function applyPlayers(wantPlayers)
+		if type(wantPlayers) ~= "number" or wantPlayers < 2 then return nil; end
+		if MapConfiguration ~= nil and type(MapConfiguration.SetMaxMajorPlayers) == "function" then
+			local curMax = type(MapConfiguration.GetMaxMajorPlayers) == "function"
+				and tonumber(MapConfiguration.GetMaxMajorPlayers()) or 0;
+			if curMax == nil or curMax < wantPlayers then
+				MapConfiguration.SetMaxMajorPlayers(wantPlayers);
+			end
+		end
+		local hidden = 0;
+		if GameConfiguration ~= nil and type(GameConfiguration.GetHiddenPlayerCount) == "function" then
+			hidden = tonumber(GameConfiguration.GetHiddenPlayerCount()) or 0;
+		end
+		if GameConfiguration ~= nil and type(GameConfiguration.SetParticipatingPlayerCount) == "function" then
+			GameConfiguration.SetParticipatingPlayerCount(wantPlayers + hidden);
+		end
+		if PlayerConfigurations ~= nil and SlotStatus ~= nil then
+			for id = 1, wantPlayers - 1 do
+				local config = PlayerConfigurations[id];
+				if config ~= nil then
+					local status = config:GetSlotStatus();
+					if status == SlotStatus.SS_CLOSED or status == SlotStatus.SS_OPEN then
+						config:SetSlotStatus(SlotStatus.SS_COMPUTER);
+						if type(config.SetMajorCiv) == "function" then config:SetMajorCiv(); end
+						if Network ~= nil and type(Network.BroadcastPlayerInfo) == "function" then
+							Network.BroadcastPlayerInfo(id);
+						end
+					end
+				end
+			end
+		end
+		if GameConfiguration ~= nil and type(GameConfiguration.SetValue) == "function" then
+			GameConfiguration.SetValue("CIVVIS_QUICK_PLAYERS", wantPlayers);
+		end
+		return "Players=" .. tostring(wantPlayers);
+	end
 	-- The setup page: `Table` set before Confirm Settings. Never raises.
 	local function setTable()
 		if tbl == nil then return; end
@@ -175,43 +220,130 @@
 				local done, word = pcall(modesOff, parameters);
 				parts[#parts + 1] = done and word or ("modes=failed:" .. tostring(word));
 			end
+			if type(tbl.Players) == "number" and tbl.Players >= 2 then
+				local done, word = pcall(applyPlayers, tbl.Players);
+				parts[#parts + 1] = done and word or ("Players=failed:" .. tostring(word));
+			end
 			pcall(function() Network.BroadcastGameConfig(); end);
 			return table.concat(parts, " ");
 		end);
 		say("table ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
-	-- The staging room: every row the game will play at `Table`'s Difficulty
-	-- (the person's, CIVVIS's and Civ VI's own AI rows alike). Never raises.
+	-- Difficulties below Prince grant Human slots combat (+1..+3), XP (+15..+45%)
+	-- and loyalty (+7) bonuses (Base/Assets/Gameplay/Data/Leaders.xml:1468-1481,
+	-- 3565-3586, 5950-5955; DLC/Expansion2/Data/Expansion1_Leaders.xml:203-206,
+	-- 771-774). Keep CIVVIS Human rows (SS_TAKEN, id ~= 0) at DIFFICULTY_PRINCE
+	-- on low-difficulty tables so CIVVIS never receives low-difficulty cheats.
+	local LOW_DIFFICULTIES = {
+		DIFFICULTY_SETTLER = true,
+		DIFFICULTY_CHIEFTAIN = true,
+		DIFFICULTY_WARLORD = true,
+	};
+	-- The staging room: every row the game will play at `Table.SeatDifficulties[id]`
+	-- or `Table`'s Difficulty (with CIVVIS Human rows clamped to at least Prince).
+	-- Never raises.
 	local function setDifficulty()
 		if tbl == nil or type(tbl.Difficulty) ~= "string" then return; end
 		local ok, told = pcall(function()
 			local hash = DB.MakeHash(tbl.Difficulty);
-			local ids = GameConfiguration.GetParticipatingPlayerIDs();
+			local seatDiffs = type(tbl.SeatDifficulties) == "table" and tbl.SeatDifficulties or nil;
+			local ids, seen = {}, {};
+			for _, id in ipairs(GameConfiguration.GetParticipatingPlayerIDs() or {}) do
+				if not seen[id] then
+					ids[#ids + 1] = id;
+					seen[id] = true;
+				end
+			end
+			if type(tbl.Players) == "number" and tbl.Players >= 2 then
+				for id = 0, tbl.Players - 1 do
+					if not seen[id] then
+						ids[#ids + 1] = id;
+						seen[id] = true;
+					end
+				end
+			end
 			local rows = {};
-			for _, id in ipairs(ids or {}) do
+			for _, id in ipairs(ids) do
 				local config = PlayerConfigurations[id];
 				local status = config ~= nil and config:GetSlotStatus() or nil;
 				if status == SlotStatus.SS_TAKEN or status == SlotStatus.SS_COMPUTER then
-					config:SetValue("HANDICAP_TYPE_ID", hash);
+					local override = seatDiffs ~= nil and (seatDiffs[id] or seatDiffs[tostring(id)]) or nil;
+					local diffName = type(override) == "string" and override or tbl.Difficulty;
+					if LOW_DIFFICULTIES[diffName] and status == SlotStatus.SS_TAKEN and id ~= 0 then
+						diffName = "DIFFICULTY_PRINCE";
+					end
+					local rowHash = (diffName == tbl.Difficulty) and hash or DB.MakeHash(diffName);
+					config:SetValue("HANDICAP_TYPE_ID", rowHash);
 					Network.BroadcastPlayerInfo(id);
-					rows[#rows + 1] = tostring(id);
+					rows[#rows + 1] = (type(override) == "string") and (tostring(id) .. "=" .. diffName) or tostring(id);
 				end
 			end
-			-- The game's own record that its table is the quick game's: the
-			-- AI bonuses of a CIVVIS row follow its Difficulty only then
-			-- (CivvisHotseatHandicap.lua "row"). A game configuration value is
-			-- saved with the game, as `CIVVIS_SETUP` is (CivvisControlSetup.lua).
+			-- The game's own record that its table is the quick game's. A game
+			-- configuration value is saved with the game, as `CIVVIS_SETUP` is.
 			GameConfiguration.SetValue("CIVVIS_QUICK_TABLE", tbl.Difficulty);
 			pcall(function() Network.BroadcastGameConfig(); end);
 			return tbl.Difficulty .. " rows " .. table.concat(rows, ",");
 		end);
 		say("difficulty ok=" .. tostring(ok) .. " " .. tostring(told));
 	end
+	-- The staging room: row 0's leader, when `Table.Leader` asks for one
+	-- (StagingRoom.lua:1813-1819, 2796-2802; PlayerSetupLogic.lua:57-90, 1316-1324).
+	-- Never raises.
+	local function setLeader()
+		if tbl == nil or type(tbl.Leader) ~= "string" or tbl.Leader == "" then return; end
+		local ok, told = pcall(function()
+			if type(GetPlayerParameters) ~= "function" then
+				return "no player parameters in this room";
+			end
+			local parameters = GetPlayerParameters(0);
+			if parameters == nil and type(CreatePlayerParameters) == "function" then
+				parameters = CreatePlayerParameters(0);
+			end
+			if type(parameters) ~= "table"
+					or type(parameters.SetParameterValue) ~= "function" then
+				return "no row-0 parameters in this room";
+			end
+			local word = choose(parameters, "PlayerLeader", tbl.Leader);
+			local color = parameters.Parameters and parameters.Parameters["PlayerColorAlternate"] or nil;
+			if word == "PlayerLeader=set" and color ~= nil then
+				pcall(function() parameters:SetParameterValue(color, 0); end);
+			end
+			return word;
+		end);
+		say("leader ok=" .. tostring(ok) .. " " .. tostring(told));
+	end
 	local function seat()
 		if armed ~= true then return; end
 		local all = false;
 		local ok, told = pcall(function()
 			if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
+			-- Saved Hot Seat games (HostGame.lua:446 IsSavedGame, StagingRoom.lua:1622
+			-- GAMESTATE_PREGAME) already carry their own human/AI seat assignments:
+			-- never turn a saved game's Firaxis AI rows into CIVVIS humans.
+			local saved = false;
+			pcall(function()
+				if type(GameConfiguration.IsSavedGame) == "function"
+						and GameConfiguration.IsSavedGame() == true then
+					saved = true;
+				end
+			end);
+			if not saved then
+				pcall(function()
+					if type(GameConfiguration.GetGameState) == "function"
+							and type(GameStateTypes) == "table"
+							and GameStateTypes.GAMESTATE_PREGAME ~= nil then
+						local state = GameConfiguration.GetGameState();
+						if state ~= nil and state ~= GameStateTypes.GAMESTATE_PREGAME then
+							saved = true;
+						end
+					end
+				end);
+			end
+			if saved then return "saved game, left alone"; end
+			if quick and confirmed and tbl ~= nil
+					and type(tbl.Players) == "number" and tbl.Players >= 2 then
+				pcall(applyPlayers, tbl.Players);
+			end
 			local mine, seen = {}, {};
 			for _, id in ipairs(cfg.Seats or {}) do
 				local config = PlayerConfigurations[id];
@@ -248,19 +380,30 @@
 			say("start declined: not every CIVVIS row could be seated");
 		end
 	end
+	-- How long each setup screen stays up, as it will be played, before it is
+	-- pressed on: long enough for a person to read it. The settings used to be
+	-- made in the frame of the press, so what was on the page while it could be
+	-- read was Civ VI's own defaults.
+	local HOLD = 2.5;
+	-- What one frame may count for towards it: a frame that took seconds (a
+	-- slow computer, still loading) drew the screen once, not for seconds.
+	local HOLD_FRAME = 0.5;
 	-- Quick game, in the setup page's and the staging room's own scripts: press
 	-- `press` (a shipped handler) once `button` can be pressed, `after` seconds
 	-- of the screen being up at the earliest, giving up `within` seconds on.
-	-- `prepare` (never raises) runs just before the press, once it is certain.
+	-- `prepare` (never raises) runs once the press is certain, and the screen
+	-- then stays up for `HOLD` before it is made.
 	local function presser(word, button, press, after, within, prepare)
-		local waiting, shown = false, 0;
+		local waiting, shown, held = false, 0, nil;
 		local function stop()
 			waiting = false;
 			pcall(function() ContextPtr:ClearUpdate(); end);
 		end
 		local function tick(delta)
 			if not waiting then return; end
-			shown = shown + (type(delta) == "number" and delta > 0 and delta or 0.05);
+			local step = type(delta) == "number" and delta > 0 and delta or 0.05;
+			shown = shown + step;
+			if held ~= nil then held = held + (step < HOLD_FRAME and step or HOLD_FRAME); end
 			if shown < after then return; end
 			local ok, can = pcall(function()
 				if GameConfiguration.IsHotseat() ~= true then return "not a hot seat game"; end
@@ -268,14 +411,20 @@
 				if control == nil or control:IsHidden() or control:IsDisabled() then return false; end
 				return true;
 			end);
-			if ok and can == false and shown < within then return; end
-			stop();
+			if ok and can == false and shown < within + (held ~= nil and HOLD or 0) then return; end
 			if not ok or can ~= true then
+				stop();
 				say(word .. " declined: " .. tostring(can == false and "the button is not available" or can));
 				pass("yours");
 				return;
 			end
-			if prepare ~= nil then prepare(); end
+			if held == nil then
+				held = 0;
+				if prepare ~= nil then prepare(); end
+				return;
+			end
+			if held < HOLD then return; end
+			stop();
 			if word == "confirm" then pass("confirmed"); end
 			local done, why = pcall(press);
 			say(word .. " ok=" .. tostring(done) .. " " .. tostring(why));
@@ -283,7 +432,7 @@
 		end
 		return function()
 			if waiting then return; end
-			waiting, shown = true, 0;
+			waiting, shown, held = true, 0, nil;
 			local set = pcall(function() ContextPtr:SetUpdate(tick); end);
 			if not set then
 				waiting = false;
@@ -322,11 +471,33 @@
 			if type(OnShow) ~= "function" or stock == nil then
 				error("this script has no OnShow or no handler to press");
 			end
+			-- GameSetupLogic.lua:74-75,747-784 calls MapSize_ValueNeedsChanging during
+			-- StagingRoom OnShow/OnGameConfigChanged (RealizeGameSetup -> FullRefresh)
+			-- and resets MaxMajorPlayers and ParticipatingPlayerCount back to MapSizes.xml's
+			-- stock MaxPlayers/DefaultPlayers (6/4 for Tiny) if MaxMajorPlayers was raised
+			-- for a crowded table (e.g. 7 players on Tiny). Keep our crowded count intact
+			-- only while this quick launch stamped CIVVIS_QUICK_PLAYERS on this MapSize.
+			if tbl ~= nil and type(tbl.Players) == "number" and tbl.Players >= 2
+					and type(MapSize_ValueNeedsChanging) == "function" then
+				local stockNeeds = MapSize_ValueNeedsChanging;
+				MapSize_ValueNeedsChanging = function(p)
+					local wantPlayers = tbl.Players;
+					local okKeep, keep = pcall(function()
+						if not fresh() or GameConfiguration.IsHotseat() ~= true then return false; end
+						if GameConfiguration.GetValue("CIVVIS_QUICK_PLAYERS") ~= wantPlayers then return false; end
+						if p == nil or type(p.Value) ~= "table" or not same(p.Value.Value, tbl.MapSize) then return false; end
+						if MapConfiguration == nil or type(MapConfiguration.GetMaxMajorPlayers) ~= "function" then return false; end
+						return (tonumber(MapConfiguration.GetMaxMajorPlayers()) or 0) >= wantPlayers;
+					end);
+					if okKeep and keep == true then return false; end
+					return stockNeeds(p);
+				end;
+			end
 			local begin, touched;
 			if role == "setup" then
 				begin, touched = presser("confirm", "ConfirmButton", stock, 1.0, 8.0, setTable);
 			else
-				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0);
+				begin, touched = presser("start", "ReadyButton", stock, 1.5, 12.0, setLeader);
 			end
 			-- The shipped input handler, registered as each script registers
 			-- its own (install.py holds them to these two shapes): the setup
@@ -353,6 +524,16 @@
 				pcall(function() hidden = ContextPtr:IsHidden(); end);
 				if due and not hidden and fresh() then
 					due = false;
+					if role == "room" and tbl ~= nil
+							and type(tbl.Players) == "number" and tbl.Players >= 2 then
+						pcall(function()
+							if MapConfiguration ~= nil
+									and type(MapConfiguration.GetMaxMajorPlayers) == "function"
+									and type(OnMapMaxMajorPlayersChanged) == "function" then
+								OnMapMaxMajorPlayersChanged(MapConfiguration.GetMaxMajorPlayers());
+							end
+						end);
+					end
 					begin();
 				end
 			end
@@ -368,6 +549,19 @@
 			ContextPtr:SetShowHandler(function()
 				stockShow();
 				go();
+			end);
+			-- HostGame.lua:460/:782 registers OnHide on SetHideHandler. Leaving the
+			-- setup page (Load Game / Back) while a quick-game press is waiting must
+			-- cancel the timer so returning to the page never ambushes the player.
+			local stockHide = type(OnHide) == "function" and OnHide or nil;
+			pcall(function()
+				ContextPtr:SetHideHandler(function(isHide, isInit)
+					if isHide ~= false then
+						due = false;
+						pcall(touched);
+					end
+					if stockHide ~= nil then return stockHide(isHide, isInit); end
+				end);
 			end);
 			return;
 		end

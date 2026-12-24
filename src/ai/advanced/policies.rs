@@ -15,7 +15,207 @@
 
 use super::*;
 use crate::shared_sort::SharedSort;
+use std::cell::RefCell;
+use std::sync::{Arc, Weak};
 
+const SLOT_OTHER: u8 = 0;
+const SLOT_MILITARY: u8 = 1;
+const SLOT_ECONOMIC: u8 = 2;
+const SLOT_DIPLOMATIC: u8 = 3;
+
+/// Per-`Rules` lookup tables for `AdvancedAi::strategic_policies`, keyed in a
+/// 4-slot MRU TLS ring by `Weak<Rules>` so alternating live and redacted views
+/// never thrash or rescan all 150+ policies on every turn.
+struct PolicyRulesTable {
+    rules_ptr: usize,
+    rules_weak: Weak<crate::rules::Rules>,
+    /// Indexed by `policy_name.id()`: civic requirements (`None` = always
+    /// unlocked) of successor policies that replace this card.
+    replaced_by: Vec<Vec<Option<Name>>>,
+    /// Non-dark-age policies granting `diplomatic_favor_per_turn > EPSILON`.
+    direct_favor_policies: Box<[(Name, f64)]>,
+    /// Indexed by `policy_name.id()`: `SLOT_*` code.
+    slot_code: Vec<u8>,
+    /// Indexed by `policy_name.id()`: era of the unlocking civic (`0` if none).
+    civic_era: Vec<usize>,
+    /// Indexed by `policy_name.id()`: whether the policy is a Dark Age card.
+    dark_age: Vec<bool>,
+}
+
+impl PolicyRulesTable {
+    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+        let mut max_id = 0usize;
+        for (&name, spec) in &rules.policies {
+            max_id = max_id.max(name.id() as usize + 1);
+            for &old in &spec.replaces {
+                max_id = max_id.max(old.id() as usize + 1);
+            }
+        }
+        let mut replaced_by: Vec<Vec<Option<Name>>> = vec![Vec::new(); max_id];
+        let mut direct_favor_policies: Vec<(Name, f64)> = Vec::new();
+        let mut slot_code = vec![SLOT_OTHER; max_id];
+        let mut civic_era = vec![0usize; max_id];
+        let mut dark_age = vec![false; max_id];
+
+        for (&name, spec) in &rules.policies {
+            let id = name.id() as usize;
+            slot_code[id] = match spec.slot.as_str() {
+                "military" => SLOT_MILITARY,
+                "economic" => SLOT_ECONOMIC,
+                "diplomatic" => SLOT_DIPLOMATIC,
+                _ => SLOT_OTHER,
+            };
+            civic_era[id] = spec
+                .civic
+                .as_ref()
+                .and_then(|civic| rules.civics.get(civic))
+                .map_or(0, |civic| civic.era);
+            dark_age[id] = spec.dark_age;
+            for &old in &spec.replaces {
+                let old_id = old.id() as usize;
+                let req = spec.civic;
+                if !replaced_by[old_id].contains(&req) {
+                    replaced_by[old_id].push(req);
+                }
+            }
+            if !spec.dark_age {
+                let favor = spec
+                    .effects
+                    .get("diplomatic_favor_per_turn")
+                    .copied()
+                    .unwrap_or(0.0);
+                if favor.is_finite() && favor > f64::EPSILON {
+                    direct_favor_policies.push((name, favor));
+                }
+            }
+        }
+
+        Self {
+            rules_ptr: Arc::as_ptr(rules) as usize,
+            rules_weak: Arc::downgrade(rules),
+            replaced_by,
+            direct_favor_policies: direct_favor_policies.into_boxed_slice(),
+            slot_code,
+            civic_era,
+            dark_age,
+        }
+    }
+
+    fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
+        thread_local! {
+            static CACHE: RefCell<[Option<PolicyRulesTable>; 4]> =
+                const { RefCell::new([None, None, None, None]) };
+        }
+        let rules_ptr = Arc::as_ptr(rules) as usize;
+        CACHE.with(|cell| {
+            {
+                let mut slots = cell.borrow_mut();
+                if let Some(pos) = slots.iter().position(|slot| {
+                    slot.as_ref().is_some_and(|cached| {
+                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
+                    })
+                }) {
+                    if pos != 0 {
+                        slots[..=pos].rotate_right(1);
+                    }
+                } else {
+                    slots.rotate_right(1);
+                    slots[0] = Some(Self::build(rules));
+                }
+            }
+            let slots = cell.borrow();
+            f(slots[0].as_ref().expect("policy rules table initialized"))
+        })
+    }
+
+    #[inline]
+    fn is_obsolete(&self, card: Name, civics: &BTreeSet<Name>) -> bool {
+        self.replaced_by
+            .get(card.id() as usize)
+            .is_some_and(|succs| {
+                succs
+                    .iter()
+                    .any(|req| req.is_none_or(|civic| civics.contains(&civic)))
+            })
+    }
+
+    #[inline]
+    fn slot_of(&self, card: Name, rules: &crate::rules::Rules) -> u8 {
+        self.slot_code
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| match rules.policies[card].slot.as_str() {
+                "military" => SLOT_MILITARY,
+                "economic" => SLOT_ECONOMIC,
+                "diplomatic" => SLOT_DIPLOMATIC,
+                _ => SLOT_OTHER,
+            })
+    }
+
+    #[inline]
+    fn era_of(&self, card: Name, rules: &crate::rules::Rules) -> usize {
+        self.civic_era
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| {
+                rules.policies[card]
+                    .civic
+                    .as_ref()
+                    .and_then(|civic| rules.civics.get(civic))
+                    .map_or(0, |civic| civic.era)
+            })
+    }
+
+    #[inline]
+    fn is_dark_age(&self, card: Name, rules: &crate::rules::Rules) -> bool {
+        self.dark_age
+            .get(card.id() as usize)
+            .copied()
+            .unwrap_or_else(|| rules.policies[card].dark_age)
+    }
+}
+
+/// Compact snapshot of the seat's slotted cards prior to `passes` so membership
+/// in the pre-pass `available_policies` set can be tested on demand with
+/// `Game::policy_available` instead of enumerating all 150+ policies into a
+/// `HashSet<Name>` every turn.
+struct HeldPoliciesSnapshot {
+    stack: [Name; 16],
+    len: usize,
+    overflow: Vec<Name>,
+}
+
+impl HeldPoliciesSnapshot {
+    fn capture(policies: &BTreeSet<Name>) -> Self {
+        let mut stack = [crate::name!("god_king"); 16];
+        let mut len = 0usize;
+        let mut overflow = Vec::new();
+        if policies.len() <= stack.len() {
+            for &card in policies {
+                stack[len] = card;
+                len += 1;
+            }
+        } else {
+            overflow.extend(policies.iter().copied());
+        }
+        Self {
+            stack,
+            len,
+            overflow,
+        }
+    }
+
+    #[inline]
+    fn contains(&self, card: Name) -> bool {
+        if self.overflow.is_empty() {
+            self.stack[..self.len].contains(&card)
+        } else {
+            self.overflow.contains(&card)
+        }
+    }
+}
+
+mod bastions;
 #[path = "native_duel_limes.rs"]
 mod native_duel_limes;
 
@@ -60,51 +260,36 @@ impl AdvancedAi {
     /// fails and the old card is restored.
     fn policy_swap_fits(g: &Game, pid: usize, current: &Name, candidate: &str) -> bool {
         let slots = g.gov_slots(pid);
-        let (mut military, mut economic, mut diplomatic, mut wildcard) = (0i64, 0i64, 0i64, 0i64);
-        let mut count = |card: &str| match g.rules.policies[card].slot.as_str() {
-            "military" => military += 1,
-            "economic" => economic += 1,
-            "diplomatic" => diplomatic += 1,
-            _ => wildcard += 1,
-        };
-        for card in g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| *card != current)
-        {
-            count(card);
-        }
-        count(candidate);
-        let overflow = (military - slots.military).max(0)
-            + (economic - slots.economic).max(0)
-            + (diplomatic - slots.diplomatic).max(0);
-        overflow + wildcard <= slots.wildcard
+        let candidate_name = Name::new(candidate);
+        PolicyRulesTable::with_rules(&g.rules, |tbl| {
+            let (mut military, mut economic, mut diplomatic, mut wildcard) =
+                (0i64, 0i64, 0i64, 0i64);
+            let mut count = |card: Name| match tbl.slot_of(card, &g.rules) {
+                SLOT_MILITARY => military += 1,
+                SLOT_ECONOMIC => economic += 1,
+                SLOT_DIPLOMATIC => diplomatic += 1,
+                _ => wildcard += 1,
+            };
+            for &card in g.players[pid]
+                .policies
+                .iter()
+                .filter(|card| *card != current)
+            {
+                count(card);
+            }
+            count(candidate_name);
+            let overflow = (military - slots.military).max(0)
+                + (economic - slots.economic).max(0)
+                + (diplomatic - slots.diplomatic).max(0);
+            overflow + wildcard <= slots.wildcard
+        })
     }
 
     /// Whether a governed city should use the Governor-specific policy card.
-    /// The general rate alarm remains independently armable. Even off, the
-    /// host's last city may use an already free window rather than spending
-    /// it on ordinary cards while the observed revolt would end the game.
+    /// The host's last city may use an already free window rather than
+    /// spending it on ordinary cards while the observed revolt would end the
+    /// game.
     pub(super) fn loyalty_policy_needed(&self, g: &Game, pid: usize) -> bool {
-        // `bleeding-city-garrisons-for-limitanei`: a governed city flipping
-        // within its runway calls Praetorium too, rate alarm or not.
-        if self.bleeding_city_garrisons_for_limitanei
-            && self
-                .base
-                .bleeding_city_ids(g, pid)
-                .into_iter()
-                .any(|city| g.governor_effect(pid, city, "loyalty") > 0.0)
-        {
-            return true;
-        }
-        if self.base.loyalty_rate_alarm {
-            return g.player_city_ids(pid).into_iter().any(|city| {
-                self.base
-                    .loyalty_emergency(g, city)
-                    .is_some_and(|turns| turns.is_finite() && turns <= LOYALTY_POLICY_TRIGGER_TURNS)
-                    && g.governor_effect(pid, city, "loyalty") > 0.0
-            });
-        }
         if g.host_policy_change_window(pid) != Some(true) {
             return false;
         }
@@ -292,6 +477,125 @@ impl AdvancedAi {
         pct("urban_planning", "city_production") * city_ids.len() as f64 > ilkum_gain
     }
 
+    /// In 6P (or any non-duel) games with `walls-for-the-war-front` armed,
+    /// slot Limes (+100% defensive buildings) when at war with a major or
+    /// facing a live border/capital wall threat and at least one city is
+    /// building walls (or about to start them on the war front this turn).
+    pub(super) fn wartime_limes_window(
+        &self,
+        g: &Game,
+        pid: usize,
+        at_major_war: bool,
+    ) -> Option<usize> {
+        if !self.walls_for_the_war_front {
+            return None;
+        }
+        let limes = crate::name!("limes");
+        let held = g.players[pid].policies.contains(&limes);
+        if !held && !g.policy_available(pid, limes) {
+            return None;
+        }
+        if !g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true) {
+            return None;
+        }
+        // Only activate for a real major-civ war or a stronger major neighbor
+        // massing at our capital; peacetime barbarian raids must not evict
+        // Discipline (+5 CS vs barbarians) for Limes.
+        let under_threat = at_major_war || self.capital_walls_research_threat(g, pid).is_some();
+        if !under_threat {
+            return None;
+        }
+        let walls_item = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let wall_cities = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| {
+                let city = &g.cities[&cid];
+                let queued_wall = city.queue.first().is_some_and(|item| {
+                    matches!(
+                        item,
+                        Item::Building { building }
+                            if g.rules.buildings.get(building).is_some_and(|b| b.outer_defense > 0)
+                    ) && (held || {
+                        let prod = g.city_yields(cid).production.max(0.1);
+                        let rem = g.item_remaining_cost_for_city(pid, cid, item);
+                        rem > prod + f64::EPSILON
+                    })
+                });
+                let pending_war_front_wall = at_major_war
+                    && self.war_front_walls_threat(g, pid, cid).is_some()
+                    && g.can_produce(pid, cid, &walls_item);
+                queued_wall || pending_war_front_wall
+            })
+            .count();
+        (wall_cities > 0).then_some(wall_cities)
+    }
+
+    /// Military cards 6P wartime Limes may displace: routine combat/filler
+    /// military cards, or unit-production cards whose boosted queue output is
+    /// smaller than Limes's +100% wall production boost. Never displaces
+    /// upkeep relief, loyalty, upgrade discounts, Bastions, or Retainers.
+    pub(super) fn wartime_limes_can_replace(
+        g: &Game,
+        pid: usize,
+        card: &Name,
+        at_major_war: bool,
+    ) -> bool {
+        if g.rules.policies[card].slot != "military" {
+            return false;
+        }
+        match card.as_str() {
+            "discipline" => at_major_war,
+            "survey"
+            | "strategos"
+            | "logistics"
+            | "raid"
+            | "total_war"
+            | "military_research"
+            | "press_gangs"
+            | "after_action_reports"
+            | "wars_of_religion" => true,
+            "agoge" | "feudal_contract" | "grande_armee" | "military_first" | "maneuver"
+            | "chivalry" => {
+                let is_cav_card = matches!(card.as_str(), "maneuver" | "chivalry");
+                let mut wall_gain = 0.0;
+                let mut unit_gain = 0.0;
+                for cid in g.player_city_ids(pid) {
+                    let prod = g.city_yields(cid).production;
+                    match g.cities[&cid].queue.first() {
+                        Some(Item::Building { building })
+                            if g.rules
+                                .buildings
+                                .get(building)
+                                .is_some_and(|b| b.outer_defense > 0) =>
+                        {
+                            wall_gain += prod;
+                        }
+                        Some(Item::Unit { unit }) => {
+                            if let Some(spec) = g.rules.units.get(unit) {
+                                let matches_card = if is_cav_card {
+                                    spec.cavalry
+                                } else {
+                                    spec.class == "military"
+                                        && !spec.cavalry
+                                        && matches!(spec.domain.as_deref(), None | Some("land"))
+                                };
+                                if matches_card {
+                                    unit_gain += prod * 0.5;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                wall_gain >= unit_gain
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         if g.host_policy_change_blocked(pid) {
             return;
@@ -302,28 +606,21 @@ impl AdvancedAi {
         // already slotted predecessor used to survive forever, which is how
         // future governments reached the archive still running Ilkum and
         // Colonization.  Retire those cards before choosing the new portfolio.
-        let obsolete: HashSet<Name> = g
-            .rules
-            .policies
-            .values()
-            .filter(|policy| {
-                policy
-                    .civic
-                    .as_ref()
-                    .is_none_or(|civic| g.players[pid].civics.contains(civic))
-            })
-            .flat_map(|policy| policy.replaces.iter().copied())
-            .collect();
-        let obsolete_active: Vec<Name> = g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| obsolete.contains(&Name::new(card.as_str())))
-            .cloned()
-            .collect();
-        for card in obsolete_active {
-            think!(self.journal(), Policies, Decision, "Retiring {}", plain(&card);
-                   "a successor card has replaced it on the menu");
-            let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
+        if !g.players[pid].policies.is_empty() {
+            let obsolete_active: Vec<Name> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                let player = &g.players[pid];
+                player
+                    .policies
+                    .iter()
+                    .copied()
+                    .filter(|&card| tbl.is_obsolete(card, &player.civics))
+                    .collect()
+            });
+            for card in obsolete_active {
+                think!(self.journal(), Policies, Decision, "Retiring {}", plain(&card);
+                       "a successor card has replaced it on the menu");
+                let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
+            }
         }
 
         let mut desired: Vec<&str> = match objective {
@@ -467,40 +764,30 @@ impl AdvancedAi {
         if self.bleeding_capital_loyalty && self.bleeding_capital(g, pid).is_some() {
             desired.insert(0, "limitanei");
         }
-        // `bleeding-city-garrisons-for-limitanei`: Limitanei's +2 in any
-        // garrisoned city while one of ours bleeds toward a flip; the idle
-        // soldier walks in from `retainers_garrison_step`.
-        if self.bleeding_city_garrisons_for_limitanei
-            && !self.base.bleeding_city_ids(g, pid).is_empty()
-        {
-            desired.insert(0, "limitanei");
-        }
 
-        // ⚠ FRONT of the list, not appended: these portfolios are preference
-        // ordered and the military slot is contested from the ancient era, which is
-        // exactly when loyalty pressure starts. Appending would put `limitanei`
-        // behind sixteen late-game cards and it would never be reached — which is
-        // indistinguishable from today's behaviour and would make the arm measure
-        // nothing.
-        if self.garrison_loyalty_policy
-            && matches!(
-                objective,
-                GrandStrategy::Conquest | GrandStrategy::Expansion
-            )
-        {
-            desired.insert(0, "limitanei");
-        }
         // `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
         if self.taxis_kit(g, pid) && objective == GrandStrategy::Conquest {
             desired.splice(0..0, ["chivalry", "maneuver", "raid", "conscription"]);
         }
 
         let city_ids = g.player_city_ids(pid);
-        let unit_ids = g.player_unit_ids(pid);
-        let settlers = unit_ids
-            .iter()
-            .filter(|unit| g.units[unit].kind == "settler")
-            .count();
+        let (settlers, military) = {
+            let by_owner = g.units.by_owner_arc();
+            let settler_name = crate::name!("settler");
+            let mut settlers = 0usize;
+            let mut military = 0usize;
+            if let Some(uids) = by_owner.get(pid) {
+                for &uid in uids {
+                    let kind = g.units[&uid].kind;
+                    if kind == settler_name {
+                        settlers += 1;
+                    } else if g.rules.units[kind].class == "military" {
+                        military += 1;
+                    }
+                }
+            }
+            (settlers, military)
+        };
         let city_goal = self
             .plan
             .as_ref()
@@ -539,7 +826,8 @@ impl AdvancedAi {
                     Some(Item::Unit { unit }) if unit == "builder"
                 )
             });
-            let expansion_active = settler_queued || city_ids.len() + settlers < city_goal;
+            let expansion_active = settler_queued
+                || (!self.settler_card_needs_a_settler && city_ids.len() + settlers < city_goal);
             // `colonization-earns-its-slot`: an expansion phase with no
             // Settler worth half Urban Planning's yield in production leaves
             // the slot to Urban Planning this turn.
@@ -572,25 +860,51 @@ impl AdvancedAi {
                 if g.gov_slots(pid).economic.max(0) as usize > committed_slots {
                     timed.push("urban_planning");
                 }
+                // On a Science seat, keep Five-Year Plan (and paying
+                // Rationalism) ahead of routine queued Builder cards
+                // (`builder_window_card` still claims rank 0 when a Builder
+                // finishes within 3 turns, and active Settler cards stay ahead
+                // of both).
+                if objective == GrandStrategy::Science {
+                    let insert_at = if expansion_active { 2 } else { 0 };
+                    let mut promo = Vec::new();
+                    if desired.contains(&"five_year_plan")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("five_year_plan"))
+                            || g.policy_available(pid, crate::name!("five_year_plan")))
+                    {
+                        desired.retain(|card| *card != "five_year_plan");
+                        promo.push("five_year_plan");
+                    }
+                    if desired.contains(&"rationalism")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("rationalism"))
+                            || g.policy_available(pid, crate::name!("rationalism")))
+                        && city_ids
+                            .iter()
+                            .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]))
+                    {
+                        desired.retain(|card| *card != "rationalism");
+                        promo.push("rationalism");
+                    }
+                    let pos = insert_at.min(timed.len());
+                    timed.splice(pos..pos, promo);
+                }
                 timed.extend(desired);
                 desired = timed;
             }
         }
-        let at_war = g
-            .at_war
-            .iter()
-            .any(|(first, second)| *first == pid || *second == pid);
-        let military = unit_ids
-            .iter()
-            .filter(|unit| g.rules.units[g.units[unit].kind].class == "military")
-            .count();
-        let at_major_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let war_mask = g.war_mask_cached(pid);
+        let at_war = match war_mask {
+            Some(mask) => mask != 0,
+            None => g
+                .at_war
+                .iter()
+                .any(|(first, second)| *first == pid || *second == pid),
+        };
+        let at_major_war = at_war && g.at_war_with_a_major(pid);
         // A zero treasury turns a negative cash flow into an immediate
         // empire-wide Amenity penalty before recovery production can finish a
         // Commercial Hub. The live war governor already knows it must keep
@@ -614,9 +928,9 @@ impl AdvancedAi {
         let staged_conquest = objective == GrandStrategy::Conquest
             && self.plan.as_ref().is_some_and(|plan| {
                 plan.target_player.is_some_and(|target| {
-                    g.players.get(target).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    g.players
+                        .get(target)
+                        .is_some_and(|player| player.alive && player.is_major())
                 })
             });
         // Explicit domination already shares the production recovery guard.
@@ -733,25 +1047,7 @@ impl AdvancedAi {
             desired.retain(|card| !matches!(*card, "aesthetics" | "natural_philosophy"));
             desired.insert(0, "aesthetics");
         }
-        // `culture-deck-seats-the-great-person-cards`: Literary Tradition and
-        // Frescoes right behind Aesthetics; the ordinary deck prices Great
-        // Person points at zero. A held production card that boosts a queue
-        // head this turn keeps its seat against them. See
-        // `advanced/culture_great_person_cards.rs`.
-        let great_person_cards = self.culture_great_person_cards(g, pid, &city_ids);
-        let mut great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
-        if !great_person_cards.is_empty() {
-            desired.retain(|card| !great_person_cards.contains(card));
-            let at = desired
-                .iter()
-                .position(|card| *card == "aesthetics")
-                .map_or(0, |index| index + 1);
-            desired.splice(at..at, great_person_cards.iter().copied());
-            great_person_cards_spare = crate::ai::deck_queue::queue_card_signature(g, pid)
-                .into_iter()
-                .filter(|card| g.players[pid].policies.contains(card))
-                .collect();
-        }
+        let great_person_cards_spare: BTreeSet<Name> = BTreeSet::new();
         // `heritage-tourism-takes-the-held-art`: Heritage Tourism first while
         // our housed Art and Artifacts make it pay; it may take the seat of a
         // wanted card ranked after it (see below). `None` with the gene off.
@@ -762,45 +1058,47 @@ impl AdvancedAi {
             desired.insert(0, card);
         }
 
-        let elite_active = g.players[pid]
-            .policies
-            .contains(&crate::name!("elite_forces"));
-        let elite_affordable = if elite_active {
-            g.players[pid].gold_per_turn >= 5.0
-        } else {
-            g.players[pid].gold_per_turn >= military as f64 * 2.0 + 5.0
-        };
-        let robber_active = g.players[pid]
-            .policies
-            .contains(&crate::name!("robber_barons"));
-        let robber_pays = city_ids.iter().any(|city| {
-            let city = &g.cities[city];
-            city.buildings.iter().any(|building| {
-                matches!(building.as_str(), "stock_exchange" | "factory")
-                    && !city.pillaged_buildings.contains(building)
-            })
-        });
-        let robber_safe = robber_pays && {
-            let _memo = g.query_memo();
-            city_ids.iter().all(|city| {
-                g.city_amenity_surplus(&g.cities[city]) >= if robber_active { 0 } else { 2 }
-            })
-        };
-        let holy_site_cities = city_ids
-            .iter()
-            .filter(|city| g.city_has_district_family(&g.cities[city], crate::name!("holy_site")))
-            .count();
-
         let mut temporary = Vec::new();
+        let age = &g.players[pid].age;
+        let world_era = g.world_era;
         match objective {
-            GrandStrategy::Science if holy_site_cities * 2 >= city_ids.len().max(1) => {
-                temporary.push("monasticism");
+            GrandStrategy::Science
+                if g.rules
+                    .policies
+                    .get("monasticism")
+                    .is_some_and(|p| p.offered(age, world_era)) =>
+            {
+                let holy_site_cities = city_ids
+                    .iter()
+                    .filter(|city| {
+                        g.city_has_district_family(&g.cities[city], crate::name!("holy_site"))
+                    })
+                    .count();
+                if holy_site_cities * 2 >= city_ids.len().max(1) {
+                    temporary.push("monasticism");
+                }
             }
             GrandStrategy::Religion if g.players[pid].religion.is_some() => {
                 temporary.push("inquisition");
             }
-            GrandStrategy::Conquest if at_war && elite_affordable => {
-                temporary.push("elite_forces");
+            GrandStrategy::Conquest
+                if at_war
+                    && g.rules
+                        .policies
+                        .get("elite_forces")
+                        .is_some_and(|p| p.offered(age, world_era)) =>
+            {
+                let elite_active = g.players[pid]
+                    .policies
+                    .contains(&crate::name!("elite_forces"));
+                let elite_affordable = if elite_active {
+                    g.players[pid].gold_per_turn >= 5.0
+                } else {
+                    g.players[pid].gold_per_turn >= military as f64 * 2.0 + 5.0
+                };
+                if elite_affordable {
+                    temporary.push("elite_forces");
+                }
             }
             _ => {}
         }
@@ -815,16 +1113,37 @@ impl AdvancedAi {
         {
             temporary.push("isolationism");
         }
-        if robber_safe
-            && matches!(
-                objective,
-                GrandStrategy::Science
-                    | GrandStrategy::Culture
-                    | GrandStrategy::Expansion
-                    | GrandStrategy::Recovery
-            )
+        if matches!(
+            objective,
+            GrandStrategy::Science
+                | GrandStrategy::Culture
+                | GrandStrategy::Expansion
+                | GrandStrategy::Recovery
+        ) && g
+            .rules
+            .policies
+            .get("robber_barons")
+            .is_some_and(|p| p.offered(age, world_era))
         {
-            temporary.push("robber_barons");
+            let robber_active = g.players[pid]
+                .policies
+                .contains(&crate::name!("robber_barons"));
+            let robber_pays = city_ids.iter().any(|city| {
+                let city = &g.cities[city];
+                city.buildings.iter().any(|building| {
+                    matches!(building.as_str(), "stock_exchange" | "factory")
+                        && !city.pillaged_buildings.contains(building)
+                })
+            });
+            let robber_safe = robber_pays && {
+                let _memo = g.query_memo();
+                city_ids.iter().all(|city| {
+                    g.city_amenity_surplus(&g.cities[city]) >= if robber_active { 0 } else { 2 }
+                })
+            };
+            if robber_safe {
+                temporary.push("robber_barons");
+            }
         }
         // ★★★★★ CITIES BLEEDING LOYALTY HAD ONE LEVER AND NO POLICY RESPONSE.
         //
@@ -865,7 +1184,8 @@ impl AdvancedAi {
         // Wanted first, so `desired_set` below keeps it slotted through the
         // civic swap; it leaves the list the turn the pantheon is founded and
         // the slot goes to Colonization exactly as before.
-        if self.expansion_pantheon && self.pantheon_faith_card_pays(g, pid) {
+        let pantheon_card = self.expansion_pantheon && self.pantheon_faith_card_pays(g, pid);
+        if pantheon_card {
             temporary.retain(|card| *card != "god_king");
             temporary.insert(0, "god_king");
         }
@@ -873,17 +1193,6 @@ impl AdvancedAi {
         temporary.extend(desired);
         desired = temporary;
         desired.retain(|card| g.rules.policies[*card].offered(&g.players[pid].age, g.world_era));
-
-        // `flower-power-in-the-dark`: Flower Power at the front of the
-        // portfolio while the Culture seat wants it; the contest and
-        // emergency cards spliced in below still rank first. See
-        // `advanced/flower_power_in_the_dark.rs`. `None` with the gene off.
-        let flower_power = self.flower_power_verdict(g, pid);
-        let flower_power_card = matches!(flower_power, Some(Ok(_))).then_some("flower_power");
-        if let Some(card) = flower_power_card {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
-        }
 
         // `prophet-race-earns-its-points`: Revelation's +2 Prophet points a
         // turn while the race has a Prophet for this seat. The deck prices a
@@ -912,28 +1221,27 @@ impl AdvancedAi {
         // bargains such as Disinformation Campaign out: their Broadcast Center
         // rate comes with an empire-wide Science/Culture cost and is not a
         // free contest score.
-        let mut nobel_peace_direct_favor_cards: Vec<(&str, f64)> = g
-            .rules
-            .policies
-            .iter()
-            .filter(|(_, policy)| !policy.dark_age)
-            .filter_map(|(name, policy)| {
-                let favor_per_turn = policy
-                    .effects
-                    .get("diplomatic_favor_per_turn")
-                    .copied()
-                    .unwrap_or(0.0);
-                (self.nobel_peace_favor_score_value(g, pid, favor_per_turn, 0.0) > f64::EPSILON)
-                    .then_some((name.as_str(), favor_per_turn))
-            })
-            .collect();
-        nobel_peace_direct_favor_cards.sort_by_shared(|left, right| {
-            right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
-        });
-        let nobel_peace_direct_favor_cards: Vec<&str> = nobel_peace_direct_favor_cards
-            .into_iter()
-            .map(|(card, _)| card)
-            .collect();
+        let nobel_peace_direct_favor_cards: Vec<&str> = if g
+            .host_competition(pid, "EMERGENCY_NOBEL_PRIZE_PEACE")
+            .is_some()
+        {
+            let mut scored: Vec<(&str, f64)> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                tbl.direct_favor_policies
+                    .iter()
+                    .filter_map(|&(name, favor_per_turn)| {
+                        (self.nobel_peace_favor_score_value(g, pid, favor_per_turn, 0.0)
+                            > f64::EPSILON)
+                            .then_some((name.as_str(), favor_per_turn))
+                    })
+                    .collect()
+            });
+            scored.sort_by_shared(|left, right| {
+                right.1.total_cmp(&left.1).then_with(|| left.0.cmp(right.0))
+            });
+            scored.into_iter().map(|(card, _)| card).collect()
+        } else {
+            Vec::new()
+        };
         if !nobel_peace_direct_favor_cards.is_empty() {
             // Diplomacy already names Diplomatic Capital in its static deck;
             // remove that ordinary occurrence before putting its live contest
@@ -976,6 +1284,74 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
+        // On a Science seat, defer zero-yield Military Research when the
+        // empire holds zero active Military Academies, Seaports, or
+        // Renaissance Walls (otherwise it evicts Craftsmen on Monarchy).
+        if objective == GrandStrategy::Science {
+            let has_campus = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")));
+            if !has_campus && desired.contains(&"natural_philosophy") {
+                desired.retain(|card| *card != "natural_philosophy");
+                unproductive_economic_cards.insert("natural_philosophy".to_string());
+            }
+            let has_mil_research_building = city_ids.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.buildings.iter().any(|b| {
+                    !city.pillaged_buildings.contains(b)
+                        && matches!(
+                            b.as_str(),
+                            "military_academy" | "seaport" | "renaissance_walls"
+                        )
+                })
+            });
+            if !has_mil_research_building && desired.contains(&"military_research") {
+                desired.retain(|card| *card != "military_research");
+                unproductive_economic_cards.insert("military_research".to_string());
+            }
+        }
+        let science_core_upgrade = self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && objective == GrandStrategy::Science;
+        // `settler-card-needs-a-settler`: drop dead Expropriation/Colonization
+        // when no city is training a Settler (e.g. after Urban Planning
+        // obsoletes or under an Expansion strategy fallback).
+        self.defer_idle_settler_cards(
+            g,
+            pid,
+            &city_ids,
+            &mut desired,
+            &mut unproductive_economic_cards,
+        );
+        // When deferring zero-yield `military_research` leaves fewer desired
+        // cards than newly retired slots plus a dead Settler card, offer one
+        // more available productive card so the idle Settler card is still
+        // evicted without slotting dead `military_research`.
+        if objective == GrandStrategy::Science
+            && unproductive_economic_cards.contains("military_research")
+            && g.players[pid].policies.iter().any(|card| {
+                matches!(card.as_str(), "expropriation" | "colonization")
+                    && unproductive_economic_cards.contains(card.as_str())
+            })
+        {
+            if let Some(&fallback) = [
+                "liberalism",
+                "civil_prestige",
+                "triangular_trade",
+                "town_charters",
+                "free_market",
+                "craftsmen",
+                "gunboat_diplomacy",
+            ]
+            .iter()
+            .find(|&&card| {
+                let policy = Name::new(card);
+                !desired.contains(&card)
+                    && !g.players[pid].policies.contains(&policy)
+                    && g.policy_available(pid, policy)
+            }) {
+                desired.push(fallback);
+            }
+        }
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
@@ -990,11 +1366,7 @@ impl AdvancedAi {
                    "standing Industrial Zones gain {production:.1} Production per turn; \
                     routine Logistics ranks below it while at peace");
         }
-        // `upgrade-card-for-the-backlog`: every other target's backlog takes
-        // the same card through the same slot. `None` with the gene off.
-        let upgrade_card = self
-            .domination_upgrade_policy(g, pid)
-            .or_else(|| self.backlog_upgrade_card(g, pid));
+        let upgrade_card = self.domination_upgrade_policy(g, pid);
         if let Some(card) = upgrade_card {
             desired.retain(|wanted| *wanted != card);
             desired.insert(0, card);
@@ -1083,61 +1455,23 @@ impl AdvancedAi {
                    drain_cards.iter().map(|(card, gold)| format!("{} about {gold:.0}", plain(card)))
                        .collect::<Vec<_>>().join(", "));
         }
-        // Use a real policy window before bankruptcy costs the Religion
-        // founder its defenders. The held card stays wanted while its removal
-        // would restore the deficit; see `religion_seat_cuts_the_upkeep`.
-        let religion_upkeep = self.religion_upkeep_card(g, pid);
-        if let Some((card, saving)) = religion_upkeep {
-            desired.retain(|wanted| *wanted != card);
-            desired.insert(0, card);
-            think!(self.journal(), Policies, Detail,
-                "Upkeep relief funds the Religion army";
-                "religion-seat-cuts-the-upkeep: {} saves about {saving:.1} Gold a turn, \
-                 {:.0} Gold at {:+.1} a turn", plain(card),
-                g.players[pid].gold, g.players[pid].gold_per_turn);
-        }
-        // `space-denial-slots-the-spy-cards`: Machiavellianism and
-        // Cryptography ahead of the first ordinary Diplomatic card while a
-        // seat's spies answer a space race. A trailing native Science seat
-        // keeps its research and space-program cards ahead of this pass.
-        let denial_spy_cards = self.denial_spy_cards(g, pid);
-        let denial_research = (!denial_spy_cards.is_empty()
-            && self.active_victory_target(g) == Some(VictoryTarget::Science))
-        .then(|| std::sync::Arc::clone(&g.rules));
-        let spy_card_protected = |card: &str| {
-            culture_defense_cards.contains(&card)
-                || nobel_peace_direct_favor_cards.contains(&card)
-                || drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
-                || religion_upkeep.is_some_and(|(relief, _)| relief == card)
-                || upgrade_card == Some(card)
-                || builder_window_card == Some(card)
-                || race_card == Some(card)
-                || wonder_card == Some(card)
-                || denial_research
-                    .as_ref()
-                    .is_some_and(|rules| Self::denial_spy_card_spares_research(rules, card))
-                || matches!(card, "praetorium" | "limitanei")
-        };
-        if !denial_spy_cards.is_empty() {
-            Self::place_denial_spy_cards(
-                g,
-                &mut desired,
-                &denial_spy_cards,
-                &spy_card_protected,
-                denial_research.as_ref().map(|_| pid),
-            );
-            think!(self.journal(), Policies, Detail,
-                   "Spy cards for the space denial";
-                   "space-denial-slots-the-spy-cards: {} ahead of the ordinary Diplomatic cards \
-                    while our Spies answer the space race",
-                   denial_spy_cards.iter().map(|card| plain(card)).collect::<Vec<_>>().join(" and "));
-        }
         let capital_limes = Self::native_duel_limes_window(g, pid);
+        let wartime_limes = if capital_limes.is_none() {
+            self.wartime_limes_window(g, pid, at_major_war)
+        } else {
+            None
+        };
         if let Some((capital, turns)) = capital_limes {
             desired.retain(|card| *card != "limes");
             desired.insert(0, "limes");
             think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;
                    "a free native policy window while the capital has a paid wall with a {turns:.0}-turn host quote and a dry rival approach");
+        } else if let Some(wall_cities) = wartime_limes {
+            desired.retain(|card| *card != "limes");
+            desired.insert(0, "limes");
+            think!(self.journal(), Policies, Detail, "Limes hastens wartime walls";
+                   "{wall_cities} {} building or starting defensive buildings under war or threat (+100% wall Production)",
+                   if wall_cities == 1 { "city is" } else { "cities are" });
         }
         // `policy-swap-keeps-the-army-paid`: income is projected against the
         // deck the turn began with. While the deck the base review (or a
@@ -1147,8 +1481,9 @@ impl AdvancedAi {
         let army_pay = self.army_pay(g, pid, &desired, protect_wartime_income);
         let mut army_paid_kept: BTreeMap<Name, String> = BTreeMap::new();
         if let Some(pay) = &army_pay {
-            let slottable: HashSet<Name> = g.available_policies(pid).into_iter().collect();
-            let back = pay.restores(&g.players[pid].policies, |card| slottable.contains(card));
+            let back = pay.restores(&g.players[pid].policies, |card| {
+                g.policy_available(pid, *card)
+            });
             for (card, projected) in back.into_iter().rev() {
                 desired.retain(|wanted| *wanted != card.as_str());
                 desired.insert(0, card.as_str());
@@ -1159,53 +1494,39 @@ impl AdvancedAi {
         // If circumstances changed, remove a downside-bearing Dark Age card
         // immediately. Isolationism must not coexist with a live Settler.
 
-        let unsafe_dark_cards: Vec<Name> = g.players[pid]
-            .policies
-            .iter()
-            .filter(|card| {
-                (g.rules.policies[card].dark_age
-                    || (self.victory_planning && card.as_str() == "music_censorship"))
-                    && !desired_set.contains(card.as_str())
-            })
-            .cloned()
-            .collect();
-        // `flower-power-in-the-dark`: one line when the seat lets the card go,
-        // whether this pass unslots it or the base deck already has.
-        let flower_power_dropped = match &flower_power {
-            Some(Err(why)) => {
-                let card = crate::name!("flower_power");
-                let dropped = g.players[pid].policies.contains(&card)
-                    || self.turn_start_policies.contains(&card);
-                if dropped {
-                    think!(self.journal(), Policies, Decision, "Dropping flower power";
-                           "flower-power-in-the-dark: {why}");
-                } else {
-                    think!(self.journal(), Policies, Detail, "Flower power waits";
-                           "flower-power-in-the-dark: {why}");
-                }
-                dropped
-            }
-            _ => false,
-        };
+        let unsafe_dark_cards: Vec<Name> = PolicyRulesTable::with_rules(&g.rules, |tbl| {
+            g.players[pid]
+                .policies
+                .iter()
+                .filter(|&&card| {
+                    (tbl.is_dark_age(card, &g.rules)
+                        || (self.victory_planning && card.as_str() == "music_censorship"))
+                        && !desired_set.contains(card.as_str())
+                })
+                .copied()
+                .collect()
+        });
         for card in unsafe_dark_cards {
-            if !(flower_power_dropped && card == "flower_power") {
-                think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
-                       "its downside no longer suits the {} plan", objective.as_str());
-            }
+            think!(self.journal(), Policies, Decision, "Dropping the situational card {}", plain(&card);
+                   "its downside no longer suits the {} plan", objective.as_str());
             let _ = g.apply(pid, &Action::UnslotPolicy { policy: card });
         }
 
         // The base deck already prices Republican Legacy against competing
         // yields. Give it one more chance after the strategic priorities, only
         // in a free wildcard or in place of a strictly narrower benefit.
-        let available: HashSet<Name> = g.available_policies(pid).into_iter().collect();
+        // Snapshot the cards already held before `passes` so membership in the
+        // pre-pass `available_policies` set is answered on demand by
+        // `Game::policy_available` without scanning all 150+ policies.
+        let held_before_passes = HeldPoliciesSnapshot::capture(&g.players[pid].policies);
         let legacy = crate::name!("gov_classical_republic");
         let earns_legacy = || {
             city_ids
                 .iter()
                 .any(|cid| g.city_earns_republican_legacy(&g.cities[cid]))
         };
-        if available.contains(&legacy) && earns_legacy() {
+        if !held_before_passes.contains(legacy) && g.policy_available(pid, legacy) && earns_legacy()
+        {
             desired.push(legacy.as_str());
         }
 
@@ -1233,34 +1554,43 @@ impl AdvancedAi {
         // `solvent-or-hold`: each card kept this pass, and the first card it
         // kept out; journalled once after the pass.
         let mut solvency_kept: BTreeMap<Name, &str> = BTreeMap::new();
-        // `flower-power-in-the-dark`: the card keeps its rank but takes its
-        // seat last, from the card the plan ranks lowest once the others are
-        // seated. Taken first, it took the seat of an unwanted card that a
-        // higher-ranked card (Satellite Broadcasts) then could not reach.
         let mut passes: Vec<(usize, &str)> = desired.iter().copied().enumerate().collect();
-        if let Some(at) =
-            flower_power_card.and_then(|card| passes.iter().position(|(_, wanted)| *wanted == card))
-        {
-            let last = passes.remove(at);
-            passes.push(last);
-        }
         // The menu omits held cards. Let a displaced legacy try again at
         // the end, without adding it to the priorities that guide earlier
         // swaps for spies and wonders.
         if g.players[pid].policies.contains(&legacy) && earns_legacy() {
             passes.push((passes.len(), legacy.as_str()));
         }
+        // Inspect the final deck. Taking a military slot earlier can force
+        // an ordinary priority to displace a loyalty or income card later.
+        // The wartime wall response can also reinforce the city for free
+        // while construction catches up. Keep it on that same switch.
+        let bastions = if self.walls_for_the_war_front {
+            Self::bastions_window(g, pid)
+        } else {
+            None
+        };
+        if let Some(front) = &bastions {
+            passes.retain(|(_, card)| *card != "bastions");
+            passes.push((passes.len(), "bastions"));
+            think!(self.journal(), Policies, Detail, "Bastions for {}", g.cities[&front.city].name;
+                   "a visible enemy army is still beside a breached city or badly damaged walls");
+        }
         let wanted = passes.len();
         for (rank, card) in passes {
+            if card == "bastions" && bastions.is_some() && Self::unpaid_army_needs_the_slot(g, pid)
+            {
+                continue;
+            }
             let policy = Name::new(card);
             if g.players[pid].policies.contains(&policy) {
                 continue;
             }
             // Recheck a displaced legacy before unslotting any donor. The
             // host may no longer offer it even though we started with it.
-            if !available.contains(&policy)
-                && (policy != legacy || !g.available_policies(pid).contains(&legacy))
-            {
+            let was_available =
+                !held_before_passes.contains(policy) && g.policy_available(pid, policy);
+            if !was_available && (policy != legacy || !g.policy_available(pid, legacy)) {
                 continue;
             }
             if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
@@ -1270,22 +1600,17 @@ impl AdvancedAi {
                             districts gain +2 Housing; into a free slot");
                     continue;
                 }
-                if flower_power_card == Some(card) {
-                    self.journal_flower_power_slotted(flower_power.as_ref(), None);
-                    continue;
-                }
                 think!(self.journal(), Policies, Decision, "Slotted {}", plain(card);
                        "priority {} of {wanted} for the {} plan, into a free slot",
                        rank + 1, objective.as_str());
-                if drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
-                    || religion_upkeep.is_some_and(|(relief, _)| relief == card)
-                {
+                if drain_cards.iter().any(|(gold_card, _)| *gold_card == card) {
                     self.drain_card_turn.set(Some(g.turn));
                 }
                 continue;
             }
 
-            let slot = g.rules.policies[card].slot.clone();
+            let slot_code =
+                PolicyRulesTable::with_rules(&g.rules, |tbl| tbl.slot_of(policy, &g.rules));
             let mut replaceable: Vec<Name> = g.players[pid]
                 .policies
                 .iter()
@@ -1301,10 +1626,21 @@ impl AdvancedAi {
                     {
                         return false;
                     }
+                    if let Some(front) = &bastions {
+                        if current.as_str() == "bastions" && !Self::unpaid_army_needs_the_slot(g, pid) {
+                            return false;
+                        }
+                        if card == "bastions" {
+                            return front.can_replace(g, current, capital_limes.is_some());
+                        }
+                    }
                     if capital_limes.is_some() && card == "limes" {
                         // Do not borrow a wildcard from a different lane or
                         // buy the wall tempo with disbanding or lost upgrades.
                         return Self::native_duel_limes_can_replace(g, current);
+                    }
+                    if wartime_limes.is_some() && card == "limes" {
+                        return Self::wartime_limes_can_replace(g, pid, current, at_major_war);
                     }
                     // A surplus slot can still hold Logistics. Otherwise it
                     // must not take a second donor after Craftsmen kept its
@@ -1315,34 +1651,14 @@ impl AdvancedAi {
                     if protect_wartime_income.is_some() && current.as_str() == "economic_union" {
                         return false;
                     }
-                    if great_person_cards.contains(&card)
-                        && great_person_cards_spare.contains(*current)
-                    {
-                        return false;
-                    }
-                    // An upkeep insertion must not make a later drain card
-                    // evict the Faith card it spared. Native t71 inserted
-                    // Conscription, then traded Scripture for Caravansaries.
-                    if religion_upkeep.is_some()
-                        && Self::religion_upkeep_keeps_card(g, pid, current.as_str())
-                    {
-                        return false;
-                    }
-                    if let Some((_, saving)) = religion_upkeep.filter(|(relief, _)| *relief == card) {
-                        return !culture_defense_cards.contains(&current.as_str())
-                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
-                            && upgrade_card != Some(current.as_str())
-                            && builder_window_card != Some(current.as_str())
-                            && race_card != Some(current.as_str())
-                            && wonder_card != Some(current.as_str())
-                            && Self::religion_upkeep_may_displace(g, pid, current.as_str(), saving);
-                    }
                     // `medina-quarter-houses-the-districts`: the housing card may
                     // take an ordinary Economic card's slot (wanted or not),
                     // never a spared production card or a protected one.
+                    // `medina-spares-the-lane-multipliers`: also spares core
+                    // victory-lane multipliers and Amenity cards.
                     if medina_quarter.is_some() && card == "medina_quarter" {
                         let current = current.as_str();
-                        return Self::medina_quarter_may_displace(g, current)
+                        return self.medina_quarter_may_displace_for(g, current)
                             && !culture_defense_cards.contains(&current)
                             && !nobel_peace_direct_favor_cards.contains(&current)
                             && builder_window_card != Some(current)
@@ -1350,20 +1666,11 @@ impl AdvancedAi {
                             && race_card != Some(current)
                             && wonder_card != Some(current);
                     }
-                    // `flower-power-in-the-dark`: the card takes the seat of a
-                    // card the portfolio ranks after it (the cards spliced in
-                    // ahead of it rank first), never a loyalty card, the
-                    // maintenance emergency's relief or the Amenity repair.
-                    if flower_power_card == Some(card) {
-                        let current = current.as_str();
-                        return desired
-                            .iter()
-                            .position(|wanted| *wanted == current)
-                            .is_none_or(|theirs| theirs > rank)
-                            && !matches!(current, "limitanei" | "praetorium")
-                            && !(maintenance_emergency
-                                && matches!(current, "conscription" | "levee_en_masse"))
-                            && !(liberalism_repair && current == "liberalism");
+                    // `medina-spares-the-lane-multipliers`: a desired core
+                    // victory-lane multiplier or Amenity card may reclaim a
+                    // slot held by Medina Quarter.
+                    if self.lane_multiplier_reclaims_medina_quarter(card, current.as_str()) {
+                        return true;
                     }
                     // `urban-planning-fills-the-slot`: the tail entry takes only
                     // an orphaned timed economy card's slot.
@@ -1383,9 +1690,18 @@ impl AdvancedAi {
                     // otherwise let it evict a lower-ranked wanted card, and
                     // live King 2026-10-03T081800Z t206-t208 kept Conscription
                     // out behind Logistics (rank 21) while the treasury drained.
+                    // In a drain the card may also borrow a wildcard from an
+                    // ordinary Economic or Diplomatic card, by the drain's own
+                    // rule below. A Classical Republic has no military seat:
+                    // live Deity 2026-12-21T010720Z t92 kept Urban Planning at
+                    // -8.3 Gold a turn with 16 to save.
+                    let drain_borrows_a_wildcard =
+                        drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
+                            && g.rules.policies[current].slot != "military";
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")
+                        && !(drain_borrows_a_wildcard && current.as_str() != "praetorium")
                     {
                         // Ordinary desired military cards must not lock out
                         // the cash needed by the upgrade discount itself.
@@ -1407,19 +1723,6 @@ impl AdvancedAi {
                             )
                             && !culture_defense_cards.contains(&current.as_str());
                     }
-                    // Preserve a fitting wildcard donor as well as the
-                    // ordinary Diplomatic seats. The unwanted-card fallback
-                    // must still respect the Science denial protections.
-                    if denial_research.is_some() && denial_spy_cards.contains(&card) {
-                        return Self::science_denial_spy_card_may_displace(
-                            g,
-                            &desired,
-                            rank,
-                            card,
-                            current.as_str(),
-                            &spy_card_protected,
-                        );
-                    }
                     // `bankruptcy-exits-the-drain`: a drain gold card takes an
                     // ordinary desired card's slot (100910Z t196-199 held
                     // Merchant Confederation, about 45 Gold, behind conquest
@@ -1435,7 +1738,46 @@ impl AdvancedAi {
                     {
                         return true;
                     }
+                    // On a Science seat, Rationalism stacks with Natural
+                    // Philosophy and Craftsmen rather than replacing them
+                    // (Five-Year Plan retires both at Ideology), and neither
+                    // Five-Year Plan nor Rationalism should evict active
+                    // upkeep, Amenity, Republican Legacy, or timed
+                    // Settler/Builder cards merely because they sit outside
+                    // the static desired list.
+                    if science_core_upgrade
+                        && matches!(card, "five_year_plan" | "rationalism")
+                        && !unproductive_economic_cards.contains(current.as_str())
+                        && (matches!(
+                            current.as_str(),
+                            "conscription"
+                                | "levee_en_masse"
+                                | "new_deal"
+                                | "liberalism"
+                                | "retainers"
+                                | "gov_classical_republic"
+                                | "colonization"
+                                | "expropriation"
+                                | "serfdom"
+                                | "ilkum"
+                        ) || (card == "rationalism"
+                            && matches!(
+                                current.as_str(),
+                                "natural_philosophy" | "craftsmen"
+                            )))
+                    {
+                        return false;
+                    }
                     !desired_set.contains(current.as_str())
+                        // `expansion-pantheon`: the base review drops God-King
+                        // for Urban Planning at the second civic, and
+                        // `urban-planning-fills-the-slot` then protects the
+                        // newcomer as a wanted card. 116 of 449 live games
+                        // since 2026-12-12 lost the card that way short of the
+                        // price and founded a median 21 turns later.
+                        || (pantheon_card
+                            && card == "god_king"
+                            && current.as_str() == "urban_planning")
                         || (craftsmen_production.is_some()
                             && card == "craftsmen"
                             && current.as_str() == "logistics")
@@ -1488,18 +1830,6 @@ impl AdvancedAi {
                                 .iter()
                                 .position(|wanted| *wanted == current.as_str())
                                 .is_none_or(|theirs| theirs > rank))
-                        // `space-denial-slots-the-spy-cards`: a spy card takes
-                        // a Diplomatic seat from an ordinary card ranked after
-                        // it, never from a protected one.
-                        || (!denial_spy_cards.is_empty()
-                            && Self::denial_spy_card_may_displace(
-                                g,
-                                &desired,
-                                rank,
-                                card,
-                                current.as_str(),
-                                &spy_card_protected,
-                            ))
                         // The race's Revelation takes the wildcard seat from
                         // an ordinary desired card, never from a defensive or
                         // emergency one.
@@ -1551,6 +1881,53 @@ impl AdvancedAi {
                             && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency
                                 && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // Late core Science multipliers (`five_year_plan`,
+                        // `rationalism`) may displace a lower-ranked ordinary
+                        // Economic filler card (such as Ecommerce, Market
+                        // Economy, Triangular Trade, or a routine Public Works
+                        // outside a 3-turn Builder window) on a Science seat,
+                        // while never touching early Urban Planning, sibling
+                        // Science/IZ multipliers, Amenity/Housing cards,
+                        // upkeep cards, or active Settler/Builder cards.
+                        || (science_core_upgrade
+                            && matches!(card, "five_year_plan" | "rationalism")
+                            && g.rules.policies[current].slot == "economic"
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !matches!(
+                                current.as_str(),
+                                "five_year_plan"
+                                    | "rationalism"
+                                    | "natural_philosophy"
+                                    | "craftsmen"
+                                    | "integrated_space_cell"
+                                    | "future_victory_science"
+                                    | "urban_planning"
+                                    | "new_deal"
+                                    | "liberalism"
+                                    | "civil_prestige"
+                                    | "medina_quarter"
+                                    | "insulae"
+                                    | "colonization"
+                                    | "expropriation"
+                                    | "serfdom"
+                                    | "ilkum"
+                                    | "conscription"
+                                    | "levee_en_masse"
+                                    | "limitanei"
+                                    | "praetorium"
+                            )
+                            && !drain_cards
+                                .iter()
+                                .any(|(gold_card, _)| *gold_card == current.as_str()))
                 })
                 .filter(|current| Self::policy_swap_fits(g, pid, current, card))
                 .cloned()
@@ -1559,10 +1936,7 @@ impl AdvancedAi {
             // upkeep card gives its slot only to a card of the same kind. See
             // `advanced/solvency.rs`.
             if self.solvency_guard(g, pid) {
-                let priced = religion_upkeep
-                    .filter(|(relief, _)| *relief == card)
-                    .map(|(_, saving)| saving)
-                    .or_else(|| protect_wartime_income.filter(|_| card == "economic_union"));
+                let priced = protect_wartime_income.filter(|_| card == "economic_union");
                 let kept: Vec<Name> = replaceable
                     .iter()
                     .filter(|current| {
@@ -1592,26 +1966,56 @@ impl AdvancedAi {
                     false
                 });
             }
-            replaceable.sort_by_shared(|first, second| {
-                let key = |current: &str| {
-                    let policy = &g.rules.policies[current];
-                    let era = policy
-                        .civic
-                        .as_ref()
-                        .and_then(|civic| g.rules.civics.get(civic))
-                        .map_or(0, |civic| civic.era);
-                    (
-                        usize::from(policy.slot != slot),
-                        usize::from(!unproductive_economic_cards.contains(current)),
-                        era,
-                    )
-                };
-                key(first).cmp(&key(second)).then(first.cmp(second))
+            PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                replaceable.sort_by_shared(|first, second| {
+                    let key = |current: &Name| {
+                        (
+                            usize::from(tbl.slot_of(*current, &g.rules) != slot_code),
+                            usize::from(!unproductive_economic_cards.contains(current.as_str())),
+                            tbl.era_of(*current, &g.rules),
+                        )
+                    };
+                    key(first).cmp(&key(second)).then(first.cmp(second))
+                });
             });
-            if (medina_quarter.is_some() && card == "medina_quarter")
-                || flower_power_card == Some(card)
-            {
+            if medina_quarter.is_some() && card == "medina_quarter" {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
+            } else if science_core_upgrade && matches!(card, "five_year_plan" | "rationalism") {
+                PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                    let desired_rank = |name: &str| {
+                        desired
+                            .iter()
+                            .position(|wanted| *wanted == name)
+                            .unwrap_or(usize::MAX)
+                    };
+                    replaceable.sort_by_shared(|first, second| {
+                        let key = |current: &Name| {
+                            (
+                                usize::from(tbl.slot_of(*current, &g.rules) != slot_code),
+                                usize::from(
+                                    !unproductive_economic_cards.contains(current.as_str()),
+                                ),
+                                usize::from(matches!(
+                                    current.as_str(),
+                                    "natural_philosophy"
+                                        | "urban_planning"
+                                        | "conscription"
+                                        | "levee_en_masse"
+                                        | "new_deal"
+                                        | "liberalism"
+                                        | "civil_prestige"
+                                        | "retainers"
+                                        | "gov_classical_republic"
+                                        | "medina_quarter"
+                                        | "insulae"
+                                )),
+                                std::cmp::Reverse(desired_rank(current.as_str())),
+                                tbl.era_of(*current, &g.rules),
+                            )
+                        };
+                        key(first).cmp(&key(second)).then(first.cmp(second))
+                    });
+                });
             }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
             // reading misses least, not the oldest card's.
@@ -1621,17 +2025,13 @@ impl AdvancedAi {
             for current in replaceable {
                 let _ = g.apply(pid, &Action::UnslotPolicy { policy: current });
                 if g.apply(pid, &Action::SlotPolicy { policy }).is_ok() {
-                    if drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
-                        || religion_upkeep.is_some_and(|(relief, _)| relief == card)
-                    {
+                    if drain_cards.iter().any(|(gold_card, _)| *gold_card == card) {
                         self.drain_card_turn.set(Some(g.turn));
                     }
                     if builder_window_card == Some(card) {
                         think!(self.journal(), Policies, Decision,
                                "Slotted {} over {}", plain(card), plain(&current);
                                "a Builder is almost finished; Serfdom adds two build charges");
-                    } else if flower_power_card == Some(card) {
-                        self.journal_flower_power_slotted(flower_power.as_ref(), Some(&current));
                     } else if let (true, Some(qualifying)) =
                         (card == "medina_quarter", medina_quarter)
                     {
@@ -1651,6 +2051,12 @@ impl AdvancedAi {
                                "Religious Orders takes the lower-ranked Economic card {}", plain(&current);
                                "religion-seat-slots-the-orders: the founder has an Apostle in the field; \
                                 use this policy window for +5 theological strength");
+                    } else if pantheon_card && card == "god_king" {
+                        think!(self.journal(), Policies, Decision,
+                               "Slotted god king over {}", plain(&current);
+                               "expansion-pantheon: {:.0} Faith of the {:.0} the pantheon costs, \
+                                and the card is the empire's only Faith",
+                               g.players[pid].faith, g.pantheon_faith_cost());
                     } else if praetorium_hold && card == "praetorium" {
                         think!(self.journal(), Policies, Decision,
                                "Slotted praetorium over {}", plain(&current);
@@ -1682,7 +2088,12 @@ impl AdvancedAi {
         // card short. With multiple vacancies the base assignment still has
         // work to do. Filling those one at a time would change the deck on
         // every repeated strategic pass over an unchanged board.
-        if defer_rationalism && available.contains(&crate::name!("rationalism")) {
+        let rationalism_name = crate::name!("rationalism");
+        if defer_rationalism
+            && !held_before_passes.contains(rationalism_name)
+            && !g.players[pid].policies.contains(&rationalism_name)
+            && g.policy_available(pid, rationalism_name)
+        {
             let slots = g.gov_slots(pid);
             let capacity = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
             if g.players[pid].policies.len() as i64 + 1 == capacity {
@@ -1691,9 +2102,10 @@ impl AdvancedAi {
                     .chain(["rationalism"])
                 {
                     let policy = Name::new(candidate);
-                    if available.contains(&policy)
-                        && g.rules.policies[policy].slot == "economic"
+                    if !held_before_passes.contains(policy)
                         && !g.players[pid].policies.contains(&policy)
+                        && g.policy_available(pid, policy)
+                        && g.rules.policies[policy].slot == "economic"
                         && g.apply(pid, &Action::SlotPolicy { policy }).is_ok()
                     {
                         think!(self.journal(), Policies, Decision,
@@ -1718,35 +2130,6 @@ impl AdvancedAi {
                        "{detail}");
             }
         }
-    }
-
-    /// The governor order for this turn, after the one board condition the
-    /// static table cannot see. See `moksha_defends_the_faithless`.
-    pub(super) fn governor_priority_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        strategy: GrandStrategy,
-    ) -> Vec<&'static str> {
-        let base = Self::governor_priority(strategy);
-        if !self.moksha_defends_the_faithless
-            // An empire with its own faith defends it with Missionaries,
-            // Apostles and Inquisitors, all of which it can actually buy.
-            // This is for the one that cannot.
-            || g.players[pid].religion.is_some()
-            || self.home_conversion_threat(g, pid).is_none()
-        {
-            return base.to_vec();
-        }
-        let mut order = Vec::with_capacity(base.len());
-        let first = if self.domination_needs_economic_governor(g, pid) {
-            "pingala"
-        } else {
-            "moksha"
-        };
-        order.push(first);
-        order.extend(base.iter().copied().filter(|name| *name != first));
-        order
     }
 
     pub(super) fn governor_priority(strategy: GrandStrategy) -> &'static [&'static str] {
@@ -1862,10 +2245,7 @@ impl AdvancedAi {
                 g.players
                     .iter()
                     .filter(|player| {
-                        player.alive
-                            && player.is_minor
-                            && !player.is_barbarian
-                            && !g.is_at_war(pid, player.id)
+                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
                     })
                     .flat_map(|player| g.player_city_ids(player.id))
                     .filter(|city| !occupied.contains(city)),
@@ -1947,14 +2327,6 @@ impl AdvancedAi {
         governor: &str,
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
-        // `curator-sits-with-the-works`: once a Culture seat holds the works,
-        // Curator is Pingala's next promotion. The stock order otherwise.
-        if governor == "pingala"
-            && self.curator_comes_next(g, pid)
-            && available.iter().any(|candidate| *candidate == "curator")
-        {
-            return Some("curator".to_string());
-        }
         let strategy = self.pingala_title_strategy(g, strategy, governor);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
@@ -1965,13 +2337,7 @@ impl AdvancedAi {
     pub(super) fn strategic_governors(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let strategy = self.governor_title_strategy(g, pid, plan.strategy);
         while g.governor_titles_available(pid) > 0 {
-            // `curator-sits-with-the-works`: Curator first once the works
-            // stand. Exact no-op with the gene off.
-            if self.promote_the_curator(g, pid) {
-                continue;
-            }
-            let priority = self.governor_priority_for(g, pid, strategy);
-            let priority = priority.as_slice();
+            let priority = Self::governor_priority(strategy);
             // Strategy can change every assessment window, but Governor
             // Titles arrive much more slowly. Finish the earliest incumbent's
             // two-promotion foundation before adapting the roster, otherwise

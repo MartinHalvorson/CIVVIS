@@ -16,10 +16,13 @@ beside that runs directory:
 autosave continuation is a segment of the game `<tag>` and is joined back to
 it (`docs/LIVE_SCREEN.md`).
 
-`pull` needs no worktree and checks nothing out: it fetches the branch tip
-and copies each run it has not yet seen with `git show`. The cache is laid out
-exactly as the branch is (`runs/<tag>/summary.json`, `runs/<tag>/events.jsonl.gz`),
-so a tool that reads a local runs directory reads the pulled ledger the same way.
+`pull` needs no worktree and checks nothing out: the cache keeps its own bare
+clone of the branch (`store.git`) and copies out each run it has not yet seen,
+hundreds of files to a request. `pull --since 2026-12-20 --summaries` is
+seconds. Never read runs one `git show` at a time in a development clone: each
+is a pack of its own there. The cache is laid out exactly as the branch is
+(`runs/<tag>/summary.json`, `runs/<tag>/events.jsonl.gz`), so a tool that reads
+a local runs directory reads the pulled ledger the same way.
 """
 
 from __future__ import annotations
@@ -57,28 +60,106 @@ def _git_bytes(repo: Path, *args: str, env: dict | None = None) -> bytes:
     return result.stdout
 
 
+#: Files asked for in one request, and so one pack in the store.
+FETCH_BATCH = 500
+#: The launch stamp inside a run's tag.
+STAMP = re.compile(r"\d{8}T\d{6}Z")
+
+
+def _store(cache: Path, url: str, branch: str, env: dict | None) -> Path:
+    """The cache's own bare clone of the ledger branch, without file contents
+    (about 15,000 names in 2 s), brought up to date.
+
+    A clone of its own because a development clone is shared: it holds no
+    ledger file either, so `git show` there fetches each one as a pack of its
+    own. One read of every game left 10,946 packs and every git command on the
+    host waiting (2026-12-23)."""
+    store = Path(cache) / "store.git"
+    if (store / "HEAD").is_file():
+        _git_bytes(store, "fetch", "-q", "--no-tags", "--filter=blob:none", "origin",
+                   f"+refs/heads/{branch}:refs/heads/{branch}", env=env)
+        return store
+    store.parent.mkdir(parents=True, exist_ok=True)
+    _git_bytes(store.parent, "clone", "-q", "--bare", "--no-tags", "--filter=blob:none",
+               "--single-branch", "--branch", branch, url, str(store), env=env)
+    return store
+
+
+def _blobs(store: Path, wanted: dict[str, str], env: dict | None):
+    """`(path, bytes)` for every `{path: object}`, the missing objects fetched
+    `FETCH_BATCH` to a request and read through one `git cat-file --batch`."""
+    held_env = {**os.environ, **(env or {}), "GIT_NO_LAZY_FETCH": "1"}
+    paths = list(wanted)
+    for start in range(0, len(paths), FETCH_BATCH):
+        part = paths[start:start + FETCH_BATCH]
+        names = "".join(f"{wanted[path]}\n" for path in part)
+        held = subprocess.run(["git", "-C", str(store), "cat-file", "--batch-check"], input=names,
+                              capture_output=True, text=True, check=True, env=held_env)
+        lacking = sorted({line.split()[0] for line in held.stdout.splitlines()
+                          if line.endswith(" missing")})
+        if lacking:
+            done = subprocess.run(
+                ["git", "-C", str(store), "-c", "gc.auto=0", "-c", "fetch.negotiationAlgorithm=noop",
+                 "fetch", "-q", "origin", "--no-tags", "--no-write-fetch-head",
+                 "--filter=blob:none", "--stdin"], input="\n".join(lacking) + "\n", text=True,
+                capture_output=True, check=False, env={**held_env, "GIT_TERMINAL_PROMPT": "0"})
+            if done.returncode != 0:
+                raise RuntimeError(f"could not fetch {len(lacking)} ledger files: {done.stderr.strip()}")
+        batch = subprocess.Popen(["git", "-C", str(store), "cat-file", "--batch"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, env=held_env)
+        try:
+            for path in part:
+                batch.stdin.write(f"{wanted[path]}\n".encode())
+                batch.stdin.flush()
+                header = batch.stdout.readline().split()
+                if len(header) != 3:
+                    raise RuntimeError(f"the ledger store has no {path}")
+                body = batch.stdout.read(int(header[2]))
+                batch.stdout.read(1)
+                yield path, body
+        finally:
+            batch.stdin.close()
+            batch.wait(timeout=30)
+            batch.stdout.close()
+
+
 def pull(cache: Path = CACHE_DEFAULT, *, repo: Path | None = None,
          remote: str = "origin", branch: str = civ6_ladder.LEDGER_BRANCH,
-         env: dict | None = None) -> list[str]:
-    """Copy every run on the ledger branch the cache lacks. Returns the new tags."""
+         env: dict | None = None, since: str | None = None,
+         summaries_only: bool = False) -> list[str]:
+    """Copy every run on the ledger branch the cache lacks. Returns the new tags.
+
+    `since` (`2026-12-20`, or a tag's `20261220T061500Z`) keeps the runs
+    launched from then on; `summaries_only` leaves the game logs, 2-3 MB a
+    run, on the branch. `repo` only names the remote: nothing is fetched into it."""
     repo = Path(repo or civ6_ladder.REPO)
     cache = Path(cache)
-    tip = civ6_ladder.ledger_tip(repo, remote, branch, env=env)
-    if tip is None:
+    url = _git_bytes(repo, "remote", "get-url", remote, env=env).decode().strip()
+    if not _git_bytes(repo, "ls-remote", "--heads", url, branch, env=env).strip():
         raise RuntimeError(f"{remote} has no `{branch}` branch yet")
-    listing = _git_bytes(repo, "ls-tree", "-r", "--name-only", tip, env=env)
-    fresh: list[str] = []
+    store = _store(cache, url, branch, env)
+    tip = _git_bytes(store, "rev-parse", f"refs/heads/{branch}", env=env).decode().strip()
+    listing = _git_bytes(store, "ls-tree", "-r", tip, env=env)
+    floor = re.sub(r"[-:]", "", since) if since else ""
+    wanted: dict[str, str] = {}
     for line in listing.decode().splitlines():
-        parts = line.split("/")
-        if len(parts) != 3 or parts[0] != "runs":
+        meta, _, path = line.partition("\t")
+        parts = path.split("/")
+        if len(parts) != 3 or parts[0] != "runs" or (cache / path).is_file():
             continue
-        target = cache / line
-        if target.is_file():
+        if summaries_only and parts[2] != "summary.json":
             continue
+        stamp = STAMP.search(parts[1])
+        if floor and (stamp is None or stamp[0] < floor):
+            continue
+        wanted[path] = meta.split()[2]
+    fresh: list[str] = []
+    for path, body in _blobs(store, wanted, env):
+        target = cache / path
         target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_bytes(_git_bytes(repo, "show", f"{tip}:{line}", env=env))
-        if parts[2] == "summary.json":
-            fresh.append(parts[1])
+        target.write_bytes(body)
+        if path.endswith("/summary.json"):
+            fresh.append(path.split("/")[1])
     (cache / "TIP").write_text(tip + "\n")
     return fresh
 
@@ -306,7 +387,7 @@ def join_game(segments: list[dict]) -> dict:
         "reason": last.get("reason"),
         "abandoned_at_150": bool((last.get("abandoned") or {}).get("rule") == "below_leader_score"),
         "reached_t200": bool((last.get("last_turn") or 0) >= 200),
-        "screen_gene": None, "screen_arm": None,
+        "screen_gene": None, "screen_arm": None, "screen_arms": None,
         "forced": None, "withheld": None, "lane_forced": None,
         "genome_treatments": last.get("genome_treatments"),
         "cities_at_60": None,
@@ -317,6 +398,8 @@ def join_game(segments: list[dict]) -> dict:
         if game["screen_gene"] is None and body.get("screen_gene"):
             game["screen_gene"] = body["screen_gene"]
             game["screen_arm"] = body.get("screen_arm")
+        if game["screen_arms"] is None and body.get("screen_arms"):
+            game["screen_arms"] = dict(body["screen_arms"])
         if game["forced"] is None and body.get("forced") is not None:
             game["forced"] = list(body["forced"])
         if game["withheld"] is None and body.get("withheld") is not None:
@@ -424,8 +507,11 @@ def arm_of(game: dict, gene: str) -> str | None:
     host's list, `tools/lane_force.py`), else None. The lane step never adds
     a tag the run withholds or screens, so the order here cannot disagree
     with what was played."""
-    if game.get("screen_gene") == gene and game.get("screen_arm") in ("on", "off"):
-        return game["screen_arm"]
+    dealt = (game.get("screen_arms") or {}).get(gene)
+    if dealt is None and game.get("screen_gene") == gene:
+        dealt = game.get("screen_arm")
+    if dealt in ("on", "off"):
+        return dealt
     if gene in (game.get("forced") or []) or gene in (game.get("lane_forced") or []):
         return "on"
     if gene in (game.get("withheld") or []):
@@ -711,6 +797,9 @@ def main(argv: list[str] | None = None) -> int:
     pl = sub.add_parser("pull", help="fetch origin/ledger into the cache")
     pl.add_argument("--remote", default="origin")
     pl.add_argument("--branch", default=civ6_ladder.LEDGER_BRANCH)
+    pl.add_argument("--since", default=None, help="only runs launched from this UTC day or stamp on")
+    pl.add_argument("--summaries", action="store_true",
+                    help="only each run's summary.json, not its game log")
     rn = sub.add_parser("runs", help="one row per run, newest last")
     rn.add_argument("--last", type=int, default=10)
     rn.add_argument("--runs", type=Path, default=None,
@@ -751,7 +840,8 @@ def main(argv: list[str] | None = None) -> int:
               else render_screen(report))
         return 0
     if args.command == "pull":
-        fresh = pull(args.cache, remote=args.remote, branch=args.branch)
+        fresh = pull(args.cache, remote=args.remote, branch=args.branch, since=args.since,
+                     summaries_only=args.summaries)
         print(f"{len(fresh)} new run(s) -> {args.cache}")
         for tag in fresh:
             print(f"  {tag}")

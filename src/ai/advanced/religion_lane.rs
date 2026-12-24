@@ -23,14 +23,31 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 impl AdvancedAi {
+    /// In civvis-t12-20261215T064447Z, turn 66 frame 0 offers the final
+    /// Prophet. Frame 1 reports an empty market, turn 67 shows us holding it.
+    /// Protect that replan without waiting an extra turn when a rival won.
+    pub(super) fn observe_prophet_offer(&mut self, g: &Game, pid: usize) {
+        if self.prophet_builds_its_site
+            && g.players[pid]
+                .live_great_person_offers
+                .as_ref()
+                .is_some_and(|offers| offers.contains("prophet"))
+        {
+            self.prophet_offer_turn = Some(g.turn);
+        }
+    }
+
+    fn prophet_opening_exhausted(&self, g: &Game, pid: usize) -> bool {
+        self.prophet_race_exhausted(g, pid) && self.prophet_offer_turn != Some(g.turn)
+    }
+
     /// A Prophet-race contender's rank, for an empire holding at least
     /// `floor` cities ([`RELIGIOUS_OPENING_CITIES`]; only
     /// `astrology-before-the-second-city` reads our own seat below it).
     fn religious_opening_rank_from(g: &Game, pid: usize, floor: usize) -> Option<(u8, f64, f64)> {
         let player = &g.players[pid];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || player.religion.is_some()
             || player.prophet_pending
             || g.player_city_ids(pid).len() < floor
@@ -52,7 +69,7 @@ impl AdvancedAi {
         let best_site = city_ids
             .iter()
             .flat_map(|cid| g.district_sites(*cid, crate::name!("holy_site")))
-            .map(|pos| g.district_site_yields(crate::name!("holy_site"), pos).faith)
+            .map(|pos| g.district_yields(crate::name!("holy_site"), pos).faith)
             .max_by(f64::total_cmp);
         if !has_holy_site && !holy_site_planned && best_site.is_none() {
             return None;
@@ -95,6 +112,13 @@ impl AdvancedAi {
         }
         if player.prophet_pending {
             return true;
+        }
+        // Unfounded religions can already have a Prophet. In the Vietnam
+        // game of 20261215T231203Z the market was empty by turn 40, but
+        // the opening still chose Religion on turn 63. Use the same host
+        // evidence as prophet_race_open_for before ranking contenders.
+        if self.prophet_opening_exhausted(g, pid) {
+            return false;
         }
         let founded = g.religions_founded();
         let pending = g
@@ -148,7 +172,7 @@ impl AdvancedAi {
         let living_majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         // `civ_follows_religion` is the engine's `following * 2 > cities`
@@ -187,8 +211,13 @@ impl AdvancedAi {
         }
         // `immortal-skips-the-prophet-race`: at Immortal and Deity a seat not
         // aiming at Religion sits the race out. See
-        // `advanced/immortal_prophet_race.rs`.
-        if self.high_tier_skips_the_prophet_race(g) {
+        // `advanced/immortal_prophet_race.rs`. A calibrated rival chair races
+        // as the live field does (`advanced/rival_prophet_race.rs`).
+        if self.rival_races_for_the_prophet {
+            if !self.rival_race_has_opened(g) {
+                return false;
+            }
+        } else if self.high_tier_skips_the_prophet_race(g) {
             return false;
         }
         // `prophet-builds-its-site`: the host says no Prophet is left.
@@ -203,81 +232,31 @@ impl AdvancedAi {
         claimed < g.max_religions() && g.turn * 2 <= g.max_turns.max(1)
     }
 
-    /// Whether v2 has reached the last call for a Prophet race this empire
-    /// has not yet begun. An observed rival only fills a slot when it earns
-    /// Prophet points now and can reach the currently offered Prophet inside
-    /// the bounded horizon; pending Prophets already consume their slots.
-    pub(super) fn skip_prophet_race_2_for(
-        &self,
-        g: &Game,
-        pid: usize,
-        target: Option<VictoryTarget>,
-    ) -> bool {
-        let player = &g.players[pid];
-        if !self.skip_the_prophet_race_2
-            || target == Some(VictoryTarget::Religion)
-            || self.taxis_kit(g, pid)
-            || player.religion.is_some()
-            || player.prophet_pending
-            || !self.prophet_race_open_for(g, pid)
-        {
-            return false;
-        }
-
-        // Do not cancel a race this empire has already paid to enter.
-        if g.great_person_points_per_turn(pid)
-            .get("prophet")
-            .copied()
-            .unwrap_or(0.0)
-            > f64::EPSILON
-        {
-            return false;
-        }
-
-        let claimed = g.religions_founded()
-            + g.players
-                .iter()
-                .filter(|candidate| candidate.prophet_pending)
-                .count();
-        let open_slots = g.max_religions().saturating_sub(claimed);
-        if open_slots == 0 {
-            return false;
-        }
-
-        let rivals_at_last_call = g
-            .players
-            .iter()
-            .filter(|candidate| {
-                candidate.id != pid
-                    && candidate.alive
-                    && !candidate.is_minor
-                    && !candidate.is_barbarian
-                    && candidate.religion.is_none()
-                    && !candidate.prophet_pending
-            })
-            .filter(|candidate| {
-                let rate = g
-                    .great_person_points_per_turn(candidate.id)
-                    .get("prophet")
-                    .copied()
-                    .unwrap_or(0.0);
-                rate > f64::EPSILON
-                    && (g.gp_cost(candidate.id, "prophet")
-                        - candidate.gpp.get("prophet").copied().unwrap_or(0.0))
-                    .max(0.0)
-                        <= rate * PROPHET_RACE_LAST_CALL_TURNS
-            })
-            .count();
-        rivals_at_last_call >= open_slots
-    }
-
     /// Whether the optional secondary Prophet race is compatible with the
     /// seat's explicit lane. Science has a long, dead-end-free
     /// beeline and the 2026-09-01 deployment screen showed the race cutting
     /// its Science wins from 12/16 to 3/16 when it pulled that lane into
     /// Astrology, Holy Sites, and Prophet patronage.
-    pub(super) fn prophet_race_enabled_for(&self, target: Option<VictoryTarget>) -> bool {
-        self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science)
+    pub(super) fn prophet_race_enabled_for(&self, g: &Game, target: Option<VictoryTarget>) -> bool {
+        self.rival_races_for_the_prophet
+            || (self.enter_the_prophet_race_2 && target != Some(VictoryTarget::Science))
+            || self.diplomat_needs_a_religion(g, target)
+    }
+
+    /// Whether a seat racing for Diplomacy enters the Prophet race for the
+    /// Mahabodhi Temple, which only a founder may build. It does in a lobby
+    /// Diplomacy settles (`BasicAi::diplomacy_settles_the_game`), under
+    /// `diplo-seat-wonder-claim`, the gene that builds the Temple.
+    ///
+    /// Everyone there ends near 17 of the 20 points, so the wonders decide
+    /// which session of the Congress wins the game: the Statue of Liberty
+    /// alone won 54 in 100 games, with the Temple beside it 86. Over 1,800
+    /// games of the default genome, half the seats racing, the race gained
+    /// 3.1 points of win rate (standard error 0.9) and lost no more cities.
+    fn diplomat_needs_a_religion(&self, g: &Game, target: Option<VictoryTarget>) -> bool {
+        self.diplo_seat_wonder_claim
+            && target == Some(VictoryTarget::Diplomacy)
+            && BasicAi::diplomacy_settles_the_game(g)
     }
 
     /// A Domination or Score seat enters a secondary Prophet race to avoid
@@ -303,13 +282,17 @@ impl AdvancedAi {
         target: Option<VictoryTarget>,
     ) -> bool {
         Self::prophet_race_matches_victories(g, target)
-            && (self.prophet_race_enabled_for(target) || self.faith_veto_due(g, pid))
+            && (self.prophet_race_enabled_for(g, target) || self.faith_veto_due(g, pid))
             && self.prophet_race_open_for(g, pid)
             && self.religious_opening_viable(g, pid)
-            && !self.skip_prophet_race_2_for(g, pid, target)
     }
 
     pub(super) fn religious_production(&self, g: &mut Game, pid: usize) {
+        // A retained plan can outlive the last offer. Do not reserve a new
+        // district, Shrine or Prayers while waiting for the next assessment.
+        if self.prophet_opening_exhausted(g, pid) {
+            return;
+        }
         let city_ids = g.player_city_ids(pid);
         let has_holy_site = city_ids.iter().any(|cid| {
             g.cities[cid]
@@ -338,7 +321,7 @@ impl AdvancedAi {
                     if district != "holy_site" {
                         continue;
                     }
-                    let faith = g.district_site_yields(crate::name!("holy_site"), pos).faith;
+                    let faith = g.district_yields(crate::name!("holy_site"), pos).faith;
                     if best
                         .map(|old| {
                             faith > old.0 || (faith == old.0 && (*cid, pos) > (old.1, old.2))
@@ -488,7 +471,8 @@ impl AdvancedAi {
                 continue;
             };
             if majority == threat
-                || (self.counterweight_lane(g) && !self.counterfaith_is_safe(g, pid, majority))
+                || (self.counterweight_lane_for(g, pid)
+                    && !self.counterfaith_is_safe(g, pid, majority))
             {
                 continue;
             }
@@ -558,8 +542,7 @@ impl AdvancedAi {
         let foreign_target = g.cities.values().any(|city| {
             city.owner != pid
                 && g.players[city.owner].alive
-                && !g.players[city.owner].is_minor
-                && !g.players[city.owner].is_barbarian
+                && g.players[city.owner].is_major()
                 && !g.is_at_war(pid, city.owner)
                 && g.city_religion(city) != Some(religion)
         });
@@ -808,35 +791,9 @@ impl AdvancedAi {
                     },
                 );
                 if bought.is_ok() {
-                    // `religion-seat-spends-the-whole-bank`: what the caps
-                    // leave buys in the other cities too. Nothing off.
-                    if !inquisitor_corps_short {
-                        self.religion_seat_whole_bank_buys(
-                            g,
-                            pid,
-                            offensive,
-                            &religion,
-                            reserve,
-                            Some(cid),
-                        );
-                    }
                     return;
                 }
             }
-        }
-        // `religion-seat-spends-the-whole-bank`: the caps refused the turn's
-        // purchase and a majority is still owed. Nothing off. See
-        // `advanced/religion_seat_spends_the_whole_bank.rs`.
-        if !inquisitor_corps_short {
-            let reserve = if match_point_defense
-                || home_under_pressure
-                || Self::religious_veto_spends(veto.as_ref())
-            {
-                0.0
-            } else {
-                ordinary_reserve
-            };
-            self.religion_seat_whole_bank_buys(g, pid, offensive, &religion, reserve, None);
         }
     }
 
@@ -856,7 +813,7 @@ impl AdvancedAi {
             }
             _ => 80.0,
         };
-        let reserve = self.conversion_faith_reserve(g, pid, reserve)
+        let reserve = reserve
             // See `advanced/culture_band_bank.rs`.
             + self.culture_band_bank(g, pid)
             // See `advanced/religion_seat_fields_apostles.rs`.

@@ -110,8 +110,16 @@ walls went 100, 26, 0 on t58-59 and the city fell at t60 to a Spearman. Our
 Archers fired three times in six turns, every shot from the one Archer alone
 on its tile. The three on the centre received no order but the bridge's
 default hold, and the host refused every Fortify, Alert and Skip it sent
-them. `shooters-man-the-capital` (armed) calls a shooter on the capital's
-centre, finds no legal shot for it, and holds it there for the turn.
+them. `shooters-man-the-capital` (armed until 2026-12-22) calls a shooter on
+the capital's centre, finds no legal shot for it, and holds it there for the
+turn.
+
+**2026-12-22: `shooters-man-the-capital` left the live list.** It held about a
+quarter of the soldier-turns near falling cities, and the capital fell as often
+with it as without. 600 paired six-player Deity maps against RHAI v5 on the
+live genome, half to turn 120 and half to turn 150: without it 82.5% of seats
+were alive at the end against 77.5%, and lost 1.38 cities a game against 1.53.
+The table below was written while it was armed.
 
 **Attrition (summary.combat).** Kills per loss, over the 244 Deity summaries: eliminated 1.25, games that lost a city and survived 1.62, games that lost no city 2.9. Damage dealt
 per damage taken: 0.80, 0.93, 1.15.
@@ -119,6 +127,76 @@ per damage taken: 0.80, 0.93, 1.15.
 **Economy (summary marks).** At t60 the eliminated held a median 2 cities;
 survivors 4-5. At t50 they made 14 Production to the survivors' 27-31 (the summary's `rival_production`: ~105) and had 9 population to 14-16. The second city came at
 t18 in both groups: the eliminated stall after it.
+
+### Against RHAI v5: what starts the war, and what saves the seat (2026-12-24)
+
+38 live six-player Deity games against RHAI v5.222, 2026-12-20 to 12-24: 3 won,
+23 ended in our elimination. The figures below read their event logs (the wars and
+the sieges from 37 of them), except the last table, which is simulated.
+
+**What starts a war.** 72 wars opened on us in turns 10 to 100, over 4,206 turns
+of a met rival at peace with us. One logit on the 3,927 of them without a declared
+friendship, errors grouped by game, odds of a war next turn for one standard
+deviation more:
+
+| | odds | z |
+|---|---:|---:|
+| its soldiers within 6 tiles of our cities | x1.53 | +4.2 |
+| distance from our nearest city to its nearest | x0.58 | -3.6 |
+| its army over ours | x0.95 | -0.2 |
+| its opinion of us | x0.90 | -0.7 |
+| it has denounced us | x1.08 | +0.6 |
+
+- **A bigger army does not put RHAI off.** Within 12 tiles it opened 2.5 wars per
+  100 turns with under twice our army, 3.7 with three to five times and 1.8 with
+  over eight times. Train soldiers for the war, not to prevent it.
+- **Its soldiers near our cities are the warning:** 0.9 wars per 100 turns with
+  none within 6 tiles, 6.0 with five or more.
+- **A declared friend never attacked** in 279 turns, where about 5 wars would be
+  expected. Only 8 of 37 games ever had one.
+
+**It comes back when the treaty ends.** 26 of 49 peaces were followed by another
+war with the same rival: none in the first 8 turns, 16 in turns 9 to 18, 10 later.
+
+**What decides a siege.** 115 sieges of our walled cities to turn 110; 58 of the
+cities fell within 30 turns. Odds of falling, for one standard deviation more:
+
+| | odds | z |
+|---|---:|---:|
+| enemy soldiers near the city | x3.69 | +4.3 |
+| their best Combat Strength over ours | x1.84 | +2.2 |
+| our soldiers near it | x1.41 | +0.7 |
+| our shooters near it | x0.94 | -0.1 |
+| a garrison on the centre | x0.73 | -1.2 |
+
+In the cities that fell their best soldier had a median 55 Combat Strength, ours
+30.
+
+**What would save the seat.** Eight free gifts on the `rhai-5-live` field (war
+rate 525 with RHAI's friendships, live rule list of 12-24), each in half of 480
+games on 240 maps, seeds 951000000+, balanced so that each is read apart from the
+others. The rule was fixed before the games: with eight gifts, |z| of 2.7 counts.
+
+| Gift | Alive at turn 100 | z | Cities at turn 80 | z |
+|---|---:|---:|---:|---:|
+| No war on us before turn 60 | +13.8 points | **+4.0** | +1.18 | **+7.9** |
+| +20% Production all game | +12.9 | **+3.7** | +0.59 | **+4.0** |
+| A Settler at turn 10 | +10.4 | **+3.0** | +0.61 | **+4.1** |
+| +4 Combat Strength all game | +7.1 | +2.0 | +0.29 | +2.0 |
+| Walls in every city from turn 30 | +4.6 | +1.3 | +0.13 | +0.8 |
+| 250 Gold at turn 25 | +4.6 | +1.3 | +0.16 | +1.1 |
+| Archery, Masonry and Bronze Working at turn 15 | +4.6 | +1.3 | +0.11 | +0.7 |
+| Two Archers at turn 25 | +2.1 | +0.6 | +0.38 | +2.5 |
+
+None moved cities lost by turn 100 past the bar. The gifts that keep the seat alive
+are peace and growth; early arms on top of what the live list already builds add
+little. A gift is free, so this says where a better rule could pay, not that a rule
+which buys the same thing will: `no-city-limit` buys 0.29 more cities at turn 80 on
+this field and leaves survival level (#9333).
+
+Tried here and dropped, none with a gain: Machinery first (it came sooner on 3 of
+12 maps), the half-price upgrade card, and twenty live rules off as one group (300
+paired maps, alive at turn 100 50.0% with them and 49.3% without).
 
 ## 2. Each heuristic against the code
 
@@ -148,8 +226,8 @@ the summary of `civvis-t8-20261127T042704Z` (decider 760a9ab1), not from
 
 `src/ai/advanced/stacked_shooter_steps_out.rs`, opt-in. At the start of our
 unit turn, before `shooters-man-the-capital` and the battle plan, each City
-Center of ours where a shooter shares the tile with another of our combat
-units (a ship in port counts: the engine's reading of the host rule, `Game::shooter_stacked_in_city`, counts any unit with strength), while an enemy land soldier (barbarians included, recon not) stands in sight
+Center of ours where crowding prevents a shooter from firing, while an enemy
+land soldier (including barbarians, excluding recon) stands in sight
 within four tiles, keeps one soldier on the centre (a civilian's guard if one
 is there, else the best shooter) and steps every other one onto the best
 free tile beside it (water for a ship): a tile with a shot this turn first,
@@ -157,6 +235,14 @@ then the fewest enemy melee beside it, then cover, then our own ground. A
 stack with no open tile beside it stands, and the journal says so. The battle plan and
 `shooters-man-the-capital` then see shooters that can fire. Off, nothing
 runs.
+
+**Port garrisons.** A City Center has room for one land combat unit and
+one ship. On turn 83 of `civvis-t12-20261221T040414Z`, a Crossbowman
+and a Quadrireme in the same city hit a Frigate for 8 and 7 damage.
+Both spent an attack and stayed on the centre. On turn 53 of
+`civvis-t12-20261220T212532Z`, an Archer beside a Galley hit a
+Crossbowman for 46. The engine and the step-out pass now use the same
+stacking check. If either combat slot is overcrowded, the block remains.
 
 **What it moves on the ledger.** The direct reading is the share of
 shooter-turns with a target that fire (`events.jsonl`, `census/idle.py` in the archive: 49% in the eliminated
@@ -183,7 +269,7 @@ summary's `forced` before changing it. A live screen
 (`~/.civvis-live-screen-gene`, `docs/LIVE_SCREEN.md`) is the clean A/B; the
 slot was held by `religion-seat-takes-the-faith-beliefs` on 11-27.
 
-**What was verified.** Eleven unit tests (`stacked_shooter_steps_out/tests.rs`),
+**Original November checks.** Eleven unit tests (`stacked_shooter_steps_out/tests.rs`),
 among them a whole turn of the live-like seat (battle planner and
 `shooters-man-the-capital` on) in which two stacked Archers fire none of
 their shots with the gene off and both with it on, a Galley in port that
@@ -201,6 +287,19 @@ t56, where every tile beside the centre was held or water, and two boards
 whose stack had cleared by the frame the decider reads. The four control
 boards change nothing. Not verified: host execution (no live game was run:
 the operator is playing on this Mac), and any outcome.
+
+### At Deity the opening is armed: `outgunned-seat-opens-armed` (2026-12-22)
+
+`src/ai/advanced/outgunned_seat_opens_armed.rs`, armed live. Where the
+difficulty gives our rivals 4 or more Combat Strength (Deity only), Oligarchy
+comes before Classical Republic, and from live turn 20 to 60 the city that
+finishes one soonest builds an Archer until we hold four; a Settler keeps its
+queue. Each half was positive but under the bar on 400 paired maps. Together,
+on 800 paired maps of the live-strength RHAI field (`--rival-mod rhai-5-live
+--rival-war-pace 1200`, to turn 100): cities 2.42 to 2.73 (z 4.3), Production
++10% (z 3.2), science +8% (z 2.3), alive at turn 80 .74 to .77 (z 2.4) and at
+turn 100 .60 to .62 (z 1.6). Six Archers do no better than four, and
+Bastions add nothing on top of Oligarchy.
 
 ## 4. Where live arming happens
 
@@ -231,7 +330,8 @@ supervisor reads `CIVVIS_WITH_FILE`, else a non-empty
    third city first) works this.
 3. **Peace with a 3x neighbour is a ten-turn rebuild window.** 7 of 21 capital
    wars were a second war by the same major; the ten turns between were spent
-   on Settlers, Shrines and Builders (Mali 050225Z t45-57).
+   on Settlers, Shrines and Builders (Mali 050225Z t45-57). Against RHAI the
+   danger is turns 9 to 18 after the peace, not the first eight (section 1).
 4. **Shots in the field.** 48% of field shooters with a target fired; the
    reasons (line of sight, a retreat to heal, the doomed-blow veto) are not
    separated here.

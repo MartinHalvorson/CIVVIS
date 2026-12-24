@@ -280,7 +280,7 @@ fn two_soldiers_without_a_shooter_are_not_this_genes() {
 }
 
 #[test]
-fn a_ship_in_port_puts_to_sea_and_the_archer_keeps_the_centre() {
+fn a_port_garrison_can_fire_without_sending_its_ship_to_sea() {
     let (mut g, home) = board();
     war(&mut g, 0, 1);
     // The tile west of the centre is sea: Cairo, `civvis-t8-20261126T090737Z`
@@ -291,17 +291,11 @@ fn a_ship_in_port_puts_to_sea_and_the_archer_keeps_the_centre() {
     let galley = spawn(&mut g, "galley", 0, home);
     let gun = east(&g, home, 2);
     spawn(&mut g, "catapult", 1, gun);
-    assert!(
-        g.shooter_stacked_in_city(archer),
-        "the Galley mutes the Archer"
-    );
+    assert!(legal_shot(&g, archer, gun));
     let mut ai = gene_on();
-    assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 1);
-    assert_eq!(
-        g.units[&archer].pos, home,
-        "the land shooter keeps the centre"
-    );
-    assert_eq!(g.units[&galley].pos, sea, "the Galley puts to sea");
+    assert_eq!(ai.step_stacked_soldiers_out(&mut g, 0), 0);
+    assert_eq!(g.units[&archer].pos, home);
+    assert_eq!(g.units[&galley].pos, home);
     assert!(legal_shot(&g, archer, gun));
 }
 

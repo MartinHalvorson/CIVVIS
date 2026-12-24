@@ -51,7 +51,7 @@ impl EnvelopeReach {
         let Some(raw) = raw else {
             return Arc::new(Self::from_tiles(strikes));
         };
-        let tiles = raw.0.as_ref();
+        let tiles = raw.as_slice();
         if strikes.is_empty() || tiles == strikes {
             return Arc::clone(raw);
         }
@@ -99,7 +99,6 @@ impl BasicAi {
         target: Pos,
         members: Option<&[u32]>,
     ) -> MovementRiskFrame {
-        let envelopes = MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid));
         let target_city = g.city_at(target).filter(|cid| {
             let city = &g.cities[cid];
             city.owner != pid
@@ -108,6 +107,18 @@ impl BasicAi {
                 && (g.players[pid].explored.contains(&target) || g.player_can_see(pid, target))
                 && g.wdist(g.units[&uid].pos, target) <= 6
         });
+        let envelopes = if target_city.is_none() && !self.envelope_cache_across_own_moves {
+            if let Some(unit) = g.units.get(&uid) {
+                MOVEMENT_REACH.with(|slot| {
+                    slot.borrow_mut()
+                        .project_for_disk(self, g, pid, unit.pos, 1, target)
+                })
+            } else {
+                MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid))
+            }
+        } else {
+            MOVEMENT_REACH.with(|slot| slot.borrow_mut().project(self, g, pid))
+        };
         let mut assault_positions = BTreeSet::new();
         let mut assault_units = BTreeSet::new();
         let mut ready = 0;
@@ -116,42 +127,52 @@ impl BasicAi {
             let mut options = BTreeMap::new();
             // Reserve distinct legal endpoints. Three units that all need the
             // same gap in a mountain pass are not three simultaneous entrants.
-            for friend in g.units.values().filter(|friend| {
+            for friend in g.units.values() {
+                if friend.owner != pid
+                    || friend.hp < 60
+                    || members.is_some_and(|ids| !ids.contains(&friend.id))
+                    || g.wdist(friend.pos, target) > 6
+                {
+                    continue;
+                }
                 let spec = &g.rules.units[friend.kind];
-                friend.owner == pid
-                    && members.is_none_or(|ids| ids.contains(&friend.id))
-                    && friend.hp >= 60
-                    && spec.class == "military"
-                    && (spec.is_melee_capable() || spec.has_ranged_attack())
-                    && !g.is_embarked(friend)
-                    && g.wdist(friend.pos, target) <= 6
-            }) {
-                let spec = &g.rules.units[friend.kind];
+                if spec.class != "military"
+                    || !(spec.is_melee_capable() || spec.has_ranged_attack())
+                    || g.is_embarked(friend)
+                {
+                    continue;
+                }
                 let range = if spec.has_ranged_attack() {
                     g.unit_attack_range(friend.id)
                 } else {
                     1
                 };
-                let mut positions = vec![friend.pos];
-                positions.extend(g.reachable(friend.id));
-                positions.sort_by_key_shared(|pos| (g.wdist(*pos, target), *pos));
-                let positions: Vec<_> = positions
-                    .into_iter()
-                    .filter(|pos| {
-                        g.wdist(*pos, target) > 0
-                            && g.wdist(*pos, target) <= range
-                            && Self::city_centre_strikes(g, pid, city, *pos)
-                            && g.city_at(*pos).is_none()
-                            && g.defending_district_at(*pos).is_none()
-                            && g.line_of_sight_from(*pos, target)
-                            && !g.map.get(*pos).is_some_and(|t| {
-                                g.rules.is_water(t) && spec.domain.as_deref() != Some("sea")
-                            })
-                            && Self::movement_hazard_damage(g, pid, *pos) == 0.0
-                            && envelopes.damage(g, pid, friend.id, *pos).total * COMBAT_ROLL_MAX
-                                < f64::from(friend.hp - 15)
-                    })
-                    .collect();
+                let sea = spec.domain.as_deref() == Some("sea");
+                let mut candidates: Vec<(i32, Pos)> = Vec::new();
+                let mut push_if_valid = |pos: Pos| {
+                    let dist = g.wdist(pos, target);
+                    if dist > 0
+                        && dist <= range
+                        && Self::city_centre_strikes(g, pid, city, pos)
+                        && g.city_at(pos).is_none()
+                        && g.defending_district_at(pos).is_none()
+                        && g.line_of_sight_from(pos, target)
+                        && (sea || !g.map.get(pos).is_some_and(|t| g.rules.is_water(t)))
+                        && Self::movement_hazard_damage(g, pid, pos) == 0.0
+                        && envelopes.damage(g, pid, friend.id, pos).total * COMBAT_ROLL_MAX
+                            < f64::from(friend.hp - 15)
+                    {
+                        candidates.push((dist, pos));
+                    }
+                };
+                push_if_valid(friend.pos);
+                for pos in g.reachable(friend.id) {
+                    push_if_valid(pos);
+                }
+                if candidates.len() > 1 {
+                    candidates.sort_unstable();
+                }
+                let positions: Vec<Pos> = candidates.into_iter().map(|(_, pos)| pos).collect();
                 options.insert(friend.id, positions);
             }
             let mut assigned = BTreeMap::new();
@@ -199,7 +220,7 @@ impl BasicAi {
         }
         // Founding consumes the settler before any enemy reply. Price the
         // real completion, not a civilian left on the founding tile overnight.
-        if g.units[&uid].kind == "settler"
+        if g.units[&uid].kind == crate::name!("settler")
             && g.can_move(uid, target)
             && Self::movement_hazard_damage(g, pid, target) == 0.0
         {
@@ -219,13 +240,47 @@ impl BasicAi {
                 return Some(self.path_move(g, pid, uid, target));
             }
         }
+        let route_escape = self.live_livelock_route_escape(uid);
+        // Fast quiet-disk exit: when no livelock escape is active and no hazard,
+        // hostile city/district bombardment, or hostile combatant can possibly
+        // reach `here` or any adjacent tile, skip building `MovementRiskFrame`,
+        // `enemy_attack_envelopes`, and per-neighbor `can_move` checks.
+        if !route_escape && !self.envelope_cache_across_own_moves {
+            let nbrs = g.nbrs(here);
+            let any_hazard = Self::movement_hazard_damage(g, pid, here) > 0.0
+                || nbrs
+                    .iter()
+                    .any(|&pos| Self::movement_hazard_damage(g, pid, pos) > 0.0);
+            if !any_hazard
+                && strike_projection::MovementReachCache::any_hostile_combatant_can_reach_disk(
+                    g, pid, here, 1,
+                ) == Some(false)
+            {
+                let mut war = crate::ai::WarMemo::new(g, pid);
+                let any_hostile_city_fire = g.cities.values().any(|city| {
+                    city.owner != pid
+                        && (city.wall_hp > 0 || Self::may_fire_from_district(city))
+                        && war.at_war_with(city.owner)
+                        && ((city.wall_hp > 0 && g.wdist_capped(city.pos, here, 3) <= 3)
+                            || (Self::may_fire_from_district(city)
+                                && g.defending_districts(city).any(|d| {
+                                    d.hp > 0
+                                        && d.wall_hp > 0
+                                        && !d.pillaged
+                                        && g.wdist_capped(d.pos, here, 3) <= 3
+                                })))
+                });
+                if !any_hostile_city_fire {
+                    return None;
+                }
+            }
+        }
         let risk = self.movement_risk_frame(g, pid, uid, target);
         let mut candidates: Vec<Pos> = g
             .nbrs(here)
             .into_iter()
             .filter(|pos| g.can_move(uid, *pos))
             .collect();
-        let route_escape = self.live_livelock_route_escape(uid);
         if !std::iter::once(&here).chain(candidates.iter()).any(|pos| {
             Self::anything_can_reach_from(g, pid, *pos, risk.envelopes.attackers(g, pid, *pos))
         }) && !route_escape
@@ -304,40 +359,49 @@ impl BasicAi {
             tile.feature.as_deref(),
             Some("burning_forest" | "burning_jungle")
         );
-        if (tile.fallout_until <= g.turn && !burning && g.storms.is_empty())
-            || !g.player_can_see(pid, position)
-        {
+        if tile.fallout_until <= g.turn && !burning && g.storms.is_empty() {
             return 0.0;
         }
+        // What reaches the plot is summed before the seat's sight is asked:
+        // a plot nothing reaches is safe whether it is seen or not, and one
+        // storm anywhere used to cost a sight lookup for every plot priced.
+        // The frame is read once, and only if something reaches.
+        let frame = std::cell::OnceCell::new();
+        let sees = |at: Pos| g.sees(frame.get_or_init(|| g.player_vision_frame(pid)), at);
         let mut damage = if g.fallout_at(position) {
             f64::from(Game::FALLOUT_UNIT_DAMAGE)
         } else {
             0.0
         };
-        let immune = tile
-            .owner_city
-            .and_then(|cid| g.cities.get(&cid))
-            .is_some_and(|city| g.governor_effect(city.owner, city.id, "disaster_immunity") > 0.0);
-        if immune {
-            return damage;
-        }
-        if matches!(
-            tile.feature.as_deref(),
-            Some("burning_forest" | "burning_jungle")
-        ) {
-            damage += 75.0;
-        }
-        for storm in &g.storms {
-            if storm.ends <= g.turn.saturating_add(1) || !g.player_can_see(pid, storm.pos) {
-                continue;
+        let reaching = |storm: &&crate::game::Storm| {
+            storm.ends > g.turn.saturating_add(1)
+                && g.rules.disasters.get(&storm.kind).is_some_and(|spec| {
+                    let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
+                    g.wdist(next, position) <= spec.radius(storm.severity)
+                })
+        };
+        if burning || g.storms.iter().any(|storm| reaching(&storm)) {
+            let immune = tile
+                .owner_city
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|city| {
+                    g.governor_effect(city.owner, city.id, "disaster_immunity") > 0.0
+                });
+            if !immune {
+                if burning {
+                    damage += 75.0;
+                }
+                for storm in g.storms.iter().filter(reaching) {
+                    if sees(storm.pos) {
+                        damage += g.rules.disasters[&storm.kind]
+                            .damage(storm.severity)
+                            .expected_land_damage();
+                    }
+                }
             }
-            let Some(spec) = g.rules.disasters.get(&storm.kind) else {
-                continue;
-            };
-            let next = g.map.step(storm.pos, storm.heading).unwrap_or(storm.pos);
-            if g.wdist(next, position) <= spec.radius(storm.severity) {
-                damage += spec.unit_damage.round().max(0.0);
-            }
+        }
+        if damage == 0.0 || !sees(position) {
+            return 0.0;
         }
         damage
     }
@@ -348,18 +412,20 @@ impl MovementRiskFrame {
         self.envelopes.retain(visible);
     }
 
-    fn attack_reward(&self, g: &Game, pid: usize, uid: u32, position: Pos) -> f64 {
-        let mut attacker = g.units[&uid].clone();
-        attacker.pos = position;
-        if position != g.units[&uid].pos {
-            attacker.fortify_turns = 0;
-            attacker.fortified = false;
-        }
-        let spec = &g.rules.units[attacker.kind];
-        if spec.class != "military" || g.is_embarked(&attacker) {
+    fn attack_reward(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        unit: &crate::game::Unit,
+        spec: &crate::rules::UnitSpec,
+        position: Pos,
+    ) -> f64 {
+        if spec.class != "military" {
             return 0.0;
         }
-        let range = if spec.has_ranged_attack() {
+        let is_ranged = spec.has_ranged_attack();
+        let range = if is_ranged {
             g.unit_attack_range(uid)
         } else if spec.is_melee_capable() {
             1
@@ -382,25 +448,34 @@ impl MovementRiskFrame {
         else {
             return 0.0;
         };
-        if !spec.has_ranged_attack() && !g.unit_can_melee_target_domain(uid, self.target) {
+        if !is_ranged && !g.unit_can_melee_target_domain(uid, self.target) {
             return 0.0;
         }
-        if spec.has_ranged_attack()
+        if is_ranged
             && distance <= range
             && !g.unit_has_line_of_sight_from(uid, position, self.target)
         {
             return 0.0;
         }
-        let attack = if spec.has_ranged_attack() {
+        let mut attacker = unit.clone();
+        attacker.pos = position;
+        if position != unit.pos {
+            attacker.fortify_turns = 0;
+            attacker.fortified = false;
+        }
+        if g.is_embarked(&attacker) {
+            return 0.0;
+        }
+        let attack = if is_ranged {
             g.unit_ranged_attack_strength(&attacker)
         } else {
             g.unit_strength(&attacker, false)
         };
         let defense = g.unit_strength(enemy, true) + g.tile_defense_bonus(enemy.pos);
-        let damage = (30.0
-            * ((effective_strength(attack, attacker.hp) - effective_strength(defense, enemy.hp))
-                / 25.0)
-                .exp())
+        let damage = crate::game::blow_centre(
+            effective_strength(attack, attacker.hp),
+            effective_strength(defense, enemy.hp),
+        )
         .clamp(1.0, f64::from(enemy.hp.max(1)));
         // Contact and the approach that opens it both have objective value.
         // This never reduces the independent loss-of-unit penalty below.
@@ -409,9 +484,11 @@ impl MovementRiskFrame {
 
     pub(super) fn score(&self, g: &Game, pid: usize, uid: u32, position: Pos, weight: f64) -> f64 {
         let unit = &g.units[&uid];
+        let spec = &g.rules.units[unit.kind];
+        let is_military = spec.class == "military";
         let hazard = BasicAi::movement_hazard_damage(g, pid, position);
         let mut incoming = self.envelopes.damage(g, pid, uid, position);
-        if g.rules.units[unit.kind].class != "military" {
+        if !is_military {
             // A stacked escort that can accompany this step takes the blows
             // first. Do not mistake the protected civilian for a lone unit;
             // a guard that can be killed is not protection from capture.
@@ -451,8 +528,8 @@ impl MovementRiskFrame {
                         g.unit_strength(&standing, true) + g.tile_defense_bonus(position),
                         standing.hp,
                     );
-                    let shot = (30.0 * ((g.city_ranged_strength(city.id) - defense) / 25.0).exp())
-                        .clamp(1.0, 100.0);
+                    let shot =
+                        crate::game::expected_damage(g.city_ranged_strength(city.id), defense);
                     // Only the objective city's one shot is shared. Another
                     // city and its encampment keep their independent budgets.
                     charged -= shot * (1.0 - 1.0 / self.ready.min(6) as f64);
@@ -474,7 +551,7 @@ impl MovementRiskFrame {
         let loss = ((total - hp * 0.65).max(0.0) / hp).powi(2) * 100.0
             + if worst >= hp { 100.0 } else { 0.0 };
         let escort = if position == self.target
-            && g.rules.units[unit.kind].class == "military"
+            && is_military
             && g.unit_ids_at(position).iter().any(|id| {
                 let civilian = &g.units[id];
                 civilian.owner == pid && g.rules.units[civilian.kind].class != "military"
@@ -483,7 +560,7 @@ impl MovementRiskFrame {
         } else {
             0.0
         };
-        opening + escort + self.attack_reward(g, pid, uid, position)
+        opening + escort + self.attack_reward(g, pid, uid, unit, spec, position)
             - weight.max(0.0) * charged.max(0.0) * wounds
             - loss
     }

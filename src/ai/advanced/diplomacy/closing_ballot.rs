@@ -33,9 +33,7 @@ impl AdvancedAi {
             || g.players.iter().any(|p| {
                 p.id != pid
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
-                    && !p.is_free_city
+                    && p.is_major()
                     && !g.same_team(pid, p.id)
                     && g.has_met(pid, p.id)
                     && p.dvp > ours

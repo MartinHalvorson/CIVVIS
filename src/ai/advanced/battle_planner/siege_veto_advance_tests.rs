@@ -52,7 +52,6 @@ fn fixture() -> (Game, AdvancedAi, StrategicPlan, u32) {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, uid)
 }
@@ -91,6 +90,21 @@ fn a_vetoed_attack_does_not_prevent_a_safe_siege_approach() {
     for (id, hp) in enemy_hp {
         assert_eq!(g.units[&id].hp, hp, "no vetoed attack may execute");
     }
+}
+
+#[test]
+fn a_vetoed_attack_advances_under_siege_positive_damage_budget() {
+    let (mut g, mut ai, plan, uid) = fixture();
+    ai.disable_siege_train();
+    ai.enable_siege_positive_damage_budget();
+    let before = g.units[&uid].pos;
+    let target = g.cities[&plan.target_city.unwrap()].pos;
+    ai.plan_battle(&mut g, 0, &plan);
+    assert!(
+        g.wdist(g.units[&uid].pos, target) < g.wdist(before, target),
+        "siege-positive-damage-budget must allow safe approach steps for vetoed siege units"
+    );
+    assert!(ai.battle_planner_ordered.contains(&uid));
 }
 
 #[test]

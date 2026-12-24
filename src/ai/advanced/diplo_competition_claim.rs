@@ -123,7 +123,7 @@ impl AdvancedAi {
                 if self.diplo_seat_claims_the_competition && !self.lane_lost {
                     Some(false)
                 } else {
-                    self.handed_lane_competition_on(g).then_some(true)
+                    None
                 }
             }
             Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion) => {
@@ -137,15 +137,6 @@ impl AdvancedAi {
     /// Diplomatic victory can be won.
     fn racer_competition_claim_on(&self, g: &Game) -> bool {
         self.racer_seat_claims_the_competition && g.victory_conditions.diplomatic
-    }
-
-    /// `handed-lane-keeps-the-competition`: the gene is on, the racer's claim
-    /// is on, and `diplomatic-lead-takes-the-lane` handed this seat the
-    /// Diplomatic lane.
-    fn handed_lane_competition_on(&self, g: &Game) -> bool {
-        self.handed_lane_keeps_the_competition
-            && self.took_the_diplomatic_lane
-            && self.racer_competition_claim_on(g)
     }
 
     /// `racer-seat-claims-the-competition`: whether a racer seat takes this
@@ -274,13 +265,7 @@ impl AdvancedAi {
         {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_barbarian
-                && !other.is_minor
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
             let Some((item, points, turns)) = self.diplo_competition_item(g, pid, cid, plan) else {
@@ -289,7 +274,6 @@ impl AdvancedAi {
             if let Some(head) = g.cities[&cid].queue.first() {
                 if self.early_settler_floor_holds(g, pid, cid, plan)
                     || self.bound_granary_holds(g, pid, cid, plan, head)
-                    || self.capital_monument_holds(g, pid, cid, plan, head)
                     || self.deterrence_unit_holds(g, pid, head)
                     || self.idle_route_trader_holds(g, pid, cid, plan, head)
                     || self.backlog_builder_holds(g, pid, cid, plan, head)

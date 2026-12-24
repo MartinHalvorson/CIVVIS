@@ -80,6 +80,49 @@ fn see(game: &mut Game, sites: &[Pos]) {
     }
 }
 
+#[test]
+fn ocean_research_waits_for_a_ready_corps_a_known_ocean_and_an_unmet_rival() {
+    let (mut g, _) = founder(3);
+    let on = seat(VictoryTarget::Religion, true);
+    let needed = |game: &Game| on.religion_corps_needs_ocean(game, 0);
+    let home = g.cities[&g.player_city_ids(0)[0]].pos;
+    let sea = g.nbrs(home).into_iter().next().unwrap();
+    g.map.tiles.get_mut(&sea).unwrap().terrain = crate::name!("ocean");
+    g.players[0].met.remove(&1);
+    g.players[1].met.remove(&0);
+    let mut add = |kind: &str| {
+        let uid = g.spawn_test_unit(kind, 0, home);
+        let unit = g.units.get_mut(&uid).unwrap();
+        unit.religion = Some("Buddhism".to_string());
+        unit.charges = 3;
+        uid
+    };
+    add("missionary");
+    let second = add("apostle");
+    g.players[0].explored.clear();
+    assert!(!needed(&g), "unseen water supplies no evidence");
+    see(&mut g, &[sea]);
+    assert!(needed(&g));
+    assert!(!seat(VictoryTarget::Religion, false).religion_corps_needs_ocean(&g, 0));
+    assert!(!seat(VictoryTarget::Science, true).religion_corps_needs_ocean(&g, 0));
+    g.units.get_mut(&second).unwrap().charges = 1;
+    assert!(!needed(&g));
+    g.units.get_mut(&second).unwrap().charges = 3;
+    g.units.get_mut(&second).unwrap().religion = Some("Catholicism".to_string());
+    assert!(!needed(&g));
+    g.units.get_mut(&second).unwrap().religion = Some("Buddhism".to_string());
+    assert!(needed(&g));
+    let mut war = g.clone();
+    war.at_war.insert((0, 1));
+    war.at_war.insert((1, 0));
+    assert!(!needed(&war));
+    let mut known = g.clone();
+    known.players[0].met.insert(1);
+    assert!(!needed(&known));
+    g.players[0].techs.insert(crate::name!("cartography"));
+    assert!(!needed(&g));
+}
+
 /// ★ The 012017Z shape: a met rival of twelve cities, two of them seen. The
 /// seat needs eight (a strict majority of seven, and one to spare), counted
 /// against the host's public figure when the board shows only what was seen.
@@ -479,6 +522,15 @@ fn a_corps_far_past_its_known_work_sends_the_surplus_to_chart() {
         !on.religion_seat_scout_charts(&mut board, 0, corps[7], "Buddhism", true),
         "the eighth stays for the city in sight"
     );
+
+    // Eight promoted spreaders with four charges each used to send all
+    // eight away (30 spare charges divided by three). Keep one at work.
+    let mut promoted = game.clone();
+    for id in &corps {
+        promoted.units.get_mut(id).unwrap().charges = 4;
+    }
+    assert!(on.religion_seat_scout_charts(&mut promoted, 0, corps[6], "Buddhism", true));
+    assert!(!on.religion_seat_scout_charts(&mut promoted, 0, corps[7], "Buddhism", true));
 
     // Work that asks as much as the corps holds leaves only the one scout.
     let mut busy = game.clone();

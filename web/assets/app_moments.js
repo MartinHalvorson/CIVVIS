@@ -19,6 +19,20 @@ const SOUND_PREFERENCE_KEY = "civvis-sound-v1";
 let soundEnabled = true;
 try { soundEnabled = localStorage.getItem(SOUND_PREFERENCE_KEY) !== "off"; } catch (_) {}
 let audioCtx = null, audioOut = null;
+// An open device runs a thread hundreds of times a second whether or not
+// anything sounds, so it is closed a little after the last sound.
+const SOUND_REST_MS = 8000;
+const SOUND_LATE_MS = 400;
+let soundAt = 0, soundResting = 0;
+function soundRest() {
+  soundResting = 0;
+  const left = soundAt + SOUND_REST_MS - performance.now();
+  if (left > 0) soundResting = setTimeout(soundRest, left);
+  else if (audioCtx.state === "running") {
+    // A sound asked for while it closes has it open again.
+    audioCtx.suspend().then(() => { if (soundAt + SOUND_REST_MS > performance.now()) audioReady(); }, () => {});
+  }
+}
 function audioReady() {
   if (!soundEnabled) return null;
   const Context = window.AudioContext || window.webkitAudioContext;
@@ -29,6 +43,8 @@ function audioReady() {
     audioOut.gain.value = .5;
     audioOut.connect(audioCtx.destination);
   }
+  soundAt = performance.now();
+  if (!soundResting) soundResting = setTimeout(soundRest, SOUND_REST_MS);
   if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   return audioCtx.state === "running" ? audioCtx : null;
 }
@@ -85,8 +101,14 @@ const GAME_SOUNDS = {
   war: () => { thud(); thud({at: .24}); sfxTone(98, {dur: .7, gain: .1, type: "sawtooth", to: 73}); },
   contact: () => arpeggio([294, 440, 392], .16, {dur: .5, gain: .06, type: "triangle"}),
 };
+// A closed device takes a moment to open, and the sound waits for it: not for
+// long, since a browser may hold it closed until the next press.
 function playSound(name) {
-  try { GAME_SOUNDS[name]?.(); } catch (_) {}
+  const sound = GAME_SOUNDS[name], play = () => { try { sound(); } catch (_) {} };
+  if (!sound || !soundEnabled) return;
+  try { if (audioReady() || !audioCtx) return play(); } catch (_) { return; }
+  const asked = performance.now();
+  audioCtx.resume().then(() => { if (soundEnabled && performance.now() - asked < SOUND_LATE_MS) play(); }, () => {});
 }
 function setSoundEnabled(on) {
   soundEnabled = on;
@@ -101,9 +123,15 @@ function toggleSound() {
 const soundButtonLabel = () => soundEnabled ? "Mute sound" : "Turn sound on";
 // A click on any control in a game ticks. The canvas stays quiet: selecting
 // tiles is not worth a sound, and it would never stop.
+const SOUND_CONTROLS = "button, summary, [role=button]";
 document.addEventListener("click", event => {
   if (!state || SPEC) return;
-  if (event.target.closest?.("button, summary, [role=button]")) playSound("click");
+  if (event.target.closest?.(SOUND_CONTROLS)) playSound("click");
+}, true);
+// The press opens a closed device, so it is open by the time the click ticks.
+document.addEventListener("pointerdown", event => {
+  if (!state || SPEC || !audioCtx || audioCtx.state !== "suspended") return;
+  if (event.target.closest?.(SOUND_CONTROLS)) try { audioReady(); } catch (_) {}
 }, true);
 
 // ---------------------------------------------------------------- moments
@@ -125,9 +153,20 @@ const MOMENT_KINDS = [
   {kicker: "Civic completed", test: /^(.+) adopted (.+)$/, sound: "civic",
    name: match => match[2], category: "Culture", unlocks: "civics"},
 ];
+let momentUnlocksRules = null, momentUnlocksIndex = null;
 function momentUnlocks(table, name) {
-  const spec = Object.entries(RULES?.[table] || {})
-    .find(([id]) => titleCase(id).toLowerCase() === name.toLowerCase())?.[1];
+  if (momentUnlocksRules !== RULES) {
+    momentUnlocksRules = RULES;
+    momentUnlocksIndex = new Map();
+  }
+  let byName = momentUnlocksIndex.get(table);
+  if (!byName) {
+    byName = new Map();
+    for (const [id, spec] of Object.entries(RULES?.[table] || {}))
+      byName.set(titleCase(id).toLowerCase(), spec);
+    momentUnlocksIndex.set(table, byName);
+  }
+  const spec = byName.get(name.toLowerCase());
   const list = (spec?.unlocks || []).map(entry => titleCase(entry.id)).slice(0, 4);
   return list.length ? `Unlocks ${list.join(", ")}` : "";
 }
@@ -258,6 +297,7 @@ const GAME_STATS_LOG_KEY = "civvis-game-stats-log-v1";
 // The size a chart is drawn at before the card has been measured.
 const GAME_STATS_UNMEASURED = {w: 340, h: 240};
 let gameStatsView = null, gameStatsFrame = null, gameStatsDrawn = "", gameStatsObserver = null;
+let gameStatsHoverKey = "";
 
 function gameStatsLogScale() {
   try { return localStorage.getItem(GAME_STATS_LOG_KEY) === "1"; } catch (e) { return false; }
@@ -295,6 +335,8 @@ function gameStatsAvailable(st) {
 let gameStatsHeld = false;
 function gameStatsButton(st) {
   gameStatsHeld = false;
+  gameStatsObserver?.disconnect();
+  gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
   return gameStatsAvailable(st)
     ? `<button class="winner-again winner-playon" id="finale-charts" onclick="toggleGameStats()"
         aria-expanded="false" title="Graphs of every civilization's yields and cities over the whole game.">Charts</button>`
@@ -302,7 +344,7 @@ function gameStatsButton(st) {
 }
 // A watched game's count belongs to the simulation, and five seconds is no
 // time to read a chart, so opening them holds the result with the card's own
-// Pause here. Closing them lets it go again, if the charts were what held it.
+// Pause. Closing them lets it go again, if the charts were what held it.
 function toggleGameStats() {
   const card = document.querySelector("#winner .winner-content");
   const button = document.getElementById("finale-charts");
@@ -311,6 +353,7 @@ function toggleGameStats() {
   if (open) {
     open.remove();
     gameStatsObserver?.disconnect();
+    gameStatsView = null; gameStatsFrame = null; gameStatsDrawn = ""; gameStatsHoverKey = "";
     if (gameStatsHeld && SPEC && specPaused) toggleSpecPause();
     gameStatsHeld = false;
   } else {
@@ -351,7 +394,9 @@ function gameStatsMarkup(st) {
   gameStatsDrawn = "";
   // The card's markup is in the page by the time this runs, and can be measured.
   queueMicrotask(gameStatsMount);
-  const count = (n, one, many) => `${n.toLocaleString()} ${n === 1 ? one : many}`;
+  const wholeFmt = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
+  const fmtInt = n => wholeFmt ? wholeFmt.format(n) : String(n);
+  const count = (n, one, many) => `${fmtInt(n)} ${n === 1 ? one : many}`;
   return `<section class="game-stats${layout.rows === 1 ? " game-stats-one-row" : ""}" aria-label="Game stats">
     <div class="game-stats-head">
       <span class="game-stats-title">Game stats <small>per turn</small></span>
@@ -364,8 +409,8 @@ function gameStatsMarkup(st) {
         <figcaption><span class="gs-civ">${escapeAttr(row.civ)}</span>${
           row.by ? `<span class="gs-by">${escapeAttr(row.by)}</span>` : ``}${
           row.won ? `<span class="gs-won">Winner</span>` : row.out !== null ? `<span class="gs-out">Out on turn ${row.out}</span>` : ``}
-          <small><span>Score ${Math.round(row.score).toLocaleString()}</span><span>${count(row.held, "city", "cities")}</span><span>${
-            row.population.toLocaleString()} pop</span><span>${count(row.wonders, "wonder", "wonders")}</span></small></figcaption>
+          <small><span>Score ${fmtInt(Math.round(row.score))}</span><span>${count(row.held, "city", "cities")}</span><span>${
+            fmtInt(row.population)} pop</span><span>${count(row.wonders, "wonder", "wonders")}</span></small></figcaption>
         <div class="game-stats-plot">${charts[i]}</div>
       </figure>`).join("")}</div>
     <div class="game-stats-tip" hidden></div>
@@ -397,6 +442,7 @@ function gameStatsFit() {
   const drawn = `${w}x${h}|${log}`;
   if (w < 60 || h < 60 || drawn === gameStatsDrawn) return;
   gameStatsDrawn = drawn;
+  gameStatsHoverKey = "";
   const charts = gameStatsCharts(view, log, w, h);
   plots.forEach((plot, i) => { plot.innerHTML = charts[i] || ""; });
 }
@@ -584,38 +630,58 @@ function gameStatsArea(turns, values, scale, floor) {
   return area ? `<path class="gs-cities" d="${area}"/>` : "";
 }
 
+const GAME_STATS_WHOLE = typeof Intl === "object" ? new Intl.NumberFormat("en-US") : null;
+let gameStatsTipSize = {key: "", w: 0, h: 0};
+
 // Hover: one turn cursor on every chart, so the same turn reads across the
 // civilizations, and that turn's figures for the chart under the pointer.
 function gameStatsHover(event) {
-  const view = gameStatsView, frame = gameStatsFrame, section = document.querySelector("#winner .game-stats");
+  const view = gameStatsView, frame = gameStatsFrame;
+  if (!view || !frame) return;
+  const section = document.querySelector("#winner .game-stats");
   const tip = section?.querySelector(".game-stats-tip");
   const chart = event.target.closest?.(".game-stats-chart");
   const cursors = document.querySelectorAll("#winner .gs-cursor");
-  const row = view && chart && view.rows.find(entry => String(entry.id) === chart.closest("figure")?.dataset.player);
-  if (!row || !tip || !frame) {
-    cursors.forEach(line => line.setAttribute("visibility", "hidden"));
-    if (tip) tip.hidden = true;
+  const row = chart && view.rows.find(entry => String(entry.id) === chart.closest("figure")?.dataset.player);
+  if (!row || !tip) {
+    if (gameStatsHoverKey) {
+      cursors.forEach(line => line.setAttribute("visibility", "hidden"));
+      if (tip) tip.hidden = true;
+      gameStatsHoverKey = "";
+    }
     return;
   }
+  // Read both container rects up front before any DOM write.
   const rect = chart.getBoundingClientRect();
-  const t0 = view.turns[0], t1 = view.turns[view.turns.length - 1];
+  const host = section.getBoundingClientRect();
+  const turns = view.turns, lastIdx = turns.length - 1;
+  const t0 = turns[0], t1 = turns[lastIdx];
   const fraction = (event.clientX - rect.left - frame.left) / (frame.right - frame.left);
   const turn = t0 + Math.min(1, Math.max(0, fraction)) * (t1 - t0);
-  let index = 0;
-  for (let i = 1; i < view.turns.length; i++)
-    if (Math.abs(view.turns[i] - turn) < Math.abs(view.turns[index] - turn)) index = i;
-  const x = (frame.left + (frame.right - frame.left) * (view.turns[index] - t0) / Math.max(1, t1 - t0)).toFixed(1);
-  cursors.forEach(line => {
-    line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("visibility", "visible");
-  });
-  const figure = value => value === null || value === undefined ? "—" : Math.round(value).toLocaleString();
-  tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${view.turns[index]}</b>` +
-    GAME_STATS_SERIES.map(series =>
-      `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
-    `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
-  tip.hidden = false;
-  const host = section.getBoundingClientRect();
-  const left = event.clientX - host.left + 14, width = tip.offsetWidth, height = tip.offsetHeight;
+  let lo = 0, hi = lastIdx;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (turns[mid] < turn) lo = mid + 1; else hi = mid;
+  }
+  const index = lo > 0 && Math.abs(turns[lo - 1] - turn) <= Math.abs(turns[lo] - turn) ? lo - 1 : lo;
+  const hoverKey = `${row.id}|${index}`;
+  if (hoverKey !== gameStatsHoverKey) {
+    gameStatsHoverKey = hoverKey;
+    const x = (frame.left + (frame.right - frame.left) * (turns[index] - t0) / Math.max(1, t1 - t0)).toFixed(1);
+    cursors.forEach(line => {
+      line.setAttribute("x1", x); line.setAttribute("x2", x); line.setAttribute("visibility", "visible");
+    });
+    const figure = value => value === null || value === undefined ? "—"
+      : (GAME_STATS_WHOLE ? GAME_STATS_WHOLE.format(Math.round(value)) : String(Math.round(value)));
+    tip.innerHTML = `<b>${escapeAttr(row.civ)} · Turn ${turns[index]}</b>` +
+      GAME_STATS_SERIES.map(series =>
+        `<span><em><i style="--c:${series.color}"></i>${series.label}</em>${figure(row[series.key]?.[index])}</span>`).join("") +
+      `<span><em><i class="gs-strip" style="--c:${GAME_STATS_CITIES}"></i>Cities</em>${figure(row.cities?.[index])}</span>`;
+    tip.hidden = false;
+    gameStatsTipSize = {key: hoverKey, w: tip.offsetWidth, h: tip.offsetHeight};
+  }
+  const width = gameStatsTipSize.w || tip.offsetWidth, height = gameStatsTipSize.h || tip.offsetHeight;
+  const left = event.clientX - host.left + 14;
   tip.style.left = `${Math.max(0, left + width > host.width ? left - width - 28 : left)}px`;
   tip.style.top = `${Math.max(0, Math.min(host.height - height, event.clientY - host.top - height / 2))}px`;
 }

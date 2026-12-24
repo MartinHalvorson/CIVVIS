@@ -9,8 +9,8 @@
 //! median turn 86 (79 of 145 by turn 110) and its Library at 92, while the
 //! Plaza stood at 46. `capital_campus_first` (`campus-before-harbor-2`) asks
 //! for that Campus in `BasicAi::pick_item`, which an idle capital reaches
-//! only after `reserve_government_plaza` and `reserve_higher_level_investment`
-//! have had it: live civvis-20261009T084337Z put Bogotá (population 5, 11
+//! only after the idle-queue Plaza claim of the day (removed 2026-12-17)
+//! and `reserve_higher_level_investment` have had it: live civvis-20261009T084337Z put Bogotá (population 5, 11
 //! Production, a Campus 5 turns off) on its Plaza at turn 44 and its
 //! Warlord's Throne at 52, and opened the Campus at 60 "for
 //! research-building-catchup". Our Science ran a median 0.21 of the best
@@ -53,7 +53,7 @@ impl AdvancedAi {
         if city_ids.len() < BasicAi::CAPITAL_CAMPUS_MIN_CITIES {
             return None;
         }
-        // The economic-recovery bar `reserve_government_plaza` uses.
+        // The economic-recovery bar `BasicAi::pick_item` uses.
         let recovery_reserve = 100.0 + 25.0 * city_ids.len() as f64;
         if g.players[pid].gold_per_turn < -0.5 && g.players[pid].gold < recovery_reserve {
             return None;
@@ -95,8 +95,7 @@ impl AdvancedAi {
             .map(|item| (capital, item))
     }
 
-    /// See [`Self::capital_campus_claim_item`]: claims it. Runs just before
-    /// `reserve_government_plaza`.
+    /// See [`Self::capital_campus_claim_item`]: claims it.
     pub(super) fn claim_capital_campus(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let Some((cid, item)) = self.capital_campus_claim_item(g, pid, plan) else {
             return;
@@ -160,7 +159,6 @@ impl AdvancedAi {
             || rules.diplomatic
             || crate::mirror::modeled_major_player_count(g) != 2
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || i64::from(g.turn) + 20 > g.max_turns as i64
             || g.players[pid].gold_per_turn < 1.0
@@ -203,9 +201,10 @@ impl AdvancedAi {
         if !(turns > 0.0 && turns <= 1.0 && cost > 0.0 && (cost * 0.5..=cost).contains(&saved)) {
             return None;
         }
-        let rival = g.players.iter().find(|p| {
-            p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city
-        })?;
+        let rival = g
+            .players
+            .iter()
+            .find(|p| p.id != pid && p.alive && p.is_major())?;
         if !g.has_met(pid, rival.id)
             || g.is_at_war(pid, rival.id)
             || Self::capital_watch_seen(

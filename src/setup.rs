@@ -384,6 +384,9 @@ pub fn last_start_era() -> usize {
 #[serde(rename_all = "snake_case")]
 pub enum MapScript {
     LandOnly,
+    /// `portals` named a map type before it was a shape. A save from then
+    /// carries its whole world, so this settles only the name it goes by.
+    #[serde(alias = "portals")]
     Lakes,
     InlandSea,
     TeninsBall,
@@ -639,7 +642,7 @@ impl MapScript {
     /// named for: its four faces are one board, carried onto each other by
     /// the solid's own symmetries, and no other shape has those to offer
     /// (`mapgen::mirror_world::faces`). The Möbius Strip world is the strip
-    /// it is named for. Every other world type can be laid out on any shape.
+    /// it is named for.
     pub const fn fixed_topology(self) -> Option<MapTopology> {
         match self {
             Self::DuelPangaea
@@ -649,6 +652,23 @@ impl MapScript {
             Self::Tetrahedron => Some(MapTopology::Tetrahedron),
             Self::MobiusStrip => Some(MapTopology::Mobius),
             _ => None,
+        }
+    }
+
+    /// The shape a script is built on when `asked` is asked for.
+    ///
+    /// Among the Tactics maps the bounded battlefield needs corners and ends
+    /// for its two sides to start in, and the planet and the ocean need a
+    /// globe to have opposite sides of. True Start Earth seats each
+    /// civilization in its own homeland on the one Earth, so it is not cut
+    /// into zones that are all alike.
+    pub fn shape_built(self, asked: MapTopology) -> MapTopology {
+        match self.fixed_topology() {
+            Some(fixed) => fixed,
+            None if self.is_planet_battlefield() => MapTopology::Planet,
+            None if self.is_battlefield() => MapTopology::Flat,
+            None if self.is_true_start() && asked == MapTopology::Portals => MapTopology::Planet,
+            None => asked,
         }
     }
 
@@ -853,6 +873,8 @@ impl MapScript {
         match id {
             "pangea" => return Some(Self::Pangaea),
             "planet" => return Some(Self::SmallContinents),
+            // Portals named a map type for a day, of land and lakes.
+            "portals" => return Some(Self::Lakes),
             "archipelago" => return Some(Self::Islands),
             // Accept the corrected spelling at the protocol boundary while
             // retaining the legacy lobby identifier for this map type.
@@ -889,10 +911,13 @@ pub enum MapTopology {
     /// A closed solid with four flat faces: hexagons, and a triangle at each
     /// of its four corners. Walkable round any edge onto the next face.
     Tetrahedron,
-    /// A Möbius strip: a sheet with an edge north and south whose east edge
-    /// is its west edge turned over. Sail off the east and arrive in the
-    /// west, upside down: what was north of you is south.
+    /// A Möbius strip with ground of its own on both sides of the band. Once
+    /// round is the back of the band, behind where you began, and twice round
+    /// is home.
     Mobius,
+    /// Separate round zones, one to a civilization and all alike, joined
+    /// only by the numbered gates on their rims.
+    Portals,
 }
 
 impl MapTopology {
@@ -902,6 +927,7 @@ impl MapTopology {
             Self::Planet => "planet",
             Self::Tetrahedron => "tetrahedron",
             Self::Mobius => "mobius",
+            Self::Portals => "portals",
         }
     }
 
@@ -923,17 +949,17 @@ impl MapTopology {
 
     /// The shape a built world is, read off the world.
     pub fn of_world(world: &crate::world::WorldMap) -> MapTopology {
-        if world.turns_over() {
-            Self::Mobius
-        } else {
-            Self::of_solid(world.sphere().map(|sphere| sphere.solid()))
+        match world.topology {
+            crate::world::Topology::Mobius => Self::Mobius,
+            crate::world::Topology::Portals { .. } => Self::Portals,
+            _ => Self::of_solid(world.sphere().map(|sphere| sphere.solid())),
         }
     }
 
     /// The solid a closed shape is cut from.
     pub const fn solid(self) -> Option<crate::sphere::Solid> {
         match self {
-            Self::Flat | Self::Mobius => None,
+            Self::Flat | Self::Mobius | Self::Portals => None,
             Self::Planet => Some(crate::sphere::Solid::Icosahedron),
             Self::Tetrahedron => Some(crate::sphere::Solid::Tetrahedron),
         }
@@ -947,6 +973,7 @@ impl MapTopology {
             "planet" | "globe" | "sphere" => Some(Self::Planet),
             "tetrahedron" | "pyramid" => Some(Self::Tetrahedron),
             "mobius" | "mobius_strip" | "moebius" => Some(Self::Mobius),
+            "portals" => Some(Self::Portals),
             _ => None,
         }
     }
@@ -961,7 +988,7 @@ pub struct MapTopologySpec {
     pub topology: MapTopology,
 }
 
-pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
+pub const MAP_TOPOLOGIES: [MapTopologySpec; 5] = [
     MapTopologySpec {
         id: "flat",
         name: "Flat",
@@ -986,8 +1013,15 @@ pub const MAP_TOPOLOGIES: [MapTopologySpec; 4] = [
         id: "mobius",
         name: "Möbius strip",
         description:
-            "A flat world with an edge north and south, whose east side joins its west side with a half twist: sail east off the map and arrive in the west, upside down.",
+            "A long band with a half twist in it and ground of its own on both sides. Go once round it and you are on the back, behind where you began; go twice and you are home.",
         topology: MapTopology::Mobius,
+    },
+    MapTopologySpec {
+        id: "portals",
+        name: "Portals",
+        description:
+            "A round zone for every civilization, all of them the same piece of the map you choose. Cross a numbered gate on the rim to step straight into that zone. Every two zones share a gate, on land or at sea.",
+        topology: MapTopology::Portals,
     },
 ];
 
@@ -1275,7 +1309,7 @@ pub const CIV6_MAP_SCRIPTS: [MapScriptSpec; 24] = [
     MapScriptSpec {
         id: "mobius_strip",
         name: "Möbius Strip",
-        description: "A world with one side and one edge: small continents and islands on a sheet whose east side joins its west side with a half twist. Sail east off the map and you arrive in the west upside down, with everything that was north of you south. Its climates are scattered, not banded.",
+        description: "Small continents and islands on both sides of a long band with a half twist in it. Go once round and you are on the back of the band, behind where you began; go twice and you are home. Its climates are scattered, not banded.",
         script: MapScript::MobiusStrip,
     },
     // The Tactics maps are named for what fills them, because the lobby asks
@@ -2428,19 +2462,19 @@ impl MapSize {
         2 * self.globe_frequency + 2
     }
 
-    /// The sheet a Möbius strip of this size is: the flat map, a tenth wider
-    /// and as much shorter as keeps its tiles. The strip closes east to west
-    /// as the flat map wraps, so its length is the map's width, and a band
-    /// has to be longer than it is wide for the half twist to read as one:
-    /// "map a tad wider and a tad less tall to make the strip shape work"
-    /// (operator, 2026-12-06). The row count is odd, which a strip needs
-    /// ([`crate::world::Topology::Mobius`]); four players get 66×35 where
-    /// the flat map is 60×38.
+    /// The sheet a Möbius strip of this size is: both faces of the band end to
+    /// end, half as wide again as the flat map and as much shorter as keeps
+    /// its tiles. "should be 2 sided. also, this map should be wider than a
+    /// normal map because of the mobius strip setup" (operator, 2026-12-23).
+    /// The columns are even, half to a face, and the rows odd
+    /// ([`crate::world::Topology::Mobius`]); four players get 90×25, two
+    /// faces of 45×25, where the flat map is 60×38.
     pub const fn strip_dimensions(&self) -> (i32, i32) {
         let tiles = self.width * self.height;
-        let width = (self.width * 11 + 5) / 10;
-        let rows = (tiles + width / 2) / width;
-        (width, rows + (rows + 1) % 2)
+        let face = (self.width * 3 + 2) / 4;
+        let width = 2 * face;
+        // The odd number of rows nearest the flat map's tiles.
+        (width, 2 * (tiles / (2 * width)) + 1)
     }
 
     /// The rectangle a size uses under a given world shape: a globe is stored

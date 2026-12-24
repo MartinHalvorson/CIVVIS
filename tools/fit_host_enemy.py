@@ -1,11 +1,9 @@
 #!/usr/bin/env python3
-"""The host AI's tactical habits, fitted to live games, for the battle solver's enemy.
+"""The host AI's tactical habits, fitted to live games.
 
-The battle solver (`src/ai/advanced/battle_solver/`, `docs/BATTLE_SOLVER.md`)
-plays each local fight forward against a modelled enemy, and its own tuning
-names that model as the binding limit: a greedy, always-swinging enemy read
--100 on the bench, one that acts half the time read +262. This tool replaces
-the guess with a fit to what the real host AI did in recorded games.
+`src/ai/advanced/fight_model/host_enemy.rs` holds the tables this prints. They
+price a city's defence (`defend_force_holds_the_city`) and rival chairs that
+fight like the host (`src/host_tactics.rs`). `docs/HOST_ENEMY_MODEL.md` has the method.
 
 Two steps, both read-only on the logs:
 
@@ -19,7 +17,7 @@ it stood at the start of our next turn.
 out of the fit (five folds, split by game, never by row):
 
 * P(strikes one of ours | one or more in reach): a logistic on one-hot
-  buckets the solver's model can compute for itself (class, owner, hit
+  buckets `fight_model` can compute for itself (class, owner, hit
   points, beside its own city, best strength edge, targets in reach, whether
   one is in reach without moving);
 * the target, given that it strikes: a conditional logit over the targets in
@@ -27,9 +25,9 @@ out of the fit (five folds, split by game, never by row):
   kill, a shooter target, distance, no move needed);
 * P(advances | nothing in reach): a bucket table by owner and gap.
 
-Each is reported against the solver's current rule and a constant. With
+Each is reported against the greedy rule and a constant. With
 ``--doc`` it prints the tables for ``docs/HOST_ENEMY_MODEL.md`` and with
-``--rust`` the constants for ``battle_solver/host_enemy.rs``.
+``--rust`` the constants for ``fight_model/host_enemy.rs``.
 
 Usage::
 
@@ -106,16 +104,13 @@ def hex_distance(a: tuple[int, int], b: tuple[int, int]) -> int:
 
 # -------------------------------------------------------------- combat math
 def effective_strength(base: float, hp: int) -> float:
-    """`dice::effective_strength`: the wound penalty, one point per ten hp
-    lost, rounded half away from zero as Rust's `f32::round` does (Python's
-    `round` would take 75 hp to a penalty of 2, the engine to 3)."""
-    wounded = math.floor(10.0 - max(0, min(100, hp)) / 10.0 + 0.5)
-    return max(0.0, base - wounded)
+    """`dice::effective_strength`: a tenth of a point per hit point lost."""
+    return max(0.0, base - (100 - max(0, min(100, hp))) / 10.0)
 
 
 def mean_damage(att: float, defence: float) -> float:
-    """`dice::mean_damage`: 30 * e^(delta / 25), clamped to [1, 100]."""
-    return max(1.0, min(100.0, 30.0 * math.exp((att - defence) / 25.0)))
+    """`dice::mean_damage`: 29.5 * 1.04^delta, clamped to [1, 100]."""
+    return max(1.0, min(100.0, 29.5 * 1.04 ** (att - defence)))
 
 
 # ------------------------------------------------------------------- units

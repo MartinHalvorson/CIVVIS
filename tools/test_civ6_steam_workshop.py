@@ -17,14 +17,16 @@ import io
 import json
 import subprocess
 import sys
+import tempfile
 import unittest
 import urllib.parse
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
-from civ6_control import steam_workshop  # noqa: E402
+from civ6_control import steam_workshop, steam_workshop_x64  # noqa: E402
 
 
 class Runner:
@@ -41,6 +43,43 @@ class Runner:
 class DownloadTest(unittest.TestCase):
     def setUp(self) -> None:
         self.library = Path(__file__)  # any file: the runner never loads it
+        native = mock.patch.object(steam_workshop_x64, "needed", return_value=False)
+        native.start()
+        self.addCleanup(native.stop)
+
+    def test_a_windows_arm64_program_asks_an_x86_64_one(self) -> None:
+        """Steam's library is x86-64 only. The request goes in a file: its path
+        has an apostrophe and parentheses, and the command goes through `cmd`."""
+        seen = {}
+
+        def runner(argv, cwd=None, **kwargs):
+            seen["argv"] = argv
+            seen["appid"] = Path(cwd, "steam_appid.txt").read_text().strip()
+            seen["request"] = Path(cwd, steam_workshop_x64.REQUEST_NAME).read_text(encoding="utf-8")
+            seen["script"] = Path(cwd, argv[argv.index("-File") + 1]).read_text(encoding="ascii")
+            return subprocess.CompletedProcess(argv, 0, '{"items": {"5": {"folder": "x"}}}\n', "")
+
+        with mock.patch.object(steam_workshop_x64, "needed", return_value=True), \
+                mock.patch.object(steam_workshop, "ugc_interface", return_value=b"STEAMUGC_INTERFACE_VERSION012"):
+            got = steam_workshop.download_many([5, 7], game_pids=lambda: [], runner=runner, timeout_s=9,
+                                               library=self.library, lock=contextlib.nullcontext)
+        self.assertEqual(got, {5: {"folder": "x"}})
+        self.assertEqual(seen["appid"], "289070")
+        self.assertEqual(seen["request"].splitlines(),
+                         [str(self.library), "STEAMUGC_INTERFACE_VERSION012", "9", "5,7"])
+        self.assertEqual(seen["argv"][seen["argv"].index("start"):][:6],
+                         ["start", "", "/b", "/wait", "/machine", "amd64"])
+        self.assertNotIn(str(self.library), " ".join(seen["argv"]))
+        # The states the script waits on are this module's.
+        self.assertIn(f"(state & {steam_workshop.INSTALLED}) == 0", seen["script"])
+        self.assertIn(f"(state & ({steam_workshop.NEEDS_UPDATE} | {steam_workshop.DOWNLOADING} | "
+                      f"{steam_workshop.DOWNLOAD_PENDING})) != 0", seen["script"])
+
+    def test_only_a_windows_arm64_python_needs_it(self) -> None:
+        mock.patch.stopall()
+        for platform, needs in (("win-arm64", True), ("win-amd64", False),
+                                ("macosx-14.0-arm64", False), ("linux-x86_64", False)):
+            self.assertIs(steam_workshop_x64.needed(platform), needs, platform)
 
     def test_it_waits_for_no_game(self) -> None:
         runner = Runner("{}")
@@ -140,6 +179,103 @@ class DetailsTest(unittest.TestCase):
         self.assertEqual(seen["form"]["publishedfileids[1]"], ["3019772473"])
         self.assertEqual(got[878717347]["title"], "AI+")
         self.assertEqual(got[878717347]["subscriptions"], 213689)
+
+
+class CrossPlatformHelperTest(unittest.TestCase):
+    def test_steam_library_resolves_macos_and_windows_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            with mock.patch.object(steam_workshop.env, "on_windows", return_value=False):
+                self.assertEqual(
+                    steam_workshop.steam_library(root),
+                    root / "Civ6.app" / "Contents" / "MacOS" / "libsteam_api.dylib",
+                )
+            with mock.patch.object(steam_workshop.env, "on_windows", return_value=True):
+                win_dir = root / "Base" / "Binaries" / "Win64Steam"
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api64.dll")
+                win_dir.mkdir(parents=True)
+                (win_dir / "steam_api.dll").write_bytes(b"dll")
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api.dll")
+                (win_dir / "steam_api64.dll").write_bytes(b"dll64")
+                self.assertEqual(steam_workshop.steam_library(root), win_dir / "steam_api64.dll")
+
+    def test_the_interface_version_is_the_installed_games_own(self) -> None:
+        """Windows 1.0.12.74 was built with ISteamUGC 012, the Mac with 015. A
+        flat call handed the other's object answers nonsense: state 3378641479
+        and an empty folder (measured 2026-12-16)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            library = Path(tmp) / "steam_api64.dll"
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION012", "nothing to read: the measured one")
+            game = Path(tmp) / "CivilizationVI.exe"
+            game.write_bytes(b"\0STEAMUGC_INTERFACE_VERSION014\0")
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION014")
+            game.write_bytes(b"STEAMUGC_INTERFACE_VERSION014 STEAMUGC_INTERFACE_VERSION013")
+            self.assertEqual(steam_workshop.ugc_interface(library),
+                             b"STEAMUGC_INTERFACE_VERSION012", "two names say nothing")
+            self.assertEqual(steam_workshop.ugc_interface(Path(tmp) / "libsteam_api.dylib"),
+                             steam_workshop.UGC_INTERFACE)
+
+    def test_an_item_with_no_folder_is_not_the_working_directory(self) -> None:
+        from civ6_control import player_mods  # noqa: PLC0415
+        name = "quick-deals"
+        with tempfile.TemporaryDirectory() as tmp, \
+                mock.patch.object(player_mods, "find_local_source",
+                                  return_value=("missing", None)), \
+                mock.patch.object(player_mods, "_copy_payload") as copied:
+            ready, errors = player_mods.ensure_fetched(
+                [name], downloader=lambda ids, **_kw: {ids[0]: {"folder": "", "state": 7}},
+                workshop_dirs=[], mods_db=Path(tmp) / "none.sqlite")
+        self.assertEqual((ready, errors), ([], {name: "Steam returned no folder"}))
+        copied.assert_not_called()
+
+    def test_child_command_uses_subcommand_when_frozen_and_console_exe_on_windows(self) -> None:
+        lib = Path("/game/libsteam_api.dylib")
+        checkout = steam_workshop.child_command(lib, 20.0, ["1", "2"],
+                                                frozen=False, executable="/usr/bin/python3",
+                                                windows=False)
+        self.assertEqual(checkout[:2], ["/usr/bin/python3", "-I"])
+        self.assertEqual(checkout[-4:], ["_child", str(lib), "20.0", "1", "2"][-4:])
+
+        mac_frozen = steam_workshop.child_command(lib, 20.0, ["1"],
+                                                  frozen=True, executable="/app/civvis-hotseat",
+                                                  windows=False)
+        self.assertEqual(mac_frozen, ["/app/civvis-hotseat", "steam-workshop", "_child",
+                                      str(lib), "20.0", "1"])
+
+        with tempfile.TemporaryDirectory() as tmp:
+            folder = Path(tmp)
+            gui = folder / "CIVVIS.exe"
+            cli = folder / "civvis-hotseat.exe"
+            gui.write_bytes(b"gui")
+            cli.write_bytes(b"cli")
+            win_frozen = steam_workshop.child_command(lib, 20.0, ["1"],
+                                                      frozen=True, executable=str(gui),
+                                                      windows=True)
+            self.assertEqual(win_frozen[0], str(cli))
+            self.assertEqual(win_frozen[1:3], ["steam-workshop", "_child"])
+
+    def test_child_reports_dll_load_failure_as_structured_error(self) -> None:
+        result = steam_workshop._child("/nonexistent/libsteam_api.dylib", [1], 5.0)
+        self.assertIn("error", result)
+        self.assertIn("could not load Steam API library", result["error"])
+
+    def test_windows_download_passes_create_no_window(self) -> None:
+        seen = {}
+
+        def runner(argv, **kwargs):
+            seen.update(kwargs)
+            return subprocess.CompletedProcess(
+                argv, 0, json.dumps({"items": {"5": {"folder": "/steam/5"}}}), "")
+
+        with mock.patch.object(steam_workshop.env, "on_windows", return_value=True), \
+                mock.patch.object(steam_workshop.subprocess, "CREATE_NO_WINDOW", 0x08000000, create=True):
+            got = steam_workshop.download_many([5], game_pids=lambda: [], runner=runner,
+                                               library=Path(__file__), lock=contextlib.nullcontext)
+        self.assertEqual(got[5]["folder"], "/steam/5")
+        self.assertEqual(seen.get("creationflags"), 0x08000000)
+        self.assertGreaterEqual(seen.get("timeout", 0), steam_workshop.SESSION_S + 20)
 
 
 if __name__ == "__main__":

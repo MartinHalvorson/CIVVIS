@@ -21,14 +21,7 @@ pub(super) const SHORTFALL_SIEGE_CAP: usize = 3;
 /// to breach against 5.2 turns of endurance. Its reservation had stopped at
 /// three guns.
 pub(super) const HEAVY_WALL_HP: i32 = 300;
-pub(super) const HEAVY_WALL_SIEGE_CAP: usize = 5;
 
-/// `breaker-supply-scales`: a target whose full walls reach this many hit
-/// points (Medieval Walls or better) is supplied with guns in parallel.
-pub(super) const SUPPLY_WALL_HP: i32 = 200;
-/// The guns such a target is supplied with: one per hundred wall points,
-/// at most this many.
-pub(super) const SUPPLY_GUNS_MAX: usize = 3;
 /// A city may set aside a building it has invested in for the gun only
 /// when the gun reaches the front within this many turns.
 pub(super) const SUPPLY_DISPLACE_ARRIVAL: f64 = 10.0;
@@ -41,9 +34,6 @@ const MAX_DEFERRED_BREAKER_INFRASTRUCTURE_STANDARD_TURNS: u32 = 30;
 /// campaigns still reserved guns when the rival had about a third more power.
 /// Hold distant reservations only against a substantially larger force.
 const DUEL_HOME_DEFENSE_POWER_RATIO: f64 = 1.5;
-/// `breaker-supply-scales-2`: a stronger gun is preferred only when it
-/// arrives within this many turns of the soonest.
-pub(super) const SUPPLY_STRENGTH_WINDOW: f64 = 3.0;
 
 /// See `AdvancedAi::breaker_to_the_fastest`: how much sooner, in turns, and
 /// by what ratio a busy city must put the gun at the walls to take it from
@@ -79,7 +69,7 @@ pub(super) const BREAKER_MATCH_MAX_TURNS: f64 = 15.0;
 pub(super) const BREAKER_MATCH_DEFAULT_TURNS: f64 = 12.0;
 /// The health a city heals a turn while its ring is open, as the damage
 /// budget prices it.
-const BREAKER_MATCH_CITY_HEAL: f64 = 20.0;
+pub(super) const BREAKER_MATCH_CITY_HEAL: f64 = 20.0;
 
 /// `breakers-match-the-walls`: the fewest guns, at most [`BREAKER_MATCH_MAX`],
 /// whose `hit` a shot breaches `walls` and takes `health` within
@@ -169,28 +159,19 @@ impl AdvancedAi {
         if city.owner == pid || city.wall_hp <= 0 {
             return None;
         }
-        let land_gun = |spec: &crate::rules::UnitSpec| {
-            spec.class == "military"
-                && spec.siege
-                && spec.has_ranged_attack()
-                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-        };
         let buildable = g
             .player_city_ids(pid)
             .into_iter()
             .flat_map(|ours| g.producible_items(pid, ours))
             .filter_map(|item| match item {
-                Item::Unit { unit } => {
-                    let spec = &g.rules.units[&unit];
-                    land_gun(spec).then(|| spec.ranged_attack_strength())
-                }
+                Item::Unit { unit } => self.breaker_city_attack_strength(g, pid, unit),
                 _ => None,
             });
         let fielded = g
             .units
             .values()
-            .filter(|unit| unit.owner == pid && land_gun(&g.rules.units[unit.kind]))
-            .map(|unit| g.rules.units[unit.kind].ranged_attack_strength());
+            .filter(|unit| unit.owner == pid)
+            .filter_map(|unit| self.breaker_city_attack_strength(g, pid, unit.kind));
         let attack = buildable.chain(fielded).reduce(f64::max)?;
         let defense = g.city_strength(cid);
         let hit = expected_damage(attack, defense);
@@ -361,13 +342,6 @@ impl AdvancedAi {
         }
         let recovery_due = g.players[pid].gold_per_turn < -0.5
             && g.players[pid].gold < 100.0 + 25.0 * g.player_city_ids(pid).len() as f64;
-        // `hopeless-army-yields-the-queue`: a gun for walls nothing we can
-        // field will breach does not take its queue back.
-        let hopeless = if claimed.is_empty() {
-            None
-        } else {
-            self.hopeless_offensive(g, pid, plan)
-        };
         for (cid, item) in claimed {
             let Some(city) = g.cities.get(cid) else {
                 continue;
@@ -400,13 +374,6 @@ impl AdvancedAi {
                         "income {:.1} with {:.0} Gold; an extra wall breaker would add upkeep",
                         g.players[pid].gold_per_turn, g.players[pid].gold);
                 }
-                continue;
-            }
-            if let Some(walls) = &hopeless {
-                think!(self.journal(), Economy, Decision,
-                    "{} leaves its {} to the economy", city.name, Self::plain_item(item);
-                    "hopeless-army-yields-the-queue: {}", walls.describe();
-                    city.pos);
                 continue;
             }
             let city_name = city.name.clone();
@@ -490,16 +457,6 @@ impl AdvancedAi {
                                 .techs
                                 .contains(&crate::name!("masonry"))))
             })?;
-        // `hopeless-army-yields-the-queue`: no gun for walls nothing we can
-        // field will breach. See `advanced/hopeless_army_yields_the_queue.rs`.
-        if let Some(walls) = self.hopeless_offensive(g, pid, plan) {
-            think!(self.journal(), Military, Decision,
-                "Siege of {}: the army yields the queue", target.name;
-                "hopeless-army-yields-the-queue: {}; no gun is reserved, and the land army \
-                 is priced at one garrison a city", walls.describe();
-                target.pos);
-            return None;
-        }
         let defend_before_distant_siege =
             Self::native_duel_needs_home_defense_before_distant_siege(g, pid, plan, target.owner);
         let objective = target.pos;
@@ -514,12 +471,7 @@ impl AdvancedAi {
             let spec = &g.rules.units[g.units[id].kind];
             spec.is_melee_capable() && spec.ranged_strength == 0.0 && spec.bombard_strength == 0.0
         });
-        let siege_cap =
-            if self.siege_train_scales_with_walls && g.city_max_wall_hp(target) >= HEAVY_WALL_HP {
-                HEAVY_WALL_SIEGE_CAP
-            } else {
-                SHORTFALL_SIEGE_CAP
-            };
+        let siege_cap = SHORTFALL_SIEGE_CAP;
         // `breakers-match-the-walls`: the campaign target's walls ask the guns
         // that breach and take it within the train's endurance; the cap and
         // the parallel supply follow that count.
@@ -534,31 +486,7 @@ impl AdvancedAi {
         if self.live_war_economy_requires_recovery(g, pid, &counts) {
             return None;
         }
-        // `breaker-supply-scales`: a high-walled target takes one gun per
-        // hundred wall points, ordered in parallel. Live King
-        // civvis-20261004T083931Z (game 50), dominant at turn 125 (351
-        // production, 1,127 power against at most 225), stood before Lisbon,
-        // Portugal's capital, with walls 200 then 300 from turn 131 to 146,
-        // "holding the capture for a wall-breaker on its way", and stood it
-        // down: the reservation had ordered one Bombard, 17 turns out, while
-        // Artillery was unlocked (diagnosed by -60).
-        let supply_wanted = (g.city_max_wall_hp(target) as usize)
-            .div_ceil(100)
-            .clamp(1, SUPPLY_GUNS_MAX);
-        let supply_short = self.breaker_supply_scales
-            && g.city_max_wall_hp(target) >= SUPPLY_WALL_HP
-            && counts.siege < supply_wanted;
-        // `breaker-supply-scales-2`: the same parallel supply, only for an
-        // original capital Domination needs, without setting aside a
-        // building already under way, and the stronger gun only when it is
-        // nearly as soon. Version 1 measured -9.7 +/- 5.3 pp on the win axis.
-        let supply_v2 = self.breaker_supply_scales_2
-            && target.is_capital
-            && target.original_owner != pid
-            && g.city_max_wall_hp(target) >= SUPPLY_WALL_HP
-            && counts.siege < supply_wanted;
-        let walls_short = matched.is_some_and(|guns| counts.siege < guns);
-        let parallel = supply_short || supply_v2 || walls_short;
+        let parallel = matched.is_some_and(|guns| counts.siege < guns);
         let queued_arrival = if counts.land_siege_power > 0.0
             && !breach_shortfall
             && counts.siege == 1
@@ -608,19 +536,6 @@ impl AdvancedAi {
                 if self.housing_bound_granary_queued(g, cid) {
                     continue;
                 }
-                // `breaker-spares-the-backlog-builder`: the Builder
-                // `backlog-builder-takes-the-queue` set at the head while the
-                // worked backlog still wants it is neither routine nor
-                // displaceable either; otherwise the two writers trade the
-                // queue every turn and the gun always wins it.
-                if self.breaker_spares_the_backlog_builder
-                    && g.cities[&cid]
-                        .queue
-                        .first()
-                        .is_some_and(|item| self.backlog_builder_holds(g, pid, cid, plan, item))
-                {
-                    continue;
-                }
                 // `counterweight-finishes-one-shrine`: the one sanctuary's
                 // Shrine is not a routine building to displace.
                 if self.counterweight_shrine_held(g, pid, cid) {
@@ -636,15 +551,6 @@ impl AdvancedAi {
                     continue;
                 }
                 let city = &g.cities[&cid];
-                // `breaker-supply-scales`: a building already under way, not
-                // a defence, may yield to the gun if the gun arrives soon.
-                let displaceable = supply_short
-                    && matches!(city.queue.first(), Some(Item::Building { building })
-                    if !matches!(
-                        building.as_str(),
-                        "walls" | "medieval_walls" | "renaissance_walls"
-                    ))
-                    && !(city.last_attacked > 0 && g.turn.saturating_sub(city.last_attacked) <= 4);
                 let fresh_routine = match city.queue.as_slice() {
                     [] => false,
                     [queued]
@@ -663,7 +569,7 @@ impl AdvancedAi {
                     }
                     _ => continue,
                 };
-                if !city.queue.is_empty() && !fresh_routine && !displaceable {
+                if !city.queue.is_empty() && !fresh_routine {
                     continue;
                 }
                 let busy = !city.queue.is_empty() && !fresh_routine;
@@ -693,29 +599,13 @@ impl AdvancedAi {
                     candidates.push((fresh_routine || busy, arrival, cid, unit));
                 }
             }
-            // The soonest gun; under `breaker-supply-scales` the strongest,
-            // then the soonest; under `-2` the strongest of those within
-            // SUPPLY_STRENGTH_WINDOW turns of the soonest, then the soonest.
-            let strength = |unit: &Name| g.rules.units[unit].ranged_attack_strength();
+            // The soonest gun.
             let pick = |fresh: bool| -> Option<(f64, u32, Name)> {
                 let bucket: Vec<&(bool, f64, u32, Name)> =
                     candidates.iter().filter(|c| c.0 == fresh).collect();
-                let soonest = bucket.iter().map(|c| c.1).min_by(f64::total_cmp)?;
                 bucket
                     .into_iter()
-                    .filter(|c| {
-                        !supply_v2 || supply_short || c.1 <= soonest + SUPPLY_STRENGTH_WINDOW
-                    })
-                    .min_by(|a, b| {
-                        let by_strength = if supply_short || supply_v2 {
-                            strength(&b.3).total_cmp(&strength(&a.3))
-                        } else {
-                            std::cmp::Ordering::Equal
-                        };
-                        by_strength
-                            .then(a.1.total_cmp(&b.1))
-                            .then((a.2, &a.3).cmp(&(b.2, &b.3)))
-                    })
+                    .min_by(|a, b| a.1.total_cmp(&b.1).then((a.2, &a.3).cmp(&(b.2, &b.3))))
                     .map(|c| (c.1, c.2, c.3))
             };
             let best_idle = pick(false);
@@ -949,11 +839,6 @@ impl AdvancedAi {
             || !spec.siege
             || matches!(spec.domain.as_deref(), Some("sea" | "air"))
         {
-            return false;
-        }
-        // `hopeless-army-yields-the-queue`: no slot opens for a gun against
-        // walls nothing we can field will breach.
-        if self.hopeless_offensive(g, pid, plan).is_some() {
             return false;
         }
         // A full roster of obsolete Catapults is not a modern siege train.

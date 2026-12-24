@@ -51,7 +51,6 @@ fn siege_gap_case() -> (Game, AdvancedAi, StrategicPlan, u32, u32) {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, ai, plan, home, target)
 }
@@ -78,7 +77,7 @@ fn assert_war_strategy_equips_siege(strategy: GrandStrategy) {
         ai.production_value(&g, 0, home, &catapult, &plan, &counts) > 0.0,
         "an active walled siege still needs its first weapon after a strategy change"
     );
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
 }
 
@@ -120,13 +119,13 @@ fn the_first_wall_breaker_outweighs_routine_growth_infrastructure() {
         weapon_value > growth_value,
         "first weapon {weapon_value} must outrank routine growth {growth_value}"
     );
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
     for strategy in [GrandStrategy::Recovery, GrandStrategy::Expansion] {
         g.turn += 1;
         plan.strategy = strategy;
         plan.assessed_turn = g.turn;
-        ai.advanced_production(&mut g, 0, &plan, false);
+        ai.advanced_production(&mut g, 0, &plan);
         assert_eq!(
             g.cities[&home].queue.first(),
             Some(&catapult),
@@ -140,14 +139,14 @@ fn assert_queued_siege_survives_a_targetless_replan(strategy: GrandStrategy) {
     let catapult = Item::Unit {
         unit: crate::name!("catapult"),
     };
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(g.cities[&home].queue.first(), Some(&catapult));
     assert_eq!(g.item_invested_production(home, &catapult), 0.0);
     plan.strategy = strategy;
     plan.target_city = None;
     g.turn += 1;
     plan.assessed_turn = g.turn;
-    ai.advanced_production(&mut g, 0, &plan, false);
+    ai.advanced_production(&mut g, 0, &plan);
     assert_eq!(
         g.cities[&home].queue.first(),
         Some(&catapult),

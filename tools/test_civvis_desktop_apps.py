@@ -402,6 +402,41 @@ class DesktopAppsTests(unittest.TestCase):
             self.assertEqual(artifacts.native_built_at, "2026-08-03T17:08:00Z")
             self.assertEqual(artifacts.wasm_built_at, "2026-08-03T17:09:00Z")
 
+    def test_the_app_is_stamped_with_the_hash_its_supervisor_checks(self):
+        # The supervisor recompiles a promoted engine whose stamp is not its own
+        # hash of the same source, so every input it reads has to move both.
+        script = ROOT / "tools/spectator_supervisor.py"
+        with tempfile.TemporaryDirectory() as held:
+            source = pathlib.Path(held).resolve()
+            (source / "tools").mkdir()
+            shutil.copy2(script, source / "tools/spectator_supervisor.py")
+            spec = importlib.util.spec_from_file_location("supervisor_under_test", script)
+            supervisor = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(supervisor)
+            inputs = desktop.supervisor_runtime_inputs(source)
+            self.assertEqual(inputs, supervisor.RUNTIME_INPUTS)
+            self.assertIn("crates", inputs)
+            with mock.patch.object(supervisor, "SOURCE_ROOT", source):
+                seen = {desktop.runtime_source_snapshot(source)}
+                for name in inputs:
+                    path = source / name
+                    if not path.suffix:
+                        path.mkdir()
+                        path = path / "input"
+                    path.write_text(name, encoding="utf-8")
+                    stamp = desktop.runtime_source_snapshot(source)
+                    self.assertEqual(stamp, supervisor.source_snapshot(), name)
+                    self.assertNotIn(stamp, seen, name)
+                    seen.add(stamp)
+
+    def test_a_supervisor_without_the_list_is_refused(self):
+        with tempfile.TemporaryDirectory() as held:
+            source = pathlib.Path(held)
+            (source / "tools").mkdir()
+            (source / "tools/spectator_supervisor.py").write_text("x = 1\n", encoding="utf-8")
+            with self.assertRaises(desktop.DesktopAppError):
+                desktop.runtime_source_snapshot(source)
+
     def test_listener_verification_waits_for_long_lived_owners(self):
         attached_rust = {"pid": 101, "ppid": 99, "command": "rust"}
         owned_rust = {
@@ -532,6 +567,33 @@ class DesktopAppsTests(unittest.TestCase):
         )
         self.assertIn('channel === "wasm" || channel === "beta"', page)
         self.assertIn('document.title = "CIVVIS · Civ VI Simulator (Wasm)"', page)
+
+    def test_no_app_carries_the_engines_gzip_copy(self):
+        """`beta/publish.sh` writes the engine again in gzip for the site's
+        Worker to serve. `serve.py`, which serves an app, never reads it, so
+        an app is what it was before the copy existed: every other file of
+        the lane, the brotli copies and the bank's own gzip files included.
+        """
+        publish = (ROOT / "beta/publish.sh").read_text(encoding="utf-8")
+        self.assertIn(f'> "$out/{desktop.ENGINE_GZIP_COPY}"', publish)
+        packager = SCRIPT.read_text(encoding="utf-8")
+        self.assertEqual(packager.count("shutil.copytree(artifacts.wasm_site,"), 1)
+        self.assertIn("ignore=shutil.ignore_patterns(ENGINE_GZIP_COPY))", packager)
+        self.assertFalse(
+            desktop.ENGINE_GZIP_COPY in (ROOT / "beta/serve.py").read_text(encoding="utf-8"),
+            "serve.py reads the engine's gzip copy now, so an app needs it",
+        )
+        with tempfile.TemporaryDirectory() as made:
+            lane = pathlib.Path(made) / "site"
+            kept = ("civvis.wasm", "civvis.wasm.br", "index.html", "assets/app.js", "assets/app.js.br",
+                    "assets/openings/1.json.gz", "assets/openings/1.json.br", "test/notes.gz")
+            for name in kept + ("civvis.wasm.gz",):
+                (lane / name).parent.mkdir(parents=True, exist_ok=True)
+                (lane / name).write_bytes(name.encode())
+            copied = pathlib.Path(made) / "copied"
+            shutil.copytree(lane, copied, ignore=shutil.ignore_patterns(desktop.ENGINE_GZIP_COPY))
+            found = sorted(str(path.relative_to(copied)) for path in copied.rglob("*") if path.is_file())
+            self.assertEqual(found, sorted(kept))
 
     def test_viewer_lane_matches_the_publisher(self):
         """The packager must read the lane `beta/publish.sh` actually writes.

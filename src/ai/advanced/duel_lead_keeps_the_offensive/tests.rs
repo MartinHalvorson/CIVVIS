@@ -93,14 +93,10 @@ fn a_third_major_keeps_the_shipped_bar() {
 #[test]
 fn only_majors_count_toward_a_two_civilization_world() {
     let g = Game::new_full(2, 40, 24, 109_120_501, 300, 3, false);
-    assert!(g.players.iter().any(|p| p.is_minor || p.is_barbarian));
+    assert!(g.players.iter().any(|p| !p.is_major()));
     assert!(two_major_world(&g, 0));
     assert!(two_major_world(&g, 1));
-    let minor = g
-        .players
-        .iter()
-        .position(|p| p.is_minor || p.is_barbarian)
-        .unwrap();
+    let minor = g.players.iter().position(|p| !p.is_major()).unwrap();
     assert!(!two_major_world(&g, minor));
 }
 
@@ -127,7 +123,6 @@ fn a_led_duel_is_not_offered_the_early_peace() {
         threatened_city: None,
         desired_cities: 10,
         assessed_turn: g.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     ai.enable_unchosen_war_takes_the_first_peace();

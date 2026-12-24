@@ -28,8 +28,10 @@
 //!
 //! Off, nothing changes.
 
-use super::prey_declaration::PREY_DECLARE_RATIO;
 use super::*;
+
+/// A rival at or under this share of our military power is prey.
+pub(super) const PREY_DECLARE_RATIO: f64 = 0.4;
 
 impl AdvancedAi {
     /// Whether the war with `rival` is kept: the gene is on, the seat plays
@@ -40,7 +42,7 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players
                 .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
             && g.military_power(rival) <= PREY_DECLARE_RATIO * g.military_power(pid)
             && !Self::our_cities_falling(g, pid)

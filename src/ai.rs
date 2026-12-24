@@ -1,5 +1,6 @@
 //! Scripted AIs (mirrors civvis/ai/). BasicAi reads full state (no fog) —
 //! sparring partner, not a fair-play agent.
+pub mod decision_ranker;
 pub mod finishing;
 pub mod player;
 use crate::game::{
@@ -64,9 +65,6 @@ const FRONT_ARRIVAL_MARGIN: u32 = 2;
 /// See `BasicAi::front_weighted_floor`: below this share of its floor the
 /// army is built wherever a queue is free.
 const FRONT_FLOOR_SHARE: f64 = 0.75;
-/// See `BasicAi::front_weighted_floor_2`: how close to the campaign's target
-/// a city must stand to build the floor's unit ahead of its economy.
-const FRONT_NEAR_TILES: i32 = 8;
 
 /// The gates of `BasicAi::pick_item`'s Settler step; see
 /// `BasicAi::settler_gates`.
@@ -219,15 +217,11 @@ pub(crate) const VETERAN_HP_MARGIN_CAP: i32 = 30;
 /// full health and break off early instead of trading down.
 pub(crate) const RANGED_HP_RESERVE: i32 = 20;
 
-/// `game::damage` rolls every blow at `uniform(0.8, 1.2)` around the centre
+/// `game::damage` rolls every blow from 24 to 35 around the centre of 29.5
 /// this controller prices with, so the average is not the number a survival
 /// question wants: a unit that lives through the mean still dies on the good
 /// rolls. `one_shot_recovery` reads the top of the roll instead.
-pub(crate) const COMBAT_ROLL_MAX: f64 = 1.2;
-
-/// The engine's own ceiling on one blow (`game::damage` clamps to it), so a
-/// roll scaled to its top cannot claim more damage than the game can deal.
-const MAX_SINGLE_BLOW: f64 = 100.0;
+pub(crate) const COMBAT_ROLL_MAX: f64 = crate::game::BLOW_HIGH_SHARE;
 
 /// Unlevied city-state forces defend the state and its immediate approaches;
 /// ownership transfers to the Suzerain while levied, so those units naturally
@@ -424,7 +418,7 @@ mod barbarians;
 /// See `ai/builders.rs`.
 mod builders;
 mod campus_buildings;
-mod capital_keeps_its_governor;
+mod campus_sites;
 /// Inside `settle-sooner`: a land explorer's fog goal must border ground a
 /// charted walk reaches. See `ai/charted_fog_goal.rs`.
 mod charted_fog_goal;
@@ -482,9 +476,6 @@ mod retainers_garrison;
 mod retainers_prices_the_coming_garrisons;
 mod scout_first;
 mod scout_inference;
-/// `scout-scout-opening`: the capital's second build is a second Scout.
-/// See `ai/scout_scout.rs`.
-mod scout_scout;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
 mod settlers;
@@ -503,19 +494,19 @@ mod weather_damage_is_not_a_siege;
 mod weights;
 
 mod slinger_first;
-pub use advanced::battle_solver::host_enemy;
 pub use advanced::commitments::{CommitmentCensus, CommitmentLedger};
+pub use advanced::fight_model::host_enemy;
 pub use advanced::victory_portfolio::{
     DevelopmentPhase, PortfolioReport, PortfolioTrace, VictoryEstimate,
 };
 pub use advanced::{
     deployment_treatments, gene, gene_ledger, gene_ledger_rows, host_only_tags, ledger_default_on,
     ledger_verdict, live_tags, repair_tags, repair_tags_on, screenable_genes, AdvancedAi,
-    AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ExpansionCensus, ForceDomain,
-    ForceGroup, ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant,
-    Kind, Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES,
-    LAND_GRAB_CITY_CEILING, LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE,
-    LAND_GRAB_TILES_PER_CITY, PRODUCTION_CITY_TARGET_FLOOR,
+    AirCityAssault, ArmyUpgradeMaterialWant, Axis, BarterSpare, ForceDomain, ForceGroup,
+    ForcePosture, Gene, GeneLedgerApplied, GeneVerdict, GrandStrategy, GunResourceWant, Kind,
+    Measure, StrategicPlan, StrategyCensus, Verdict, VictoryTarget, GENES, LAND_GRAB_CITY_CEILING,
+    LAND_GRAB_CITY_FLOOR, LAND_GRAB_PIPELINE_BASE, LAND_GRAB_TILES_PER_CITY,
+    PRODUCTION_CITY_TARGET_FLOOR,
 };
 pub(crate) use policy_deck::*;
 pub use weights::*;
@@ -583,51 +574,6 @@ pub struct ForceReport {
     pub strength_ratio: f64,
 }
 
-/// Observer-only state for one unified, appointed military campaign.
-///
-/// The controller owns the mutable plan. This report exposes both the current
-/// package and cumulative lifecycle counters so evaluators can distinguish a
-/// plan that formed from one that researched, mobilized, declared, and took
-/// its objective quickly. Nothing in play reads this type.
-#[derive(Clone, Debug, PartialEq)]
-pub struct WarPlanReport {
-    pub enabled: bool,
-    /// Whether appointment and launch use the preregistered selective-v2
-    /// policy. The mutable campaign still lives in the same `WarPlan`.
-    pub selective: bool,
-    /// Whether appointment additionally requires the preregistered v3
-    /// ready-force package and short estimated launch window.
-    pub rapid: bool,
-    pub active: bool,
-    pub phase: Option<&'static str>,
-    pub target_player: Option<usize>,
-    pub objective_city: Option<u32>,
-    pub breakthrough_tech: Option<Name>,
-    pub assault_unit: Option<Name>,
-    pub predecessor: Option<Name>,
-    pub breach_unit: Option<Name>,
-    pub required_bodies: usize,
-    pub ready_bodies: usize,
-    pub staged_bodies: usize,
-    pub breach_ready: bool,
-    pub upgrade_gold_reserved: f64,
-    pub appointed_turn: Option<u32>,
-    pub appointments: u32,
-    pub breakthroughs: u32,
-    pub mobilizations: u32,
-    pub declarations: u32,
-    pub complete_package_declarations: u32,
-    pub objectives_captured: u32,
-    pub objectives_captured_within_ten: u32,
-    pub appointment_to_tech_turns: u32,
-    pub tech_to_declaration_turns: u32,
-    pub declaration_to_capture_turns: u32,
-    pub appointment_to_tech_samples: Vec<u32>,
-    pub tech_to_declaration_samples: Vec<u32>,
-    pub declaration_to_capture_samples: Vec<u32>,
-    pub aborts: BTreeMap<&'static str, u32>,
-}
-
 /// Everything an agent is willing to say about its own medium-term
 /// intentions. The spectator HUD reads this to explain *why* a civilization
 /// is doing what it does instead of only showing the outcome; nothing here
@@ -636,10 +582,6 @@ pub struct WarPlanReport {
 pub struct PlanReport {
     pub strategy: &'static str,
     pub victory_target: Option<&'static str>,
-    /// Whether the plan in force is the ancient-rush treatment. Observer-only:
-    /// evaluators use this to measure treatment exposure, never to choose an
-    /// action.
-    pub rush: bool,
     pub target_player: Option<usize>,
     pub target_city: Option<u32>,
     pub threatened_city: Option<u32>,
@@ -667,9 +609,6 @@ pub struct PlanReport {
     /// the town to the first ask only; the retry is white peace.
     pub peace_asks_city: Vec<usize>,
     pub forces: Vec<ForceReport>,
-    /// The one authority spanning target selection, research, production,
-    /// treasury, staging, declaration, and exploitation.
-    pub war: Option<WarPlanReport>,
 }
 
 /// Work one seat may skip because the answer it would get is close to settled.
@@ -741,8 +680,10 @@ pub trait Ai {
 
     /// Plan this seat's turns on what its civilization can see (`true`), or
     /// on the whole board (`false`). An agent with only one way of planning
-    /// ignores it, which is what the default does: the scripted `BasicAi`
-    /// reads the board either way. Read back with
+    /// ignores it, which is what the default does: the bare `BasicAi` script,
+    /// which plays the city-states and the Barbarians, reads the board either
+    /// way (as a player it is seated in `player::scripted::ScriptedSeat`,
+    /// which does take this). Read back with
     /// [`Ai::uses_player_observation`], for the reason `site_shortcuts`
     /// gives.
     fn set_fog_honest(&mut self, _on: bool) {}
@@ -766,14 +707,6 @@ pub trait Ai {
         None
     }
 
-    /// How often an adaptive Expansion plan reached the Advanced-production
-    /// dispatcher, and what that newly exposed call actually completed. This
-    /// is observer-only telemetry for the default-off expansion experiments;
-    /// agents without the instrument return `None`.
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        None
-    }
-
     /// Write this agent's reasoning into an observer's log.
     ///
     /// Every seat at a watched table is handed a handle on the *same*
@@ -791,6 +724,12 @@ pub trait Ai {
     /// its seat is then given a new agent, as it was before.
     fn fork(&self) -> Option<Box<dyn Ai + Send>> {
         None
+    }
+
+    /// How headless play (`run_game_observed`) keeps city yields across passes
+    /// of this seat's turn.
+    fn kept_yields_mode(&self) -> player::ViewYields {
+        player::ViewYields::Kept
     }
 }
 
@@ -814,10 +753,6 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
         (**self).review_census()
     }
 
-    fn expansion_census(&self) -> Option<ExpansionCensus> {
-        (**self).expansion_census()
-    }
-
     fn attach_journal(&mut self, journal: Journal) {
         (**self).attach_journal(journal);
     }
@@ -836,6 +771,10 @@ impl<T: Ai + ?Sized> Ai for Box<T> {
 
     fn set_fog_honest(&mut self, on: bool) {
         (**self).set_fog_honest(on);
+    }
+
+    fn kept_yields_mode(&self) -> player::ViewYields {
+        (**self).kept_yields_mode()
     }
 }
 
@@ -870,15 +809,59 @@ pub fn run_game_observed<A: Ai>(g: &mut Game, ais: &mut [A], mut observe: impl F
     // in reports and saved games is unchanged.
     g.set_war_ledger(false);
     let mut observed_turn = None;
+    let mut keeping_active = false;
+    let mut auditing_active = false;
     while g.winner.is_none() && g.turn <= g.max_turns {
         if observed_turn != Some(g.turn) {
+            if keeping_active {
+                g.keep_own_yields(false);
+                g.keep_rival_yields(false);
+                keeping_active = false;
+                if auditing_active {
+                    g.audit_rival_yields(false);
+                    auditing_active = false;
+                }
+            }
             observed_turn = Some(g.turn);
             observe(g);
         }
         let pid = g.current;
+        // Keep city yields across passes, replan frames, and non-wrapping
+        // `EndTurn` transitions between consecutive seats whose mode asks for
+        // keeping. `Action::EndTurn` drops the next seat's ticked cities and
+        // preserves untouched rivals when the cross-player watch holds.
+        let mode = ais[pid].kept_yields_mode();
+        let keep = mode != player::ViewYields::Derived;
+        let audit = mode == player::ViewYields::Audited;
+        if keep {
+            if audit != auditing_active {
+                g.audit_rival_yields(audit);
+                auditing_active = audit;
+            }
+            if !keeping_active {
+                g.keep_rival_yields(true);
+                g.keep_own_yields(true);
+                keeping_active = true;
+            }
+        } else if keeping_active {
+            g.keep_own_yields(false);
+            g.keep_rival_yields(false);
+            keeping_active = false;
+            if auditing_active {
+                g.audit_rival_yields(false);
+                auditing_active = false;
+            }
+        }
         ais[pid].take_turn(g, pid);
         if g.winner.is_none() && g.current == pid {
             let _ = g.apply(pid, &Action::EndTurn);
+        }
+    }
+    if keeping_active {
+        g.keep_own_yields(false);
+        g.keep_rival_yields(false);
+        if auditing_active {
+            g.audit_rival_yields(false);
         }
     }
     g.finish_at_turn_limit();
@@ -1163,10 +1146,42 @@ struct AttackEnvelopeCache {
 /// no matter where the tiles came from. The common cached path shares the
 /// engine's already-sorted immutable target buffer; the standalone
 /// constructor keeps enforcing that invariant for every other caller.
-#[derive(Debug, Default, PartialEq, Eq, Clone)]
-pub(crate) struct EnvelopeReach(std::sync::Arc<[Pos]>);
+#[derive(Debug, PartialEq, Eq, Clone)]
+pub(crate) struct EnvelopeReach {
+    tiles: std::sync::Arc<[Pos]>,
+    bounds: (i32, i32, i32, i32),
+}
+
+impl Default for EnvelopeReach {
+    fn default() -> Self {
+        Self {
+            tiles: std::sync::Arc::from([]),
+            bounds: (i32::MAX, i32::MIN, i32::MAX, i32::MIN),
+        }
+    }
+}
 
 impl EnvelopeReach {
+    #[inline]
+    fn compute_bounds(tiles: &[Pos]) -> (i32, i32, i32, i32) {
+        let Some(&first) = tiles.first() else {
+            return (i32::MAX, i32::MIN, i32::MAX, i32::MIN);
+        };
+        let min_q = first.0;
+        let max_q = tiles[tiles.len() - 1].0;
+        let mut min_r = first.1;
+        let mut max_r = first.1;
+        for &(_, r) in &tiles[1..] {
+            if r < min_r {
+                min_r = r;
+            }
+            if r > max_r {
+                max_r = r;
+            }
+        }
+        (min_q, max_q, min_r, max_r)
+    }
+
     /// Adopt a list of struck tiles. `Game::attack_reach_from_flood` already
     /// returns them ascending and distinct, so the common path is the linear
     /// check and no work; an air unit's disk is not ordered, so it is sorted.
@@ -1175,7 +1190,11 @@ impl EnvelopeReach {
             tiles.sort_unstable();
             tiles.dedup();
         }
-        Self(std::sync::Arc::from(tiles))
+        let bounds = Self::compute_bounds(&tiles);
+        Self {
+            tiles: std::sync::Arc::from(tiles),
+            bounds,
+        }
     }
 
     /// Adopt the engine's immutable, ascending-and-distinct raw target list.
@@ -1183,38 +1202,43 @@ impl EnvelopeReach {
     /// result enters `AttackReachFromFlood`; keeping the same allocation here
     /// avoids copying every target just to give it an envelope wrapper.
     fn from_shared_tiles(tiles: std::sync::Arc<[Pos]>) -> Self {
-        Self(tiles)
+        let bounds = Self::compute_bounds(&tiles);
+        Self { tiles, bounds }
     }
 
     #[inline]
     pub(crate) fn contains(&self, position: &Pos) -> bool {
-        // Most retreat candidates are far from most enemies. The sorted
-        // endpoints reject those in two reads. These are the stored axial
-        // coordinates, so even a disk crossing a wrap seam is safe.
-        let tiles = self.0.as_ref();
-        !tiles.is_empty()
-            && tiles[0] <= *position
-            && *position <= tiles[tiles.len() - 1]
-            && tiles.binary_search(position).is_ok()
+        // Most retreat and invalidation queries are far from most enemies.
+        // The inline axial bounding box rejects those without touching the
+        // heap slice, and these are stored axial coordinates so even a disk
+        // crossing a wrap seam is exact.
+        let (min_q, max_q, min_r, max_r) = self.bounds;
+        position.0 >= min_q
+            && position.0 <= max_q
+            && position.1 >= min_r
+            && position.1 <= max_r
+            && self.tiles.binary_search(position).is_ok()
     }
 
+    #[cfg(test)]
     fn len(&self) -> usize {
-        self.0.len()
+        self.tiles.len()
     }
 
     pub(crate) fn iter(&self) -> std::slice::Iter<'_, Pos> {
-        self.0.iter()
+        self.tiles.iter()
+    }
+
+    pub(crate) fn as_slice(&self) -> &[Pos] {
+        &self.tiles
+    }
+
+    pub(crate) fn shared(&self) -> std::sync::Arc<[Pos]> {
+        std::sync::Arc::clone(&self.tiles)
     }
 
     fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    /// The shared allocation itself; `attack_envelope_key_tests` checks a
-    /// cache hit hands back the very same one.
-    #[cfg(test)]
-    fn as_slice(&self) -> &[Pos] {
-        &self.0
+        self.tiles.is_empty()
     }
 }
 
@@ -1222,10 +1246,18 @@ impl EnvelopeReach {
 /// can strike next turn. Shared, so a per-enemy cache hit costs a refcount.
 pub(crate) type AttackEnvelopes = Vec<(u32, std::sync::Arc<EnvelopeReach>)>;
 
+/// See `BasicAi::seen_envelopes_cache`.
+type SeenEnvelopes = (
+    std::sync::Arc<AttackEnvelopes>,
+    std::sync::Arc<crate::world::TileBits>,
+    std::sync::Arc<AttackEnvelopes>,
+);
+
 /// One envelope table and the union of every tile in it, kept together so a
 /// reader can tell whether the union still describes the table it holds. See
 /// [`BasicAi::covered_tiles`]. The union is only ever asked whether it holds
 /// a tile, so it is a hashed set: no sort, no dedup, no binary search.
+#[cfg(test)]
 type CoveredTiles = (
     std::sync::Arc<AttackEnvelopes>,
     std::sync::Arc<crate::fast_map::FastSet<Pos>>,
@@ -1233,12 +1265,35 @@ type CoveredTiles = (
 
 /// The three route priorities used by a recovering unit. They are immutable
 /// while a board and hostile-envelope table are unchanged, so frontier clones
-/// can share one full-map scan instead of repeating it per unit.
-#[derive(Debug, PartialEq, Eq)]
+/// can share one scan instead of repeating it per unit. `neutral_tiles` (which
+/// spans most of the fogged map) is built lazily only when both `cities` and
+/// `friendly_tiles` fail to find a route.
 struct SafeHealingTargets {
     cities: crate::fast_map::FastSet<Pos>,
     friendly_tiles: crate::fast_map::FastSet<Pos>,
-    neutral_tiles: crate::fast_map::FastSet<Pos>,
+    neutral_tiles: std::sync::OnceLock<crate::fast_map::FastSet<Pos>>,
+    blocked_bits: std::sync::OnceLock<crate::world::TileBits>,
+    struck_tiles: crate::fast_map::FastSet<Pos>,
+}
+
+impl std::fmt::Debug for SafeHealingTargets {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SafeHealingTargets")
+            .field("cities", &self.cities)
+            .field("friendly_tiles", &self.friendly_tiles)
+            .field("neutral_tiles", &self.neutral_tiles)
+            .field("blocked_bits_init", &self.blocked_bits.get().is_some())
+            .field("struck_tiles", &self.struck_tiles)
+            .finish()
+    }
+}
+
+impl PartialEq for SafeHealingTargets {
+    fn eq(&self, other: &Self) -> bool {
+        self.cities == other.cities
+            && self.friendly_tiles == other.friendly_tiles
+            && self.struck_tiles == other.struck_tiles
+    }
 }
 
 /// A cache slot that a clone does NOT inherit.
@@ -1300,7 +1355,8 @@ struct EnemyEnvelope {
     sensitive: EnvelopeReach,
     /// The disk a written tile must fall inside to be able to change this
     /// envelope: centred on the unit, out to its farthest flood tile plus its
-    /// attack range. `None` when its flood was empty (a unit locked in place
+    /// attack range and one more tile, where the second ring of `sensitive`
+    /// lies. `None` when its flood was empty (a unit locked in place
     /// this turn), so every write is taken to touch it. See
     /// [`BasicAi::envelope_board_change`].
     sight: Option<(Pos, i32)>,
@@ -1370,7 +1426,15 @@ struct EnvelopeBoard {
     /// growth wrote tiles at nearly every turn's start, which hid this; once
     /// tile writes were reported by position, entries outlived the turn and
     /// a reach grown by its owner's new movement was read stale.
-    stamp: (u64, u64, u32, usize),
+    ///
+    /// ★ The last field is what every owner knows
+    /// ([`BasicAi::envelope_knowledge_fold`]). The seat-turn holds that still
+    /// on one board, not between two boards with the same tiles and units: a
+    /// fog-honest decision view models a rival's trees for itself, and a
+    /// store kept where a city-state knew Shipbuilding was read on a view
+    /// that gave it no technology (`CIVVIS_DANGER_FIELD_AUDIT`, 8-player
+    /// Deity, turn 126).
+    stamp: (u64, u64, u32, usize, u64),
     /// Where the map's write history stood ([`crate::world::TileGrid::write_chain`]).
     /// The tiles written since are reported by position; a history that
     /// cannot be followed back here is "everything changed".
@@ -1403,6 +1467,10 @@ struct EnvelopeBoard {
     /// `HashMap` and the diff hashed each id twice, once to build the new
     /// board and once to look the old one up.
     units: Vec<(u32, EnvelopeUnit)>,
+    /// The full-roster fold (`envelope_units_fold(g, None)`) for `units`, when
+    /// known. Matches field-for-field with `EnvelopeUnit`, letting a map-only
+    /// write skip walking every unit in the world when no unit changed.
+    units_fold: Option<u64>,
     /// The seat whose own inert units' changes this board has left out of a
     /// delta since every change was last reported, if any. See
     /// [`BasicAi::envelope_board_change`]: what an inert unit cannot touch is
@@ -1430,11 +1498,6 @@ struct EnvelopeChange {
 /// `parity-upgrades-before-it-buys` (both versions): a unit this many eras or
 /// more behind the world era is obsolete to buy.
 pub(crate) const OBSOLETE_BUY_ERAS_BEHIND: usize = 2;
-
-/// `parity-upgrades-before-it-buys-3`: a unit this many eras or more behind
-/// the newest technology we know is obsolete to buy. Three, not two: a Science
-/// beeline reaches one high-era technology long before the rest of the tree.
-pub(crate) const OBSOLETE_BUY_TECH_ERAS_BEHIND: usize = 3;
 
 #[derive(Clone)]
 pub struct BasicAi {
@@ -1524,6 +1587,13 @@ pub struct BasicAi {
     /// cannot spend the defender money on a Market in the city being shelled
     /// (run civvis-20260827T113726Z, t162). 0.0 everywhere else.
     pub(crate) reserve_floor: f64,
+    /// `besieged-capital-holds-the-chest`: while set, `spend_gold` keeps its
+    /// barbarian-gap and wartime military purchases and buys no Builder,
+    /// Trader, Settler, building or tile, and the worked backlog buys no
+    /// Builder. The deployed controller sets it from its siege reading
+    /// through the baseline buyer's call, and clears it after. `false`
+    /// everywhere else. See `advanced/besieged_capital_holds_the_chest.rs`.
+    pub(crate) civil_purchases_held: bool,
     /// Preserve pre-repair defender buying only in the frozen advanced_v1 control.
     legacy_defender_purchases: bool,
     /// `gold-unit-buys-read-the-host-quote`: `buy_gold_unit` (the Builder,
@@ -1535,14 +1605,6 @@ pub struct BasicAi {
     pub(crate) gold_unit_buys_read_the_host_quote: bool,
     /// Scale each district family by how much of the empire still lacks it.
     pub(crate) district_coverage: bool,
-    /// Version 2 of `district_coverage`: the same coverage term with a
-    /// deeper floor — a family every city holds falls to a quarter of its
-    /// bred weight, not half. Version 1's record is a score-share gain (z
-    /// +2.2 on the 08-24 screen) with no win column, so the lever is pushed
-    /// further in the direction that paid; a probe of the opposite direction
-    /// (queued districts counted as held) lost share. Implies version 1; its
-    /// enable turns version 1 off. Opt-in gene `district-coverage-2`.
-    pub(crate) district_coverage_2: bool,
     /// Break a production COST TIE by which great-work slots can actually be filled.
     pub(crate) slot_kind_tiebreak: bool,
     pursue_religion: bool,
@@ -1595,21 +1657,11 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene
     /// `prophet-race-takes-a-district-slot`.
     pub(crate) prophet_race_takes_a_district_slot: bool,
-    /// Version 2 of the gene above: the race's Holy Site goes to the city
-    /// that builds it soonest (`race_site_city`), ahead of that city's
-    /// campus-first step, and no other city's Campus or Theater slot is
-    /// taken for it. Live King civvis-20261005T035848Z (game 97): version 1
-    /// opened the site in Barinas at turn 32, 54 production at 3.6 a turn
-    /// (about 15 turns), and all three religions were founded without us;
-    /// the Cree won on Religion at 135 with 560 of our Faith unspent.
-    pub(crate) prophet_race_takes_a_district_slot_2: bool,
     /// `bleeding-capital-loyalty` (AdvancedAi): the Loyalty emergency takes
     /// Victor, who establishes in three turns, ahead of an unassigned
     /// five-turn Governor when the city's runway is under
     /// [`VICTOR_SHORT_RUNWAY_TURNS`].
     pub(crate) victor_first_for_a_short_runway: bool,
-    /// Opt-in: an original capital keeps a Governor needed for its Loyalty.
-    pub(crate) capital_keeps_its_governor: bool,
     /// Build a building that MAKES SCIENCE before one that does not.
     ///
     /// Buildings are picked cheapest-first, and that order is deliberate policy
@@ -1625,40 +1677,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `science-building-first`.
     pub(crate) science_building_first: bool,
-    /// A city grown to its housing builds its Granary, then its Aqueduct,
-    /// ahead of another Builder, the Monument, every district and every later
-    /// building. Housing caps growth: a city at its housing grows at a quarter
-    /// speed, one short at half. On King civvis-20261001T003717Z, 89% of the
-    /// city-turns from turn 40 to 150 were housing-bound (55% at the cap) and
-    /// 88% were bound without a Granary. Pottery came at turn 12, yet not one
-    /// of nine cities had a Granary at turn 127, and none had an Aqueduct.
-    /// Seven of nine cities sat at 2 to 7 population while the rivals' cores
-    /// reached 13, and science trailed 46 against 93 to 143. This governor
-    /// reaches a Granary only after every district a city still lacks, which
-    /// a growing city never runs out of.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `first-granary-reserve-3`.
-    pub(crate) housing_reserve: bool,
-    /// A city's first Campus ahead of its Harbor in this governor. The
-    /// coastal block below asked every coastal city for a Harbor before any
-    /// specialty district, and the four-player Tiny Pangaea is mostly coast:
-    /// live King Gran Colombia started ZERO Campuses between turns 20 and 65
-    /// in two of three games (first Campus turn 86 after seven Harbors in
-    /// 2026-10-01T030914Z), and science fell from parity at turn 40 to a third
-    /// of the best rival's by turn 65 in every game but the one that opened a
-    /// Campus at turn 43.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor`.
-    pub(crate) campus_before_harbor: bool,
-    /// The capital's first Campus before its next Settler, once the empire
-    /// holds three cities. The capital is the settler pump of the land grab:
-    /// on live King Gran Colombia it trained eight Settlers between turns 6
-    /// and 57 (2026-10-01T053931Z) and sat at population 2-3 with no Campus
-    /// until turn 66 (none by turn 75 in T050754Z), while science trailed
-    /// 15 against 56 at turn 60.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-harbor-2`.
-    pub(crate) capital_campus_first: bool,
     /// A city's Monument ahead of the military floor and the Settler step.
     /// In the opening book the capital's Monument is its second build
     /// (`ai/monument_opens_the_city.rs`); past the book this governor's step
@@ -1701,25 +1719,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `builder-before-the-army-2`.
     pub(crate) builder_before_the_army_2: bool,
-    /// `builder_before_the_army_2`, and past that first Builder a quota of
-    /// one Builder per three worked tiles that stand unimproved but could
-    /// take an improvement, at most one per two cities. The extra Builders
-    /// come behind the Campus step and never while this city's Settler step
-    /// is due (`settler_due`), so they displace only the military floor.
-    ///
-    /// Live King games since version 2 was armed (2026-10-03T131343Z on, 10
-    /// games) worked 11.1 unimproved land tiles against 6.4 improved at t60
-    /// and 20.7 against 14.5 at t100 — ten of them hills a Mine pays two
-    /// Production on after Apprenticeship — with 1.6 build charges on the map
-    /// across t41-80 and none at all on 32% of those turns. ~95% of the
-    /// seat's production comes from worked tiles.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `builder-before-the-army-3`.
-    pub(crate) builder_before_the_army_3: bool,
-    /// `builders-before-the-lent-floor`: above the genome's own army floor,
-    /// a unit for a Domination war's lent margin waits for the Builder
-    /// backlog. Set from `AdvancedAi`.
-    pub(crate) builders_before_the_lent_floor: bool,
     /// `best_military` credits the civilization's own unique unit with
     /// `UNIQUE_UNIT_POWER_CREDIT` strength for the abilities its strength
     /// column omits — the Llanero's adjacency bonus and Gran Colombia's
@@ -1732,46 +1731,8 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `unique-unit-preference`.
     pub(crate) unique_unit_preference: bool,
-    /// A city's first Campus, then its Library (`first_campus_item`,
-    /// `campus_library_item`: each buildable here within
-    /// `FIRST_CAMPUS_MAX_TURNS`), ahead of the Monument, the capital Settler
-    /// and the military floor, once the empire holds three cities and while
-    /// fewer than one city in two is already building either. Stock
-    /// reaches its Campus after the floor, and `campus-before-harbor` only
-    /// ahead of the Harbor: live King 2026-10-03T103619Z, with Builders
-    /// restored, still had 5 of its 6 cities without a Campus from t70 to
-    /// t120. Districts took 0% of production in t61-90 and 8% in t91-120,
-    /// against 31-35% for soldiers under a floor of 12-16, while our power
-    /// stood at 252-370 against the strongest rival's 161-182. Science at
-    /// t100 was 21.6 against the top rival's 69.7.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army`.
-    pub(crate) campus_before_the_army: bool,
-    /// `campus_before_the_army`'s Campus and Library behind the Monument and
-    /// the capital Settler, and never while this city's Settler step would
-    /// train a Settler (`settler_due`), so they displace only the military
-    /// floor and what follows it. Version 1 stood ahead of all three. Live
-    /// King 2026-10-03T113755Z, its first game, held 3 cities from t42 to
-    /// t100 against a target of 10, with its first Settler at t88, while
-    /// Campuses, Libraries, Theaters, Builders and ships took the queues. 16 domination pairs
-    /// (seeds 37150000) bought +1.44 techs at t100 (z +2.98) and +1.0
-    /// Library (z +3.30), and paid 4.8 citizens (z -3.19), 0.62 civics
-    /// (z -2.82) and 5.8 Culture (z -2.33): the culture and civics
-    /// `monument-first` buys, and the capital's walkers.
-    ///
     /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army-2`.
     pub(crate) campus_before_the_army_2: bool,
-    /// `campus_before_the_army_2`, on past the Library to the University and
-    /// the Research Lab (each, with its civilization's replacement, within
-    /// `FIRST_CAMPUS_MAX_TURNS`). Live King 2026-10-03T131343Z, the first game
-    /// with version 2, held a Campus and a Library in all 10 cities at t150
-    /// and a University in 4 of them; 5 Universities and 1 Research Lab at
-    /// t200, while those cities trained Artillery, Spies and Builders. It
-    /// lost a Technology victory at t238, the leader's Science going from
-    /// 207 to 416 between t175 and t200 against our 148 and 166.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `campus-before-the-army-3`.
-    pub(crate) campus_before_the_army_3: bool,
     /// The navy step (`naval < desired_navy`) waits while this city's
     /// Settler step would train a Settler (`settler_due`). It stands ahead of
     /// the Settler step, so at three cities against a target of ten live King
@@ -1782,19 +1743,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `settler-before-the-navy`.
     pub(crate) settler_before_the_navy: bool,
-    /// `housing_reserve_item` (a city within one of its housing: its Granary,
-    /// else its Aqueduct within `FIRST_CAMPUS_MAX_TURNS`) ahead of the
-    /// military floor, behind the Monument and the capital Settler, and never
-    /// while the city is due a Settler. `first-granary-reserve-3` arms the
-    /// stock step, which comes after the floor and the Settler, and the
-    /// Advanced reserve ahead of the strategic scorer, which a delegated live
-    /// seat never runs. Live King at t100: 2026-10-03T155014Z had 5 of 6
-    /// cities at their housing and no Granary; 164758Z 3 of 9 with 3
-    /// Granaries; 135713Z 4 of 10 with 1. Our cities held 4-5 citizens
-    /// against the rivals' 7-9.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `granary-before-the-army`.
-    pub(crate) granary_before_the_army: bool,
     /// The military floor's unit is built where it reaches the campaign's
     /// target soonest: a city skips the floor while another city of ours that
     /// can build the same unit would put it at `front_objective` at least
@@ -1812,23 +1760,8 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `front-weighted-floor`.
     pub(crate) front_weighted_floor: bool,
-    /// While the military floor is unmet, a city within
-    /// `FRONT_NEAR_TILES` of the campaign's target whose arrival (build plus
-    /// walk) is within `FRONT_ARRIVAL_MARGIN` of the best city's builds the
-    /// floor's unit ahead of the Granary and Campus steps; cities farther out
-    /// keep their order, so the army is never built slower. Version 1 only
-    /// stopped far cities, and only while the army held three quarters of its
-    /// floor: live King 2026-10-04T235724Z ran at 7-15 units against a lent
-    /// floor of 18-30, so it never bound (74% of the siege army still built
-    /// more than 12 tiles out). The near cities are the ones to move: in
-    /// 160213Z they spent about three quarters of their siege turns on
-    /// buildings and districts while the floor stood unmet.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `front-weighted-floor-2`.
-    pub(crate) front_weighted_floor_2: bool,
     /// The campaign's target city, set by `AdvancedAi` for
-    /// `front_weighted_floor` and `front_weighted_floor_2`; `None` with both
-    /// off or no target.
+    /// `front_weighted_floor`; `None` with it off or no target.
     pub(crate) front_objective: Option<Pos>,
     /// `live_great_person_activation_resume_item` does not take a city whose
     /// queue head is a district already holding production: the district
@@ -1853,8 +1786,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the HostOnly gene `activation-keeps-its-building`.
     pub(crate) activation_keeps_its_building: bool,
-    /// Native activation opt-in: an empty Museum needs a digger, not another Museum.
-    pub(crate) artifact_before_more_museums: bool,
     /// `stranded-scientist-frees-the-queue`: no activation path is built or
     /// resumed for a held Great Scientist that our own production cannot
     /// serve. Margaret Mead activates only on a FOREIGN Campus, so a Campus of
@@ -2013,25 +1944,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army`.
     pub(crate) industry_before_the_army: bool,
-    /// `industry_before_the_army`, keeping a slot for the Theater and the
-    /// treasury: a city opens its zone only while it holds a Theater Square
-    /// or has two free specialty slots, and the whole chain waits while the
-    /// empire nets under `INDUSTRY_MIN_GOLD_PER_TURN`. Version 1 over 22
-    /// domination pairs (seeds 37150000) bought +302 production by t150
-    /// (z +2.8) and +1.2 Workshops, and paid 2.2 Gold a turn at t120
-    /// (z -2.6), 3.9 more bankrupt turns and 2.3 Culture at t150, with
-    /// rivals' Culture victories 12 of 22 against 6.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army-2`.
-    pub(crate) industry_before_the_army_2: bool,
-    /// `industry_before_the_army_2`, only while the standing army already
-    /// meets its floor (`military >= military_floor`): the chain then takes
-    /// the builds the floor would leave to Builders, Traders, Harbors and the
-    /// district list, never a soldier. Version 2 over 32 domination pairs
-    /// (seeds 37150000) bought +70 production by t120 (z +3.7) and still
-    /// turned 5 rival Science wins into earlier Culture wins (none the other
-    /// way), the thinner wartime army leaving the culture leader unpressed.
-    ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-before-the-army-3`.
     pub(crate) industry_before_the_army_3: bool,
     /// `industry-in-the-district-list`: the Industrial Zone joins the
@@ -2050,20 +1962,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `industry-in-the-district-list`.
     pub(crate) industry_in_the_district_list: bool,
-    /// `plaza-in-the-district-list`: the empire's first Government Plaza at
-    /// the front of the capital's district list, then the Plaza's Warlord's
-    /// Throne and Grand Master's Chapel ahead of the Harbor. The delegated
-    /// governor's list was the Campus, Commercial Hub, Holy Site and Theater
-    /// only, so the cities it builds for never opened a Plaza: 7 of 30 live
-    /// runs (October 5) built one, the earliest at turn 81 and most after
-    /// 159, against a district buildable from turns 27-40 at 30 production.
-    /// Without it there is no Grand Master's Chapel, the one building that
-    /// lets Faith buy land units (`faith_purchase_land_units`), and those runs
-    /// ended on 960-3,590 unspent Faith. See `plaza_wanted_here` and
-    /// `plaza_building_item`.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `plaza-in-the-district-list`.
-    pub(crate) plaza_in_the_district_list: bool,
     /// `kristina-builds-the-bibliotheque`: on Sweden's seat the Government
     /// Plaza's tier buildings are the Ancestral Hall, then the Queen's
     /// Bibliotheque, and the Plaza itself waits neither for a Prophet race
@@ -2118,33 +2016,12 @@ pub struct BasicAi {
     /// Set from `AdvancedAi` by the opt-in gene
     /// `industrial-zone-in-the-producers`.
     pub(crate) industrial_zone_in_the_producers: bool,
-    /// A standing district's first building before the city opens another
-    /// district. This governor tried every district the city still lacked
-    /// before any building, so a district stood without the building that
-    /// makes it pay until the city ran out of district slots. Live King
-    /// 2026-10-01/02, turn 100: 15 of 45 Campuses without a Library, 13 of
-    /// 19 Commercial Hubs without a Market, 4 of 4 Industrial Zones without
-    /// a Workshop; turn 120: 23 of 41 Hubs, 8 of 13 Entertainment Complexes
-    /// without an Arena. Science per citizen trailed about 0.9 against the
-    /// rivals' 2.0.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first`.
-    pub(crate) district_buildings_first: bool,
-    /// The capital's Library ahead of its next Settler once it holds a
-    /// Campus, at the slot `capital_campus_first` gives the Campus itself.
-    /// `campus-before-harbor-2` opens the capital's Campus there, but its
-    /// Library then waited behind the military floor, the Settlers and every
-    /// district the city lacked: live King 2026-10-03T040354Z, the best game
-    /// of the series, held 7 Campuses and 2 Libraries at turn 100.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `district-buildings-first-2`.
-    pub(crate) capital_library_first: bool,
     /// A city whose standing Campus can build its next building -- the
     /// Library, else the University, else the Research Lab, each within
     /// `campus_buildings::CAMPUS_BUILDING_MAX_TURNS` -- builds it before the
     /// city opens another district or takes an ordinary building or a
-    /// repeatable project: the step stands just ahead of
-    /// `district-buildings-first`, the Harbor and the district list, behind
+    /// repeatable project: the step stands just ahead of the Harbor and the
+    /// district list, behind
     /// the military floor and every step above it (local defence, the
     /// housing Granary, the Prophet race's Holy Site, the industrial hub),
     /// the Settler step, the housing reserve, the Builders, the Trader, the
@@ -2173,23 +2050,6 @@ pub struct BasicAi {
     ///
     /// Set from `AdvancedAi` by the opt-in gene `nuclear-goal-needs-a-launcher`.
     pub(crate) nuclear_goal_needs_a_launcher: bool,
-    /// A Theater Square ahead of the Harbor and every other district while
-    /// the empire's Culture trails the strongest rival's, until half the
-    /// cities hold one. Culture buys the civics a government and its policy
-    /// slots wait on, and it is one bar of the culture-victory defense: a
-    /// seat's domestic Tourists are its lifetime Culture over 100
-    /// (`Game::domestic_tourists`), and a rival wins once its foreign
-    /// Tourists outnumber the highest domestic count among the others
-    /// (`Game::check_culture_victory`). Culture was the commonest live King
-    /// loss (17 of 31 in late September); in 2026-09-30T221624Z ours was that
-    /// highest count (53) when Byzantium won at 51 and climbing. Our Culture
-    /// ran a third to a half of the strongest rival's through the 14 live
-    /// games of 2026-10-01/02, which built one Theater Square between them:
-    /// `theater_square` is the last `DISTRICT_PRIORITY` family in every bred
-    /// genome, so a city reaches it only after the other three.
-    ///
-    /// Set from `AdvancedAi` by the opt-in gene `culture-defense-theater`.
-    pub(crate) culture_defense_theater: bool,
     /// The genome's own `mil_per_city` while `AdvancedAi::delegated_cities`
     /// has lent this governor a Domination war's higher army target, `None`
     /// otherwise. Below the genome's own floor every city still builds the
@@ -2206,11 +2066,6 @@ pub struct BasicAi {
     /// build a Spaceport or launch project. The King Gran Colombia game won
     /// by Science at turn 229 while its public plan remained Conquest.
     pub(crate) exclude_space_race: bool,
-    /// Lent every turn by an AdvancedAi seat with
-    /// `domination-spends-the-stock`: the delegated governor's combined-arms
-    /// pick takes a melee unit priced in a strategic resource whenever a city
-    /// can start one. See `BasicAi::priced_melee_ready`.
-    pub(crate) prefers_priced_melee: bool,
     /// Set every turn by an AdvancedAi seat assigned the Diplomatic lane
     /// (`diplomatic_lane_refuses_fossil_power`): the baseline governor builds
     /// no Coal or Oil Power Plant. Under the live `lane-delegates-production-2`
@@ -2436,10 +2291,6 @@ pub struct BasicAi {
     /// The wartime second-eye exception is unchanged. Opt-in gene
     /// `naval-recon-3`.
     pub(crate) naval_recon_3: bool,
-    /// When the capital's landmass is nearly full, chart water toward known
-    /// foreign landfalls rather than treating every coast as interchangeable.
-    /// Opt-in gene `island-exploration`.
-    pub(crate) island_exploration: bool,
     /// While a living major is unmet or unlocated, or a city-state is unmet,
     /// keep the one queued sea scout against the governor's rescoring, route
     /// ships toward foreign landfall, and prefer the faster hull. Opt-in gene
@@ -2509,10 +2360,6 @@ pub struct BasicAi {
     /// onto an enemy without the attack modifier, so the capture now crosses
     /// as the `CAPTURE` verb (see `civvis_orders::translate`).
     pub(crate) barbarian_settler_capture: bool,
-    /// Rank loyalty emergencies by TURNS TO FLIP rather than by level. Off for
-    /// the frozen native controllers, enabled by the Civilization VI bridge.
-    /// See `loyalty_emergency`.
-    loyalty_rate_alarm: bool,
     /// `culture-keeps-pingala-home`: set each turn by `AdvancedAi` on a
     /// Culture seat with the gene on. A seated Pingala answers a Loyalty
     /// emergency only in a city flipping within this many turns. `None`
@@ -2571,14 +2418,6 @@ pub struct BasicAi {
     /// `promoted_policy_envoy`; `advanced_unscreened_candidates` in
     /// `src/elo.rs` is the withholding twin that keeps the axis measurable.
     pub(crate) legal_tactical_candidates: bool,
-    /// Let a controller retain one unit's campaign objective, dangerous
-    /// approaches, and a short retreat commitment across turns.
-    ///
-    /// Off for Basic and the frozen `advanced_v1` anchor, and since 2026-08-14
-    /// off for production Advanced too (the war-half removal; see
-    /// `AdvancedAi::promoted_policy_envoy`). Evaluator arms opt in through
-    /// `AdvancedAi::enable_unit_objective_memory`.
-    unit_objective_memory: bool,
     /// Evacuate a unit when the exact attacks the enemy can make next turn
     /// are lethal, and use those same envelopes to choose recovery ground.
     ///
@@ -2598,20 +2437,6 @@ pub struct BasicAi {
     /// nearly kill it on and keeps shooting from the next one. Only the
     /// lethal-pool test — the withdrawal line stays `one_shot_recovery`'s.
     pub(crate) ranged_hp_reserve: bool,
-    /// A unit one enemy blow from death withdraws to safe healing ground, and
-    /// leaves that ground again the moment an enemy can strike it.
-    ///
-    /// `withdraw_hp` is a constant, and a constant cannot know how hard the
-    /// thing across the river hits. This reads the board instead: the largest
-    /// single blow anything visible could land on this unit where it stands,
-    /// at the top of the engine's damage roll, is the hit point total at which
-    /// it must be somewhere else. It rides on the same envelopes
-    /// `precise_evacuation` already computes, and pairs with it — with that
-    /// protection off, the fetch below is a fresh flow field per unit.
-    ///
-    /// Off by default and listed in `PRODUCTION_OPT_INS`, so it is measurable
-    /// natively before any promotion question is asked.
-    one_shot_recovery: bool,
     w: Weights,
     book_pos: usize, // opening-book progress (capital builds played so far)
     /// The opening book's Settler slot, held back because the capital was
@@ -2628,11 +2453,11 @@ pub struct BasicAi {
     /// Frontier posts are identical for military units in the same movement
     /// domain. Reuse the scan for the rest of this player's turn instead of
     /// walking the whole map once per idle unit.
-    patrol_posts: HashMap<String, Vec<Pos>>,
+    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
     /// Parallel unit snapshots can be primed before they are cloned. Keep
     /// those primed scans separate by full traversal class so a Scout that can
     /// embark does not change the post list used by a land-only unit.
-    patrol_posts_by_class: HashMap<(String, TraversalClass), Vec<Pos>>,
+    patrol_posts_by_class: std::sync::Arc<HashMap<(String, TraversalClass), Vec<Pos>>>,
     /// Colonies, especially overseas ones, need a fixed destination. Re-scoring
     /// only a short local radius each step strands settlers on shorelines and
     /// can make them reverse course after embarking.
@@ -2659,11 +2484,18 @@ pub struct BasicAi {
     /// Per enemy, its last envelope. Consulted only when the board key missed,
     /// and reused when [`Self::envelope_board_change`] says nothing inside that
     /// enemy's radius moved. See [`EnemyEnvelope`].
-    enemy_envelope_cache: std::sync::Arc<std::sync::Mutex<HashMap<u32, EnemyEnvelope>>>,
+    enemy_envelope_cache:
+        std::sync::Arc<std::sync::Mutex<crate::fast_map::FastMap<u32, EnemyEnvelope>>>,
     /// The board those envelopes were measured against. See [`EnvelopeBoard`].
     envelope_board: std::sync::Arc<std::sync::Mutex<Option<EnvelopeBoard>>>,
+    /// The envelope table a fog-honest seat reads: the full table, the vision
+    /// frame it was filtered against, and what that frame sees of it. Keyed
+    /// by both `Arc`s' identity, which the slot holds alive. See
+    /// [`Self::enemy_attack_envelopes`].
+    seen_envelopes_cache: std::sync::Arc<std::sync::Mutex<Option<SeenEnvelopes>>>,
     /// Every tile any hostile envelope covers, unioned once and kept against
     /// the exact envelope table it was built from. See [`Self::covered_tiles`].
+    #[cfg(test)]
     covered_tiles_cache: std::sync::Arc<std::sync::Mutex<Option<CoveredTiles>>>,
     /// Safe recovery destinations, reused across this seat's own recovering
     /// units while the board state and hostile-envelope table stay identical.
@@ -2816,13 +2648,6 @@ pub struct BasicAi {
     /// has not been hit. See `holy_site_holds_the_opening_defense` in
     /// `ai/barbarians.rs`. Opt-in gene, off by default.
     pub(crate) opening_defense_spares_the_holy_site: bool,
-    /// Version two preserves every wonder pocket V1 would scout, but among
-    /// goals no more than one tile beyond V1's nearest it picks the tile that
-    /// reveals the most of the pocket. It therefore buys information without
-    /// turning the local errand into a longer expedition. Opt-in gene
-    /// `wonder-ring-recon-2`; see `wonder_ring_goal_2` in
-    /// `advanced/wonder_sites.rs`.
-    pub(crate) wonder_ring_recon_2: bool,
     /// Walk an exploring unit onto a tribal village it can see and reach this
     /// turn before it marches past toward fog. A village is an economy prize
     /// (techs, boosts, builders, envoys, era score) that rivals consume first
@@ -2836,13 +2661,6 @@ pub struct BasicAi {
     /// left it for a rival. Production Advanced turns this on; Basic and the
     /// frozen `advanced_v1` anchor keep the historical rule.
     pub(crate) village_seeking: bool,
-    /// A barbarian raider on water counts toward `major_naval_war`, so the
-    /// wartime second eye arrives during exactly the raid that sinks a lone
-    /// explorer — the `desired_navy` test always counted barbarians, this arm
-    /// did not. The dedicated barbarian response already matches responders by
-    /// domain, so it needs no toggle. Entrant `advanced_sea_answers`; off in
-    /// production pending its screen.
-    pub(crate) sea_answers: bool,
     /// Deliberate camp clearing as a peacetime errand. The stock native
     /// controller has no longer-range camp errand, so every camp's 50-gold bounty,
     /// its Ancient–Medieval era score, and its Military Tradition / Bronze
@@ -2903,17 +2721,6 @@ pub struct BasicAi {
     /// is the fallback if the sharper one is refused. Opt-in gene
     /// `deals-at-the-ceiling`.
     pub(crate) deals_at_the_ceiling: bool,
-    /// ★★ ONE-WAY PASSAGE RODE FREE ON EVERY FRIENDSHIP ASK. Both alliance
-    /// proposals bundled `open_borders` once Early Empire was in, and
-    /// `do_accept_deal` grants borders from the proposer to the recipient —
-    /// so every friendship or alliance ask handed out passage through the
-    /// whole empire, priced at 9–33 Gold by our own book and the tourism
-    /// vector `audit.rs` names as a gift, for nothing in return; a
-    /// counterparty that wants a friendship accepts it without the rider.
-    /// With this on, proposals carry no Open Borders; passage is sold
-    /// through the quote lane like any other asset. Opt-in gene
-    /// `no-free-passage`.
-    pub(crate) no_free_passage: bool,
     /// ★★★★★ WE DO NOT LOSE THE FIGHTS. WE DO NOT TAKE ENOUGH OF THEM.
     ///
     /// MEASURED across every live run since the melee bridge was repaired
@@ -2979,40 +2786,12 @@ pub struct BasicAi {
     /// priced by the advanced command phase instead. Set each turn by
     /// `AdvancedAi` only while its command phase runs; false everywhere else.
     pub(crate) city_strikes_left_to_the_planner: bool,
-    /// `siege-preempts-the-queue`: a raider on a city's doorstep is answered
-    /// with a body before anything else is built, bought when no defender
-    /// exists, and a recon unit is not a defender. Read by
-    /// `barbarian_local_defenders_for_controller` here and by
-    /// `AdvancedAi::siege_preemption_item` (`advanced/siege_response.rs`).
-    pub(crate) siege_preempts_the_queue: bool,
     pub(crate) adjacent_camp_clear: bool,
-    /// Leave a barbarian camp standing when it is a neighbour's problem
-    /// more than ours: a living major we are not allied with has a city
-    /// strictly nearer the camp than any of ours, and the camp is outside
-    /// our own worked ring. Every deliberate clear consults
-    /// `camp_is_a_neighbours_problem`; raiders that reach home are still
-    /// answered. Opt-in gene `enemy-of-my-enemy`; see
-    /// `advanced/enemy_of_my_enemy.rs`.
-    pub(crate) enemy_of_my_enemy: bool,
     /// The camp errand prefers the exact Barbarian Outpost a city-state's
     /// quest named — the only one whose clearing pays its Envoy — over a
     /// nearer unnamed camp, and reaches further out for it. Opt-in gene
     /// `quest-camp-errand`; see `advanced/city_state_quests.rs`.
     pub(crate) quest_camp_errand: bool,
-    /// Claim the ground between us and the nearest neighbours first while
-    /// the army can hold it, waive the border provocation there, and wall
-    /// and garrison the frontier cities. The flag lives here because the
-    /// peacetime garrison (`garrison_assignments`) is this
-    /// controller's. Opt-in gene `contested-land-first`; see
-    /// `advanced/contested_land.rs`.
-    pub(crate) contested_land_first: bool,
-    /// Price a strike with the two strengths the engine will resolve it
-    /// with (`melee_exchange_strengths` / `ranged_strike_strengths`) rather
-    /// than bare combat strength, so matchup, flanking, support, ground and
-    /// the river reach the exchange evaluation. The flag lives here because
-    /// `exchange_score` does. Opt-in gene `exchange-is-the-engines`; see
-    /// `advanced/engine_pricing.rs`.
-    pub(crate) exchange_is_the_engines: bool,
     /// Price the defender on the tile it is being asked about rather than
     /// the one it stands on, with that tile's own defence — the reading
     /// `incoming_damage` has always used and the movers never did. The flag
@@ -3021,6 +2800,12 @@ pub struct BasicAi {
     pub(crate) defend_where_you_stand: bool,
     /// Frozen historical movement; false for every current controller.
     pub(crate) legacy_movement: bool,
+    /// The fallback target scans (`nearest_enemy`, `nearest_enemy_for_unit`)
+    /// read only what this seat has seen: enemy units in sight, enemy cities
+    /// and camps on explored tiles. The live board holds nothing else. Synced
+    /// each turn from `AdvancedAi::battlefront_observation` (off on the
+    /// frozen anchor) and never set for a barbarian seat.
+    pub(crate) fog_honest_targets: bool,
     /// ★ THE BARBARIANS HUNT THE RELIGIOUS CORPS TOO. A Missionary beside a
     /// city it is converting stands still for three turns at zero movement,
     /// and in Civilization VI a raider that reaches it condemns it. Here the
@@ -3036,6 +2821,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -3058,24 +2847,11 @@ pub struct BasicAi {
     /// Runtime state for `retainers_garrison_the_short_cities`: the city each
     /// claiming soldier holds.
     pub(crate) retainers_garrison_claims: BTreeMap<u32, u32>,
-    /// `bleeding-city-garrisons-for-limitanei`: an idle land soldier
-    /// garrisons each city bleeding Loyalty, and the claim map above holds
-    /// it there. See `bleeding_city_garrison.rs`. Set by the Advanced gene;
-    /// off by default.
-    pub(crate) bleeding_city_garrisons_for_limitanei: bool,
     /// `retainers-prices-the-coming-garrisons`: the policy review prices
     /// Retainers on the board the garrison walk will make. See
     /// `ai/retainers_prices_the_coming_garrisons.rs`. Set by the Advanced
     /// gene; off by default.
     pub(crate) retainers_prices_the_coming_garrisons: bool,
-    /// `garrison-before-the-surprise`: a stronger major's soldier near a city
-    /// with no soldier drafts the nearest idle one home. See
-    /// `garrison_before_the_surprise.rs`. Set by the Advanced gene; off by
-    /// default.
-    pub(crate) garrison_before_the_surprise: bool,
-    /// Runtime state for `garrison_before_the_surprise`: the turn and the
-    /// called cities read from that turn's frame.
-    pub(crate) garrison_call_cache: Option<(u32, Vec<Pos>)>,
     /// `four-faces-bars-the-surprise`: the peacetime surprise readers pass
     /// over a rival that cannot declare a Surprise War on us (Canada, on
     /// either side) until a denouncement stands between us. See
@@ -3091,22 +2867,12 @@ pub struct BasicAi {
     /// [`OBSOLETE_BUY_ERAS_BEHIND`] or more eras behind the world. False
     /// otherwise and on a bare `BasicAi`.
     pub(crate) obsolete_military_buys_barred: bool,
-    /// `parity-upgrades-before-it-buys-3`: set by `AdvancedAi` each turn
-    /// while the gene is on. `buy_gold_military` then buys no unit
-    /// [`OBSOLETE_BUY_TECH_ERAS_BEHIND`] or more eras behind our newest
-    /// technology. False otherwise and on a bare `BasicAi`.
-    pub(crate) obsolete_buys_read_our_techs: bool,
     /// `plaza-serves-the-scientist`: set by `AdvancedAi` each turn while the
     /// gene is on and the seat aims at Science; the Government Plaza's tier
     /// buildings are then the Ancestral Hall and the Intelligence Agency
     /// instead of the Warlord's Throne and the Grand Master's Chapel. See
     /// `BasicAi::plaza_building_item_for`. False on a bare `BasicAi`.
     pub(crate) plaza_serves_science: bool,
-    /// `score-seat-expands-hard`: set by `AdvancedAi` each turn while the gene
-    /// acts; the Government Plaza's tier buildings are then the Ancestral Hall
-    /// and the Grand Master's Chapel. See `BasicAi::plaza_hall_first_item`.
-    /// False on a bare `BasicAi`.
-    pub(crate) plaza_hall_first: bool,
     /// `launch-pad-keeps-its-rung`: an idle city resumes its own placed,
     /// unfinished Spaceport foundation while no pad of ours stands. See
     /// `launch_pad_resume.rs`. Set by the Advanced gene; off by default.
@@ -3120,15 +2886,10 @@ pub struct BasicAi {
     /// while fewer stand. Lent by the Advanced gene to a Culture seat's
     /// delegated call; zero (off) by default.
     pub(crate) dig_museums_wanted: usize,
-    /// `curator-sits-with-the-works`: while a Culture seat's Pingala holds
-    /// Curator, `reassign_governor_for_loyalty` sends another Governor to a
-    /// loyalty emergency whenever one can go, instead of pulling Pingala off
-    /// the works. Set by `AdvancedAi` each turn; false (off) by default.
-    pub(crate) curator_keeps_his_seat: bool,
     /// `pingala-runway-reads-the-rate`: the spared Governor's runway
     /// (`pingala_loyalty_runway`) is compared with the turns until the city
-    /// flips at its measured Loyalty rate, even while `loyalty_rate_alarm` is
-    /// off and [`Self::loyalty_emergency`] reads the Loyalty LEVEL instead.
+    /// flips at its measured Loyalty rate, where [`Self::loyalty_emergency`]
+    /// reads the Loyalty LEVEL.
     /// Set by the Advanced gene; false (off) by default.
     pub(crate) pingala_runway_reads_the_rate: bool,
     /// `pressed-site-sends-the-governor`: the settle-site Loyalty forecast
@@ -3162,10 +2923,6 @@ pub struct BasicAi {
     /// `solvency-first-trade-slot`; Advanced production turns it on after its
     /// repeated positive standard-screen result.
     pub(crate) solvency_first_trade_slot: bool,
-    /// Whether a Builder whose nearest improvable tile cannot be stepped
-    /// toward tries the next one instead of giving up the turn. Opt-in gene
-    /// `builder-tries-the-next-tile`; see `builder_step`.
-    pub(crate) builder_tries_the_next_tile: bool,
     /// Count a nearby barbarian ship as a home emergency only when its
     /// terrain-accurate next-turn attack envelope reaches one of our assets
     /// for a meaningful blow. Harmless ships remain legal ranged targets so
@@ -3219,7 +2976,7 @@ pub struct BasicAi {
     move_refusal_congested: RefCell<HashMap<u32, u32>>,
     /// Where each of our units stood when this frame's movement began.
     frame_own_tiles: HashMap<Pos, Vec<u32>>,
-    /// `guns-stay-out-of-reach`: per siege gun, the tiles it can reach this
+    /// `guns-stay-out-of-reach-3`: per siege gun, the tiles it can reach this
     /// turn where one visible hostile's blow would destroy it, with that
     /// blow. Written by the advanced controller each frame; empty with the
     /// gene off. See `advanced/guns_stay_out_of_reach.rs`.
@@ -3230,21 +2987,6 @@ pub struct BasicAi {
     /// source no longer on the board stops counting. Empty with the gene
     /// off. See `advanced/guns_stay_out_of_reach.rs`.
     unit_lethal_blows: HashMap<u32, HashMap<Pos, Vec<(u32, f64)>>>,
-    /// `risk-is-priced`: per covered land unit, this frame's mission,
-    /// allowance and price, and its death chance on each tile it can reach.
-    /// Written by the advanced controller each frame; empty with the gene
-    /// off. See `advanced/priced_risk.rs`.
-    priced_risk: advanced::priced_risk::PricedRiskMap,
-    /// Melee units the ancient-rush lane wants in hand, or 0 when no rush is
-    /// running. Set once a turn by `AdvancedAi` from its strategic plan.
-    ///
-    /// The standing-army target is `mil_per_city * n_cities`, and
-    /// `mil_per_city` defaults to 1.0 — so a two-city empire wants two
-    /// military units, which is what `rush_census` measures it fielding
-    /// (2.5 melee at turn 50, 1.1 of them near any rival capital). A siege
-    /// needs four. Without this floor the rush plans a war it never builds
-    /// the army for, which is the failure the census caught.
-    pub(crate) rush_military_floor: usize,
     /// Discount motionless Settlers from the expansion gate's in-flight test.
     /// The Civilization VI bridge turns this on; native tournament games leave
     /// it off so their recorded ladders and the frozen `advanced_v1` rating
@@ -3257,11 +2999,6 @@ pub struct BasicAi {
     /// for a replacement when a Settler parks — and the replacement then
     /// refuses the same sites. See `parked_settlers`.
     pub(crate) settler_backlog_brake: bool,
-    /// Version two of the backlog brake: V1's same full stop, but only after
-    /// the empire has matured to `SETTLER_BACKLOG_V2_MIN_CITIES`. The first
-    /// three-to-five-city growth wave retains the ordinary pipeline. Set
-    /// through the Advanced gene toggle.
-    pub(crate) settler_backlog_brake_2: bool,
     /// The strategic controller's already-closed Settler pipeline, lent
     /// only while it delegates city production. Basic-only play leaves it off.
     pub(crate) delegated_wanderer_hold: bool,
@@ -3382,14 +3119,6 @@ pub struct BasicAi {
     /// emergency choices remain authoritative. Set through
     /// `AdvancedAi::enable_capital_settler_after_completion`.
     pub(crate) capital_settler_after_completion: bool,
-    /// `opening-builder-after-the-first-settler`: once the capital's first
-    /// Settler is out (walking or founded) and the empire has never held a
-    /// Builder, the capital trains one before its next Settler. Live Immortal
-    /// seats 10-30 (54 games): first Builder at a median turn 26, 5% of owned
-    /// land improved at turn 40 against the rivals' 26%, and the rivals'
-    /// population ran 1.6x ours from turn 20. Set through
-    /// `AdvancedAi::enable_opening_builder_after_the_first_settler`.
-    pub(crate) opening_builder_after_the_first_settler: bool,
     /// Receipt for `opening_builder_after_the_first_settler`: set the first
     /// time the empire holds or queues a Builder, so the step fires at most
     /// once a game and never after a Builder spends its last charge.
@@ -3412,29 +3141,6 @@ pub struct BasicAi {
     pub(crate) first_pad_in_the_forge: bool,
     /// Independent first-slot exploration experiment.
     pub(crate) scout_first_opening: bool,
-    /// `opening-scout-comes-back`: the opening Scout the barbarian defence
-    /// displaced is the next build in that city, and a Scout lost before
-    /// `OPENING_SCOUT_LOSS_TURNS` standard turns, while no rival capital is
-    /// charted, is replaced at once, once a game. See `ai/scout_first.rs`.
-    /// Set through `AdvancedAi::enable_opening_scout_comes_back`.
-    pub(crate) opening_scout_comes_back: bool,
-    /// `opening-scout-comes-back`: the tile of the city whose opening Scout
-    /// the barbarian defence displaced. A tile, not a city id: the live
-    /// mirror renumbers cities when it rebuilds the board.
-    pub(crate) opening_scout_owed_at: Option<Pos>,
-    /// `opening-scout-comes-back`: a recon unit of ours has stood on the
-    /// board this game, so its absence is a loss.
-    pub(crate) opening_recon_fielded: bool,
-    /// `opening-scout-comes-back`: the one replacement of a lost early Scout
-    /// has been ordered.
-    pub(crate) opening_scout_replaced: bool,
-    /// `scout-scout-opening`: the idle capital follows the empire's first
-    /// Scout with a second one, before the second city and turn 25 at Online,
-    /// once a game. See `ai/scout_scout.rs`. Set through
-    /// `AdvancedAi::enable_scout_scout_opening`.
-    pub(crate) scout_scout_opening: bool,
-    /// `scout-scout-opening`: the second Scout has been ordered.
-    pub(crate) second_scout_ordered: bool,
     /// Opt-in first-slot ranged support; later recon behavior stays enabled.
     pub(crate) opening_ranged_support: bool,
     /// Take the pantheon that founds a city. Civilization VI's Religious
@@ -3460,6 +3166,9 @@ pub struct BasicAi {
     /// `AdvancedAi::take_turn_inner`; see
     /// `advanced/astrology_before_the_second_city.rs`.
     pub(crate) pantheon_for_the_prophet_race: bool,
+    /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
+    /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    pub(crate) fertility_rites_last: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -3510,7 +3219,7 @@ pub(crate) struct BasicUnitPlanState {
     settler_target: Option<Pos>,
     memory: Option<UnitMemory>,
     last_path_step: Option<(u32, Vec<Pos>)>,
-    patrol_posts: HashMap<String, Vec<Pos>>,
+    patrol_posts: std::sync::Arc<HashMap<String, Vec<Pos>>>,
 }
 
 impl Default for BasicAi {
@@ -3581,60 +3290,6 @@ impl BasicAi {
         } else {
             0.0
         }
-    }
-
-    /// Expected damage enemies could deliver after one approach step. Ranged
-    /// and siege units use this to prefer standoff tiles outside return reach.
-    pub(crate) fn projected_counter_damage(
-        &self,
-        g: &Game,
-        uid: u32,
-        tile: Pos,
-        hostile_units: &[u32],
-    ) -> f64 {
-        let defender = &g.units[&uid];
-        hostile_units
-            .iter()
-            .filter_map(|enemy| g.units.get(enemy).map(|unit| (*enemy, unit)))
-            .filter(|(_, enemy)| {
-                let spec = &g.rules.units[enemy.kind];
-                spec.class == "military" && (spec.is_melee_capable() || spec.has_ranged_attack())
-            })
-            .filter_map(|(enemy_id, enemy)| {
-                let enemy_spec = &g.rules.units[enemy.kind];
-                let ranged = enemy_spec.has_ranged_attack();
-                let attack_range = if ranged {
-                    g.unit_attack_range(enemy_id).max(1)
-                } else {
-                    1
-                };
-                // Price the enemy's next turn, when movement refreshes; its
-                // leftover points from the previous turn are irrelevant.
-                // Ordinary land units can take at least one approach step,
-                // while siege cannot move and fire without a promotion.
-                let approach = (!enemy_spec.siege) as i32;
-                (g.wdist(tile, enemy.pos) <= attack_range + approach).then(|| {
-                    let attack = if ranged {
-                        g.unit_ranged_attack_strength(enemy)
-                    } else {
-                        g.unit_strength(enemy, false)
-                    } + Self::class_matchup_strength(g, enemy_id, uid);
-                    // `defend-where-you-stand`: the question is what the
-                    // enemy does to us *on `tile`*, so the defender is
-                    // priced there — the unit moved, plus that tile's own
-                    // defence. `None` with the gene off, and then this is
-                    // the strength it has always used. See
-                    // `advanced/engine_pricing.rs`.
-                    let defense = self
-                        .defence_base_where_it_would_stand(g, uid, tile)
-                        .unwrap_or_else(|| g.unit_strength(defender, true))
-                        + Self::class_matchup_strength(g, uid, enemy_id);
-                    let attack = effective_strength(attack, enemy.hp);
-                    let defense = effective_strength(defense, defender.hp);
-                    30.0 * ((attack - defense) / 25.0).exp()
-                })
-            })
-            .sum()
     }
 
     fn tech_leads_to(g: &Game, candidate: &str, target: &str) -> bool {
@@ -4248,16 +3903,6 @@ impl BasicAi {
         self.rapid_city_expansion_2 = false;
     }
 
-    /// Enable the baseline half of the capital-settler-after-completion gene.
-    /// Whether the capital is still inside the opening book's first four
-    /// builds AND a population-two Settler gene (`capital-settler-after-completion`
-    /// or `rapid-city-expansion-2`) will queue a Settler the next time the
-    /// capital's queue empties, ahead of anything the strategic layer asks
-    /// for. `conquest-opening-needs-the-production` prices that Settler.
-    pub(crate) fn book_settler_ahead(&self) -> bool {
-        (self.capital_settler_after_completion || self.rapid_city_expansion_2) && self.book_pos < 4
-    }
-
     pub(crate) fn enable_capital_settler_after_completion(&mut self) {
         self.capital_settler_after_completion = true;
     }
@@ -4286,16 +3931,6 @@ impl BasicAi {
         self.capital_settler_after_completion = false;
     }
 
-    /// See `bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn enable_bleeding_city_garrisons_for_limitanei(&mut self) {
-        self.bleeding_city_garrisons_for_limitanei = true;
-    }
-
-    /// The twin of `enable_bleeding_city_garrisons_for_limitanei`.
-    pub(crate) fn disable_bleeding_city_garrisons_for_limitanei(&mut self) {
-        self.bleeding_city_garrisons_for_limitanei = false;
-    }
-
     /// See `retainers_garrison_the_short_cities`.
     pub(crate) fn enable_retainers_garrison_the_short_cities(&mut self) {
         self.retainers_garrison_the_short_cities = true;
@@ -4314,17 +3949,6 @@ impl BasicAi {
     /// The twin of `enable_retainers_prices_the_coming_garrisons`.
     pub(crate) fn disable_retainers_prices_the_coming_garrisons(&mut self) {
         self.retainers_prices_the_coming_garrisons = false;
-    }
-
-    /// See `garrison_before_the_surprise`.
-    pub(crate) fn enable_garrison_before_the_surprise(&mut self) {
-        self.garrison_before_the_surprise = true;
-    }
-
-    /// The twin of `enable_garrison_before_the_surprise`.
-    pub(crate) fn disable_garrison_before_the_surprise(&mut self) {
-        self.garrison_before_the_surprise = false;
-        self.garrison_call_cache = None;
     }
 
     /// The cities of `pid` holding an Archaeological Museum, built or in any
@@ -4383,16 +4007,6 @@ impl BasicAi {
     pub(crate) fn disable_deck_follows_the_queue(&mut self) {
         self.deck_follows_the_queue = false;
         self.deck_queue_signature.borrow_mut().clear();
-    }
-
-    /// See `opening_builder_after_the_first_settler`.
-    pub(crate) fn enable_opening_builder_after_the_first_settler(&mut self) {
-        self.opening_builder_after_the_first_settler = true;
-    }
-
-    /// The twin of `enable_opening_builder_after_the_first_settler`.
-    pub(crate) fn disable_opening_builder_after_the_first_settler(&mut self) {
-        self.opening_builder_after_the_first_settler = false;
     }
 
     /// Lead the pantheon prefix with the two that found a city (see
@@ -4464,17 +4078,6 @@ impl BasicAi {
         self.barbarian_ranged_answer = false;
     }
 
-    /// A raider on the doorstep is answered before anything else is built,
-    /// bought when no defender exists, and a Scout is not a defender. See
-    /// `siege_preempts_the_queue` and `advanced/siege_response.rs`.
-    pub fn enable_siege_preempts_the_queue(&mut self) {
-        self.siege_preempts_the_queue = true;
-    }
-
-    pub fn disable_siege_preempts_the_queue(&mut self) {
-        self.siege_preempts_the_queue = false;
-    }
-
     /// Price a raider's life below a major's. See `barbarian_bargain`.
     pub fn enable_barbarian_bargain(&mut self) {
         self.barbarian_bargain = true;
@@ -4504,10 +4107,10 @@ impl BasicAi {
             raid_yields_to_a_due_settler: false,
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
+            civil_purchases_held: false,
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
             district_coverage: false,
-            district_coverage_2: false,
             slot_kind_tiebreak: false,
             pursue_religion: true,
             bank_faith_for_apostle: false,
@@ -4516,33 +4119,20 @@ impl BasicAi {
             skip_prophet_race: false,
             enter_prophet_race: false,
             prophet_race_takes_a_district_slot: false,
-            prophet_race_takes_a_district_slot_2: false,
             victor_first_for_a_short_runway: false,
-            capital_keeps_its_governor: false,
             science_building_first: false,
-            housing_reserve: false,
-            campus_before_harbor: false,
-            capital_campus_first: false,
             monument_first: false,
             builder_before_the_army: false,
             builder_before_the_army_2: false,
-            builder_before_the_army_3: false,
-            builders_before_the_lent_floor: false,
             unique_unit_preference: false,
-            prefers_priced_melee: false,
-            campus_before_the_army: false,
             campus_before_the_army_2: false,
-            campus_before_the_army_3: false,
             settler_before_the_navy: false,
-            granary_before_the_army: false,
             front_weighted_floor: false,
             front_objective: None,
-            front_weighted_floor_2: false,
             activation_resume_waits: false,
             activation_keeps_its_building: false,
             stranded_scientist_frees_the_queue: false,
             activation_serves_the_culture_lane: false,
-            artifact_before_more_museums: false,
             granary_before_the_army_2: false,
             housing_bound_city_builds_its_granary: false,
             housing_cap_builds_the_aqueduct: false,
@@ -4552,19 +4142,14 @@ impl BasicAi {
             commercial_hub_and_traders: false,
             plan_threatened_city: None,
             industry_before_the_army: false,
-            industry_before_the_army_2: false,
             industry_before_the_army_3: false,
             industry_in_the_district_list: false,
-            plaza_in_the_district_list: false,
             kristina_builds_the_bibliotheque: false,
             kristina_fills_to_theme: false,
             industrial_hub: false,
             industrial_zone_in_the_producers: false,
-            district_buildings_first: false,
-            capital_library_first: false,
             campus_buildings_first: false,
             nuclear_goal_needs_a_launcher: false,
-            culture_defense_theater: false,
             lent_military_floor_base: None,
             exclude_space_race: false,
             exclude_fossil_power: false,
@@ -4587,35 +4172,35 @@ impl BasicAi {
             naval_recon: false,
             naval_recon_2: false,
             naval_recon_3: false,
-            island_exploration: false,
             contact_fleet: false,
             camp_party: false,
             come_ashore: false,
             barbarian_settler_capture: false,
-            loyalty_rate_alarm: false,
             pingala_loyalty_runway: None,
             recorded_tactical_step: false,
             live_motion_turn_accounting: false,
             whole_turn_backtrack_guard: false,
             legal_tactical_candidates: false,
-            unit_objective_memory: false,
             precise_evacuation: true,
             veteran_retreat_margin: false,
             ranged_hp_reserve: false,
-            one_shot_recovery: false,
             w,
             book_pos: 0,
             book_settler_pending: false,
             recovering_units: HashSet::new(),
             patrol_targets: HashMap::new(),
-            patrol_posts: HashMap::new(),
-            patrol_posts_by_class: HashMap::new(),
+            patrol_posts: std::sync::Arc::default(),
+            patrol_posts_by_class: std::sync::Arc::default(),
             settler_targets: HashMap::new(),
             open_water_navy: false,
             unit_memories: RefCell::new(BTreeMap::new()),
             attack_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
-            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(HashMap::new())),
+            enemy_envelope_cache: std::sync::Arc::new(std::sync::Mutex::new(
+                crate::fast_map::FastMap::default(),
+            )),
             envelope_board: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            seen_envelopes_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
+            #[cfg(test)]
             covered_tiles_cache: std::sync::Arc::new(std::sync::Mutex::new(None)),
             safe_healing_targets_cache: FreshOnClone::default(),
             envelope_cache_across_own_moves: false,
@@ -4630,45 +4215,34 @@ impl BasicAi {
             opening_defense_preempts: 0,
             opening_defense_preempts_once: false,
             opening_defense_spares_the_holy_site: false,
-            wonder_ring_recon_2: false,
             hut_collection: false,
             village_seeking: false,
-            sea_answers: false,
             camp_bounty: false,
             adjacent_camp_clear: true,
-            enemy_of_my_enemy: false,
             quest_camp_errand: false,
-            contested_land_first: false,
-            exchange_is_the_engines: false,
             defend_where_you_stand: false,
             legacy_movement: false,
+            fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
-            no_free_passage: false,
             barbarian_bargain: false,
             barbarian_ranged_answer: false,
             city_strikes_left_to_the_planner: false,
-            siege_preempts_the_queue: false,
             camp_bounty_claims: BTreeMap::new(),
             maintenance_aware_deck: false,
             deck_reads_player_income: false,
             retainers_garrison_the_short_cities: false,
             retainers_garrison_claims: BTreeMap::new(),
-            bleeding_city_garrisons_for_limitanei: false,
             retainers_prices_the_coming_garrisons: false,
-            garrison_before_the_surprise: false,
-            garrison_call_cache: None,
             four_faces_bars_the_surprise: false,
             spy_training_paused: false,
             obsolete_military_buys_barred: false,
-            obsolete_buys_read_our_techs: false,
             plaza_serves_science: false,
-            plaza_hall_first: false,
             launch_pad_resumes_its_foundation: false,
             digs_one_museum: false,
             dig_museums_wanted: 0,
-            curator_keeps_his_seat: false,
             pingala_runway_reads_the_rate: false,
             pressed_site_sends_the_governor: false,
             founder_takes_the_faith_beliefs: false,
@@ -4677,7 +4251,6 @@ impl BasicAi {
             deck_follows_the_queue: false,
             deck_queue_signature: RefCell::new(BTreeMap::new()),
             solvency_first_trade_slot: false,
-            builder_tries_the_next_tile: false,
             naval_threat_triage: false,
             explore_goal: RefCell::new(HashMap::new()),
             unit_motion: BTreeMap::new(),
@@ -4692,11 +4265,8 @@ impl BasicAi {
             frame_own_tiles: HashMap::new(),
             gun_lethal_tiles: HashMap::new(),
             unit_lethal_blows: HashMap::new(),
-            priced_risk: Default::default(),
-            rush_military_floor: 0,
             settler_strand_discount: false,
             settler_backlog_brake: false,
-            settler_backlog_brake_2: false,
             delegated_wanderer_hold: false,
             settler_seat_caps: None,
             parallel_settlers: false,
@@ -4704,21 +4274,15 @@ impl BasicAi {
             land_grab: false,
             rapid_city_expansion_2: false,
             capital_settler_after_completion: false,
-            opening_builder_after_the_first_settler: false,
             opening_builder_paid: false,
             builder_finishes_before_the_settler: false,
             banked_builder_resumed: None,
             first_pad_in_the_forge: false,
             scout_first_opening: false,
-            opening_scout_comes_back: false,
-            opening_scout_owed_at: None,
-            opening_recon_fielded: false,
-            opening_scout_replaced: false,
-            scout_scout_opening: false,
-            second_scout_ordered: false,
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
+            fertility_rites_last: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
@@ -4735,7 +4299,7 @@ impl BasicAi {
         g.players
             .iter()
             .map(|p| {
-                if p.is_minor || p.is_barbarian {
+                if !p.is_major() {
                     BasicAi::new()
                 } else {
                     BasicAi::with_weights(w.clone())
@@ -4814,39 +4378,6 @@ impl BasicAi {
     /// mutable handle to the controller's internal maps.
     pub fn unit_memory(&self, uid: u32) -> Option<UnitMemory> {
         self.unit_memories.borrow().get(&uid).cloned()
-    }
-
-    /// Assign a military unit to the city the current campaign means to take.
-    /// Reconfirming the same job preserves its original start turn, which is
-    /// how an observer can distinguish a long-running siege from a retarget.
-    pub(crate) fn remember_capture_objective(&self, g: &Game, pid: usize, uid: u32, city: u32) {
-        if !self.unit_objective_memory || !g.units.get(&uid).is_some_and(|unit| unit.owner == pid) {
-            return;
-        }
-        let Some(target_city) = g.cities.get(&city).filter(|city| city.owner != pid) else {
-            return;
-        };
-        let target = target_city.pos;
-        let mut memories = self.unit_memories.borrow_mut();
-        let memory = memories.entry(uid).or_default();
-        match &mut memory.objective {
-            Some(UnitObjective::CaptureCity {
-                city: known_city,
-                target: known_target,
-                last_confirmed_turn,
-                ..
-            }) if *known_city == city && *known_target == target => {
-                *last_confirmed_turn = g.turn;
-            }
-            _ => {
-                memory.objective = Some(UnitObjective::CaptureCity {
-                    city,
-                    target,
-                    started_turn: g.turn,
-                    last_confirmed_turn: g.turn,
-                });
-            }
-        }
     }
 
     /// See `envelope_cache_across_own_moves`. Evaluator arm only.
@@ -4949,13 +4480,40 @@ impl BasicAi {
         {
             return true;
         }
-        let mut war = WarMemo::new(g, pid);
+        if g.cities.is_empty() {
+            return false;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return false;
+        }
+        let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
         g.cities.values().any(|city| {
-            city.owner != pid
-                && (city.wall_hp > 0 || Self::may_fire_from_district(city))
-                && war.at_war_with(city.owner)
-                && (Self::centre_reaches(g, city, position)
-                    || Self::district_strikes(g, city, position) > 0)
+            if city.owner == pid {
+                return false;
+            }
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => {
+                    let may_district = Self::may_fire_from_district(city);
+                    if city.wall_hp <= 0 && !may_district {
+                        return false;
+                    }
+                    if !may_district && g.wdist(city.pos, position) > 2 {
+                        return false;
+                    }
+                    war.as_mut().unwrap().at_war_with(city.owner)
+                }
+            };
+            if !at_war {
+                return false;
+            }
+            let may_district = Self::may_fire_from_district(city);
+            if city.wall_hp <= 0 && !may_district {
+                return false;
+            }
+            Self::centre_reaches(g, city, position)
+                || (may_district && Self::district_strikes(g, city, position) > 0)
         })
     }
 
@@ -4984,7 +4542,7 @@ impl BasicAi {
         )
     }
 
-    fn incoming_damage_from(
+    pub(crate) fn incoming_damage_from(
         g: &Game,
         pid: usize,
         uid: u32,
@@ -5005,16 +4563,21 @@ impl BasicAi {
             return hazard;
         }
         let defense = std::cell::LazyCell::new(|| {
-            let mut defender = unit.clone();
-            defender.pos = position;
-            if position != unit.pos {
+            if position == unit.pos {
+                effective_strength(
+                    g.unit_strength(unit, true) + g.tile_defense_bonus(position),
+                    unit.hp,
+                )
+            } else {
+                let mut defender = unit.clone();
+                defender.pos = position;
                 defender.fortified = false;
                 defender.fortify_turns = 0;
+                effective_strength(
+                    g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
+                    defender.hp,
+                )
             }
-            effective_strength(
-                g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
-                defender.hp,
-            )
         });
         let unit_damage: IncomingDamage = {
             attackers
@@ -5026,11 +4589,17 @@ impl BasicAi {
                     } else {
                         g.unit_strength(enemy, false)
                     } + Self::class_matchup_strength(g, enemy_id, uid);
+                    let river_defense = if !spec.has_ranged_attack()
+                        && g.wdist(enemy.pos, position) == 1
+                        && g.map.has_river_edge(enemy.pos, position)
+                    {
+                        5.0
+                    } else {
+                        0.0
+                    };
                     let defender_strength =
-                        *defense + Self::class_matchup_strength(g, uid, enemy_id);
-                    (30.0
-                        * ((effective_strength(attack, enemy.hp) - defender_strength) / 25.0).exp())
-                    .clamp(1.0, 100.0)
+                        *defense + river_defense + Self::class_matchup_strength(g, uid, enemy_id);
+                    expected_damage(effective_strength(attack, enemy.hp), defender_strength)
                 })
                 .fold(IncomingDamage::default(), IncomingDamage::with)
         };
@@ -5040,26 +4609,53 @@ impl BasicAi {
         // preserve the exact floating-point result of the two old folds.
         let mut city_damage = IncomingDamage::default();
         let mut district_damage = IncomingDamage::default();
-        let mut war = WarMemo::new(g, pid);
-        for city in g.cities.values() {
-            if city.owner == pid
-                || (city.wall_hp <= 0 && !Self::may_fire_from_district(city))
-                || !war.at_war_with(city.owner)
-            {
-                continue;
-            }
-            let centre = Self::centre_reaches(g, city, position);
-            let districts = Self::district_strikes(g, city, position);
-            if !centre && districts == 0 {
-                continue;
-            }
-            let damage = (30.0 * ((g.city_ranged_strength(city.id) - *defense) / 25.0).exp())
-                .clamp(1.0, 100.0);
-            if centre {
-                city_damage = city_damage.with(damage);
-            }
-            for _ in 0..districts {
-                district_damage = district_damage.with(damage);
+        let war_mask = if g.cities.is_empty() {
+            Some(0)
+        } else {
+            g.war_mask_cached(pid)
+        };
+        if war_mask != Some(0) {
+            let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
+            for city in g.cities.values() {
+                if city.owner == pid {
+                    continue;
+                }
+                let at_war = match war_mask {
+                    Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                    None => {
+                        let may_district = Self::may_fire_from_district(city);
+                        if city.wall_hp <= 0 && !may_district {
+                            continue;
+                        }
+                        if !may_district && g.wdist(city.pos, position) > 2 {
+                            continue;
+                        }
+                        war.as_mut().unwrap().at_war_with(city.owner)
+                    }
+                };
+                if !at_war {
+                    continue;
+                }
+                let may_district = Self::may_fire_from_district(city);
+                if city.wall_hp <= 0 && !may_district {
+                    continue;
+                }
+                let centre = Self::centre_reaches(g, city, position);
+                let districts = if may_district {
+                    Self::district_strikes(g, city, position)
+                } else {
+                    0
+                };
+                if !centre && districts == 0 {
+                    continue;
+                }
+                let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
+                if centre {
+                    city_damage = city_damage.with(damage);
+                }
+                for _ in 0..districts {
+                    district_damage = district_damage.with(damage);
+                }
             }
         }
         unit_damage
@@ -5154,8 +4750,7 @@ impl BasicAi {
     pub fn forget_unit_memory(&mut self) {
         self.recovering_units.clear();
         self.patrol_targets.clear();
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.settler_targets.clear();
         self.unit_memories.get_mut().clear();
         self.unit_motion.clear();
@@ -5206,8 +4801,7 @@ impl BasicAi {
         self.patrol_targets = remap(&self.patrol_targets, map);
         // Posts are cleared every turn by `begin_movement_turn` anyway, and they are
         // claims on ground rather than memory about a unit.
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.settler_targets = remap(&self.settler_targets, map);
         let unit_memories = std::mem::take(self.unit_memories.get_mut());
         *self.unit_memories.get_mut() = unit_memories
@@ -5280,8 +4874,7 @@ impl BasicAi {
     /// before any of them moves. Persistent destinations live across turns;
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
-        self.patrol_posts.clear();
-        self.patrol_posts_by_class.clear();
+        self.clear_patrol_posts_maps();
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
@@ -5483,7 +5076,24 @@ impl BasicAi {
             settler_target: self.settler_targets.get(&uid).copied(),
             memory: self.unit_memory(uid),
             last_path_step: self.last_path_step_from.borrow().get(&uid).cloned(),
-            patrol_posts: self.patrol_posts.clone(),
+            patrol_posts: std::sync::Arc::clone(&self.patrol_posts),
+        }
+    }
+
+    fn clear_patrol_posts_maps(&mut self) {
+        if !self.patrol_posts.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts) > 1 {
+                self.patrol_posts = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts).clear();
+            }
+        }
+        if !self.patrol_posts_by_class.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts_by_class) > 1 {
+                self.patrol_posts_by_class = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts_by_class).clear();
+            }
         }
     }
 
@@ -5527,11 +5137,24 @@ impl BasicAi {
         }
         // Posts are immutable for the turn. A branch may have paid to build a
         // domain's list, so retain that work for later serial fallbacks.
-        self.patrol_posts.extend(state.patrol_posts);
+        if !std::sync::Arc::ptr_eq(&self.patrol_posts, &state.patrol_posts)
+            && !state.patrol_posts.is_empty()
+        {
+            let dst = std::sync::Arc::make_mut(&mut self.patrol_posts);
+            for (domain, posts) in state.patrol_posts.iter() {
+                dst.insert(domain.clone(), posts.clone());
+            }
+        }
     }
 
     pub(crate) fn clear_prepared_patrol_posts(&mut self) {
-        self.patrol_posts_by_class.clear();
+        if !self.patrol_posts_by_class.is_empty() {
+            if std::sync::Arc::strong_count(&self.patrol_posts_by_class) > 1 {
+                self.patrol_posts_by_class = std::sync::Arc::default();
+            } else {
+                std::sync::Arc::make_mut(&mut self.patrol_posts_by_class).clear();
+            }
+        }
     }
 
     /// Record this turn's starting tile for every unit, and judge each unit
@@ -5915,14 +5538,6 @@ impl BasicAi {
     /// Settlers keep their pace whatever a walker is doing.
     pub(crate) const SETTLER_BACKLOG_MIN_CITIES: usize = 3;
 
-    /// V2 waits until the empire has a useful economic base before a parked
-    /// civilian may end the settlement wave. In the live King evidence behind
-    /// V1, the two low-city runs ended on five and six cities after contributing
-    /// six starts behind parked Settlers; the other concentrated-incident runs
-    /// ended with nine to fourteen cities. Six keeps the vulnerable growth wave
-    /// open while retaining the mature-empire brake.
-    pub(crate) const SETTLER_BACKLOG_V2_MIN_CITIES: usize = 6;
-
     fn cities(&mut self, g: &mut Game, pid: usize) {
         self.refresh_settler_idle(g, pid);
         let mut settlers: usize = 0;
@@ -6167,8 +5782,6 @@ impl BasicAi {
                     if live && displaces_settler {
                         self.opening_defense_preempts += 1;
                     }
-                    // `opening-scout-comes-back`: a displaced Scout is owed.
-                    self.note_opening_scout_displaced(g, *cid, displaced.as_ref());
                     if self.journal.wants(crate::reasoning::Level::Decision) {
                         let city = &g.cities[cid];
                         think!(self.journal, Military, Decision,
@@ -6195,11 +5808,6 @@ impl BasicAi {
                     continue;
                 }
             }
-            // `opening-scout-comes-back`: the displaced Scout, or a lost early
-            // Scout's one replacement, before the book. See `ai/scout_first.rs`.
-            if self.play_opening_scout_comes_back(g, pid, *cid) {
-                continue;
-            }
             // The held opening-book Settler takes the capital's queue the turn
             // the city reaches the host's floor. See `opening_settler_waits`.
             if self.book_settler_pending
@@ -6222,21 +5830,10 @@ impl BasicAi {
             if self.play_scout_first_opening(g, pid, *cid) {
                 continue;
             }
-            // `scout-scout-opening`: the second Scout follows the first, ahead
-            // of the book's next slot. See `ai/scout_scout.rs`.
-            if self.play_scout_scout_opening(g, pid, *cid) {
-                continue;
-            }
             // `monument-first`: the capital's Monument follows the opening's
             // first build, ahead of the population-two Settler genes and the
             // book's next slot. See `ai/monument_opens_the_city.rs`.
             if self.play_monument_after_the_first_build(g, pid, *cid) {
-                continue;
-            }
-            // `opening-builder-after-the-first-settler`: the capital's first
-            // Builder follows its first Settler. See `opening_builder.rs`.
-            if self.play_opening_builder(g, pid, *cid, n_cities, active_settlers, builders) {
-                builders += 1;
                 continue;
             }
             // A Builder banked within a turn of done finishes before the
@@ -6305,13 +5902,7 @@ impl BasicAi {
                 && g.cities[cid].is_capital
                 && self.book_pos < 4
             {
-                let opening_major_war = g.players.iter().any(|player| {
-                    player.id != pid
-                        && player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && g.is_at_war(pid, player.id)
-                });
+                let opening_major_war = g.at_war_with_a_major(pid);
                 if !opening_major_war {
                     let opening_item = self.pick_item(
                         g,
@@ -7108,6 +6699,17 @@ impl BasicAi {
     /// building. `producible_items` supplies fully validated sites; filtering
     /// globally queued names keeps two cities from entering the same race.
     fn cheapest_available_wonder(g: &Game, pid: usize, cid: u32) -> Option<Item> {
+        Self::available_wonders(g, pid, cid)
+            .into_iter()
+            .min_by(|left, right| {
+                g.item_cost_for_city(pid, cid, left)
+                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
+                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
+            })
+    }
+
+    /// The Wonders this city can start that no city is building.
+    fn available_wonders(g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let queued: HashSet<Name> = g
             .cities
             .values()
@@ -7119,11 +6721,7 @@ impl BasicAi {
         g.producible_items(pid, cid)
             .into_iter()
             .filter(|item| matches!(item, Item::Wonder { wonder, .. } if !queued.contains(wonder)))
-            .min_by(|left, right| {
-                g.item_cost_for_city(pid, cid, left)
-                    .total_cmp(&g.item_cost_for_city(pid, cid, right))
-                    .then_with(|| format!("{left:?}").cmp(&format!("{right:?}")))
-            })
+            .collect()
     }
 
     fn units(&mut self, g: &mut Game, pid: usize) {
@@ -7153,7 +6751,9 @@ impl BasicAi {
                     "archaeologist" => self.archaeologist_step(g, pid, uid),
                     "trader" => self.trader_step(g, pid, uid),
                     "missionary" => self.missionary_step(g, pid, uid),
-                    "battering_ram" | "siege_tower" => self.siege_support_step(g, pid, uid),
+                    "battering_ram" | "siege_tower" | "observation_balloon" | "drone" => {
+                        self.siege_support_step(g, pid, uid)
+                    }
                     "rock_band" => self.rock_band_step(g, pid, uid),
                     _ => self.military_step(g, pid, uid),
                 };
@@ -7586,7 +7186,7 @@ impl BasicAi {
                 return false;
             }
         }
-        // `guns-stay-out-of-reach`: a gun does not step onto a tile where one
+        // `guns-stay-out-of-reach-3`: a gun does not step onto a tile where one
         // visible hostile's blow destroys it, unless the step lowers the
         // blow it stands under. Empty with the gene off.
         if let Some(lethal) = self.gun_lethal_tiles.get(&uid) {
@@ -7642,13 +7242,6 @@ impl BasicAi {
         // last several movement points. A route that keeps proposing a tile
         // this unit has already been standing on all window is not a route.
         if !allow_livelock_retread && self.retreads_a_loop(uid, to) {
-            return false;
-        }
-        // `risk-is-priced`: a step whose death chance is over the unit's
-        // mission allowance, and no lower than where it stands, is refused
-        // with a journal line. Empty with the gene off. See
-        // `advanced/priced_risk.rs`.
-        if self.priced_risk_refuses(g, uid, from, to) {
             return false;
         }
         true
@@ -7806,54 +7399,189 @@ impl BasicAi {
         false
     }
 
+    /// The connected dry ground underneath the Palace city as a dense tile-index
+    /// bitset, or `None` when the player holds no on-map city. `Tile::continent`
+    /// is a map-script annotation and can be absent or split a single island,
+    /// so these genes use the map's actual dry-land connectivity instead.
+    pub(crate) fn capital_landmass_bits(g: &Game, pid: usize) -> Option<crate::world::TileBits> {
+        let home = g
+            .cities
+            .values()
+            .filter(|city| city.owner == pid)
+            .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
+            .map(|city| city.pos)?;
+        let tiles = g.map.tiles.values().as_slice();
+        let home_index = g.map.tiles.index_of(home)?;
+        struct LandmassBoardCache {
+            rules: std::sync::Weak<crate::rules::Rules>,
+            grid: crate::world::TileGridWeak,
+            width: i32,
+            height: i32,
+            topology: crate::world::Topology,
+            has_sphere: bool,
+            entries: Vec<(usize, crate::world::TileBits)>,
+        }
+        struct DryRulesEntry {
+            rules: std::sync::Weak<crate::rules::Rules>,
+            dry_by_id: Vec<bool>,
+        }
+        struct LandmassScratch {
+            frontier: Vec<usize>,
+            visited_gen: u32,
+            visited: Vec<u32>,
+            dry_slots: [Option<DryRulesEntry>; 4],
+            caches: [Option<LandmassBoardCache>; 4],
+        }
+        thread_local! {
+            static LANDMASS_SCRATCH: std::cell::RefCell<LandmassScratch> =
+                const {
+                    std::cell::RefCell::new(LandmassScratch {
+                        frontier: Vec::new(),
+                        visited_gen: 0,
+                        visited: Vec::new(),
+                        dry_slots: [None, None, None, None],
+                        caches: [None, None, None, None],
+                    })
+                };
+        }
+        let rules_ptr = std::sync::Arc::as_ptr(&g.rules);
+        let landmass = LANDMASS_SCRATCH.with(|cell| {
+            let mut scratch = cell.borrow_mut();
+            let has_sphere = g.map.sphere().is_some();
+            if let Some(slot_idx) = scratch.caches.iter().position(|slot| {
+                slot.as_ref().is_some_and(|cache| {
+                    std::ptr::eq(cache.rules.as_ptr(), rules_ptr)
+                        && cache.rules.strong_count() > 0
+                        && cache.grid.matches(&g.map.tiles)
+                        && cache.width == g.map.width
+                        && cache.height == g.map.height
+                        && cache.topology == g.map.topology
+                        && cache.has_sphere == has_sphere
+                })
+            }) {
+                if slot_idx != 0 {
+                    scratch.caches[..=slot_idx].rotate_right(1);
+                }
+                if let Some(cache) = scratch.caches[0].as_ref() {
+                    if let Some((_, bits)) =
+                        cache.entries.iter().find(|(idx, _)| *idx == home_index)
+                    {
+                        return bits.clone();
+                    }
+                }
+            }
+            let dry_idx = if let Some(pos) = scratch.dry_slots.iter().position(|slot| {
+                slot.as_ref().is_some_and(|entry| {
+                    std::ptr::eq(entry.rules.as_ptr(), rules_ptr) && entry.rules.strong_count() > 0
+                })
+            }) {
+                if pos != 0 {
+                    scratch.dry_slots[..=pos].rotate_right(1);
+                }
+                0
+            } else {
+                let mut max_id = 0usize;
+                for (name, _) in &g.rules.terrains {
+                    max_id = max_id.max(name.id() as usize);
+                }
+                let mut dry_by_id = vec![false; max_id + 1];
+                for (name, spec) in &g.rules.terrains {
+                    dry_by_id[name.id() as usize] = !spec.unknown && !spec.water;
+                }
+                scratch.dry_slots.rotate_right(1);
+                scratch.dry_slots[0] = Some(DryRulesEntry {
+                    rules: std::sync::Arc::downgrade(&g.rules),
+                    dry_by_id,
+                });
+                0
+            };
+            let mut landmass = crate::world::TileBits::with_capacity(tiles.len());
+            let LandmassScratch {
+                frontier,
+                visited_gen,
+                visited,
+                dry_slots,
+                caches,
+            } = &mut *scratch;
+            let dry_by_id = &dry_slots[dry_idx]
+                .as_ref()
+                .expect("dry_slots initialized")
+                .dry_by_id;
+            if visited.len() < tiles.len() {
+                visited.resize(tiles.len(), 0);
+            }
+            *visited_gen = visited_gen.wrapping_add(1);
+            if *visited_gen == 0 {
+                visited.fill(0);
+                *visited_gen = 1;
+            }
+            let cur_gen = *visited_gen;
+            landmass.insert(home_index);
+            visited[home_index] = cur_gen;
+            frontier.clear();
+            frontier.push(home_index);
+            while let Some(index) = frontier.pop() {
+                for &next in g.map.neighbor_indices(index).as_slice() {
+                    let next = next as usize;
+                    if visited[next] == cur_gen {
+                        continue;
+                    }
+                    visited[next] = cur_gen;
+                    let tid = tiles[next].terrain.id() as usize;
+                    if dry_by_id.get(tid).copied().unwrap_or(false) {
+                        landmass.insert(next);
+                        frontier.push(next);
+                    }
+                }
+            }
+            let matched = caches.iter().position(|slot| {
+                slot.as_ref().is_some_and(|c| {
+                    std::ptr::eq(c.rules.as_ptr(), rules_ptr)
+                        && c.rules.strong_count() > 0
+                        && c.grid.matches(&g.map.tiles)
+                        && c.width == g.map.width
+                        && c.height == g.map.height
+                        && c.topology == g.map.topology
+                        && c.has_sphere == has_sphere
+                })
+            });
+            let c = if let Some(pos) = matched {
+                if pos != 0 {
+                    caches[..=pos].rotate_right(1);
+                }
+                caches[0].as_mut().expect("landmass cache matched")
+            } else {
+                caches.rotate_right(1);
+                caches[0] = Some(LandmassBoardCache {
+                    rules: std::sync::Arc::downgrade(&g.rules),
+                    grid: g.map.tiles.weak_token(),
+                    width: g.map.width,
+                    height: g.map.height,
+                    topology: g.map.topology,
+                    has_sphere,
+                    entries: Vec::new(),
+                });
+                caches[0].as_mut().expect("landmass cache initialized")
+            };
+            if c.entries.len() >= 12 {
+                c.entries.remove(0);
+            }
+            c.entries.push((home_index, landmass.clone()));
+            landmass
+        });
+        Some(landmass)
+    }
+
     /// The connected dry ground underneath the Palace city. `Tile::continent`
     /// is a map-script annotation and can be absent or split a single island,
     /// so these genes use the map's actual dry-land connectivity instead.
+    #[cfg(test)]
     pub(crate) fn capital_landmass(g: &Game, pid: usize) -> BTreeSet<Pos> {
-        let Some(home) = g
-            .player_city_ids(pid)
-            .into_iter()
-            .filter_map(|cid| g.cities.get(&cid))
-            .min_by_key(|city| (std::cmp::Reverse(g.city_has_palace(city)), city.id))
-            .map(|city| city.pos)
-        else {
+        let Some(bits) = Self::capital_landmass_bits(g, pid) else {
             return BTreeSet::new();
         };
-        let mut landmass = BTreeSet::new();
-        // The set is the answer, but the flood asked it about every
-        // neighbour of every plot — six ordered-set probes a plot, for every
-        // naval explorer, every turn (1.5% of a ladder game's CPU in the
-        // 2026-09-26 profile). A dense table in tile-vector order (see
-        // `first_visit` in the settle-site sweep) answers the same question
-        // with one index; it is marked exactly when the set is, so the two
-        // never disagree, and a plot the grid cannot index (none in practice
-        // — every neighbour is on the map) still asks the set.
-        let mut seen = vec![false; g.map.tiles.len()];
-        let mut frontier = VecDeque::from([home]);
-        while let Some(pos) = frontier.pop_front() {
-            if !landmass.insert(pos) {
-                continue;
-            }
-            if let Some(index) = g.map.tiles.index_of(pos) {
-                seen[index] = true;
-            }
-            for next in g.nbrs(pos) {
-                let visited = match g.map.tiles.index_of(next) {
-                    Some(index) => seen[index],
-                    None => landmass.contains(&next),
-                };
-                if visited {
-                    continue;
-                }
-                if g.map
-                    .get(next)
-                    .is_some_and(|tile| !g.rules.is_unknown(tile) && !g.rules.is_water(tile))
-                {
-                    frontier.push_back(next);
-                }
-            }
-        }
-        landmass
+        let tiles = g.map.tiles.values().as_slice();
+        bits.iter().map(|index| tiles[index].pos).collect()
     }
 
     fn trader_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
@@ -7973,25 +7701,38 @@ impl BasicAi {
     fn siege_support_step(&self, g: &mut Game, pid: usize, uid: u32) -> bool {
         let upos = g.units[&uid].pos;
         let support_kind = g.units[&uid].kind.as_str();
+        let is_range_support = g.rules.units[g.units[&uid].kind]
+            .effects
+            .get("adjacent_siege_range")
+            .is_some_and(|v| *v > 0.0);
         let targets: Vec<Pos> = g
             .cities
             .values()
             .filter(|c| c.owner != pid && g.is_at_war(pid, c.owner))
-            .filter(|c| c.wall_hp > 0 && g.city_allows_siege_support(c.id, support_kind))
+            .filter(|c| {
+                c.wall_hp > 0
+                    && (is_range_support || g.city_allows_siege_support(c.id, support_kind))
+            })
             .map(|c| c.pos)
             .collect();
         if targets.is_empty() {
             return false;
         }
 
-        // Follow an eligible military escort toward the breach.
+        // Observation Balloons and Drones escort front-line siege guns
+        // (Bombards, Artillery, Rocket Artillery) so they fire from range 3-4
+        // outside city retaliation; rams and towers escort melee/anti-cavalry.
         let escort = g
             .units
             .values()
             .filter(|u| u.owner == pid && u.id != uid)
             .filter(|u| {
                 let spec = &g.rules.units[u.kind];
-                siege_support::eligible_attacker(spec)
+                if is_range_support {
+                    spec.class == "military" && spec.promotion_class == "siege"
+                } else {
+                    siege_support::eligible_attacker(spec)
+                }
             })
             .min_by_key(|u| {
                 let front = targets.iter().map(|t| g.wdist(u.pos, *t)).min().unwrap();
@@ -8205,18 +7946,55 @@ impl BasicAi {
 
     fn rock_band_tour_ranking(g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
-        let mut venues: Vec<(f64, usize, Pos)> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                let value = g.rock_concert_ai_value(pid, uid, position)?;
-                let distance = g.route_distance(uid, position, 0)?;
-                let travel_turns = distance as f64 / moves;
-                Some((value / (1.0 + travel_turns), distance, position))
-            })
-            .collect();
+        // Every legal Rock Band venue belongs to a foreign major city and
+        // carries a wonder, district, improvement, or natural-wonder feature.
+        let mut foreign_cids_stack = [0u32; 64];
+        let mut foreign_cids_len = 0usize;
+        let mut foreign_cids_overflow = false;
+        for city in g.cities.values() {
+            if city.owner != pid && !g.players[city.owner].is_minor {
+                if foreign_cids_len < foreign_cids_stack.len() {
+                    foreign_cids_stack[foreign_cids_len] = city.id;
+                    foreign_cids_len += 1;
+                } else {
+                    foreign_cids_overflow = true;
+                    break;
+                }
+            }
+        }
+        let foreign_cids = &foreign_cids_stack[..foreign_cids_len];
+        let mut venues: Vec<(f64, usize, Pos)> = Vec::new();
+        for tile in g.map.tiles.values().as_slice() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if tile.district.is_none()
+                && tile.wonder.is_none()
+                && tile.improvement.is_none()
+                && tile.feature.is_none()
+            {
+                continue;
+            }
+            let is_foreign_major = if !foreign_cids_overflow {
+                foreign_cids.contains(&cid)
+            } else {
+                g.cities
+                    .get(&cid)
+                    .is_some_and(|c| c.owner != pid && !g.players[c.owner].is_minor)
+            };
+            if !is_foreign_major {
+                continue;
+            }
+            let position = tile.pos;
+            let Some(value) = g.rock_concert_ai_value(pid, uid, position) else {
+                continue;
+            };
+            let Some(distance) = g.route_distance(uid, position, 0) else {
+                continue;
+            };
+            let travel_turns = distance as f64 / moves;
+            venues.push((value / (1.0 + travel_turns), distance, position));
+        }
         venues.sort_by_shared(|left, right| {
             right
                 .0
@@ -8262,22 +8040,60 @@ impl BasicAi {
         value_at: impl Fn(Pos) -> Option<f64>,
     ) -> Vec<Pos> {
         let moves = g.unit_max_moves(uid).max(1.0);
-        let mut venues: Vec<(f64, usize, Pos)> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter_map(|position| {
-                let value = value_at(position)?;
-                let distance = g.route_distance(uid, position, 0)?;
-                let travel_turns = distance as f64 / moves;
-                (travel_turns <= ROCK_BAND_TOUR_MAX_TURNS).then_some((
-                    value / (1.0 + 0.1 * travel_turns),
-                    distance,
-                    position,
-                ))
-            })
-            .collect();
+        let owner = g.units.get(&uid).map(|u| u.owner);
+        let mut foreign_cids_stack = [0u32; 64];
+        let mut foreign_cids_len = 0usize;
+        let mut foreign_cids_overflow = false;
+        if let Some(pid) = owner {
+            for city in g.cities.values() {
+                if city.owner != pid && !g.players[city.owner].is_minor {
+                    if foreign_cids_len < foreign_cids_stack.len() {
+                        foreign_cids_stack[foreign_cids_len] = city.id;
+                        foreign_cids_len += 1;
+                    } else {
+                        foreign_cids_overflow = true;
+                        break;
+                    }
+                }
+            }
+        }
+        let foreign_cids = &foreign_cids_stack[..foreign_cids_len];
+        let mut venues: Vec<(f64, usize, Pos)> = Vec::new();
+        for tile in g.map.tiles.values().as_slice() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if tile.district.is_none()
+                && tile.wonder.is_none()
+                && tile.improvement.is_none()
+                && tile.feature.is_none()
+            {
+                continue;
+            }
+            if let Some(pid) = owner {
+                let is_foreign_major = if !foreign_cids_overflow {
+                    foreign_cids.contains(&cid)
+                } else {
+                    g.cities
+                        .get(&cid)
+                        .is_some_and(|c| c.owner != pid && !g.players[c.owner].is_minor)
+                };
+                if !is_foreign_major {
+                    continue;
+                }
+            }
+            let position = tile.pos;
+            let Some(value) = value_at(position) else {
+                continue;
+            };
+            let Some(distance) = g.route_distance(uid, position, 0) else {
+                continue;
+            };
+            let travel_turns = distance as f64 / moves;
+            if travel_turns <= ROCK_BAND_TOUR_MAX_TURNS {
+                venues.push((value / (1.0 + 0.1 * travel_turns), distance, position));
+            }
+        }
         venues.sort_by_shared(|left, right| {
             right
                 .0
@@ -8371,16 +8187,19 @@ impl BasicAi {
         if !unlocked {
             return None;
         }
-        let best = g
-            .district_sites(cid, Name::new(dname.as_str()))
-            .into_iter()
-            .max_by(|a, b| {
-                g.district_site_yields(dname, *a)
-                    .total()
-                    .partial_cmp(&g.district_site_yields(dname, *b).total())
-                    .unwrap()
-                    .then(a.cmp(b))
-            })?;
+        let sites = g.district_sites(cid, Name::new(dname.as_str()));
+        let best = sites.iter().copied().max_by(|a, b| {
+            g.district_yields(dname, *a)
+                .total()
+                .partial_cmp(&g.district_yields(dname, *b).total())
+                .unwrap()
+                .then(a.cmp(b))
+        })?;
+        let best = if family == "campus" {
+            Self::sheltered_campus_site(g, pid, cid, dname, best, Some(&sites))
+        } else {
+            best
+        };
         let item = Item::District {
             district: dname,
             pos: best,
@@ -8568,7 +8387,7 @@ impl BasicAi {
     }
 
     /// Chess-style static exchange evaluation: expected damage traded if we
-    /// attack `pos` (combat model: 30·e^((att−def)/25), sans rng).
+    /// attack `pos` (combat model: 29.5·1.04^(att−def), sans rng).
     fn exchange_score(&self, g: &Game, uid: u32, pos: Pos, ranged: bool) -> f64 {
         let u = &g.units[&uid];
         let att = effective_strength(g.unit_strength(u, false), u.hp);
@@ -8598,27 +8417,15 @@ impl BasicAi {
             Some(o) => o,
         };
         let def = effective_strength(g.unit_strength(o, true), o.hp);
-        // `exchange-is-the-engines`: the two blows `do_attack`/`do_ranged`
-        // will actually resolve, matchup and ground and support included.
-        // `None` with the gene off, and then every line below is the
-        // arithmetic this function has always used. See
-        // `advanced/engine_pricing.rs`.
-        let engine = self.engine_exchange(g, uid, o.id, pos, ranged);
-        let deal = match &engine {
-            Some((dealt, _)) => *dealt,
-            None => 30.0 * ((att - def) / 25.0).exp(),
-        };
+        let deal = crate::game::blow_centre(att, def);
         let mut s = deal.min(o.hp as f64);
         if deal >= o.hp as f64 {
             s += self.w.kill_bonus;
         } else if !ranged {
-            let recv = match &engine {
-                Some((_, returned)) => *returned,
-                None => {
-                    let their_att = effective_strength(g.unit_strength(o, false), o.hp);
-                    let my_def = effective_strength(g.unit_strength(u, true), u.hp);
-                    30.0 * ((their_att - my_def) / 25.0).exp()
-                }
+            let recv = {
+                let their_att = effective_strength(g.unit_strength(o, false), o.hp);
+                let my_def = effective_strength(g.unit_strength(u, true), u.hp);
+                crate::game::blow_centre(their_att, my_def)
             };
             s -= self.w.trade_caution * recv.min(u.hp as f64);
             if recv >= u.hp as f64 {
@@ -8693,24 +8500,36 @@ impl BasicAi {
     }
 
     fn build_patrol_posts(&self, g: &Game, pid: usize, uid: u32) -> Vec<Pos> {
-        let mut posts: Vec<Pos> = g
-            .map
-            .tiles
-            .keys()
-            .copied()
-            .filter(|pos| self.patrol_tile(g, pid, uid, *pos))
-            .filter(|pos| {
-                // A frontier post borders land or water outside this empire.
-                // Interior city centers remain fallback destinations below.
-                g.nbrs(*pos).into_iter().any(|neighbor| {
-                    g.map.get(neighbor).is_some_and(|tile| {
-                        tile.owner_city
-                            .and_then(|cid| g.cities.get(&cid))
-                            .is_none_or(|city| city.owner != pid)
-                    })
-                })
-            })
-            .collect();
+        let sea_unit = g.rules.units[g.units[&uid].kind].domain.as_deref() == Some("sea");
+        let tiles = g.map.tiles.values().as_slice();
+        let mut posts: Vec<Pos> = Vec::new();
+        for (idx, tile) in tiles.iter().enumerate() {
+            let Some(cid) = tile.owner_city else {
+                continue;
+            };
+            if g.rules.is_water(tile) != sea_unit {
+                continue;
+            }
+            if !g.cities.get(&cid).is_some_and(|city| city.owner == pid) {
+                continue;
+            }
+            // A frontier post borders land or water outside this empire.
+            // Interior city centers remain fallback destinations below.
+            let on_frontier = g
+                .map
+                .neighbor_indices(idx)
+                .as_slice()
+                .iter()
+                .any(|&nb_idx| {
+                    tiles[nb_idx as usize]
+                        .owner_city
+                        .and_then(|nb_cid| g.cities.get(&nb_cid))
+                        .is_none_or(|city| city.owner != pid)
+                });
+            if on_frontier && g.unit_can_traverse(uid, tile.pos) {
+                posts.push(tile.pos);
+            }
+        }
         if posts.is_empty() {
             posts = g
                 .player_city_ids(pid)
@@ -8741,12 +8560,14 @@ impl BasicAi {
                 posts.clone()
             } else {
                 let posts = self.build_patrol_posts(g, pid, uid);
-                self.patrol_posts.insert(domain.to_string(), posts.clone());
+                std::sync::Arc::make_mut(&mut self.patrol_posts)
+                    .insert(domain.to_string(), posts.clone());
                 posts
             }
         } else {
             let posts = self.build_patrol_posts(g, pid, uid);
-            self.patrol_posts_by_class.insert(class_key, posts.clone());
+            std::sync::Arc::make_mut(&mut self.patrol_posts_by_class)
+                .insert(class_key, posts.clone());
             posts
         };
         // A conquest earlier in this same unit phase may have invalidated a
@@ -8807,6 +8628,9 @@ impl BasicAi {
 
 #[cfg(test)]
 mod military_purchase_tests;
+
+#[cfg(test)]
+mod gold_buys_the_right_museum_tests;
 
 #[cfg(test)]
 mod gold_spending_quote_tests;

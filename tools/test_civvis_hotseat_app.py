@@ -107,6 +107,19 @@ class ManualLobbyFrozenTest(unittest.TestCase):
         self.assertEqual([call.args for call in harness.call_args_list],
                          [(None,), (["--status"],)])
 
+    def test_mods_and_steam_workshop_commands_route_without_loading_harness(self):
+        from civ6_control import player_mods, steam_workshop  # noqa: PLC0415
+
+        with mock.patch.object(player_mods, "main", return_value=0) as pmain:
+            self.assertEqual(app.main(["mods"]), 0)
+            self.assertEqual(app.main(["mods", "fetch", "--bbs"]), 0)
+        self.assertEqual([c.args for c in pmain.call_args_list],
+                         [(["status"],), (["fetch", "--bbs"],)])
+
+        with mock.patch.object(steam_workshop, "main", return_value=0) as wmain:
+            self.assertEqual(app.main(["steam-workshop", "_child", "/lib", "20", "1"]), 0)
+        wmain.assert_called_once_with(["_child", "/lib", "20", "1"])
+
     def _reexec(self, frozen: bool) -> list[str]:
         with mock.patch.object(hotseat, "FROZEN", frozen), \
                 mock.patch.object(hotseat.screen_free, "engaged", return_value=False), \
@@ -220,7 +233,7 @@ class BundleInputsTest(unittest.TestCase):
         self.assertIn("science.txt", [path.name for path in shipped])
         self.assertEqual({path.parent for path in shipped}, {hotseat.LANE_FORCE_DIR})
         source = Path(package_hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn('"lanes": {path.name: sha256(path) for path in lanes},', source)
+        self.assertIn('"lanes": {path.name: sha256_file(path) for path in lanes},', source)
         spec = self.spec("darwin")
         for path in shipped:
             self.assertIn(repr((str(path), "deploy/lane-force-on")), spec)
@@ -245,7 +258,8 @@ class BundleInputsTest(unittest.TestCase):
             for path in package_hotseat.deploy_files():
                 self.assertIn(repr((str(path), "deploy")), spec)
             self.assertIn("('X utf8', None, 'OPTION')", spec, "Python's UTF-8 mode")
-            for module in ("civ6_brain", "civvis_play_app", "tkinter"):
+            for module in ("civ6_brain", "civvis_play_app", "civ6_control.player_mods",
+                           "civ6_control.steam_workshop", "tkinter"):
                 self.assertIn(repr(module), spec.split("hiddenimports=")[1].split("\n")[0])
 
     def test_macos_gets_one_application_and_windows_two_programs_over_one_runtime(self):
@@ -330,6 +344,91 @@ class DoctorTest(unittest.TestCase):
                          str(base / "user" / "Logs" / "Automation.log"))
         self.assertTrue(report["bundle"]["mod_scripts_present"])
         self.assertFalse(report["harness"]["running"])
+        self.assertIn("signing", report)
+        self.assertTrue(report["harness"]["orders_db_path_ok"])
+
+    def test_doctor_reports_windows_dx11_dx12_signing_and_apostrophe_notes(self):
+        import civ6_env  # noqa: PLC0415
+
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary)
+            install_dir = base / "install"
+            (install_dir / "DLC").mkdir(parents=True)
+            user_dir = base / "user"
+            user_dir.mkdir()
+            runs_apostrophe = base / "O'Connor" / "runs"
+
+            for exe, pid in (("CivilizationVI.exe", 101), ("CivilizationVI_DX12.exe", 202)):
+                with self.subTest(exe=exe), \
+                        mock.patch.object(civ6_env, "on_windows", return_value=True), \
+                        mock.patch.object(civ6_env, "windows_processes",
+                                          return_value=[(4, "System"), (pid, exe)]), \
+                        mock.patch.object(hotseat, "RUN_ROOT", runs_apostrophe), \
+                        mock.patch.object(app, "_dir_writable", return_value=False), \
+                        mock.patch.dict(os.environ, {
+                            "CIV6_INSTALL": str(install_dir), "CIV6_DIR": "",
+                            "CIV6_USER_DIR": str(user_dir),
+                        }):
+                    report = app.doctor_report()
+                self.assertTrue(report["game_running"])
+                self.assertEqual(report["game_pids"], [pid])
+                self.assertEqual(report["game_processes"], [{"pid": pid, "exe": exe}])
+                self.assertEqual(report["game_exes_watched"],
+                                 ["CivilizationVI.exe", "CivilizationVI_DX12.exe"])
+                self.assertFalse(report["harness"]["orders_db_path_ok"])
+                self.assertTrue(any("apostrophe" in n for n in report["notes"]))
+                self.assertTrue(any("fall back to user Mods" in n for n in report["notes"]))
+
+    def test_signing_status_distinguishes_signed_and_unsigned_on_macos_and_windows(self):
+        dev_out = (
+            "CodeDirectory v=20500 size=512 flags=0x10000(runtime) hashes=10+7\n"
+            "Authority=Developer ID Application: Example Studio (TEAM123456)\n"
+        )
+        mac_signed = app.signing_status(
+            Path("/Applications/CIVVIS.app/Contents/MacOS/civvis-hotseat"),
+            frozen=True, system="darwin",
+            run=lambda *_a, **_kw: mock.Mock(returncode=0, stdout="", stderr=dev_out),
+        )
+        self.assertEqual(mac_signed["state"], "developer-id")
+        self.assertTrue(mac_signed["signed"])
+        self.assertTrue(mac_signed["hardened_runtime"])
+        self.assertIn("Signed macOS build", mac_signed["guidance"])
+
+        adhoc_out = "CodeDirectory v=20400 size=400 flags=0x2(adhoc)\nSignature=adhoc\n"
+        mac_adhoc = app.signing_status(
+            Path("/Applications/CIVVIS.app/Contents/MacOS/civvis-hotseat"),
+            frozen=True, system="darwin",
+            run=lambda *_a, **_kw: mock.Mock(returncode=0, stdout="", stderr=adhoc_out),
+        )
+        self.assertEqual(mac_adhoc["state"], "adhoc")
+        self.assertFalse(mac_adhoc["signed"])
+        self.assertIn("Open Anyway", mac_adhoc["guidance"])
+
+        win_valid = app.signing_status(
+            Path(r"C:\CIVVIS\civvis-hotseat.exe"),
+            frozen=True, system="win32", which=lambda _: "pwsh",
+            run=lambda *_a, **_kw: mock.Mock(
+                returncode=0,
+                stdout=json.dumps({"status": "Valid", "subject": "CN=CIVVIS"}),
+                stderr="",
+            ),
+        )
+        self.assertEqual(win_valid["state"], "authenticode")
+        self.assertTrue(win_valid["signed"])
+        self.assertIn("Authenticode valid", win_valid["guidance"])
+
+        win_unsigned = app.signing_status(
+            Path(r"C:\CIVVIS\civvis-hotseat.exe"),
+            frozen=True, system="win32", which=lambda _: "pwsh",
+            run=lambda *_a, **_kw: mock.Mock(
+                returncode=0,
+                stdout=json.dumps({"status": "NotSigned", "subject": None}),
+                stderr="",
+            ),
+        )
+        self.assertEqual(win_unsigned["state"], "unsigned")
+        self.assertFalse(win_unsigned["signed"])
+        self.assertIn("SmartScreen", win_unsigned["guidance"])
 
 
 @unittest.skipIf(os.name == "nt", "the fake decider is a POSIX script")
@@ -350,7 +449,7 @@ class SelfcheckTest(unittest.TestCase):
             self.assertIn("11 of 11 checks passed", output)
             self.assertIn("PASS  the window's Play: ready -> installing -> launching -> "
                           "stopping -> stopped; the harness ran `--manual-lobby --front-lobby --quick-game --fast-turns "
-                          "--fast-animations`, the game was asked for once", output)
+                          "--fast-animations --standard-mods`, the game was asked for once", output)
             ladder = hotseat.force_tags(hotseat.LIVE_FORCE_FILE.read_text(encoding="utf-8"))
             extra = [tag for tag in hotseat.hotseat_treatments() if tag not in ladder]
             self.assertIn(f"PASS  live genome: civvis_orders takes all {len(ladder) + len(extra)} genes of "

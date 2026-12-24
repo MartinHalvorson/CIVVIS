@@ -7,172 +7,6 @@
 
 use super::*;
 
-#[test]
-fn selective_timed_war_requires_one_organic_target_and_three_prebuilt_bodies() {
-    let (mut game, _, objective) = timed_war_fixture(940_014);
-    clear_military(&mut game, 0);
-    let mut ai = AdvancedAi::selective_timing_attack();
-
-    assert!(
-        ai.choose_war_plan(&game, 0).is_none(),
-        "selective v2 cannot manufacture Conquest before ordinary assessment chooses it"
-    );
-    ai.plan = Some(StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    });
-    assert!(
-        ai.choose_war_plan(&game, 0).is_none(),
-        "an organic target without a real army cannot redirect the economy into v1 mobilization"
-    );
-
-    game.players[0].techs.insert(crate::name!("bronze_working"));
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..SELECTIVE_TIMED_WAR_PREBUILT_BODIES {
-        game.spawn_test_unit("spearman", 0, home);
-    }
-    let plan = ai
-        .choose_war_plan(&game, 0)
-        .expect("three direct predecessors make the organic campaign eligible");
-    assert_eq!(plan.target_player, 1);
-    assert_eq!(plan.assault_unit, crate::name!("pikeman"));
-    assert_eq!(plan.predecessor, Some(crate::name!("spearman")));
-
-    ai.war_census.appointments = 1;
-    assert!(
-        ai.choose_war_plan(&game, 0).is_none(),
-        "selective v2 gets one appointment, even after that campaign ends"
-    );
-}
-
-#[test]
-fn selective_timed_war_strengthens_the_same_staging_gate() {
-    let v1 = AdvancedAi::timing_attack();
-    let v2 = AdvancedAi::selective_timing_attack();
-    let mut status = WarPackageStatus {
-        staged_bodies: TIMED_WAR_BODIES - 1,
-        fourth_one_turn_away: true,
-        breach_staged: true,
-        local_strength_ratio: 1.0,
-        ..WarPackageStatus::default()
-    };
-    assert!(v1.timed_war_staging_ready(&status));
-    assert!(
-        !v2.timed_war_staging_ready(&status),
-        "v2 cannot call three staged bodies a strike package"
-    );
-
-    status.staged_bodies = TIMED_WAR_BODIES;
-    status.local_strength_ratio = SELECTIVE_TIMED_WAR_STRENGTH_FLOOR - 0.01;
-    assert!(!v2.timed_war_staging_ready(&status));
-    status.local_strength_ratio = SELECTIVE_TIMED_WAR_STRENGTH_FLOOR;
-    assert!(
-        v2.timed_war_staging_ready(&status),
-        "the exact preregistered four-body, 1.25-strength gate launches"
-    );
-}
-
-#[test]
-fn rapid_timed_war_requires_a_complete_near_term_package() {
-    let (mut game, _, objective) = timed_war_fixture(940_015);
-    clear_military(&mut game, 0);
-    let mut ai = AdvancedAi::rapid_timing_attack();
-    ai.plan = Some(StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    });
-
-    let goal = crate::name!("military_tactics");
-    for tech in [
-        "mining",
-        "bronze_working",
-        "pottery",
-        "writing",
-        "currency",
-        "mathematics",
-    ] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-    game.players[0].research = Some(goal.as_str().to_string());
-    game.players[0].research_progress = game.tech_cost(goal.as_str()) - 1.0;
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..TIMED_WAR_BODIES - 1 {
-        game.spawn_test_unit("spearman", 0, home);
-    }
-    assert!(
-        ai.choose_war_plan(&game, 0).is_none(),
-        "v3 cannot appoint a package that still needs its fourth body built"
-    );
-    game.spawn_test_unit("spearman", 0, home);
-    assert_eq!(
-        ai.war_existing_or_queued_count(
-            &game,
-            0,
-            crate::name!("pikeman"),
-            Some(crate::name!("spearman"))
-        ),
-        TIMED_WAR_BODIES
-    );
-    assert!(ai
-        .war_staging_route(&game, 0, 1, game.cities[&objective].pos)
-        .is_some());
-    assert_eq!(
-        ai.war_breach_requirement(&game, 0, &game.cities[&objective]),
-        Some(None)
-    );
-    let open = ai
-        .choose_war_plan(&game, 0)
-        .expect("four bodies and a one-turn breakthrough fit the rapid window");
-    assert_eq!(open.assault_unit, crate::name!("pikeman"));
-
-    game.cities.get_mut(&objective).unwrap().wall_hp = 100;
-    game.players[0].techs.insert(crate::name!("engineering"));
-    assert!(
-        ai.choose_war_plan(&game, 0).is_none(),
-        "a trainable but absent breach element is not a ready-force package"
-    );
-    game.spawn_test_unit("catapult", 0, home);
-    let walled = ai
-        .choose_war_plan(&game, 0)
-        .expect("the same package qualifies once its compatible breach element exists");
-    assert_eq!(walled.breach_unit, Some(crate::name!("catapult")));
-    assert!(
-        walled.estimated_research_turns
-            + walled.estimated_production_turns
-            + walled.estimated_march_turns
-            <= game.standard_duration(RAPID_TIMED_WAR_LAUNCH_WINDOW)
-    );
-}
-
-#[test]
-fn timed_war_uses_unique_replacements_and_exact_upgrade_quotes() {
-    let (mut game, _, _) = timed_war_fixture(940_002);
-    game.players[0].civ = "Rome".to_string();
-    game.players[0].techs.insert(crate::name!("iron_working"));
-    let catalog = AdvancedAi::player_unit_catalog(&game, 0);
-    assert!(catalog.contains(&crate::name!("legion")));
-    assert!(!catalog.contains(&crate::name!("swordsman")));
-    assert_eq!(
-        AdvancedAi::war_direct_predecessor(&game, 0, crate::name!("man_at_arms")),
-        Some(crate::name!("legion"))
-    );
-    assert!(
-        game.unit_upgrade_price_to(0, crate::name!("legion"), crate::name!("man_at_arms"))
-            .is_some(),
-        "the reserve quotes the civilization's real direct edge"
-    );
-}
-
 /// The one-pass catalog names, for every civilization, exactly the units the
 /// per-unit `Game::player_unit_replacement` walk named.
 #[test]
@@ -212,27 +46,6 @@ fn the_unit_catalog_matches_the_per_unit_replacement_walk_for_every_civilization
     );
 }
 
-#[test]
-fn timed_war_rejects_an_unavailable_strategic_resource() {
-    let (mut game, _, _) = timed_war_fixture(940_003);
-    game.players[0].strategic_resources.clear();
-    assert!(!AdvancedAi::war_resource_feasible(
-        &game,
-        0,
-        crate::name!("swordsman"),
-        20
-    ));
-    game.players[0]
-        .strategic_resources
-        .insert(crate::name!("iron"), 80.0);
-    assert!(AdvancedAi::war_resource_feasible(
-        &game,
-        0,
-        crate::name!("swordsman"),
-        20
-    ));
-}
-
 /// `nuclear-goal-needs-a-launcher`: on a seat that cannot launch a device the
 /// goal is gone, and with it the value of every nuclear project.
 #[test]
@@ -262,7 +75,6 @@ fn the_nuclear_goal_needs_a_launcher_under_the_gene() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     assert!(
         ai.nuclear_war_goal(&game, 0, GrandStrategy::Conquest, Some(1))

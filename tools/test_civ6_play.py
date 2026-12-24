@@ -2546,6 +2546,43 @@ class Civ6PlayTest(unittest.TestCase):
             folded.setdefault(key(label), set()).add(label)
         self.assertEqual({k: v for k, v in folded.items() if len(v) > 1}, {})
 
+    def test_a_name_the_field_cuts_off_is_the_one_leader_it_fits(self) -> None:
+        """Live 2026-12-22: the field shows "atherine de Medici (Magnificence",
+        and Vision returned it as written, with a C, or with a stray l."""
+        labels = civ6_play._leader_field_labels()
+        read = lambda text: civ6_play._clipped_leader_label(text, labels)
+        magnificence = "Catherine de Medici (Magnificence)"
+        for text in ("atherine de Medici (Magnificence", "latherine de Medici (Magnificence",
+                     "| atherine de Medici (Magnificence", "atherine de Medici (Magnificenc"):
+            self.assertEqual(read(text), magnificence)
+        self.assertEqual(read("atherine de Medici (Black Queen"), "Catherine de Medici (Black Queen)")
+        # Too much missing, too short to be sure, or another name altogether.
+        for text in ("herine de Medici (Magnif", "atherine de Medici", "eter", "adwiga",
+                     "Choose Civilization", "Expansion: Gathering Storm", ""):
+            self.assertIsNone(read(text), text)
+        # Cut by up to two letters, every shipped name is itself or nobody.
+        for label in civ6_play.LEADER_PICKER_LABELS.values():
+            whole = civ6_play._normalized_label(label)
+            for front in range(3):
+                for back in range(3 - front):
+                    self.assertIn(read(whole[front:len(whole) - back]), (None, label))
+
+    def test_the_setup_reads_a_leader_whose_name_the_field_cuts_off(self) -> None:
+        """The three readings of civvis-t11-20261222T211018Z, whose launch ended
+        `leader_unverified` with the asked leader already in the field."""
+        label = "Catherine de Medici (Magnificence)"
+        bounds = (0, 0, 1000, 1000)
+        row = lambda text, y: {"text": text, "x": 0.45, "y": y, "width": 0.14, "height": 0.01}
+        shown = [row("CHOOSE CIVILIZATION", 0.250), row("atherine de Medici (Magnificence", 0.280),
+                 row("CHOOSE GAME DIFFICULTY", 0.312)]
+        with mock.patch.object(civ6_play, "desktop_size", return_value=(1000, 1000)), \
+             mock.patch.object(civ6_play, "recognize_once", return_value=list(shown)), \
+             mock.patch.object(civ6_play, "_menu_crop_ocr", return_value=[]), \
+             mock.patch.object(civ6_play, "_leader_ocr", return_value=[]):
+            read = civ6_play._setup_current_leader(Path("unused.png"), bounds, label)
+            self.assertIsNotNone(read)
+            self.assertEqual(read[0], label)
+
     def test_requested_majors_replace_the_size_default(self) -> None:
         """`--players 3` on a Duel map (operator 2026-12-03: "start playing 3 civ
         battles on duel maps"): three majors are configured, two are drift; the
@@ -2808,6 +2845,24 @@ class NativeCrashRowTest(unittest.TestCase):
             self.assertEqual(civ6_play.host_load(), [16.05, 16.14, 17.1])
         with patch.object(civ6_play.os, "getloadavg", side_effect=OSError("unavailable")):
             self.assertIsNone(civ6_play.host_load())
+
+    def test_the_games_own_nice_level_is_read_from_the_process(self) -> None:
+        # A real process that lowered itself, as Civ VI does when its window is
+        # deactivated, not a stubbed reading.
+        child = subprocess.Popen([sys.executable, "-c",
+                                  "import os,sys; os.nice(6); print(os.nice(0), flush=True); sys.stdin.read()"],
+                                 stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        try:
+            level = int(child.stdout.readline())
+            self.assertEqual(civ6_play.game_nice(child.pid), level)
+            with patch.object(civ6_play.env, "game_pids", return_value=[child.pid]):
+                self.assertEqual(civ6_play.game_nice(), level)
+        finally:
+            child.communicate("")
+        # No game, or one that has just gone: unknown, never "nice 0".
+        with patch.object(civ6_play.env, "game_pids", return_value=[]):
+            self.assertIsNone(civ6_play.game_nice())
+        self.assertIsNone(civ6_play.game_nice(child.pid))
 
     def test_the_load_is_noted_only_beside_a_row_of_the_games(self) -> None:
         # The wedge watchdog reads the event file's mtime as the game's own
@@ -4217,12 +4272,21 @@ class TheSummaryNamesTheObjective(unittest.TestCase):
         """`withheld`/`forced` say which words reached the decider; they cannot
         say that an unarmed run was the default arm of a screened gene. The
         climb passes `--screen-gene`/`--screen-arm` beside the arm's word and
-        the summary keeps both, plus the PLAYED treatment lists lifted from the
-        decider's genome line (docs/LIVE_SCREEN.md)."""
+        the summary keeps both (`screen_arms` for every rule dealt), plus the
+        PLAYED treatment lists lifted from the decider's genome line
+        (docs/LIVE_SCREEN.md)."""
         source = (Path(__file__).resolve().parent / "civ6_play.py").read_text()
-        self.assertIn('"screen_gene": args.screen_gene if args.civvis_decides else None', source)
-        self.assertIn('"screen_arm": args.screen_arm if args.civvis_decides else None', source)
-        self.assertIn('ap.add_argument("--screen-arm", default=None, choices=("on", "off")', source)
+        self.assertEqual(source.count("**screen_record(args),"), 2, "the diagnostic summary and the played one")
+        args = civ6_play.build_parser().parse_args(
+            ["--civvis-decides", "--screen-gene", "a-rule,b-rule", "--screen-arm", "off,on",
+             "--screen-idle", "c-rule=it is on this host's force list, so = every game"])
+        self.assertEqual(civ6_play.screen_record(args), {
+            "screen_gene": "a-rule", "screen_arm": "off", "screen_arms": {"a-rule": "off", "b-rule": "on"},
+            "screen_idle": {"c-rule": "it is on this host's force list, so = every game"}})
+        args.civvis_decides = False
+        self.assertEqual(set(civ6_play.screen_record(args).values()), {None})
+        plain = civ6_play.build_parser().parse_args(["--civvis-decides"])
+        self.assertEqual(set(civ6_play.screen_record(plain).values()), {None})
         self.assertIn('summary["genome_treatments"] = {', source)
         for key in ("treatments", "production_on", "ledger_withheld", "forced"):
             self.assertIn(f'"{key}"', source[source.index('summary["genome_treatments"]'):

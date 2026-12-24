@@ -31,6 +31,9 @@ REPO = Path(__file__).resolve().parent.parent
 GENES = "src/ai/advanced/genes.rs"
 TURN_FILE = "src/ai/advanced.rs"
 TURN_FN = "fn take_turn_inner"
+#: The rest of that turn, once every production queue stands. `TURN_FN` ends
+#: in a call to it.
+TURN_TAIL_FN = "fn take_turn_after_production"
 LIVE_GENES = "deploy/live-force-on.txt"
 #: One file a victory lane, its genes armed for a seat assigned that lane on
 #: top of `LIVE_GENES` (`tools/lane_force.py`).
@@ -131,9 +134,15 @@ def _is_test_file(path: Path, test_modules: set[str]) -> bool:
 
 def shipping_rust(repo: Path = REPO) -> dict[str, str]:
     """Every Rust module that ships, repo-relative path to source."""
+    paths = list(sorted((repo / "src").rglob("*.rs")))
+    crates_dir = repo / "crates"
+    if crates_dir.is_dir():
+        for crate_src in sorted(crates_dir.glob("*/src")):
+            if crate_src.is_dir():
+                paths.extend(sorted(crate_src.rglob("*.rs")))
     files = {
         path: path.read_text(encoding="utf-8", errors="replace")
-        for path in sorted((repo / "src").rglob("*.rs"))
+        for path in sorted(paths)
     }
     tests = _test_modules(files)
     return {_relative(p, repo): t for p, t in files.items() if not _is_test_file(p, tests)}
@@ -357,9 +366,14 @@ def _body_of(text: str, signature: str) -> tuple[int, str]:
 
 
 def turn_order(repo: Path = REPO) -> list[tuple[int, str, str]]:
-    """Each step ``take_turn_inner`` calls, in source order: line, method, home."""
+    """Each step ``take_turn_inner`` calls, in source order: line, method, home.
+
+    The steps of ``take_turn_after_production``, which it ends in, follow its
+    own. An older tree keeps the whole turn in the one function."""
     text = (repo / TURN_FILE).read_text(encoding="utf-8", errors="replace")
-    first_line, body = _body_of(text, TURN_FN)
+    bodies = [_body_of(text, TURN_FN)]
+    if TURN_TAIL_FN in text:
+        bodies.append(_body_of(text, TURN_TAIL_FN))
     homes: dict[str, str] = {}
     for path, source in shipping_rust(repo).items():
         if not path.startswith("src/ai"):
@@ -367,13 +381,14 @@ def turn_order(repo: Path = REPO) -> list[tuple[int, str, str]]:
         for name, line in _functions(_RUST_FN, source):
             homes.setdefault(name, f"{path}:{line}")
     steps = []
-    seen = set()
-    for match in re.finditer(r"\bself\.([a-z_][a-z0-9_]*)\(\s*(?:g\b|&\*g|&mut \*g)", body):
-        name = match.group(1)
-        if name in seen:
-            continue
-        seen.add(name)
-        steps.append((first_line + body.count("\n", 0, match.start()), name, homes.get(name, "?")))
+    seen = {TURN_TAIL_FN.replace("fn ", "")}
+    for first_line, body in bodies:
+        for match in re.finditer(r"\bself\.([a-z_][a-z0-9_]*)\(\s*(?:g\b|&\*g|&mut \*g)", body):
+            name = match.group(1)
+            if name in seen:
+                continue
+            seen.add(name)
+            steps.append((first_line + body.count("\n", 0, match.start()), name, homes.get(name, "?")))
     return steps
 
 
