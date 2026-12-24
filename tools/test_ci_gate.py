@@ -1168,8 +1168,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 self.assertNotRegex(body, r"(?m)^    needs:")
                 self.assertNotIn("needs.", re.sub(r"(?m)^\s*#.*$", "", body))
 
-    # Whether a step of a Rust job has anything to do.
-    NEEDS_RUST = "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'"
+    # Whether a step of a Rust job has anything to do, on a pull request and
+    # on a push alike.
+    NEEDS_RUST = "steps.scope.outputs.rust_gate == 'true'"
 
     def test_each_rust_job_asks_for_itself_and_every_later_step_heeds_it(self):
         jobs = workflow_jobs()
@@ -1192,8 +1193,8 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
                 for step in steps[2:]:
                     with self.subTest(step=step.splitlines()[0]):
                         (condition,) = re.findall(r"(?m)^        if: (.*)$", step)
-                        if condition != "github.event_name != 'pull_request' && endsWith(github.sha, '0')":
-                            self.assertIn(self.NEEDS_RUST, condition)
+                        self.assertIn(self.NEEDS_RUST, condition)
+                        self.assertNotIn("||", condition)
 
     def test_a_push_does_not_start_scope(self):
         """Nothing reads its notice there, and a job with nothing to do
@@ -1204,9 +1205,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertEqual(len(re.findall(r"(?m)^    if:", jobs["scope"])), 1)
         # The verdict is told which job that is, and no other.
         self.assertEqual(gate_arguments("--pull-request-only"), ["scope"])
-        # On a push the verdict holds the Rust jobs to a pass, skipped or not.
-        self.assertIn("--rust-gate \"${{ github.event_name != 'pull_request' "
-                      "|| steps.scope.outputs.rust_gate == 'true' }}\"", jobs["cargo-test"])
+        # The verdict is told what the jobs were told. They are listed on a
+        # push whatever the answer, and a job that is skipped there fails it.
+        self.assertIn("--rust-gate \"${{ steps.scope.outputs.rust_gate == 'true' }}\"", jobs["cargo-test"])
         # Every other job is one a push starts, so `scope` is the only job
         # whose being skipped there the verdict has to be told about.
         for name, body in jobs.items():
@@ -1388,7 +1389,7 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertRegex(command, r"\Apython3 tools/harness_share\.py 1/[2-9] -- cargo test ")
         self.assertEqual(self.the_command_a_share_runs(command),
                          "cargo test --profile ci --locked --lib --no-fail-fast")
-        self.assertEqual(condition, "github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'")
+        self.assertEqual(condition, "steps.scope.outputs.rust_gate == 'true'")
 
     @staticmethod
     def the_command_a_share_runs(step: str) -> str:
@@ -1396,7 +1397,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
 
     # One `main` commit in sixteen: a commit's id is as good as a die, and
     # unlike a die it gives the same answer when the run is run again.
-    SAMPLED = "github.event_name != 'pull_request' && endsWith(github.sha, '0')"
+    # Of those that ran the tests: there is no binary to run again otherwise.
+    SAMPLED = ("github.event_name != 'pull_request' && endsWith(github.sha, '0') "
+               "&& steps.scope.outputs.rust_gate == 'true'")
 
     def test_a_process_to_each_test_is_run_on_main_only_and_after_the_verdict(self):
         """It is what prints each test's time and what a test that leans on
@@ -1430,8 +1433,9 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         steps = self.steps_of("cargo-test")
         again = "Run them again a process to each, for each test's time"
         self.assertEqual(steps[again][0], steps["taiki-e/install-action@nextest"][0])
-        on_main, _, sampled = steps[again][0].partition(" && ")
+        on_main, sampled, tested = steps[again][0].split(" && ")
         self.assertEqual(on_main, "github.event_name != 'pull_request'")
+        self.assertEqual(tested, "steps.scope.outputs.rust_gate == 'true'")
         ending = re.fullmatch(r"endsWith\(github\.sha, '([0-9a-f])'\)", sampled)
         self.assertIsNotNone(ending, sampled)
         # The verdict is never sampled: every commit's tests run once.
@@ -1557,8 +1561,7 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         # not stop. `!cancelled()` and not `always()`: a cancelled run stops.
         steps = self.steps()
         self.assertEqual(steps[self.TOOLS][0],
-                         "${{ !cancelled() && (github.event_name != 'pull_request' "
-                         "|| steps.scope.outputs.rust_gate == 'true') }}")
+                         "${{ !cancelled() && steps.scope.outputs.rust_gate == 'true' }}")
         self.assertEqual(steps[self.TESTS][0], TheWorkflowKeepsTheBargain.NEEDS_RUST)
         order = list(steps)
         self.assertLess(order.index(self.TESTS), order.index(self.TOOLS))

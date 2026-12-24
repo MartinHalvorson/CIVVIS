@@ -380,10 +380,10 @@ impl AdvancedAi {
             return self.apply_apostle_march_decision(g, pid, uid, decision);
         }
         if !ctx.field_active {
-            return self.base.step_toward_range(g, pid, uid, target, stop_range);
+            return self.quiet_march_step(g, pid, uid, target, stop_range);
         }
         Self::pick_religious_field_step(g, uid, target, stop_range, ctx)
-            .is_some_and(|position| self.base.path_move(g, pid, uid, position))
+            .is_some_and(|position| self.field_march_step(g, pid, uid, position))
     }
 
     /// The fog tile a version-one last-charge Missionary walks toward: the

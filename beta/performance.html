@@ -3355,7 +3355,7 @@
       const boxes = (cells) => [...new Set(cells.filter((c) => c && c.machine).map((c) => text(c.machine)))].join(" and one ");
       const alone = boxes(laps.map((l) => l.cell)), crowd = boxes(rates.map((r) => r.run));
       document.getElementById("perf-headless-note").textContent = (alone && crowd && alone !== crowd ? "Latency was timed on one " + alone + ", throughput on one " + crowd + ". " : alone || crowd ? "Run on one " + (alone || crowd) + ". " : "")
-        + "A latency is its game’s newest run and a throughput its game’s record, each with its day and build in the table. The fastest latency is the quickest of those newest runs.";
+        + "A latency is its game’s newest run and a throughput its game’s record, each with its day and build in the table. The fastest latency is of every run.";
       document.getElementById("perf-headless").hidden = false;
     }
 

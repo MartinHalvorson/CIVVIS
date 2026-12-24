@@ -741,6 +741,8 @@ class TheHeadlessGame(unittest.TestCase):
     def test_it_is_two_record_tiles_then_a_bar_for_every_game(self):
         self.assertIn('<section class="res-section" id="perf-headless" aria-labelledby="perf-headless-title" hidden>', PAGE)
         self.assertIn('<h2 class="rank-title" id="perf-headless-title">The headless game: fastest latency and highest throughput</h2>', self.SECTION)
+        # `headless` takes it over every run, not only each game's newest.
+        self.assertIn("The fastest latency is of every run.", PAGE)
         order = ['id="perf-headless-tiles"', 'id="perf-headless-latency"', 'id="perf-headless-keys"', 'id="perf-headless-latency-bars"',
                  'id="perf-headless-throughput"', 'id="perf-headless-throughput-bars"', 'id="perf-headless-table"', 'id="perf-headless-note"']
         places = [self.SECTION.index(mark) for mark in order]

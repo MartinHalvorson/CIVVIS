@@ -208,3 +208,107 @@ fn an_unknown_target_or_consumed_actor_cannot_reserve_a_conversion() {
     ai.disable_religion_seat_counts_the_pressure();
     assert!(ai.planned_conversions(&g, 0, FAITH, &plan).is_empty());
 }
+
+/// A Missionary at (12, 7) beside TARGET, and a rival Missionary that stands in
+/// TARGET's ring on the way to OTHER, two tiles from it.
+fn beside_a_rival_spreader(rival: Pos) -> (Game, AdvancedAi, u32, u32) {
+    let (mut g, ai, cid, a, b) = fixture();
+    g.remove_unit(a);
+    g.remove_unit(b);
+    let ours = g.spawn_test_unit("missionary", 0, (12, 7));
+    let theirs = g.spawn_test_unit("missionary", 1, rival);
+    for (id, faith) in [(ours, FAITH), (theirs, "Shinto")] {
+        let u = g.units.get_mut(&id).unwrap();
+        u.religion = Some(faith.to_string());
+        u.charges = 3;
+        u.moves_left = 4.0;
+        u.hp = 100;
+    }
+    (g, ai, cid, ours)
+}
+
+/// civvis-20261224T014001Z, turn 58: a Missionary beside Lisbon stepped to
+/// another tile beside Lisbon, next to a rival Missionary, and had no Movement
+/// left to spread with.
+#[test]
+fn a_missionary_spreads_before_a_step_that_a_rival_zone_would_end() {
+    let (mut g, ai, cid, ours) = beside_a_rival_spreader((13, 8));
+    let here = g.units[&ours].pos;
+    let beside: Vec<Pos> = g
+        .nbrs(here)
+        .into_iter()
+        .filter(|to| spread_target(&g, *to) == Some(cid) && g.can_move(ours, *to))
+        .collect();
+    let stops: Vec<Pos> = beside
+        .iter()
+        .copied()
+        .filter(|to| g.zone_spends_all_movement_at(ours, *to))
+        .collect();
+    let free: Vec<Pos> = beside
+        .iter()
+        .copied()
+        .filter(|to| !stops.contains(to))
+        .collect();
+    assert!(!stops.is_empty() && !free.is_empty(), "{stops:?} {free:?}");
+
+    // The engine agrees with the question asked of it.
+    let mut walked = g.clone();
+    walked
+        .apply(
+            0,
+            &Action::Move {
+                unit: ours,
+                to: stops[0],
+            },
+        )
+        .unwrap();
+    assert_eq!(walked.units[&ours].moves_left, 0.0);
+    assert!(walked.apply(0, &Action::Spread { unit: ours }).is_err());
+
+    // A step outside the zone keeps its Movement, so nothing changes.
+    assert!(!ai.spreads_before_a_zone_ends_its_turn(&mut g, 0, ours, free[0]));
+    assert_eq!(g.units[&ours].charges, 3);
+
+    // On its last charge the unit is left to the rules that keep it.
+    let mut last = g.clone();
+    last.units.get_mut(&ours).unwrap().charges = 1;
+    assert!(!ai.spreads_before_a_zone_ends_its_turn(&mut last, 0, ours, stops[0]));
+
+    // Off a live board the rule is silent.
+    let mut native = g.clone();
+    Arc::make_mut(&mut native.host_observed).clear();
+    assert!(!ai.spreads_before_a_zone_ends_its_turn(&mut native, 0, ours, stops[0]));
+
+    // A city that already follows us does not take the charge.
+    let mut ours_already = g.clone();
+    let city = ours_already.cities.get_mut(&cid).unwrap();
+    city.pressure.clear();
+    city.pressure.insert(FAITH.into(), 900.0);
+    assert!(!ai.spreads_before_a_zone_ends_its_turn(&mut ours_already, 0, ours, stops[0]));
+
+    assert!(ai.spreads_before_a_zone_ends_its_turn(&mut g, 0, ours, stops[0]));
+    assert_eq!(g.units[&ours].charges, 2);
+    assert_eq!(g.units[&ours].pos, here, "it spread from where it stood");
+}
+
+#[test]
+fn a_marching_missionary_spends_the_charge_only_when_the_zone_is_on_its_way() {
+    let (mut g, ai, cid, ours) = beside_a_rival_spreader((13, 8));
+    let here = g.units[&ours].pos;
+    let mut clear = g.clone();
+    let rival = clear
+        .units
+        .values()
+        .find(|unit| unit.owner == 1)
+        .map(|unit| unit.id)
+        .unwrap();
+    clear.remove_unit(rival);
+    assert!(ai.quiet_march_step(&mut clear, 0, ours, OTHER, 1));
+    assert_ne!(clear.units[&ours].pos, here);
+    assert_eq!(clear.units[&ours].charges, 3);
+
+    assert!(ai.quiet_march_step(&mut g, 0, ours, OTHER, 1));
+    assert_eq!(g.units[&ours].pos, here);
+    assert_eq!(g.units[&ours].charges, 2);
+    assert_eq!(spread_target(&g, here), Some(cid));
+}
