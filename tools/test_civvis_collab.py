@@ -3458,6 +3458,40 @@ class ACloneWhoseHistoryWasCut(unittest.TestCase):
                 self.assertEqual(Path(walk.call_args.kwargs["env"]["GIT_SHALLOW_FILE"]).name, "shallow")
             self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
 
+    def test_a_walk_of_the_files_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        run = subprocess.run
+        for answer in (subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal"),
+                       subprocess.TimeoutExpired("git", 1)):
+            def only_the_files(command, answer=answer, **options):
+                if "--objects" not in command:
+                    return run(command, **options)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with self.subTest(answer=answer), \
+                    patch.object(collab.subprocess, "run", side_effect=only_the_files) as ran:
+                self.assertEqual(self.mend(), (0, ""))
+                self.assertEqual(sum("--objects" in call.args[0] for call in ran.call_args_list), 1)
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_an_entry_that_is_not_mains_costs_no_walk_of_the_files(self):
+        """The `ledger` branch is fetched one commit deep, so its entry is in
+        every clone that reads it. Each `start` and `ship` listed every file in
+        `main`'s history for it: up to two minutes on 2026-12-24."""
+        self.git(self.server, "checkout", "-q", "--orphan", "ledger")
+        self.git(self.server, "commit", "-q", "-m", "ledger: a game")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/ledger:refs/remotes/origin/ledger")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(before.split(), [self.git(self.server, "rev-parse", "ledger")])
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        walks = [call.args[0][3:] for call in ran.call_args_list if "rev-list" in call.args[0]]
+        self.assertEqual(walks, [["rev-list", "origin/main"]])
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
     def test_a_whole_clone_is_not_walked_at_all(self):
         with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
             self.assertEqual(self.mend(), (0, ""))
