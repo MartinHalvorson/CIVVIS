@@ -3626,12 +3626,12 @@ impl Game {
                     if !self.denounced_active(pid, o.id) && !self.are_friends(pid, o.id) {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= DELEGATION_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= EMBASSY_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
                         && p.civics.contains(&crate::name!("diplomatic_service"))
                         && !self
                             .diplomatic_mission_to(pid, o.id)

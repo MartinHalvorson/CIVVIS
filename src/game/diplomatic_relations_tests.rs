@@ -170,8 +170,8 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
     game.current = 0;
     game.apply(0, &Action::SendDelegation { player: 1 })
         .expect("a met major accepts a paid delegation");
-    assert_eq!(game.players[0].gold, 90.0);
-    assert_eq!(game.players[1].gold, 10.0);
+    assert_eq!(game.players[0].gold, 75.0);
+    assert_eq!(game.players[1].gold, 25.0);
     assert_eq!(
         game.diplomatic_mission_to(0, 1)
             .map(|mission| mission.kind.as_str()),
@@ -189,8 +189,8 @@ fn delegations_and_embassies_are_paid_directional_and_non_stacking() {
         .insert(crate::name!("diplomatic_service"));
     game.apply(0, &Action::SendEmbassy { player: 1 })
         .expect("Diplomatic Service upgrades the mission");
-    assert_eq!(game.players[0].gold, 65.0);
-    assert_eq!(game.players[1].gold, 35.0);
+    assert_eq!(game.players[0].gold, 25.0);
+    assert_eq!(game.players[1].gold, 75.0);
     assert_eq!(
         game.diplomatic_mission_to(0, 1)
             .map(|mission| mission.kind.as_str()),

@@ -16,6 +16,10 @@
 
 use super::*;
 
+/// `ALLIANCE_LEVEL_TWO_XP` and `ALLIANCE_LEVEL_THREE_XP`, at Standard speed.
+const ALLIANCE_LEVEL_TWO_XP: u32 = 320;
+const ALLIANCE_LEVEL_THREE_XP: u32 = 960;
+
 impl Game {
     pub(in crate::game) fn denounced_long_enough(&self, denouncer: usize, target: usize) -> bool {
         if !self.denounced_active(denouncer, target) {
@@ -33,8 +37,24 @@ impl Game {
             .is_some_and(|until| *until <= self.turn + self.standard_duration(25))
     }
 
-    pub(in crate::game) fn alliance_points_key(partner: usize, kind: &str) -> String {
-        format!("alliance_points:{partner}:{kind}")
+    /// An alliance's points belong to the pair, whatever its type: seven
+    /// logged ones reached level 2 within 11 turns of changing it.
+    pub(in crate::game) fn alliance_points_key(partner: usize) -> String {
+        format!("alliance_points:{partner}")
+    }
+
+    /// The level an alliance has at `points`. The shipped thresholds scale as
+    /// costs do and count four for each point here
+    /// (`ALLIANCE_POINTS_MULTIPLIER`): 40 and 120 points at Online.
+    pub(in crate::game) fn alliance_level(&self, points: f64) -> i32 {
+        let reached = |xp: u32| points * 4.0 >= f64::from(self.game_speed.scale_whole(xp));
+        if reached(ALLIANCE_LEVEL_THREE_XP) {
+            3
+        } else if reached(ALLIANCE_LEVEL_TWO_XP) {
+            2
+        } else {
+            1
+        }
     }
 
     pub(in crate::game) fn research_alliance_boost_candidate(
@@ -930,8 +950,8 @@ impl Game {
             self.players[deal.to].friends_until.insert(deal.from, until);
         }
         if let Some(kind) = deal.alliance {
-            let from_key = Self::alliance_points_key(deal.to, &kind);
-            let to_key = Self::alliance_points_key(deal.from, &kind);
+            let from_key = Self::alliance_points_key(deal.to);
+            let to_key = Self::alliance_points_key(deal.from);
             let stored_quarter_points = self.players[deal.from]
                 .counters
                 .get(&from_key)
@@ -948,13 +968,7 @@ impl Game {
             let state = AllianceState {
                 kind,
                 points,
-                level: if points >= 240.0 {
-                    3
-                } else if points >= 80.0 {
-                    2
-                } else {
-                    1
-                },
+                level: self.alliance_level(points),
                 ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
             };
             self.players[deal.from]
@@ -1322,21 +1336,15 @@ impl Game {
                 + partnership_bonus(partner)
                 + if same_society { 0.5 } else { 0.0 }
                 + if sumerian_joint_war { 0.5 } else { 0.0 };
-            alliance.level = if alliance.points >= 240.0 {
-                3
-            } else if alliance.points >= 80.0 {
-                2
-            } else {
-                1
-            };
+            alliance.level = self.alliance_level(alliance.points);
             self.players[pid]
                 .alliances
                 .insert(partner, alliance.clone());
             self.players[partner]
                 .alliances
                 .insert(pid, alliance.clone());
-            let first_key = Self::alliance_points_key(partner, &alliance.kind);
-            let second_key = Self::alliance_points_key(pid, &alliance.kind);
+            let first_key = Self::alliance_points_key(partner);
+            let second_key = Self::alliance_points_key(pid);
             let stored_points = (alliance.points * 4.0).round() as i64;
             self.players[pid].counters.insert(first_key, stored_points);
             self.players[partner]

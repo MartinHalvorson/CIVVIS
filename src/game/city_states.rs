@@ -18,6 +18,9 @@ use std::sync::{Arc, OnceLock, Weak};
 
 use super::*;
 
+/// `LEVY_MILITARY_TURN_DURATION`, at Standard speed.
+const LEVY_TURNS: u32 = 30;
+
 struct CsKindMasksEntry {
     rules_weak: Weak<crate::rules::Rules>,
     minor_alive_mask: u64,
@@ -917,7 +920,9 @@ impl Game {
                 .collect()
         });
         self.players[pid].gold -= cost;
-        let levied_until = self.turn + self.standard_duration(STANDARD_DEAL_TURNS);
+        // Scaled as costs are, not as a deal's term is: 15 turns at Online
+        // (docs/FIDELITY.md, "What scales with the game speed, and how").
+        let levied_until = self.turn + self.game_speed.scale_whole(LEVY_TURNS);
         self.players[minor].levy_contract = Some((pid, levied_until));
         for unit_id in units {
             self.transfer_unit_owner(unit_id, pid);

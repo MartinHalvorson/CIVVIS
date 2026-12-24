@@ -738,10 +738,10 @@ fn world_era_uses_all_nine_tree_eras_including_future() {
     g.players[1].techs.insert(crate::name!("smart_materials"));
     // Half the living majors reaching the next era starts the shipped
     // ten-turn warning; the transition itself follows at its end.
-    g.turn = 40;
+    g.turn = 41;
     g.process_eras();
     assert_eq!(g.world_era, 3);
-    g.turn = 50;
+    g.turn = 51;
     g.process_eras();
     assert_eq!(
         g.world_era, 4,
@@ -3337,16 +3337,16 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     let t = |era, cities, dark, golden| {
         Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
     };
-    assert_eq!(t(1, 1, 0, 0), 15);
+    assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
-    assert_eq!(t(1, 4, 0, 0), 18);
+    assert_eq!(t(1, 4, 0, 0), 17);
     // A past Dark Age makes the next Normal Age five points easier.
-    assert_eq!(t(1, 4, 1, 0), 13);
+    assert_eq!(t(1, 4, 1, 0), 12);
     // ...and a past Golden Age makes it five points harder.
-    assert_eq!(t(1, 4, 0, 1), 23);
-    assert_eq!(t(1, 4, 1, 2), 23);
+    assert_eq!(t(1, 4, 0, 1), 22);
+    assert_eq!(t(1, 4, 1, 2), 22);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
-    assert_eq!(t(0, 1, 0, 0), 12);
+    assert_eq!(t(0, 1, 0, 0), 11);
 }
 
 #[test]

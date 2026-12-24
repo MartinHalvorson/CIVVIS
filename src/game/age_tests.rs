@@ -9,7 +9,8 @@ fn two_player_game() -> Game {
 }
 
 fn finish_minimum_era_countdown(game: &mut Game) {
-    let since = game.world_era_since;
+    // The first era's clock starts on the first playable turn.
+    let since = game.world_era_since.max(1);
     game.turn = since + 30;
     game.process_eras();
     game.turn = since + 40;
@@ -92,14 +93,14 @@ fn an_era_turns_over_at_its_shipped_maximum() {
     let mut game = two_player_game();
     game.world_era = 0;
     game.world_era_since = 0;
-    game.turn = 59;
+    game.turn = 60;
     game.process_eras();
     assert_eq!(
         game.world_era, 0,
-        "the Ancient era is still open on turn 59"
+        "the Ancient era is still open 59 turns after the first"
     );
 
-    game.turn = 60;
+    game.turn = 61;
     game.process_eras();
     assert_eq!(
         game.world_era, 1,
@@ -214,16 +215,22 @@ fn an_online_game_asks_the_live_era_score() {
     assert_eq!(ask(1, 3, 0, 1), (37 - 19, 48 - 19));
     assert_eq!(ask(2, 5, 1, 1), (44 - 29, 55 - 29));
     assert_eq!(ask(3, 8, 1, 2), (85 - 62, 96 - 62));
-    // The shipped bases stay for the speeds nobody has logged.
-    assert_eq!(
-        Game::age_thresholds(GameSpeed::Standard, 1, 3, 0, 1),
-        (22, 36)
-    );
+    // `SCALING_SLIGHT` on the bases 14 and 28, for the other speeds.
+    for (speed, bases) in [
+        (GameSpeed::Quick, (12, 25)),
+        (GameSpeed::Standard, (14, 28)),
+        (GameSpeed::Epic, (15, 30)),
+        (GameSpeed::Marathon, (16, 33)),
+    ] {
+        assert_eq!(Game::age_thresholds(speed, 1, 1, 0, 0), bases);
+        let shifted = (bases.0 + 7, bases.1 + 7);
+        assert_eq!(Game::age_thresholds(speed, 1, 3, 0, 1), shifted);
+    }
 }
 
 #[test]
 fn a_new_game_opens_with_its_own_speeds_thresholds() {
-    for (speed, normal, golden) in [("online", 8, 19), ("standard", 12, 26)] {
+    for (speed, normal, golden) in [("online", 8, 19), ("standard", 11, 25)] {
         let game = Game::new_with(super::GameOptions {
             speed: speed.to_string(),
             ..super::GameOptions::new(2, 30, 18, 517, 300, 0)
