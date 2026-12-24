@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import signal
 import subprocess
 import sys
@@ -36,12 +37,21 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+if "--person" in sys.argv:
+    # Beside a person's own game: nothing here may look at or press their screen
+    # (`civ6_hotseat.py --manual-lobby` is the same).
+    os.environ["CIVVIS_SCREEN_FREE"] = "1"
+
 import civ6_hotseat as hotseat  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
 from civ6_control import gamelock, install, solo, watch  # noqa: E402
 
 READ_S = 0.02
+#: `Status`, in the run's folder.
+STATUS = "single-player.json"
+#: Between two looks at the process table.
+GAME_LOOK_S = 3.0
 #: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
 #: other choice leaves each seat to pick its own.
 LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science",
@@ -64,15 +74,19 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--seat0-engine", action="store_true", help="an engine for seat 0 too")
     ap.add_argument("--person", action="store_true",
                     help="play the computer rivals of the Single Player games a person starts")
+    ap.add_argument("--with-game", action="store_true",
+                    help="with --person: stop when Civ VI is closed again")
     ap.add_argument("play", nargs="*", help="further civ6_play.py arguments, after --")
     return ap
 
 
 def engine(asked: Path | None) -> Path:
-    for path in (asked, HERE.parent / "target" / "release" / "civvis_orders"):
+    """The one asked for, the download's own, or this checkout's build."""
+    for path in (asked, hotseat.BUNDLED_BIN, HERE.parent / "target" / "release" / "civvis_orders"):
         if path is not None and path.is_file():
             return path.resolve()
-    raise SystemExit("no engine: build target/release/civvis_orders or name one with --bin")
+    # "no civvis_orders binary" is what the window reads as a broken download.
+    raise SystemExit("no civvis_orders binary: build target/release/civvis_orders or name one with --bin")
 
 
 def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
@@ -118,19 +132,63 @@ def play_command(args: argparse.Namespace, tag: str, orders_db: Path) -> list[st
     return command + list(args.play)
 
 
-def mod_in_place(log) -> Path:
-    """The folder whose files play: the subscribed CIVVIS AI fix once it carries
-    them, else a mod of their own in the folder Civ VI reads a player's mods from."""
-    own = (env.scanned_user_mods_dir() or env.mods_dir()) / solo.MOD_NAME
-    root = env.macos_workshop_dir() if not env.on_windows() else None
+def subscriptions() -> Path | None:
+    """Where Steam keeps the Workshop items of this game: beside `common`, in the
+    library the game itself is in."""
+    if not env.on_windows():
+        return env.macos_workshop_dir()
+    try:
+        return env.install_dir().parent.parent / "workshop" / "content" / env.STEAM_APP_ID
+    except SystemExit:
+        return None
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()} if folder.is_dir() else {}
+
+
+def mod_in_place(log) -> tuple[Path, bool]:
+    """The folder whose files play, and whether it changed just now (Civ VI looks for
+    mods only as it starts): the subscribed CIVVIS AI fix once it carries them, else a
+    mod of their own in the folder Civ VI reads a player's mods from."""
+    own = solo.own_folder()
+    root = subscriptions()
     for found in (root.glob(f"*/{solo.BODY}.lua") if root is not None and root.is_dir() else ()):
-        if own.is_dir():
+        spare = own.is_dir()
+        if spare:
             install._remove(own)
         log(f"CIVVIS AI fix from Steam plays: {found.parent}")
-        return found.parent
+        return found.parent, spare
+    before = _contents(own)
     solo.build(own)
     log(f"the CIVVIS Single Player mod is at {own}")
-    return own
+    return own, _contents(own) != before
+
+
+class Status:
+    """What this program is doing, for the window (`tools/civvis_play_app.py`): one small
+    file in the run's folder, written whole when something in it changed.
+
+    `phase`: "restart" (Civ VI was open when the mod was added), "ready", "playing" or
+    "ended" (`reason`); `seats`, `lineup` and `turn` of the game that is loaded."""
+
+    def __init__(self, run_dir: Path):
+        self.path = run_dir / STATUS
+        self.now: dict = {}
+
+    def say(self, **said) -> None:
+        now = {**self.now, **said}
+        if now == self.now:
+            return
+        self.now = now
+        draft = self.path.with_suffix(".tmp")
+        draft.write_text(json.dumps(now), encoding="utf-8")
+        draft.replace(self.path)
+
+    def hear(self, event: dict) -> None:
+        turn = event.get("turn")
+        if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
+            self.say(turn=turn)
 
 
 class Table:
@@ -176,10 +234,12 @@ class Table:
 def person(args: argparse.Namespace) -> int:
     """`--person`: be there for the Single Player games a person starts."""
     tag = args.tag or f"single-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
-    run_dir = play.RUN_ROOT / tag
+    # Beside the Hot Seat runs, where `civvis-hotseat --stop` and the window look.
+    run_dir = hotseat.RUN_ROOT / tag
     run_dir.mkdir(parents=True, exist_ok=True)
+    off_the_record(run_dir)
     orders_db = run_dir / "orders.sqlite"
-    log = hotseat.Log(run_dir / "solo.log")
+    log = hotseat.Log(run_dir / "hotseat.log")
     if "'" in str(orders_db) or "\\" in hotseat.mod_path(orders_db):
         log(f"{run_dir} has a quote or a backslash in it, which the game cannot open")
         return 2
@@ -190,6 +250,7 @@ def person(args: argparse.Namespace) -> int:
     table: Table | None = None
     relay: watch.HotseatLogDemux | None = None
     stopped = threading.Event()
+    status, reason = Status(run_dir), "stopped"
     for number in (signal.SIGTERM, signal.SIGINT):
         signal.signal(number, lambda *_: stopped.set())
     try:
@@ -202,7 +263,7 @@ def person(args: argparse.Namespace) -> int:
         import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
         civ6_brain.connect(orders_db).close()
         beat.beat()
-        mod_in_place(log)
+        _folder, changed = mod_in_place(log)
         config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
                       AgentBodySha256=solo.body_sha256())
@@ -214,6 +275,8 @@ def person(args: argparse.Namespace) -> int:
         def heard(run: str, event: dict) -> None:
             if run == tag and event.get("kind") == "solo_game":
                 games.append(event)
+            elif run in seat_of:
+                status.hear(event)
 
         def wake(run: str) -> None:
             if run in seat_of and table.brains is not None:
@@ -221,15 +284,33 @@ def person(args: argparse.Namespace) -> int:
 
         relay = watch.HotseatLogDemux({tag: run_dir, **{name: run_dir / name for name in seat_of}},
                                       on_wake=wake, on_event=heard)
-        log("ready: start or load a Single Player game in Civ VI (if it is already open, restart it "
-            "once so it sees the mod)")
+        (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
+        hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
+        # A game that was open when its mod folder changed has not read it.
+        blind = set(env.game_pids()) if changed else set()
+        status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
+        log("ready: start or load a Single Player game in Civ VI" if not blind else
+            "quit Civ VI and start it again, so that it sees the mod")
+        seen, looked = False, 0.0
         while not stopped.is_set() and not (run_dir / "stop.json").is_file():
             beat.beat()
             watch.relay_for([relay], 0.5, READ_S)
             while games:
-                table.seat(games.pop(0), relay)
+                event = games.pop(0)
+                seats = table.seat(event, relay)
+                status.say(phase="playing", seats=seats, lineup=event.get("lineup"), turn=event.get("turn"))
             if table.brains is not None:
                 table.brains.keep_alive()
+            if time.monotonic() - looked >= GAME_LOOK_S:
+                looked = time.monotonic()
+                pids = set(env.game_pids())
+                if blind and not blind & pids:
+                    blind = set()
+                    status.say(phase="ready")
+                if args.with_game and seen and not pids:
+                    reason = "Civ VI closed"
+                    break
+                seen = seen or bool(pids - blind)
     finally:
         # The mod reads the missing beat within seconds and stands down.
         beat.clear()
@@ -238,6 +319,10 @@ def person(args: argparse.Namespace) -> int:
         if relay is not None:
             relay.close()
         gamelock.release()
+        current = hotseat.read_current()
+        if current and current.get("pid") == os.getpid():
+            hotseat.CURRENT.unlink(missing_ok=True)
+        status.say(phase="ended", reason=reason)
         log("stopped: Civ VI plays its computer players itself from here")
     return 0
 

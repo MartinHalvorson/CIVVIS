@@ -11,6 +11,8 @@
                                       mod into a scratch tree, relay a recorded board through
                                       a scratch Automation.log, and have a real decision
                                       worker answer it into SQLite
+    civvis-hotseat single-player      play the computer rivals of the ordinary Single Player
+                                      games you start in Civ VI (tools/civ6_solo.py)
     civvis-hotseat mods [status|fetch] show or fetch the 7 standard UI mods and BBS
     civvis-hotseat uninstall          remove the control mod from the game (Civ VI closed)
     civvis-hotseat civ6_brain.py ...  (internal) one CIVVIS seat's decision worker
@@ -67,6 +69,8 @@ FIXTURE = HERE / "fixtures" / "hotseat_selfcheck_events.jsonl"
 WORKER_COMMAND = "civ6_brain.py"
 #: The window (`tools/civvis_play_app.py`), by name.
 APP_COMMAND = "app"
+#: The computer rivals of a Single Player game (`run_single_player`), by name.
+SINGLE_PLAYER_COMMAND = "single-player"
 SEAT = 1
 
 WINDOWS_WARNING = (
@@ -86,6 +90,8 @@ def main(argv: list[str] | None = None) -> int:
         return run_workshop(argv[1:])
     if command == "mods":
         return run_mods(argv[1:])
+    if command == SINGLE_PLAYER_COMMAND:
+        return run_single_player(argv[1:])
     if opens_the_window(argv, FROZEN):
         return run_window(argv[1:] if command == APP_COMMAND else [])
     if command in ("doctor", "--doctor"):
@@ -132,6 +138,14 @@ def run_workshop(argv: list[str]) -> int:
     return steam_workshop.main(argv)
 
 
+def run_single_player(argv: list[str]) -> int:
+    """CIVVIS plays the computer rivals of the Single Player games you start
+    (`civ6_solo.py --person`), until Civ VI is closed or it is told to stop."""
+    os.environ["CIVVIS_SCREEN_FREE"] = "1"  # before the harness's first import
+    import civ6_solo  # noqa: PLC0415
+    return civ6_solo.main(["--person", "--with-game", *argv])
+
+
 def run_mods(argv: list[str]) -> int:
     """`civ6_control/player_mods.py` (`status` / `fetch`)."""
     from civ6_control import player_mods  # noqa: PLC0415
@@ -145,10 +159,13 @@ def uninstall(argv: list[str]) -> int:
                             description=uninstall.__doc__).parse_args(argv)
     import civ6_env as env  # noqa: PLC0415
     from civ6_control import install as modinstall  # noqa: PLC0415
+    from civ6_control import solo  # noqa: PLC0415
 
     if env.game_pids():
         print("Civilization VI is running; quit it first (the mod is in use)", file=sys.stderr)
         return 1
+    if solo.remove():
+        print(f"removed {solo.own_folder()}")
     target = modinstall.install_dir()
     print(f"removed {target}" if modinstall.uninstall() else f"not installed ({target})")
     return 0
@@ -542,6 +559,7 @@ def selfcheck(argv: list[str]) -> int:
         "CIVVIS_OPERATOR_HALT_FILE": str(root / "operator-halt.json"),
         "CIVVIS_HOTSEAT_RUNS": str(root / "runs"),
         "CIVVIS_PLAYER_MODS_DIR": str(root / "player-mods"),
+        "CIVVIS_SOLO_SETTINGS": str(root / "single-player" / "settings.sqlite"),
         # As `--manual-lobby` runs, the mode this bundle is for: screen-free
         # from the first import, here and in every worker started from here.
         "CIVVIS_SCREEN_FREE": "1",
@@ -576,6 +594,7 @@ def selfcheck(argv: list[str]) -> int:
     step("screen-free child", lambda: _check_screen_free_child(state))
     step("manual lobby", lambda: _check_manual_lobby(state, root, args.orders_bin))
     step("the window's Play", lambda: _check_window_play(state, root, args.orders_bin))
+    step("single player", lambda: _check_single_player(state, root, args.orders_bin, args.timeout))
     if "brains" in state:
         state["brains"].stop()
     passed = sum(ok for ok, _, _ in results)
@@ -675,6 +694,7 @@ def _check_log_relay(state: dict, root: Path, events_path: Path) -> str:
     # Up to the newest board only: a whole game's journal records that board's
     # turn as played, and a worker rightly answers nothing it has played.
     events = events[:boards[-1] + 1]
+    state["events"] = events
     log_path = env.logs_dir() / "Automation.log"
     log_path.parent.mkdir(parents=True, exist_ok=True)
     with log_path.open("w", encoding="utf-8", newline="\n") as log:
@@ -926,6 +946,86 @@ def _check_manual_lobby(state: dict, root: Path, orders_bin: str | None) -> str:
     finally:
         if harness.poll() is None:
             harness.kill()
+
+
+def _check_single_player(state: dict, root: Path, orders_bin: str | None, timeout_s: float) -> str:
+    """The window's Play for a Single Player game, with no game: its program puts the
+    rivals' mod in the scratch Mods folder, hears that a game was loaded, starts an
+    engine for each rival, answers a rival's recorded board, and ends when told to."""
+    import civvis_play_app as window  # noqa: PLC0415
+    from civ6_control import solo  # noqa: PLC0415
+
+    env, modinstall, hotseat = state["env"], state["modinstall"], state["hotseat"]
+    session = window.Session(root / "runs", window.Options(setup=window.SINGLE_SETUP),
+                             start_game=lambda _run_dir: "stand-in",
+                             extra_flags=["--bin", orders_bin] if orders_bin else [])
+    seen: list[str] = []
+
+    def until(phase: str, seconds: float) -> None:
+        deadline = time.monotonic() + seconds
+        while True:
+            session.take(session.reader.read())
+            now = session.view().phase
+            if not seen or seen[-1] != now:
+                seen.append(now)
+            if now == phase:
+                return
+            if time.monotonic() > deadline or now in ("failed", "permission", "busy", "broken"):
+                raise Failed(f"the window went {' -> '.join(seen)}, not to {phase}: "
+                             + " | ".join((session.own_output() + session.snapshot.log_tail)[-6:]))
+            time.sleep(0.3)
+
+    def orders(run_dir: Path, tag: str) -> int | None:
+        with sqlite3.connect(str(run_dir / "orders.sqlite"), timeout=10) as db:
+            row = db.execute("SELECT count FROM ready WHERE run = ?", (tag,)).fetchone()
+        return row[0] if row else None
+
+    seats = [2, 5]
+    try:
+        session.reader.game_running = lambda: False
+        until("ready", 30)
+        session.play()
+        until("launching", 120)
+        run_dir = session.reader.run_dir
+        folder = env.mods_dir() / solo.MOD_NAME
+        _need(folder.is_relative_to(root) and (folder / f"{solo.MOD_NAME}.modinfo").is_file(),
+              f"no mod at {folder}")
+        missing = [name for name in solo.payload() if not (folder / name).is_file()]
+        _need(not missing, f"the mod lacks {missing[:4]}")
+        _need(solo.settings_db().is_relative_to(root) and solo.settings_db().is_file(),
+              f"no settings at {solo.settings_db()}")
+        # The game's side, from its log: a game was loaded, then a rival's board.
+        session.reader.game_running = lambda: True
+        with (env.logs_dir() / "Automation.log").open("a", encoding="utf-8", newline="\n") as log:
+            log.write("CIVVISJSON " + json.dumps({
+                "ctx": "solo", "kind": "solo_game", "run": run_dir.name, "turn": 1,
+                "seats": seats, "lineup": "mixed", "person": 0, "max_turns": 500}) + "\n")
+            log.flush()
+            until("single_playing", 60)
+            rival = modinstall.hotseat_seat_tag(run_dir.name, seats[0])
+            for event in state["events"]:
+                log.write("CIVVISJSON " + json.dumps(dict(event, run=rival), sort_keys=True) + "\n")
+        started, count = time.monotonic(), None
+        while count is None:
+            _need(time.monotonic() - started < timeout_s, "no orders for the rival's board: "
+                  + _tail(run_dir / rival))
+            time.sleep(0.3)
+            count = orders(run_dir, rival)
+        _need(bool(count), "the rival's engine answered with no orders")
+        session.stop()
+        until("stopped", 120)
+        _need(hotseat.read_current() is None, "the program left its record behind")
+        with sqlite3.connect(str(run_dir / "orders.sqlite"), timeout=10) as db:
+            beats = db.execute("SELECT count(*) FROM harness").fetchone()[0]
+        _need(beats == 0, "its beat is still there, so the game would wait for it")
+        _need(solo.remove() and not folder.exists() and not solo.remove(), f"could not remove {folder}")
+        return (f"{' -> '.join(seen)}; {len(solo.payload())} mod files in {folder.name}, "
+                f"{len(seats)} rivals' engines, {count} orders for a recorded board, "
+                "nothing left running, and the mod removed again")
+    finally:
+        child = session.reader.child
+        if child is not None and child.poll() is None:
+            child.kill()
 
 
 def _check_window_play(state: dict, root: Path, orders_bin: str | None) -> str:

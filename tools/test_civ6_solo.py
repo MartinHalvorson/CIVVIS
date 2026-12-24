@@ -2,11 +2,13 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -45,6 +47,55 @@ class Command(unittest.TestCase):
                     solo.engine(Path(folder) / "none")
             finally:
                 solo.HERE = here
+
+
+class InPlace(unittest.TestCase):
+    """Civ VI looks for mods only as it starts, so a game that is open needs a restart
+    exactly when its folder changed."""
+
+    def setUp(self) -> None:
+        self.scratch = tempfile.TemporaryDirectory()
+        self.addCleanup(self.scratch.cleanup)
+        self.root = Path(self.scratch.name)
+        for target, name, value in ((solo.env, "scanned_user_mods_dir", lambda: self.root / "Mods"),
+                                    (solo, "subscriptions", lambda: self.root / "steam")):
+            patch = mock.patch.object(target, name, value)
+            patch.start()
+            self.addCleanup(patch.stop)
+
+    def test_only_a_changed_folder_needs_a_restart(self) -> None:
+        said: list[str] = []
+        folder, changed = solo.mod_in_place(said.append)
+        self.assertEqual((folder.name, changed), ("CivvisSinglePlayer", True))
+        self.assertEqual(solo.mod_in_place(said.append), (folder, False))
+        (folder / "CivvisSolo.lua").write_text("-- an older version")
+        self.assertEqual(solo.mod_in_place(said.append), (folder, True))
+
+    def test_the_subscribed_copy_plays_alone(self) -> None:
+        own, _changed = solo.mod_in_place(lambda _line: None)
+        steam = self.root / "steam" / "3859997201"
+        steam.mkdir(parents=True)
+        (steam / f"{solo.solo.BODY}.lua").write_text("-- the item's own")
+        self.assertEqual(solo.mod_in_place(lambda _line: None), (steam, True))
+        self.assertFalse(own.exists(), "two copies would open each turn twice")
+        self.assertEqual(solo.mod_in_place(lambda _line: None), (steam, False))
+
+
+class Said(unittest.TestCase):
+    def test_the_window_reads_the_game_and_its_turn(self) -> None:
+        with tempfile.TemporaryDirectory() as folder:
+            status = solo.Status(Path(folder))
+            def now() -> dict:
+                return json.loads((Path(folder) / solo.STATUS).read_text())
+            status.say(phase="ready", seats=[], turn=None)
+            status.hear({"turn": 4})
+            self.assertIsNone(now()["turn"], "no game is loaded")
+            status.say(phase="playing", seats=[1, 2], turn=30)
+            for turn in (31, 30, None):
+                status.hear({"turn": turn})
+            self.assertEqual((now()["phase"], now()["turn"]), ("playing", 31))
+            status.say(phase="playing", seats=[1, 2], turn=12)
+            self.assertEqual(now()["turn"], 12, "an earlier save was loaded")
 
 
 class Record(unittest.TestCase):

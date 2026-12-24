@@ -126,6 +126,7 @@ STANDARD_MODS_SUMMARY = (
 SETUPS = (
     ("quick", "Quick game: it starts by itself"),
     ("crowded", "Crowded 7/4P Pangaea"),
+    ("single", "Single Player: CIVVIS plays your computer rivals"),
     ("mine", "I choose the map and my leader in Civ VI"),
     ("resume", "Resume a saved Hot Seat game"),
 )
@@ -133,6 +134,18 @@ SETUPS = (
 #: (4-player) Pangaea map, defaulting to top 3 CIVVIS agents (fair, no cheats),
 #: 2 Firaxis Deity AIs, and 1 no-cheat Prince AI.
 CROWDED_SETUP = "crowded"
+#: An ordinary Single Player game the person starts and plays in Civ VI
+#: (`civvis_hotseat_app.SINGLE_PLAYER_COMMAND`, `civ6_solo.py --person`), and the file
+#: its program says in what it is doing (`civ6_solo.STATUS`).
+SINGLE_SETUP = "single"
+SINGLE_PLAYER_COMMAND = "single-player"
+SINGLE_STATUS = "single-player.json"
+SINGLE_NOTE = (
+    "Play Single Player as you always do. The CIVVIS engine takes the turns of your "
+    "computer rivals, up to eleven of them, with the bonuses your difficulty gives them and "
+    "no others. Press Play first, then start or load a game in Civ VI. Your own mods stay as "
+    "they are."
+)
 CROWDED_MAP = "Pangaea.lua"
 CROWDED_MAP_SIZE = "MAPSIZE_TINY"
 CROWDED_PLAYERS = 7
@@ -723,7 +736,7 @@ class Options:
     fast: bool = True
     #: With `opponents` EACH: each of the five seats' agent, or FIRAXIS.
     seats: list[str] = field(default_factory=lambda: ["jack"] * SEATS)
-    #: `SETUPS`: "quick", "crowded", "mine", or "resume".
+    #: `SETUPS`: "quick", "crowded", "single", "mine", or "resume".
     setup: str = SETUPS[0][0]
     #: Top selections of Civ VI's Create Game screen (used when `setup` is "quick").
     leader: str = QUICK_DEFAULTS["leader"]
@@ -806,7 +819,10 @@ class Options:
         return flags
 
     def flags(self) -> list[str]:
-        """The harness options after `--manual-lobby`."""
+        """The harness options after `--manual-lobby`. A Single Player game has none:
+        everything about it is chosen in Civ VI."""
+        if self.setup == SINGLE_SETUP:
+            return []
         if self.setup == CROWDED_SETUP:
             return self._crowded_flags()
         flags: list[str] = [FRONT_LOBBY]
@@ -948,6 +964,8 @@ class Snapshot:
     log_tail: list[str] = field(default_factory=list)
     #: The harness's last record of how it ended (`summary.json` `reason`).
     ended_reason: str | None = None
+    #: What the Single Player program is doing (`SINGLE_STATUS`), once it says.
+    single: dict | None = None
     #: No reading has been taken yet: the window has only just opened.
     unread: bool = False
     #: The front lobby: this install carries it (the game's folder holds the
@@ -994,6 +1012,8 @@ class Want:
     started: bool = False
     #: Whether this Play was started in "Resume a saved Hot Seat game" mode.
     resume: bool = False
+    #: Whether it was started for a Single Player game (`SINGLE_SETUP`).
+    single: bool = False
     #: When this window started the game, and how ("direct", "steam", None).
     launched_at: float | None = None
     launched_how: str | None = None
@@ -1053,6 +1073,15 @@ RESUME_OPENED_STEPS = (
 RESUME_LOBBY_STEPS = (
     "In the main menu choose Multiplayer, then Hot Seat.",
     "Click Load Game, pick your saved Hot Seat game, and press Start Game.",
+)
+
+#: A Single Player game, from the main menu.
+SINGLE_STEPS = (
+    "In the main menu choose Single Player, then Create Game or Load Game.",
+    "Choose your leader, difficulty, map and rivals as you like. With CIVVIS AI fix from "
+    "Steam, Choose AI says which rivals CIVVIS plays and how.",
+    "Press Start Game. A game you had open already: save it and load it again, and CIVVIS "
+    "joins it.",
 )
 
 VICTORY_LABELS = {
@@ -1267,9 +1296,13 @@ def last_line(text: str) -> str:
     return lines[-1]
 
 
-def ended_text(reason: str | None, mod_installed: bool, civ_running: bool) -> str:
+def ended_text(reason: str | None, mod_installed: bool, civ_running: bool,
+               single: bool = False) -> str:
     """How a Play ended, for a person, from the harness's `reason`."""
     reason = reason or ""
+    if single and not reason.startswith("Civ VI closed"):
+        return ("Civilization VI's own AI plays your rivals from here. Press Play, then load "
+                "your game again, to have CIVVIS take them back.")
     if reason.startswith("Civ VI closed"):
         said = "Civilization VI was closed, so CIVVIS stopped with it."
     elif reason.startswith("another game"):
@@ -1290,6 +1323,60 @@ def ended_text(reason: str | None, mod_installed: bool, civ_running: bool) -> st
 def seat_count(snapshot: Snapshot) -> str:
     count = len(snapshot.civvis)
     return f"{count} opponent{'' if count == 1 else 's'}"
+
+
+def starting_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View | None:
+    """Civilization VI is not at its main menu yet; None once it is."""
+    since = None if want.launched_at is None else want.now - want.launched_at
+    if not snapshot.civ_running:
+        if since is not None and since < LAUNCH_LATE_S:
+            return View("launching", "Starting Civilization VI",
+                        "This takes a minute or two. If a launcher window appears, "
+                        "press PLAY in it.", secondary=stop, busy=True)
+        return View("closed", "Start Civilization VI",
+                    "CIVVIS is ready and waiting for the game. Start Civilization VI "
+                    "here, or from Steam as you always do.",
+                    primary=("Start Civilization VI", "launch"), secondary=stop)
+    if not snapshot.menu_ready:
+        late = since is not None and since > LOAD_LATE_S
+        return View("loading", "Civilization VI is loading",
+                    ("This takes a minute or two." if not late else
+                     "Still loading. If macOS is showing a message that Civilization VI "
+                     "is damaged or cannot be opened, press Cancel there, open System "
+                     "Settings, Privacy & Security, and choose Open Anyway."
+                     if sys.platform == "darwin" else
+                     "Still loading, which a slow PC can take. If Civilization VI is "
+                     "already at its main menu or in a game, CIVVIS cannot hear it: quit "
+                     "Civilization VI, press Stop CIVVIS here, then Play again."),
+                    secondary=stop, busy=True, tone="warn" if late else "plain")
+    return None
+
+
+def single_screen(snapshot: Snapshot, want: Want, stop: tuple[str, str]) -> View:
+    """The screen of a Single Player game, once its program is up (`SINGLE_STATUS`)."""
+    now = snapshot.single or {}
+    if now.get("phase") == "restart" and snapshot.civ_running:
+        focus = ("Switch to Civ VI", "focus_civ") if snapshot.civ_pid is not None else None
+        return View("single_restart", "Quit Civilization VI and start it again",
+                    "It was already open when CIVVIS was added, and it only looks for add-ons "
+                    "while it starts. Save your game and quit from its own menu (Exit to "
+                    "Desktop): CIVVIS then starts it again by itself.",
+                    primary=focus, secondary=stop, tone="warn")
+    if now.get("phase") == "playing" and snapshot.civ_running:
+        seats, turn = now.get("seats") or [], now.get("turn")
+        if not seats:
+            return View("single_none", "CIVVIS has no rival in this game",
+                        "Choose AI gives this game's computer players to Civilization VI's own "
+                        "AI. Start a game with another choice and CIVVIS joins it by itself.",
+                        secondary=stop, tone="warn")
+        rivals = "your computer rival" if len(seats) == 1 else f"your {len(seats)} computer rivals"
+        return View("single_playing", "CIVVIS is playing your rivals",
+                    f"Turn {turn}. CIVVIS plays {rivals}. Play as you always do: save, load or "
+                    "start another game, and it follows. Keep this window open.",
+                    secondary=stop, tone="good")
+    return (starting_screen(snapshot, want, stop)
+            or View("single_ready", "Start your Single Player game", "In Civilization VI:",
+                    steps=SINGLE_STEPS, secondary=stop))
 
 
 def derive(snapshot: Snapshot, want: Want) -> View:
@@ -1356,7 +1443,8 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
                         secondary=("Stop that CIVVIS", "stop_other"))
         if want.ended is not None:
             return View("stopped", "CIVVIS has stopped",
-                        ended_text(want.ended, snapshot.mod_installed, snapshot.civ_running),
+                        ended_text(want.ended, snapshot.mod_installed and not want.single,
+                                   snapshot.civ_running, want.single),
                         primary=("Play again", "play"), options=True)
         return View("ready", "Play Civilization VI against CIVVIS",
                     "Press Play. CIVVIS adds itself to Civilization VI, starts the game, "
@@ -1367,7 +1455,7 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
         return View("stopping", "Stopping CIVVIS",
                     "Civilization VI and your game stay as they are.", busy=True)
     if not want.started:
-        if snapshot.civ_running:
+        if snapshot.civ_running and not want.single:
             focus = ("Switch to Civ VI", "focus_civ") if snapshot.civ_pid is not None else None
             return View("quit_civ", "Quit Civilization VI first",
                         "The game only looks for add-ons while it starts. Quit it from its "
@@ -1380,29 +1468,12 @@ def derive_screen(snapshot: Snapshot, want: Want) -> View:
         return View("installing", "Adding CIVVIS to Civilization VI",
                     "Setting up CIVVIS and any selected Civ VI mods. The first time may take "
                     "a moment while Steam fetches missing mods.", secondary=stop, busy=True)
+    if want.single:
+        return single_screen(snapshot, want, stop)
     if snapshot.lobby is None:
-        since = None if want.launched_at is None else want.now - want.launched_at
-        if not snapshot.civ_running:
-            if since is not None and since < LAUNCH_LATE_S:
-                return View("launching", "Starting Civilization VI",
-                            "This takes a minute or two. If a launcher window appears, "
-                            "press PLAY in it.", secondary=stop, busy=True)
-            return View("closed", "Start Civilization VI",
-                        "CIVVIS is ready and waiting for the game. Start Civilization VI "
-                        "here, or from Steam as you always do.",
-                        primary=("Start Civilization VI", "launch"), secondary=stop)
-        if not snapshot.menu_ready:
-            late = since is not None and since > LOAD_LATE_S
-            return View("loading", "Civilization VI is loading",
-                        ("This takes a minute or two." if not late else
-                         "Still loading. If macOS is showing a message that Civilization VI "
-                         "is damaged or cannot be opened, press Cancel there, open System "
-                         "Settings, Privacy & Security, and choose Open Anyway."
-                         if sys.platform == "darwin" else
-                         "Still loading, which a slow PC can take. If Civilization VI is "
-                         "already at its main menu or in a game, CIVVIS cannot hear it: quit "
-                         "Civilization VI, press Stop CIVVIS here, then Play again."),
-                        secondary=stop, busy=True, tone="warn" if late else "plain")
+        coming = starting_screen(snapshot, want, stop)
+        if coming is not None:
+            return coming
         if snapshot.verdict == "not_loaded":
             return View("restart_civ", "Quit Civilization VI and start it again",
                         "That game started without CIVVIS, because Civilization VI was "
@@ -1535,6 +1606,8 @@ def harness_program(frozen: bool | None = None, windows: bool | None = None,
 
 
 def harness_command(options: Options, tag: str) -> list[str]:
+    if options.setup == SINGLE_SETUP:
+        return [*harness_program(), SINGLE_PLAYER_COMMAND, "--tag", tag]
     return [*harness_program(), MANUAL_LOBBY, "--tag", tag, "--no-notify", *options.flags()]
 
 
@@ -1893,7 +1966,13 @@ class Reader:
                 self._verdict = None  # that game is gone, or a game CIVVIS plays began
             snapshot.verdict = self._verdict
             snapshot.mod_warnings = list(self._mod_warnings)
-        if not snapshot.child_running:
+        try:
+            said = json.loads((run_dir / SINGLE_STATUS).read_text(encoding="utf-8"))
+            if isinstance(said, dict):
+                snapshot.single, snapshot.ended_reason = said, said.get("reason")
+        except (OSError, ValueError):
+            pass
+        if not snapshot.child_running and snapshot.single is None:
             try:
                 summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
                 snapshot.ended_reason = summary.get("reason")
@@ -2186,8 +2265,10 @@ def remove_mod() -> str:
     current = hotseat.read_current()
     if current and hotseat.harness_alive(current.get("pid", -1)):
         return "Stop CIVVIS first."
+    from civ6_control import solo  # noqa: PLC0415
     try:
-        return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall()
+        single = solo.remove()
+        return ("CIVVIS is removed from Civilization VI." if modinstall.uninstall() or single
                 else "CIVVIS is not in Civilization VI: there is nothing to remove.")
     except SystemExit as missing:
         return str(missing)
@@ -2228,7 +2309,10 @@ class Session:
         if not want.playing:
             return
         if not want.started:
-            if want.stopping or snapshot.install is None or snapshot.civ_running:
+            # A Single Player game needs no restart where its mod is in place already;
+            # its program says when one is needed.
+            if want.stopping or snapshot.install is None or (
+                    snapshot.civ_running and not want.single):
                 return
             try:
                 child, run_dir, self.output = start_harness(self.options, self.runs,
@@ -2287,13 +2371,14 @@ class Session:
     def finished(self, snapshot: Snapshot) -> None:
         """The harness child ended: by request, with the game, or in failure."""
         failed = snapshot.child_exit != 0 or not snapshot.harness_installed
+        single = self.want.single
         if self.want.stopping:
-            self.want = Want(ended="stopped")
+            self.want = Want(ended="stopped", single=single)
         elif failed:
             said = "\n".join(self.own_output() + snapshot.log_tail)
-            self.want = Want(failure=said or "it ended without saying why")
+            self.want = Want(failure=said or "it ended without saying why", single=single)
         else:
-            self.want = Want(ended=snapshot.ended_reason or "stopped")
+            self.want = Want(ended=snapshot.ended_reason or "stopped", single=single)
         self.reader.clear_child()
 
     def own_output(self) -> list[str]:
@@ -2301,7 +2386,7 @@ class Session:
 
     def play(self) -> None:
         self.want = Want(playing=True, resume=self.options.setup == "resume",
-                         now=time.monotonic())
+                         single=self.options.setup == SINGLE_SETUP, now=time.monotonic())
         self.reader.reset_session()
 
     def cancel(self) -> None:
@@ -2560,12 +2645,17 @@ class App:
         self.build_quick_setup(parent)
         self.build_crowded_setup(parent)
         self.build_resume_setup(parent)
-        heading("MODS")
-        mods_row = tk.Frame(parent, bg=INK)
+        self.single_note = tk.Label(parent, text=SINGLE_NOTE, bg=INK, fg=MUTED,
+                                    font=self.fonts["small"], anchor="w", justify="left",
+                                    wraplength=WIDTH - 80)
+        self.mods_section = tk.Frame(parent, bg=INK)
+        self.mods_section.pack(fill="x")
+        heading("MODS", self.mods_section)
+        mods_row = tk.Frame(self.mods_section, bg=INK)
         mods_row.pack(fill="x")
         choice("standard_mods", None, "Standard UI mods (7)", row=mods_row)
         choice("bbs", None, "Better Balanced Starts (BBS)", row=mods_row)
-        self.mods_note_label = tk.Label(parent, text="", bg=INK, fg=MUTED,
+        self.mods_note_label = tk.Label(self.mods_section, text="", bg=INK, fg=MUTED,
                                         font=self.fonts["small"], anchor="w", justify="left",
                                         wraplength=WIDTH - 64)
         self.mods_note_label.pack(fill="x", padx=(25, 0), pady=(1, 0))
@@ -2592,6 +2682,7 @@ class App:
                 choice(name, key, label, row)
         heading("SPEED", self.more)
         choice("fast", None, "Shorter waits: CIVVIS's turns run faster", into=self.more)
+        self.paint_single()
         self.paint_quick()
         self.paint_crowded()
         self.paint_resume()
@@ -2600,6 +2691,24 @@ class App:
         self.paint_marks()
         self.paint_seats()
         self.paint_crowded_seats()
+
+    def paint_single(self) -> None:
+        """A Single Player game is set up in Civ VI: its note stands in for every other
+        choice, which only Hot Seat games have. Before the other painters: they place
+        their parts by the ones this puts back."""
+        want = self.vars["setup"].get() == SINGLE_SETUP
+        if want == bool(self.single_note.winfo_manager()):
+            return
+        if want:
+            for part in (self.mods_section, self.opponents_section, self.crowded_seats_section,
+                         self.more_toggle, self.more):
+                part.pack_forget()
+            self.single_note.pack(after=self.setup_box, fill="x", padx=(25, 0), pady=(6, 4))
+        else:
+            self.single_note.pack_forget()
+            self.mods_section.pack(after=self.setup_box, fill="x")
+            self.more_toggle.pack(fill="x", pady=(8, 0))
+        self.fit()
 
     def build_resume_setup(self, parent) -> None:
         """Guidance and recent Hot Seat saves shown under 'Resume a saved Hot Seat game'."""
@@ -2942,6 +3051,8 @@ class App:
     def paint_more(self) -> None:
         """The line that opens the lesser options says what they are set to,
         so a choice made there is never out of sight."""
+        if self.vars["setup"].get() == SINGLE_SETUP:
+            return
         waits, sounds = dict(WAITS), dict(SOUNDS)
         now = " · ".join((waits.get(self.vars["wait"].get(), ""),
                           sounds.get(self.vars["sound"].get(), ""),
@@ -3165,6 +3276,8 @@ class App:
             self.fit()
 
     def paint_crowded_seats(self) -> None:
+        if self.vars["setup"].get() == SINGLE_SETUP:
+            return  # `paint_single` has the page
         want_crowded = self.vars["setup"].get() == CROWDED_SETUP
         names = dict(self.crowded_seat_options)
         names.update(dict(self.crowded_ai_seat_options))
@@ -3243,6 +3356,7 @@ class App:
         self.session.options = self.options
         self.options.save(self.options_path)
         self.paint_marks()
+        self.paint_single()
         self.paint_quick()
         self.paint_crowded()
         self.paint_resume()
@@ -3623,6 +3737,13 @@ def sample_screens() -> list[tuple[str, Snapshot, Want]]:
                                turn={"turn": 12, "player": 0, "human": True}), Want(**playing)),
         ("civvis_turn", Snapshot(**game, lobby=lobby, civvis=[1, 2],
                                  turn={"turn": 12, "player": 2, "human": False}), Want(**playing)),
+        ("single_ready", Snapshot(**game, single={"phase": "ready"}), Want(**playing, single=True)),
+        ("single_restart", Snapshot(**game, civ_pid=1, single={"phase": "restart"}),
+         Want(**playing, single=True)),
+        ("single_playing", Snapshot(**game, single={"phase": "playing", "seats": [1, 2, 3, 4, 5],
+                                                    "turn": 12}), Want(**playing, single=True)),
+        ("single_none", Snapshot(**game, single={"phase": "playing", "seats": [], "turn": 1}),
+         Want(**playing, single=True)),
         ("game_over", Snapshot(**game, lobby=lobby, civvis=[1, 2],
                                game_result={"kind": "victory", "team": 0,
                                             "victory_type": "VICTORY_SCIENCE", "turn": 180}),
@@ -3767,9 +3888,21 @@ def smoke(report: Path | None, shots: Path | None = None) -> int:
             raise SystemExit("app smoke: the quick/crowded selectors stayed under 'mine'")
         if not app.opponents_section.winfo_ismapped() or app.crowded_seats_section.winfo_ismapped():
             raise SystemExit("app smoke: normal opponents section did not return under 'mine'")
+        app.vars["setup"].set(SINGLE_SETUP)
+        app.chose()
+        root.update()
+        if not app.single_note.winfo_ismapped() or any(part.winfo_ismapped() for part in (
+                app.mods_section, app.opponents_section, app.more_toggle, app.quick_frame)):
+            raise SystemExit("app smoke: Single Player shows choices that only Hot Seat games have")
+        drawn.append("single-player")
+        if shots:
+            pictures += shoot(root, shots / f"{len(drawn):02d}-single-player.png")
         app.vars["setup"].set("resume")
         app.chose()
         root.update()
+        if app.single_note.winfo_ismapped() or not all(part.winfo_ismapped() for part in (
+                app.mods_section, app.opponents_section, app.more_toggle)):
+            raise SystemExit("app smoke: the Hot Seat choices did not come back after Single Player")
         if not app.resume_frame.winfo_ismapped() or app.quick_frame.winfo_ismapped():
             raise SystemExit("app smoke: the resume panel did not appear under 'resume'")
         app.vars["setup"].set(SETUPS[0][0])

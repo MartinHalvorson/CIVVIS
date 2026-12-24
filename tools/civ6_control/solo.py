@@ -19,6 +19,7 @@ CIVVIS AI fix does not carry them yet.
 from __future__ import annotations
 
 import hashlib
+import os
 from pathlib import Path
 
 from civ6_control import install, workshop
@@ -28,6 +29,8 @@ SEATS = tuple(range(1, 12))
 #: The settings, one path per system (see `workshop.SHARED_DB`; Hot Seat keeps its own).
 SETTINGS = {"darwin": "/Users/Shared/CIVVIS/civvis-single-player.sqlite",
             "win32": "C:/Users/Public/CIVVIS/civvis-single-player.sqlite"}
+#: Another place for them, for a check that must leave a player's own alone.
+SETTINGS_ENV = "CIVVIS_SOLO_SETTINGS"
 #: The agent, once for every seat: Civ VI drops a script much above 1 MB, and eleven
 #: whole copies would make every subscriber's download eleven times the size.
 BODY = "CivvisSoloBody"
@@ -36,7 +39,25 @@ MOD_ID = "0f5b8a53-6c1e-4d0b-8a77-52f0c1c5e9d4"
 
 
 def settings_db() -> Path:
+    named = os.environ.get(SETTINGS_ENV)
+    if named:
+        return Path(named)
     return Path(SETTINGS["win32" if workshop.env.on_windows() else "darwin"])
+
+
+def own_folder() -> Path:
+    """Where the files go as a mod of their own: the folder Civ VI reads a player's mods from."""
+    env = workshop.env
+    return (env.scanned_user_mods_dir() or env.mods_dir()) / MOD_NAME
+
+
+def remove() -> bool:
+    """Take that mod away again (Civ VI closed); whether there was one."""
+    folder = own_folder()
+    if not (folder / f"{MOD_NAME}.modinfo").is_file():
+        return False
+    install._remove(folder)
+    return True
 
 
 def _source(name: str) -> str:
