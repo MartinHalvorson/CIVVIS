@@ -78,6 +78,8 @@ def play(job):
         if g.get("kind") == "rival" and (arm == "base" or X.get("rivals_every_arm")) and g.get("trace"):
             say("RIVAL", json.dumps({"cell": cell, "arm": arm, "seed": g.get("seed"), "civ": g.get("civ"), "target": g.get("rival_target") or g.get("target"), "win": g.get("win"), "victory": g.get("victory"), "marks": [
                 [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts", "tourism", "foreign", "domestic")] for x in g["trace"] if x["turn"] <= X.get("rival_until", 100)]}, separators=(",", ":")))
+        if g.get("religion_marks") and "seed" in g:
+            say("RACE", json.dumps({"cell": cell, "arm": arm, "seed": g["seed"], "kind": g.get("kind"), "civ": g.get("civ"), "lane": g.get("player_target") or g.get("rival_target") or g.get("target"), "m": g["religion_marks"], "end": g.get("turn")}, separators=(",", ":")))
         if g.get("kind") == "rival" or "seed" not in g or "trace" not in g:
             continue
         tr = g["trace"] or []
