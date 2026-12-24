@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `breached-wall-mends-first` | off (unmeasured) | Opt-in gene `breached-wall-mends-first`: a broken outer wall is mended before anything else is built; see `advanced/breached_wall_mends_first.rs`. | 1 \| 1 |
 | `friend-gift-grants-borders` | off (unmeasured) | Opt-in gene `friend-gift-grants-borders`: the gift that warms a cold rival grants our Open Borders too; see `bin/civvis_orders/friend_price.rs`. | 1 \| 1 |
 | `luxury-asks-twice-a-week` | off (unmeasured) | Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a luxury three turns after the first; see `bin/civvis_orders/luxury_second_round.rs`. | 1 \| 1 |
 
