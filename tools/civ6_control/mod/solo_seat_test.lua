@@ -174,7 +174,13 @@ local function game(refuse, set, X0)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
 	run("CivvisSolo.lua", context())
-	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function() end } }), "CivvisSoloLive.lua")
+	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function() end,
+		-- A leader's screen is up while the person hears one out.
+		LookUpControl = function(_, path) return path:find("Action") and { IsHidden = function()
+			if g.unheard then return true end
+			for key in pairs(g.sessions) do if key:find("0") then return false end end
+			return true
+		end } or nil end } }), "CivvisSoloLive.lua")
 	g.agent = context({ CivvisControlConfig = { SoloSeat = true, HotseatSeat = 1, HotseatSeats = { 1, 2, 4 } } })
 	run("CivvisSoloSeat.lua", g.agent)
 	-- The engine of another seat, to answer it.
@@ -418,6 +424,24 @@ g.X.CivvisSoloMail["2:1"] = { turn = 7, items = {} }
 put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] == 92)
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
+
+-- A remark of Civ VI's own that waits for the person where they cannot see it: End Turn
+-- brings it up, with the next seat ready. Never seen, it is closed.
+for _, deaf in ipairs({ false, true }) do
+	g = game(0, person); g.deaf = deaf; fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+	g.sessions["1>0"], g.unheard = 90, 1
+	frames(g, 30); assert(g.woken == nil, "not before the turn is played")
+	g.agent.UI.RequestAction("end"); frames(g, 9); assert(g.slot[2] == 3 and #g.sent == 0)
+	frames(g, 100)
+	if deaf then
+		assert(#g.closed == 1 and g.woken > 1 and g.woken < 12 and g.over == true)
+	else
+		assert(g.woken == 1 and #g.closed == 0 and #g.sent == 0, "and nobody hurries the person")
+		assert(g.X.CivvisSoloOpen.presses == nil, "waking it is no refused End Turn")
+		g.sessions = {}; g.frame(0.1); assert(#g.sent == 0, "not in the same breath")
+		frames(g, 12); assert(g.over == true)
+	end
+end
 
 -- What it offers the person is said as their own turn opens, when no rival's is open.
 local function theirs(g)

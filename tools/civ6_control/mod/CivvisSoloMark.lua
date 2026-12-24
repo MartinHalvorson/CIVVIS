@@ -91,13 +91,50 @@ local function talking()
 	end
 	return nil;
 end
-local function waitForPerson(dt)
+-- Mark the seat after this one, once: true when that is done just now.
+local function ready(open)
+	if open.marked ~= nil then return false; end
+	open.marked = X.CivvisSoloAfter(open.seat) or false;
+	if open.marked then X.CivvisSoloMark(open.marked, true); end
+	return open.marked ~= false;
+end
+local function onScreen()
+	for _, view in ipairs({ "DiplomacyActionView", "DiplomacyDealView" }) do
+		local screen = ContextPtr:LookUpControl("/InGame/" .. view);
+		if screen ~= nil and not screen:IsHidden() then return true; end
+	end
+	return false;
+end
+-- Civ VI's own remarks (thanks for a friendship, a warning about troops) can be left
+-- waiting too, for the core brings them up only when it next has something to do. With
+-- the turn played it has nothing, and everybody waited for an answer to a remark nobody
+-- could see (single-20261224T123958Z t18, for good). An End Turn is enough to bring it
+-- up, and the open session keeps that from ending the turn. Still not there after
+-- `LATE` seconds, it is closed.
+local LATE = 5;
+local unseen, woken = 0, 0;
+local function waitForPerson(open, dt)
 	local session = talking();
-	if session == nil then talked = 0; return false; end
+	if session == nil then talked, unseen, woken = 0, 0, 0; return false; end
+	open.ending = 0;
 	talked = talked + dt;
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
 		talked = 0;
 		DiplomacyManager.CloseSession(session);
+	elseif onScreen() then
+		unseen, woken = 0, 0;
+	else
+		unseen, woken = unseen + dt, woken + dt;
+		if unseen >= LATE then
+			unseen = 0;
+			DiplomacyManager.CloseSession(session);
+		elseif woken >= 0.5 then
+			woken = 0;
+			if ready(open) then return true; end
+			local presses = open.presses;
+			X.CivvisSoloPress();
+			open.presses = presses;
+		end
 	end
 	return true;
 end
@@ -148,7 +185,6 @@ end
 -- among them. Unmarked by a clock before the session was really closed, the seat lost the
 -- rest of its turn (solo-20261224T082256Z t55, t58), so each step waits for the game to
 -- say the one before is done, and goes on without that after `LATE` seconds.
-local LATE = 5;
 local deal = nil;
 local made = nil;
 pcall(function()
@@ -291,8 +327,7 @@ local function finish(open, dt)
 	if open.marked == nil then
 		if open.ending < 0.5 then return; end
 		open.ending = 0;
-		open.marked = X.CivvisSoloAfter(open.seat) or false;
-		if open.marked then X.CivvisSoloMark(open.marked, true); return; end
+		if ready(open) then return; end
 	elseif open.ending < 0.15 then
 		return;
 	end
@@ -360,7 +395,7 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and not waitForPerson(dt) and not busy then
+	if open.close ~= nil and not waitForPerson(open, dt) and not busy then
 		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
