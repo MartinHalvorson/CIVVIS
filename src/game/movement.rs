@@ -2529,17 +2529,19 @@ impl Game {
         };
         moves += terms.promotion_movement + u.bonus_moves;
         moves += terms.civilization_movement;
-        // The three naval unlocks are added in the order they always were —
-        // `embarked` implies this branch, so nesting changes which terms are
-        // summed for no unit and their sequence for none either.
+        // Ships and embarked land units have separate unlocks. Mathematics is
+        // a ship's only (`MATHEMATICS_ADJUST_SEA_MOVEMENT`): in 600 live games
+        // embarked units with it moved 2, then 3 at Square Rigging, 5 at Steam
+        // Power and 6 at Combustion.
         if (uflags & MOV_U_SEA) != 0 || embarked {
             let naval = self.naval_move_terms(u);
-            moves += naval.naval_movement_tree;
             if embarked {
                 moves += naval.embarked_movement_tree;
                 if naval.mana {
                     moves += 2.0;
                 }
+            } else {
+                moves += naval.naval_movement_tree;
             }
             moves += naval.naval_movement_wonder;
             moves += naval.exploration_age;

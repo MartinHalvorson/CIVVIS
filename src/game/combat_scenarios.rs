@@ -4484,6 +4484,26 @@ fn embarkation_and_ocean_access_unlock_in_distinct_stages() {
     assert_eq!(g.route_step(galley, ocean, 0), Some(ocean));
 }
 
+/// Mathematics speeds up ships, and embarked units have their own three
+/// technologies. Every count is what live embarked units showed.
+#[test]
+fn an_embarked_unit_gains_movement_from_its_own_technologies() {
+    let (mut game, land, ring) = controlled_game(3_202);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    let warrior = game.spawn_unit("warrior", 0, land);
+    game.relocate(warrior, ring[0]);
+    for (tech, moves) in [
+        ("shipbuilding", 2.0),
+        ("mathematics", 2.0),
+        ("square_rigging", 3.0),
+        ("steam_power", 5.0),
+        ("combustion", 6.0),
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+        assert_eq!(game.unit_max_moves(warrior), moves, "after {tech}");
+    }
+}
+
 #[test]
 fn norway_and_maori_use_their_stock_early_ocean_rules() {
     let (mut g, land, ring) = controlled_game(3_201);
