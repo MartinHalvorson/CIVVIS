@@ -1720,7 +1720,8 @@ impl BasicAi {
     }
 
     /// The repeatable projects `cid` can run, the fallback's choice first:
-    /// cheapest, then by name, with one that does nothing for the city last.
+    /// cheapest, then the one that feeds the seat's goal (`goal_project`), then
+    /// by name, with one that does nothing for the city last.
     ///
     /// District projects cost the same, so the name decided and
     /// `bread_and_circuses` leads the alphabet. Three computer seats in four
@@ -1732,7 +1733,7 @@ impl BasicAi {
         // Cost and label taken once per candidate: the comparator used to
         // re-derive both, and its tiebreak built two Debug strings for
         // every comparison the sort made.
-        let mut ranked: Vec<(bool, f64, String, Item)> = g
+        let mut ranked: Vec<(bool, f64, bool, String, Item)> = g
             .rules
             .projects
             .iter()
@@ -1748,15 +1749,18 @@ impl BasicAi {
             .filter(|(_, item)| g.can_produce(pid, cid, item))
             .map(|(project, item)| {
                 let idle = loyal && project == "bread_and_circuses";
-                (idle, g.item_cost_for(pid, &item), format!("{item:?}"), item)
+                let off_goal = self.goal_project != Some(project.as_str());
+                let cost = g.item_cost_for(pid, &item);
+                (idle, cost, off_goal, format!("{item:?}"), item)
             })
             .collect();
         ranked.sort_by_shared(|a, b| {
             a.0.cmp(&b.0)
                 .then_with(|| a.1.total_cmp(&b.1))
                 .then_with(|| a.2.cmp(&b.2))
+                .then_with(|| a.3.cmp(&b.3))
         });
-        ranked.into_iter().map(|(_, _, _, item)| item).collect()
+        ranked.into_iter().map(|(.., item)| item).collect()
     }
 
     /// Whether `city` stands at full loyalty and is losing none, so that a
@@ -2739,3 +2743,6 @@ mod campus_yields_to_diplomacy_tests;
 
 #[cfg(test)]
 mod loyal_city_project_tests;
+
+#[cfg(test)]
+mod goal_project_tests;
