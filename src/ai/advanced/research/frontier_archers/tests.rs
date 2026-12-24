@@ -243,3 +243,32 @@ fn replacement_archers_count_for_the_same_upgrade_across_victory_targets() {
         );
     }
 }
+
+#[test]
+fn the_research_budget_tracks_technology_prices_on_each_speed() {
+    use crate::setup::GameSpeed;
+    let (mut g, ai, _) = ready();
+    let goal = crate::name!("machinery");
+    g.players[0].techs.insert(crate::name!("engineering"));
+    for (speed, limit) in [(GameSpeed::Online, 25.0), (GameSpeed::Standard, 50.0)] {
+        g.game_speed = speed;
+        let science = AdvancedAi::war_science_per_turn(&g, 0);
+        for (extra, expected) in [(0.0, Some(goal)), (1.0, None)] {
+            Arc::make_mut(&mut g.host_research_quotes)
+                .get_mut(&0)
+                .unwrap()
+                .insert(
+                    goal,
+                    HostResearchQuote {
+                        cost: Some(limit * science + extra),
+                        progress: Some(0.0),
+                    },
+                );
+            assert_eq!(
+                ai.frontier_archers_goal(&g, 0),
+                expected,
+                "{speed:?} +{extra}"
+            );
+        }
+    }
+}
