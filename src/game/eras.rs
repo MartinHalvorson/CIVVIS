@@ -453,12 +453,13 @@ impl Game {
     /// too, so a new game asks for one.
     ///
     /// The shipped bases are 14 and 28 (`DARK_AGE_SCORE_BASE_THRESHOLD`,
-    /// `GOLDEN_AGE_SCORE_BASE_THRESHOLD`). An Online game asks 10 and 21, three
-    /// quarters of them, and leaves the shifts whole: `EraScoreThresholdShift`
-    /// -3 in the Ancient era, `THRESHOLD_SHIFT_PER_CITY` 1, `_PER_PAST_DARK_AGE`
-    /// -5 and `_PER_PAST_GOLDEN_AGE` 5. All 2,024 era changes of 312 live games
-    /// fit (docs/FIDELITY.md, "What an age asks"); no log is of another speed,
-    /// so those keep the shipped bases.
+    /// `GOLDEN_AGE_SCORE_BASE_THRESHOLD`), scaled by the speed's
+    /// `SCALING_SLIGHT` and cut to whole numbers: 11 and 22 at Online, 80% of
+    /// them. The shifts stay whole: `EraScoreThresholdShift` -3 in the Ancient
+    /// era, `THRESHOLD_SHIFT_PER_CITY` 1 for each city after the first,
+    /// `_PER_PAST_DARK_AGE` -5 and `_PER_PAST_GOLDEN_AGE` 5. All 2,024 era
+    /// changes of 312 live Online games fit (docs/FIDELITY.md, "What an age
+    /// asks"); no log is of another speed.
     ///
     /// The past ages make ages self-correcting: a civilization that has
     /// struggled finds Normal easier to reach next time, one that has prospered
@@ -472,14 +473,40 @@ impl Game {
         past_dark: i64,
         past_golden: i64,
     ) -> (i64, i64) {
-        let (normal, golden) = if speed == GameSpeed::Online {
-            (10, 21)
-        } else {
-            (14, 28)
-        };
+        let base = |standard: u32| i64::from(standard * speed.slight_percent() / 100);
+        let (normal, golden) = (base(14), base(28));
         let ancient = if era == 0 { -3 } else { 0 };
-        let shift = ancient + cities - 5 * past_dark + 5 * past_golden;
+        let shift = ancient + (cities - 1) - 5 * past_dark + 5 * past_golden;
         (normal + shift, golden + shift)
+    }
+
+    /// The Gold and Faith `StartEras` hands every civilization for the era the
+    /// game opens in, scaled as costs are. All 100 logged Online games begin
+    /// with 5 Gold, half the Ancient era's 10.
+    pub(super) fn pay_start_era(&mut self) {
+        /// `StartEras.Gold` and `.Faith`, Ancient to Information.
+        const GRANTS: [(u32, u32); 8] = [
+            (10, 0),
+            (110, 10),
+            (210, 20),
+            (250, 20),
+            (360, 400),
+            (485, 800),
+            (550, 1600),
+            (710, 2400),
+        ];
+        // An arena's two sides have the army it deals them and nothing else.
+        if self.is_arena() {
+            return;
+        }
+        let (gold, faith) = GRANTS[self.start_era.min(GRANTS.len() - 1)];
+        let speed = self.game_speed;
+        for player in self.players.iter_mut() {
+            if player.is_major() {
+                player.gold += f64::from(speed.scale_whole(gold));
+                player.faith += f64::from(speed.scale_whole(faith));
+            }
+        }
     }
 
     /// Ask every player of a new game for the opening era's score.

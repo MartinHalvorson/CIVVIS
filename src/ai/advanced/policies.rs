@@ -602,7 +602,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
-        if g.host_policy_change_blocked(pid) {
+        if g.policy_deck_closed(pid) {
             return;
         }
         let objective = self.decision_objective(strategy);

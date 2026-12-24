@@ -6,6 +6,11 @@
 //! (constants in `src/bin/civvis_orders/citizen_growth.rs`, the control mod's
 //! twin in `CivvisProductionFocus`, reason `"capped"`).
 //!
+//! At most one Housing short of the cap, three spare Food also suffice
+//! when one visible tile swap could finish a Settler, Granary or walls
+//! sooner. `citizen_growth::housing` checks the displayed schedule. The
+//! host keeps this request tied to the same queue head.
+//!
 //! **Why.** A city at its Housing grows at a quarter of its Food
 //! (`housing_growth_mult` 0.25), yet the host's citizen manager keeps working
 //! Food tiles there, and nothing asks it to stop.

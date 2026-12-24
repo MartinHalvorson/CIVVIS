@@ -1,5 +1,6 @@
 //! What China, Phoenicia, Sweden, Byzantium and Lincoln are given for what they
-//! build and whom they recruit.
+//! build and whom they recruit, and what a new city has from its founder
+//! (`Game::new_city_gifts`).
 //!
 //! - **China**, `TRAIT_(CIVIC|TECHNOLOGY)_BOOST_WONDER_ERA`: a random Eureka and
 //!   Inspiration of a Wonder's era when it is finished.
@@ -23,6 +24,11 @@ use super::*;
 const NOBEL_FAVOR: f64 = 50.0;
 /// `TRAIT_LINCOLN_INDUSTRIAL_ZONE_LOYALTY`.
 const INDUSTRIAL_ZONE_LOYALTY: f64 = 3.0;
+
+/// `REQUIRES_OBJECT_6_TILES_FROM_CAPITAL_NOT_CAPITAL`.
+const SIX_SKY_TILES: i32 = 6;
+/// `TRADE_ROUTE_BASE_RANGE`.
+const TRADE_ROUTE_RANGE: i32 = 15;
 
 /// The places of the classes in `GP_KIND_NAMES`.
 const ENGINEER: usize = 2;
@@ -57,6 +63,36 @@ impl Game {
             let era = self.wonder_era(wonder);
             self.grant_boosts_in_eras(pid, 1, true, [era, era]);
             self.grant_boosts_in_eras(pid, 1, false, [era, era]);
+        }
+    }
+
+    /// What a city has from its first turn, by who founded it: a Builder for
+    /// Lady Six Sky within six tiles of the Capital
+    /// (`TRAIT_LEADER_NEARBY_CITIES_GAIN_BUILDER`) and for Philip II off the
+    /// Capital's continent (`TRAIT_INTERCONTINENTAL_BUILDER`), and for Rome a
+    /// road to the Capital (`TRAIT_FREE_ROADS_TO_CAPITAL`) if a Trade Route
+    /// could reach it.
+    pub(super) fn new_city_gifts(&mut self, pid: usize, cid: u32) {
+        if self.host_gives_to(pid) {
+            return;
+        }
+        let at = self.cities[&cid].pos;
+        let Some(capital) = self.home_capital(pid).map(|city| city.pos) else {
+            return;
+        };
+        if capital == at {
+            return;
+        }
+        let near = self.led_by_default(pid, "Maya", "LEADER_LADY_SIX_SKY")
+            && self.wdist(at, capital) <= SIX_SKY_TILES;
+        let overseas = self.led_by_default(pid, "Spain", "LEADER_PHILIP_II")
+            && !self.same_continent(capital, at);
+        if near || overseas {
+            self.place_new_unit("builder", pid, at);
+        }
+        if self.owns_civ_unique(pid, "Rome") && self.wdist(at, capital) <= TRADE_ROUTE_RANGE {
+            let level = self.road_level_for(pid);
+            self.build_road(at, capital, level);
         }
     }
 
