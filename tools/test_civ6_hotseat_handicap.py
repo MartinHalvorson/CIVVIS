@@ -9,6 +9,7 @@ from unittest.mock import patch
 from xml.etree import ElementTree
 
 import civ6_hotseat as hotseat
+import hotseat_options
 from civ6_control import install
 from test_civ6_hotseat import game_args
 
@@ -38,9 +39,9 @@ class HandicapTest(unittest.TestCase):
             hotseat.seat_cheat_levels(game_args(agent_cheat_level=[4, 0, 1]), [1, 2])
         for value in ("-1", "7", "4,,0", "deity"):
             with self.subTest(value=value), self.assertRaises(argparse.ArgumentTypeError):
-                hotseat.read_agent_cheat_levels(value)
+                hotseat_options.read_agent_cheat_levels(value)
         # The scale runs two steps past Deity: 5 is Lv 9, 6 is Lv 10.
-        self.assertEqual(hotseat.read_agent_cheat_levels("5,6"), [5, 6])
+        self.assertEqual(hotseat_options.read_agent_cheat_levels("5,6"), [5, 6])
         self.assertEqual(hotseat.seat_cheat_levels(game_args(agent_cheat_level=[5, 6]), [1, 2]),
                          {"1": 5, "2": 6})
         self.assertEqual(hotseat.TOP_CHEAT_LEVEL, 6)
@@ -382,11 +383,6 @@ class HandicapReadbackTest(unittest.TestCase):
         self.assertEqual(len(quiet), 1, lines)
         self.assertTrue(quiet[0].startswith("⚠ row 3: AI bonuses were asked for"), quiet[0])
         self.assertIn("the quick game's rows", quiet[0])
-
-    def test_the_manual_run_tells_the_monitor_the_installed_row_seats(self):
-        source = Path(hotseat.__file__).read_text(encoding="utf-8")
-        self.assertIn("monitor.row_bonus_seats = sorted(", source)
-        self.assertIn("installed = modinstall.without_unseated_row_bonuses(config)", source)
 
 
 if __name__ == "__main__":

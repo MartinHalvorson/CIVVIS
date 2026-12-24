@@ -810,8 +810,8 @@ pub struct DistrictSpec {
     #[serde(default = "default_true")]
     pub buildable: bool,
     /// `null` means that a city may construct multiple copies (for example
-    /// Neighborhoods, Canals, eligible Dams, and Spaceports); omitted entries
-    /// default to the normal one-per-city rule.
+    /// Neighborhoods, Canals and eligible Dams); omitted entries default to the
+    /// normal one-per-city rule.
     #[serde(default = "default_one_limit")]
     pub max_per_city: Option<usize>,
     /// `null` means no empire-wide cap. Government Plaza and Diplomatic
@@ -1999,9 +1999,9 @@ pub struct ModifierSpec {
     pub requirements: ModifierRequirements,
 }
 
-const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
-const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
-const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
+pub const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
+pub const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
+pub const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
 const GRANT_PROMOTION_EFFECT_PREFIX: &str = "grant_promotion:";
 pub const ROCK_BAND_LEVEL_DISTRICT_PREFIX: &str = "rock_band_level_district:";
 pub const TOURISM_BOMB_DISTRICT_PREFIX: &str = "tourism_bomb_district:";
@@ -3237,6 +3237,15 @@ pub struct DisasterSpec {
     /// reads as zero, which is what every ruleset older than this field meant.
     #[serde(default)]
     pub fertility_production_chance: Vec<f64>,
+    /// The same two chances where `RandomEvent_Yields` rates the ground's
+    /// features apart: a flood leaves Food most readily on Plains Floodplains
+    /// and Production on Grassland ones. Ground without a row gains nothing.
+    #[serde(default)]
+    pub fertility_by_feature: BTreeMap<Name, FertilityChances>,
+    /// Share of those chances lost where infrastructure held the water back
+    /// (`RandomEvents.MitigatedYieldReduction`).
+    #[serde(default)]
+    pub mitigated_fertility_loss: f64,
     /// Citizens a city in the area loses.
     #[serde(default)]
     pub population_loss: Vec<i32>,
@@ -3249,6 +3258,17 @@ pub struct DisasterSpec {
     /// Terrains a storm of this class forms over.
     #[serde(default)]
     pub terrains: Vec<Name>,
+}
+
+/// Chances per severity, mildest first, that one feature gains a permanent
+/// point of Food and of Production. See [`DisasterSpec::fertility_by_feature`].
+#[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct FertilityChances {
+    #[serde(default)]
+    pub food: Vec<f64>,
+    #[serde(default)]
+    pub production: Vec<f64>,
 }
 
 impl DisasterSpec {
@@ -3272,6 +3292,19 @@ impl DisasterSpec {
 
     pub fn fertility_production_chance(&self, severity: u8) -> f64 {
         Self::tier(&self.fertility_production_chance, severity)
+    }
+
+    /// Food and Production chances on ground carrying `feature`; zero where the
+    /// class has no row for it.
+    pub fn feature_fertility(&self, feature: Option<Name>, severity: u8) -> (f64, f64) {
+        feature
+            .and_then(|feature| self.fertility_by_feature.get(&feature))
+            .map_or((0.0, 0.0), |chances| {
+                (
+                    Self::tier(&chances.food, severity),
+                    Self::tier(&chances.production, severity),
+                )
+            })
     }
 
     pub fn population_loss(&self, severity: u8) -> i32 {

@@ -21,6 +21,7 @@ fn quoted_force(unit: &str, bank: f64, price: f64) -> (Game, AdvancedAi, Strateg
             .insert(Name::new(resource), 50.0);
     }
     game.players[0].government = Some("theocracy".into());
+    game.raise_test_chapel(home);
     game.players[0].faith = bank;
     game.players[0].gold = 100.0;
     game.players[0].gold_per_turn = 20.0;

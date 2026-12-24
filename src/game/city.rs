@@ -26,6 +26,8 @@ mod district_sites;
 /// Districts: families, yields, housing and amenity, and adjacency. See
 /// `game/city/districts.rs`.
 mod districts;
+/// The minimum distance between City Centers depends on land connectivity.
+pub(super) mod founding_range;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
@@ -60,6 +62,8 @@ mod farmed_floodplain_tests;
 mod fight_strength_tests;
 #[cfg(test)]
 mod improvement_neighbour_tests;
+#[cfg(test)]
+mod row_rules_tests;
 
 /// What a City Center or an Encampment loses to its wounds: a tenth of a point
 /// for each hundredth of its health gone, ten at the most.
@@ -2316,10 +2320,8 @@ impl Game {
         if !self.terrain_allows_founding(t) {
             return false;
         }
-        for c in self.cities.values() {
-            if self.wdist(c.pos, u.pos) < 4 {
-                return false;
-            }
+        if self.within_city_range(u.pos) {
+            return false;
         }
         // A tile can still name a city that has since been razed or removed
         // (the live gene screen of 2026-10-19 panicked here, seed 99001+ on
@@ -4137,7 +4139,8 @@ impl Game {
                     yields.science += ctx.city_floodplain_science;
                     yields.production += ctx.city_floodplain_production;
                 }
-                if is_coast_or_lake {
+                // `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER` leaves lakes out.
+                if is_coast_or_lake && tile.terrain != crate::name!("lake") {
                     yields.science += ctx.city_coast_science;
                     yields.culture += ctx.city_coast_culture;
                     yields.faith += ctx.city_coast_faith;
@@ -5380,7 +5383,8 @@ impl Game {
                 yields.science += city_wonder_effect(crate::name!("city_floodplain_science"));
                 yields.production += city_wonder_effect(crate::name!("city_floodplain_production"));
             }
-            if is_coast_or_lake {
+            // `HALICARNASSUS_MAUSOLEUM_YIELD_MODIFIER` leaves lakes out.
+            if is_coast_or_lake && tile.terrain != crate::name!("lake") {
                 yields.science += city_wonder_effect(crate::name!("city_coast_science"));
                 yields.culture += city_wonder_effect(crate::name!("city_coast_culture"));
                 yields.faith += city_wonder_effect(crate::name!("city_coast_faith"));
@@ -7731,33 +7735,20 @@ impl Game {
         let mut science_pct = self.empire_wonder_effect(city.owner, names.empire_science_pct);
         let mut production_pct = self.empire_wonder_effect(city.owner, names.empire_production_pct);
         if science_pct != 0.0 || production_pct != 0.0 {
-            if let Some(source) = self
-                .cities
-                .values()
-                .filter(|source| source.owner == city.owner)
-                .find(|source| source.wonder_works(&names.amundsen_scott_research_station))
-            {
-                let required = self.rules.wonders[names.amundsen_scott_research_station]
-                    .effects
-                    .get_name(names.snow_condition_double)
-                    .unwrap_or(0.0) as usize;
-                let snow = self
-                    .wdisk(source.pos, 3)
-                    .into_iter()
-                    .filter(|position| {
-                        self.map.get(*position).is_some_and(|tile| {
-                            tile.terrain == names.snow
-                                && tile
-                                    .owner_city
-                                    .and_then(|owner_city| self.cities.get(&owner_city))
-                                    .is_some_and(|owner_city| owner_city.owner == city.owner)
-                        })
-                    })
-                    .count();
-                if required > 0 && snow >= required {
-                    science_pct *= 2.0;
-                    production_pct *= 2.0;
-                }
+            // `AMUNDSEN_SNOW_*`: doubled in a city with five Snow plots of its
+            // own, wherever the station stands. Snow Hills count.
+            let required = self.rules.wonders[names.amundsen_scott_research_station]
+                .effects
+                .get_name(names.snow_condition_double)
+                .unwrap_or(0.0) as usize;
+            let snow = |position: &&Pos| {
+                self.map
+                    .get(**position)
+                    .is_some_and(|tile| tile.terrain == names.snow)
+            };
+            if required > 0 && city.owned_tiles.iter().filter(snow).count() >= required {
+                science_pct *= 2.0;
+                production_pct *= 2.0;
             }
         }
         pct.science += science_pct;
@@ -8242,6 +8233,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if player.counters.has_leader_war() {
+            pct.production += self.leader_war_production_pct(city.owner);
         }
         if has_policy_effects {
             let (foreign_gold, foreign_prod, science_pct_per_suzerain, culture_pct_per_suzerain) =

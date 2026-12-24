@@ -43,8 +43,14 @@ local function following(pid)
 	end
 	return nil;
 end
--- Civ VI's own AI asks this of every player (CivvisSolo.sql).
-GameEvents.CivvisSoloPlays.Add(function(pid) return ours(pid); end);
+-- Civ VI's own AI asks this of every player, and makes no plans where the answer is yes
+-- (CivvisSolo.sql). In a game a person set up the seats are found once, as it loads, and
+-- the CIVVIS program can be closed at any time after. Civ VI then plays them, and needs
+-- its plans to settle and to fight. `CivvisAiFixRest` is there only while the program is
+-- (CivvisSoloMark.lua, `standIn`, just before each seat's turn).
+GameEvents.CivvisSoloPlays.Add(function(pid)
+	return ours(pid) and (type(X.CivvisSoloSeats) ~= "table" or X.CivvisAiFixRest ~= nil);
+end);
 -- The person whose Single Player game this is, for the moment after a close.
 local person = nil;
 X.CivvisSoloAfter = following;

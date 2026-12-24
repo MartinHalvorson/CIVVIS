@@ -338,7 +338,6 @@ impl TerrainFlagsTable {
                         | "naval_movement"
                         | "ocean_navigation"
                         | "diplomatic_visibility"
-                        | "research_agreements"
                         | "urban_defenses"
                         | "spy_capacity"
                         | "unit_co2_reduction_pct"
@@ -3323,6 +3322,9 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.bool(until >= self.turn as i64);
             }
+            if player.counters.has_leader_war() {
+                h.bool(self.leader_war_turns(other).is_some());
+            }
         }
         if !player.governor_roster.is_empty() {
             for (&gname, state) in &player.governor_roster {
@@ -3482,6 +3484,10 @@ impl Game {
             if let Some(&until) = player.counters.get("warlords_throne_until") {
                 h.u64(0x1001);
                 h.bool(until >= self.turn as i64);
+            }
+            if player.counters.has_leader_war() {
+                h.u64(0x100a);
+                h.bool(self.leader_war_turns(player.id).is_some());
             }
             for (tag, key) in [
                 (0x1002u64, "great_person:library_science"),

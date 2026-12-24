@@ -44,6 +44,7 @@ if "--person" in sys.argv:
     os.environ["CIVVIS_SCREEN_FREE"] = "1"
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 import civ6_play as play  # noqa: E402
 import civ6_env as env  # noqa: E402
 from civ6_control import gamelock, install, solo, watch  # noqa: E402
@@ -100,7 +101,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--bin", type=Path, default=None, help="the civvis_orders binary")
     ap.add_argument("--tag", default=None)
     ap.add_argument("--with", dest="treatments", action="append", default=[], metavar="GENE")
-    ap.add_argument("--genome", choices=hotseat.GENOMES, default="live")
+    ap.add_argument("--genome", choices=hotseat_options.GENOMES, default="live")
     ap.add_argument("--diag", action="store_true", help="log each seat's yields as a person's and as a computer's")
     ap.add_argument("--extra-lua", type=Path, default=None,
                     help="a developer's Lua file, put after both turn scripts")
