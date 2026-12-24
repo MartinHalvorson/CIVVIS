@@ -692,6 +692,22 @@ impl AdvancedAi {
                 entry.turns = SCOUT_FOUND_NOTHING;
                 entry.last_turn = turn;
             }
+            if Self::corps_logged(g, pid) {
+                let old = entry.goal;
+                let why = match old {
+                    None => "none",
+                    Some(old) if goal == Some(old) => "kept",
+                    Some(old) if explored.contains(&old) => "seen",
+                    Some(old) if g.route_step(uid, old, 0).is_none() => "no_route",
+                    Some(_) => "other",
+                };
+                eprintln!(
+                    "GOAL t{turn} {uid} at {:?} old {old:?} {why} new {goal:?} away {:?} moves {}",
+                    g.units[&uid].pos,
+                    goal.map(|goal| g.wdist(g.units[&uid].pos, goal)),
+                    g.units[&uid].moves_left
+                );
+            }
             entry.goal = goal;
             goal
         };
