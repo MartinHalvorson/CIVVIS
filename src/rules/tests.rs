@@ -486,6 +486,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/completion.rs`.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
@@ -496,7 +502,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // fortify whoever stands on them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:29ff79f2cf161979"
+        "fnv1a64:8516df6147745fe2"
     );
 }
 

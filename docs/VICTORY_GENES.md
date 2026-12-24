@@ -1012,7 +1012,8 @@ depends on who else is in the race. In four-player games with Diplomacy closed
 (`production-first` still off), a seat alone in it won 83% and one with a single
 competitor 12%.
 
-A free seat now opens on:
+A free seat then opened on the first of these (the order changed again on
+2026-12-24, below):
 
 1. Diplomacy, wherever it is open.
 2. Culture, with five or more civilizations and no difficulty bonus in play.
@@ -1070,3 +1071,45 @@ On the genome before `production-first`, the new rule against the old one:
 
 Staying in a contested race was tried too: on 55 four-player maps the seat won
 31 when it could leave and 27 when it could not.
+
+### The order again, once votes stay where they are cast (2026-12-24)
+
+Until #9112 every seat of a simulated Congress moved its votes after seeing the
+others', so every ballot ended on the winning side and paid its Diplomatic
+point. Of the same 160 deals with every victory open, 140 ended by Diplomacy
+with that and 53 without. The free seat still opened on Diplomacy and still
+turned to Science at turn 120, and it won 7 in 100 six-player games there, where
+an even share is 17.
+
+Every victory open, each free seat's plan drawn at random and kept for the game
+(wins of games):
+
+| Table | Diplomacy, Science at 120 (the old rule) | Diplomacy, Culture at 120 | Diplomacy kept | Culture | Religion, else Culture |
+|---|---:|---:|---:|---:|---:|
+| 6 players, Prince | 18 of 253 | 49 of 260 | 47 of 244 | **65 of 244** | 55 of 257 |
+| 4 players, Prince | 9 of 48 | 18 of 41 | 18 of 47 | 28 of 59 | 9 of 28 |
+| 4 players, Prince, the last two alone | | | | 42 of 158 | **68 of 178** |
+| 2 players, Prince | 8 of 24 | 16 of 24 | 9 of 20 | 12 of 17 | **28 of 29** |
+| 6 players, Emperor to Deity | 13 of 68 | 14 of 61 | **23 of 76** | 12 of 67 | 18 of 70 |
+| 4 players, Emperor to Deity | 8 of 50 | 7 of 46 | **16 of 56** | 8 of 45 | 18 of 52 |
+| 2 players, Emperor to Deity | | | 1 of 64 | 1 of 65 | **13 of 69** |
+
+Bold is what the rule now does. "Else Culture" is the race a seat goes to when
+no Prophet is left for it or a rival holds to a faith of its own.
+
+A free seat opens on the first of these that is open:
+
+| | Prince and below | Above Prince |
+|---|---|---|
+| 5 players or more | Culture, Diplomacy, Religion, Science | Diplomacy, Science, Religion, Culture |
+| 4 players | Religion, Culture, Diplomacy, Science | Diplomacy, Science, Religion, Culture |
+| 2 or 3 players | Religion, Culture, Diplomacy | Religion, Diplomacy, and Culture if Science is closed |
+
+It keeps that victory to the end, except that it leaves Religion as before. The
+choices that are close: Religion against Diplomacy with four players above
+Prince is level, and so is Religion against Culture with four at Prince when
+the mixed tables are counted in. Three players were not played here.
+
+A free seat that chose Diplomacy keeps `production-first`; one assigned
+Diplomacy still stands aside. Over all the tables above a chosen one won 66 of
+199 with it and 60 of 181 without.

@@ -364,9 +364,10 @@ impl AdvancedAi {
             // t196 ordered it in all three pad cities, Akhetaten took it,
             // Nekhen answered `producing=UNIT_MISSILE_CRUISER` and Ra-Kedet
             // stood empty; both took the Terrestrial station a turn later.
-            // The model carries no price for it, so only a host menu's offer
-            // is rationed: one new Lagrange station a turn, the Terrestrial
-            // one for every other pad that may build it.
+            // Only a host menu's offer is rationed: one new Lagrange station a
+            // turn, the Terrestrial one for every other pad that may build it.
+            // A simulated board charges the first start itself, so the second
+            // pad's `can_produce` already answers for the stock that is left.
             let mut lagrange_started = false;
             for city in cities {
                 let head = g.cities[&city].queue.first().cloned();
