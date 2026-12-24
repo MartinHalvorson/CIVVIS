@@ -758,3 +758,34 @@ fn hills_cost_a_khevsureti_one_movement() {
         game.remove_unit(uid);
     }
 }
+
+/// `TWILIGHT_VALOR_ATTACK_BONUS`: 5 for the attacker of six classes, against a
+/// unit and a city alike, and nothing for a unit that is struck.
+#[test]
+fn twilight_valor_arms_the_attacker_and_not_the_defender() {
+    fn valor(game: &mut Game, _: u32, _: [u32; 2]) {
+        game.players[0].age = "dark".to_string();
+        game.players[0]
+            .policies
+            .insert(crate::name!("twilight_valor"));
+    }
+    for (kind, attack) in [
+        ("warrior", 5.0),
+        ("spearman", 5.0),
+        ("horseman", 5.0),
+        ("knight", 5.0),
+        ("galley", 5.0),
+        ("scout", 5.0),
+        // It shoots, and `CLASS_RECON` is among the six.
+        ("skirmisher", 5.0),
+        ("nihang", 5.0),
+        // Heavy Cavalry by its promotions, but it carries none of the six tags.
+        ("war_cart", 0.0),
+        ("archer", 0.0),
+        ("catapult", 0.0),
+    ] {
+        let (without, with) = (quotes(kind, &open), quotes(kind, &valor));
+        let gained: Vec<f64> = (0..4).map(|i| with[i] - without[i]).collect();
+        assert_eq!(gained, [attack, 0.0, 0.0, attack], "{kind}");
+    }
+}

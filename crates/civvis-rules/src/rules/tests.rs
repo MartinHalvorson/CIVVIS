@@ -591,9 +591,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
     // Māori say what `game/leader_remainders.rs` gives them.
+    // 2026-12-24: Twilight Valor joins the Dark Age cards.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b0ecddb270843381"
+        "fnv1a64:db6f6e0a0f9220df"
     );
 }
 
@@ -1588,9 +1589,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
+    // The 118 civic unlocks, twelve Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 138);
+    assert_eq!(rules.policies.len(), 139);
     assert_eq!(
         rules
             .policies
@@ -1612,7 +1613,7 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
-        11
+        12
     );
     assert_eq!(rules.governments.len(), 13);
 
