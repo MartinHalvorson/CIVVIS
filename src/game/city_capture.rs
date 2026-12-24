@@ -355,7 +355,7 @@ impl Game {
         }
         if !conquest {
             self.players[new_owner].alive = true;
-            self.check_elimination(old);
+            self.check_last_city(old);
             self.check_domination();
         }
     }
@@ -519,7 +519,7 @@ impl Game {
         let grievances = self.capture_rewards(pid, defeated, cid, false);
         self.cities.get_mut(&cid).unwrap().occupation_grievance = Some(grievances);
         self.request_city_capture_emergency(pid, cid, defeated);
-        self.check_elimination(defeated);
+        self.check_last_city(defeated);
         self.city_state_elimination_grievances(defeated, pid, false);
         self.civilization_elimination_grievances(defeated, pid);
         self.check_domination();
@@ -567,7 +567,7 @@ impl Game {
         if !city.wonders.is_empty() {
             self.trim_policies_to_slots(pid);
         }
-        self.check_elimination(defeated);
+        self.check_last_city(defeated);
         self.city_state_elimination_grievances(defeated, pid, true);
         self.civilization_elimination_grievances(defeated, pid);
         self.check_domination();
@@ -679,7 +679,7 @@ impl Game {
                 self.expand_borders(cid);
             }
         }
-        self.check_elimination(defeated);
+        self.check_last_city(defeated);
         self.check_domination();
         for emergency in emergency_ids {
             self.resolve_emergency(emergency, true);
