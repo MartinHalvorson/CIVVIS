@@ -147,7 +147,8 @@ class TestProfilesAndCliArgs(unittest.TestCase):
         self.assertIn("--rival-mod", rhai.gene_screen_args)
         self.assertIn("rhai-5-live", rhai.gene_screen_args)
         self.assertIn("--rival-host-tactics", rhai.gene_screen_args)
-        self.assertIn("1200", rhai.gene_screen_args)
+        args = rhai.gene_screen_args
+        self.assertEqual(args[args.index("--rival-war-pace") + 1], "800")
         self.assertIn("120", rhai.gene_screen_args)
         self.assertIn("--trace", rhai.gene_screen_args)
 
@@ -329,6 +330,55 @@ class TestMetricExtraction(unittest.TestCase):
             self.assertEqual(r3.rival_victory, "science")
             self.assertEqual(r3.rival_win_turn, 180)
             self.assertAlmostEqual(r3.metrics["cities_taken"], 1.0)
+
+
+class TestFieldAgainstLiveGames(unittest.TestCase):
+    """A field that stops treating the seat as live rivals do says so."""
+
+    def records(self, wars, contacts, games=60):
+        rows = []
+        for seed in range(games):
+            measured, rival = _make_game_rows(seed, alive=seed % 3 != 0)
+            if wars is not None and wars[seed % len(wars)]:  # the screen leaves an empty list out
+                measured["war_starts"] = wars[seed % len(wars)]
+            if wars is not None:
+                measured["rival_contacts"] = [{"turn": turn, "rival": turn} for turn in contacts]
+            rows += [measured, rival]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = _write_jsonl(Path(tmp) / "f.jsonl", _make_header(["settle-sooner"], turns=120), rows)
+            return dgs.extract_game_records(path)[1]
+
+    def checked(self, *args):
+        profile = dgs.PROFILES["rhai-5-live"]
+        return {c["mark"]: c for c in dgs.summarize_records(self.records(*args), profile)["field_check"]}
+
+    def test_a_field_like_the_live_games_passes(self):
+        found = self.checked([[40, 70], [50, 90, 110], [44], [60, 80, 99]], [20, 50, 70, 90, 115])
+        self.assertEqual(set(found), set(dgs.PROFILES["rhai-5-live"].live_reference))
+        self.assertEqual([c["mark"] for c in found.values() if c["off"]], [])
+        self.assertAlmostEqual(found["wars_100"]["field"], 2.0)  # turns 110 and 115 are past the mark
+        self.assertAlmostEqual(found["met_100"]["field"], 4.0)
+
+    def test_a_game_without_a_war_counts_as_none(self):
+        found = self.checked([[40, 70, 90], []], [20, 50, 70, 90])
+        self.assertAlmostEqual(found["wars_100"]["field"], 1.5)
+        self.assertAlmostEqual(found["war_by_45"]["field"], 0.5)
+        self.assertEqual(found["wars_100"]["games"], 60)
+
+    def test_the_wars_of_2026_12_24_are_called_off(self):
+        """Contact as live, wars three weeks of turns early: 88% at war by t45."""
+        found = self.checked([[21, 30, 39], [25, 33, 60], [31, 40, 70]], [20, 50, 70, 90])
+        self.assertTrue(found["wars_100"]["off"] and found["war_by_45"]["off"])
+        self.assertFalse(found["met_100"]["off"])
+
+    def test_the_report_warns_and_a_file_without_the_readings_does_not(self):
+        profile = dgs.PROFILES["rhai-5-live"]
+        for wars, warns in (([[21, 30, 39]], True), (None, False)):
+            report = {"profile": profile.name, "meta": {"generated_utc": "", "mode": "paired"}, "results": [],
+                      "summary": {}, "baseline_summary": dgs.summarize_records(self.records(wars, [20]), profile)}
+            said = dgs.render_markdown(report)
+            self.assertEqual("no longer treats the seat as live rivals do" in said, warns)
+            self.assertIn("alive at t100 0.67 (live 0.67)", said)
 
 
 class TestStatisticsAndInversions(unittest.TestCase):
