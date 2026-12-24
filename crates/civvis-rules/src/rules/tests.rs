@@ -578,9 +578,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
     // gives fresh water give it here, and the ones its script lays out in a
     // shape of their own name that shape.
+    // 2026-12-24: start biases carry every terrain row with its own tier, and
+    // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:39b2a7d2234ae041"
+        "fnv1a64:8cbc102a427226c6"
     );
 }
 
