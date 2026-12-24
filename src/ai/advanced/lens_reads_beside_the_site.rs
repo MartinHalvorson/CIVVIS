@@ -121,10 +121,11 @@ impl AdvancedAi {
         reading
             .plots
             .iter()
-            .filter(|(_, pressure)| pressure.is_finite() && *pressure <= beside_floor)
+            .filter(|(_, pressure)| pressure.is_finite())
             .filter_map(|(plot, pressure)| {
-                let distance = g.wdist_capped(*plot, site, 2);
-                (distance == 1 || (distance == 2 && *pressure <= LENS_FLOOR))
+                let distance = g.wdist(*plot, site);
+                ((distance == 1 && *pressure <= beside_floor)
+                    || (distance == 2 && *pressure <= LENS_FLOOR))
                     .then_some((distance, *pressure))
             })
             .min_by(|left, right| left.0.cmp(&right.0).then(left.1.total_cmp(&right.1)))
