@@ -3864,7 +3864,7 @@ Two honest boundaries around it:
   `resolve_flood` applied the damage and stopped, so a simulated river
   only took. Each of the three Floodplains features now carries its own
   rows (`fertility_by_feature`). In 60 logged games of 2026-12-22 the
-  unimproved floodplains of the map gained:
+  unimproved floodplains our seats saw gained, from every cause together:
 
   | Floodplains | Plots | Food | Production | Food per Production |
   |---|---|---|---|---|
