@@ -2,7 +2,7 @@
 //! city arming, and none of it outside a world played on to its last civ.
 
 use super::*;
-use crate::game::PlayOnMode;
+use crate::game::{install_test_district, PlayOnMode};
 
 /// Two founded capitals, every unit removed, seat 0 to move, at war.
 fn two_capitals_at_war() -> Game {
@@ -259,4 +259,269 @@ fn the_final_war_aims_at_the_nearest_rival_city_and_stays_on_it() {
     game.cities.get_mut(&nearer_city).unwrap().owner = 0;
     game.cities.get_mut(&near_city).unwrap().owner = 0;
     assert_eq!(ai.final_war_objective(&game, 0), Some((2, far_city)));
+}
+
+/// Seat 0 with a silo, one nuclear device and a tank `gap` tiles from the
+/// rival city five tiles from home, in a world played to its last civ.
+fn armed_beside_a_rival(gap: i32) -> (Game, u32, u32) {
+    let (mut game, near_city, _) = three_civs_on_open_ground();
+    play_to_the_last_civ(&mut game);
+    let home_city = game.player_city_ids(0)[0];
+    game.install_test_silo(home_city);
+    game.players[0]
+        .counters
+        .insert("project_effect:nuclear_devices".to_string(), 1);
+    game.players[0].gold_per_turn = 50.0;
+    let near = game.cities[&near_city].pos;
+    for pos in game.wdisk(near, 6) {
+        game.players[0].explored.insert(pos);
+    }
+    let post = game
+        .wdisk(near, gap)
+        .into_iter()
+        .find(|pos| game.wdist(*pos, near) == gap && game.city_at(*pos).is_none())
+        .unwrap();
+    let tank = game.spawn_test_unit("modern_armor", 0, post);
+    game.units.get_mut(&tank).unwrap().moves_left = 4.0;
+    let city = game.cities.get_mut(&near_city).unwrap();
+    city.pop = 8;
+    city.wall_hp = 100;
+    (game, near_city, tank)
+}
+
+#[test]
+fn a_strike_opens_a_city_and_the_nearest_soldier_walks_in() {
+    let (mut game, near_city, tank) = armed_beside_a_rival(3);
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let plan = ai.assess(&game, 0);
+    ai.advanced_wmd_strikes(&mut game, 0, &plan);
+    assert_eq!(
+        game.players[0].counters["project_effect:nuclear_devices"], 0,
+        "a soldier stands by to take the city, so the device is spent on it"
+    );
+    assert_eq!(game.cities[&near_city].hp, 0);
+    assert_eq!(game.cities[&near_city].owner, 1);
+
+    let ordered = ai.final_war_walk_in(&mut game, 0, &BTreeSet::new());
+    assert!(ordered.contains(&tank));
+    assert!(
+        game.cities
+            .get(&near_city)
+            .is_none_or(|city| city.owner == 0),
+        "the tank crosses the fallout and takes the emptied city in one turn"
+    );
+}
+
+#[test]
+fn a_soldier_half_dead_of_fallout_still_walks_into_the_city_beside_it() {
+    let (mut game, near_city, _) = armed_beside_a_rival(5);
+    let near = game.cities[&near_city].pos;
+    let city = game.cities.get_mut(&near_city).unwrap();
+    city.hp = 0;
+    city.wall_hp = 0;
+    for pos in game.wdisk(near, 1) {
+        game.map.tiles.get_mut(&pos).unwrap().fallout_until = game.turn + 10;
+    }
+    let beside = game.nbrs(near)[0];
+    let tank = game.spawn_test_unit("modern_armor", 0, beside);
+    let unit = game.units.get_mut(&tank).unwrap();
+    unit.hp = Game::FALLOUT_UNIT_DAMAGE;
+    unit.moves_left = 4.0;
+    let mut ai = AdvancedAi::new();
+    ai.final_war_walk_in(&mut game, 0, &BTreeSet::new());
+    assert!(game
+        .cities
+        .get(&near_city)
+        .is_none_or(|city| city.owner == 0));
+}
+
+#[test]
+fn a_device_is_not_spent_on_our_own_army() {
+    let (mut game, near_city, _) = armed_beside_a_rival(3);
+    let near = game.cities[&near_city].pos;
+    for pos in game.nbrs(near) {
+        game.spawn_test_unit("modern_armor", 0, pos);
+    }
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let plan = ai.assess(&game, 0);
+    ai.advanced_wmd_strikes(&mut game, 0, &plan);
+    assert_eq!(
+        game.players[0].counters["project_effect:nuclear_devices"], 1,
+        "six tanks in the blast cost more than the city is worth"
+    );
+}
+
+#[test]
+fn an_open_city_calls_nobody_in_an_ordinary_war() {
+    let (mut game, near_city, _) = three_civs_on_open_ground();
+    let near = game.cities[&near_city].pos;
+    let beside = game.nbrs(near)[0];
+    game.spawn_test_unit("modern_armor", 0, beside);
+    let city = game.cities.get_mut(&near_city).unwrap();
+    city.hp = 0;
+    city.wall_hp = 0;
+    let mut ai = AdvancedAi::new();
+    assert!(ai
+        .final_war_walk_in(&mut game, 0, &BTreeSet::new())
+        .is_empty());
+    assert!(ai
+        .final_war_march(&mut game, 0, &BTreeSet::new())
+        .is_empty());
+    assert_eq!(game.cities[&near_city].owner, 1);
+}
+
+#[test]
+fn soldiers_the_war_left_behind_march_and_the_front_is_left_alone() {
+    let (mut game, near_city, far_city) = three_civs_on_open_ground();
+    play_to_the_last_civ(&mut game);
+    // One rival city left, so there is ground more than fourteen tiles away.
+    game.cities.get_mut(&near_city).unwrap().owner = 0;
+    let target = game.cities[&far_city].pos;
+    game.players[0].explored.insert(target);
+    let at = |game: &Game, wanted: std::ops::RangeInclusive<i32>| {
+        let mut tiles: Vec<Pos> = game.map.tiles.keys().copied().collect();
+        tiles.sort_unstable();
+        tiles
+            .into_iter()
+            .find(|pos| {
+                wanted.contains(&game.wdist(*pos, target))
+                    && game.city_at(*pos).is_none()
+                    && game.unit_ids_at(*pos).is_empty()
+            })
+            .unwrap()
+    };
+    let rear_post = at(&game, 16..=19);
+    let rear = game.spawn_test_unit("modern_armor", 0, rear_post);
+    let front_post = at(&game, 8..=10);
+    let front = game.spawn_test_unit("modern_armor", 0, front_post);
+    for tank in [rear, front] {
+        game.units.get_mut(&tank).unwrap().moves_left = 4.0;
+    }
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    let ordered = ai.final_war_march(&mut game, 0, &BTreeSet::new());
+    assert_eq!(ordered, BTreeSet::from([rear]));
+    assert!(game.wdist(game.units[&rear].pos, target) < game.wdist(rear_post, target));
+    assert_eq!(game.units[&front].pos, front_post);
+}
+
+/// Seat 0's capital able to run every nuclear project.
+fn nuclear_capital() -> (Game, u32, AdvancedAi) {
+    let mut game = two_capitals_at_war();
+    play_to_the_last_civ(&mut game);
+    let home = game.player_city_ids(0)[0];
+    install_test_district(&mut game, home, "industrial_zone");
+    let techs: Vec<_> = game.rules.techs.keys().copied().collect();
+    game.players[0].techs.extend(techs);
+    // No submarines, so the silo below is the only launcher there is.
+    game.players[0]
+        .techs
+        .remove(&crate::name!("telecommunications"));
+    let city = game.cities.get_mut(&home).unwrap();
+    city.pop = 12;
+    city.queue.clear();
+    game.players[0].gold = 500.0;
+    game.players[0].gold_per_turn = 60.0;
+    let mut ai = AdvancedAi::new();
+    ai.plays_for_the_last_civ(&game, 0);
+    (game, home, ai)
+}
+
+fn project_head(game: &Game, city: u32) -> Option<String> {
+    match game.cities[&city].queue.first() {
+        Some(Item::Project { project }) => Some(project.to_string()),
+        _ => None,
+    }
+}
+
+#[test]
+fn the_final_war_builds_the_bomb_and_then_devices_it_can_launch() {
+    let (mut game, home, ai) = nuclear_capital();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Conquest,
+        target_player: Some(1),
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 4,
+        assessed_turn: game.turn,
+    };
+    // The Manhattan Project takes the city from peacetime work.
+    let grants = Item::Project {
+        project: crate::name!("campus_research_grants"),
+    };
+    game.cities.get_mut(&home).unwrap().queue = vec![grants.clone()];
+    ai.final_war_has_the_last_word(&mut game, 0, &plan);
+    assert_eq!(
+        project_head(&game, home).as_deref(),
+        Some("manhattan_project")
+    );
+
+    // With the bomb but nothing to launch it, no device is started.
+    game.players[0]
+        .science_projects
+        .insert("manhattan_project".to_string());
+    game.cities.get_mut(&home).unwrap().queue = vec![grants.clone()];
+    ai.final_war_has_the_last_word(&mut game, 0, &plan);
+    let head = project_head(&game, home);
+    assert!(
+        head.is_none(),
+        "a device nobody can fire is only upkeep, got {head:?}"
+    );
+
+    game.install_test_silo(home);
+    game.cities.get_mut(&home).unwrap().queue = vec![grants.clone()];
+    ai.final_war_has_the_last_word(&mut game, 0, &plan);
+    let head = project_head(&game, home).unwrap_or_default();
+    assert!(head.starts_with("build_"), "got {head:?}");
+
+    // A full stockpile sends the city back to soldiers.
+    game.players[0]
+        .science_projects
+        .insert("operation_ivy".to_string());
+    game.players[0]
+        .counters
+        .insert("project_effect:nuclear_devices".to_string(), 3);
+    ai.final_war_has_the_last_word(&mut game, 0, &plan);
+    assert!(
+        matches!(game.cities[&home].queue.first(), Some(Item::Unit { unit })
+            if game.rules.units[unit].class == "military"),
+        "got {:?}",
+        game.cities[&home].queue.first()
+    );
+}
+
+#[test]
+fn a_device_the_treasury_cannot_carry_is_not_built() {
+    let (mut game, home, ai) = nuclear_capital();
+    let plan = ai.assess(&game, 0);
+    game.players[0]
+        .science_projects
+        .insert("manhattan_project".to_string());
+    game.install_test_silo(home);
+    game.players[0]
+        .counters
+        .insert("project_effect:nuclear_devices".to_string(), 1);
+    game.players[0].gold = 0.0;
+    game.players[0].gold_per_turn = -5.0;
+    ai.final_war_has_the_last_word(&mut game, 0, &plan);
+    assert_eq!(project_head(&game, home), None);
+}
+
+#[test]
+fn the_final_war_researches_the_bomb_first() {
+    let mut game = two_capitals_at_war();
+    let ai = AdvancedAi::new();
+    assert_eq!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission"), 0.0);
+    play_to_the_last_civ(&mut game);
+    assert!(ai.final_war_tech_bonus(&game, 0, "nuclear_fission") > 0.0);
+    assert_eq!(
+        ai.final_war_tech_bonus(&game, 0, "nuclear_fusion"),
+        0.0,
+        "the first bomb comes before the second"
+    );
+    let fission = crate::name!("nuclear_fission");
+    game.players[0].techs.insert(fission);
+    assert!(ai.final_war_tech_bonus(&game, 0, "telecommunications") > 0.0);
 }

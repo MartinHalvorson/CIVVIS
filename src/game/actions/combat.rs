@@ -1980,17 +1980,6 @@ impl Game {
             aircraft.air_patrol_pos = None;
         }
         for position in blast.iter().copied() {
-            if let Some(tile) = self.map.tiles.get_mut(&position) {
-                tile.fallout_until = tile.fallout_until.max(fallout_until);
-            }
-            // Ground zero is lethal to full-health units; the outer rings
-            // wound severely.
-            let ring = self.wdist(position, target);
-            let unit_damage = match ring {
-                0 => 100,
-                1 => 80,
-                _ => 60,
-            };
             if let Some(owner) = self
                 .map
                 .get(position)
@@ -2002,13 +1991,7 @@ impl Game {
                     aggrieved.insert(owner);
                 }
             }
-            self.damage_tile_area(position, unit_damage, Some(pid));
-            if let Some(struck) = self.city_at(position) {
-                let city = self.cities.get_mut(&struck).unwrap();
-                // Half the population and the Outer Defenses go with the blast.
-                city.pop = (city.pop - (city.pop / 2)).max(1);
-                city.wall_hp = if ring == 0 { 0 } else { city.wall_hp / 2 };
-            }
+            self.detonate_tile(position, fallout_until, Some(pid));
         }
         for owner in &aggrieved {
             // The world does not forgive a nuclear strike quickly.

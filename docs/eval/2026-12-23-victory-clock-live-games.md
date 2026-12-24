@@ -206,6 +206,38 @@ weights (8.0 to 11.0, the soonest clock no better at any), and leaving the
 Prince games out of the mirror's own fit (8.2 against 8.3: no difference, so
 every mirrored game still teaches).
 
+### Live games recorded after the fits were made
+
+Seven games of Civilization VI at six majors finished after the fits here
+were made (00:22Z to 01:40Z on the day after, four at Prince and three at
+Deity). They were replayed through the mirror and read by the clocks as the
+engine publishes them. No fit has seen them in any way: not fitted on them,
+and no rule judged on them.
+
+| Table | Read by | Games | Won by | Winner's own clock: forecaster | fit | Soonest clock: forecaster | fit | No clock for the seat that wins: forecaster | fit |
+|---|---|---|---|---|---|---|---|---|---|
+| Six majors, Deity | the mirror's own fit | 3 | Diplomacy 2, Science 1 | 18.3 | 13.9 | 18.9 | 13.7 | 30% | 8% |
+| Six majors, Prince | the fit of the engine's own games | 4 | Religion 3, Diplomacy 1 | 33.0 | 23.5 | 44.6 | 20.1 | 70% | 0% |
+
+Game by game the fitted clock is closer on both measures in five of the
+seven. It is further out on both in one, a Religious game at Prince that ran
+to turn 160 (12.6 to 29.9 for the seat that wins), and further on the soonest
+clock in one, a Diplomatic game at Deity (23.4 to 27.9, the winner's clock
+level at 28). Seven games bound nothing: every interval spans zero
+(-0.3 to +9.1 and -4.5 to +11.5 taken off at Deity, -13.3 to +21.8 and -1.4 to
++50.4 at Prince). They are the first games either table is held to that
+it had no part in, and they point the way its held-out games did. At Prince
+the forecaster has no clock for the seat that wins in seven readings of ten,
+and the fitted table has one in all of them.
+
+With the four, the rule that lends the fit of the engine's own games to
+Prince was worked again on all twenty games on record: +0.2 to +11.7 turns
+taken off the winner's clock (+0.1 to +11.6 on the sixteen) and +6.4 to +20.6
+off the soonest clock (+5.1 to +16.5). It passes as before, by as thin a
+margin on the seat that wins. Nothing is fitted again on seven games; the
+mirror's fit follows the games a machine records by `host_runs.py keep` and
+`replay` and `fit.py --played-record`, whenever there are enough to move it.
+
 ### Mirrored duels
 
 Forty-six, every one ended by conquest (27) or by Score on the turn limit
@@ -751,11 +783,11 @@ whether it is refitted or not.
 Open, and why:
 
 - The borrowed rule's fifteen games is a judgement: sixteen were on record.
-  The interval of the winner's clock clears zero by a tenth of a turn. No
-  Prince game was recorded after them on the day (the lane played autoplay
-  games at Deity, which have no board to read), so the margin stands as it
-  was; a refit will hold the table to the same rule and drop it if it stops
-  passing.
+  The interval of the winner's clock clears zero by a tenth of a turn. Four
+  more Prince games were recorded the night after, which the table read
+  unseen (33.0 to 23.5 for the seat that wins); on all twenty the interval
+  clears zero by two tenths. A refit will hold the table to the same rule
+  and drop it if it stops passing.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
 - A setup of the player's own on a mirrored game keeps the forecaster: none
   was recorded.
@@ -765,6 +797,8 @@ Open, and why:
 - Mirrored: `~/civvis-score-tools/clock-fit-runs` on the machine that recorded
   them (`mbp-m5-max-128`), replayed by `odds_export --replay` of main at
   `4cb02872bd`.
+  The seven recorded after the fits: the lane's runs from
+  `civvis-20261224T002222Z` to `civvis-20261224T014001Z`.
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
   stock table), 20261227100000 to 20261227106023 (other tables) and
   20261228100000 to 20261228107039 (several at once).
