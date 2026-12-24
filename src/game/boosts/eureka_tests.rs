@@ -36,7 +36,7 @@ fn meeting_a_civilization_banks_writing_at_the_old_price_through_a_save() {
         .unwrap();
     let pos = game.units[&settler].pos;
     game.found_city_for(1, pos, None);
-    game.players[0].explored.insert(pos);
+    game.record_contact(0, 1);
     assert_eq!(game.tech_cost("writing"), 25.0);
     game.check_boosts(0);
     assert_eq!(game.players[0].banked_eurekas[&writing], 9.0);

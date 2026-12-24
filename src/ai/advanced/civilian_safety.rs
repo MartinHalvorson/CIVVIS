@@ -234,9 +234,22 @@ struct Raider {
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,
+    /// For a land soldier out of sight, under a Builder's war reach: its
+    /// movement and the ground we see now. It stands on none of that ground,
+    /// so it takes only a tile with unseen ground inside its movement.
+    unseen: Option<(i32, Arc<crate::world::TileBits>)>,
 }
 
 impl Raider {
+    /// Whether some tile it could be standing on is close enough to `pos`.
+    fn could_come_from_the_fog(&self, g: &Game, pos: Pos) -> bool {
+        self.unseen.as_ref().is_none_or(|(moves, seen)| {
+            g.wdisk(pos, *moves)
+                .into_iter()
+                .any(|from| g.map.get(from).is_some() && !g.sees(seen, from))
+        })
+    }
+
     fn reaches(&self, g: &Game, pos: Pos) -> bool {
         let tables = g.movement_tables();
         let in_base = match &self.reach {
@@ -282,7 +295,8 @@ impl BarbarianReach {
     #[inline]
     fn raider_covers(g: &Game, raider: &Raider, pos: Pos) -> bool {
         if !raider.sea {
-            return raider.pos == pos || raider.reaches(g, pos);
+            return (raider.pos == pos || raider.reaches(g, pos))
+                && raider.could_come_from_the_fog(g, pos);
         }
         let tables = g.movement_tables();
         if let Some(idx) = g.map.tiles.index_of(pos) {
@@ -516,6 +530,9 @@ impl AdvancedAi {
             );
         let mut memo_guard = None;
         let mut visible_cache: Option<Arc<crate::world::TileBits>> = None;
+        // A Builder asks where a soldier it no longer sees could come from;
+        // see `advanced/builders_dodge_the_war_reach.rs`.
+        let seen_ground = (war_only && has_memory).then(|| self.battlefront_visibility(g, pid));
         with_raider_unit_meta(&g.rules, |unit_meta| {
             let mut add_raider = |kind: &crate::name::Name,
                                   owner: usize,
@@ -644,6 +661,11 @@ impl AdvancedAi {
                     newly_hidden: !seen_now && pad <= 2,
                     reach,
                     land_floor_radius,
+                    // A ship or a scout may hide on ground we see.
+                    unseen: seen_ground
+                        .as_ref()
+                        .filter(|_| !seen_now && !sea && !is_recon)
+                        .map(|seen| (meta.moves.ceil() as i32, Arc::clone(seen))),
                 });
             };
 

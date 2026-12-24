@@ -19,9 +19,11 @@ use super::city::{
 };
 use super::{AdjacencySource, Game};
 use crate::name::Name;
+use crate::per_rules::PerRules;
 use crate::rules::{AdjacencyCount, Yields};
 use crate::shared_sort::SharedSort;
 use crate::Pos;
+use std::rc::Rc;
 use std::sync::{Arc, OnceLock, Weak};
 
 /// Interned names used on the district-adjacency hot path, resolved once per
@@ -595,12 +597,8 @@ impl CivPlannableTable {
     }
 }
 
-/// Per-`Rules` lookup tables for settlement adjacency scanning, stored in a
-/// 4-slot MRU TLS ring so alternating live world `Rules` and redacted-view
-/// `Rules` never thrash.
+/// Per-`Rules` lookup tables for settlement adjacency scanning.
 struct AdjRulesCache {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
     /// `bit 0 = passable`, `bit 1 = unknown`.
     terrain_flags: Vec<u8>,
     /// `bit 0 = impassable`, `bit 1 = natural_wonder`.
@@ -612,7 +610,7 @@ struct AdjRulesCache {
 }
 
 impl AdjRulesCache {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut terrain_flags = Vec::new();
         for (name, spec) in &rules.terrains {
             let id = name.id() as usize;
@@ -656,8 +654,6 @@ impl AdjRulesCache {
             }
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
             terrain_flags,
             feature_flags,
             resource_blocks_district,
@@ -668,31 +664,9 @@ impl AdjRulesCache {
 
     fn with_rules<R>(rules: &Arc<crate::rules::Rules>, f: impl FnOnce(&Self) -> R) -> R {
         thread_local! {
-            static TABLES: std::cell::RefCell<[Option<AdjRulesCache>; 4]> =
-                const { std::cell::RefCell::new([None, None, None, None]) };
+            static TABLES: PerRules<Rc<AdjRulesCache>> = const { PerRules::new() };
         }
-        let rules_ptr = Arc::as_ptr(rules) as usize;
-        TABLES.with(|cell| {
-            {
-                let mut slots = cell.borrow_mut();
-                if let Some(pos) = slots.iter().position(|slot| {
-                    slot.as_ref().is_some_and(|cached| {
-                        cached.rules_ptr == rules_ptr && cached.rules_weak.strong_count() > 0
-                    })
-                }) {
-                    if pos != 0 {
-                        slots[..=pos].rotate_right(1);
-                    }
-                } else {
-                    slots.rotate_right(1);
-                    slots[0] = Some(Self::build(rules));
-                }
-            }
-            let slots = cell.borrow();
-            f(slots[0]
-                .as_ref()
-                .expect("adjacency rules cache initialized"))
-        })
+        f(&TABLES.with(|kept| kept.get(rules, |rules| Rc::new(Self::build(rules)))))
     }
 
     #[inline]
