@@ -905,8 +905,8 @@ impl AdvancedAi {
             // beeline a step whose Eureka is visibly coming waits for it. Only
             // the lane's own road goals: a defence, war or luxury goal's step
             // never waits. See `advanced/science_road_eurekas.rs`.
-            let road_goal =
-                Some(goal).filter(|_| owns(goals.science_victory) || owns(goals.chemistry));
+            let on_the_road = owns(goals.science_victory) || owns(goals.chemistry);
+            let road_goal = on_the_road.then_some(goal);
             let step =
                 self.science_road_tech_step(g, pid, available, step, road_goal, plan.strategy);
             // `congress-cartography-leads-the-beeline`: a goal Cartography
