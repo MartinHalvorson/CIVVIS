@@ -6,7 +6,8 @@
     python3 tools/run_tool_tests.py --jobs 2
     python3 tools/run_tool_tests.py --list
 
-`collaboration-policy` runs this on every pull request. It runs the tests
+`repository-ratchets`, a job of the gate, runs this once for each commit of a
+pull request and each merge. It runs the tests
 `python3 -m unittest discover -s tools -p 'test_*.py'` runs, and it finds them
 the way that command does: every `test_*.py` in `tools/` and in the packages
 below it. Each file name is then handed to that same command by itself
@@ -15,9 +16,8 @@ it, with `tools/` on the path, as before. The only difference is that the
 files no longer wait for one another.
 
 That difference is the point. The suite was 647 tests and seventeen seconds
-when the step was written; on 2026-12-13 it was 6,466 tests and 3.8 of
-`collaboration-policy`'s 4.5 minutes, on a runner with four cores of which it
-used one.
+when the step was written; on 2026-12-13 it was 6,466 tests and 3.8 of its
+job's 4.5 minutes, on a runner with four cores of which it used one.
 
 Two files that share something they should not (a fixed path, a port, a
 clock) can fail side by side and pass apart. So a file that fails is run
