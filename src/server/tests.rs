@@ -4626,6 +4626,7 @@ const UNSENT: [&str; 25] = [
     "reactor_accident_risk",
     "reactor_age",
     "started_turn_in_zoc",
+    "wonder_lore",
     "xp_bonus_pct",
     "zoc_stopped",
 ];
