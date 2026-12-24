@@ -41,7 +41,7 @@ fn a_citizen(g: &Game, pid: usize) -> [f64; 3] {
 #[test]
 fn the_curve_is_straight_between_two_marks_and_flat_past_the_last() {
     assert_eq!(live_yields(7, 29.0), None, "nothing measured that early");
-    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48, 0.97]));
+    assert_eq!(live_yields(7, 100.0), Some([3.89, 2.46, 2.48]));
     let between = live_yields(7, 90.0).unwrap();
     assert!((between[0] - (3.54 + 3.89) / 2.0).abs() < 1e-9);
     assert_eq!(live_yields(7, 400.0), live_yields(7, 225.0));
@@ -116,30 +116,29 @@ fn rivals_draw_the_visitors_live_ones_do_and_we_draw_our_own() {
         // A Holy City each: 8 Tourism whatever the city makes.
         g.players[pid].holy_city = g.player_city_ids(pid).first().copied();
     }
-    let before = [0, 1, 2].map(|pid| g.tourism_per_turn(pid));
-    assert!(before.iter().all(|&made| made > 0.0), "{before:?}");
+    let ours = g.tourism_per_turn(0);
+    assert!(ours > 0.0);
     for _ in 0..40 {
         g.follow_live_yields();
     }
-    let factor = g.ai_yield_curve.unwrap().tourism;
-    let citizens: f64 = [1, 2]
-        .iter()
-        .flat_map(|&pid| g.player_city_ids(pid).to_vec())
-        .map(|cid| f64::from(g.cities[&cid].pop))
-        .sum();
-    let made = g.tourism_per_turn(1) + g.tourism_per_turn(2);
-    let live = live_yields(7, 100.0).unwrap()[3] * citizens;
+    // Seats 1 and 2 have 5 and 6 citizens. The turn is read on the Online
+    // scale, so ask for the pace a turn either side of 100.
+    let made = (g.tourism_per_turn(1) + g.tourism_per_turn(2)) / 11.0;
+    let (low, high) = (live_tourism(7, 99.0), live_tourism(7, 102.0));
     assert!(
-        (made - live).abs() < 0.02 * live || factor == BOUNDS.0 || factor == BOUNDS.1,
-        "{made} against {live} at factor {factor}"
+        low.unwrap() < made && made < high.unwrap(),
+        "{made} a citizen against {low:?} to {high:?}"
     );
-    assert_ne!(factor, 1.0);
-    assert_eq!(
-        g.tourism_per_turn(0),
-        before[0],
-        "our own seat is not a rival"
-    );
+    assert_ne!(g.live_tourism_factor(1), 1.0);
+    assert_eq!(g.tourism_per_turn(0), ours, "our own seat is not a rival");
     assert_eq!(g.live_tourism_factor(0), 1.0);
+}
+
+#[test]
+fn the_tourism_marks_rise_with_the_level() {
+    assert_eq!(live_tourism(7, 29.0), None, "nothing measured that early");
+    let pace = [3, 4, 5, 6, 7].map(|order| live_tourism(order, 150.0).unwrap());
+    assert!(pace.windows(2).all(|two| two[0] < two[1]), "{pace:?}");
 }
 
 #[test]
