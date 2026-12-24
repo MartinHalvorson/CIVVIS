@@ -413,6 +413,7 @@
 "units[*].religion": "core",
 "units[*].started_turn_in_zoc": "derived",
 "units[*].type": "core",
+"units[*].wonder_lore": "core",
 "units[*].xp": "core",
 "units[*].xp_bonus_pct": "core",
 "units[*].zoc_stopped": "derived",
