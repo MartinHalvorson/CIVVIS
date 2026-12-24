@@ -14566,11 +14566,44 @@ impl Game {
                 .unwrap_or(99)
         };
         let (mut near3, mut near5, mut scouts) = (0, 0, 0);
+        let seen = self.player_vision_now(pid);
+        let mut bodies: Vec<(u32, String, i32, i32, char, u8, i32)> = Vec::new();
+        let camps: Vec<(i32, u8)> = self
+            .barb_camps
+            .keys()
+            .filter(|camp| away(**camp) <= 10)
+            .map(|camp| {
+                let alert = self.barb_alerted_until.get(camp);
+                let alert = alert.is_some_and(|until| *until > self.turn);
+                (away(*camp), u8::from(alert))
+            })
+            .collect();
         let (mut soldiers, mut settlers, mut builders) = (0, 0, 0);
         for unit in self.units.values() {
             let spec = &self.rules.units[unit.kind];
             if Some(unit.owner) == self.barb_pid && spec.class == "military" {
                 let gap = away(unit.pos);
+                if gap <= 6 {
+                    let role = if self.barb_scout_homes.contains_key(&unit.id) {
+                        's'
+                    } else if self.barb_camp_guards.values().any(|guard| *guard == unit.id) {
+                        'g'
+                    } else {
+                        'r'
+                    };
+                    let home = self
+                        .barbarian_unit_home(unit.id)
+                        .map_or(-1, |camp| self.wdist(camp, unit.pos));
+                    bodies.push((
+                        unit.id,
+                        unit.kind.as_str().to_string(),
+                        gap,
+                        unit.hp,
+                        role,
+                        u8::from(self.sees(&seen, unit.pos)),
+                        home,
+                    ));
+                }
                 if spec.promotion_class == "recon" {
                     scouts += usize::from(gap <= 4);
                 } else {
@@ -14612,10 +14645,18 @@ impl Game {
             *making.entry(kind).or_default() += 1;
         }
         eprintln!(
-            "BARBWATCH {{\"t\":{},\"c\":{},\"n3\":{near3},\"n5\":{near5},\"sc\":{scouts},\"mil\":{soldiers},\"set\":{settlers},\"bld\":{builders},\"hurt\":{hurt},\"pil\":{spoiled},\"mk\":{:?}}}",
+            "BARBWATCH {{\"t\":{},\"c\":{},\"n3\":{near3},\"n5\":{near5},\"sc\":{scouts},\"mil\":{soldiers},\"set\":{settlers},\"bld\":{builders},\"hurt\":{hurt},\"pil\":{spoiled},\"mk\":{:?},\"camps\":{:?},\"b\":\"{}\"}}",
             self.turn,
             homes.len(),
-            making
+            making,
+            camps.iter().map(|(gap, alert)| [*gap, i32::from(*alert)]).collect::<Vec<_>>(),
+            bodies
+                .iter()
+                .map(|(id, kind, gap, hp, role, seen, home)| {
+                    format!("{id}:{kind}:{gap}:{hp}:{role}:{seen}:{home}")
+                })
+                .collect::<Vec<_>>()
+                .join(" ")
         );
     }
 
