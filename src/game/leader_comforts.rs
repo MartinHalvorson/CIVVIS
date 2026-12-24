@@ -137,13 +137,7 @@ impl Game {
             LeaderComfort::Khmer => self
                 .active_districts_of(city, crate::name!("aqueduct"))
                 .count() as f64,
-            LeaderComfort::India => {
-                let followed = city
-                    .pressure
-                    .keys()
-                    .filter(|religion| self.religious_followers_in_city(city, religion) >= 1.0);
-                followed.count() as f64
-            }
+            LeaderComfort::India => self.religions_followed_in(city).count() as f64,
             LeaderComfort::Ottomans => f64::from(u8::from(city.original_owner != city.owner)),
             LeaderComfort::Indonesia => {
                 let on_the_coast = self

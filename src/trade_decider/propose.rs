@@ -312,7 +312,12 @@ pub fn candidates(position: &Position, partner: &StateRival, history: &History) 
     // already have passage from `partner` asks for it, for passage of ours
     // when we do not grant it yet (each side's own price answers), and for
     // Gold at the usual opening share.
-    if partner.open_borders != Some(true) {
+    //
+    // Borders close with Early Empire. Before `partner` has it we may walk in
+    // anyway, and the host does not let it promise passage: on the seat logs
+    // of 2026-12-24, 50 such proposals were refused and none was sent, against
+    // 4 refused and 28 sent where the borders were closed.
+    if partner.open_borders != Some(true) && partner.enforces_borders != Some(false) {
         let worth = position.value_of_getting(&Item::OpenBorders, Some(partner));
         if worth > 0.0 {
             if partner.open_borders_granted != Some(true) {

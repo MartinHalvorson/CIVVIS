@@ -255,8 +255,7 @@ hurt: by turn 100 our seat had lost a quarter of the cities it loses live. A
 change that saves cities reads as nothing there, because few are ever in danger.
 
 `rhai-5-live` is `rhai-5` plus how RHAI v5 fights. It needs `--handicap rivals`,
-`--rival-host-tactics` and `--rival-war-pace` (1200 here, not 1500, since chairs
-also join each other's wars):
+`--rival-host-tactics` and `--rival-war-pace 800`:
 
 | Part | Set from |
 | --- | --- |
@@ -285,7 +284,40 @@ of 12-20..22 against RHAI v5.222:
 | Rival army at turn 50 | 637 | 356 | 668 | 666 |
 
 Seeds 905531000+ (tuned) and 905541000+ (fresh). The live sample is small: its
-64% is good to about 8 points either way.
+64% is good to about 8 points either way. These games had a war rate of 1200 and
+chairs without Scouts; the field was refitted two days later.
+
+**Refitted 2026-12-24: the chairs' war rate is level, at 800.** At 1200 the chairs
+also carried the Deity opening's extra odds of war up to turn 45. Live RHAI has no
+opening rush, so its chairs no longer carry one. The rush was always too strong
+here, and got worse as the chairs met our seat sooner: on the same 47 maps, 64% of
+seats were at war by turn 45 on the build of the day before, 72% on this one
+without the chairs' Scouts (#9017), and 89% with them. What else moved between the
+two builds was not traced.
+
+| | Live (36 games) | 1200 with the rush (52) | **800, level (64)** | **800, fresh maps (100)** |
+| --- | ---: | ---: | ---: | ---: |
+| Rivals met by turn 30 / 60 / 100 | 1.0 / 2.2 / 3.7 | 1.0 / 2.1 / 3.4 | 1.1 / 2.1 / 3.6 | 0.8 / 1.9 / 3.8 |
+| Wars per 100 rival-turns met and at peace, t1-30 / 31-60 / 61-90 | 1.6 / 2.1 / 1.6 | 6.5 / 5.0 / 2.0 | 1.4 / 2.5 / 1.8 | 2.8 / 2.5 / 1.9 |
+| At war by turn 45 | 42% | 88% | 44% | 42% |
+| Wars on our seat by turn 100 | 1.97 | 2.85 | 2.25 | 2.19 |
+| Median first war | t47 | t31 | t47 | t48 |
+| Seat alive at turn 80 / 100 | 83% / 67% | 69% / 40% | 73% / 56% | 77% / 59% |
+
+The live column is the 36 games of 12-20..23 whose log starts at turn 1. The first
+two simulated columns share their maps (947100000+), which were hard ones: the
+build of the day before kept 51% of seats alive to turn 100 on 47 of them, and 66%
+on the 128 maps of #9045. The fresh maps are 948000000+, with the live list of
+12-24. What is still off there: our seat meets a quarter fewer rivals by turn 30
+than live, and those it meets declare a little sooner.
+
+A result on this field from a build of 2026-12-24 before this refit was judged on
+the third column. Older builds are nearer the live record.
+`tools/deity_gene_screen.py` now prints its baseline beside these live numbers and
+says when they part. `rhai-5-moods` was read again too, on the hard maps: at war by
+turn 45 in 30% of games, first war at a median turn 54, 1.64 wars and 61% alive by
+turn 100. `--rival-mod rhai-5`, at 1500, still has the rush and has not been read
+again since the Scouts.
 
 The chairs hold about half as many cities as live rivals from turn 50,
 make over half again as much Science and win too late. **Ships account for
