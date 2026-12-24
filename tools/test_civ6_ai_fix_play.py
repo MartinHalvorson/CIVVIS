@@ -137,6 +137,20 @@ class WholeGames(unittest.TestCase):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
 
+    def test_the_first_turns_of_the_build_count_beside_older_saves(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            script = new / "CivvisRivals.lua"
+            text = script.read_text(encoding="utf-8")
+            start = "local function directResearch(player, choice, enabled, mode)\n"
+            self.assertEqual(text.count(start), 1)
+            script.write_text(text.replace(start, start + 'assert(Game.GetCurrentGameTurn() > 1, "the first turn")\n'),
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "the first turn"):
+                play.play(new, before=old)
+
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games
         with tempfile.TemporaryDirectory() as stage, \

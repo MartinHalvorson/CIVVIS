@@ -830,6 +830,11 @@ baseline while `paired-cost` compiles the candidate, and `paired-cost` reads
 that job, downloads its binary and measures both on its own runner. A red
 `paired-cost-baseline` is a red `paired-cost`. It runs when a head is pushed
 and not again when the pull request is marked ready: a head is measured once.
+So is a change: a push that leaves the pull request's engine change as it was
+(a merge of `main`, a mended test, a document) stands on the reading that
+passed, and one that cannot reach the `civvis` program (tests, `src/bin/`) is
+not measured. `tools/engine_change.py` decides both, and says how to have a
+change measured again.
 
 Both gates compare a pull request with the `main` it is merged with: the
 first parent of the merge commit GitHub checks out, which
