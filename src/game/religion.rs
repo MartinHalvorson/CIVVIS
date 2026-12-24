@@ -681,6 +681,9 @@ impl Game {
         self.founder_belief_effect_named(founder, effect_name)
     }
 
+    /// What the beliefs of `city`'s majority religion add to `effect`, and in
+    /// India the follower beliefs of the other religions there
+    /// (`game/follower_beliefs.rs`).
     pub(super) fn city_religion_belief_effect(
         &self,
         city: &City,
@@ -692,16 +695,17 @@ impl Game {
         let Some((&effect_name, ())) = self.rules.effect_index.beliefs.get_key_value(effect) else {
             return 0.0;
         };
+        let minority = self.minority_follower_belief_effect(city, effect_name);
         let Some(religion) = self.city_religion(city) else {
-            return 0.0;
+            return minority;
         };
         let Some(founder) = self.religion_founder(religion) else {
-            return 0.0;
+            return minority;
         };
         if self.players[founder].religion_beliefs.is_empty() {
-            return 0.0;
+            return minority;
         }
-        self.founder_belief_effect_named(founder, effect_name)
+        self.founder_belief_effect_named(founder, effect_name) + minority
     }
 
     /// The map stores religious pressure rather than a separate follower
@@ -1276,6 +1280,8 @@ impl Game {
             .is_some_and(|city| city.owner == unit.owner)
         {
             strength += self.policy_effect(unit.owner, crate::name!("home_religious_strength"));
+            // `FRIENDLY_TERRITORY_COMBAT`: an Inquisitor's 35 at home.
+            strength += self.unit_effect(unit, "home_religious_strength");
         }
         strength += self.religious_combat_belief_bonus(unit);
         if let Some(city) = self

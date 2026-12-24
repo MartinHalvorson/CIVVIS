@@ -853,7 +853,7 @@ impl Game {
         }
         if spec.has_ranged_attack()
             && !self.is_embarked(u)
-            && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+            && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
             && !self.shooter_stacked_in_city(uid)
         {
             let priority_target = self.unit_has_priority_target(u);
@@ -2284,29 +2284,33 @@ impl Game {
             return;
         };
         // The host, Valletta and Mali can offer buildings without a majority
-        // religion. Otherwise only Jesuit Education and Worship can pay.
+        // religion. Otherwise only Jesuit Education and Worship can pay, and
+        // India has the first from any religion with a follower in the city.
         let mut founder_beliefs: Option<&[Name]> = None;
         let worship_only = if host_menu || faith_buys_beyond_belief {
             false
         } else {
-            let Some(religion) = self.city_religion(city) else {
-                return;
-            };
-            let Some(founder) = self.religion_founder(religion) else {
-                return;
-            };
-            let beliefs = self.players[founder].religion_beliefs.as_slice();
-            if beliefs.is_empty() {
+            let founder = self
+                .city_religion(city)
+                .and_then(|religion| self.religion_founder(religion));
+            let beliefs = founder.map_or(&[][..], |founder| {
+                self.players[founder].religion_beliefs.as_slice()
+            });
+            let effect = names.faith_purchase_science_culture_buildings;
+            let minority_jesuit = self.minority_follower_belief_effect(city, effect) > 0.0;
+            if beliefs.is_empty() && !minority_jesuit {
                 return;
             }
             founder_beliefs = Some(beliefs);
-            let jesuit = self
-                .rules
-                .effect_index
-                .beliefs
-                .get_key_value(names.faith_purchase_science_culture_buildings)
-                .is_some_and(|(&effect_name, ())| {
-                    self.founder_belief_effect_named(founder, effect_name) > 0.0
+            let jesuit = minority_jesuit
+                || founder.is_some_and(|founder| {
+                    self.rules
+                        .effect_index
+                        .beliefs
+                        .get_key_value(effect)
+                        .is_some_and(|(&effect_name, ())| {
+                            self.founder_belief_effect_named(founder, effect_name) > 0.0
+                        })
                 });
             !jesuit
         };
@@ -2814,7 +2818,7 @@ impl Game {
                     if !embarked
                         && spec.has_ranged_attack()
                         && u.attacks_left > 0
-                        && (!spec.siege || !u.moved || self.siege_may_attack_after_moving(u))
+                        && (!spec.sets_up() || !u.moved || self.siege_may_attack_after_moving(u))
                         && !self.shooter_stacked_in_city(uid)
                     {
                         let range = self.unit_attack_range(uid);

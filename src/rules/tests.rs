@@ -467,12 +467,29 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // them; the rules are in `game/leader_appeal.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
+    // 2026-12-24: India's note says its cities have every religion's follower
+    // belief; the rule is in `game/follower_beliefs.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:82fee49a87a1de63"
+        "fnv1a64:934a580cd16ed15a"
     );
 }
 

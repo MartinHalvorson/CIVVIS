@@ -7326,14 +7326,12 @@ impl Game {
         names: &CityYieldNames,
         ys: &mut Yields,
     ) {
-        let Some(religion) = self.city_religion(city) else {
-            return;
-        };
-        let Some(founder) = self.religion_founder(religion) else {
-            return;
-        };
-        let beliefs = &self.players[founder].religion_beliefs;
-        if beliefs.is_empty() {
+        let beliefs = self
+            .city_religion(city)
+            .and_then(|religion| self.religion_founder(religion))
+            .map_or(&[][..], |founder| &self.players[founder].religion_beliefs);
+        let dharma = self.gains_every_follower_belief(city.owner);
+        if beliefs.is_empty() && !dharma {
             return;
         }
         let need_buildings = !city.buildings.is_empty();
@@ -7344,7 +7342,7 @@ impl Game {
         let mut temple_food = 0.0;
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
-        for &belief in beliefs {
+        let mut add = |belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
                 if need_buildings {
                     choral_music += row[0];
@@ -7358,6 +7356,12 @@ impl Game {
                     work_ethic += row[4];
                 }
             }
+        };
+        for &belief in beliefs {
+            add(belief);
+        }
+        if dharma {
+            self.each_minority_follower_belief(city, |belief, _| add(belief));
         }
         if need_buildings && (choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0) {
             for building in &city.buildings {
@@ -9417,15 +9421,18 @@ impl Game {
                 .is_some_and(|amount| amount >= cost)
     }
 
-    /// Commit a unit's one-time strategic material at construction start.
-    /// Pausing and later resuming the same unit retains that commitment.
+    /// Commit a unit's or a project's one-time strategic material at
+    /// construction start. Pausing and later resuming the same item retains
+    /// that commitment.
     pub(super) fn commit_unit_resource(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
-        let unit = match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => unit,
-            _ => return true,
+        let resource = match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                self.rules.units[unit].requires_resource
+            }
+            Item::Project { project } => self.rules.projects[project].requires_resource,
+            _ => None,
         };
-        let spec = &self.rules.units[unit];
-        let Some(resource) = spec.requires_resource else {
+        let Some(resource) = resource else {
             return true;
         };
         let cost = self.unit_resource_cost(cid, item);
@@ -9434,7 +9441,9 @@ impl Game {
         }
         let stock = self.strategic_stockpile(pid, resource);
         if stock + f64::EPSILON < cost {
-            return false;
+            // A project the host's menu still lists has been paid for there
+            // (`project_resource_ready`).
+            return matches!(item, Item::Project { .. }) && self.host_buildable.contains_key(&cid);
         }
         self.players[pid]
             .strategic_resources

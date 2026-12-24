@@ -315,7 +315,13 @@ impl Game {
                                 || (u.attacks_left < attacks
                                     && self.promotion_effect(u, heal_after_attack_name) > 0.0)
                                 || (u.air_patrol
-                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0))
+                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0)
+                                // `MAMLUK_HEAL_EVERY_MOVE`.
+                                || self.rules.units[u.kind]
+                                    .effects
+                                    .get_name(crate::name!("heal_after_action"))
+                                    .unwrap_or(0.0)
+                                    > 0.0)
                         {
                             self.unit_heal_rate(uid)
                         } else {
@@ -548,6 +554,7 @@ impl Game {
         cul += founder_yields.culture;
         gold += founder_yields.gold;
         faith += founder_yields.faith;
+        faith += self.leader_peaceful_founder_faith(pid);
         // Policy income paid to the player, not to a city — see
         // `player_policy_yields`.
         let policy_yields = self.player_policy_yields(pid);

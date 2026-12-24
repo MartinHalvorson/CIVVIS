@@ -124,6 +124,7 @@ impl Game {
             if self.dedication_active(owner, "exodus_of_the_evangelists") {
                 charges += 2;
             }
+            charges += self.leader_spread_charges(owner, kind);
         }
         let religion = if spec.class == "religious" {
             // Stock rule: purchased religious units belong to the majority
@@ -184,6 +185,15 @@ impl Game {
             // Apostles and Rock Bands choose one promotion immediately after
             // purchase instead of first earning combat experience.
             u.xp = Self::promotion_threshold(1);
+        }
+        // `ADJUST_UNIT_GRANT_EXPERIENCE` at -1 on the unit's own ability.
+        if spec
+            .effects
+            .get_name(crate::name!("free_promotion"))
+            .unwrap_or(0.0)
+            > 0.0
+        {
+            u.xp = u.xp.max(Self::promotion_threshold(u.level));
         }
         if spec.class == "military"
             && !spec.promotion_class.is_empty()

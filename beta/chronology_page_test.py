@@ -377,7 +377,8 @@ class TheRecord(unittest.TestCase):
         source = chronology_page.source
         repo = "https://civvis.ai/github"
         self.assertEqual(source({"kind": "pr", "ref": 541}), {"kind": "pr", "label": "#541", "href": f"{repo}/pull/541"})
-        self.assertEqual(source({"kind": "commit", "ref": "67c2dd9"}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/67c2dd9"})
+        first = "67c2dd97c21bda34b03a28aa98d530a5669cd4f7"
+        self.assertEqual(source({"kind": "commit", "ref": first}), {"kind": "commit", "label": "67c2dd9", "href": f"{repo}/commit/{first}"})
         self.assertEqual(source({"kind": "release", "ref": "v0.6.0"}), {"kind": "release", "label": "v0.6.0", "href": f"{repo}/releases/tag/v0.6.0"})
         self.assertEqual(source({"kind": "data", "ref": "data/tournaments.json"}),
                          {"kind": "data", "label": "tournaments.json", "href": f"{repo}/blob/main/data/tournaments.json"})
@@ -406,6 +407,8 @@ class TheRecord(unittest.TestCase):
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(major=True)))  # no label
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "pr", "ref": "541"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "commit", "ref": "main"}])))
+        # Two commits came to begin with the first one's seven digits.
+        self.assertTrue(wrong(lambda data: data["milestones"][0].update(sources=[{"kind": "commit", "ref": "67c2dd9"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "video", "ref": "https://example.com/v", "says": "it"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "data", "ref": "docs/<b>.md"}])))
         self.assertTrue(wrong(lambda data: data["milestones"][3].update(sources=[{"kind": "wiki", "ref": "x"}])))

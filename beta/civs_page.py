@@ -18,6 +18,9 @@ down, the faith chosen, and how CIVVIS does as each civ.
                                             `LATE_FIELDS`
     civs_page.py --production <source_tree> <out.json>
                                             the same for `SPENT_FIELDS`
+    civs_page.py --rival-turns <source_tree> <out.json>
+                                            the same for what each rival
+                                            was to us (`RIVAL_TURNS`)
     civs_page.py --policy-tech <source_tree> <out.json>
                                             add the games played since to
                                             the snapshot of policy cards
@@ -127,6 +130,7 @@ import cities_rules
 import elo_page
 import home_rankings as ranks
 import research_page
+import rival_attacks
 import science_rules
 import self_play_hours
 
@@ -2108,7 +2112,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "cities_rules": None, "ai_mods": None, "culture_race": None, "rival_attacks": None, "rival_leaders": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2181,6 +2185,12 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: no Culture race ({error})", file=sys.stderr)
     try:
+        rivals = rival_games(source, rows) if rows else []
+        out["rival_attacks"] = rival_attacks.attacks(rivals)
+        out["rival_leaders"] = rival_attacks.leaders(rivals, json.loads((source / LEADER_NAMES).read_text(encoding="utf-8"))["leaders"]) if rivals else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, IndexError, ZeroDivisionError) as error:
+        print(f"civs_page: no rivals' attacks ({error})", file=sys.stderr)
+    try:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
         print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
@@ -2247,6 +2257,82 @@ def culture_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     return out
 
 
+#: What each rival was to us every twenty turns, and which attacked, of the
+#: finished games at the hardest level played before `civ6_ladder.rival_turns`
+#: (2026-12-24): `--rival-turns` reads them off the event logs.
+RIVAL_TURNS = pathlib.Path("data/research/rival_turns.json")
+#: Every leader's name as the game's own setup screen shows it.
+LEADER_NAMES = pathlib.Path("data/civ6_leader_picker_labels.json")
+
+
+def rival_rows(snapshot: dict) -> dict[str, list[list]]:
+    """The snapshot's games by key, each row's leader by name: it holds a
+    leader as its place in `leaders`, -1 where no run said."""
+    names = snapshot.get("leaders") or []
+    return {str(key): [[*row[:6], names[row[6]] if len(row) > 6 and row[6] >= 0 else None] for row in rows] for key, rows in snapshot.get("games") or []}
+
+
+def rival_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """Every finished game at the hardest level that says what its rivals were
+    to us, as `rival_attacks.attacks` takes them: off the summaries of its
+    runs where each of them says, off the snapshot where they do not. A few
+    runs of 2026-12-24 say all but who the rivals were."""
+    games = [game for game in finished_games(rows) if game[4] == max(LEVELS)]
+    said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: summary.get("rival_turns"))
+    try:
+        held = rival_rows(json.loads((source / RIVAL_TURNS).read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        print(f"civs_page: no snapshot of rivals' attacks ({error})", file=sys.stderr)
+        held = {}
+    out = []
+    for key, tags, won, day, _ in games:
+        runs = [said.get(tag) for tag in tags]
+        whole = all(runs) and (key not in held or all("leaders" in run for run in runs))
+        read = rival_attacks.merged(runs) if whole else held.get(key)
+        if read:
+            out.append({"day": day, "won": won, "rows": read})
+    return out
+
+
+def rival_reading(source: pathlib.Path, tag: str) -> dict | None:
+    """What `civ6_ladder.rival_turns` reads off a run's log today."""
+    import tempfile
+
+    with tempfile.TemporaryDirectory() as scratch:
+        log = pathlib.Path(scratch) / "events.jsonl.gz"
+        return research_page.ladder().rival_turns(log) if _log_copied(source, tag, log) else None
+
+
+def rival_snapshot(source: pathlib.Path, snapshot: dict | None = None, read=rival_reading) -> dict:
+    """The snapshot of the rivals' attacks brought up to the ledger: the games
+    it held, and every finished game at the hardest level whose runs'
+    summaries do not all say. A game with a run in no log is left out, to be
+    asked again next time."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    held = rival_rows(snapshot or {})
+    games = [game for game in finished_games(ranks.results(source) or []) if game[4] == max(LEVELS) and game[0] not in held]
+    tags = sorted({tag for game in games for tag in game[1]})
+    said = research_page.summaries(source, tags, lambda summary: "leaders" in (summary.get("rival_turns") or {}))
+    games = [game for game in games if not all(said.get(tag) for tag in game[1])]
+    tags = sorted({tag for game in games for tag in game[1]})
+    with ProcessPoolExecutor(8) as readers:
+        found = dict(zip(tags, readers.map(read, [source] * len(tags), tags)))
+    for key, runs, *_ in games:
+        if all(found[tag] for tag in runs):
+            held[key] = rival_attacks.merged([found[tag] for tag in runs])
+    names = sorted({row[6] for figures in held.values() for row in figures if row[6]})
+    return {
+        "about": "Finished games against Lv 8 Deity AI on the run ledger that were played before the run summaries said what "
+        "each rival was to CIVVIS: a game is its key and its rows, one for each rival met at each of turns 20, 40, 60, 80 "
+        "and 100, and what a row holds is in `beta/rival_attacks.py`, `merged`, its leader a place in `leaders`. Read off the games' event logs by "
+        "`rival_turns` of `tools/civ6_ladder.py`. Filled by `beta/civs_page.py --rival-turns`; read by Unreviewed Gen AI Charts.",
+        "taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        "leaders": names,
+        "games": [[key, [[*row[:6], names.index(row[6]) if row[6] else -1] for row in held[key]]] for key in sorted(held)],
+    }
+
+
 def spending(games: dict) -> list[list]:
     """What our Production went to (`SPENT_USES`) in the games won and lost,
     for a page that asks no more of a game than that: per level, victories
@@ -2287,7 +2373,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "cities_rules", "ai_mods", "culture_race", "rival_attacks", "rival_leaders") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
@@ -2432,6 +2518,18 @@ def main(argv: list[str]) -> int:
         out.write_text(written_marks(data), encoding="utf-8")
         added = len(data["games"]) - len((before or {}).get("games") or [])
         print(f"civs_page: {len(data['games'])} games' late figures in {out}, {added} of them new", file=sys.stderr)
+        return 0
+    if len(argv) == 4 and argv[1] == "--rival-turns":
+        out = pathlib.Path(argv[3])
+        try:
+            before = json.loads(out.read_text(encoding="utf-8"))
+        except OSError:
+            before = None
+        data = rival_snapshot(pathlib.Path(argv[2]), before)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(written_marks(data), encoding="utf-8")
+        added = len(data["games"]) - len((before or {}).get("games") or [])
+        print(f"civs_page: {len(data['games'])} games' rivals in {out}, {added} of them new", file=sys.stderr)
         return 0
     if len(argv) == 4 and argv[1] == "--policy-tech":
         out = pathlib.Path(argv[3])
