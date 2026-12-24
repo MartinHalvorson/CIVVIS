@@ -121,6 +121,7 @@ import subprocess
 import sys
 
 import ai_mods
+import culture_race
 import carried_over
 import elo_page
 import home_rankings as ranks
@@ -2106,7 +2107,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "ai_mods": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "ai_mods": None, "culture_race": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2173,6 +2174,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
         print(f"civs_page: the AI mods not set against Civilization VI's own AI ({error})", file=sys.stderr)
     try:
+        out["culture_race"] = culture_race.race(culture_games(source, rows), LEVELS) if rows else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        print(f"civs_page: no Culture race ({error})", file=sys.stderr)
+    try:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
         print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
@@ -2209,6 +2214,28 @@ def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
             "cities": known("rival_cities50"), "techs": known("rival_techs100"),
             "army": next((_count(run[3]) for run in runs if _count(run[3]) > 0), None),
         })
+    return out
+
+
+def culture_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """Every finished game against Firaxis's own AI, as `culture_race.race`
+    takes them. Its reading at the mark is the first run's that has one. Of a
+    game whose first run left no summary nothing is told: a run that resumed
+    it past the mark reads its own first board for the mark's."""
+    games = finished_games(rows)
+    said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
+        summary.get("rival_mods"), summary.get("victory_target"), (summary.get("culture_marks") or {}).get(culture_race.MARK)))
+    ended = endings(rows)
+    culture = ENDINGS.index("VICTORY_CULTURE") + 1
+    out = []
+    for key, tags, won, day, level in games:
+        runs = [said[tag] for tag in tags if tag in said]
+        if tags[0] not in said or any(run[0] for run in runs):
+            continue
+        mark = next((run[2] for run in runs if run[2]), {})
+        out.append({"level": level, "day": day, "won": bool(won), "lost": not won and ended.get(key) == culture,
+                    "aimed": next((run[1] for run in runs if run[1]), None) == "culture",
+                    "ours": mark.get("percent"), "theirs": mark.get("rival_percent")})
     return out
 
 
@@ -2252,7 +2279,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules", "ai_mods") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "ai_mods", "culture_race") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
