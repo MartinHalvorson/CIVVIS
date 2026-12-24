@@ -1749,6 +1749,9 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
     }
     let me = &g.players[pid];
     add("faith_bank".into(), me.faith);
+    for belief in &me.religion_beliefs {
+        add(format!("bel:{belief}"), 1.0);
+    }
     add(
         "founders".into(),
         g.players.iter().filter(|p| p.religion.is_some()).count() as f64,
