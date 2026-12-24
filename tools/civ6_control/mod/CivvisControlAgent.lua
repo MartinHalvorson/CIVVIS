@@ -16466,7 +16466,7 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				seat.heard[other] = nil;
 				local outcome = heard ~= nil and CivvisTrade.SEAT_OUTCOME[heard.action] or nil;
 				local said = try(function()
-					local answer = ExposedMembers.CivvisDealAnswers[tostring(pid) .. ":" .. tostring(other)];
+					local answer = (ExposedMembers.CivvisDealAnswers or {})[tostring(pid) .. ":" .. tostring(other)];
 					if type(answer) == "table" and answer.id == mine.id then return answer; end
 					return nil;
 				end, nil);
