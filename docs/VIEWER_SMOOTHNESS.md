@@ -4168,7 +4168,7 @@ ends beside its panels.
   met. Tiles lie over each other by a hair, so a tile more or less at an edge of the view moved the line
   between two others. They have an order of their own now, on every flat map.
 - What still differs is the seam between two batches of 48 tiles: half of the drawings differ in fewer than
-  160 of some 40,000 pixels. With all tiles in one batch it is 9 at most, by 10 of 255 or less.
+  160 of some 40,000 pixels. With all tiles in one batch it is 11 at most, by 16 of 255 or less.
 
 ## The AIs' notes come when their panel is open (2026-12-24)
 
