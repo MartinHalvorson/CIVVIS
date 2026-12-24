@@ -3364,3 +3364,163 @@ fn retreating_rock_band_capture_verifies_via_same_turn_displacement_and_arrival(
     let unverified = verify_orders(&pending, &next_turn, &Snapshot::from_chunks(&[]), &[], &[]);
     assert_eq!(unverified[0].verdict, failed("not_captured"));
 }
+
+#[test]
+fn improve_verifies_on_improvement_replacement_started() {
+    // Live Khmer t160/t168 & England t134: removing a non-connecting
+    // improvement (`UNITOPERATION_REMOVE_IMPROVEMENT`) before building a Mine
+    // next turn emits `improvement_replacement_started` without spending a
+    // Builder charge on the clear turn.
+    let mut before = frame(160);
+    let mut builder = unit(500, "UNIT_BUILDER", 20, 15);
+    builder.build_charges = Some(3);
+    before.units = vec![builder.clone()];
+    let mut after = frame(161);
+    after.units = vec![builder];
+    let improve = order(
+        "unit",
+        Some(500),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((20, 15)),
+    );
+    let cleared_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let cleared_tiles = Snapshot::from_chunks(&[cleared_chunk]);
+    let started = event(
+        r#"{"kind":"improvement_replacement_started","turn":160,"unit":500,"x":20,"y":15,"resource":"RESOURCE_ALUMINUM","previous":"IMPROVEMENT_LUMBER_MILL","want":"IMPROVEMENT_MINE"}"#,
+    );
+    assert_eq!(
+        verify_order(
+            &improve,
+            160,
+            &before,
+            &after,
+            &cleared_tiles,
+            &[started.clone()]
+        ),
+        Verdict::Verified
+    );
+    // If the old improvement is still sitting on the plot, replacement did not clear it.
+    let unchanged_chunk: civvis::mirror::TilesChunk = serde_json::from_value(serde_json::json!({
+        "kind": "tiles",
+        "turn": 161,
+        "width": 40,
+        "height": 30,
+        "plots": [{"x": 20, "y": 15, "t": "TERRAIN_GRASS_HILLS", "im": "IMPROVEMENT_LUMBER_MILL", "o": 0, "vis": true}]
+    }))
+    .unwrap();
+    let unchanged_tiles = Snapshot::from_chunks(&[unchanged_chunk]);
+    assert_eq!(
+        verify_order(&improve, 160, &before, &after, &unchanged_tiles, &[started]),
+        failed("no_improvement")
+    );
+}
+
+#[test]
+fn sibling_kill_marks_superseded_followup_strike_unverifiable() {
+    // Same-frame multi-attacker overkill: sibling unit 200 killed the enemy on
+    // (13, 11), so unit 100's follow-up ATTACK / RANGE_ATTACK has no enemy left
+    // and must grade Unverifiable rather than poisoning refusal strikes.
+    let mut before = frame(23);
+    before.seat.local_player = 0;
+    before.units = vec![
+        unit(100, "UNIT_WARRIOR", 12, 11),
+        unit(200, "UNIT_ARCHER", 11, 11),
+    ];
+    let mut enemy = unit(900, "UNIT_WARRIOR", 13, 11);
+    enemy.player = 63;
+    before.hostiles = vec![enemy];
+
+    let mut after = frame(24);
+    after.seat.local_player = 0;
+    after.units = before.units.clone();
+
+    let melee = order("unit", Some(100), Some("ATTACK"), Some((13, 11)));
+    let ranged = order("unit", Some(100), Some("RANGE_ATTACK"), Some((13, 11)));
+    let sibling_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":200,"player":0},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, std::slice::from_ref(&sibling_kill)),
+        Verdict::Unverifiable
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            std::slice::from_ref(&sibling_kill)
+        ),
+        Verdict::Unverifiable
+    );
+    // A targetless `range_attack_refused` after the sibling kill is also overkill.
+    let refused_after_kill = event(
+        r#"{"kind":"range_attack_refused","turn":23,"unit":100,"x":13,"y":11,"why":"can_start=false,no_reasons [p4r]"}"#,
+    );
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), refused_after_kill]
+        ),
+        Verdict::Unverifiable
+    );
+    // Explicit war refusal still fails even if a sibling fought there.
+    let war_refused = event(r#"{"kind":"war_refused","turn":23,"unit":100,"x":13,"y":11}"#);
+    assert_eq!(
+        check(
+            &ranged,
+            &before,
+            &after,
+            &[sibling_kill.clone(), war_refused]
+        ),
+        failed("would_declare_war")
+    );
+    // A foreign kill (player != local_player) does NOT excuse an unproven strike.
+    let foreign_kill = event(
+        r#"{"kind":"combat","turn":23,"attacker":{"id":777,"player":2},"defender":{"id":900,"x":13,"y":11},"defender_killed":true}"#,
+    );
+    assert_eq!(
+        check(&melee, &before, &after, &[foreign_kill]),
+        failed("attacker_unproven")
+    );
+}
+
+#[test]
+fn consumed_builder_move_to_verifies_when_improved_on_destination() {
+    let mut before = frame(80);
+    let mut builder = unit(888, "UNIT_BUILDER", 10, 10);
+    builder.build_charges = Some(1);
+    before.units = vec![builder];
+    let after = frame(81);
+    let move_to = order("unit", Some(888), Some("MOVE_TO"), Some((11, 10)));
+    let improve = order(
+        "unit",
+        Some(888),
+        Some("IMPROVE:IMPROVEMENT_MINE"),
+        Some((11, 10)),
+    );
+    let pending = PendingOrders {
+        turn: 80,
+        frame: 0,
+        orders: vec![move_to.clone(), improve.clone()],
+        before,
+    };
+    let improved = event(r#"{"kind":"improved","turn":80,"x":11,"y":10,"im":"IMPROVEMENT_MINE"}"#);
+    let checks = verify_orders(
+        &pending,
+        &after,
+        &Snapshot::from_chunks(&[]),
+        &[improved],
+        &pending.orders,
+    );
+    assert_eq!(checks[0].verdict, Verdict::Verified);
+    assert_eq!(checks[1].verdict, Verdict::Verified);
+}

@@ -4618,6 +4618,26 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
         "the client must render the unit as a transport instead of a land sprite"
     );
     assert_eq!(g.unit_base_max_moves(horse), 2.0);
+    // Civ VI pre-clamps to the destination domain's max allowance (2 MP embarked)
+    // before deducting the 3-MP embark cost (`min(4, 2) - 3 = 0`).
+    assert_eq!(g.units[&horse].moves_left, 0.0);
+
+    // With higher embarked speed (4 MP via Square Rigging + Steam Power),
+    // embarking 4/4 -> coast (cost 3) retains `min(4, 4) - 3 = 1.0` MP.
+    g.remove_unit(horse);
+    g.players[0].techs.insert(Name::new("square_rigging"));
+    g.players[0].techs.insert(Name::new("steam_power"));
+    let horse = g.spawn_unit("horseman", 0, land);
+    assert_eq!(g.unit_base_max_moves(horse), 4.0);
+    g.apply(
+        0,
+        &Action::Move {
+            unit: horse,
+            to: coast,
+        },
+    )
+    .unwrap();
+    assert!(g.is_embarked(&g.units[&horse]));
     assert_eq!(g.units[&horse].moves_left, 1.0);
     g.apply(
         0,
@@ -4651,8 +4671,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     .unwrap();
     assert!(!g.is_embarked(&g.units[&warrior]));
     assert_eq!(
-        g.units[&warrior].moves_left, 2.0,
-        "disembarking cannot leave more MP than the land unit's maximum"
+        g.units[&warrior].moves_left, 0.0,
+        "disembarking pre-clamps to the land unit's 2-MP max before deducting the 3-MP shore cost"
     );
 }
 
@@ -4670,17 +4690,23 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    assert_eq!(g.unit_step_cost(warrior, land, coast), 1.0);
+    // A working Harbor opens its cliff edge on entry, and removes the
+    // disembarkation surcharge when leaving the Harbor onto land (embarking
+    // from open land into a water Harbor still pays the +2 embark surcharge).
+    assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
         g.can_move(warrior, coast),
         "a working Harbor opens its cliff edge"
     );
+    let disembarking = g.spawn_unit("warrior", 0, coast);
+    assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
+    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
     assert!(
         !g.can_move(warrior, coast),
         "a pillaged Harbor loses both benefits"
     );
+    g.remove_unit(disembarking);
 
     g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;

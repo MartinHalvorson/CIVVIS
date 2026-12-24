@@ -3895,14 +3895,25 @@ impl Game {
                                 {
                                     continue;
                                 }
-                                let new_rem = match (fast_ordinary, destination.embarked) {
-                                    (Some(ord_max), false) => paid.min(ord_max),
+                                let dest_max = match (fast_ordinary, destination.embarked) {
+                                    (Some(ord_max), false) => ord_max,
                                     _ => {
                                         let f = allowance
                                             .get_or_insert_with(|| self.flood_allowance_for(unit));
-                                        paid.min(f(destination))
+                                        f(destination)
                                     }
                                 };
+                                let preclamp_embark = source.embarked != destination.embarked
+                                    && terms.amphibious <= 0.0
+                                    && !terms.has_knarr;
+                                let new_rem = if preclamp_embark {
+                                    (rem.min(dest_max) - cost).max(0.0)
+                                } else {
+                                    paid.min(dest_max)
+                                };
+                                if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                                    continue;
+                                }
                                 let mut new_zoc = if seen {
                                     node.flags & MAX_FIRST_ZOC_MASK
                                 } else {
@@ -4138,14 +4149,25 @@ impl Game {
                             {
                                 continue;
                             }
-                            let new_rem = match (fast_ordinary, destination.embarked) {
-                                (Some(ord_max), false) => paid.min(ord_max),
+                            let dest_max = match (fast_ordinary, destination.embarked) {
+                                (Some(ord_max), false) => ord_max,
                                 _ => {
                                     let f = allowance
                                         .get_or_insert_with(|| self.flood_allowance_for(unit));
-                                    paid.min(f(destination))
+                                    f(destination)
                                 }
                             };
+                            let preclamp_embark = source.embarked != destination.embarked
+                                && terms.amphibious <= 0.0
+                                && !terms.has_knarr;
+                            let new_rem = if preclamp_embark {
+                                (rem.min(dest_max) - cost).max(0.0)
+                            } else {
+                                paid.min(dest_max)
+                            };
+                            if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                                continue;
+                            }
                             let mut new_zoc = if seen { node.zoc } else { 0 };
                             let enters_zoc =
                                 if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
@@ -4383,18 +4405,28 @@ impl Game {
                         }
                     }
                     let n = dest_tile.pos;
-                    let new_rem = match (fast_ordinary, destination.embarked) {
+                    let dest_max = match (fast_ordinary, destination.embarked) {
                         (Some(ord_max), false) => {
-                            let fast_val = paid.min(ord_max);
                             let f = allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                            debug_assert_eq!(fast_val, paid.min(f(destination)));
-                            fast_val
+                            debug_assert_eq!(ord_max, f(destination));
+                            ord_max
                         }
                         _ => {
                             let f = allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                            paid.min(f(destination))
+                            f(destination)
                         }
                     };
+                    let preclamp_embark = source.embarked != destination.embarked
+                        && terms.amphibious <= 0.0
+                        && !terms.has_knarr;
+                    let new_rem = if preclamp_embark {
+                        (rem.min(dest_max) - cost).max(0.0)
+                    } else {
+                        paid.min(dest_max)
+                    };
+                    if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                        continue;
+                    }
                     // Entry may be reconsidered from several neighbors, especially
                     // when ZOC zeroes an earlier arrival. Only the remaining
                     // movement depends on the route: this predicate reads the
@@ -7037,14 +7069,25 @@ impl Game {
                 {
                     continue;
                 }
-                let new_rem = match (fast_ordinary, destination.embarked) {
-                    (Some(ord_max), false) => paid.min(ord_max),
+                let dest_max = match (fast_ordinary, destination.embarked) {
+                    (Some(ord_max), false) => ord_max,
                     _ => {
                         let f =
                             local_allowance.get_or_insert_with(|| self.flood_allowance_for(unit));
-                        paid.min(f(destination))
+                        f(destination)
                     }
                 };
+                let preclamp_embark = source.embarked != destination.embarked
+                    && terms.amphibious <= 0.0
+                    && !terms.has_knarr;
+                let new_rem = if preclamp_embark {
+                    (rem.min(dest_max) - cost).max(0.0)
+                } else {
+                    paid.min(dest_max)
+                };
+                if O::NEEDS_MOVEMENT_LEFT && new_rem <= 0.0 {
+                    continue;
+                }
                 let enters_zoc = if !zoc_active || (V::ZOC_EXHAUSTS_MOVEMENT && new_rem == 0.0) {
                     false
                 } else if let Some(cached) = s.movement_zoc[index] {

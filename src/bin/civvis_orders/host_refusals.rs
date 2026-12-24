@@ -66,6 +66,15 @@ pub(super) struct HostMoveRefusals {
     /// consumed rather than a new route decision.
     pub(super) same_turn_orders:
         std::collections::BTreeMap<i64, std::collections::BTreeSet<HostUnitOrderKey>>,
+    /// Turn-ending Builder work operations (`IMPROVE:*`, `REMOVE_FEATURE`,
+    /// `HARVEST_RESOURCE`, `PLANT_FOREST`, `CLEAR_CONTAMINATION`, `EXCAVATE`,
+    /// `DESIGNATE_PARK`) already issued this turn (`(site, verb)`). In Civ VI
+    /// (`Base/Assets/Gameplay/Data/UnitOperations.xml`), these consume all
+    /// remaining movement; if an intermediate replan frame fires while the
+    /// queued work order is still pending behind its walk, a fresh `MOVE_TO`
+    /// only hits `move_unit_spent` / `move_no_moves_this_turn`. Cleared if the
+    /// host explicitly reports refusing that site/verb.
+    same_turn_builder_work: std::collections::BTreeMap<i64, (u32, Option<(i32, i32)>, String)>,
     /// `MOVE_TO`s sent this turn onto a plot another of our units stood on,
     /// with the plot each was sent from. The host silently drops such a
     /// request while the occupant is still there, even when the occupant was
@@ -165,6 +174,7 @@ impl HostMoveRefusals {
         if self.same_turn != Some(state.turn) {
             self.same_turn = Some(state.turn);
             self.same_turn_orders.clear();
+            self.same_turn_builder_work.clear();
             self.same_turn_chained_moves.clear();
             self.same_turn_deal_orders.clear();
             self.same_turn_museum_swap_sent = false;
@@ -256,6 +266,23 @@ impl HostMoveRefusals {
                 return true;
             };
             if order.kind == "unit"
+                && frame > 0
+                && self.same_turn_builder_work.get(&unit).is_some_and(
+                    |(sent_frame, site, prev_verb)| {
+                        *sent_frame < frame
+                            && !builder_work_was_refused(state, unit, *site, prev_verb)
+                    },
+                )
+                && (matches!(verb, "MOVE_TO" | "CAPTURE" | "FORTIFY" | "SWAP")
+                    || is_turn_ending_builder_work(verb))
+            {
+                if verb == "MOVE_TO" {
+                    suppressed_move_units.insert(unit);
+                }
+                dropped += 1;
+                return false;
+            }
+            if order.kind == "unit"
                 && matches!(
                     verb,
                     "MOVE_TO"
@@ -340,6 +367,17 @@ impl HostMoveRefusals {
                     dropped += 1;
                     return false;
                 }
+            } else if order.kind == "unit" && is_turn_ending_builder_work(verb) {
+                if suppressed_move_units.contains(&unit) {
+                    dropped += 1;
+                    return false;
+                }
+                let site = order
+                    .pos
+                    .or_else(|| planned_move_dest.get(&unit).copied())
+                    .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
+                self.same_turn_builder_work
+                    .insert(unit, (frame, site, verb.to_string()));
             }
 
             if matches!(
@@ -1193,6 +1231,44 @@ mod museum_swap_tests {
         assert_eq!(dropped_next, 0);
         assert_eq!(next_turn.len(), 1);
     }
+}
+
+/// Builder work operations that consume all remaining movement in Civ VI
+/// (`Base/Assets/Gameplay/Data/UnitOperations.xml`).
+fn is_turn_ending_builder_work(verb: &str) -> bool {
+    verb.starts_with("IMPROVE:")
+        || matches!(
+            verb,
+            "REMOVE_FEATURE"
+                | "HARVEST_RESOURCE"
+                | "PLANT_FOREST"
+                | "CLEAR_CONTAMINATION"
+                | "EXCAVATE"
+                | "DESIGNATE_PARK"
+        )
+}
+
+/// Whether the host explicitly reported refusing this same-turn Builder work
+/// operation, freeing the Builder to move or try another job on a later frame.
+fn builder_work_was_refused(
+    state: &civvis::mirror::StateSnapshot,
+    unit: i64,
+    site: Option<(i32, i32)>,
+    verb: &str,
+) -> bool {
+    let Some(offset) = site else {
+        return false;
+    };
+    if let Some(kind) = verb.strip_prefix("IMPROVE:") {
+        let axial = civvis::hex::offset_to_axial(offset.0, offset.1);
+        return state.refused_improves.contains(&axial)
+            || state
+                .refused_improvement_names
+                .get(&axial)
+                .is_some_and(|names| names.iter().any(|name| civ6_improvement_type(name) == kind));
+    }
+    civvis::mirror::BuilderWorkVerb::from_wire(verb)
+        .is_some_and(|op| state.refused_builder_sites.contains(&(unit, offset, op)))
 }
 
 /// Lugudunon, turn 151: the governor moved the city from +9 Food to −2,
