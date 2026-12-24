@@ -451,9 +451,11 @@
   .rank-note { margin: 10px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .rank-note a { color: var(--accent); }
   details.fine > .rank-note { max-width: 860px; margin-top: 6px; padding-top: 0; border-top: 0; }
-  .rnd-toc { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 8px; margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
+  .rnd-toc { margin: 0 0 16px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); }
   .rnd-toc[hidden] { display: none; }
-  .rnd-toc-label { color: var(--faint); font-size: 11px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; margin-right: 4px; }
+  .rnd-toc summary { padding: 10px 12px; color: var(--muted); font-size: 13px; cursor: pointer; }
+  .rnd-toc summary:hover, .rnd-toc[open] summary { color: #fff; }
+  .rnd-toc nav { display: flex; flex-wrap: wrap; gap: 6px 8px; padding: 0 12px 12px; }
   .rnd-toc a { padding: 3px 9px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: rgba(255, 255, 255, 0.02); color: var(--muted); font-size: 12px; text-decoration: none; }
   .rnd-toc a:hover, .rnd-toc a:focus-visible { border-color: var(--accent); background: var(--panel-raised); color: #fff; }
 
@@ -1203,7 +1205,7 @@
          (this file opened as it is committed, or a build that could not
          read the figures) stays folded away; with none, the one sentence. -->
     <p class="rnd-empty" id="rnd-empty">This copy of the page has no figures. They are written in when the site is published.</p>
-    <nav class="rnd-toc" id="rnd-toc" aria-label="Jump to a chart" hidden></nav>
+    <details class="rnd-toc" id="rnd-toc" hidden><summary></summary><nav aria-label="Jump to a chart"></nav></details>
     <div class="rnd-record" id="random-moved">
       <section class="rnd-group rnd-insights" id="rnd-insights" data-slot="insights-data" aria-labelledby="rnd-insights-from" hidden>
         <p class="rnd-from" id="rnd-insights-from">From AI Insights</p>
@@ -1746,6 +1748,7 @@
               The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were; it calls a gap under its 95% margin too close to call.
               At Deity to December 22 the median was 1.4 a city, and any cut from 1 to 2 gave the same answer, as did each seat and each half of the games. Over 1,014 six-player games, with the cities, citizens, week, victories allowed and victory aimed for held the same, each further district went with 1.15 times the odds of a win.
               What else set them apart is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: at Deity to December 23, 2026, the rest spent 15% and 13%, while Production and Settlers differed as much in both.
+              Settling sooner does not explain the lead: at Deity to December 22, with the cities at turn 50 held the same as well, it was 12 points, give or take 5.
               No game was dealt its districts at random, so a game already going well may simply have built more.
             </p>
             <div class="civ-gap-wide" id="civ-districts-figures"></div>
@@ -6707,10 +6710,11 @@
       links.push(a);
     }
     if (links.length >= 2) {
-      const tag = document.createElement("span");
-      tag.className = "rnd-toc-label";
-      tag.textContent = "Jump to";
-      toc.replaceChildren(tag, ...links);
+      // Folded: open, thirty links stood a phone's whole screen before the
+      // first chart. Picking one folds it again.
+      toc.querySelector("summary").textContent = "Jump to one of " + links.length + " charts";
+      toc.querySelector("nav").replaceChildren(...links);
+      toc.addEventListener("click", (event) => { if (event.target.closest("a")) toc.open = false; });
       toc.hidden = false;
     }
   })();

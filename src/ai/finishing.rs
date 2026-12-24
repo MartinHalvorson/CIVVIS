@@ -597,7 +597,7 @@ fn live_finishing_candidates_scored(
             && distance <= game.unit_attack_range(unit)
             && !game.strike_blocked(unit, target_pos)
             && !game.is_embarked(friendly)
-            && (!spec.siege || !friendly.moved || game.siege_may_attack_after_moving(friendly))
+            && (!spec.sets_up() || !friendly.moved || game.siege_may_attack_after_moving(friendly))
             && !game.shooter_stacked_in_city(unit)
             && game.unit_has_line_of_sight(unit, target_pos)
         {
