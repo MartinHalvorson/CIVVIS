@@ -15,11 +15,24 @@ local function standIn()
 	if rest == nil then return; end
 	X.CivvisAiFixRest = CivvisSoloLive() and rest or nil;
 end
-X.CivvisSoloMark = function(pid, human)
+local function mark(pid, human)
 	standIn();
 	if human and not CivvisSoloLive() then return; end
 	PlayerConfigurations[pid]:SetSlotStatus(human and SlotStatus.SS_TAKEN or SlotStatus.SS_COMPUTER);
 	Network.BroadcastPlayerInfo(pid);
+end
+-- Never a seat that still has something open with the person. While Civ VI plays one of
+-- its own rivals it lets the person answer a computer player, but puts their answer to a
+-- marked one in a queue behind that turn, and the turn waits for the answer: the game
+-- stands still for good (single-20261224T165033Z t100, and on purpose at t88 of a saved
+-- game). Unmarked, the seat is Civ VI's own for this one turn.
+X.CivvisSoloMark = function(pid, human)
+	local me = Game.GetLocalPlayer();
+	if human and (DiplomacyManager.FindOpenSessionID(pid, me) ~= nil
+			or DealManager.HasPendingDeal(pid, me) == true or DealManager.HasPendingDeal(me, pid) == true) then
+		return;
+	end
+	mark(pid, human);
 end
 X.CivvisSoloEndTurn = function()
 	UI.RequestAction(ActionTypes.ACTION_ENDTURN, { REASON = "UserForced" });
@@ -310,19 +323,32 @@ end
 -- refusal, from either side, left it there. Asked what it thinks of the deal, unmarked
 -- and in a talk opened well before the question, the seat let go of it at once
 -- (single-20261224T134849Z t15, twice).
+--
+-- Only one that still waits after two seconds of the person's own turn. Their refusal of
+-- an offer waits too, for a moment, when they end their turn as it arrives. Asked about
+-- that one, the seat answered turns later, in the middle of a Firaxis rival's
+-- (single-20261224T165033Z t100, where the game then stood still).
 local waiting = nil;
 local function unanswered(dt)
 	if waiting == nil then return; end
 	waiting.wait = waiting.wait + dt;
-	if waiting.wait < 1 then return; end
 	local seat, me = waiting.seat, Game.GetLocalPlayer();
-	if waiting.asked then
+	if waiting.step == nil then
+		if not Players[me]:IsTurnActive() or DealManager.HasPendingDeal(me, seat) ~= true then
+			waiting = nil;
+		elseif waiting.wait >= 2 then
+			waiting.wait, waiting.step = 0, "talk";
+			DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
+		end
+	elseif waiting.wait < 1 then
+		return;
+	elseif waiting.step == "talk" then
+		waiting.wait, waiting.step = 0, "asked";
+		DealManager.SendWorkingDeal(DealProposalAction.INSPECT, me, seat);
+	else
 		waiting = nil;
 		local session = DiplomacyManager.FindOpenSessionID(me, seat);
 		if session ~= nil then DiplomacyManager.CloseSession(session); end
-	else
-		waiting.wait, waiting.asked = 0, true;
-		DealManager.SendWorkingDeal(DealProposalAction.INSPECT, me, seat);
 	end
 end
 
@@ -452,8 +478,9 @@ end);
 -- moment the next seat can be marked (measured, solo-20261224T062024Z t37).
 Events.LocalPlayerTurnEnd.Add(function()
 	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
+	-- This one's turn is the very next, with nobody's in between.
 	local nextSeat = X.CivvisSoloAfter(Game.GetLocalPlayer());
-	if nextSeat ~= nil then X.CivvisSoloMark(nextSeat, true); end
+	if nextSeat ~= nil then mark(nextSeat, true); end
 end);
 -- Civ VI can refuse, when a trade has just opened for one, and hands the person their
 -- turn back. Still marked, that seat would answer none of their deals.
@@ -467,7 +494,6 @@ Events.LocalPlayerTurnBegin.Add(function()
 	for seat in pairs(X.CivvisSoloSeats or {}) do
 		if waiting == nil and DealManager.HasPendingDeal(me, seat) == true then
 			waiting = { seat = seat, wait = 0 };
-			DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
 		end
 	end
 end);

@@ -246,6 +246,22 @@ do
 	fire(h.hooks.begin); assert(h.slot[1] == 3)
 end
 
+-- A seat with something open with the person is not marked in a Firaxis rival's turn: Civ VI
+-- then queues the person's answer behind the turn that waits for it.
+do
+	local h
+	local function marked(what)
+		h = game(); h.toFirst(); h.frame(0.01); what(); h.close(1); h.open(2);
+		return h.slot[3] == 3;
+	end
+	assert(marked(function() end), "as ever")
+	assert(not marked(function() h.sessions["3>0"] = 92 end), "a talk")
+	assert(not marked(function() h.pending = "3>0" end) and not marked(function() h.pending = "0>3" end), "or a deal")
+	-- The seat after the person is played by the engine all the same: nobody's turn is between.
+	h = game(); h.X.CivvisSoloAsks = { { { to = 0, kind = "MAKE_DEAL", turn = 7, items = { { kind = "gold", from = 1, amount = 5, duration = 0 } } } } }
+	h.open(0); assert(h.sessions["1>0"] ~= nil); h.close(0); assert(h.slot[1] == 3)
+end
+
 -- The agent sees its own seat, while the person's interface does not.
 local a = g.agent
 assert(a.Game.GetLocalPlayer() == 1 and a.UI.CanEndTurn() == true)
@@ -281,7 +297,11 @@ local function frames(g, n, dt) for _ = 1, n do g.frame(dt or 0.1) end end
 do
 	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
 	assert(#h.talks == 0 and #h.deals == 0)
-	h.pending = "0>1"; h.close(0); h.active = 0; fire(h.hooks.begin); fire(h.hooks.begin); frames(h, 40)
+	-- Their refusal of an offer waits for a moment too, and is none of our business: neither
+	-- when it is gone soon after nor when their turn ends meanwhile.
+	h.pending = "0>1"; fire(h.hooks.begin); frames(h, 10); h.pending = nil; frames(h, 40); assert(#h.talks == 0)
+	h.pending = "0>1"; fire(h.hooks.begin); frames(h, 10); h.active = 9; frames(h, 40); assert(#h.talks == 0 and #h.deals == 0)
+	h.pending = "0>1"; h.active = 0; h.close(0); h.active = 0; fire(h.hooks.begin); fire(h.hooks.begin); frames(h, 60)
 	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL", h.talks[1])
 	assert(#h.deals == 1 and next(h.sessions) == nil, "and the talk is closed again")
 end
