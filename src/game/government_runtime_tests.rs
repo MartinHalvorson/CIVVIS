@@ -655,17 +655,14 @@ fn democracy_discounts_gold_unit_building_and_district_purchases() {
     game.players[0].techs.insert(crate::name!("pottery"));
     game.players[0].techs.insert(crate::name!("writing"));
 
+    // 65 * 4 = 260, and 85% of that is 221, rounded down to 220.
     let baseline = without_government(&game);
-    assert!(
-        (game
-            .building_gold_purchase_cost(0, city, "granary")
-            .unwrap()
-            - baseline
-                .building_gold_purchase_cost(0, city, "granary")
-                .unwrap()
-                * 0.85)
-            .abs()
-            < 1e-9
+    let granary = baseline
+        .building_gold_purchase_cost(0, city, "granary")
+        .unwrap();
+    assert_eq!(
+        game.building_gold_purchase_cost(0, city, "granary"),
+        Some(Game::round_purchase_cost(granary * 0.85))
     );
 
     let warrior = Item::Unit {

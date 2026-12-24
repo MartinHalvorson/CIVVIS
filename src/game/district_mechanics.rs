@@ -4328,6 +4328,8 @@ fn military_emergency_times_out_into_target_favor_and_city_strike_strength() {
     game.capture_city(objective, 0);
     game.do_keep_city(0, objective).unwrap();
     assert_eq!(game.pending_emergencies[0].kind, "military");
+    game.turn += 1;
+    game.process_congress();
     let resolution = game.congress.as_ref().unwrap().resolutions[0].id.clone();
     game.do_congress_vote(0, &resolution, "B:oppose", 1)
         .unwrap();
