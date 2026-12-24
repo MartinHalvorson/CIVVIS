@@ -2193,6 +2193,258 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _run_multi_block_paired(
+    *,
+    binary: Path,
+    p_args: Sequence[str],
+    work_dir: Path,
+    baseline: Sequence[str],
+    candidates: Sequence[str],
+    families: dict[str, tuple[str, ...]],
+    args: argparse.Namespace,
+    confirm_blocks: int,
+    block_stride: int,
+    planned_cmds: list[list[str]],
+) -> list[dict[str, Any]]:
+    """Run K disjoint confirmation blocks for `--mode paired`, each with its own baseline."""
+    base_genome_file = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
+    arm_specs: list[tuple[str, str, Path, bool, list[str]]] = []
+    for tag in candidates:
+        toggled, baseline_was_on, replaced = toggle_gene_in_genome(baseline, tag, families)
+        slug = _safe_slug(tag)
+        gfile = _write_tag_file(work_dir / f"genome_{slug}.txt", toggled)
+        arm_specs.append((tag, slug, gfile, baseline_was_on, replaced))
+
+    confirm_runs: list[dict[str, Any]] = []
+    for blk_idx in range(confirm_blocks):
+        blk_seed = args.start_seed + blk_idx * block_stride
+        base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
+        base_cmd_args = [
+            *p_args,
+            "--deployment-genome",
+            "--live-genome", str(base_genome_file),
+            "--games", str(args.games),
+            "--start-seed", str(blk_seed),
+            "--jobs", str(args.jobs),
+            "--out", str(base_jsonl),
+            "--quiet",
+        ]
+        if not (args.resume and _jsonl_has_seeds(base_jsonl, blk_seed, args.games)):
+            planned_cmds.append(
+                _run_gene_screen_cmd(
+                    binary, base_cmd_args, args.nice, args.dry_run,
+                    label=(
+                        f"block {blk_idx + 1}/{confirm_blocks} baseline "
+                        f"(0/{len(candidates)}, {args.games} games, "
+                        f"seeds {blk_seed}..{blk_seed + args.games - 1})"
+                    ),
+                )
+            )
+        blk_arms: list[dict[str, Any]] = []
+        for arm_i, (tag, slug, gfile, baseline_was_on, replaced) in enumerate(arm_specs, start=1):
+            arm_jsonl = work_dir / f"block_{blk_idx:02d}_arm_{slug}.jsonl"
+            arm_cmd_args = [
+                *p_args,
+                "--deployment-genome",
+                "--live-genome", str(gfile),
+                "--games", str(args.games),
+                "--start-seed", str(blk_seed),
+                "--jobs", str(args.jobs),
+                "--out", str(arm_jsonl),
+                "--quiet",
+            ]
+            if not (args.resume and _jsonl_has_seeds(arm_jsonl, blk_seed, args.games)):
+                planned_cmds.append(
+                    _run_gene_screen_cmd(
+                        binary, arm_cmd_args, args.nice, args.dry_run,
+                        label=(
+                            f"block {blk_idx + 1}/{confirm_blocks} "
+                            f"arm {arm_i}/{len(candidates)} `{tag}` ({args.games} games, "
+                            f"seeds {blk_seed}..{blk_seed + args.games - 1})"
+                        ),
+                    )
+                )
+            blk_arms.append(
+                {
+                    "tag": tag,
+                    "jsonl": str(arm_jsonl),
+                    "baseline_was_on": baseline_was_on,
+                    "replaced_siblings": replaced,
+                }
+            )
+        confirm_runs.append(
+            {
+                "block": blk_idx,
+                "start_seed": blk_seed,
+                "games": args.games,
+                "baseline_jsonl": str(base_jsonl),
+                "arms": blk_arms,
+            }
+        )
+    return confirm_runs
+
+
+def _run_multi_block_bundle(
+    *,
+    binary: Path,
+    p_args: Sequence[str],
+    work_dir: Path,
+    baseline: Sequence[str],
+    treated: Sequence[str],
+    label: str,
+    with_tags: Sequence[str],
+    without_tags: Sequence[str],
+    replaced: Sequence[str],
+    args: argparse.Namespace,
+    confirm_blocks: int,
+    block_stride: int,
+    planned_cmds: list[list[str]],
+) -> list[dict[str, Any]]:
+    """Run K disjoint confirmation blocks for `--mode bundle`, each with its own baseline."""
+    base_gfile = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
+    trt_gfile = _write_tag_file(work_dir / "genome_treated.txt", treated)
+    confirm_runs: list[dict[str, Any]] = []
+    for blk_idx in range(confirm_blocks):
+        blk_seed = args.start_seed + blk_idx * block_stride
+        base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
+        trt_jsonl = work_dir / f"block_{blk_idx:02d}_arm_treated.jsonl"
+        for arm_lbl, gfile, out_jsonl in (
+            ("baseline", base_gfile, base_jsonl),
+            (f"bundle `{label}`", trt_gfile, trt_jsonl),
+        ):
+            cmd_args = [
+                *p_args,
+                "--deployment-genome",
+                "--live-genome", str(gfile),
+                "--games", str(args.games),
+                "--start-seed", str(blk_seed),
+                "--jobs", str(args.jobs),
+                "--out", str(out_jsonl),
+                "--quiet",
+            ]
+            if not (args.resume and _jsonl_has_seeds(out_jsonl, blk_seed, args.games)):
+                planned_cmds.append(
+                    _run_gene_screen_cmd(
+                        binary, cmd_args, args.nice, args.dry_run,
+                        label=(
+                            f"block {blk_idx + 1}/{confirm_blocks} {arm_lbl} "
+                            f"({args.games} games, seeds {blk_seed}..{blk_seed + args.games - 1})"
+                        ),
+                    )
+                )
+        confirm_runs.append(
+            {
+                "block": blk_idx,
+                "start_seed": blk_seed,
+                "games": args.games,
+                "baseline_jsonl": str(base_jsonl),
+                "arms": [
+                    {
+                        "tag": label,
+                        "jsonl": str(trt_jsonl),
+                        "baseline_was_on": False,
+                        "replaced_siblings": list(replaced),
+                        "with_tags": list(with_tags),
+                        "without_tags": list(without_tags),
+                    }
+                ],
+            }
+        )
+    return confirm_runs
+
+
+def _analyze_confirm_runs(
+    *,
+    profile: Profile,
+    confirm_runs: Sequence[dict[str, Any]],
+    prince_map: dict[str, PrinceRankingEntry],
+    bootstrap_samples: int,
+    bootstrap_seed: int,
+) -> tuple[
+    dict[str, Any] | None,
+    dict[str, Any],
+    list[dict[str, Any]],
+    list[int],
+    list[dict[str, Any]],
+    dict[str, Any],
+]:
+    """Analyze multi-block independent confirmation runs and diagnose butterfly bias."""
+    build_info: dict[str, Any] | None = None
+    all_base_recs: list[GameRecord] = []
+    block_base_pairs: list[tuple[int, Sequence[GameRecord]]] = []
+    block_baselines: list[dict[str, Any]] = []
+    block_seeds: list[int] = []
+    arms_by_tag: dict[str, list[dict[str, Any]]] = {}
+    arm_meta: dict[str, tuple[bool, Sequence[str]]] = {}
+    arm_order: list[str] = []
+
+    for blk_pos, blk in enumerate(confirm_runs):
+        blk_idx = int(blk.get("block", blk_pos))
+        base_header, base_records = extract_game_records(Path(blk["baseline_jsonl"]))
+        if build_info is None:
+            build_info = base_header.get("build")
+        start_seed = int(
+            blk.get("start_seed", min((r.seed for r in base_records), default=0))
+        )
+        block_seeds.append(start_seed)
+        all_base_recs.extend(base_records)
+        block_base_pairs.append((blk_idx, base_records))
+        block_baselines.append(
+            {
+                "block": blk_idx,
+                "start_seed": start_seed,
+                "games": len(base_records),
+                "summary": summarize_records(base_records, profile),
+            }
+        )
+        for arm in blk["arms"]:
+            tag = arm["tag"]
+            _, arm_records = extract_game_records(Path(arm["jsonl"]))
+            if tag not in arms_by_tag:
+                arms_by_tag[tag] = []
+                arm_order.append(tag)
+                arm_meta[tag] = (
+                    bool(arm.get("baseline_was_on", False)),
+                    arm.get("replaced_siblings") or (),
+                )
+            arms_by_tag[tag].append(
+                {
+                    "block": blk_idx,
+                    "start_seed": start_seed,
+                    "baseline_records": base_records,
+                    "arm_records": arm_records,
+                }
+            )
+
+    baseline_summary = summarize_records(all_base_recs, profile)
+    results: list[dict[str, Any]] = []
+    for idx, tag in enumerate(arm_order):
+        was_on, replaced = arm_meta[tag]
+        results.append(
+            evaluate_multi_block_arm(
+                profile=profile,
+                tag=tag,
+                block_runs=arms_by_tag[tag],
+                baseline_was_on=was_on,
+                replaced_siblings=replaced,
+                prince=prince_map.get(tag),
+                bootstrap_samples=bootstrap_samples,
+                bootstrap_seed=bootstrap_seed + idx * 100003,
+            )
+        )
+    butterfly_bias = diagnose_butterfly_bias(
+        profile, results, block_baseline_records=block_base_pairs
+    )
+    return (
+        build_info,
+        baseline_summary,
+        block_baselines,
+        block_seeds,
+        results,
+        butterfly_bias,
+    )
+
+
 def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     """Execute a Deity / rhai-5-live gene screen and produce a full report."""
     profile = PROFILES[args.profile]
@@ -2244,7 +2496,56 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
             "profile_args": p_args,
         }
 
-        if args.mode == "paired":
+        if args.mode == "paired" and confirm_blocks > 1:
+            candidates = parse_tag_list(args.genes)
+            if not candidates:
+                raise SystemExit("--mode paired requires --genes TAG[,TAG,...]")
+            unknown = [t for t in candidates if t not in set(all_tags)]
+            if unknown:
+                raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
+            manifest["confirm_runs"] = _run_multi_block_paired(
+                binary=binary,
+                p_args=p_args,
+                work_dir=work_dir,
+                baseline=baseline,
+                candidates=candidates,
+                families=families,
+                args=args,
+                confirm_blocks=confirm_blocks,
+                block_stride=block_stride,
+                planned_cmds=planned_cmds,
+            )
+
+        elif args.mode == "bundle" and confirm_blocks > 1:
+            with_tags = parse_tag_list(args.with_genes)
+            without_tags = parse_tag_list(args.without_genes)
+            if not with_tags and not without_tags:
+                raise SystemExit("--mode bundle requires --with and/or --without")
+            known = set(all_tags)
+            unknown = [t for t in (*with_tags, *without_tags) if t not in known]
+            if unknown:
+                raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
+            treated, replaced = apply_genome_bundle(baseline, with_tags, without_tags, families)
+            label = args.label or "+".join(
+                [*(f"+{t}" for t in with_tags), *(f"-{t}" for t in without_tags)]
+            )
+            manifest["confirm_runs"] = _run_multi_block_bundle(
+                binary=binary,
+                p_args=p_args,
+                work_dir=work_dir,
+                baseline=baseline,
+                treated=treated,
+                label=label,
+                with_tags=with_tags,
+                without_tags=without_tags,
+                replaced=replaced,
+                args=args,
+                confirm_blocks=confirm_blocks,
+                block_stride=block_stride,
+                planned_cmds=planned_cmds,
+            )
+
+        elif args.mode == "paired":
             candidates = parse_tag_list(args.genes)
             if not candidates:
                 raise SystemExit("--mode paired requires --genes TAG[,TAG,...]")
@@ -2253,131 +2554,58 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
                 raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
 
             base_genome_file = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
-            arm_specs: list[tuple[str, str, Path, bool, list[str]]] = []
-            for tag in candidates:
+            base_jsonl = work_dir / "arm_baseline.jsonl"
+            base_cmd_args = [
+                *p_args,
+                "--deployment-genome",
+                "--live-genome", str(base_genome_file),
+                "--games", str(args.games),
+                "--start-seed", str(args.start_seed),
+                "--jobs", str(args.jobs),
+                "--out", str(base_jsonl),
+                "--quiet",
+            ]
+            if not (args.resume and _jsonl_has_seeds(base_jsonl, args.start_seed, args.games)):
+                planned_cmds.append(
+                    _run_gene_screen_cmd(
+                        binary, base_cmd_args, args.nice, args.dry_run,
+                        label=f"baseline (0/{len(candidates)}, {args.games} games)",
+                    )
+                )
+
+            arm_entries: list[dict[str, Any]] = []
+            for arm_i, tag in enumerate(candidates, start=1):
                 toggled, baseline_was_on, replaced = toggle_gene_in_genome(baseline, tag, families)
                 slug = _safe_slug(tag)
                 gfile = _write_tag_file(work_dir / f"genome_{slug}.txt", toggled)
-                arm_specs.append((tag, slug, gfile, baseline_was_on, replaced))
-
-            if confirm_blocks == 1:
-                base_jsonl = work_dir / "arm_baseline.jsonl"
-                base_cmd_args = [
+                arm_jsonl = work_dir / f"arm_{slug}.jsonl"
+                arm_cmd_args = [
                     *p_args,
                     "--deployment-genome",
-                    "--live-genome", str(base_genome_file),
+                    "--live-genome", str(gfile),
                     "--games", str(args.games),
                     "--start-seed", str(args.start_seed),
                     "--jobs", str(args.jobs),
-                    "--out", str(base_jsonl),
+                    "--out", str(arm_jsonl),
                     "--quiet",
                 ]
-                if not (args.resume and _jsonl_has_seeds(base_jsonl, args.start_seed, args.games)):
+                if not (args.resume and _jsonl_has_seeds(arm_jsonl, args.start_seed, args.games)):
                     planned_cmds.append(
                         _run_gene_screen_cmd(
-                            binary, base_cmd_args, args.nice, args.dry_run,
-                            label=f"baseline (0/{len(candidates)}, {args.games} games)",
+                            binary, arm_cmd_args, args.nice, args.dry_run,
+                            label=f"arm {arm_i}/{len(candidates)} `{tag}` ({args.games} games)",
                         )
                     )
-
-                arm_entries: list[dict[str, Any]] = []
-                for arm_i, (tag, slug, gfile, baseline_was_on, replaced) in enumerate(arm_specs, start=1):
-                    arm_jsonl = work_dir / f"arm_{slug}.jsonl"
-                    arm_cmd_args = [
-                        *p_args,
-                        "--deployment-genome",
-                        "--live-genome", str(gfile),
-                        "--games", str(args.games),
-                        "--start-seed", str(args.start_seed),
-                        "--jobs", str(args.jobs),
-                        "--out", str(arm_jsonl),
-                        "--quiet",
-                    ]
-                    if not (args.resume and _jsonl_has_seeds(arm_jsonl, args.start_seed, args.games)):
-                        planned_cmds.append(
-                            _run_gene_screen_cmd(
-                                binary, arm_cmd_args, args.nice, args.dry_run,
-                                label=f"arm {arm_i}/{len(candidates)} `{tag}` ({args.games} games)",
-                            )
-                        )
-                    arm_entries.append(
-                        {
-                            "tag": tag,
-                            "jsonl": str(arm_jsonl),
-                            "baseline_was_on": baseline_was_on,
-                            "replaced_siblings": replaced,
-                        }
-                    )
-                manifest["baseline_jsonl"] = str(base_jsonl)
-                manifest["arms"] = arm_entries
-            else:
-                confirm_runs: list[dict[str, Any]] = []
-                for blk_idx in range(confirm_blocks):
-                    blk_seed = args.start_seed + blk_idx * block_stride
-                    base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
-                    base_cmd_args = [
-                        *p_args,
-                        "--deployment-genome",
-                        "--live-genome", str(base_genome_file),
-                        "--games", str(args.games),
-                        "--start-seed", str(blk_seed),
-                        "--jobs", str(args.jobs),
-                        "--out", str(base_jsonl),
-                        "--quiet",
-                    ]
-                    if not (args.resume and _jsonl_has_seeds(base_jsonl, blk_seed, args.games)):
-                        planned_cmds.append(
-                            _run_gene_screen_cmd(
-                                binary, base_cmd_args, args.nice, args.dry_run,
-                                label=(
-                                    f"block {blk_idx + 1}/{confirm_blocks} baseline "
-                                    f"(0/{len(candidates)}, {args.games} games, "
-                                    f"seeds {blk_seed}..{blk_seed + args.games - 1})"
-                                ),
-                            )
-                        )
-                    blk_arms: list[dict[str, Any]] = []
-                    for arm_i, (tag, slug, gfile, baseline_was_on, replaced) in enumerate(arm_specs, start=1):
-                        arm_jsonl = work_dir / f"block_{blk_idx:02d}_arm_{slug}.jsonl"
-                        arm_cmd_args = [
-                            *p_args,
-                            "--deployment-genome",
-                            "--live-genome", str(gfile),
-                            "--games", str(args.games),
-                            "--start-seed", str(blk_seed),
-                            "--jobs", str(args.jobs),
-                            "--out", str(arm_jsonl),
-                            "--quiet",
-                        ]
-                        if not (args.resume and _jsonl_has_seeds(arm_jsonl, blk_seed, args.games)):
-                            planned_cmds.append(
-                                _run_gene_screen_cmd(
-                                    binary, arm_cmd_args, args.nice, args.dry_run,
-                                    label=(
-                                        f"block {blk_idx + 1}/{confirm_blocks} "
-                                        f"arm {arm_i}/{len(candidates)} `{tag}` ({args.games} games, "
-                                        f"seeds {blk_seed}..{blk_seed + args.games - 1})"
-                                    ),
-                                )
-                            )
-                        blk_arms.append(
-                            {
-                                "tag": tag,
-                                "jsonl": str(arm_jsonl),
-                                "baseline_was_on": baseline_was_on,
-                                "replaced_siblings": replaced,
-                            }
-                        )
-                    confirm_runs.append(
-                        {
-                            "block": blk_idx,
-                            "start_seed": blk_seed,
-                            "games": args.games,
-                            "baseline_jsonl": str(base_jsonl),
-                            "arms": blk_arms,
-                        }
-                    )
-                manifest["confirm_runs"] = confirm_runs
+                arm_entries.append(
+                    {
+                        "tag": tag,
+                        "jsonl": str(arm_jsonl),
+                        "baseline_was_on": baseline_was_on,
+                        "replaced_siblings": replaced,
+                    }
+                )
+            manifest["baseline_jsonl"] = str(base_jsonl)
+            manifest["arms"] = arm_entries
 
         elif args.mode == "bundle":
             with_tags = parse_tag_list(args.with_genes)
@@ -2394,82 +2622,32 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
             )
             base_gfile = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
             trt_gfile = _write_tag_file(work_dir / "genome_treated.txt", treated)
-            if confirm_blocks == 1:
-                base_jsonl = work_dir / "arm_baseline.jsonl"
-                trt_jsonl = work_dir / "arm_treated.jsonl"
-                for gfile, out_jsonl in ((base_gfile, base_jsonl), (trt_gfile, trt_jsonl)):
-                    cmd_args = [
-                        *p_args,
-                        "--deployment-genome",
-                        "--live-genome", str(gfile),
-                        "--games", str(args.games),
-                        "--start-seed", str(args.start_seed),
-                        "--jobs", str(args.jobs),
-                        "--out", str(out_jsonl),
-                        "--quiet",
-                    ]
-                    if not (args.resume and _jsonl_has_seeds(out_jsonl, args.start_seed, args.games)):
-                        planned_cmds.append(_run_gene_screen_cmd(binary, cmd_args, args.nice, args.dry_run))
-                manifest["baseline_jsonl"] = str(base_jsonl)
-                manifest["arms"] = [
-                    {
-                        "tag": label,
-                        "jsonl": str(trt_jsonl),
-                        "baseline_was_on": False,
-                        "replaced_siblings": replaced,
-                        "with_tags": with_tags,
-                        "without_tags": without_tags,
-                    }
+            base_jsonl = work_dir / "arm_baseline.jsonl"
+            trt_jsonl = work_dir / "arm_treated.jsonl"
+            for gfile, out_jsonl in ((base_gfile, base_jsonl), (trt_gfile, trt_jsonl)):
+                cmd_args = [
+                    *p_args,
+                    "--deployment-genome",
+                    "--live-genome", str(gfile),
+                    "--games", str(args.games),
+                    "--start-seed", str(args.start_seed),
+                    "--jobs", str(args.jobs),
+                    "--out", str(out_jsonl),
+                    "--quiet",
                 ]
-            else:
-                confirm_runs = []
-                for blk_idx in range(confirm_blocks):
-                    blk_seed = args.start_seed + blk_idx * block_stride
-                    base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
-                    trt_jsonl = work_dir / f"block_{blk_idx:02d}_arm_treated.jsonl"
-                    for arm_lbl, gfile, out_jsonl in (
-                        ("baseline", base_gfile, base_jsonl),
-                        (f"bundle `{label}`", trt_gfile, trt_jsonl),
-                    ):
-                        cmd_args = [
-                            *p_args,
-                            "--deployment-genome",
-                            "--live-genome", str(gfile),
-                            "--games", str(args.games),
-                            "--start-seed", str(blk_seed),
-                            "--jobs", str(args.jobs),
-                            "--out", str(out_jsonl),
-                            "--quiet",
-                        ]
-                        if not (args.resume and _jsonl_has_seeds(out_jsonl, blk_seed, args.games)):
-                            planned_cmds.append(
-                                _run_gene_screen_cmd(
-                                    binary, cmd_args, args.nice, args.dry_run,
-                                    label=(
-                                        f"block {blk_idx + 1}/{confirm_blocks} {arm_lbl} "
-                                        f"({args.games} games, seeds {blk_seed}..{blk_seed + args.games - 1})"
-                                    ),
-                                )
-                            )
-                    confirm_runs.append(
-                        {
-                            "block": blk_idx,
-                            "start_seed": blk_seed,
-                            "games": args.games,
-                            "baseline_jsonl": str(base_jsonl),
-                            "arms": [
-                                {
-                                    "tag": label,
-                                    "jsonl": str(trt_jsonl),
-                                    "baseline_was_on": False,
-                                    "replaced_siblings": replaced,
-                                    "with_tags": with_tags,
-                                    "without_tags": without_tags,
-                                }
-                            ],
-                        }
-                    )
-                manifest["confirm_runs"] = confirm_runs
+                if not (args.resume and _jsonl_has_seeds(out_jsonl, args.start_seed, args.games)):
+                    planned_cmds.append(_run_gene_screen_cmd(binary, cmd_args, args.nice, args.dry_run))
+            manifest["baseline_jsonl"] = str(base_jsonl)
+            manifest["arms"] = [
+                {
+                    "tag": label,
+                    "jsonl": str(trt_jsonl),
+                    "baseline_was_on": False,
+                    "replaced_siblings": replaced,
+                    "with_tags": with_tags,
+                    "without_tags": without_tags,
+                }
+            ]
 
         elif args.mode == "paired-random":
             candidates = parse_tag_list(args.genes)
@@ -2637,94 +2815,41 @@ def analyze_manifest(
     block_seeds: list[int] = []
     results: list[dict[str, Any]] = []
 
-    if mode in ("paired", "bundle"):
-        confirm_runs = manifest.get("confirm_runs")
-        if confirm_runs:
-            all_base_recs: list[GameRecord] = []
-            block_base_pairs: list[tuple[int, Sequence[GameRecord]]] = []
-            arms_by_tag: dict[str, list[dict[str, Any]]] = {}
-            arm_meta: dict[str, tuple[bool, Sequence[str]]] = {}
-            arm_order: list[str] = []
-
-            for blk_pos, blk in enumerate(confirm_runs):
-                blk_idx = int(blk.get("block", blk_pos))
-                base_header, base_records = extract_game_records(Path(blk["baseline_jsonl"]))
-                if build_info is None:
-                    build_info = base_header.get("build")
-                start_seed = int(
-                    blk.get(
-                        "start_seed",
-                        min((r.seed for r in base_records), default=0),
-                    )
+    if mode in ("paired", "bundle") and manifest.get("confirm_runs"):
+        (
+            build_info,
+            baseline_summary,
+            block_baselines,
+            block_seeds,
+            results,
+            butterfly_bias,
+        ) = _analyze_confirm_runs(
+            profile=profile,
+            confirm_runs=manifest["confirm_runs"],
+            prince_map=prince_map,
+            bootstrap_samples=bootstrap_samples,
+            bootstrap_seed=bootstrap_seed,
+        )
+    elif mode in ("paired", "bundle"):
+        base_header, base_records = extract_game_records(Path(manifest["baseline_jsonl"]))
+        build_info = base_header.get("build")
+        baseline_summary = summarize_records(base_records, profile)
+        for idx, arm in enumerate(manifest["arms"]):
+            _, arm_records = extract_game_records(Path(arm["jsonl"]))
+            results.append(
+                evaluate_paired_arm(
+                    profile=profile,
+                    tag=arm["tag"],
+                    baseline_records=base_records,
+                    arm_records=arm_records,
+                    baseline_was_on=bool(arm.get("baseline_was_on", False)),
+                    replaced_siblings=arm.get("replaced_siblings") or (),
+                    prince=prince_map.get(arm["tag"]),
+                    bootstrap_samples=bootstrap_samples,
+                    bootstrap_seed=bootstrap_seed + idx * 100003,
                 )
-                block_seeds.append(start_seed)
-                all_base_recs.extend(base_records)
-                block_base_pairs.append((blk_idx, base_records))
-                block_baselines.append(
-                    {
-                        "block": blk_idx,
-                        "start_seed": start_seed,
-                        "games": len(base_records),
-                        "summary": summarize_records(base_records, profile),
-                    }
-                )
-                for arm in blk["arms"]:
-                    tag = arm["tag"]
-                    _, arm_records = extract_game_records(Path(arm["jsonl"]))
-                    if tag not in arms_by_tag:
-                        arms_by_tag[tag] = []
-                        arm_order.append(tag)
-                        arm_meta[tag] = (
-                            bool(arm.get("baseline_was_on", False)),
-                            arm.get("replaced_siblings") or (),
-                        )
-                    arms_by_tag[tag].append(
-                        {
-                            "block": blk_idx,
-                            "start_seed": start_seed,
-                            "baseline_records": base_records,
-                            "arm_records": arm_records,
-                        }
-                    )
-
-            baseline_summary = summarize_records(all_base_recs, profile)
-            for idx, tag in enumerate(arm_order):
-                was_on, replaced = arm_meta[tag]
-                results.append(
-                    evaluate_multi_block_arm(
-                        profile=profile,
-                        tag=tag,
-                        block_runs=arms_by_tag[tag],
-                        baseline_was_on=was_on,
-                        replaced_siblings=replaced,
-                        prince=prince_map.get(tag),
-                        bootstrap_samples=bootstrap_samples,
-                        bootstrap_seed=bootstrap_seed + idx * 100003,
-                    )
-                )
-            butterfly_bias = diagnose_butterfly_bias(
-                profile, results, block_baseline_records=block_base_pairs
             )
-        else:
-            base_header, base_records = extract_game_records(Path(manifest["baseline_jsonl"]))
-            build_info = base_header.get("build")
-            baseline_summary = summarize_records(base_records, profile)
-            for idx, arm in enumerate(manifest["arms"]):
-                _, arm_records = extract_game_records(Path(arm["jsonl"]))
-                results.append(
-                    evaluate_paired_arm(
-                        profile=profile,
-                        tag=arm["tag"],
-                        baseline_records=base_records,
-                        arm_records=arm_records,
-                        baseline_was_on=bool(arm.get("baseline_was_on", False)),
-                        replaced_siblings=arm.get("replaced_siblings") or (),
-                        prince=prince_map.get(arm["tag"]),
-                        bootstrap_samples=bootstrap_samples,
-                        bootstrap_seed=bootstrap_seed + idx * 100003,
-                    )
-                )
-            butterfly_bias = diagnose_butterfly_bias(profile, results)
+        butterfly_bias = diagnose_butterfly_bias(profile, results)
     elif mode == "paired-random":
         block_pairs = []
         all_recs: list[GameRecord] = []
