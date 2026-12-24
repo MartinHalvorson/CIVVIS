@@ -50,7 +50,7 @@ Z = 1.96
 #: log odds (400 Elo is 2.3): a week from the middle one, a level from the next
 #: and from its place on that ladder, a mod, a mod at one level, an aim.
 WEEK, STEP, OFF_STEP, MOD, MOD_LEVEL, AIM = 3.5, 2.9, 0.6, 2.9, 0.6, 1.2
-#: What our empire amounted to at turn 100, as `civs_page.progress` names it.
+#: What our empire amounted to at turn 100, as `game_progress` names it.
 ECONOMY = ("cities100", "science_ours100", "production100")
 #: How far apart a figure's weeks and kinds of game are thought to stand before
 #: one is read, in the figure's own spread from game to game.

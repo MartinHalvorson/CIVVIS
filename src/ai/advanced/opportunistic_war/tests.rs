@@ -476,3 +476,57 @@ fn a_guarded_prize_gives_way_to_the_next_one_that_can_be_reached_alive() {
     assert_eq!(pick(&[cut_off], 100.0), Err(None));
     assert_eq!(pick(&[], 100.0), Err(None));
 }
+
+/// A raid on player 1 declared on this turn, with the board still at peace.
+fn declared_raid(game: &Game) -> (AdvancedAi, RaidWar) {
+    let mut ai = AdvancedAi::new();
+    ai.enable_opportunistic_war();
+    ai.enable_raid_pillage_prizes();
+    let raid = RaidWar {
+        target: 1,
+        declared: game.turn,
+        value: RAID_WAR_MIN_VALUE,
+        settlers: 0,
+        builders: 0,
+        pillage_tiles: 6,
+    };
+    ai.raid_war = Some(raid.clone());
+    ai.major_war_since = Some(game.turn);
+    (ai, raid)
+}
+
+#[test]
+fn a_declaration_the_host_dropped_costs_no_stand_down() {
+    let mut game = pillage_raid_board();
+    let (mut ai, raid) = declared_raid(&game);
+    let plan = ai.assess(&game, 0);
+
+    // The turn it was sent the request may still be on its way.
+    ai.opportunistic_war_diplomacy(&mut game, 0, &plan);
+    assert_eq!(ai.raid_war, Some(raid), "the order is given its turn");
+
+    game.turn += 1;
+    ai.opportunistic_war_diplomacy(&mut game, 0, &plan);
+    assert!(ai.raid_war.is_none(), "a war that never began is let go");
+    assert!(ai.peace_until <= game.turn, "and nothing was signed");
+    assert!(
+        ai.raid_opportunity(&game, 0).is_some(),
+        "the same prizes can be asked for again"
+    );
+}
+
+#[test]
+fn a_raid_that_ended_in_peace_still_stands_down() {
+    let mut game = pillage_raid_board();
+    let (mut ai, _) = declared_raid(&game);
+    let plan = ai.assess(&game, 0);
+    game.turn += game.standard_duration(super::RAID_PEACE_EARLIEST);
+    ai.opportunistic_war_diplomacy(&mut game, 0, &plan);
+    assert!(ai.raid_war.is_none());
+    assert_eq!(
+        ai.peace_until,
+        game.turn + game.standard_duration(super::RAID_REPEAT_COOLDOWN),
+        "a real peace keeps its stand-down"
+    );
+    assert!(ai.raid_opportunity(&game, 0).is_none());
+}

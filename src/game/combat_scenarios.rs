@@ -5668,7 +5668,7 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
     assert!(g.city_can_strike(&g.cities[&cid]));
     let target = ring[0];
     g.spawn_unit("warrior", 1, target);
-    g.spawn_unit("trader", 2, target);
+    let trader = g.spawn_unit("trader", 2, target);
     let strike = Action::CityStrike { city: cid, target };
 
     let offered = |g: &Game| {
@@ -5676,6 +5676,9 @@ fn a_city_strike_refuses_a_plot_where_a_unit_we_are_at_peace_with_stands() {
             .into_iter()
             .any(|action| matches!(action, Action::CityStrike { target: to, .. } if to == target))
     };
+    assert!(offered(&g), "the shot is at the Warrior, not the Trader");
+    g.remove_unit(trader);
+    g.spawn_unit("warrior", 2, target);
     assert!(!offered(&g));
     assert_eq!(
         g.apply(0, &strike).unwrap_err(),
@@ -5939,6 +5942,8 @@ fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
         assert_eq!(row.civ, civ);
         let (mut game, center, _ring) = controlled_game(31_438);
         let city = game.found_city_for(0, center, None);
+        // A Janissary wants a city of two.
+        game.cities.get_mut(&city).unwrap().pop = 2;
         game.players[0].civ = civ.to_string();
         game.players[0].gold = 100_000.0;
         let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));
