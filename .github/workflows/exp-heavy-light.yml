@@ -31,18 +31,25 @@ jobs:
         run: |
           rustc -V; grep -m1 "model name" /proc/cpuinfo; T="$RUNNER_TEMP"; cp -r tools "$T/tools"; mkdir -p "$T/times"
           cargo fetch --locked
-          arm() {
-            level="$1"; export CARGO_PROFILE_CI_OPT_LEVEL="$level"; f="$T/peak.json"; rm -rf "$f" target
+          wrap() { printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=4 -Zallow-features= %s\n' "$2" > "$T/$1"; chmod +x "$T/$1"; }
+          wrap plain ""; wrap noub "-Zub-checks=no"; wrap inline "-Zub-checks=no -Zinline-mir=yes"
+          fast=(--config 'profile.ci.package."*".opt-level=3' --config 'profile.ci.package.civvis-rules.opt-level=3' --config 'profile.ci.package.civvis-foundation.opt-level=3')
+          arm() {  # name, level of our crate, wrapper, then cargo's settings
+            name="$1"; export CARGO_PROFILE_CI_OPT_LEVEL="$2" RUSTC_WORKSPACE_WRAPPER="$T/$3"; shift 3; f="$T/peak.json"; rm -rf "$f" target
             python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
-            start=$(date +%s); cargo test --profile ci --locked --lib --no-run > "$T/log" 2>&1 || { tail -20 "$T/log"; exit 1; }
+            start=$(date +%s); cargo test --profile ci --locked --lib --no-run "$@" > "$T/log" 2>&1 || { tail -20 "$T/log"; kill $w; return 0; }
             built=$(( $(date +%s) - start )); start=$(date +%s); code=0
-            RUSTC_BOOTSTRAP=1 cargo test --profile ci --locked --lib --no-fail-fast -- -Zunstable-options --report-time > "$T/times/opt$level.txt" 2>&1 || code=$?
+            bin=$(sed -n 's/.*Executable unittests src.lib.rs (\(.*\))/\1/p' "$T/log")
+            RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR="$PWD" timeout 700 "$bin" -Zunstable-options --report-time > "$T/times/$name.txt" 2>&1 || code=$?
             ran=$(( $(date +%s) - start )); kill $w || true
-            echo "ARM level $level: built in $built s, ran in $ran s, exit $code; $(grep '^test result' "$T/times/opt$level.txt"); $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
-            grep -E "FAILED|overflowed|SIGABRT|SIGSEGV" "$T/times/opt$level.txt" | head -20 | sed 's/^/ARM    /' || true
+            echo "ARM $name: built in $built s, ran in $ran s, exit $code; $(grep '^test result' "$T/times/$name.txt"); $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
+            grep -E "FAILED|overflowed|SIGABRT|SIGSEGV" "$T/times/$name.txt" | head -12 | sed 's/^/ARM    /' || true
           }
-          arm 0
-          arm 1
+          arm opt0-fastdeps 0 plain "${fast[@]}"
+          arm opt0-fastdeps-noub 0 noub "${fast[@]}"
+          arm opt0-fastdeps-noub-inline 0 inline "${fast[@]}"
+          arm opt1-now 1 plain
+          arm opt1-fastdeps-noub 1 noub "${fast[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
