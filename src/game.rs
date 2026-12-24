@@ -520,6 +520,7 @@ mod espionage;
 mod experience;
 /// Great People: points, offers, activation, patronage and effects. See
 /// `game/great_people.rs`.
+mod government_legacies;
 mod great_people;
 mod growth;
 mod hidden_future_tree;
@@ -575,6 +576,9 @@ mod leader_appeal;
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
+/// What China, Phoenicia, Sweden, Byzantium and Lincoln are given for what they
+/// build. See `game/leader_grants.rs`.
+mod leader_grants;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
@@ -9606,6 +9610,15 @@ pub struct Player {
     pub tier_one_government: Option<Name>,
     #[serde(default)]
     pub tier_one_legacy_unlocked: bool,
+    /// The same pair for the second and third tiers.
+    #[serde(default)]
+    pub tier_two_government: Option<Name>,
+    #[serde(default)]
+    pub tier_two_legacy_unlocked: bool,
+    #[serde(default)]
+    pub tier_three_government: Option<Name>,
+    #[serde(default)]
+    pub tier_three_legacy_unlocked: bool,
     /// The government that takes power when Anarchy ends.
     #[serde(default)]
     pub pending_government: Option<String>,
@@ -9874,6 +9887,10 @@ impl Player {
             past_governments: CowSet::new(),
             tier_one_government: None,
             tier_one_legacy_unlocked: false,
+            tier_two_government: None,
+            tier_two_legacy_unlocked: false,
+            tier_three_government: None,
+            tier_three_legacy_unlocked: false,
             pending_government: None,
             anarchy_turns: 0,
             policies: BTreeSet::new(),
@@ -17560,6 +17577,7 @@ impl Game {
             {
                 s -= power.fascism_combat_strength;
             }
+            s -= self.fascist_legacy_strength(u.owner);
             // GDR_ARMOR_DEFENSES requires the defender and a non-air
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
@@ -18126,21 +18144,6 @@ impl Game {
             .filter(|(owner, _)| !self.same_side(**owner, pid))
             .map(|(_, at)| *at)
             .min_by_key(|at| (self.wdist(from, *at), *at))
-    }
-
-    fn improvement_fortification_at(&self, pos: Pos) -> i32 {
-        let tile = &self.map.tiles[&pos];
-        if tile.pillaged {
-            return 0;
-        }
-        tile.improvement
-            .as_deref()
-            .and_then(|improvement| self.rules.improvements.get(improvement))
-            .and_then(|improvement| improvement.effects.get("grant_fortification"))
-            .copied()
-            .unwrap_or(0.0)
-            .round()
-            .clamp(0.0, 2.0) as i32
     }
 
     /// A height table sized to this map, for one visibility sweep.
