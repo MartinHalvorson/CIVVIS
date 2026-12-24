@@ -1,0 +1,78 @@
+name: exp-site-reads
+
+# Experiment (not for merge). Which files of the repository does each test
+# script of `beta/` open, counting the browsers and programs it starts? A pull
+# request that changes none of them cannot change the script's verdict. One
+# runner: every script by itself, as a push to `main` runs it, under strace.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-site-reads.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-site-reads-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/gene_screens/*-standard-continuous-*.json
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+      - run: command -v strace || (sudo apt-get update || true; sudo apt-get install -y strace)
+      - name: Every script under a tracer, two at a time
+        run: |
+          mkdir -p /tmp/t && git config core.fsmonitor false
+          one() {
+            n="$1"; s=$(date +%s.%N)
+            (cd beta && strace -f --seccomp-bpf -qq -y -s 4096 -e trace=open,openat,openat2,execve \
+              -o "/tmp/t/$n.trace" python3 "$n" > "/tmp/t/$n.out" 2>&1); c=$?
+            echo "$n $c $(echo "$(date +%s.%N) - $s" | bc)" >> /tmp/t/times
+          }
+          export -f one
+          (cd beta && ls test_*.py *_test.py | sort -u) | xargs -P 2 -I{} bash -c 'one {}'
+          sort -k3 -n -r /tmp/t/times
+      - name: What each opened
+        if: always()
+        run: |
+          cat > /tmp/read.py <<'P'
+          import collections, json, os, re, subprocess
+          root = os.getcwd()
+          tracked = set(subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0"))
+          dirs = {d for f in tracked for d in [f.rsplit("/", i)[0] for i in range(1, f.count("/") + 1)]}
+          out = {}
+          # The path the kernel resolved, printed by -y after the descriptor.
+          opened = re.compile(r'(?:open|openat|openat2)(?:\(.*\)| resumed>.*\)) = \d+<([^>]+)>')
+          for line in open("/tmp/t/times"):
+              name, code, took = line.split()
+              files, listed, git = set(), set(), 0
+              for l in open(f"/tmp/t/{name}.trace", errors="replace"):
+                  if "execve(" in l and re.search(r'execve\("[^"]*/git"', l) and "= 0" in l: git += 1
+                  m = opened.search(l)
+                  if not m or not m[1].startswith(root + "/"): continue
+                  p = m[1][len(root) + 1:]
+                  if p in tracked: files.add(p)
+                  elif p in dirs: listed.add(p)
+              out[name] = {"code": int(code), "s": float(took), "git": git, "files": sorted(files), "listed": sorted(listed)}
+          json.dump(out, open("/tmp/reads.json", "w"))
+          for n, r in sorted(out.items(), key=lambda x: -x[1]["s"]):
+              top = collections.Counter(f.split("/")[0] for f in r["files"])
+              eng = [f for f in r["files"] if f.startswith(("src/", "crates/"))]
+              print(f'{r["s"]:6.1f} s exit {r["code"]} git {r["git"]:3d} {n}: {dict(top.most_common())} engine {len(eng)} {eng[:6]} listed {[d for d in r["listed"] if d.split("/")[0] in ("src", "crates")][:4]}')
+          P
+          python3 /tmp/read.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reads
+          path: /tmp/reads.json
+          retention-days: 7
