@@ -715,12 +715,24 @@
   .rnd-civs .sci-row.is-head { align-items: end; padding: 0 0 6px; border-top: 0; }
   .rnd-civs .sci-set { grid-column: span 2; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .sci-set small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  .rnd-civs #civ-wide { --more: #7fb8f5; --fewer: #e8906a; --ink: #93a3b5; }
+  .rnd-civs #civ-wide .is-more { --ink: var(--more); }
+  .rnd-civs #civ-wide .is-fewer { --ink: var(--fewer); }
+  .rnd-civs #civ-wide .cul-key { white-space: nowrap; }
+  .rnd-civs .wide-bar { display: flex; grid-column: span 2; gap: 2px; min-width: 0; }
+  .rnd-civs .wide-bar span { min-width: 22px; height: 24px; border-radius: 3px; background: var(--ink); color: #0e141d; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+  .rnd-civs .wide-bar span:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
+  .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
+  .rnd-civs .wide-top span { grid-column: 2 / -1; }
+  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
   .rnd-civs .car-row.mod-row { grid-template-columns: 116px minmax(0, 1fr) 54px; gap: 4px 8px; padding: 5px 0; }
   .rnd-civs .car-row.mod-row .scr-name { grid-column: auto; font-size: 12px; font-weight: 400; }
   @media (max-width: 360px) { .rnd-civs .car-row.mod-row { grid-template-columns: 84px minmax(0, 1fr) 54px; } }
+  .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
   .rnd-civs .cul-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
@@ -1275,6 +1287,22 @@
             </p>
           </details>
         </section>
+        <!-- Its twin for cities, the lead that goes with the most Lv 8
+             Deity wins. An agent added it on 2026-12-24, when the batches
+             began to count them (`beta/cities_rules.py`): how many of the
+             rules that add cities win more, then the ones that add most. -->
+        <section class="res-section" id="civ-wide" aria-labelledby="civ-wide-title" hidden>
+          <h3 class="rank-title" id="civ-wide-title">Does adding cities win more?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-wide-says"></b> Self-play, by cities held at turn 100. The rules that <span class="cul-key is-more">win more</span> <span class="cul-key">show no clear change</span> <span class="cul-key is-fewer">win fewer</span></p>
+          <div id="civ-wide-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Each seat of a self-play game is dealt every rule of the AI on or off at random. A rule is told when its cities stand three standard errors from no change. <span id="civ-wide-over"></span>
+              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. A rule can win games by more than the cities it adds.
+            </p>
+          </details>
+        </section>
         <!-- What makes a modder's AI hard to beat. An agent added it on
              2026-12-24: ELO Rankings rate the AI mods, and nothing said what
              they do differently. A panel for each measure, the mods in one
@@ -1288,8 +1316,24 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Mods written by players, in every rival seat at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
+              Mods written by players, and CIVVIS AI fix, our own, in every rival seat at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones.
+            </p>
+          </details>
+        </section>
+        <!-- CIVVIS AI fix against the game's own AI on one map, build by
+             build. An agent added it on 2026-12-24: the mod is on the Steam
+             Workshop, and what its tests found stood only in the Workshop
+             notes (`beta/ai_mods.py`, `SIDE_BY_SIDE`). -->
+        <section class="res-section" id="civ-fix" aria-labelledby="civ-fix-title" hidden>
+          <h3 class="rank-title" id="civ-fix-title">How often did CIVVIS AI fix beat the original AI?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> The middle line marks half the wins. Bars show 95% ranges.</p>
+          <div id="civ-fix-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              Three of the five opponents use <a href="../../battle-civvis-ai-in-civ-6/">CIVVIS AI fix</a>, our Steam Workshop mod, and two use the original Firaxis AI. They swap places in the next game. The human slot runs on autoplay.
+              Each series uses different six-player Continents maps at Online speed. These small samples can&#8217;t rank builds or tell us how often a person would win. <span id="civ-fix-over"></span>
             </p>
           </details>
         </section>
@@ -2671,6 +2715,64 @@
       document.getElementById("civ-science").hidden = false;
     }
 
+    // ---- The rules by the cities they add: how many win more or fewer
+    // under two sets of victories (`counts[set][side]` is `[rules, more,
+    // fewer]`), then those that add the most, `[tag, words, cities, where,
+    // {set: [points, margin]}]`.
+    const wide = data.cities_rules;
+    if (wide && wide.counts && wide.rules) {
+      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
+      const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
+      const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
+      const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
+      const [adds, costs] = [wide.counts.off.adds, wide.counts.off.costs], most = wide.rules[0], part = adds[1] / adds[0];
+      document.getElementById("civ-wide-says").textContent = (part >= 0.75 ? "Mostly: " : part >= 0.5 ? "Often: " : "Not by itself: ")
+        + fmt(adds[1]) + " of the " + fmt(adds[0]) + " rules that add cities win more with the Diplomatic victory off" + (costs[0] ? ", and " + fmt(costs[1]) + " of the " + fmt(costs[0]) + " that cost cities" : "") + "."
+        + (looks(most[4].off) === "is-better" ? "" : " The one that adds the most does not.");
+      const head = el("div", "sci-row is-head");
+      head.append(el("span"), ...SETS.map(([, name]) => el("span", "sci-set", name)));
+      const tally = (side, name) => {
+        const row = el("div", "sci-row wide-row"), label = el("div", "scr-name", name);
+        label.append(el("small", "", plural(wide.counts.off[side][0], "rule", "rules")));
+        row.append(label);
+        for (const [set, title] of SETS) {
+          const [rules, more, fewer] = wide.counts[set][side], bar = el("div", "wide-bar");
+          for (const [count, look, said] of [[more, "is-more", "win more"], [rules - more - fewer, "", "show no clear change"], [fewer, "is-fewer", "win fewer"]]) {
+            if (!count) continue;
+            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), "that " + (side === "adds" ? "add" : "cost") + " cities " + said + ", " + title.replace(/^E/, "e") + ".");
+            piece.style.flexGrow = count;
+            bar.append(piece);
+          }
+          row.append(bar);
+        }
+        return row;
+      };
+      const both = wide.rules.flatMap((rule) => SETS.map(([set]) => rule[4][set]));
+      const low = Math.min(-0.5, ...both.map(([v, m]) => v - m)) - 0.3, high = Math.max(1, ...both.map(([v, m]) => v + m)) + 0.3;
+      const at = (v) => (100 * (v - low) / (high - low)) + "%";
+      const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
+      const top = el("div", "sci-row wide-top");
+      top.append(el("b", "", "The " + fmt(wide.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
+      document.getElementById("civ-wide-rows").replaceChildren(head, tally("adds", "Add cities"), ...(costs[0] ? [tally("costs", "Cost cities")] : []), top, ...wide.rules.map(([tag, words, cities, where, worth]) => {
+        const row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
+        name.append(el("small", "", signed(cities, 2) + " cities" + (WHERE[where] || "")));
+        row.append(name);
+        for (const [set, title] of SETS) {
+          const [points, margin] = worth[set], track = el("div", "scr-track " + looks(worth[set])), none = el("i"), range = el("u"), dot = el("em");
+          none.style.left = at(0);
+          range.style.setProperty("--from", at(points - margin));
+          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
+          dot.style.setProperty("--at", at(points));
+          track.append(none, range, dot);
+          row.append(tipped(track, signed(points, 1) + " points (" + signed(points - margin, 1) + " to " + signed(points + margin, 1) + ")", title + ". " + (words || named(tag) + ".")), el("span", "car-value", signed(points, 1)));
+        }
+        return row;
+      }));
+      document.getElementById("civ-wide-over").textContent = "Cities are read over " + plural(wide.read, "game", "games") + " and wins over " + fmt(wide.games) + " others"
+        + (wide.days && wide.days.length ? ", " + day(wide.days[0]) + " to " + day(wide.days[1]) : "") + ".";
+      document.getElementById("civ-wide").hidden = false;
+    }
+
     // ---- The games the filters pick, counted.
     document.getElementById("rnd-civ-part").hidden = false;
     const F = (name) => GAMES.fields.indexOf(name);
@@ -3364,6 +3466,32 @@
       }));
       document.getElementById("civ-culture-grid").replaceChildren(left, right);
       document.getElementById("civ-culture").hidden = false;
+    }
+
+    // ---- CIVVIS AI fix and Civilization VI's own AI on one map: the share
+    // of the games each `build` won, oldest first, over the scale of a share,
+    // so the middle line of the track is an even one.
+    const fixed = modded && modded.own;
+    if (fixed && (fixed.builds || []).length) {
+      const builds = fixed.builds.map((one) => ({ ...one, rate: 100 * one.won / one.games, range: rangeOf(100 * one.won / one.games, one.games) }));
+      const last = builds[builds.length - 1], of = (one) => (one.won === one.games ? "all " + one.games : one.won + " of " + one.games);
+      const label = last.build === "Development build" ? "The development build" : last.build;
+      document.getElementById("civ-fix-says").textContent = label + " won " + of(last) + " games in its autoplay test on Deity.";
+      document.getElementById("civ-fix-over").textContent = "To " + day(fixed.to) + ".";
+      const at = (v) => "calc(5px + (100% - 10px) * " + (v / 100).toFixed(4) + ")";
+      document.getElementById("civ-fix-rows").replaceChildren(...builds.map((one) => {
+        const [low, high] = one.range, row = el("div", "car-row mod-row fix-row" + (low > 50 ? " is-better" : high < 50 ? " is-worse" : ""));
+        const name = el("div", "scr-name", one.build), track = el("div", "scr-track"), range = el("u"), dot = el("em");
+        name.append(el("small", "", of(one) + " won"));
+        range.style.setProperty("--from", at(low));
+        range.style.setProperty("--wide", "calc((100% - 10px) * " + ((high - low) / 100).toFixed(4) + ")");
+        dot.style.setProperty("--at", at(one.rate));
+        track.append(el("i"), range, dot);
+        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + one.games + " games; Civilization VI\u2019s own AI won " + (one.games - one.won) + ".");
+        row.append(name, track, el("span", "car-value", Math.round(one.rate) + "%"));
+        return row;
+      }));
+      document.getElementById("civ-fix").hidden = false;
     }
 
     // ---- The Statue of Liberty, week by week: the games at the level

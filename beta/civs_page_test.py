@@ -114,6 +114,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
+        # The top lever is cities, a lead; the chart of what adding them does.
+        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a>', PAGE)
+        self.assertIn('id="civ-wide"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -648,18 +651,22 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page.ranks, "results", return_value=[{}]), \
                 mock.patch.object(civs_page, "game_rows", return_value=games), \
                 mock.patch.object(civs_page.science_rules, "science_rules", return_value={"games": 9}), \
+                mock.patch.object(civs_page.cities_rules, "cities_rules", return_value={"games": 8}), \
                 contextlib.redirect_stderr(io.StringIO()):
             record = civs_page.record(BETA.parent)
-        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"]), (tree, civs, games, {"games": 9}))
+        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"], record["cities_rules"]),
+                         (tree, civs, games, {"games": 9}, {"games": 8}))
         # What cannot be read costs the page that figure, never the publish.
         with mock.patch.object(civs_page.research_page, "build_orders_record", side_effect=ValueError("no ledger")), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=None), \
                 mock.patch.object(civs_page.ranks, "results", return_value=None), \
                 mock.patch.object(civs_page, "SELF_PLAY", pathlib.Path("no/such/file.json")), \
                 mock.patch.object(civs_page.science_rules, "science_rules", side_effect=ValueError("no reports")), \
+                mock.patch.object(civs_page.cities_rules, "cities_rules", side_effect=ValueError("no batch")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(civs_page.record(BETA.parent))
         self.assertIn("civs_page: the rules not sorted by science (no reports)", said.getvalue())
+        self.assertIn("civs_page: the rules not sorted by cities (no batch)", said.getvalue())
         self.assertIn("civs_page: no tree of build orders (no ledger)", said.getvalue())
         self.assertIn("civs_page: no self-play seats", said.getvalue())
 
@@ -1903,7 +1910,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead, not proof of cause.")
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: does adding cities win more?")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
@@ -1916,13 +1923,43 @@ class Drawn(unittest.TestCase):
             "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
             ["No mark clearly goes with more wins yet.", 0, 0])
 
+    def test_a_lead_is_set_against_games_of_as_many_cities(self):
+        """Until 2026-12-24 the list held no districts, which led it, and said
+        to start with cities. More cities bring more districts, so the answer
+        says what is left of the lead among games that held as many."""
+        def said(*lots):
+            record = levers_record()
+            fields = record["games"]["fields"] = [*record["games"]["fields"], *(name for name in ("districts100", "production100") if name not in record["games"]["fields"])]
+            mark = {"level": 8, "diplo": 1, "day": 10, "city2": -1, "city3": -1, "invaded": -1, "cities50": -1, "science100": -1, "founder": -1, "production100": -1,
+                    "rival_cities50": 4, "victories_on": 1, "victory": 1}
+            record["games"]["rows"] = [[{**mark, "won": int(i < won), "cities100": cities, "districts100": districts}.get(name, 0) for name in fields]
+                                       for cities, districts, games, won in lots for i in range(games)]
+            (self.stage / "even.html").write_text(civs_page.fill(PAGE, civs_page.split(record, PAGE)[0]), encoding="utf-8")
+            self.opened(1440, "even.html")
+            return json.loads(self.dev.evaluate("(() => { const a = document.querySelector('#civ-levers-list a');"
+                                                " return JSON.stringify([document.getElementById('civ-levers-say').textContent, a.getAttribute('href'), a.dataset.tipText]); })()"))
+        # Six cities or four, twelve districts win 30 points more.
+        say, href, tip = said((6, 12, 50, 20), (6, 11, 50, 5), (4, 14, 50, 20), (4, 6, 50, 5))
+        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 30 points more, 30 at the same number of cities, and lately 50% had them.")
+        self.assertEqual(href, "../unreviewed-gen-ai-charts/#civ-districts")
+        self.assertRegex(tip, r"^Twelve districts by turn 100: won 40% of 100 games; the rest, 10% of 100 games\. Among like games \+30, 95% range \+\d+ to \+\d+; 30 at the same number of cities\.")
+        # Eight cities win, and four do not, whatever stands in them.
+        say, _, tip = said((8, 12, 60, 30), (8, 6, 30, 15), (4, 12, 30, 0), (4, 6, 120, 0))
+        self.assertEqual(say, "Start with twelve districts by turn 100: games with them won 23 points more, no clear lead at the same number of cities, and lately 38% had them.")
+        self.assertIn("; no clear lead at the same number of cities.", tip)
+
     def test_a_lever_is_cut_where_its_chart_is(self):
-        """Each lever opens a chart of the page, and says the turn or the
-        count that chart's own sentence is cut at."""
-        marks = re.findall(r'\{ to: "([a-z0-9-]+)", name: "([^"]+)"', PAGE)
-        self.assertEqual(len(marks), 7)
+        """Each lever opens a chart, of this page or of Unreviewed, and says
+        the turn or the count that chart's own sentence is cut at."""
+        away = "../unreviewed-gen-ai-charts/#"
+        other = (BETA / "random.html").read_text(encoding="utf-8")
+        marks = re.findall(r'\{ to: "([^"]+)", name: "([^"]+)"', PAGE)
+        self.assertEqual(len(marks), 9)
         for place, _ in marks:
-            self.assertEqual(PAGE.count(f'id="{place}"'), 1, place)
+            self.assertEqual((other if place.startswith(away) else PAGE).count(f'id="{place.removeprefix(away)}"'), 1, place)
+        self.assertEqual([place for place, _ in marks if place.startswith(away)], [away + "civ-districts", away + "civ-spent"])
+        self.assertRegex(other, r"\bWEALTHY = 100\b")
+        self.assertIn('"With " + WEALTHY + " Production or more at turn 100, "', other)
         ends = PAGE[PAGE.index("const ENDS = {"):PAGE.index("const says = (city")]
         for name, cut in (("second city by turn 29", "Founded by turn 29"), ("third city by turn 41", "Founded by turn 41"),
                           ("No invasion by turn 75", "invaded by turn 75"), ("Five cities", "With five or more"),

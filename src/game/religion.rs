@@ -211,6 +211,13 @@ pub struct ObservedCityFaith {
     pub per_turn: f64,
 }
 
+/// How far a lost religious unit moves pressure, by theological combat or by
+/// condemnation: Civ VI's `RELIGION_SPREAD_RANGE_COMBAT_VICTORY` and
+/// `RELIGION_SPREAD_RANGE_UNIT_CAPTURE`. In 11 live games of 2026-12-23, 105
+/// kills each moved 250 in every seen city out to six tiles and none from
+/// seven.
+pub(super) const RELIGIOUS_COMBAT_RADIUS: i32 = 6;
+
 impl Game {
     /// What the host's banner showed of `religion` in city `cid`: its lifetime
     /// pressure and the lifetime pressure of every row together, the
@@ -1226,6 +1233,9 @@ impl Game {
     /// Successive host banners at Évora (9 HP Apostle, +129) and Skedsmo
     /// (72 HP Translator, +576) show that damage costs one pressure per
     /// point before the foreign bonus. It does not reduce eviction.
+    /// A Proselytizer's 50% adds to the Apostle's 25%: other religions kept a
+    /// quarter of their pressure after all 41 such spreads in 9 live games of
+    /// 2026-12-23, and the game's text says 75%.
     pub(crate) fn religious_spread_effect(&self, unit: &Unit, foreign: bool) -> (f64, f64) {
         let damage = 100 - unit.hp.clamp(0, 100);
         let base = self.rules.units[unit.kind].religious_spread;
@@ -1245,7 +1255,7 @@ impl Game {
             _ => 0.0,
         };
         let promoted = self.promotion_effect(unit, crate::name!("rival_pressure_removed_pct"));
-        (pressure, eviction.max(promoted / 100.0))
+        (pressure, (eviction + promoted / 100.0).min(1.0))
     }
 
     pub(super) fn theological_strength(&self, unit: &Unit) -> f64 {
@@ -1510,6 +1520,13 @@ impl Game {
             && self.can_pay_melee_entry(uid, target)
     }
 
+    /// Whether this kind of unit may open a theological fight. Missionaries and
+    /// Gurus can only be struck ("Only Apostles and Inquisitors may initiate
+    /// theological combat", Civilopedia).
+    pub(super) fn starts_theological_combat(kind: Name) -> bool {
+        matches!(kind.as_str(), "apostle" | "inquisitor")
+    }
+
     pub(super) fn do_theological_attack(
         &mut self,
         pid: usize,
@@ -1517,8 +1534,7 @@ impl Game {
         target: Pos,
     ) -> Result<(), String> {
         let attacker = self.own_unit(pid, uid)?;
-        if !matches!(attacker.kind.as_str(), "apostle" | "inquisitor") || attacker.moves_left <= 0.0
-        {
+        if !Self::starts_theological_combat(attacker.kind) || attacker.moves_left <= 0.0 {
             return Err("unit cannot initiate theological combat".into());
         }
         if self.wdist(attacker.pos, target) != 1 {
@@ -1579,7 +1595,7 @@ impl Game {
                 Some((&attacker_religion, attacker.owner)),
                 &defender_religion,
                 target,
-                10,
+                RELIGIOUS_COMBAT_RADIUS,
                 250.0,
             );
         }
@@ -1593,7 +1609,7 @@ impl Game {
                 Some((&defender_religion, defender.owner)),
                 &attacker_religion,
                 attacker.pos,
-                10,
+                RELIGIOUS_COMBAT_RADIUS,
                 250.0,
             );
         }

@@ -2,7 +2,7 @@
 
 The rival seats of a game can play a modder's AI in place of Firaxis's
 (`tools/civ6_control/rival_mods.py`), and the ELO Leaderboard rates the four
-best. This says what each does differently: six measures of the game CIVVIS
+best. This says what each, and our own CIVVIS AI fix, does differently: six measures of the game CIVVIS
 then has, each the mod's games less those against Firaxis's own AI.
 
 ⭐ WHY (2026-12-24). The games against mods were rated and drawn nowhere else,
@@ -23,6 +23,24 @@ import statistics
 #: military strength and the most technologies a rival had. Rivals are those
 #: CIVVIS had met.
 MEASURES = ("won", "eliminated", "invaded", "cities", "army", "techs")
+
+#: CIVVIS AI fix, our own mod on the Steam Workshop, stands beside the rated
+#: ones, and its published builds and the trial builds of a checkout as one
+#: (`rival_mods.OWN_NAME`, `TRIAL_NAME`).
+OWN, OWN_NAME = "civvis-ai-fix", "CIVVIS AI fix"
+OWN_BUILDS = (OWN, "civvis-ai-fix-trial")
+
+#: Its games against Civilization VI's own AI on one map, build by build,
+#: oldest first: the games, and those an opponent playing the mod won. An
+#: opponent on Firaxis's AI won the rest. No ledger holds these games
+#: (`tools/civ6_ai_fix_bench.py` plays them). The comparisons are recorded
+#: in `docs/CIV6_WORKSHOP.md`. Add a build here when its series is written there.
+SIDE_BY_SIDE = {"to": "2026-12-24", "builds": [
+    {"build": "Version 4", "games": 20, "won": 10},
+    {"build": "Development build", "games": 20, "won": 16},
+    {"build": "Version 6", "games": 6, "won": 6},
+    {"build": "Version 7", "games": 6, "won": 6},
+]}
 
 #: The fewest games on either side of a measure for a gap to be told.
 FEWEST = 10

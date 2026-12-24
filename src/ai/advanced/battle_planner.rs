@@ -303,6 +303,17 @@ const WALL_ANCHOR_FORCE_RADIUS: i32 = 4;
 /// `battle-planner-2`: how close a visible hostile land soldier must stand to
 /// a friendly walled city to count as approaching or besieging it.
 const WALL_BESIEGER_APPROACH_RADIUS: i32 = 8;
+/// `battle-planner-2`: outer defense HP at or below which a walled city's
+/// breach is imminent (or already open), shifting one melee defender onto the
+/// best enemy capture approach tile.
+const WALL_BREACH_IMMINENT_HP: i32 = 40;
+/// `battle-planner-2`: fractional threshold denominator (`wall_hp * 3 <=
+/// max_wall_hp`) for higher wall tiers whose breach is imminent before outer
+/// defense HP drops all the way to `WALL_BREACH_IMMINENT_HP`.
+const WALL_BREACH_IMMINENT_RATIO_DEN: i32 = 3;
+/// `battle-planner-2`: maximum distance from a walled city for a visible
+/// hostile melee capturer to trigger breach ring-blocking.
+const WALL_BREACH_CAPTURER_RADIUS: i32 = 5;
 
 /// Effective combat threat of a unit for kill/damage prioritization: uses the
 /// strongest of its defending melee strength, ranged attack strength, and
@@ -4551,6 +4562,24 @@ impl AdvancedAi {
         contacts
     }
 
+    /// Whether a walled city's outer defense HP is dropping toward 0 (breach
+    /// imminent) — or has just been breached when `defend-force-holds-the-city-2`
+    /// is off — so a melee capture is threatened on the next turn. When
+    /// `defend-force-holds-the-city-2` is on, broken-wall cities (`wall_hp == 0`)
+    /// stay owned by that hold system instead.
+    fn wall_breach_imminent(&self, g: &Game, city: &crate::game::City) -> bool {
+        let max_wall_hp = g.city_max_wall_hp(city).max(city.wall_hp);
+        if max_wall_hp <= 0 {
+            return false;
+        }
+        if city.wall_hp <= 0 {
+            return !self.defend_force_holds_the_city_2;
+        }
+        let wall_thin = city.wall_hp <= WALL_BREACH_IMMINENT_HP
+            || city.wall_hp.saturating_mul(WALL_BREACH_IMMINENT_RATIO_DEN) <= max_wall_hp;
+        (city.wall_hp <= 25 && city.hp <= 170) || (wall_thin && city.hp <= 150)
+    }
+
     /// Friendly walled city a land force should anchor around when
     /// `defensive_formation_anchor` is `None` (arena sieges like `the_storming`
     /// and `the_relief`, or game forces defending a threatened walled city
@@ -4584,8 +4613,10 @@ impl AdvancedAi {
         g.cities
             .values()
             .filter(|city| {
+                let walled_for_anchor = city.wall_hp > 0
+                    || (!self.defend_force_holds_the_city_2 && g.city_max_wall_hp(city) > 0);
                 city.owner == pid
-                    && city.wall_hp > 0
+                    && walled_for_anchor
                     && g.wdist(group.anchor, city.pos) <= WALL_ANCHOR_FORCE_RADIUS
                     && g.units.values().any(|enemy| {
                         let spec = &g.rules.units[enemy.kind];
@@ -4599,7 +4630,7 @@ impl AdvancedAi {
                             && g.wdist(enemy.pos, city.pos) <= WALL_BESIEGER_APPROACH_RADIUS
                     })
             })
-            .min_by_key(|city| (g.wdist(group.anchor, city.pos), city.id))
+            .min_by_key(|city| (city.wall_hp <= 0, g.wdist(group.anchor, city.pos), city.id))
             .map(|city| city.pos)
     }
 
@@ -4607,36 +4638,50 @@ impl AdvancedAi {
     /// a shooter takes an empty City Center first (zero danger, full
     /// wall-supported fire), and remaining shooters, front units, and support
     /// hold the sheltered ring behind and beside the city rather than sallying
-    /// onto open ground in front of the walls.
+    /// onto open ground in front of the walls. When outer defense HP drops
+    /// toward zero (breach imminent) and hostile melee capturers are within
+    /// approach reach, shift one melee defender onto the best survivable enemy
+    /// capture approach tile on ring 1 so besieging melee units cannot walk
+    /// straight into the breached city on the next turn.
     #[allow(clippy::too_many_arguments)]
     fn walled_garrison_slots(
+        &self,
         g: &Game,
         pid: usize,
         group: &ForceGroup,
         city_pos: Pos,
         pool: &BTreeSet<Pos>,
         by_role: &BTreeMap<SlotRole, Vec<u32>>,
+        field: &mut DangerField,
         slots: &mut Vec<Slot>,
         taken: &mut BTreeSet<Pos>,
     ) {
         let on_post =
             |tile| g.wdist(tile, city_pos) <= super::defenders_hold_the_walls::WALL_DEFENDER_REACH;
-        let besiegers: Vec<Pos> = g
-            .units
-            .values()
-            .filter(|enemy| {
-                let spec = &g.rules.units[enemy.kind];
-                enemy.owner != pid
-                    && Some(enemy.owner) != g.barb_pid
-                    && enemy.hp > 0
-                    && g.is_at_war(pid, enemy.owner)
-                    && spec.class == "military"
-                    && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
-                    && g.unit_visible_to(enemy.id, pid)
-                    && g.wdist(enemy.pos, city_pos) <= WALL_BESIEGER_APPROACH_RADIUS
-            })
-            .map(|enemy| enemy.pos)
-            .collect();
+        let mut besiegers: Vec<Pos> = Vec::new();
+        let mut capturers: Vec<Pos> = Vec::new();
+        for enemy in g.units.values() {
+            let spec = &g.rules.units[enemy.kind];
+            if enemy.owner != pid
+                && Some(enemy.owner) != g.barb_pid
+                && enemy.hp > 0
+                && g.is_at_war(pid, enemy.owner)
+                && spec.class == "military"
+                && !matches!(spec.domain.as_deref(), Some("sea" | "air"))
+                && g.unit_visible_to(enemy.id, pid)
+                && g.wdist(enemy.pos, city_pos) <= WALL_BESIEGER_APPROACH_RADIUS
+            {
+                besiegers.push(enemy.pos);
+                if spec.is_melee_capable()
+                    && g.wdist(enemy.pos, city_pos) <= WALL_BREACH_CAPTURER_RADIUS
+                {
+                    capturers.push(enemy.pos);
+                }
+            }
+        }
+        let breach_imminent = g
+            .city_at(city_pos)
+            .is_some_and(|cid| self.wall_breach_imminent(g, &g.cities[&cid]));
         let threat_dist = |tile: Pos| -> i32 {
             besiegers
                 .iter()
@@ -4729,50 +4774,124 @@ impl AdvancedAi {
         }
 
         if n_front > 0 {
-            let mut candidates: Vec<(u8, f64, i32, Pos)> = pool
-                .iter()
-                .copied()
-                .filter(|tile| on_post(*tile) && !taken.contains(tile))
-                .filter_map(|tile| {
-                    let city_dist = g.wdist(tile, city_pos);
-                    if city_dist == 0 {
-                        if !city_unoccupied || n_shooter > 0 {
-                            return None;
-                        }
-                        return Some((0, 0.0, 0, tile));
-                    }
-                    let is_sheltered = sheltered(tile);
-                    let tier = if city_dist == 1 && is_sheltered {
-                        1
-                    } else if city_dist == 2 && is_sheltered {
-                        2
-                    } else if city_dist == 1 {
-                        3
-                    } else {
-                        return None;
-                    };
-                    let mut score = g.tile_defense_bonus(tile);
-                    if let Some(facing) = nearest_besieger(tile) {
-                        if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
-                            score += RIVER_SLOT_BONUS;
-                        }
-                    }
-                    Some((tier, score, g.wdist(tile, group.anchor), tile))
-                })
-                .collect();
-            candidates.sort_by_shared(|a, b| {
-                a.0.cmp(&b.0)
-                    .then_with(|| b.1.total_cmp(&a.1))
-                    .then_with(|| a.2.cmp(&b.2))
-                    .then_with(|| a.3.cmp(&b.3))
-            });
-            for (_, _, _, tile) in candidates.into_iter().take(n_front) {
-                taken.insert(tile);
+            let mut remaining_front = n_front;
+            if city_unoccupied
+                && n_shooter == 0
+                && pool.contains(&city_pos)
+                && !taken.contains(&city_pos)
+            {
+                taken.insert(city_pos);
                 slots.push(Slot {
                     role: SlotRole::Front,
-                    tile,
-                    depth: g.wdist(tile, city_pos),
+                    tile: city_pos,
+                    depth: 0,
                 });
+                remaining_front -= 1;
+            }
+            if breach_imminent && !capturers.is_empty() && remaining_front > 0 {
+                let front_units = &by_role[&SlotRole::Front];
+                let mut blockers: Vec<(usize, f64, i32, i32, Pos)> = pool
+                    .iter()
+                    .copied()
+                    .filter(|tile| g.wdist(*tile, city_pos) == 1 && !taken.contains(tile))
+                    .filter_map(|tile| {
+                        let blocked = capturers
+                            .iter()
+                            .filter(|&&c| g.wdist(tile, c) < g.wdist(city_pos, c))
+                            .count();
+                        if blocked == 0 {
+                            return None;
+                        }
+                        let survivable = front_units.iter().any(|&uid| {
+                            let hp = f64::from(g.units[&uid].hp);
+                            field.danger(tile, uid) < hp
+                                && (!self.slots_survive_the_roll
+                                    || field.upper_danger(tile, uid) < hp)
+                        });
+                        if !survivable {
+                            return None;
+                        }
+                        let direct_entry_blocked = capturers
+                            .iter()
+                            .filter(|&&c| g.wdist(city_pos, c) == 2 && g.wdist(tile, c) == 1)
+                            .count();
+                        let cap_sum: i32 = capturers.iter().map(|c| g.wdist(tile, *c)).sum();
+                        let mut score = g.tile_defense_bonus(tile) + (blocked as f64) * 2.0;
+                        if let Some(facing) = capturers
+                            .iter()
+                            .copied()
+                            .min_by_key(|pos| (g.wdist(tile, *pos), *pos))
+                        {
+                            if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
+                                score += RIVER_SLOT_BONUS;
+                            }
+                        }
+                        Some((
+                            direct_entry_blocked,
+                            score,
+                            cap_sum,
+                            g.wdist(tile, group.anchor),
+                            tile,
+                        ))
+                    })
+                    .collect();
+                blockers.sort_by_shared(|a, b| {
+                    b.0.cmp(&a.0)
+                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| a.2.cmp(&b.2))
+                        .then_with(|| a.3.cmp(&b.3))
+                        .then_with(|| a.4.cmp(&b.4))
+                });
+                if let Some((_, _, _, _, blocker_tile)) = blockers.into_iter().next() {
+                    taken.insert(blocker_tile);
+                    slots.push(Slot {
+                        role: SlotRole::Front,
+                        tile: blocker_tile,
+                        depth: 1,
+                    });
+                    remaining_front -= 1;
+                }
+            }
+            if remaining_front > 0 {
+                let mut candidates: Vec<(u8, f64, i32, Pos)> = pool
+                    .iter()
+                    .copied()
+                    .filter(|tile| on_post(*tile) && !taken.contains(tile) && *tile != city_pos)
+                    .filter_map(|tile| {
+                        let city_dist = g.wdist(tile, city_pos);
+                        let is_sheltered = sheltered(tile);
+                        let tier = if city_dist == 1 && is_sheltered {
+                            1
+                        } else if city_dist == 2 && is_sheltered {
+                            2
+                        } else if city_dist == 1 {
+                            3
+                        } else {
+                            return None;
+                        };
+                        let mut score = g.tile_defense_bonus(tile);
+                        if let Some(facing) = nearest_besieger(tile) {
+                            if g.wdist(tile, facing) == 1 && g.map.has_river_edge(tile, facing) {
+                                score += RIVER_SLOT_BONUS;
+                            }
+                        }
+                        Some((tier, score, g.wdist(tile, group.anchor), tile))
+                    })
+                    .collect();
+                candidates.sort_by_shared(|a, b| {
+                    a.0.cmp(&b.0)
+                        .then_with(|| b.1.total_cmp(&a.1))
+                        .then_with(|| a.2.cmp(&b.2))
+                        .then_with(|| a.3.cmp(&b.3))
+                });
+                for (_, _, _, tile) in candidates.into_iter().take(remaining_front) {
+                    taken.insert(tile);
+                    slots.push(Slot {
+                        role: SlotRole::Front,
+                        tile,
+                        depth: g.wdist(tile, city_pos),
+                    });
+                }
             }
         }
 
@@ -4864,6 +4983,95 @@ impl AdvancedAi {
         (rear - (pace + BODY_PACE_SLACK), pace)
     }
 
+    /// Clean route-step advance goal for a trailing straggler more than
+    /// `PACE_STRAGGLER_GAP` hexes behind the vanguard median: traces the
+    /// turn-0 A* route toward the vanguard rally point (routing cleanly around
+    /// mountains, lakes, and peninsulas rather than stalling on straight-line
+    /// hex distance or going unplaced when frontline slots fill up).
+    fn straggler_rally_goal(
+        &self,
+        g: &Game,
+        field: &mut DangerField,
+        uid: u32,
+        rally_point: Pos,
+        target: Pos,
+        reserved: &BTreeSet<Pos>,
+    ) -> Option<Pos> {
+        let unit = g.units.get(&uid)?;
+        let hp = f64::from(unit.hp);
+        let roll = self.slots_survive_the_roll;
+        let dry_ok = |tile: Pos| -> bool {
+            g.is_embarked(unit)
+                || g.rules.units[unit.kind].domain.as_deref() == Some("sea")
+                || g.map.get(tile).is_some_and(|t| !g.rules.is_water(t))
+        };
+        let safe = |tile: Pos, field: &mut DangerField| -> bool {
+            field.danger(tile, uid) < hp && (!roll || field.upper_danger(tile, uid) < hp)
+        };
+        let goal = if g.wdist(unit.pos, rally_point) > 1 {
+            rally_point
+        } else {
+            target
+        };
+        let reachable = g.reachable(uid);
+        let preview_dest = if g.unit_ids_at(goal).is_empty()
+            && g.map
+                .get(goal)
+                .is_some_and(|_| dry_ok(goal) && g.unit_can_traverse(uid, goal))
+        {
+            Some(goal)
+        } else {
+            g.nbrs(goal)
+                .into_iter()
+                .filter(|&tile| {
+                    tile != unit.pos
+                        && dry_ok(tile)
+                        && g.unit_can_traverse(uid, tile)
+                        && g.unit_ids_at(tile).is_empty()
+                })
+                .min_by_key(|&tile| (g.wdist(unit.pos, tile), tile))
+        };
+        if let Some(dest) = preview_dest {
+            if let Some(walk) = g.route_preview(uid, dest) {
+                let mut best: Option<Pos> = None;
+                for (step, turn) in walk {
+                    if turn > 0 {
+                        break;
+                    }
+                    if !dry_ok(step) || !safe(step, field) {
+                        break;
+                    }
+                    if !reserved.contains(&step) && reachable.contains(&step) {
+                        best = Some(step);
+                    }
+                }
+                if best.is_some() {
+                    return best;
+                }
+            }
+        }
+        for anchor in [goal, target] {
+            if let Some(step) = g
+                .route_step(uid, anchor, 1)
+                .or_else(|| g.route_step(uid, anchor, 2))
+            {
+                if dry_ok(step)
+                    && safe(step, field)
+                    && !reserved.contains(&step)
+                    && reachable.contains(&step)
+                {
+                    return Some(step);
+                }
+            }
+        }
+        if let Some(step) = g.pass_through_destination(uid, goal, 1) {
+            if dry_ok(step) && safe(step, field) && !reserved.contains(&step) {
+                return Some(step);
+            }
+        }
+        None
+    }
+
     /// The positions plan for one force, before anything moves: the slots,
     /// the assignment and the pace floor. `None` when the force is not one
     /// the plan places — not advancing or engaging, a force of one, or no
@@ -4889,8 +5097,13 @@ impl AdvancedAi {
         let defense_anchor = explicit_defense.or(walled_fallback);
         let walled_garrison = defense_anchor.filter(|&anchor| {
             group.local_strength_ratio < WALL_DEFENSE_RATIO_CEILING
-                && g.city_at(anchor)
-                    .is_some_and(|cid| g.cities[&cid].owner == pid && g.cities[&cid].wall_hp > 0)
+                && g.city_at(anchor).is_some_and(|cid| {
+                    let city = &g.cities[&cid];
+                    city.owner == pid
+                        && (city.wall_hp > 0
+                            || (!self.defend_force_holds_the_city_2
+                                && g.city_max_wall_hp(city) > 0))
+                })
         });
         let target = defense_anchor.unwrap_or(match group.posture {
             ForcePosture::Engage => group.focus_target.unwrap_or(group.objective),
@@ -4929,9 +5142,35 @@ impl AdvancedAi {
         let in_contact = !Self::contacts(g, pid, &members, CONTACT_RANGE).is_empty();
 
         // Who wants what. A wounded unit on a board that heals wants a heal
-        // slot whatever its role.
+        // slot whatever its role. Trailing stragglers more than
+        // `PACE_STRAGGLER_GAP` hexes behind the group median (not wounded and
+        // not in local contact) receive clean route-step rally goals toward
+        // the vanguard rally point rather than competing for distant frontline
+        // slots or stalling on straight-line hex distance.
+        let (straggler_cutoff, rally_point) = if walled_garrison.is_none() && members.len() >= 2 {
+            let mut all_dists: Vec<i32> = members
+                .iter()
+                .map(|uid| g.wdist(g.units[uid].pos, target))
+                .collect();
+            all_dists.sort_unstable();
+            let median_dist = all_dists[(all_dists.len() - 1) / 2];
+            let cutoff = median_dist + PACE_STRAGGLER_GAP;
+            let rally = members
+                .iter()
+                .copied()
+                .filter(|uid| g.wdist(g.units[uid].pos, target) <= cutoff)
+                .min_by_key(|uid| {
+                    let d = g.wdist(g.units[uid].pos, target);
+                    ((d - median_dist).abs(), d, *uid)
+                })
+                .map(|uid| g.units[&uid].pos);
+            (Some(cutoff), rally)
+        } else {
+            (None, None)
+        };
         let mut wounded: Vec<u32> = Vec::new();
         let mut by_role: BTreeMap<SlotRole, Vec<u32>> = BTreeMap::new();
+        let mut rally_stragglers: Vec<(u32, SlotRole)> = Vec::new();
         for uid in &members {
             let unit = &g.units[uid];
             if heals && unit.hp < HEAL_SLOT_HP && !self.falling_city_calls(g, pid, *uid) {
@@ -4939,7 +5178,18 @@ impl AdvancedAi {
                 continue;
             }
             if let Some(role) = Self::slot_role(g, *uid, city_objective) {
-                by_role.entry(role).or_default().push(*uid);
+                let is_straggler = straggler_cutoff.is_some_and(|cutoff| {
+                    rally_point.is_some()
+                        && g.wdist(unit.pos, target) > cutoff
+                        && !contacts
+                            .iter()
+                            .any(|contact| g.wdist(unit.pos, contact.pos) <= CONTACT_BAND)
+                });
+                if is_straggler {
+                    rally_stragglers.push((*uid, role));
+                } else {
+                    by_role.entry(role).or_default().push(*uid);
+                }
             }
         }
 
@@ -4998,8 +5248,8 @@ impl AdvancedAi {
         let mut taken: BTreeSet<Pos> = BTreeSet::new();
 
         if let Some(city_pos) = walled_garrison {
-            Self::walled_garrison_slots(
-                g, pid, group, city_pos, &pool, &by_role, &mut slots, &mut taken,
+            self.walled_garrison_slots(
+                g, pid, group, city_pos, &pool, &by_role, field, &mut slots, &mut taken,
             );
         } else {
             // Front slots: at depth one, on our side, the best ground first.
@@ -5255,6 +5505,26 @@ impl AdvancedAi {
                     role: Some(slot.role),
                     depth: slot.depth,
                 });
+            }
+        }
+        // Trailing stragglers (> `PACE_STRAGGLER_GAP` hexes behind the vanguard
+        // median) march along clean A* route steps toward the vanguard rally
+        // point rather than stalling or dithering.
+        if let Some(rally_pos) = rally_point {
+            rally_stragglers
+                .sort_by_key_shared(|(uid, _)| (g.wdist(g.units[uid].pos, rally_pos), *uid));
+            for (uid, role) in rally_stragglers {
+                if let Some(goal) =
+                    self.straggler_rally_goal(g, field, uid, rally_pos, target, &reserved)
+                {
+                    reserved.insert(goal);
+                    placements.push(Placement {
+                        unit: uid,
+                        tile: goal,
+                        role: Some(role),
+                        depth: g.wdist(g.units[&uid].pos, target),
+                    });
+                }
             }
         }
         placements

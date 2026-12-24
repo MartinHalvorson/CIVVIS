@@ -2296,6 +2296,24 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## Closed: what a spread and a theological kill do to a city
+
+Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
+turn before against the turn after, less its normal pressure for the turn.
+
+| Event | Host | Cases | CIVVIS had |
+|---|---|---|---|
+| A theological kill, each city within 6 tiles | +250 winner, -250 loser | 105 | the same, to 10 tiles |
+| ... and from 7 tiles | nothing | | +250 and -250 to 10 |
+| Missionary's spread | +200, other religions keep 90% | 254 | the same |
+| Apostle's spread | +220, others keep 75% | 181 | the same |
+| ... with Translator, abroad | +660 | 38 | the same |
+| ... with Proselytizer | +220, others keep 25% | 41 | others kept 50% |
+
+Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
+adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
+are not reduced by any of them.
+
 ## Resolved: resource placement follows the shipped weights
 
 `Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.
@@ -4955,6 +4973,28 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Appeal for Australia and Brazil (2026-12-23)
+
+Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
+-1. In the logged Pedro game (`civvis-t12-20261222T201927Z`) every fully seen
+plot beside Rainforest that Brazil owned read 2 more for each such tile, on his
+land and off it, two readings aside. A Rainforest he did not own added
+nothing. So the row follows the owner of the Rainforest, not of the plot judged.
+
+The same game shows the 20% refund on Great People: 24 of 30, 48 of 60 and 96 of
+120 points were taken. A Great Person patronized at 260.3 of 330 left 66.3, so
+the refund is a share of the whole price there too.
+
+Australia's Campus, Commercial Hub, Holy Site and Theater Square earn 1 at Appeal
+2 and 3 at Appeal 4, and a coastal city has 3 more Housing. We have no logged
+Australian game; the amounts are the shipped rows. That an adjacency card doubles
+the Appeal line is read from the game's text, which files it with the adjacency
+lines, and is not confirmed by a host reading.
+
+Not covered: the settlement scan does not count Appeal when it rates a site for
+Australia, and Australia's Production from being attacked or liberating a city is
+still missing.
+
 ## Kongo's and Poland's own traits (2026-12-23)
 
 `src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
@@ -5007,6 +5047,21 @@ Korea's Farms and Mines beside a Seowon follow the shipped rows. No Korean game 
 among these; `korea-mines-beside-the-seowon` records that the live host pays them.
 
 Builders price the same rows, except Korea's, which that gene already prices.
+
+## The Maori's woods (2026-12-23)
+
+`TRAIT_CIVILIZATION_MAORI_MANA` pays Woods and Rainforest with no improvement 1
+Production, 1 more from Mercantilism and 2 more from Conservation. Nothing here
+paid it. In the logged Maori game (`civvis-t12-20261222T142711Z`, every fourth
+turn) all 161 readings of such a plot match with the rule. So do 203 of Lumber
+Mills, and 14 of pillaged ones, which the host pays as plain Woods: a pillaged
+improvement is still an improvement.
+
+A Builder is charged what the wood would stop paying, so a Lumber Mill or a Mine
+on it has to earn more than it takes away.
+
+Two more rows follow the shipped data without a reading behind them: Fishing
+Boats pay 1 Food more, and the Maori cannot harvest a resource.
 
 ## A unique improvement is priced at what its tile will pay (2026-12-23)
 

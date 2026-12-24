@@ -446,11 +446,13 @@ Unreviewed Gen AI Charts draws it (`data/research/simulated_levels.json`).
 **The seat must vote.** An agent with a victory of its own that is not
 Diplomacy sits out every World Congress session unless
 `AdvancedAi::enable_tournament_ballots` is called. `gene_screen` calls it, and
-`--one-seat` does since 2026-12-23. The tables rated above it do not: there
-HolyRoller, MoonshotMaven, TouristTrap and SiegeTheDay never vote, where
-Civilization VI makes every player vote on every proposal. The first count of
-this table was made with such a seat, and gave Deity 4% with every victory
-allowed.
+since 2026-12-24 `strategies::build_named` does for every agent of the roster
+but the scripted and frozen ones, so rated tables and the website seat agents
+that vote (operator: "yes"). In every table rated before that, HolyRoller,
+MoonshotMaven, TouristTrap and SiegeTheDay never voted, where Civilization VI
+makes every player vote on every proposal: a rating from before and one from
+after are of different games. The first count of this table was made with a
+seat that did not vote, and gave Deity 4% with every victory allowed.
 
 **Elo over time.** Every published fit is a point in
 `data/strategy_elo_history.json` (`tools/strategy_elo_history.py`: the

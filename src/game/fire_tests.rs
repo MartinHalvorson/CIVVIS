@@ -116,6 +116,11 @@ fn a_fire_burns_two_turns_lies_burnt_four_and_regrows_richer() {
 #[test]
 fn a_fire_spreads_into_its_own_feature_about_half_the_time() {
     let mut game = quiet_game();
+    // Nobody on the board: neither seat has founded, so a fire that took its
+    // one Settler would put it out of the game and end this one.
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
     let mut taken = Vec::new();
     let mut centres = Vec::new();
     for _ in 0..12 {

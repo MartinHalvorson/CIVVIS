@@ -1275,7 +1275,14 @@ impl BasicAi {
                 grown,
                 in_window,
             } = self.settler_gates(g, pid, city_pop, n_cities, settlers);
-            if room && none_in_flight && grown && in_window {
+            let due = room && none_in_flight && grown && in_window;
+            if due && !self.city_trains_settlers(g, pid, cid) {
+                think!(self.journal, Cities, Detail,
+                       "No settler: {} cannot train one", g.cities[&cid].name;
+                       "a policy card or the host's own menu refuses it; {n_cities} cities \
+                        against a target of {:.1}, and the city builds something else",
+                       self.w.city_target);
+            } else if due {
                 let practical = self.has_practical_settle_site(g, pid);
                 if practical && self.settler_seat_admits(cid, settlers) {
                     return Some(Item::Unit {

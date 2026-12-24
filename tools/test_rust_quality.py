@@ -237,6 +237,24 @@ class QualityHelpersTests(unittest.TestCase):
                     "src/ai.rs",
                 ],
             )
+            (repo / "crates/civvis-foundation/src").mkdir(parents=True)
+            with patch.object(quality, "run", return_value=completed) as ws_run:
+                failures, skipped = quality.rustfmt(
+                    repo, [Path("crates/civvis-foundation/src/lib.rs")], {}
+                )
+            self.assertEqual((failures, skipped), ([], []))
+            self.assertEqual(
+                ws_run.call_args.args[1],
+                [
+                    "rustfmt",
+                    "--check",
+                    "--edition",
+                    "2021",
+                    "--config",
+                    "skip_children=true",
+                    "crates/civvis-foundation/src/lib.rs",
+                ],
+            )
 
     def test_rustfmt_reports_only_chunks_overlapping_the_change(self):
         with tempfile.TemporaryDirectory() as directory:

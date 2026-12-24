@@ -459,7 +459,7 @@ impl Game {
     }
 
     /// The era a wonder belongs to: the era of its unlocking node.
-    pub(super) fn wonder_era(&self, wonder: &str) -> usize {
+    pub(crate) fn wonder_era(&self, wonder: &str) -> usize {
         let spec = &self.rules.wonders[wonder];
         spec.tech
             .as_deref()
