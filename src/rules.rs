@@ -989,10 +989,12 @@ pub struct CityKeepsakes {
     pub perfume: i16,
     pub cosmetics: i16,
     pub toys: i16,
+    /// Its Holy Site's Faith adjacency is paid in Science too.
+    pub holy_site_science: i16,
 }
 
 impl CityKeepsakes {
-    fn fields(&self) -> [i16; 13] {
+    fn fields(&self) -> [i16; 14] {
         [
             self.housing,
             self.amenities,
@@ -1007,6 +1009,7 @@ impl CityKeepsakes {
             self.perfume,
             self.cosmetics,
             self.toys,
+            self.holy_site_science,
         ]
     }
 
@@ -1041,6 +1044,7 @@ impl CityKeepsakes {
         self.perfume += other.perfume;
         self.cosmetics += other.cosmetics;
         self.toys += other.toys;
+        self.holy_site_science += other.holy_site_science;
     }
 
     /// For the keys of kept answers: 0 for a city nobody retired in.

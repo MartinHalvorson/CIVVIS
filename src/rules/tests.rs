@@ -532,13 +532,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Collectivization and Defense of the Motherland name their government.
     // 2026-12-24: Terrace Farms name their own kind as the neighbour that feeds
     // them, and an Outback Station names what it pays a Pasture.
+    // 2026-12-24: Hildegard's Holy Site pays its Faith adjacency in Science too.
     // 2026-12-24: GRANT_PROMOTION (4 GDR tech upgrades + Mont St. Michel),
     // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:a9942718be2667cd"
+        "fnv1a64:89b08982893fe45d"
     );
 }
 

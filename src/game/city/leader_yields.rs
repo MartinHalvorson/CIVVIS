@@ -269,7 +269,7 @@ impl Game {
 
     /// Titles of the Governor established in `city`: the appointment and each
     /// promotion. `GovernorState::promotions` leaves the appointment out.
-    fn city_governor_titles(&self, city: &City) -> usize {
+    pub(in crate::game) fn city_governor_titles(&self, city: &City) -> usize {
         self.players[city.owner]
             .governor_roster
             .iter()
@@ -284,7 +284,7 @@ impl Game {
 
     /// The Faith adjacency of the city's Holy Site as its cards leave it: the
     /// host paid Khmer 12 Food beside 12 Faith under Scripture.
-    fn holy_site_faith_adjacency(&self, city: &City) -> f64 {
+    pub(in crate::game) fn holy_site_faith_adjacency(&self, city: &City) -> f64 {
         let mut faith = 0.0;
         for &(district, ref positions) in &city.districts.0 {
             if !self.district_is_family(district, crate::name!("holy_site")) {
