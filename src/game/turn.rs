@@ -323,7 +323,8 @@ impl Game {
                                     .effects
                                     .get_name(crate::name!("heal_after_action"))
                                     .unwrap_or(0.0)
-                                    > 0.0)
+                                    > 0.0
+                                || self.rests_on_a_pa(u, pos_tile))
                         {
                             self.unit_heal_rate(uid)
                         } else {
@@ -1019,8 +1020,8 @@ impl Game {
             match city.queue.first() {
                 Some(Item::Project { project }) if project == "repair_outer_defenses" => None,
                 Some(item) => {
-                    let stalled =
-                        matches!(item, Item::Unit { unit } if unit == "settler") && city.pop < 2;
+                    let stalled = matches!(item, Item::Unit { unit } if self.unit_needs_two_citizens(*unit))
+                        && city.pop < 2;
                     if stalled {
                         None
                     } else {

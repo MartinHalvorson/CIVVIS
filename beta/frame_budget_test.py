@@ -3037,6 +3037,7 @@ const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, CO
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
 const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+let marksDropped = 0; const dropFlatMarks = () => { marksDropped++; };
 const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
 const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
 const drawFlatGround = () => {
@@ -3074,7 +3075,7 @@ mapLens = "settler"; count("lens", () => frames(3));
 fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
 // A computer that paints the ground in time has no use for a softer picture.
 paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
-draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+draw(); draw(); out.held = [!!flatGround.picture, marksDropped]; globe = true; frames(1); out.heldByAGlobe = [!!flatGround.picture, marksDropped];
 console.log(JSON.stringify(out));
 """)
         self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
@@ -3105,8 +3106,8 @@ console.log(JSON.stringify(out));
             self.assertEqual(out[change], [1, 3], change)
         self.assertEqual(out["fallout"], [3, 3])
         self.assertEqual(out["quick"], [3, 3])
-        self.assertTrue(out["held"])
-        self.assertFalse(out["heldByAGlobe"])
+        self.assertEqual(out["held"], [True, 0])
+        self.assertEqual(out["heldByAGlobe"], [False, 1])
         # The animation loop is the only caller that may be shown an old sheet.
         tick = function("app.js", "animTick")
         self.assertIn("drawAnimationFrame(cameraMoving);", tick)

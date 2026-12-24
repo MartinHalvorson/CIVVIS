@@ -586,9 +586,22 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
+    // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
+    // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
+    // 2026-12-24: notes only. Georgia, Hungary, Spain, the Ottomans and the
+    // Māori say what `game/leader_remainders.rs` gives them.
+    // 2026-12-24: a city of one trains no Janissary, a Barbary Corsair raids
+    // for no Movement, the Minas Geraes shoots at aircraft, an Oppidum pays no
+    // plunder and a Polder slows whoever enters it.
+    // 2026-12-24: Cross-Cultural Dialogue counts every follower, Reliquaries
+    // pays three times a Relic and not four, the Inquisition card launches for
+    // one charge, and Sky and Stars scores Aerodrome buildings.
+    // 2026-12-24: the notes of France and Canada say what Catherine and the Four
+    // Faces of Peace give, and Catherine's Spy place is hers alone.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5a98a89171ef94aa"
+        "fnv1a64:112bb968c4498c43"
     );
 }
 

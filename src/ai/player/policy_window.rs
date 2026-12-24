@@ -13,8 +13,9 @@
 //! change of 826, on turns the live seat may not touch its deck.
 //!
 //! [`open`] names the window on the board the frame is planned from, so the
-//! native seat plans under the rule its live twin plays. The paid unlock
-//! (`GetCostToUnlockPolicies`) is not modelled, on either board.
+//! native seat plans under the rule its live twin plays. The paid unlock is a
+//! rule of the simulator since 2026-12-24 (`Game::policy_change_cost`), but no
+//! controller buys it: to them a closed window is closed.
 
 use crate::game::{Game, HostPolicyWindow};
 use crate::name::Name;
@@ -44,7 +45,7 @@ impl PolicyWindow {
             self.completed = Some(turn);
         }
         let open = self.changed != Some(turn)
-            && (self.completed == Some(turn) || has_an_empty_slot(game, pid));
+            && (self.completed == Some(turn) || game.has_open_policy_slot(pid));
         game.host_policy_windows
             .insert(pid, HostPolicyWindow { turn, open });
     }
@@ -64,11 +65,4 @@ impl PolicyWindow {
 /// City-states and Barbarians hold no cards.
 pub(super) fn seats_a_deck(game: &Game, pid: usize) -> bool {
     game.players[pid].is_major()
-}
-
-/// `GetNumPolicySlotsOpen() > 0`.
-fn has_an_empty_slot(game: &Game, pid: usize) -> bool {
-    let slots = game.gov_slots(pid);
-    let total = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
-    (game.players[pid].policies.len() as i64) < total
 }
