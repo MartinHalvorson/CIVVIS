@@ -294,6 +294,27 @@ local function unheard(dt)
 	end
 end
 
+-- A deal the person put to a seat while it was marked waits for an answer nobody gives,
+-- and Civ VI does not let them end their turn while it does. Their own cancel and every
+-- refusal, from either side, left it there. Asked what it thinks of the deal, unmarked
+-- and in a talk opened well before the question, the seat let go of it at once
+-- (single-20261224T134849Z t15, twice).
+local waiting = nil;
+local function unanswered(dt)
+	if waiting == nil then return; end
+	waiting.wait = waiting.wait + dt;
+	if waiting.wait < 1 then return; end
+	local seat, me = waiting.seat, Game.GetLocalPlayer();
+	if waiting.asked then
+		waiting = nil;
+		local session = DiplomacyManager.FindOpenSessionID(me, seat);
+		if session ~= nil then DiplomacyManager.CloseSession(session); end
+	else
+		waiting.wait, waiting.asked = 0, true;
+		DealManager.SendWorkingDeal(DealProposalAction.INSPECT, me, seat);
+	end
+end
+
 -- Nothing we know of ends a turn for certain. After a minute of refusals the person is
 -- told, in a line of this context's own: `Events.StatusMessage` raised from here froze
 -- the game both times it was tried (single-20261224T112551Z t15, single-20261224T112914Z t15).
@@ -384,6 +405,7 @@ ContextPtr:SetUpdate(function(dt)
 	if type(open) ~= "table" then
 		since, seat = nil, nil;
 		pcall(unheard, dt);
+		pcall(unanswered, dt);
 		return;
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
@@ -421,6 +443,22 @@ Events.LocalPlayerTurnEnd.Add(function()
 	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
 	local nextSeat = X.CivvisSoloAfter(Game.GetLocalPlayer());
 	if nextSeat ~= nil then X.CivvisSoloMark(nextSeat, true); end
+end);
+-- Civ VI can refuse, when a trade has just opened for one, and hands the person their
+-- turn back. Still marked, that seat would answer none of their deals.
+Events.LocalPlayerTurnBegin.Add(function()
+	if X.CivvisSoloOpen ~= nil or X.CivvisSoloAfter == nil then return; end
+	local me = Game.GetLocalPlayer();
+	local nextSeat = X.CivvisSoloAfter(me);
+	if nextSeat ~= nil and PlayerConfigurations[nextSeat]:GetSlotStatus() == SlotStatus.SS_TAKEN then
+		X.CivvisSoloMark(nextSeat, false);
+	end
+	for seat in pairs(X.CivvisSoloSeats or {}) do
+		if waiting == nil and DealManager.HasPendingDeal(me, seat) == true then
+			waiting = { seat = seat, wait = 0 };
+			DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
+		end
+	end
 end);
 
 -- The computer players of a game a person set up, read from the game itself.

@@ -25,7 +25,7 @@ local function game(refuse, set, X0)
 		g.tables[key] = g.tables[key] or {}
 		return g.tables[key]
 	end
-	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, loaded = {}, enacted = {}, shut = {}, said = {} }
+	local hooks = { started = {}, complete = {}, fought = {}, activated = {}, deactivated = {}, peek = {}, over = {}, begin = {}, loaded = {}, enacted = {}, shut = {}, said = {} }
 	-- What the interface asks waits while the game is busy (`busy`, in seconds).
 	local queue = {}
 	local function core(f) if (g.busy or 0) > 0 then queue[#queue + 1] = f else f() end end
@@ -102,6 +102,8 @@ local function game(refuse, set, X0)
 			RequestSession = function(a, b, kind)
 				g.talks[#g.talks + 1] = a .. ">" .. b .. " " .. kind
 				g.sessions[a .. ">" .. b] = 90 + b
+				-- A question in the same breath as the talk is not heard.
+				g.asked = a .. ">" .. b
 				-- The person hears it only once the core has something to do.
 				if b == 0 then g.unheard = a end
 			end,
@@ -113,6 +115,7 @@ local function game(refuse, set, X0)
 			for _, item in ipairs(g.table(a, b)) do on[#on + 1] = item.from .. "x" .. item.amount end
 			g.deals[#g.deals + 1] = a .. ">" .. b .. " " .. action .. " " .. table.concat(on, "+") .. (g.slot[a] == 3 and " marked" or "")
 			-- What waits is gone only when turned down in a session the other side asked for.
+			if action == "inspect" and g.pending == a .. ">" .. b and g.talked == a .. ">" .. b and g.slot[b] == 1 then g.pending = nil end
 			if action == "rejected" and g.pending and g.sessions[b .. ">" .. a] then g.pending = nil end
 			-- An offer to the person: the game opens the screen for it.
 			if action == "proposed" and b == 0 then core(function() g.sessions[a .. ">0"], g.unheard = 90, a end) end
@@ -141,7 +144,7 @@ local function game(refuse, set, X0)
 		end },
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
-			REJECTED = "rejected", REJECTED_PERMANENT = "never" },
+			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
@@ -161,7 +164,7 @@ local function game(refuse, set, X0)
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
-			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
+			LocalPlayerTurnEnd = event(hooks.over), LocalPlayerTurnBegin = event(hooks.begin), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
 			DiplomacyStatement = event(hooks.said) },
 		Controls = { NoticeText = { SetText = function(_, text) g.text = text end },
@@ -174,7 +177,7 @@ local function game(refuse, set, X0)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
 	run("CivvisSolo.lua", context())
-	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
+	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) g.talked = g.asked; f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
 			if path:find("EndGame") then return not g.ending end
@@ -194,6 +197,7 @@ local function game(refuse, set, X0)
 	function g.open(id)
 		g.active, g.over, g.human[id] = id, nil, g.slot[id] == 3
 		fire(hooks.started, id); fire(hooks.complete, id); fire(hooks.activated, id)
+		if id == 0 then fire(hooks.begin) end
 		-- What waited for the person comes up while the core opens their turn.
 		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
 	end
@@ -218,6 +222,16 @@ assert(g.slot[1] == 3 and g.told == 1, "seat 1 is marked as the person's turn en
 g.open(1)
 assert(type(g.X.CivvisSoloOpen) == "table" and g.X.CivvisSoloOpen.seat == 1, "its turn is ours")
 assert(g.slot[2] == 1, "Firaxis' seat 2 is left alone")
+
+-- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
+-- is theirs to trade with again. Their next try marks it as before.
+do
+	local h = game(); h.open(0); h.close(0); assert(h.slot[1] == 3)
+	h.active = 0; fire(h.hooks.begin); assert(h.slot[1] == 1, "a marked seat answers no deal of theirs")
+	h.close(0); h.open(1); assert(h.X.CivvisSoloOpen.seat == 1)
+	-- In the middle of a rival's turn the mark is that turn's.
+	fire(h.hooks.begin); assert(h.slot[1] == 3)
+end
 
 -- The agent sees its own seat, while the person's interface does not.
 local a = g.agent
@@ -248,6 +262,16 @@ assert(g.slot[3] == 3, "seat 3 is marked during seat 2's turn")
 -- is turned down in a session from the other side; so is the person's, but later, for
 -- they see it as a refusal.
 local function frames(g, n, dt) for _ = 1, n do g.frame(dt or 0.1) end end
+
+-- A deal of theirs still waiting at such a seat keeps them in their turn for good. It is
+-- let go of, once, and nothing is asked in a turn without one.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
+	assert(#h.talks == 0 and #h.deals == 0)
+	h.pending = "0>1"; h.close(0); h.active = 0; fire(h.hooks.begin); fire(h.hooks.begin); frames(h, 40)
+	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL", h.talks[1])
+	assert(#h.deals == 1 and next(h.sessions) == nil, "and the talk is closed again")
+end
 g = game(6); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 60)
 assert(#g.sent >= 7 and g.over == true and #g.deals == 0, "pressed until the game takes it")
