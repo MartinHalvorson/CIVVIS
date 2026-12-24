@@ -3311,3 +3311,15 @@ The engine before this change measures **v98**. The corrected engine measures
 **MEASURED**. The legacy planning configuration and the five anchor profiles are
 unchanged. This re-pin records a rules boundary and does not establish stronger
 play.
+
+## v100 (2026-12-24) — changing policy cards between civics costs Gold
+
+`docs/FIDELITY.md`, the section of that name (`src/game/policy_unlock.rs`). A seat
+with no named host window changes its cards free on a civic's turn or while a slot
+is empty, and pays at any other time. The controllers do not pay, so the anchor's
+seats wait for a free turn.
+
+The engine before this change measures **v99**. The corrected engine measures
+**MEASURED**. The legacy planning configuration and the five anchor profiles are
+unchanged. This re-pin records a rules boundary and does not establish stronger
+play.
