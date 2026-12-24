@@ -891,7 +891,16 @@ const turn = seat => { writes.length = 0; syncViewPlayer(); syncMapSearchCiviliz
 const first = turn("anvil"), again = turn("anvil");
 state.view_player = 1; mapSearchCivId = "1";
 const moved = turn("hammer");
-console.log(JSON.stringify({first, again, moved, seat: elements.viewplayer.value, civ: elements["map-search-civ"].value,
+// The menu's filters shut and nothing picked: it is not filled, and it is
+// when they are opened.
+const menu = elements["map-search-civ"], filters = {open: false};
+menu.closest = () => filters; mapSearchCivId = menu.value = ""; state.players.push({id: 2, civ: "Mali"});
+const shut = turn("hammer").filter(write => write.startsWith("map-search"));
+filters.open = true;
+const opened = [turn("hammer").filter(write => write.startsWith("map-search")), menu.options.length];
+filters.open = false; mapSearchCivId = "2"; state.players.pop();
+const picked = turn("hammer").filter(write => write.startsWith("map-search"));
+console.log(JSON.stringify({first, again, moved, shut, opened, picked, seat: elements.viewplayer.value, civ: elements["map-search-civ"].value,
                             swap: elements.swapmaps.textContent}));
 """
 
@@ -906,7 +915,12 @@ console.log(JSON.stringify({first, again, moved, seat: elements.viewplayer.value
         self.assertEqual(out["again"], [])
         # A choice that did move is still shown.
         self.assertEqual(sorted(out["moved"]), ["dbg-agent value", "map-search-civ value", "viewplayer value"])
-        self.assertEqual((out["seat"], out["civ"], out["swap"]), ("1", "1", "Swap maps"))
+        # For a menu written anew Chrome reads every control on the page, in
+        # case one is to be filled in, so one shut away waits to be opened,
+        # unless it is what the map is searched by.
+        self.assertEqual((out["shut"], out["opened"]), ([], [["map-search-civ options"], 4]))
+        self.assertIn("map-search-civ options", out["picked"])
+        self.assertEqual((out["seat"], out["swap"]), ("1", "Swap maps"))
 
 
 if __name__ == "__main__":
