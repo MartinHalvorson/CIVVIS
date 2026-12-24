@@ -2823,6 +2823,12 @@ impl Game {
         }
     }
 
+    /// The engine's own full allowance, ignoring any host reading: what
+    /// `live_divergence` scores against the game's.
+    pub fn unit_max_moves_model(&self, uid: u32) -> f64 {
+        self.unit_max_moves_at(uid, self.units[&uid].pos)
+    }
+
     /// Whether `uid` could finish one observed host step from `from` at `to`.
     ///
     /// A live-state export can be older than an input event, so a conformance
