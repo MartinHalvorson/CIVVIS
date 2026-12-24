@@ -6542,6 +6542,7 @@ Each of these had a row or a text of its own that the engine read differently.
 | Disrupt Rocketry | "pillaging of the enemy Spaceport district" | also wiped the Production of every project there |
 | Steal Tech Boost | "No Tech Boost to steal" | offered with every Eureka already known |
 | Flower Power | civilizations at peace receive 50% of a concert's Tourism | quoted, never paid |
+| turning to another technology or civic | "Any research progress on a technology is not lost" (`LOC_META_69_BODY`); every node keeps its own | refused until the node was finished |
 
 `ScalingFactor` is a percentage of the whole. St. Basil's Cathedral has 200 and
 its text says "+100%"; every other row was already read that way.

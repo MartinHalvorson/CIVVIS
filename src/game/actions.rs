@@ -6061,26 +6061,37 @@ impl Game {
         if self.is_arena() {
             return Err("an arena researches on its own".into());
         }
-        if self.players[pid].research.is_some() {
+        let current = self.players[pid].research.as_deref().map(Name::new);
+        if current.is_some() && self.host_research_quotes.contains_key(&pid) {
             return self.switch_host_research(pid, tech);
+        }
+        if current.is_some_and(|current| current == tech) {
+            return Err("already researching this technology".into());
         }
         if !self.available_techs(pid).iter().any(|t| t == tech) {
             return Err("tech unavailable".into());
+        }
+        if let Some(current) = current {
+            // "Any research progress on a technology is not lost": it waits on
+            // the node (TechTree.lua:1114 reads GetResearchProgress for each).
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.research_progress);
+            player.banked_eurekas.insert(current, worked);
         }
         self.begin_research(pid, tech);
         Ok(())
     }
 
     /// Put a technology under study: banked overflow and any eureka the
-    /// side has earned go on the new node. The caller has checked that
-    /// nothing is being studied and that the technology is open.
+    /// side has earned go on the new node. The caller has banked what was
+    /// under study and checked that the technology is open.
     pub(super) fn begin_research(&mut self, pid: usize, tech: &str) {
         let node = Name::new(tech);
         // TechTree.lua:1114 includes both partial research and earned
         // Eurekas, even when no node is currently under study.
         let progress = self
             .host_research_progress(pid, node)
-            .unwrap_or_else(|| self.eureka_progress(pid, node));
+            .unwrap_or_else(|| self.banked_science(pid, node));
         let p = &mut self.players[pid];
         p.banked_eurekas.remove(&node);
         p.research = Some(tech.to_string());
@@ -6093,14 +6104,21 @@ impl Game {
         if self.is_arena() {
             return Err("an arena has no civics tree".into());
         }
-        if self.players[pid].civic.is_some() {
-            return Err("already working a civic".into());
+        let current = self.players[pid].civic.as_deref().map(Name::new);
+        if current.is_some_and(|current| current == civic) {
+            return Err("already working on this civic".into());
         }
         if !self.available_civics(pid).iter().any(|c| c == civic) {
             return Err("civic unavailable".into());
         }
+        if let Some(current) = current {
+            // CivicsTree.lua:1289 reads GetCulturalProgress for each node.
+            let player = &mut self.players[pid];
+            let worked = std::mem::take(&mut player.civic_progress);
+            player.banked_inspirations.insert(current, worked);
+        }
         let node = Name::new(civic);
-        let progress = self.inspiration_progress(pid, node);
+        let progress = self.banked_culture(pid, node);
         let p = &mut self.players[pid];
         p.banked_inspirations.remove(&node);
         p.civic = Some(civic.to_string());

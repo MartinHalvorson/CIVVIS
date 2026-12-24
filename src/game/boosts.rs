@@ -513,6 +513,8 @@ mod eureka_tests;
 mod inspiration_tests;
 #[cfg(test)]
 mod random_node_tests;
+#[cfg(test)]
+mod study_switch_tests;
 
 impl Game {
     /// Pay a Eureka at the price in force when the trigger fires.
@@ -530,7 +532,9 @@ impl Game {
         if self.players[pid].research.as_deref() == Some(tech.as_str()) {
             self.players[pid].research_progress += credit;
         } else if !self.add_to_host_research_bank(pid, tech, credit) {
-            self.players[pid].banked_eurekas.insert(tech, credit);
+            let bank = &mut self.players[pid].banked_eurekas;
+            let worked = bank.get(&tech).copied().unwrap_or(0.0);
+            bank.insert(tech, worked + credit);
         }
     }
 
@@ -569,29 +573,28 @@ impl Game {
         self.drop_obsolete_production(pid);
     }
 
-    pub(super) fn eureka_progress(&self, pid: usize, tech: Name) -> f64 {
+    /// Science waiting on a technology that is not under study: its Eureka,
+    /// and what was put into it before the player turned to another.
+    pub(super) fn banked_science(&self, pid: usize, tech: Name) -> f64 {
         let player = &self.players[pid];
-        if !player.boosted_techs.contains(&tech) {
-            return 0.0;
+        match player.banked_eurekas.get(&tech) {
+            Some(&bank) => bank,
+            // Legacy saves and exports without a quote carry only the flag.
+            None if player.boosted_techs.contains(&tech) => self.node_boost_credit(pid, tech, true),
+            None => 0.0,
         }
-        // Legacy saves and exports without a quote carry only the flag.
-        player
-            .banked_eurekas
-            .get(&tech)
-            .copied()
-            .unwrap_or_else(|| self.node_boost_credit(pid, tech, true))
     }
 
-    pub(super) fn inspiration_progress(&self, pid: usize, civic: Name) -> f64 {
+    /// Culture waiting on a civic that is not under study.
+    pub(super) fn banked_culture(&self, pid: usize, civic: Name) -> f64 {
         let player = &self.players[pid];
-        if !player.boosted_civics.contains(&civic) {
-            return 0.0;
+        match player.banked_inspirations.get(&civic) {
+            Some(&bank) => bank,
+            None if player.boosted_civics.contains(&civic) => {
+                self.node_boost_credit(pid, civic, false)
+            }
+            None => 0.0,
         }
-        player
-            .banked_inspirations
-            .get(&civic)
-            .copied()
-            .unwrap_or_else(|| self.node_boost_credit(pid, civic, false))
     }
 
     /// Unpaid Science on one missing node. A path spends unassigned overflow
@@ -615,7 +618,7 @@ impl Game {
         let progress = if active {
             player.research_progress
         } else {
-            self.eureka_progress(pid, tech)
+            self.banked_science(pid, tech)
         };
         (self.tech_cost(tech.as_str()) - progress).max(0.0)
     }
@@ -626,7 +629,7 @@ impl Game {
         let progress = if player.civic.as_deref() == Some(civic.as_str()) {
             player.civic_progress
         } else {
-            self.inspiration_progress(pid, civic)
+            self.banked_culture(pid, civic)
         };
         (self.civic_cost(civic.as_str()) - progress).max(0.0)
     }
@@ -745,7 +748,9 @@ impl Game {
         if player.civic.as_deref() == Some(node.as_str()) {
             player.civic_progress += credit;
         } else {
-            player.banked_inspirations.insert(node, credit);
+            let bank = &mut player.banked_inspirations;
+            let worked = bank.get(&node).copied().unwrap_or(0.0);
+            bank.insert(node, worked + credit);
         }
     }
 

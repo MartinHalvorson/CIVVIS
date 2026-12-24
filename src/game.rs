@@ -9856,13 +9856,14 @@ pub struct Player {
     pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
-    /// Science already awarded on technologies still waiting to be
-    /// selected. Old saves only recorded the set of Eurekas above.
+    /// Science waiting on technologies that are not under study: a Eureka's,
+    /// and what was worked before the player turned to another. Old saves only
+    /// recorded the set of Eurekas above.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
     pub banked_eurekas: CowMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
-    /// Culture already credited on inspired civics awaiting selection.
+    /// Culture waiting on civics that are not under study, the same way.
     /// Older saves carry only the boost flag.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
     pub banked_inspirations: CowMap<Name, f64>,

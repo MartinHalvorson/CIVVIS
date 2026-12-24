@@ -3069,18 +3069,26 @@ impl Game {
                 });
             }
         }
-        if p.research.is_none() && !self.is_arena() {
+        // Another node may be taken up at any time. A live mirror switches
+        // through the host's quotes, which name what it accepts.
+        if !self.is_arena()
+            && (p.research.is_none() || !self.host_research_quotes.contains_key(&pid))
+        {
             for t in self.available_techs(pid) {
-                acts.push(Action::Research {
-                    tech: Name::new(&t),
-                });
+                if p.research.as_deref() != Some(t.as_str()) {
+                    acts.push(Action::Research {
+                        tech: Name::new(&t),
+                    });
+                }
             }
         }
-        if p.civic.is_none() && !self.is_arena() {
+        if !self.is_arena() {
             for c in self.available_civics(pid) {
-                acts.push(Action::Civic {
-                    civic: Name::new(&c),
-                });
+                if p.civic.as_deref() != Some(c.as_str()) {
+                    acts.push(Action::Civic {
+                        civic: Name::new(&c),
+                    });
+                }
             }
         }
         for uid in self.player_unit_ids(pid) {
