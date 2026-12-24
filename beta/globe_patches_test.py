@@ -17,6 +17,7 @@ ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
 APP = (ASSETS / "app.js").read_text(encoding="utf-8")
 PALETTE = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
 SETUP = (ASSETS / "app_setup.js").read_text(encoding="utf-8")
+LAUNCHES = (ASSETS / "app_launches.js").read_text(encoding="utf-8")
 
 
 def between(source, start, end):
@@ -27,12 +28,12 @@ def between(source, start, end):
 SOURCE = """
 const assert = require('node:assert/strict');
 const key = pos => pos.join(',');
-let state, TMAP, RULES;
+let state, TMAP, RULES, falloutHeld = new Set();
 """ + between(PALETTE, "function sameTilePosition(", "// Mountain ground") + between(
     PALETTE, "const isWater =", "// Cliffs live") + between(
     PALETTE, "const VOLCANO_FEATURES =", "// A footprint continues"
 ) + between(
-    APP, "function falloutStrength(", "// The ☢ glyph"
+    LAUNCHES, "function falloutStrength(", "// What contaminated ground looks like"
 ) + between(
     APP, "function planetGpuMapFaceCoords(", "function planetGpuMapFaceGeometry("
 ) + between(
@@ -62,7 +63,7 @@ function dirty(changes, expected, options={}) {
   const old = [first, ...base.slice(1)];
   const tiles = options.tiles ?? [changes ? {...first, ...changes} : first, ...base.slice(1)];
   const [was, now] = options.sight ?? ["1,0", "2,0"];
-  const bake = {tiles:options.found ? base.slice(1) : old, turn:30, visible:new Set([was])};
+  const bake = {tiles:options.found ? base.slice(1) : old, turn:30, held:options.held ?? falloutHeld, visible:new Set([was])};
   map.soft = options.soft; lean = Boolean(options.lean);
   state = {map:{tiles}, turn:31};
   TMAP = new Map(tiles.map(t => [key(t.pos),t]));
@@ -106,6 +107,9 @@ dirty({cliff_edges:[true]}, all);
 dirty(null, all, {old:{fallout_until:31}});
 dirty({yields:[]}, all, {old:{fallout_until:35}});
 dirty(null, [], {old:{fallout_until:42}});
+// A missile in the air: its ground is clean until it lands, and is painted then with nothing else changed.
+falloutHeld = new Set(["0,0"]); dirty({fallout_until:42}, all, {held:new Set()}); dirty(null, [], {old:{fallout_until:42}});
+{ const inTheAir = falloutHeld; falloutHeld = new Set(); dirty(null, all, {old:{fallout_until:42}, held:inTheAir}); }
 // In and out of sight only the inks of the cell itself fade; plain land and open sea keep their picture.
 dirty(null, [], {fog:true});
 dirty(null, [4], {fog:true, sight:["4,0", "2,0"]});
@@ -195,7 +199,7 @@ assert.equal(rects(Array.from({length: 8}, (_, i) => spot(i)), .1).length, 8); a
         ) + between(APP, "function drawPlanetFrontiers(", "// The globe has pentagons") + """
 const cx={}, mapLens="terrain", SKY_MARKERS=1, PLANET_STRATEGIC_DETAIL_SCALE=.3;
 const noop=()=>{}, drawPlanetGroundWash=noop, drawPlanetSurveyGrid=noop,
-  drawPlanetStrategicRoads=noop, drawPlanetCoastlines=noop;
+  drawPlanetStrategicRoads=noop, drawPlanetCoastlines=noop, drawPlanetFallout=noop;
 const order=[];
 function planetFrontierLanes(cells) {
   return new Map(cells.map(owner=>[owner,{weights:new Map()}]));
@@ -568,7 +572,7 @@ cameraZoom=null; clock+=1000; assert.equal(draw(), 26); assert.equal(map.marks_,
         """Tiles with one mark key share a picture, so what a painter reads must be in the key."""
         unread = set(re.findall(r'"(\w+)"', between(APP, "const PLANET_GPU_MARK_UNREAD = new Set([", "]);")))
         self.assertTrue({"pos", "owner", "terrain", "fallout_until"} <= unread)
-        sources = [(ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js", "app_palette.js")]
+        sources = [(ASSETS / name).read_text(encoding="utf-8") for name in ("app.js", "app_setup.js", "app_palette.js", "app_launches.js")]
         bodies = {m[1]: m[0] for source in sources for m in re.finditer(r"^function (\w+)\(.*?^}$", source, re.M | re.S)}
         reached, pending = set(), ["planetGpuMapPaintMark"]
         while pending:
@@ -576,12 +580,12 @@ cameraZoom=null; clock+=1000; assert.equal(draw(), 26); assert.equal(map.marks_,
             if name in reached or name not in bodies: continue
             reached.add(name)
             pending += re.findall(r"\b(\w+)\(", re.sub(r"//.*", "", bodies[name]))
-        self.assertTrue({"drawImprovement", "drawDistrict", "drawResourceWordBadge", "drawFeatureEffects"} <= reached)
+        self.assertTrue({"drawImprovement", "drawDistrict", "drawResourceWordBadge", "drawFeatureEffects", "drawFalloutSign"} <= reached)
         reads = {(name, field) for name in reached for field in re.findall(r"\b(?:t|tile)\??\.(\w+)", re.sub(r"//.*", "", bodies[name])) if field in unread}
         # Each of these is in the key in another form: the peak, the disaster over
         # the tile, whether its fallout lasts, and the colours of a worked deposit.
         self.assertEqual(reads, {("drawPlanetStrategicMark", "terrain"), ("drawStrategicTerrainMark", "terrain"), ("drawFeatureEffects", "pos"),
-                                 ("drawFeatureEffects", "fallout_until"), ("resourceLabelInk", "owner")})
+                                 ("falloutStrength", "fallout_until"), ("falloutStrength", "pos"), ("resourceLabelInk", "owner")})
         self.assertIn("if (!resourceIsImproved(t)) return", bodies["resourceLabelInk"])
         self.assertEqual({name for name in reached if re.search(r"\bfarmLot\(", bodies[name])} - {"farmLot"}, {"drawImprovement"})
 
