@@ -24,6 +24,8 @@ FIELDS = {
     "stock-nochoice": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:95,culture:5"],
     "stock-98": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:98,culture:2"],
     "stock-old": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"],
+    # #9354, 2026-12-24: RHAI v5.222 with its own live yields a citizen.
+    "rhai-live": ["--rival-war-pace", "525", "--rival-mod", "rhai-5-live", "--rival-live-yields"],
     "rhai": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live"],
     # Live RHAI v5: a rival built the Statue in 16 of 31 games, at a median
     # turn 124 at Emperor and above. `--rival-statue` is #8890's.
