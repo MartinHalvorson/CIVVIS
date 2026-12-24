@@ -458,12 +458,36 @@ gets(broken, {job = "LAUNCH", eligible = false}, nil)
 race({port, broken}, {job = "LAUNCH"}, {EARTH, PORT})
 race({weak, broken}, {job = "PORT"}, {LIBRARY, PORT})
 -- At exactly three turns saved, leave the work to the running port.
-race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 145}}},
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 162}}},
     {job = "LAUNCH"}, {EARTH, nil})
-race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 146}}},
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 163}}},
     {job = "LAUNCH"}, {EARTH, PORT})
 race({weak, {has = {PORT}, pillaged = true, placed = true, now = PORT, done = {[PORT] = 150}, pace = 18}},
     {job = "PORT"}, {LIBRARY, nil})
+-- A launch that was stopped goes on after the repair if that is sooner than a new start
+-- in the working port: here that takes 5 turns. The repair takes 2, the rest of the launch 1.
+local quick = {has = {PORT}, can = {EARTH}, pace = 20}
+local function stopped(made, extra)
+    local city = {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 20, done = {[PORT] = 160, [EARTH] = made}}
+    for key, value in pairs(extra or {}) do city[key] = value end
+    return city
+end
+race({quick, stopped(80)}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(60)}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(40)}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(nil)}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {now = PORT})}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {now = "UNIT_WARRIOR"})}, {job = "LAUNCH"}, {EARTH, nil})
+race({quick, stopped(80, {reasons = {"Flooded"}})}, {job = "LAUNCH"}, {EARTH, nil})
+-- On the turn of the damage Civ VI reports the Spaceport as not started, and the city is
+-- idle just then. A repair takes a quarter of the cost: 3 turns here.
+race({quick, stopped(80, {done = {[EARTH] = 80}})}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(60, {done = {[EARTH] = 60}})}, {job = "LAUNCH"}, {EARTH, nil})
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 18}}, {job = "LAUNCH"}, {EARTH, PORT})
+-- Only for the launch that comes next.
+race({quick, stopped(80, {can = {PORT}})}, {job = "LAUNCH", flown = {[EARTH] = true}}, {nil, nil})
+-- Repaired, it launches there.
+race({quick, stopped(80, {pillaged = false, can = {EARTH}})}, {job = "LAUNCH"}, {nil, EARTH})
 -- No permission to repair, no placed plot, or a flooded location. Try the next
 -- city instead of treating the unusable port as a very fast launch site.
 race({weak, {has = {PORT}, pillaged = true, placed = true, ever = {PORT}, pace = 80}}, {job = "PORT"}, {PORT .. " 1", nil})

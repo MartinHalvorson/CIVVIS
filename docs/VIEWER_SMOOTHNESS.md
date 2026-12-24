@@ -3855,6 +3855,69 @@ less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
 
+## The unknown was looked up by a key in words (2026-12-24)
+
+Under the veil a flat map lays blank chart over the whole frame and known ground over
+that, so every drawing asks of every hex in and round the frame whether it is known
+(`hiddenMapViewport`: some 2,000 hexes at the opening zoom, 4,400 zoomed out), and then of
+all six sides of every known tile, twice, where the edge of the known world runs. Each
+question made two positions and a key such as `"12,7"`, and looked the key up. It is asked
+again at every step of a drag, in single player, in the debugger and in each world of Doctor
+Strange.
+
+`hiddenMapCellAt` and `veilDrawsGroundAt` now read the known tiles by row and column, from
+the list `nbrTile` already keeps (`tileCells`, `knowsCell`); round the world a row or a
+column is numbered by `mapRow` and `mapColumn`. A world with a tile off its own rectangle is
+asked by key as before.
+
+One drawing of the map with the camera moved, at a quarter of this Mac's speed, 1366 x 768,
+the median of 24, the same world in both:
+
+| single player, turn 1 | before | after |
+|---|---|---|
+| as it opens | 4.3 ms | 3.0 ms |
+| zoomed out to 45% | 6.2 ms | 3.8 ms |
+| zoomed out to 25% | 8.7 ms | 5.0 ms |
+
+The pictures are the same to the last bit at every zoom. In Doctor Strange the question was
+14 ms of the 128 that drawing the worlds' maps cost a turn at that speed, and is 3 of 101. `TheTileOverAnEdge` in `beta/frame_budget_test.py` puts more than 100,000
+hexes to the old wording and the new in every kind of world, and holds the veil to no key at
+all.
+
+## The standings and the tracker were painted on extra sheets (2026-12-24)
+
+A resting page asked the browser's graphics process for 28 sheets and 7 flushes in two
+seconds; every turn added about 170 and 180. They came from decoration in the two panels
+whose numbers change each turn. Text under an `opacity`, a blurred inner shadow, and a
+rounded cut inside a rounded cut cannot be painted in place: each is drawn off the screen
+and laid over the panel, again for each change beside it, on the lean page too.
+
+- The meters' inner shadow is gone. It was black on `#030405`, which nobody could see.
+- The opening estimate, a flat trend and the city mark are dimmed in their colour, and so is
+  their shadow, instead of with `opacity`.
+- `#victoryhud` and its tracker section no longer cut what they hold. The rail inside does,
+  and nothing in them reaches their round corners.
+- A name cell is square until the pointer or the focus is on it: it has no ground to round.
+
+The same change of numbers with the game paused, 1366 x 768, lean page: the tracker's 27
+numbers took 53 flushes and take 13 (2.6 ms of the graphics process, now 0.6), the standings'
+98 took 29 and take 13 (2.3 ms, now 1.2). Turns 20 to 100 of one game, the same in each, the
+median of six:
+
+| graphics process, a turn | before | after |
+|---|---|---|
+| lean page | 13.7 ms | 10.8 ms |
+| full page | 28.6 ms | 24.1 ms |
+
+The page's own thread is as busy as before. Old and new pictures of one paused page, at six
+window sizes in Chrome and three in WebKit, differ by at most 11 levels of 255, in the
+dimmed figures; a phone's do not differ at all. `PanelsArePaintedInOnePass` in
+`beta/frame_budget_test.py` holds the four rules.
+
+Looked for and left: Doctor Strange's faint rows are under an `opacity` as well (88 flushes a
+change, 31 without), but five rounds did not show it in the time a turn takes. The turn
+gauge and the standings' rows keep their rounded cut, which their colours do reach.
+
 ## The minimap cost more than the map (2026-12-23)
 
 The minimap's ground was painted as shapes: the outline of every patch of a colour, some

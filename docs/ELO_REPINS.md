@@ -3049,3 +3049,52 @@ The engine before this change measures **16,249 decisions /
 `0xa83a_fa6a_ec4d_9894`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v83 (2026-12-24) — a Wonder teaches China something of its own era
+
+A rules correction (`src/game/leader_grants.rs`: `wonder_teaches_china`). A
+Wonder China finishes brings a random Eureka and a random Inspiration of that
+Wonder's era (`TRAIT_CIVIC_BOOST_WONDER_ERA`,
+`TRAIT_TECHNOLOGY_BOOST_WONDER_ERA`). One of the anchor's seats plays China.
+
+The same change (#9187) gives Phoenicia, Sweden, Lincoln and Byzantium rows they
+lacked and corrects the Statue of Liberty, Stonehenge, the Chancery and units on
+a Fort. None of those moved the anchor when it was taken apart on v81's engine:
+with China's rule alone switched off it measured v81's pair.
+
+The engine before this change measures **16,248 decisions /
+`0xa83a_fa6a_ec4d_9894`**. The corrected engine measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v84 (2026-12-24) — a Farm leaves the floodplain under it
+
+One rules correction, one line of data: the Farm no longer removes the
+Floodplains or Volcanic Soil it is built on (`data/improvements.json`). The
+shipped `Improvement_ValidFeatures` rows let it stand on both, and none of the
+636 desert Farms counted over 600 live games stood on bare ground. The anchor's
+cities farm the same rivers as everyone's, and keep the Food under them.
+
+The engine before this change measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v85 (2026-12-24) — ages and Great People ask what live games ask
+
+Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
+others), three fewer in the Ancient era and one more for every city; a Golden
+Age asks 11 more than that (14 at the others). The engine opened every game at
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the
+world era costs `(1 + 0.3n)^n` times its base for `n` eras ahead, down to a
+multiple of 5, and nothing extra while the world is Ancient
+(`src/game/great_people.rs`: `great_person_market_cost`). Every seat plays by
+them, the anchor's included.
+
+The engine before this change measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

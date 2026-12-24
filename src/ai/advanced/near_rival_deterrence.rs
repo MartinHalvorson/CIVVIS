@@ -407,7 +407,7 @@ impl AdvancedAi {
             }
             // Do not train a paid deterrent into a bankruptcy drain that
             // `bankruptcy-exits-the-drain` will immediately disband.
-            let discount = g.policy_effect(pid, "unit_maintenance_discount");
+            let discount = g.unit_maintenance_discount(pid);
             let surcharge = g.policy_effect(pid, "unit_maintenance_surcharge");
             let base_upkeep = g
                 .rules

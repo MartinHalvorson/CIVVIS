@@ -531,9 +531,9 @@ notice later. Run this from the task worktree:
 python3 tools/civvis_collab.py ship
 ```
 
-`ship` is the completion boundary. It merges the latest `main` once (with a
-`cargo check` of the merged result), pushes the finished commit, marks the PR
-ready, arms squash auto-merge, and waits for `cargo-test` and
+`ship` is the completion boundary. It merges the latest `main` once (it
+compiles nothing here: `rust-warnings` says within minutes whether the merged
+result builds), pushes the finished commit, marks the PR ready, arms squash auto-merge, and waits for `cargo-test` and
 `collaboration-policy`. While the gate runs it deliberately **leaves the head
 alone**. `main` advancing in the meantime is the normal state of this trunk,
 not something to chase: protection runs with `strict: false`, so a green run
@@ -697,7 +697,9 @@ The Rust gate is several jobs of `tests.yml` that compile side by side, and
 and `rust-unit-tests-second` run the library's unit tests, half each (below);
 `rust-target-tests` runs the binaries' own
 tests, the integration tests, the doc-tests and the developer tools' tests,
-all from one build with the `developer-tools` feature on; `rust-warnings`
+all from one build with the `developer-tools` feature on and without
+optimisation (`CARGO_PROFILE_CI_OPT_LEVEL: "0"`: 123 s against 318 on one
+runner, though the tests themselves take 32 s and not 5); `rust-warnings`
 compiles every target without that feature and holds the crate at zero
 compiler warnings. The last step of `cargo-test` (`tools/ci_gate.py`) reads the other
 jobs of the same run and fails unless each passed, so a red sibling is a red
@@ -760,6 +762,13 @@ on every change and answers in about a minute. A new job added to `tests.yml`
 is held to a pass by that step unless the step names it advisory, and
 `tools/test_ci_gate.py` fails until `FOLDED_CHECKS`, `ADVISORY_CHECKS` or
 `HELD_UNLESS_RED_ON_MAIN` in `tools/civvis_collab.py` says which it is.
+
+On a pull request without Rust, `cargo-test` runs the site's tests itself and
+`published-build` ends as soon as it knows that. (`cargo-test` had nothing to
+do there but wait for it: a mean 310 s of a second runner on each of 49 such
+pull requests on 2026-12-24.) Both jobs run them through
+`.github/actions/site-checks`, and what follows holds wherever they ran; a
+failure is read in `cargo-test`'s log then.
 
 `published-build`, the site's own check (a compile of the browser engine
 and every test in `beta/`), holds a pull request in its own way. That last
@@ -917,7 +926,10 @@ and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. The first half is asked
+on your machine too, in a second or two: the pre-push hook notes a line whose
+layout the job will refuse, and lets the push go on, and `ship` refuses it.
+Both give the `rustfmt` command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and

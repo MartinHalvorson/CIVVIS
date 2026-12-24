@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""The engine functions CIVVIS AI fix calls, and which part of Civ VI has them.
+
+The mod runs as two scripts: `CivvisRivals.lua` in the gameplay engine, where the
+opponents decide, and `CivvisReport.lua` in the interface. They do not get the same
+functions. `GameConfiguration.IsHotseat` exists in the interface only; the gameplay script
+called it, stopped there, and no Hot Seat game ever had a CIVVIS opponent. Our simulated
+game (`civ6_control/rivals/play.lua`) supplied the function, so every test passed.
+
+`civ6_ai_fix_names.json` records where each function name occurs in Civ VI:
+
+    b  the engine of the standard rules        g  the engine of Gathering Storm
+    r  the engine of Rise and Fall             a  the app itself, for the interface only
+
+    python3 tools/civ6_ai_fix_names.py            # check the scripts against the record
+    python3 tools/civ6_ai_fix_names.py --record   # on a Mac with Civ VI: write the record anew
+
+A script may call a function some ruleset lacks only if it looks for it first: through
+`read(object, "Name", ...)`, or with a test such as `if object.Name then`. A name in the
+record says that this part of the game knows the word, not that every object has it, so a
+new call still has to be seen working in Civ VI once.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import civ6_env as env  # noqa: E402
+from civ6_control import rivals  # noqa: E402
+
+RECORD = Path(__file__).with_name("civ6_ai_fix_names.json")
+PARTS = {"b": "GameCore_Base.dll", "r": "GameCore_XP1.dll", "g": "GameCore_XP2.dll", "a": "Civ6_Exe_Child"}
+RULESETS = {"b": "the standard rules", "r": "Rise and Fall", "g": "Gathering Storm"}
+GAMEPLAY, INTERFACE = "CivvisRivals.lua", "CivvisReport.lua"
+#: Came to Civ VI together: a script that has looked for the second may call the first.
+TOGETHER = {"GetCoastalLowlandType": "IsProtected"}
+
+
+def code(script: str) -> str:
+    """The script without comments, and without what is not the engine's: tables, events, our own functions."""
+    script = re.sub(r"--\[\[.*?\]\]", "", script, flags=re.S)
+    script = re.sub(r"--[^\n]*", "", script)
+    script = re.sub(r"\bGameInfo\.\w+\s*\(", "(", script)
+    script = re.sub(r"\bpcall\(ExposedMembers\.\w+", "pcall(", script)
+    return re.sub(r"\b(?:Game|Lua)?Events\.\w+(?:\.\w+)?\s*\(", "(", script)
+
+
+def calls(script: str) -> dict[str, bool]:
+    """Each engine function a script calls, and whether it always looks for it first."""
+    script = code(script)
+    own = set(re.findall(r"function\s+(?:\w+[.:])*(\w+)\s*\(", script))
+    own |= set(re.findall(r"\blocal\s+(\w+)\s*=", script))
+    safe = set(re.findall(r'\bread\([^"\n]*?,\s*"([A-Z]\w+)"', script))
+    plain = set(re.findall(r"[.:]([A-Z]\w+)\s*\(", script)) | set(re.findall(r"\bpcall\([\w.]+\.([A-Z]\w+)\s*,", script))
+    # A mention that is not a call: `if TerrainManager.IsProtected then`.
+    asked = set(re.findall(r"\w\.([A-Z]\w+)\b(?!\s*(?:[(,.:]|=[^=]))", script))
+    return {name: name not in plain or name in asked or TOGETHER.get(name) in asked
+            for name in sorted((safe | plain) - own)}
+
+
+def faults(files: dict[str, str], record: dict[str, str]) -> list[str]:
+    found = []
+    for script in (GAMEPLAY, INTERFACE):
+        for name, looks in calls(files[script]).items():
+            where = record.get(name)
+            if where is None:
+                found.append(f"{script} calls {name}, which is not in {RECORD.name}: check that Civ VI has it "
+                             "there, then run civ6_ai_fix_names.py --record on a Mac with the game")
+            elif looks or script == INTERFACE and "a" in where:
+                continue
+            elif lacks := [RULESETS[part] for part in RULESETS if part not in where]:
+                only = " (only the interface has it)" if where == "a" else ""
+                found.append(f"{script} calls {name} without looking for it first, and the engine of "
+                             f"{', '.join(lacks)} does not have it{only}")
+    return found
+
+
+def words(path: Path) -> set[str]:
+    return {word.decode() for word in re.findall(rb"(?<![ -~])[A-Z]\w{2,}(?![ -~])", path.read_bytes())}
+
+
+def recorded(files: dict[str, str]) -> dict[str, str]:
+    """Where the installed game has each name the scripts call. Reads its files, changes none."""
+    folder = env.assets_dir().parent / "MacOS"
+    known = {part: words(folder / file) for part, file in PARTS.items()}
+    names = sorted(set(calls(files[GAMEPLAY])) | set(calls(files[INTERFACE])))
+    return {name: "".join(part for part in PARTS if name in known[part]) for name in names}
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--record", action="store_true", help="write the record from the installed game")
+    options = parser.parse_args()
+    files = rivals.files()
+    if options.record:
+        RECORD.write_text(json.dumps(recorded(files), indent=0, sort_keys=True) + "\n")
+    found = faults(files, json.loads(RECORD.read_text()))
+    print("\n".join(found) or f"CIVVIS AI fix: Civ VI has all {len(json.loads(RECORD.read_text()))} functions the scripts call.")
+    return 1 if found else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

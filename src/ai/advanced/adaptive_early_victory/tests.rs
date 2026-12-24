@@ -433,15 +433,54 @@ fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
 }
 
 #[test]
-fn teams_and_advanced_starts_keep_their_own_openings() {
+fn a_team_of_one_opens_like_a_seat_without_one() {
     let mut g = opening(4);
     g.players[0].team = Some(5);
-    g.players[2].team = Some(5);
-    assert_eq!(choice(&g), None);
-    g.players[2].team = None;
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    g.world_era = 2;
-    assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn a_later_start_opens_on_diplomacy_once_its_congress_is_near() {
+    use VictoryTarget::{Culture, Diplomacy, Religion};
+    for (players, first_era, before) in [
+        (2, INDUSTRIAL, Religion),
+        (3, MEDIEVAL, Religion),
+        (4, CLASSICAL, Religion),
+        (6, CLASSICAL, Culture),
+    ] {
+        for rung in ["prince", "deity"] {
+            let mut g = opening(players);
+            g.difficulty = rung.to_string();
+            for era in 0..=7 {
+                g.world_era = era;
+                let expected = if era >= first_era || (players >= 4 && rung == "deity") {
+                    Diplomacy
+                } else {
+                    before
+                };
+                assert_eq!(
+                    choice(&g),
+                    Some(expected),
+                    "{players} players, era {era}, {rung}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_later_start_without_diplomacy_keeps_the_ordinary_order_while_it_pays() {
+    let mut duel = opening(2);
+    duel.victory_conditions.diplomatic = false;
+    let mut table = opening(6);
+    table.victory_conditions.diplomatic = false;
+    for era in 0..=7 {
+        duel.world_era = era;
+        table.world_era = era;
+        assert_eq!(choice(&duel), Some(VictoryTarget::Religion), "era {era}");
+        let expected = (era <= MEDIEVAL).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&table), expected, "era {era}");
+    }
 }
 
 #[test]
@@ -456,4 +495,111 @@ fn diplomacy_opens_behind_culture_on_level_terms_and_first_above_them() {
         lobby(&mut g, "science,diplomatic,domination,score");
         assert_eq!(choice(&g), Some(VictoryTarget::Diplomacy));
     }
+}
+
+/// `sides` equal teams, seats dealt round the table.
+fn teams(players: usize, sides: usize) -> Game {
+    let mut g = opening(players);
+    for pid in 0..players {
+        g.players[pid].team = Some(pid % sides);
+        if g.players[pid].civ == "Kongo" {
+            g.players[pid].civ = "Rome".to_string();
+        }
+    }
+    g
+}
+
+fn choice_of(g: &Game, pid: usize) -> Option<VictoryTarget> {
+    let mut ai = adaptive();
+    ai.choose_early_victory(g, pid);
+    ai.victory_target()
+}
+
+#[test]
+fn one_member_of_a_team_founds_and_the_others_build_for_another_victory() {
+    for (players, sides, rest) in [
+        (6, 2, VictoryTarget::Science),
+        (8, 2, VictoryTarget::Science),
+        (4, 2, VictoryTarget::Culture),
+        (6, 3, VictoryTarget::Culture),
+    ] {
+        let g = teams(players, sides);
+        for pid in 0..players {
+            let expected = if pid < sides {
+                VictoryTarget::Religion
+            } else {
+                rest
+            };
+            assert_eq!(
+                choice_of(&g, pid),
+                Some(expected),
+                "{players} in {sides}: {pid}"
+            );
+        }
+        let mut closed = g.clone();
+        lobby(&mut closed, "science,culture,domination,score");
+        assert_eq!(choice_of(&closed, 0), Some(rest));
+        assert_eq!(choice_of(&closed, sides), Some(rest));
+    }
+}
+
+#[test]
+fn a_team_in_a_later_start_plays_for_diplomacy_together() {
+    for (players, sides, rest) in [
+        (6, 2, VictoryTarget::Science),
+        (4, 2, VictoryTarget::Culture),
+    ] {
+        let mut g = teams(players, sides);
+        g.world_era = MEDIEVAL;
+        assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+        assert_eq!(choice_of(&g, sides), Some(rest));
+        for era in MEDIEVAL + 1..=7 {
+            g.world_era = era;
+            g.victory_conditions.diplomatic = true;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Diplomacy));
+            assert_eq!(choice_of(&g, sides), Some(VictoryTarget::Diplomacy));
+            g.victory_conditions.diplomatic = false;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+            assert_eq!(choice_of(&g, sides), Some(rest));
+        }
+    }
+}
+
+#[test]
+fn a_teams_founder_is_neither_a_person_nor_kongo() {
+    let mut g = teams(6, 2);
+    g.human_seats.insert(0);
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Religion));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Science));
+    g.players[2].civ = "Kongo".to_string();
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Science));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Religion));
+    // The member that already holds a Prophet is the founder.
+    g.players[2].prophet_pending = true;
+    assert_eq!(choice_of(&g, 2), Some(VictoryTarget::Religion));
+    assert_eq!(choice_of(&g, 4), Some(VictoryTarget::Science));
+}
+
+#[test]
+fn a_teams_founder_stays_in_a_contested_race_and_leaves_a_lost_one() {
+    let mut g = teams(6, 2);
+    let mut ai = adaptive();
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    founds(&mut g, 1, "theirs");
+    g.turn = 60;
+    for _ in 0..2 {
+        ai.choose_early_victory(&g, 0);
+        assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+        g.turn += 1;
+    }
+    for rival in 1..=g.max_religions().min(5) {
+        g.players[rival].religion = Some(format!("faith_{rival}"));
+    }
+    g.players[0].live_great_person_exhausted = Some(["prophet".to_string()].into_iter().collect());
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+    g.turn += 1;
+    ai.choose_early_victory(&g, 0);
+    assert_eq!(ai.victory_target(), Some(VictoryTarget::Science));
 }
