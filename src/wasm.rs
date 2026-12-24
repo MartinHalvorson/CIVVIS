@@ -257,7 +257,7 @@ fn browser_civ6_status() -> Value {
 /// only the tiles it is missing.
 ///
 /// Every order is answered with the whole state, and nearly all of that is
-/// tiles: 890 of 1,081 KB on turn 126, for the few an order touches. The page
+/// tiles: some 900 of 1,100 KB on turn 126, for the few an order touches. The page
 /// names the list it holds (`tiles_held`), by the number it came with, and is
 /// sent the difference when that list is the last one this engine sent. Any
 /// other page, and one that names none, is sent every tile.
