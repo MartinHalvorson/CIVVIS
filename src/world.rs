@@ -2211,15 +2211,18 @@ pub enum Topology {
     /// who is adjacent, how far apart, which way is that — this shape answers
     /// by stopping at the wall.
     Rectangle,
-    /// A Möbius strip: a sheet walled north and south whose east edge is its
-    /// own west edge, turned over.
+    /// A Möbius strip with ground on both its faces.
     ///
-    /// Walking off the east side arrives at the west side upside down: the
-    /// north-east corner meets the south-west one. The seam is not a
-    /// cylinder's, so every helper that asks whether the world wraps east to
-    /// west is told no, and the seam is the one [`WorldMap::fold`] closes
-    /// ([`hex::mobius_canon`]). The sheet has an odd number of rows, which is
-    /// what lets its mirror image be the same hex grid.
+    /// A band with a half twist in it has two faces over every spot, and they
+    /// are one face: go once round and you are on the back of the band behind
+    /// where you began, go twice and you are home. So the ground is a sheet
+    /// two laps long, walled north and south at the band's edge, whose east
+    /// edge is its west edge, the same way up: a cylinder. Every question
+    /// about steps, distance and sight is a cylinder's
+    /// ([`Self::wraps_east_west`]), and the name says how the world is drawn:
+    /// column `c` has column `c + width / 2` behind it, upside down, and
+    /// nothing crosses from one to the other but the way round. The sheet has
+    /// an odd number of rows, which puts each tile exactly behind another.
     Mobius,
     /// Disjoint disks with numbered, reciprocal edges on their rims.
     Portals { zones: u16, radius: u16 },
@@ -2233,7 +2236,7 @@ impl Topology {
     /// and every wrap-aware helper checks for the sphere first.
     #[inline]
     pub const fn wraps_east_west(self) -> bool {
-        matches!(self, Self::Cylinder)
+        matches!(self, Self::Cylinder | Self::Mobius)
     }
 
     /// The lattice a closed world is laid out on, as its solid and its
@@ -2369,10 +2372,10 @@ impl WorldMap {
         WorldMap::from_parts(TileGrid::new(width, height), Topology::Rectangle, None)
     }
 
-    /// A Möbius strip: the same rectangle of tiles, walled north and south,
-    /// whose east edge is its west edge turned over. A strip has an odd
-    /// number of rows (see [`Topology::Mobius`]); an even `height` is built
-    /// one row taller.
+    /// A Möbius strip: `width` columns are both faces of the band, end to end,
+    /// and wrap east to west as [`Self::new`]'s do. A strip has an odd number
+    /// of rows (see [`Topology::Mobius`]); an even `height` is built one row
+    /// taller.
     pub fn mobius(width: i32, height: i32) -> WorldMap {
         WorldMap::from_parts(
             TileGrid::new(width, height + (height + 1) % 2),
@@ -2447,8 +2450,7 @@ impl WorldMap {
                     steps
                         .into_iter()
                         .filter_map(|neighbor| {
-                            let neighbor =
-                                Self::fold_on(topology, tiles.width, tiles.height, neighbor);
+                            let neighbor = Self::fold_on(topology, tiles.width, neighbor);
                             tiles.contains_key(&neighbor).then_some(neighbor)
                         })
                         .collect()
@@ -2479,9 +2481,7 @@ impl WorldMap {
     ///
     /// A cylinder's two longitudes are one longitude and a globe closes on
     /// itself through its own geometry; a bounded arena has a wall there
-    /// instead. A Möbius strip comes back round upside down, which is not
-    /// where it began, so it answers `false` too and its seam is drawn and
-    /// measured by the code that knows it is a strip. The browser needs
+    /// instead. A Möbius strip comes back round after both its faces. The browser needs
     /// this to know whether the chart it draws may be unrolled at all, so it
     /// is read off the built map rather than off the setup — a loaded save
     /// answers too.
@@ -2501,52 +2501,27 @@ impl WorldMap {
     /// arrives at the other. A bounded rectangle has a wall there instead:
     /// the position stays outside the grid, and the tile lookup that every
     /// caller does next is what turns it into "there is nothing that way".
-    ///
-    /// A Möbius strip closes east to west as a cylinder does, but turned
-    /// over: a step past the east side arrives at the west side, upside down.
     #[inline]
     fn fold(&self, pos: Pos) -> Pos {
-        Self::fold_on(self.topology, self.width, self.height, pos)
+        Self::fold_on(self.topology, self.width, pos)
     }
 
     #[inline]
-    fn fold_on(topology: Topology, width: i32, height: i32, pos: Pos) -> Pos {
-        match topology {
-            Topology::Cylinder => hex::canon(pos, width),
-            Topology::Mobius => hex::mobius_canon(pos, width, height),
-            _ => pos,
+    fn fold_on(topology: Topology, width: i32, pos: Pos) -> Pos {
+        if topology.wraps_east_west() {
+            hex::canon(pos, width)
+        } else {
+            pos
         }
     }
 
-    /// Whether this is a Möbius strip: a sheet whose east edge is its west
-    /// edge, turned over.
-    #[inline]
-    pub fn turns_over(&self) -> bool {
-        self.topology == Topology::Mobius
-    }
-
     /// A position on the unrolled world read back onto the map: across the
-    /// seam of a cylinder or of a Möbius strip, and left alone anywhere else.
+    /// seam of a world that wraps, and left alone anywhere else.
     /// For whoever draws a straight line in plain hex arithmetic and needs to
     /// know which tiles it crossed.
     #[inline]
     pub(crate) fn folded(&self, pos: Pos) -> Pos {
         self.fold(pos)
-    }
-
-    /// On a Möbius strip, the copy of `to` nearest `from` on the unrolled
-    /// strip and its distance, so a straight line to it is the short way
-    /// round. `to` itself wins a tie.
-    pub(crate) fn mobius_toward(&self, from: Pos, to: Pos) -> (Pos, i32) {
-        let [west, east] = hex::mobius_images(to, self.width, self.height);
-        let mut best = (to, hex::distance(from, to));
-        for copy in [west, east] {
-            let distance = hex::distance(from, copy);
-            if distance < best.1 {
-                best = (copy, distance);
-            }
-        }
-        best
     }
 
     /// The tiles that share an edge with this one, and are on the map.
@@ -2649,9 +2624,6 @@ impl WorldMap {
     fn distance_non_planar(&self, a: Pos, b: Pos) -> i32 {
         match self.sphere() {
             Some(sphere) => sphere.distance(a, b),
-            None if self.topology == Topology::Mobius => {
-                hex::mobius_distance(a, b, self.width, self.height)
-            }
             None => self
                 .portals
                 .as_ref()
@@ -2672,7 +2644,7 @@ impl WorldMap {
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
         if self.globe.is_none() {
             match self.topology {
-                Topology::Cylinder => return hex::wdistance(a, b, self.width),
+                Topology::Cylinder | Topology::Mobius => return hex::wdistance(a, b, self.width),
                 Topology::Rectangle => return hex::distance(a, b),
                 _ => {}
             }
@@ -2742,7 +2714,6 @@ impl WorldMap {
         // dropping off-map cells keeps that order. Only a wrap fold on an
         // in-map cell can move it out of order or onto another, so only then
         // is the sort and de-duplication needed.
-        let clamp_rows = self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         let cap = (hex_disk_cells(radius) as usize).min(self.tiles.len());
@@ -2751,10 +2722,8 @@ impl WorldMap {
         for dq in -radius..=radius {
             let mut lo = (-radius).max(-dq - radius);
             let mut hi = radius.min(-dq + radius);
-            if clamp_rows {
-                lo = lo.max(row_lo);
-                hi = hi.min(row_hi);
-            }
+            lo = lo.max(row_lo);
+            hi = hi.min(row_hi);
             if lo > hi {
                 continue;
             }
@@ -2864,13 +2833,12 @@ impl WorldMap {
             return portals.visit(self, center, radius, |p, _| wanted(p));
         }
         let interior = self.interior_disk(center, radius);
-        let clamp_rows = !interior && self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         for dq in -radius..=radius {
             let mut lo = (-radius).max(-dq - radius);
             let mut hi = radius.min(-dq + radius);
-            if clamp_rows {
+            if !interior {
                 lo = lo.max(row_lo);
                 hi = hi.min(row_hi);
             }
@@ -2904,10 +2872,7 @@ impl WorldMap {
         radius: i32,
         mut wanted: impl FnMut(Pos) -> bool,
     ) -> usize {
-        if self.sphere().is_none()
-            && (self.topology.wraps_east_west() || self.topology == Topology::Mobius)
-            && 2 * radius >= self.width
-        {
+        if self.sphere().is_none() && self.topology.wraps_east_west() && 2 * radius >= self.width {
             return self
                 .disk(center, radius)
                 .into_iter()
@@ -2966,19 +2931,18 @@ impl WorldMap {
             }
             return out;
         }
-        let clamp_rows = self.topology != Topology::Mobius;
         let row_lo = -center.1;
         let row_hi = self.height - 1 - center.1;
         let mut folded = false;
         let mut out = Vec::with_capacity(((6 * radius) as usize).min(self.tiles.len()));
-        let complete_cylinder = self.topology == Topology::Cylinder
+        let complete_cylinder = self.topology.wraps_east_west()
             && self.tiles.complete
             && self.width == self.tiles.width
             && self.height == self.tiles.height;
         let width = self.width;
         let height = self.height;
         let mut push_cell = |pos: Pos| {
-            if clamp_rows && (pos.1 < 0 || pos.1 >= height) {
+            if pos.1 < 0 || pos.1 >= height {
                 return;
             }
             if complete_cylinder {
@@ -2993,12 +2957,8 @@ impl WorldMap {
                 out.push(canonical);
             }
         };
-        let left_lo = if clamp_rows { 0_i32.max(row_lo) } else { 0 };
-        let left_hi = if clamp_rows {
-            radius.min(row_hi)
-        } else {
-            radius
-        };
+        let left_lo = 0_i32.max(row_lo);
+        let left_hi = radius.min(row_hi);
         let q_left = center.0 - radius;
         for dr in left_lo..=left_hi {
             push_cell((q_left, center.1 + dr));
@@ -3010,12 +2970,8 @@ impl WorldMap {
             push_cell((q, center.1 + lo));
             push_cell((q, center.1 + hi));
         }
-        let right_lo = if clamp_rows {
-            (-radius).max(row_lo)
-        } else {
-            -radius
-        };
-        let right_hi = if clamp_rows { 0_i32.min(row_hi) } else { 0 };
+        let right_lo = (-radius).max(row_lo);
+        let right_hi = 0_i32.min(row_hi);
         let q_right = center.0 + radius;
         for dr in right_lo..=right_hi {
             push_cell((q_right, center.1 + dr));
@@ -3023,12 +2979,6 @@ impl WorldMap {
         if folded {
             out.sort_unstable();
             out.dedup();
-            // A ring half a strip's length across meets itself coming back
-            // round the far side: a cell that folds onto a tile nearer than
-            // `radius` by the other way round is not on the ring.
-            if self.topology == Topology::Mobius {
-                out.retain(|pos| self.distance(center, *pos) == radius);
-            }
         }
         out
     }
@@ -3138,15 +3088,13 @@ impl WorldMap {
         let dr = to.1 - from.1;
         // A step changes the offset column by at most one. Away from
         // the seam, every neighbour is already in its own column. Keep
-        // the folded walk at either edge on narrow or Möbius maps where
-        // several directions can lead to the same tile.
+        // the folded walk at either edge on narrow maps where several
+        // directions can lead to the same tile.
         let (col, _) = hex::axial_to_offset(from.0, from.1);
         if self.topology == Topology::Rectangle || (col > 0 && col < self.width - 1) {
             return direct_dir(dq, dr);
         }
-        if self.topology == Topology::Cylinder
-            && self.width > 2
-            && (col == 0 || col == self.width - 1)
+        if self.topology.wraps_east_west() && self.width > 2 && (col == 0 || col == self.width - 1)
         {
             if !(-1..=1).contains(&dr) {
                 return None;

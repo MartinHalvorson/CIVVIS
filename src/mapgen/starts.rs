@@ -460,12 +460,6 @@ pub(super) enum MapDistanceRow<'a> {
         from: Pos,
         width: i32,
     },
-    /// A Möbius strip, which closes east to west upside down.
-    Strip {
-        from: Pos,
-        width: i32,
-        height: i32,
-    },
     Planet {
         sphere: &'a crate::sphere::Sphere,
         row: Arc<[u16]>,
@@ -485,17 +479,9 @@ impl<'a> MapDistanceRow<'a> {
     }
 
     fn flat(wm: &WorldMap, from: Pos) -> Self {
-        if wm.turns_over() {
-            Self::Strip {
-                from,
-                width: wm.width,
-                height: wm.height,
-            }
-        } else {
-            Self::Flat {
-                from,
-                width: wm.width,
-            }
+        Self::Flat {
+            from,
+            width: wm.width,
         }
     }
 
@@ -514,11 +500,6 @@ impl<'a> MapDistanceRow<'a> {
     pub(super) fn distance(&self, to: Pos) -> i32 {
         match self {
             Self::Flat { from, width } => hex::wdistance(*from, to, *width),
-            Self::Strip {
-                from,
-                width,
-                height,
-            } => hex::mobius_distance(*from, to, *width, *height),
             Self::Planet { sphere, row } => sphere.row_distance(row, to),
         }
     }
@@ -540,20 +521,13 @@ fn region_center(wm: &WorldMap, region: &[Pos], fertility: &BTreeMap<Pos, i32>) 
         .map(|p| (p, fertility.get(&p).copied().unwrap_or(1) as i64))
         .collect();
     let Some(sphere) = wm.sphere() else {
-        let turns_over = wm.turns_over();
         let width = wm.width;
         let mut best_pos = region[0];
         let mut best_cost = i64::MAX;
         for &pos in region {
             let mut cost = 0i64;
-            if turns_over {
-                for &(other, weight) in &sample {
-                    cost += wm.distance(other, pos) as i64 * weight;
-                }
-            } else {
-                for &(other, weight) in &sample {
-                    cost += hex::wdistance(other, pos, width) as i64 * weight;
-                }
+            for &(other, weight) in &sample {
+                cost += hex::wdistance(other, pos, width) as i64 * weight;
             }
             if cost < best_cost || (cost == best_cost && pos < best_pos) {
                 best_cost = cost;
@@ -2041,17 +2015,6 @@ fn offset_walk_reaches(
 ) -> bool {
     if wm.sphere().is_some() {
         return wm.distance(centre, other) <= GOODY_RANGE;
-    }
-    if wm.turns_over() {
-        // A strip closes where a cylinder does, upside down: the same walk,
-        // to the tile and to its two copies over the seam.
-        let [west, east] = hex::mobius_images(other, wm.width, wm.height);
-        return [other, west, east].into_iter().any(|other| {
-            let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
-            (low..=high).contains(&dq)
-                && (low..=high).contains(&dr)
-                && hex::distance((0, 0), (dq, dr)) <= range
-        });
     }
     let (dq, dr) = (other.0 - centre.0, other.1 - centre.1);
     let wrap = if wm.wraps_east_west() { wm.width } else { 0 };
