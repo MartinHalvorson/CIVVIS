@@ -3,7 +3,19 @@ use super::*;
 
 /// A city with the districts, and `id` on offer and paid for.
 fn offer(id: &str, districts: &[&str]) -> (Game, u32) {
-    let mut game = Game::new_full(1, 24, 16, 95_018, 250, 0, false);
+    offer_in(
+        Game::new_full(1, 24, 16, 95_018, 250, 0, false),
+        id,
+        districts,
+    )
+}
+
+/// The same for seat 0 of `game`, whose first city this founds.
+pub(in crate::game::great_people) fn offer_in(
+    mut game: Game,
+    id: &str,
+    districts: &[&str],
+) -> (Game, u32) {
     game.players[0].civ = "Rome".into();
     let settler = game
         .player_unit_ids(0)
@@ -29,7 +41,7 @@ fn offer(id: &str, districts: &[&str]) -> (Game, u32) {
     (game, city)
 }
 
-fn retire(game: &mut Game, id: &str) {
+pub(in crate::game::great_people) fn retire(game: &mut Game, id: &str) {
     let kind = game.rules.great_people[id].kind.clone();
     game.claim_great_person(0, &kind, None)
         .unwrap_or_else(|why| panic!("{id}: {why}"));
@@ -624,4 +636,300 @@ fn a_city_takes_the_better_of_its_own_factory_with_watt_and_the_best_in_reach() 
     kept.industry_production = 3;
     assert_eq!(regional(&game, near), base + 3.0);
     assert_eq!(regional(&game, city), base + 5.0);
+}
+
+#[test]
+fn ibn_khaldun_helps_one_city_and_every_happy_one() {
+    assert!(blocker("ibn_khaldun", &[]).unwrap().contains("Campus"));
+    let (mut game, city) = offer("ibn_khaldun", &["campus"]);
+    let (housing, amenities) = (
+        game.city_housing(&game.cities[&city]),
+        game.city_amenity_surplus(&game.cities[&city]),
+    );
+    retire(&mut game, "ibn_khaldun");
+    assert_eq!(game.city_housing(&game.cities[&city]), housing + 2.0);
+    let content = game.city_amenity_surplus(&game.cities[&city]);
+    assert_eq!(content, amenities + 1);
+    // 2% of five yields where a city is happy, 4% where it is ecstatic.
+    for (surplus, percent) in [(0, 0.0), (3, 2.0), (4, 2.0), (5, 4.0), (9, 4.0)] {
+        let stored = game.cities.get_mut(&city).unwrap();
+        stored.keepsakes.amenities += (surplus - content) as i16;
+        let with = game.city_yields(city);
+        let mut plain = game.clone();
+        plain
+            .cities
+            .get_mut(&city)
+            .unwrap()
+            .keepsakes
+            .happiness_yield_pct = 0;
+        let without = plain.city_yields(city);
+        let band = 100.0 * Game::amenity_yield_mult_for(surplus);
+        for (paid, base) in [
+            (with.production, without.production),
+            (with.gold, without.gold),
+            (with.science, without.science),
+            (with.culture, without.culture),
+        ] {
+            let expected = base * (band + percent) / band;
+            assert!(
+                (paid - expected).abs() < 1e-6,
+                "{surplus}: {paid} of {expected}"
+            );
+        }
+        assert_eq!(with.food, without.food, "Food is not among them");
+        game.cities.get_mut(&city).unwrap().keepsakes.amenities -= (surplus - content) as i16;
+    }
+}
+
+#[test]
+fn shah_jahan_buys_the_wonder_at_two_gold_a_point() {
+    assert!(blocker("shah_jahan", &["industrial_zone"])
+        .unwrap()
+        .contains("onder"));
+    // No Industrial Zone: he goes where the Wonder is.
+    let wonder = Item::Wonder {
+        wonder: crate::name!("pyramids"),
+        pos: (0, 0),
+    };
+    let bought = |gold: f64, done: f64| {
+        let (mut game, city) = offer("shah_jahan", &[]);
+        let wonder = match &wonder {
+            Item::Wonder { wonder, .. } => Item::Wonder {
+                wonder: *wonder,
+                pos: game.cities[&city].pos,
+            },
+            _ => unreachable!(),
+        };
+        let cost = game.item_cost_for_city(0, city, &wonder);
+        let stored = game.cities.get_mut(&city).unwrap();
+        stored.queue = vec![wonder];
+        stored.production = cost - done;
+        game.players[0].gold = gold;
+        retire(&mut game, "shah_jahan");
+        (
+            game.cities[&city].production - (cost - done),
+            game.players[0].gold,
+        )
+    };
+    assert_eq!(bought(80.0, 100.0), (40.0, 0.0));
+    assert_eq!(bought(1_000.0, 30.0), (30.0, 940.0));
+    assert_eq!(bought(0.0, 30.0), (0.0, 0.0));
+}
+
+#[test]
+fn mimar_sinan_claims_land_with_every_industrial_zone() {
+    let claimed = |used: bool, district: &str| {
+        let (mut game, city) = offer("mimar_sinan", &[]);
+        assert_eq!(game.great_person_blocker(0, "engineer"), None);
+        if used {
+            retire(&mut game, "mimar_sinan");
+        }
+        let home = game.cities[&city].pos;
+        // At the edge of the city's land, so that a tile beside it is free.
+        let site = game
+            .wring(home, 1)
+            .into_iter()
+            .find(|at| {
+                game.nbrs(*at).iter().any(|near| {
+                    game.map
+                        .get(*near)
+                        .is_some_and(|tile| tile.owner_city.is_none())
+                })
+            })
+            .unwrap();
+        let tile = game.map.tiles.get_mut(&site).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        let before = game.cities[&city].owned_tiles.len();
+        game.complete_item(
+            0,
+            city,
+            &Item::District {
+                district: Name::new(district),
+                pos: site,
+            },
+        );
+        game.cities[&city].owned_tiles.len() - before
+    };
+    assert_eq!(claimed(false, "industrial_zone"), 0);
+    assert_eq!(claimed(true, "campus"), 0);
+    assert!(claimed(true, "industrial_zone") > 0);
+}
+
+#[test]
+fn kenzo_tange_pays_adjacency_in_tourism() {
+    let (mut game, city) = offer("kenzo_tange", &["campus", "commercial_hub"]);
+    let campus = *game.cities[&city]
+        .districts
+        .get(crate::name!("campus"))
+        .unwrap();
+    for at in game.nbrs(campus) {
+        let tile = game.map.tiles.get_mut(&at).unwrap();
+        if tile.district.is_none() && game.cities[&city].pos != at {
+            tile.terrain = crate::name!("mountain");
+            tile.feature = None;
+        }
+    }
+    let beside = |game: &Game, district: &str| {
+        let district = Name::new(district);
+        let at = *game.cities[&city].districts.get(district).unwrap();
+        game.district_adjacency(district, at, None)
+    };
+    let expected = beside(&game, "campus").science + beside(&game, "commercial_hub").gold / 2.0;
+    assert!(expected >= 2.0, "{expected}");
+    let before = game.tourism_per_turn(0);
+    retire(&mut game, "kenzo_tange");
+    let gained = game.tourism_per_turn(0) - before;
+    assert!((gained - expected).abs() < 1e-6, "{gained} of {expected}");
+}
+
+#[test]
+fn what_generals_and_admirals_teach_a_whole_army() {
+    // Georgy Zhukov: half again the flanking bonus, for land units.
+    let flanking = |used: bool| {
+        let (mut game, city) = offer("georgy_zhukov", &[]);
+        if used {
+            retire(&mut game, "georgy_zhukov");
+        }
+        game.players[0]
+            .civics
+            .insert(crate::name!("military_tradition"));
+        let target = game.nbrs(game.cities[&city].pos)[0];
+        let around = game.nbrs(target);
+        let attacker = game.spawn_unit("warrior", 0, around[0]);
+        game.spawn_unit("warrior", 0, around[1]);
+        game.spawn_unit("warrior", 0, around[2]);
+        game.flanking_bonus(attacker, target)
+    };
+    let plain = flanking(false);
+    assert!(plain > 0.0);
+    assert_eq!(flanking(true), plain * 1.5);
+
+    // Rajendra Chola: 3 Combat Strength for ships, near and far.
+    let (mut game, city) = offer("rajendra_chola", &[]);
+    let pos = game.cities[&city].pos;
+    let units: Vec<u32> = ["quadrireme", "galley", "warrior", "archer"]
+        .map(|kind| game.spawn_unit(kind, 0, pos))
+        .to_vec();
+    let strengths = |game: &Game| -> Vec<(f64, f64)> {
+        units
+            .iter()
+            .map(|unit| {
+                let unit = &game.units[unit];
+                (
+                    game.unit_strength(unit, true),
+                    game.unit_ranged_strength(unit),
+                )
+            })
+            .collect()
+    };
+    let before = strengths(&game);
+    retire(&mut game, "rajendra_chola");
+    let gained: Vec<(f64, f64)> = strengths(&game)
+        .iter()
+        .zip(&before)
+        .map(|(after, before)| (after.0 - before.0, after.1 - before.1))
+        .collect();
+    assert_eq!(gained, [(3.0, 3.0), (3.0, 0.0), (0.0, 0.0), (0.0, 0.0)]);
+
+    // Leif Erikson: Ocean and one more tile of sight for ships alone.
+    let (mut game, city) = offer("leif_erikson", &[]);
+    let pos = game.cities[&city].pos;
+    let galley = game.spawn_unit("galley", 0, pos);
+    let warrior = game.spawn_unit("warrior", 0, pos);
+    let state = |game: &Game| {
+        (
+            game.traversal_class_for(&game.units[&galley], true).ocean,
+            game.traversal_class_for(&game.units[&warrior], false).ocean,
+            game.unit_sight(galley),
+            game.unit_sight(warrior),
+        )
+    };
+    let before = state(&game);
+    assert!(!before.0 && !before.1);
+    retire(&mut game, "leif_erikson");
+    assert_eq!(state(&game), (true, false, before.2 + 1, before.3));
+}
+
+/// `RunOnce`: Phanom Rung, founded five turns after Khmer used Ibn Khaldun, had
+/// 10% while it was happy and 20% in ecstasy, where Indrapura had 12%.
+#[test]
+fn a_city_founded_later_has_no_part_in_what_every_city_got() {
+    for (id, district) in [
+        ("ibn_khaldun", "campus"),
+        ("dwight_eisenhower", "encampment"),
+    ] {
+        let (mut game, first) = offer(id, &[district]);
+        let found = |game: &mut Game, steps: i32| {
+            let at = game
+                .map
+                .tiles
+                .values()
+                .filter(|tile| game.rules.is_passable(tile) && !game.rules.is_water(tile))
+                .map(|tile| tile.pos)
+                .find(|&at| {
+                    game.cities
+                        .values()
+                        .all(|city| game.wdist(at, city.pos) >= steps)
+                })
+                .expect("room for another city");
+            game.found_city_for(0, at, None)
+        };
+        let second = found(&mut game, 4);
+        retire(&mut game, id);
+        let third = found(&mut game, 4);
+        let kept = |city: u32| {
+            let kept = &game.cities[&city].keepsakes;
+            kept.happiness_yield_pct + kept.military_unit_production_pct
+        };
+        let gift = if id == "ibn_khaldun" { 2 } else { 5 };
+        assert_eq!([first, second, third].map(kept), [gift, gift, 0], "{id}");
+    }
+}
+
+#[test]
+fn a_live_board_is_told_what_the_new_people_left() {
+    let (mut game, city) = offer("homer", &[]);
+    let at = game.cities[&city].pos;
+    let used = [
+        "ibn_khaldun",
+        "leif_erikson",
+        "rajendra_chola",
+        "mimar_sinan",
+    ]
+    .map(String::from)
+    .into();
+    // Told twice, as a board is on every turn.
+    for _ in 0..2 {
+        game.set_used_great_people(0, &used);
+        game.set_city_keepsakes(
+            0,
+            &[
+                ("ibn_khaldun".into(), at),
+                ("marina_raskova".into(), at),
+                ("stamford_raffles".into(), at),
+                ("dwight_eisenhower".into(), at),
+            ],
+        );
+    }
+    let counters = &game.players[0].counters;
+    for (key, amount) in [
+        ("naval_sight", 1),
+        ("naval_ocean_access", 1),
+        ("naval_combat_strength", 3),
+        ("industrial_zone_culture_bomb", 1),
+    ] {
+        assert_eq!(counters.get(&format!("great_person:{key}")), Some(&amount));
+    }
+    let kept = game.cities[&city].keepsakes;
+    assert_eq!(
+        (kept.housing, kept.amenities, kept.air_slots, kept.loyalty),
+        (2, 1, 1, 10)
+    );
+    assert_eq!(
+        (kept.happiness_yield_pct, kept.military_unit_production_pct),
+        (2, 5)
+    );
 }

@@ -84,6 +84,28 @@ save and the document, are 9% of what it counts and no visitor pays for them.
 And the globe is not what makes the site dearer than the tournament: dealt the
 same way on a flat map, the site's game costs 7% less, no more.
 
+## 2026-12-24: two AI steps leave out work that cannot change their answer
+
+- **No competition, no build list.** Each turn the AI read everything each city
+  could build, to find the project of a World Congress competition. A project
+  counts only while its competition runs, and early on none does. It asks that
+  first now (`Game::any_host_competition`).
+- **The way to a technology is marked, not sorted.** What a goal still costs is
+  a sum over every technology before it. They were gathered as text, sorted and
+  thinned; now each is marked by its place in the rules' own table, which is in
+  the same order, so the sum adds up the same numbers in the same order
+  (`tech_work_many`, `src/ai/advanced/victory_portfolio.rs`).
+
+Together they save **0.53%** of instructions over 100 turns of
+`civvis site-bench` (seeds 7, 8, 9 and 11, least of three counts a seed, every
+game and document the same), and nothing on flat maps: the tournament reads
+-0.06%. In a build with a switch for each they had read 0.82% and 0.73%, so
+count the change that merges, not its parts in an experiment.
+
+Counted the same way and left out: scouts and the nearest enemy measuring only
+as far as the best answer so far (0.0% each), and a Settler's warning read
+before its distance (0.26%).
+
 ## 2026-12-22: a volley is fired before the rest of the turn is planned
 
 A seat's turn opens with a finishing pass: the shots that will kill a wounded

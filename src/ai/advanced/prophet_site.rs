@@ -23,6 +23,14 @@
 //!   or points within [`PROPHET_SITE_LEAD_TURNS`] of the Prophet's cost put
 //!   the Holy Site at the head of the city that builds it soonest, and the
 //!   governor keeps it there (`prophet_site_committed`);
+//! - the same Prophet, held or that close, takes the research slot for
+//!   Astrology first when no city may build a Holy Site yet
+//!   (`prophet_site_astrology`). A Golden Age's Exodus of the Evangelists pays
+//!   Prophet points without the technology: 13 of the 33 logged seats of
+//!   December 22-24 that earned a Prophet held it 4 to 27 turns before
+//!   Astrology, 20 Science at 25 to 108 a turn, while Buttress, Military
+//!   Tactics and Stirrups took the slot. The Prophet came at turns 39 to 42;
+//!   11 of the 13 founded, at turns 50 to 71;
 //! - Revelation is slotted only while a Holy Site is built or queued;
 //! - once the host lists the Prophet class exhausted and no Prophet of ours
 //!   is pending, the race is closed for this seat (`prophet_race_open_for`),
@@ -33,6 +41,7 @@
 
 use super::{AdvancedAi, StrategicPlan};
 use crate::game::{Action, Game, Item};
+use crate::name::Name;
 use crate::think;
 
 /// Turns of Prophet income at which an approaching Prophet asks for its Holy
@@ -86,8 +95,7 @@ impl AdvancedAi {
                                 .strip_prefix("district:")
                                 .and_then(|rest| rest.split(':').next())
                                 .is_some_and(|district| {
-                                    g.district_family(crate::name::Name::new(district)).as_str()
-                                        == "holy_site"
+                                    g.district_family(Name::new(district)).as_str() == "holy_site"
                                 })
                     })
             })
@@ -144,6 +152,44 @@ impl AdvancedAi {
         Self::prophet_eta(g, pid)
             .filter(|turns| *turns <= PROPHET_SITE_LEAD_TURNS)
             .map(|turns| format!("our Prophet points reach the cost in {turns:.1} turns"))
+    }
+
+    /// The Holy Site's technology, while a Prophet of ours is held or within
+    /// [`PROPHET_SITE_LEAD_TURNS`] and no city may build the site for want of
+    /// it. The race's own Astrology arm reads a race still to be won, so it
+    /// closes the turn the Prophet arrives. `None` with the gene off, once the
+    /// religion is founded and once Astrology is known.
+    pub(super) fn prophet_site_astrology(&self, g: &Game, pid: usize) -> Option<Name> {
+        let astrology = crate::name!("astrology");
+        let player = &g.players[pid];
+        if !self.prophet_builds_its_site
+            || self.base.minor
+            || self.base.barb
+            || player.religion.is_some()
+            || player.techs.contains(&astrology)
+        {
+            return None;
+        }
+        let at_hand = player.prophet_pending
+            || (!Self::prophet_class_exhausted(g, pid)
+                && g.great_person_class_earnable(pid, "prophet")
+                && Self::prophet_eta(g, pid).is_some_and(|turns| turns <= PROPHET_SITE_LEAD_TURNS));
+        at_hand.then_some(astrology)
+    }
+
+    /// The research in progress gives way to [`Self::prophet_site_astrology`]:
+    /// the host banks the interrupted technology's work. Only on the host's own
+    /// word that Astrology is legal now, and with both remaining costs known,
+    /// as the capital's Masonry and Archery do.
+    pub(super) fn prophet_site_research_switch(&self, g: &Game, pid: usize) -> Option<Name> {
+        let current = Name::new(g.players[pid].research.as_deref()?);
+        let astrology = self.prophet_site_astrology(g, pid)?;
+        (current != astrology
+            && g.host_can_research(pid, astrology) == Some(true)
+            && g.available_techs(pid).contains(&astrology)
+            && g.host_remaining_research_cost(pid, current).is_some()
+            && g.host_remaining_research_cost(pid, astrology).is_some())
+        .then_some(astrology)
     }
 
     /// The city and Holy Site the gene reserves: one already queued (or paid

@@ -46,10 +46,10 @@
 //! them all, so conduct that angers RHAI does not anger these chairs.
 use std::collections::{BTreeMap, BTreeSet};
 
-use civvis::game::{Action, Game};
+use crate::game::{Action, Game};
 use serde::{Deserialize, Serialize};
 
-use super::rival_war_pace::{keyed_roll, reach, NEAR_CITY_TILES};
+use super::{keyed_roll, reach, NEAR_CITY_TILES};
 
 /// [`keyed_roll`] salts: a state change, an answer, and the two normal draws
 /// behind the opinion.
@@ -318,7 +318,7 @@ pub fn mood_logit(mood: Mood) -> Option<f64> {
 
 /// This turn's chance that `chair` opens a war on `seat`, its odds at `pct`
 /// percent. Fitted on 116 first declarations in 10,214 rival-turns; unlike
-/// [`super::rival_war_pace::hazard_logit`] this is a chance per turn.
+/// [`super::hazard_logit`] this is a chance per turn.
 pub fn turn_chance(g: &Game, chair: usize, seat: usize, mood: Mood, pct: u32) -> Option<f64> {
     let (nearest, soldiers, ln_power) = reach(g, chair, seat, true)?;
     let mut logit = -5.90 + mood_logit(mood)? + 0.14 * ln_power;
