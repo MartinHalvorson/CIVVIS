@@ -10579,6 +10579,11 @@ pub struct GameOptions {
     /// answers to Aid Requests stay as they are. `None` — the default, and
     /// every live game — is never.
     pub ai_statue_opens: Option<u32>,
+    /// ⭐ Those seats contest a leader of the Diplomatic race, as the live CIVVIS
+    /// opponents do since 2026-12-23 (`gene_screen --rival-contests-diplomacy`):
+    /// [`Game::contests_the_leader`]. `false`, the default and every live game,
+    /// changes nothing.
+    pub ai_contests_diplomacy: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10731,6 +10736,7 @@ impl GameOptions {
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
+            ai_contests_diplomacy: false,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11802,6 +11808,58 @@ impl std::ops::DerefMut for Game {
     }
 }
 
+/// A unique unit that belongs to some of its civilization's leaders only.
+pub(crate) struct LeaderUnit {
+    pub(crate) civ: &'static str,
+    pub(crate) unit: &'static str,
+    pub(crate) replaces: &'static str,
+    /// The leaders with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
+    leaders: &'static [&'static str],
+}
+
+/// ⚠ The other leaders train the ORDINARY unit. While our rules gave Harald
+/// (Varangian) the Longship, Suleiman (Muhteşem) the Janissary, Elizabeth, Eleanor
+/// and Victoria (Age of Steam) the Redcoat and Lincoln the Rough Rider, those seats
+/// could train neither unit: 46 live games offered the unique one 0 times and the
+/// ordinary one on 17,726 city turns, and it was never once built.
+pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
+    LeaderUnit {
+        civ: "America",
+        unit: "rough_rider",
+        replaces: "cuirassier",
+        leaders: &["LEADER_T_ROOSEVELT", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+    },
+    LeaderUnit {
+        civ: "Byzantium",
+        unit: "tagma",
+        replaces: "knight",
+        leaders: &["LEADER_BASIL"],
+    },
+    LeaderUnit {
+        civ: "England",
+        unit: "redcoat",
+        replaces: "line_infantry",
+        leaders: &["LEADER_VICTORIA"],
+    },
+    LeaderUnit {
+        civ: "Norway",
+        unit: "viking_longship",
+        replaces: "galley",
+        leaders: &["LEADER_HARDRADA"],
+    },
+    LeaderUnit {
+        civ: "Ottomans",
+        unit: "janissary",
+        replaces: "musketman",
+        leaders: &["LEADER_SULEIMAN"],
+    },
+];
+
+/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
+pub(crate) fn is_leader_unit(unit: Name) -> bool {
+    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
 pub struct Game {
@@ -11962,6 +12020,9 @@ pub struct Game {
     /// `GameOptions::ai_statue_opens`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_statue_opens: Option<u32>,
+    /// `GameOptions::ai_contests_diplomacy`. `false` in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_contests_diplomacy: bool,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12360,6 +12421,8 @@ struct GameSer {
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_statue_opens: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ai_contests_diplomacy: bool,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12666,6 +12729,7 @@ impl From<GameSer> for Game {
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
+            ai_contests_diplomacy: s.ai_contests_diplomacy,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12977,6 +13041,7 @@ impl From<Game> for GameSer {
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
+            ai_contests_diplomacy: g.ai_contests_diplomacy,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13356,6 +13421,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             teams,
             disaster_intensity,
             game_modes,
@@ -13528,6 +13594,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             base_ruleset,
             start_era,
             future_era,
@@ -14300,9 +14367,35 @@ impl Game {
     /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
-            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
+            && !self.rivals_may_build_the_statue(pid)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
+    }
+
+    /// Whether a calibrated rival seat may build the Statue of Liberty now:
+    /// from the turn [`GameOptions::ai_statue_opens`] names, or to contest a
+    /// leader with eight points or more.
+    pub fn rivals_may_build_the_statue(&self, pid: usize) -> bool {
+        self.ai_statue_opens.is_some_and(|opens| self.turn >= opens)
+            || self.contests_the_leader(pid, 8)
+    }
+
+    /// Whether `pid` is a calibrated rival seat that contests the leader of the
+    /// Diplomatic race ([`GameOptions::ai_contests_diplomacy`]): another major
+    /// holds `points` or more, and more than `pid` does.
+    pub fn contests_the_leader(&self, pid: usize, points: i64) -> bool {
+        self.ai_contests_diplomacy
+            && self.calibrated_rival_seat(pid)
+            && self.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && !self.same_team(pid, other.id)
+                    && other.dvp >= points
+                    && other.dvp > self.players[pid].dvp
+            })
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.
@@ -15647,6 +15740,30 @@ impl Game {
                 .observed_leader_types
                 .get(&pid)
                 .is_none_or(|leader| leader == "LEADER_BASIL")
+    }
+
+    /// The unique unit this seat's civilization has but its leader does not, after
+    /// the unit it would replace: `(knight, tagma)` for Theodora.
+    ///
+    /// `None` for every seat whose host leader is unknown, as in a simulated game,
+    /// except the Byzantine ones [`Self::byzantium_uses_basil_kit`] speaks for.
+    pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
+        let player = self.players.get(pid)?;
+        if self.observed_leader_types.is_empty() && player.civ != "Byzantium" {
+            return None;
+        }
+        let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
+        if !self.uses_civ6_content(pid) {
+            return None;
+        }
+        let fields_it = if row.civ == "Byzantium" {
+            self.byzantium_uses_basil_kit(pid)
+        } else {
+            self.observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
+        };
+        (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
     }
 
     fn compute_tech_civic_bits_and_era(&self, player: &Player) -> (usize, u128, u128) {
