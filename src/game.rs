@@ -576,8 +576,17 @@ mod leader_comforts;
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
 mod leader_india;
+/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
+/// building. See `game/leader_learning.rs`.
+mod leader_learning;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
+/// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
+/// new continents. See `game/leader_spoils.rs`.
+mod leader_spoils;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -704,6 +713,9 @@ mod vision_memo;
 /// The war log: war records, fronts, participants, losses and moments.
 /// See `game/war_log.rs`.
 mod war_log;
+/// What fighting costs a people, and which cities pay it. See
+/// `game/war_weariness.rs`.
+mod war_weariness;
 /// Zones of control for units and escorted formations. See
 /// `game/zone_of_control.rs`.
 mod zone_of_control;
@@ -15647,33 +15659,6 @@ impl Game {
             _ => return None,
         };
         Some(self.tile_purchase_cost(pid, base))
-    }
-
-    fn add_war_weariness(&mut self, pid: usize, points: f64) {
-        self.players[pid].war_weariness = (self.players[pid].war_weariness + points).max(0.0);
-    }
-
-    /// `WAR_WEARINESS_DECAY_TURN_AT_WAR` 50 while any war is running, and
-    /// `_AT_PEACE` 200 once they are all over.
-    fn decay_war_weariness(&mut self, pid: usize) {
-        let decay = if self.at_war_with_any_civilization(pid) {
-            50.0
-        } else {
-            200.0
-        };
-        self.add_war_weariness(pid, -decay);
-    }
-
-    pub fn war_weariness_multiplier(&self, pid: usize, home_territory: bool) -> f64 {
-        let reduction = self.policy_effect(pid, crate::name!("war_weariness_reduction_pct"))
-            + self.great_person_bonus(pid, "great_person:war_weariness_reduction_pct")
-            + self.gov_effects(pid).war_weariness_reduction_pct
-            + if home_territory {
-                self.policy_effect(pid, crate::name!("home_war_weariness_reduction_pct"))
-            } else {
-                0.0
-            };
-        (1.0 - reduction / 100.0).max(0.0)
     }
 
     /// Sum global abilities from every researched technology and civic.
