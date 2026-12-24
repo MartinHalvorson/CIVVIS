@@ -25,6 +25,7 @@ scripts invoked as plain `python3 tools/x.py` with no package context.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
@@ -232,6 +233,15 @@ def write_json_atomic(path: Path, payload: dict) -> None:
         if temporary:
             Path(temporary).unlink(missing_ok=True)
         raise
+
+
+def sha256_file(path: Path) -> str:
+    """The sha256 of the whole file at `path`, read a piece at a time."""
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        while piece := stream.read(1024 * 1024):
+            digest.update(piece)
+    return digest.hexdigest()
 
 
 def strip_rust_comments(text: str) -> str:
