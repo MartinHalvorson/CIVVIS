@@ -22,8 +22,8 @@
 //! (`fitted_for`).
 
 use super::clock_model::{
-    MERCY_RULE, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS,
-    OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
+    MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES,
+    MODELS, OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
     SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
     SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
@@ -1363,6 +1363,26 @@ pub(super) fn fitted(fit: Fit, target: VictoryTarget) -> bool {
         .any(|regime| regime.target() == target && regime.model(fit).fitted())
 }
 
+/// A lent table's clock, at the fitted speed, read through the line the
+/// table's own mirrored games put on the road ([`MIRROR_BORROWED_LINES`]).
+/// The game's rivals do not finish a road at the pace the engine's own
+/// agents do from the same board, and the line is those games saying by how
+/// much. Any other clock is left as it is.
+pub(super) fn through_line(g: &Game, target: VictoryTarget, turns: f64) -> f64 {
+    if !(is_mirror(g) && borrowed(g)) {
+        return turns;
+    }
+    let table = level(g).map(|level| (seats(g), g.game_speed.turn_limit(), level));
+    MIRROR_BORROWED_LINES
+        .iter()
+        .find(|(at, _)| Some(*at) == table)
+        .and_then(|(_, lines)| lines.iter().find(|(road, _, _)| *road == target.as_str()))
+        .map_or(turns, |&(_, bias, slope)| {
+            let log_turns = bias + slope * libm::log(turns + LOG_OFFSET);
+            (libm::exp(log_turns.clamp(-8.0, 12.0)) - LOG_OFFSET).max(0.0)
+        })
+}
+
 /// Turns left on one road by its fitted clock, in this game's own turns;
 /// `None` where the road has no readings from here or its regime no fit.
 pub(super) fn turns_left(
@@ -1376,7 +1396,7 @@ pub(super) fn turns_left(
     let model = readings.regime.model(Fit::of(g));
     model
         .fitted()
-        .then(|| model.turns(&readings.values) * stretch(g))
+        .then(|| through_line(g, target, model.turns(&readings.values)) * stretch(g))
 }
 
 /// Every thing of its own a game is set up with, and how far each is from

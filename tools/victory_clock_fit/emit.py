@@ -55,6 +55,24 @@ def array(values):
     return "&[" + ", ".join(literal(v) for v in values) + "]"
 
 
+# The roads in the order the engine lists them (`VictoryTarget`), by the names it gives them.
+ROADS = ["science", "culture", "religious", "diplomatic", "domination", "score"]
+
+
+def table_lines(name, by_table, doc):
+    """A lent table's line for each road it has one on: the road as `VictoryTarget::as_str`
+    names it, then the line's bias and slope."""
+    out = [f"/// {line}" for line in doc]
+    out.append(f"pub(super) static {name}: [((usize, u32, usize), &[(&str, f64, f64)]); {len(by_table)}] = [")
+    for key in sorted(by_table, key=lambda key: [int(part) for part in key.split(",")]):
+        a, b, c = (int(part) for part in key.split(","))
+        out += ["    (", f"        ({a}, {b}, {c}),", "        &["]
+        for road, (bias, slope) in sorted(by_table[key].items(), key=lambda line: ROADS.index(line[0])):
+            out.append(f"            (\"{road}\", {literal(bias)}, {literal(slope)}),")
+        out += ["        ],", "    ),"]
+    return out + ["];", ""]
+
+
 def tables(name, shapes, doc):
     lines = [f"/// {line}" for line in doc]
     lines.append(f"pub(super) static {name}: [(usize, u32, usize); {len(shapes)}] = [")
@@ -124,6 +142,10 @@ def rust(record):
                     ["The tables a mirrored game is read at by the fit of the engine's own games:",
                      "the mirror's own fit is not published there, and on the mirrored games",
                      "recorded there the borrowed clocks were the closer."])
+    lines += table_lines("MIRROR_BORROWED_LINES", mirror.get("borrowed", {}).get("lines", {}),
+                         ["The line a lent table's clock is read through on a road, where the table's",
+                          "own mirrored games put one on it: log(turns + 3) = bias + slope * log(the",
+                          "lent clock + 3), at the fitted speed."])
     own = record.get("setups", {}).get("readers", {})
     lines += settings("PLAYED_READS", own.get("played", []),
                       ["Each thing of the player's own in a game's setup, and how far it is set, that",
