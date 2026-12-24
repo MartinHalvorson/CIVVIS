@@ -145,7 +145,7 @@ local function game(refuse, set, X0)
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
-		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return false end,
+		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
 		UI = { RequestAction = function(action)
 			if g.unheard then
@@ -174,7 +174,7 @@ local function game(refuse, set, X0)
 		local v = shared[k]; if v == nil then return _G[k] end; return v
 	end }) end
 	run("CivvisSolo.lua", context())
-	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function() end,
+	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function(_, hide) g.hidden = hide end,
 		-- A leader's screen is up while the person hears one out.
 		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
 			if path:find("EndGame") then return not g.ending end
@@ -573,6 +573,13 @@ end
 local set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); set.age, g.now = 60, 100
 g.open(0); g.close(0); assert(g.slot[1] == 1 and g.X.CivvisAiFixRest == nil, "the program stopped")
+
+-- With no seat to play no frame of ours runs: the game loads our context hidden.
+for _, other in ipairs({ { lineup = "mixed" }, { age = 1, lineup = "firaxis" }, { age = 1, lineup = "mixed", online = true } }) do
+	g = game(0, other); fire(g.hooks.loaded); fire(g.hooks.loaded); assert(g.hidden == nil)
+end
+g = game(0, { age = 1, lineup = "mixed" }); fire(g.hooks.loaded); assert(g.hidden == false)
+g = game(); fire(g.hooks.loaded); assert(g.hidden == false, "and in our own trial games it does")
 
 -- A test game lists the mod's own seats itself, "none" as an empty list, and the lock
 -- on Civ VI keeps the program away from it: its list stands and no seat is taken.

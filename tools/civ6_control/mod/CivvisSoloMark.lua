@@ -369,12 +369,10 @@ end
 -- The game loads a mod's contexts hidden (InGame.lua:347), and a hidden context
 -- gets no frames. This one draws nothing, so showing it costs nothing, and its
 -- frames are the clock an open turn needs: the core publishes almost nothing
--- while it waits, and the agent acts on what is published.
+-- while it waits, and the agent acts on what is published. With no seat to play it
+-- stays hidden (`show`), and costs a game without the program nothing at all.
 local since, seat, peeked, pulsed = nil, nil, 0, 0;
 ContextPtr:SetUpdate(function(dt)
-	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
-	-- until the person leaves or plays on (single-20261224T124449Z t140).
-	if shows("EndGameMenu") then return; end
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
@@ -388,6 +386,9 @@ ContextPtr:SetUpdate(function(dt)
 		pcall(unheard, dt);
 		return;
 	end
+	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
+	-- until the person leaves or plays on (single-20261224T124449Z t140).
+	if shows("EndGameMenu") then return; end
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -459,11 +460,7 @@ local function announce(list, lineup)
 		Automation.Log("CIVVIS_SOLO .\n");
 	end);
 end
-local shown = false;
-local function show()
-	ContextPtr:SetHide(false);
-	if cfg.RequireHarness ~= true or shown then return; end
-	shown = true;
+local function start()
 	-- An earlier game may have been left in the middle of a rival's turn.
 	X.CivvisSoloSeats, X.CivvisAiFixRest, X.CivvisSoloOpen = {}, nil, nil;
 	X.CivvisSoloAsks, X.CivvisSoloMail, X.CivvisSoloFights = nil, {}, nil;
@@ -476,6 +473,13 @@ local function show()
 	X.CivvisSoloSeats, rest = found, others;
 	standIn();
 	announce(list, lineup);
+	return #list > 0;
+end
+-- Our own trial games name their seats beforehand; a person's game is looked at once.
+local playing = nil;
+local function show()
+	if playing == nil then playing = cfg.RequireHarness ~= true or start() == true; end
+	if playing then ContextPtr:SetHide(false); end
 end
 Events.LoadGameViewStateDone.Add(show);
 Events.LoadScreenClose.Add(show);
