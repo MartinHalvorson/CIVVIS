@@ -179,6 +179,50 @@ fn stage_counts(
 /// level at the most of them (levels times stages); `None` when no
 /// offered promotion raises the level anywhere the band can play, which
 /// leaves the career chooser to decide. See `advanced/band_plays_at_level_three.rs`.
+fn promotion_stage_lift(
+    effects: &crate::effect_map::EffectMap,
+    counts: &StageCounts,
+) -> Option<(usize, usize, f64)> {
+    let selectors = [
+        (
+            crate::rules::rock_band_level_district_effect_key("theater_square"),
+            counts.theater,
+            500.0,
+        ),
+        (
+            crate::rules::rock_band_level_district_effect_key("entertainment_complex"),
+            counts.entertainment,
+            500.0,
+        ),
+        (
+            crate::rules::rock_band_level_district_effect_key("water_park"),
+            counts.water_park,
+            500.0,
+        ),
+        (
+            crate::rules::rock_band_level_district_effect_key("wonder"),
+            counts.wonder,
+            1_000.0,
+        ),
+        ("rock_nature_levels".to_string(), counts.nature, 1_000.0),
+        (
+            crate::rules::rock_band_level_district_effect_key("campus"),
+            counts.space,
+            500.0,
+        ),
+        (
+            crate::rules::rock_band_level_district_effect_key("harbor"),
+            counts.surf,
+            500.0,
+        ),
+    ];
+    selectors.into_iter().find_map(|(effect, stages, base)| {
+        effects
+            .get(effect.as_str())
+            .map(|bonus| (*bonus as usize, stages, base))
+    })
+}
+
 fn level_three_promotion(
     g: &Game,
     uid: u32,
@@ -192,22 +236,8 @@ fn level_three_promotion(
         let Some(promotion) = g.rules.promotions.get(&name) else {
             continue;
         };
-        let lift = [
-            ("rock_theater_levels", counts.theater),
-            ("rock_entertainment_levels", counts.entertainment),
-            ("rock_water_park_levels", counts.water_park),
-            ("rock_wonder_levels", counts.wonder),
-            ("rock_nature_levels", counts.nature),
-            ("rock_space_levels", counts.space),
-            ("rock_surf_levels", counts.surf),
-        ]
-        .into_iter()
-        .find_map(|(effect, stages)| {
-            promotion
-                .effects
-                .get(effect)
-                .map(|bonus| (*bonus as usize, stages))
-        });
+        let lift = promotion_stage_lift(&promotion.effects, counts)
+            .map(|(bonus, stages, _)| (bonus, stages));
         let Some((bonus, stages)) = lift.filter(|(bonus, stages)| *bonus > 0 && *stages > 0) else {
             continue;
         };
@@ -269,7 +299,11 @@ impl AdvancedAi {
             .iter()
             .filter_map(|held| g.rules.promotions.get(held))
             .flat_map(|promotion| &promotion.effects)
-            .filter(|(effect, _)| effect.starts_with("rock_") && effect.ends_with("_levels"))
+            .filter(|(effect, _)| {
+                effect.as_str() == "rock_nature_levels"
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX)
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX)
+            })
             .map(|(_, amount)| *amount as usize)
             .max()
             .unwrap_or(0);
@@ -277,26 +311,8 @@ impl AdvancedAi {
             .promotions
             .iter()
             .filter_map(|held| g.rules.promotions.get(held))
-            .map(|promotion| {
-                let reads = |effect: &str| promotion.effects.contains_key(effect);
-                if reads("rock_theater_levels") {
-                    counts.theater
-                } else if reads("rock_entertainment_levels") {
-                    counts.entertainment
-                } else if reads("rock_water_park_levels") {
-                    counts.water_park
-                } else if reads("rock_wonder_levels") {
-                    counts.wonder
-                } else if reads("rock_nature_levels") {
-                    counts.nature
-                } else if reads("rock_space_levels") {
-                    counts.space
-                } else if reads("rock_surf_levels") {
-                    counts.surf
-                } else {
-                    0
-                }
-            })
+            .filter_map(|promotion| promotion_stage_lift(&promotion.effects, &counts))
+            .map(|(_, stages, _)| stages)
             .max()
             .unwrap_or(0);
         let mut ranked: Vec<(f64, Name)> = offered
@@ -304,21 +320,8 @@ impl AdvancedAi {
             .filter_map(|&name| {
                 let promotion = g.rules.promotions.get(&name)?;
                 let effects = &promotion.effects;
-                let stage = [
-                    ("rock_theater_levels", counts.theater, 500.0),
-                    ("rock_entertainment_levels", counts.entertainment, 500.0),
-                    ("rock_water_park_levels", counts.water_park, 500.0),
-                    ("rock_wonder_levels", counts.wonder, 1_000.0),
-                    ("rock_nature_levels", counts.nature, 1_000.0),
-                    ("rock_space_levels", counts.space, 500.0),
-                    ("rock_surf_levels", counts.surf, 500.0),
-                ]
-                .into_iter()
-                .find_map(|(effect, stages, base)| {
-                    effects
-                        .get(effect)
-                        .map(|bonus| multiple(*bonus as usize) * base * coverage(stages))
-                });
+                let stage = promotion_stage_lift(effects, &counts)
+                    .map(|(bonus, stages, base)| multiple(bonus) * base * coverage(stages));
                 let score = if let Some(stage) = stage {
                     stage
                 } else if effects.contains_key("movement") {
