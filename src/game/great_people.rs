@@ -1117,6 +1117,10 @@ impl Game {
         for (kind, amount) in earn_extra {
             earn.insert(kind, amount);
         }
+        if let Some(gift) = crate::game::seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
+            earn.values_mut()
+                .for_each(|points| *points *= 1.0 + gift.great_people / 100.0);
+        }
         earn
     }
 

@@ -1464,6 +1464,9 @@ pub(crate) struct SeatGift {
     pub holy_moves: f64,
     pub theology: f64,
     pub spread: f64,
+    /// Percent on the seat's Great Person points and on its Tourism.
+    pub great_people: f64,
+    pub tourism: f64,
 }
 
 /// The product of every window of `list` that holds `turn`.
@@ -1544,6 +1547,8 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
                 "holymoves" => gift.holy_moves = value,
                 "theology" => gift.theology = value,
                 "spread" => gift.spread = value,
+                "greatpeople" => gift.great_people = value,
+                "tourism" => gift.tourism = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,
                 "amenities" => gift.amenities = value as i64,

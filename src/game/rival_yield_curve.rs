@@ -223,6 +223,9 @@ impl Game {
     pub(super) fn live_tourism_factor(&self, pid: usize) -> f64 {
         match self.ai_yield_curve {
             Some(curve) if self.calibrated_rival_seat(pid) => curve.tourism,
+            _ if self.is_handicap_exempt(pid) => {
+                1.0 + crate::game::seat_gift().map_or(0.0, |gift| gift.tourism) / 100.0
+            }
             _ => 1.0,
         }
     }
