@@ -1660,7 +1660,7 @@ impl AdvancedAi {
             if city.owner != pid
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|player| player.alive && player.is_minor && !player.is_barbarian)
+                    .is_some_and(|player| player.alive && player.is_city_state())
                 && explored.contains(&city.pos)
             {
                 g.map

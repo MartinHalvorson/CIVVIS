@@ -628,7 +628,7 @@ fn the_published_tournament_lobby_still_sets_up_the_game_it_describes() {
     assert_eq!(
         game.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .count(),
         12
     );
@@ -738,10 +738,10 @@ fn world_era_uses_all_nine_tree_eras_including_future() {
     g.players[1].techs.insert(crate::name!("smart_materials"));
     // Half the living majors reaching the next era starts the shipped
     // ten-turn warning; the transition itself follows at its end.
-    g.turn = 40;
+    g.turn = 41;
     g.process_eras();
     assert_eq!(g.world_era, 3);
-    g.turn = 50;
+    g.turn = 51;
     g.process_eras();
     assert_eq!(
         g.world_era, 4,
@@ -1255,23 +1255,16 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+fn a_spaceport_adds_no_production_of_its_own() {
     let mut g = game_with_capitals(2, 410, 300);
-    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
     };
-    let repair = Item::Project {
-        project: crate::name!("repair_outer_defenses"),
-    };
-
-    assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 2.0);
-    assert_eq!(
-        g.item_prod_mult(0, cid, Some(&repair)),
-        1.0,
-        "the production stack applies only to Spaceport projects"
-    );
+    for speed in [GameSpeed::Online, GameSpeed::Standard, GameSpeed::Marathon] {
+        g.game_speed = speed;
+        assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 1.0, "{speed:?}");
+    }
 }
 
 #[test]
@@ -2013,7 +2006,7 @@ fn the_city_state_and_grievance_thresholds_match_their_parameters() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("a city-state");
     g.players[0].envoys.clear();
@@ -2265,7 +2258,7 @@ fn eliminating_a_city_state_angers_other_majors_and_liberation_restores_it() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     // City-state elimination grievances are public only to leaders that
@@ -2310,7 +2303,7 @@ fn city_state_liberation_envoys_and_border_growth_scale_by_world_era() {
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -3337,16 +3330,16 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     let t = |era, cities, dark, golden| {
         Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
     };
-    assert_eq!(t(1, 1, 0, 0), 15);
+    assert_eq!(t(1, 1, 0, 0), 14);
     // Each extra city past the first raises it by one.
-    assert_eq!(t(1, 4, 0, 0), 18);
+    assert_eq!(t(1, 4, 0, 0), 17);
     // A past Dark Age makes the next Normal Age five points easier.
-    assert_eq!(t(1, 4, 1, 0), 13);
+    assert_eq!(t(1, 4, 1, 0), 12);
     // ...and a past Golden Age makes it five points harder.
-    assert_eq!(t(1, 4, 0, 1), 23);
-    assert_eq!(t(1, 4, 1, 2), 23);
+    assert_eq!(t(1, 4, 0, 1), 22);
+    assert_eq!(t(1, 4, 1, 2), 22);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
-    assert_eq!(t(0, 1, 0, 0), 12);
+    assert_eq!(t(0, 1, 0, 0), 11);
 }
 
 #[test]

@@ -1875,7 +1875,7 @@ pub fn minor_actor_assignments<'a>(
     let mut city_state_seats = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id);
     let free_city_seat = game
         .players
@@ -1928,7 +1928,7 @@ fn retire_gone_city_state_seats(
     let open: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .filter(|seat| !assigned.contains(seat))
         .collect();

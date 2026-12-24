@@ -708,7 +708,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let mut minor_suzerain: Vec<Option<usize>> = vec![None; g.players.len()];
     let mut suzerain_counts: Vec<usize> = vec![0; g.players.len()];
     for player in &g.players {
-        if player.is_minor && !player.is_barbarian {
+        if player.is_city_state() {
             let suzerain = g.suzerain_of(player.id);
             minor_suzerain[player.id] = suzerain;
             if let Some(count) = player
@@ -1169,7 +1169,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "is_minor": o.is_minor,
                 "is_barbarian": o.is_barbarian,
                 "is_free_city": o.is_free_city,
-                "cs_type": if o.is_minor && !o.is_barbarian {
+                "cs_type": if o.is_city_state() {
                     Some(g.cs_type(&o.civ))
                 } else {
                     None

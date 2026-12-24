@@ -4733,6 +4733,11 @@ impl Game {
         Ok(())
     }
 
+    /// What a Delegation or an Embassy costs at this game's speed, in fives.
+    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+        Self::round_purchase_cost(self.game_speed.scale(standard))
+    }
+
     /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
     /// a multiple of five after conversion and discounts.
     pub(super) fn round_purchase_cost(cost: f64) -> f64 {
@@ -6890,9 +6895,7 @@ impl Game {
     ) -> bool {
         self.are_allied(route_owner, destination_owner)
             || self.players.get(destination_owner).is_some_and(|player| {
-                player.is_minor
-                    && !player.is_barbarian
-                    && self.suzerain_of(destination_owner) == Some(route_owner)
+                player.is_city_state() && self.suzerain_of(destination_owner) == Some(route_owner)
             })
     }
 
@@ -7112,7 +7115,7 @@ impl Game {
     pub fn peace_treaty_until(&self, a: usize, b: usize) -> Option<u32> {
         let principals = |player: usize| {
             let mut seats = vec![player];
-            if self.players[player].is_minor && !self.players[player].is_barbarian {
+            if self.players[player].is_city_state() {
                 seats.extend(self.suzerain_of(player));
             }
             seats
@@ -7182,9 +7185,9 @@ impl Game {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
         let (cost, permitted) = match kind {
-            "delegation" => (DELEGATION_GOLD, true),
+            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
             "embassy" => (
-                EMBASSY_GOLD,
+                self.diplomatic_mission_gold(EMBASSY_GOLD),
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("diplomatic_service")),
@@ -8915,7 +8918,7 @@ impl Game {
             .map(|partner| {
                 self.players
                     .iter()
-                    .filter(|minor| minor.alive && minor.is_minor && !minor.is_barbarian)
+                    .filter(|minor| minor.alive && minor.is_city_state())
                     .filter(|minor| self.suzerain_of(minor.id) == Some(partner))
                     .count() as f64
             })

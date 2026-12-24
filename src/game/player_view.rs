@@ -928,7 +928,7 @@ impl ViewRatesContext {
         let mut suz_minors_len = 0usize;
         let mut suz_minors_overflow: Vec<(usize, usize)> = Vec::new();
         for p in game.players.iter() {
-            if p.is_minor && !p.is_barbarian {
+            if p.is_city_state() {
                 if let Some(s) = game.suzerain_of(p.id) {
                     self.suzerain_of_minor[p.id] = Some(s);
                     if suz_minors_overflow.is_empty() && suz_minors_len < suz_minors_stack.len() {
@@ -1922,7 +1922,7 @@ impl Game {
         let mut met_minors_len = 0usize;
         let mut met_minors_overflow: Vec<usize> = Vec::new();
         for minor in self.players.iter() {
-            if minor.is_minor && !minor.is_barbarian && self.has_met(pid, minor.id) {
+            if minor.is_city_state() && self.has_met(pid, minor.id) {
                 if met_minors_overflow.is_empty() && met_minors_len < met_minors_stack.len() {
                     met_minors_stack[met_minors_len] = minor.id;
                     met_minors_len += 1;
@@ -6559,7 +6559,7 @@ impl Game {
         } else {
             h.u64(0);
         }
-        let suzerain = if p.is_minor && !p.is_barbarian {
+        let suzerain = if p.is_city_state() {
             rctx.suzerain_of_minor[other]
         } else {
             None
@@ -6619,7 +6619,7 @@ impl Game {
             return false;
         }
         for m in self.players.iter() {
-            if !m.is_minor || m.is_barbarian {
+            if !m.is_city_state() {
                 continue;
             }
             let s_suz = self.suzerain_of(m.id);
