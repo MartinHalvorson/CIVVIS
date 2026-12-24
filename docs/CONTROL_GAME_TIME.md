@@ -150,10 +150,27 @@ the first 25 turns (0.27) and the other seats 0.31 (1.09). In 16 games of
 sum whether the game told it at once or a second late. There is no idle second
 of ours to save there.
 
+How long the other seats take depends on what plays them. The same three parts
+over turns 1 to 150, on up to ten games at each of Lv 4 to Lv 8, the levels
+counting alike:
+
+| The other seats played by | Games | Their seats | Our orders | CIVVIS decides |
+| --- | --- | --- | --- | --- |
+| Civilization VI's own AI | 49 | 1.87 | 0.67 | 0.31 |
+| Real Strategy v2.3.1 | 49 | 2.11 | 0.72 | 0.31 |
+| AI+ (2019-03-15) | 50 | 2.03 | 0.81 | 0.33 |
+| RHAI v3.2.8 | 48 | 2.17 | 0.75 | 0.31 |
+| RHAI v5.222 Beta | 45 | 3.23 | 0.97 | 0.32 |
+
+From December 13 nearly every game was against a mod, and from December 20
+against RHAI v5: that is why a game takes longer since, and not CIVVIS. So the
+games against a mod are a line of their own on the chart, and in no other
+figure.
+
 `tools/turn_split.py --record` takes the reading again, from the recordings on
 the `ledger` branch, into `data/performance/turn_split.json`. It is a
-measurement with its days on it, not worked out at each publish: the 69
-recordings are half a gigabyte.
+measurement with its days on it, not worked out at each publish: the 285
+recordings are a gigabyte.
 
 ## How it reaches the page
 
