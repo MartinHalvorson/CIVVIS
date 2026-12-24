@@ -1,0 +1,70 @@
+name: exp-opt-level
+# Not for merge. `rust-target-tests` builds the library at opt-level 3 for
+# tests that run in seven seconds. The arms are its own commands, cold, one
+# after the other on one runner; the second job does the same for one share of
+# the unit tests, which run for about 45 s.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-opt-level.yml]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_CI_LTO: "off"
+jobs:
+  targets:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - uses: taiki-e/install-action@nextest
+      - run: cargo fetch --locked
+      - name: The arms
+        run: |
+          failed=0
+          for level in 1 3 0 1; do
+            export CARGO_PROFILE_CI_OPT_LEVEL=$level CARGO_TARGET_DIR="$RUNNER_TEMP/target-$level-$SECONDS"
+            begun=$SECONDS
+            cargo nextest run --cargo-profile ci --locked --features developer-tools --bin civvis --bin civvis_orders --test '*' --no-fail-fast > "$RUNNER_TEMP/a.txt" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/a.txt"; }
+            one=$((SECONDS - begun))
+            cargo test --workspace --exclude civvis --profile ci --locked --no-fail-fast > "$RUNNER_TEMP/b.txt" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/b.txt"; }
+            two=$((SECONDS - begun - one))
+            cargo test --doc --profile ci --locked --no-fail-fast --features developer-tools > "$RUNNER_TEMP/c.txt" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/c.txt"; }
+            cargo test --profile ci --locked --no-fail-fast --features developer-tools --bin gene_screen --bin live_divergence --bin victory_eval --bin science_race > "$RUNNER_TEMP/d.txt" 2>&1 || { failed=1; tail -60 "$RUNNER_TEMP/d.txt"; }
+            echo "ARM targets opt-level $level: $((SECONDS - begun)) s in all, first step $one s, member crates $two s"
+            cat "$RUNNER_TEMP"/[abcd].txt | grep -E "Finished|Summary|test result: ok\. [1-9]" | sed "s/^/  /"
+          done
+          exit $failed
+  one-share:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      RUSTFLAGS: --cap-lints allow
+    steps:
+      - *checkout
+      - uses: ./.github/actions/rust-gate-toolchain
+      - run: cargo fetch --locked
+      - name: The arms
+        run: |
+          failed=0
+          for level in 3 1 2; do
+            export CARGO_PROFILE_CI_OPT_LEVEL=$level CARGO_TARGET_DIR="$RUNNER_TEMP/target-$level"
+            begun=$SECONDS
+            nohup python3 tools/ci_peak_memory.py watch "$RUNNER_TEMP/memory-$level.json" > /dev/null 2>&1 &
+            watch=$!
+            python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast > "$RUNNER_TEMP/a.txt" 2>&1 || { failed=1; tail -80 "$RUNNER_TEMP/a.txt"; }
+            echo "ARM one share opt-level $level: $((SECONDS - begun)) s in all"
+            grep -E "built in|test result" "$RUNNER_TEMP/a.txt" | sed "s/^/  /"
+            kill "$watch" || true
+            python3 tools/ci_peak_memory.py report "$RUNNER_TEMP/memory-$level.json" | head -1
+          done
+          exit $failed
