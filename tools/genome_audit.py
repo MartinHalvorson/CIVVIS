@@ -47,6 +47,7 @@ HERE = Path(__file__).resolve().parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import _common  # noqa: E402
 import genes  # noqa: E402
 import lane_force  # noqa: E402
 
@@ -110,11 +111,6 @@ class RankingRow:
     time_cost: str
 
 
-def _strip_comments(text: str) -> str:
-    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
-    return re.sub(r"//[^\n]*", "", text)
-
-
 def _extract_const_slice(text: str, name: str) -> str | None:
     pattern = re.compile(rf"(?:pub(?:\([^)]*\))?\s+)?const\s+{re.escape(name)}\b")
     match = pattern.search(text)
@@ -139,7 +135,7 @@ def parse_deployment_genome(genes_rs_text: str, ledger_json_text: str | None = N
     """Parse ``DEPLOYMENT_GENOME`` from ``genes.rs`` (falling back to ``gene_ledger.json``)."""
     body = _extract_const_slice(genes_rs_text, "DEPLOYMENT_GENOME")
     if body is not None:
-        return set(_QUOTED_TAG_RE.findall(_strip_comments(body)))
+        return set(_QUOTED_TAG_RE.findall(_common.strip_rust_comments(body)))
     if ledger_json_text is not None:
         ledger = json.loads(ledger_json_text)
         return set((ledger.get("rules") or {}).get("deployment_genome") or ())
@@ -150,7 +146,7 @@ def parse_gene_ledger_rules(gene_ledger_rs_text: str | None) -> tuple[set[str], 
     """Parse mutually exclusive family bases and directional ``cleared_treatments``."""
     if not gene_ledger_rs_text:
         return set(), {}
-    clean = _strip_comments(gene_ledger_rs_text)
+    clean = _common.strip_rust_comments(gene_ledger_rs_text)
     me_match = _ME_BASES_RE.search(clean)
     me_bases = set(_QUOTED_TAG_RE.findall(me_match.group(1))) if me_match else set()
 
