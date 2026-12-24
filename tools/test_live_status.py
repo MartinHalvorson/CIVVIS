@@ -14,6 +14,8 @@ import datetime as dt
 import gzip
 import io
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -508,6 +510,36 @@ class FromALedgerTree(unittest.TestCase):
         said = live_status.quiet_line(rows, at(19, 13), "its screen is locked; unlock it")
         self.assertEqual(said, "⛔ NO LIVE GAME HAS ENDED FOR 59.3 h (the last at 2026-12-17T01:42Z): "
                                "its screen is locked; unlock it")
+
+    def test_a_silent_ladder_names_the_test_game_that_was_filed_since(self):
+        """2026-12-24: seven quiet hours read as a stopped computer. It was
+        playing Single Player test games, which add no row to the results."""
+        rows = [{"utc": "2026-12-24T03:17:11Z", "tag": "civvis-20261224T030320Z"}]
+        at = lambda hour, minute=0: dt.datetime(2026, 12, 24, hour, minute, tzinfo=dt.timezone.utc)  # noqa: E731
+        quiet = "⛔ NO LIVE GAME HAS ENDED FOR 6.7 h (the last at 2026-12-24T03:17Z)"
+        said = lambda *filed: live_status.quiet_line(rows, at(10), None, filed or None)  # noqa: E731
+        self.assertEqual(said(at(8, 45), "solo-20261224T083032Z"),
+                         f"{quiet}; solo-20261224T083032Z was filed 2026-12-24T08:45Z and is not counted here, "
+                         "so a computer may be busy with test games")
+        # An older entry, the last counted game itself, or no entry says nothing more.
+        self.assertEqual(said(at(3), "solo-20261224T025000Z"), quiet)
+        self.assertEqual(said(at(3, 20), "civvis-20261224T030320Z"), quiet)
+        self.assertEqual(said(), quiet)
+
+    def test_the_newest_filed_run_is_read_from_the_ledger_commit(self):
+        with tempfile.TemporaryDirectory() as folder:
+            repo = Path(folder)
+            git = lambda *args: subprocess.run(  # noqa: E731
+                ["git", "-C", folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                check=True, capture_output=True, env={**os.environ, "GIT_COMMITTER_DATE": "2026-12-24T08:45:21Z"})
+            git("init", "-q")
+            git("commit", "-q", "--allow-empty", "-m", "ledger: solo-20261224T083032Z")
+            self.assertEqual(live_status.newest_filed(repo, "HEAD"),
+                             (dt.datetime(2026, 12, 24, 8, 45, 21, tzinfo=dt.timezone.utc), "solo-20261224T083032Z"))
+            git("commit", "-q", "--allow-empty", "-m", "Compact the ledger")
+            self.assertIsNone(live_status.newest_filed(repo, "HEAD"))
+            self.assertIsNone(live_status.newest_filed(repo, "no-such-ref"))
+            self.assertIsNone(live_status.newest_filed(repo, None))
 
     def test_an_idle_live_screen_is_the_first_thing_said(self):
         """The screen compared nothing for a day and only a supervisor's log
