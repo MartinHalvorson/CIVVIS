@@ -426,15 +426,16 @@ impl AdvancedAi {
     }
 
     /// Whether a seat assigned Religion may leave a lost or contested race as
-    /// one that chose it does: for Culture, on level terms, without teams, and
-    /// among more than [`CRUSADE_MAJORS`]. At Prince where Religion was open,
-    /// 54 of 376 six-player seats won with this and 13 of 348 without. With
-    /// four players it made no difference: 50 of 195 against 56 of 210. A live
-    /// Civilization VI seat keeps its assignment.
+    /// one that chose it does: for Culture, on level terms, without teams,
+    /// among three civilizations or more. At Prince 54 of 376 six-player seats
+    /// won with this and 13 of 348 without. With four it did nothing until the
+    /// others defended their cities against conversion
+    /// (`table_guards_its_faith.rs`). A live Civilization VI seat keeps its
+    /// assignment.
     fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
         g.victory_conditions.culture
             && Self::on_level_terms(g)
-            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= CRUSADE_MAJORS)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals > 1)
             && !super::battle_planner::mirrored_board(g, pid)
     }
 
