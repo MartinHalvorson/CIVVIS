@@ -225,6 +225,7 @@ fn panes_fork_copy_and_adopt_without_a_socket() {
             path,
             target: path,
             parsed: body,
+            state: &crate::server::Session::state,
         };
         super::serve(panes, main, pane, &asked, None)
     };
@@ -284,6 +285,7 @@ fn asked_of(
         path,
         target: path,
         parsed: body,
+        state: &crate::server::Session::state,
     };
     super::serve(panes, main, pane, &asked, None)
         .expect("a request that concerns a world")
@@ -604,6 +606,7 @@ fn a_half_asked_something_of_its_own_is_answered_alone() {
             path,
             target: path,
             parsed,
+            state: &crate::server::Session::state,
         }
     }
     let nothing = Value::Null;
@@ -666,6 +669,22 @@ fn a_half_asked_something_of_its_own_is_answered_alone() {
         asked_of(&mut panes, &main, "b-z", "GET", "/state", &Value::Null)["turn"],
         json!(2)
     );
+
+    // Whoever asks says how the world is read back, for every answer that is
+    // a whole world: the page in the browser is sent the tiles it lacks.
+    let read = |_: &crate::server::Session| json!({"read": "as asked"});
+    for (method, path, body) in [
+        ("GET", "/state", Value::Null),
+        ("POST", "/debug", json!({"op": "status"})),
+        ("POST", "/travel", json!({})),
+        ("POST", "/action", json!({"action": {"type": "end_turn"}})),
+    ] {
+        let mut request = asked(method, path, &body);
+        request.state = &read;
+        let (out, whole) = super::answer(&mut super::held(&session), &request, None).unwrap();
+        assert!(whole, "{path}");
+        assert_eq!(out["read"], json!("as asked"), "{path}: {out}");
+    }
 
     // A half answered alone still closes the split as any other does.
     drop(session);

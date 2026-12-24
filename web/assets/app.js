@@ -7385,8 +7385,8 @@ async function boot() {
 // A turn request includes the rivals' moves. Keep the human controls from
 // submitting another action against the old turn while that request runs.
 let turnAdvancePending = false;
-// The answer to an order in a played game: the whole state, but for the tiles this
-// page already holds. It names the list it has by the number the engine gave it
+// The answer to an order in a played game, or to a step of its debugger: the whole
+// state, but for the tiles this page already holds. It names the list it has by the number the engine gave it
 // under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
 // The desktop build gives no number and sends every tile, as it always did.
 async function orderAnswer(url, order, timeoutMs) {
@@ -7977,7 +7977,11 @@ function adoptTiles(st) {
     if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
-    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
+    Object.defineProperties(tiles, { _prevTiles: {value: prev, writable: true}, _changedIndices: {value: changed}, _before: {value: before, writable: true}, _added: {value: added} });
+    // A list is compared with the one before it and no other. Each held on to its
+    // own in turn, and so every list of a game stayed until the game was over.
+    const older = prev._prevTiles;
+    if (older?._prevTiles) older._prevTiles = older._before = undefined;
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {

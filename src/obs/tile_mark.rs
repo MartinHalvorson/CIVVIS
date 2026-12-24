@@ -28,7 +28,7 @@ pub(crate) fn mark_of(value: &impl Serialize) -> u64 {
 struct Marker(crate::fast_map::FastHasher);
 
 /// Words no value of a tile takes, for what is not a value.
-const START: u64 = 0x5F1D_36F1_A5C9_7E21;
+pub(super) const START: u64 = 0x5F1D_36F1_A5C9_7E21;
 const NULL: u64 = 0x9A3C_71E5_0D2B_48F7;
 const SKIPPED: u64 = 0xC6E1_0B97_83D4_5A3D;
 const END: u64 = 0xE27B_594D_16AF_C08B;

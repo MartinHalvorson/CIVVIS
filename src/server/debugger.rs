@@ -2635,9 +2635,15 @@ impl Session {
         Ok(())
     }
 
-    /// `POST /debug`: one debugger operation, answered with the world after
-    /// it. A refused operation leaves the world as it was and says why.
+    /// One debugger operation, answered with the whole world after it.
     pub fn debug(&mut self, request: &Value) -> Value {
+        self.debug_read(request, Self::state)
+    }
+
+    /// `POST /debug`: one debugger operation, answered with the world after
+    /// it as `state` reads it. A refused operation leaves the world as it was
+    /// and says why.
+    pub fn debug_read(&mut self, request: &Value, state: impl FnOnce(&Self) -> Value) -> Value {
         // A step and the layers are played by whichever agent holds the seat;
         // a request may name it, exactly as an auto-play request does.
         let seated = match request["strategy"].as_str() {
@@ -2880,7 +2886,7 @@ impl Session {
         let mut out = if request["lean"] == json!(true) {
             self.debug_lean()
         } else {
-            self.state()
+            state(self)
         };
         out["error"] = match result {
             Ok(()) => Value::Null,

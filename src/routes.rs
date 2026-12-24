@@ -445,8 +445,12 @@ pub fn step(session: &mut Session, parsed: &Value) -> StepOutcome {
 /// `POST /debug` — one simulator-debugger operation on a played game,
 /// answered with the world after it. The operations and what each refuses
 /// are `Session::debug`'s; both front ends call this and nothing else.
-pub fn debug(session: &mut Session, parsed: &Value) -> Value {
-    session.debug(parsed)
+pub fn debug(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> Value {
+    session.debug_read(parsed, state)
 }
 
 /// The result of shared auto-play. `replayed` means an idempotent retry was

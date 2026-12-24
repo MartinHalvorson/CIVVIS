@@ -2565,6 +2565,20 @@ pub(crate) struct FrameTileMarks {
     added: Option<Vec<usize>>,
 }
 
+/// What a list of tiles is called between the engine and its page: a number
+/// made of its marks in their order, so the same tiles have one name whichever
+/// engine sent them and different ones have two. The page reads it from JSON
+/// as a double, which holds 52 bits exactly.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn tiles_name(seed: u64, marks: &[u64]) -> u64 {
+    use std::hash::Hasher;
+    let mut name = crate::fast_map::FastHasher::default();
+    name.write_u64(seed ^ tile_mark::START);
+    name.write_usize(marks.len());
+    marks.iter().for_each(|mark| name.write_u64(*mark));
+    (name.finish() >> 12).max(1)
+}
+
 /// Where the tiles a page lacks belong in this frame's list, when what it holds
 /// (`held` tiles at `places`) is this list without them; `None` otherwise.
 ///

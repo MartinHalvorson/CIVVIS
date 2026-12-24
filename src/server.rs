@@ -5295,6 +5295,7 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
             path: &path,
             target: &request_target,
             parsed: &parsed,
+            state: &Session::state,
         };
         if let Some(answer) = panes::socket::route(sh, pane, &asked) {
             respond_json(stream, &answer);
@@ -6026,7 +6027,7 @@ fn handle(stream: &mut TcpStream, sh: &Shared) {
                 return;
             }
             let mut session = lock_or_recover(&sh.session);
-            let mut out = crate::routes::debug(&mut session, &parsed);
+            let mut out = crate::routes::debug(&mut session, &parsed, Session::state);
             drop(session);
             decorate(&mut out, sh);
             respond_json(stream, &out);
