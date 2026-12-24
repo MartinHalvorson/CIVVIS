@@ -1319,6 +1319,10 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        let closed_to_bands = self.hosts_closed_to_bands(pid, &view);
+        if !closed_to_bands.is_empty() {
+            view.rock_band_barred_hosts = closed_to_bands;
+        }
         view.deal_quotes = self.quoted_deals(pid);
         view.treaty_terms = self.shown_treaty_terms(pid);
         view

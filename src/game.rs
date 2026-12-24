@@ -11795,7 +11795,8 @@ pub struct HostMirror {
     /// slotted it the turn after our first concerts in its land, every band
     /// was then refused at its border for the rest of the game, and five
     /// bands played twice. Written fresh every turn by
-    /// `mirror::band_closed_hosts`, empty on any other board; read through
+    /// `mirror::band_closed_hosts`, and on a simulated seat's planning view by
+    /// `player_view/concert_halls.rs`; empty on any other board. Read through
     /// [`Game::bars_foreign_rock_bands`].
     pub rock_band_barred_hosts: BTreeSet<(usize, usize)>,
     /// Active scored competitions supplied by a live Civilization VI host.
