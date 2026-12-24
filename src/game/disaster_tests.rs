@@ -682,13 +682,13 @@ fn production_fertility_is_rolled_apart_from_food_fertility() {
 
 /// The shipped rates, read out of `Expansion2_RandomEvents.xml` rather than
 /// guessed: every class the table gives a fertility row has one here, and the
-/// two it gives none — Tornado and Drought — stay at zero.
+/// two it gives none — Tornado and Drought — stay at zero. A flood's rows are
+/// per floodplain; `disasters/flood_fertility_tests.rs` reads them.
 #[test]
 fn the_shipped_fertility_table_is_what_the_ruleset_carries() {
     let game = quiet_game();
     for (id, food, production) in [
         ("volcanic_eruption", true, true),
-        ("river_flood", true, true),
         ("hurricane", true, true),
         ("blizzard", true, false),
         ("dust_storm", true, true),

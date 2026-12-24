@@ -2223,11 +2223,11 @@ fn eras_and_culture_victory() {
         }
     };
     // An era is held open for its shipped 40-turn minimum (Eras_XP1
-    // GameEraMinimumTurns), so the Classical era cannot arrive on turn one.
-    g.turn = 29;
+    // GameEraMinimumTurns), counted from turn 1 and announced ten turns ahead.
+    g.turn = 30;
     round(&mut g);
     assert_eq!(g.world_era, 0);
-    g.turn = 39;
+    g.turn = 40;
     round(&mut g);
     assert_eq!(g.world_era, 1);
     assert_eq!(g.players[0].age, "golden");
@@ -2386,7 +2386,7 @@ fn loyalty_governors_congress() {
         }
     };
     // World Congress: a Medieval session opens on turn 30, accepts
-    // outcome-and-target ballots for five rounds, then enacts the result.
+    // outcome-and-target ballots for that round, then enacts the result.
     g.world_era = 2;
     g.turn = 29; // wraps to 30 after a full round
     let minor = g
@@ -2411,9 +2411,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.players[0].dvp, 1);
     // At the Modern-era World Leader resolution, 20 points wins.
     g.players[0].dvp = 18;
@@ -2429,9 +2427,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("diplomatic"));
 }

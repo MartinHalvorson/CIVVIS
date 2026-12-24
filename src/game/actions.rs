@@ -2501,6 +2501,7 @@ impl Game {
         {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
+        self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
         self.grant_nihithaw_trader(pid);
         Ok(())
@@ -3100,7 +3101,7 @@ impl Game {
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
-                self.culture_bomb(cid, improvement_position);
+                self.culture_bomb(cid, improvement_position, imp != "mine");
             }
         }
         if first_mahavihara {
@@ -4139,7 +4140,7 @@ impl Game {
         if yield_type == "heal" {
             return base;
         }
-        self.game_speed.scale(base)
+        self.game_speed.scale(base).floor()
             * (self.world_era as f64 + 1.0)
             * (1.0 + self.policy_effect(pid, crate::name!("pillage_yield_pct")) / 100.0)
     }
@@ -4760,6 +4761,11 @@ impl Game {
         }
         city.queue = vec![item.clone()];
         Ok(())
+    }
+
+    /// What a Delegation or an Embassy costs at this game's speed, in fives.
+    pub(super) fn diplomatic_mission_gold(&self, standard: f64) -> f64 {
+        Self::round_purchase_cost(self.game_speed.scale(standard))
     }
 
     /// `GlobalParameters.PURCHASE_DIVISOR = 5`: unit purchases round down to
@@ -5799,18 +5805,14 @@ impl Game {
         let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
             + government)
             .clamp(0.0, 100.0);
-        let price = self.item_cost_for_city(pid, cid, &item) * conversion;
+        let price = self.building_price_basis(pid, cid, &item) * conversion;
         let left = if worship {
             self.worship_price_left(religion)
         } else {
             1.0
         };
         let price = price * (1.0 - discount / 100.0) * left;
-        Some(if government > 0.0 {
-            Self::round_purchase_cost(price)
-        } else {
-            price
-        })
+        Some(Self::round_purchase_cost(price))
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,
@@ -5832,7 +5834,9 @@ impl Game {
         {
             return None;
         }
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * discount_factor)
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * discount_factor,
+        ))
     }
 
     pub(crate) fn building_gold_purchase_cost(
@@ -5868,7 +5872,9 @@ impl Game {
             .city_district_effect(&self.cities[&cid], "gold_faith_purchase_discount_pct")
             + self.gov_effects(pid).gold_purchase_discount_pct)
             .clamp(0.0, 100.0);
-        Some(self.item_cost_for_city(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0))
+        Some(Self::round_purchase_cost(
+            self.building_price_basis(pid, cid, &item) * 4.0 * (1.0 - discount / 100.0),
+        ))
     }
 
     pub(super) fn finish_purchased_building(&mut self, cid: u32, item: &Item) {
@@ -6517,19 +6523,21 @@ impl Game {
         if !self.policies_fit(pid, &next) {
             return Err("no free slot for that card".into());
         }
+        self.open_policy_deck(pid)?;
         self.players[pid].policies = next;
         Ok(())
     }
 
     pub(super) fn do_unslot_policy(&mut self, pid: usize, policy: &str) -> Result<(), String> {
-        if self.host_policy_change_blocked(pid)
-            && self.players[pid].policies.contains(&Name::new(policy))
-        {
-            return Err("host policy change window closed".into());
-        }
-        if !self.players[pid].policies.remove(&Name::new(policy)) {
+        let policy = Name::new(policy);
+        if !self.players[pid].policies.contains(&policy) {
             return Err("policy not slotted".into());
         }
+        if self.host_policy_change_blocked(pid) {
+            return Err("host policy change window closed".into());
+        }
+        self.open_policy_deck(pid)?;
+        self.players[pid].policies.remove(&policy);
         Ok(())
     }
 
@@ -6795,11 +6803,16 @@ impl Game {
         }
     }
 
-    pub(super) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
+    /// A denouncement ends on the denouncer's own turn, so whoever moves before
+    /// them sees it for one turn more (`iPlayerOrderAdjustment`,
+    /// `DiplomacyActionView.lua:1489-1500`).
+    pub(crate) fn denounced_active(&self, denouncer: usize, target: usize) -> bool {
         self.players
             .get(denouncer)
             .and_then(|player| player.denounced_until.get(&target))
-            .is_some_and(|until| *until > self.turn)
+            .is_some_and(|until| {
+                *until > self.turn || (*until == self.turn && denouncer > self.current)
+            })
     }
 
     pub(super) fn valid_promise_kind(kind: &str) -> bool {
@@ -7216,9 +7229,9 @@ impl Game {
             return Err("cannot establish a diplomatic mission with that player".into());
         }
         let (cost, permitted) = match kind {
-            "delegation" => (DELEGATION_GOLD, true),
+            "delegation" => (self.diplomatic_mission_gold(DELEGATION_GOLD), true),
             "embassy" => (
-                EMBASSY_GOLD,
+                self.diplomatic_mission_gold(EMBASSY_GOLD),
                 self.players[pid]
                     .civics
                     .contains(&crate::name!("diplomatic_service")),
@@ -7756,8 +7769,7 @@ impl Game {
             .map(|building| {
                 let base = self.rules.buildings[building].maintenance;
                 if *building == flood_barrier {
-                    base * self.coastal_lowland_tiles(city).len() as f64
-                        * (1 + self.climate_phase / 2) as f64
+                    base * self.flood_barrier_units(city)
                 } else {
                     base
                 }
@@ -8677,7 +8689,7 @@ impl Game {
                 offer: timed_offer,
                 request: timed_request,
                 started: self.turn,
-                ends: self.turn + self.standard_duration(STANDARD_DEAL_TURNS),
+                ends: self.turn + self.diplomatic_deal_turns(),
             });
         }
         *self.players[from]
