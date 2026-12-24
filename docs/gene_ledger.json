@@ -6350,6 +6350,15 @@
           "builder-before-the-army-2": null
         }
       },
+      "camp-tile-buyout": {
+        "rule_on": [],
+        "head": null,
+        "ships": null,
+        "versions": {
+          "camp-tile-buyout": null,
+          "camp-tile-buyout-2": null
+        }
+      },
       "campus-adjacency-threshold": {
         "rule_on": [],
         "head": "campus-adjacency-threshold",

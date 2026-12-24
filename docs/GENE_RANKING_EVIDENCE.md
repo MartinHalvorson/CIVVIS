@@ -150,6 +150,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 
 | Gene | Default | Description | Best version \| Total versions |
 |---|---|---|---:|
+| `camp-tile-buyout-2` | off (unmeasured) | Opt-in gene `camp-tile-buyout-2`: an outpost beside our land is bought out for its plot's price less its reward; see `advanced/camp_buyout_2.rs`. | 1 \| 2 |
 | `outgunned-seat-opens-armed` | off (unmeasured) | Opt-in gene `outgunned-seat-opens-armed`: at Deity, Oligarchy before Classical Republic and four early Archers; see `advanced/outgunned_seat_opens_armed.rs`. | 1 \| 1 |
 
 ## Removed from the code
