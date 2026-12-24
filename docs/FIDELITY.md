@@ -5422,8 +5422,8 @@ the Appeal line is read from the game's text, which files it with the adjacency
 lines, and is not confirmed by a host reading.
 
 Not covered: the settlement scan does not count Appeal when it rates a site for
-Australia, and Australia's Production from being attacked or liberating a city is
-still missing.
+Australia. Curtin's Production from being attacked and from liberating a city is
+in "The first ten turns of a leader's war".
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 

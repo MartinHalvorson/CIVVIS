@@ -166,6 +166,15 @@ fn an_attack_on_curtin_doubles_production_for_ten_turns() {
 fn an_ally_who_answers_curtins_attack_counts_as_an_attack_on_him() {
     let (mut g, _) = board("Australia", None);
     for (one, other) in [(1, 2), (2, 1)] {
+        g.players[one].alliances.insert(
+            other,
+            AllianceState {
+                kind: "military".to_string(),
+                points: 0.0,
+                level: 1,
+                ends: 200,
+            },
+        );
         g.players[one].defensive_pacts.insert(other, 200);
     }
     war(&mut g, 0, 1, "surprise_war");
