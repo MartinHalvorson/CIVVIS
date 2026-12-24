@@ -18,6 +18,7 @@ use super::*;
 mod aid_war_tests;
 mod station;
 mod world_games;
+mod worlds_fair;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
@@ -608,6 +609,9 @@ impl Game {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                if kind == "EMERGENCY_WORLDS_FAIR" {
+                    self.award_worlds_fair(pid, tier);
+                }
                 if kind == "EMERGENCY_WORLD_GAMES" {
                     self.award_world_games_tourism(pid, tier);
                 }
