@@ -31,7 +31,7 @@ use super::{
     empire_yields, grown_turns, growth_origin, VictoryEstimate, VictoryTarget, MAX_CLOCK_TURNS,
 };
 use crate::ai::AdvancedAi;
-use crate::game::{Game, Item};
+use crate::game::{Game, Item, MIRRORED_SEAT};
 use crate::name::Name;
 use crate::rules::Yields;
 use crate::shared_sort::SharedSort;
@@ -104,10 +104,13 @@ pub(super) enum Regime {
     /// Launches still to come, and no city on the board to build them in: a
     /// rival a mirror has met and whose cities it has not found.
     ScienceUnseen,
+    /// A rival a mirror has not met: nothing of it is known but that it is
+    /// in the game.
+    ScienceUnmet,
 }
 
 impl Regime {
-    pub(super) const ALL: [Self; 9] = [
+    pub(super) const ALL: [Self; 10] = [
         Self::ScienceFlight,
         Self::ScienceBuild,
         Self::Culture,
@@ -117,6 +120,7 @@ impl Regime {
         Self::DiplomacyOpen,
         Self::Domination,
         Self::ScienceUnseen,
+        Self::ScienceUnmet,
     ];
 
     pub(super) const fn name(self) -> &'static str {
@@ -130,13 +134,14 @@ impl Regime {
             Self::DiplomacyOpen => "diplomacy_open",
             Self::Domination => "domination",
             Self::ScienceUnseen => "science_unseen",
+            Self::ScienceUnmet => "science_unmet",
         }
     }
 
     #[cfg(test)]
     pub(super) const fn target(self) -> VictoryTarget {
         match self {
-            Self::ScienceFlight | Self::ScienceBuild | Self::ScienceUnseen => {
+            Self::ScienceFlight | Self::ScienceBuild | Self::ScienceUnseen | Self::ScienceUnmet => {
                 VictoryTarget::Science
             }
             Self::Culture => VictoryTarget::Culture,
@@ -355,6 +360,18 @@ impl Regime {
                 "allies",
                 "banked",
             ],
+            Self::ScienceUnmet => &[
+                "frac",
+                "left",
+                "seats",
+                "pace",
+                "level",
+                "start_era",
+                "map_size_step",
+                "victories_past_one",
+                "allies",
+                "banked",
+            ],
         }
     }
 
@@ -413,7 +430,7 @@ impl Fit {
         }
     }
 
-    fn models(self) -> &'static [Model; 9] {
+    fn models(self) -> &'static [Model; 10] {
         match self {
             Self::Played => &MODELS,
             Self::Mirrored => &MIRROR_MODELS,
@@ -1172,10 +1189,12 @@ fn science_readings(g: &Game, pid: usize, yields: Yields, seat: &Seat) -> Option
     if parts.stages.is_empty() {
         // No city picked to launch from is a seat with none on the board
         // that could; a city picked and no stage is a road with no clock.
+        // With nothing reported of the seat either, it is a rival a mirror
+        // has not met.
         return parts
             .launch_production
             .is_none()
-            .then(|| unseen_science(g, pid, &parts, seat))
+            .then(|| unseen_science(g, pid, &parts, seat).or_else(|| unmet_science(g, pid, seat)))
             .flatten();
     }
     let origin = growth_origin(g);
@@ -1216,6 +1235,23 @@ fn science_growth(g: &Game, parts: &ScienceParts) -> f64 {
     (parts.science * f64::from(g.turn) / parts.known.max(1.0) - 1.0).clamp(-1.0, 8.0)
 }
 
+/// The Science road of a rival a mirror has not met
+/// ([`Regime::ScienceUnmet`]). The game reports nothing of such a seat: no
+/// science, no technology, no city. It is in the game all the same, and at a
+/// table of Firaxis's rivals it is often the one that wins: the readings are
+/// the turn and the table, and the fit says when a rival nothing was known
+/// of went on to launch from here. Without it the seat has no Science clock
+/// at all, and the table's soonest clock is some other seat's.
+///
+/// `None` on a board that is no mirror, where every seat is in full view,
+/// and for the mirror's own seat and every rival it has met.
+pub(super) fn unmet_science(g: &Game, pid: usize, seat: &Seat) -> Option<Readings> {
+    (is_mirror(g) && pid != MIRRORED_SEAT && !g.has_met(MIRRORED_SEAT, pid)).then(|| Readings {
+        regime: Regime::ScienceUnmet,
+        values: vec![seat.shared[0], seat.shared[1]],
+    })
+}
+
 /// The Science road read from what a seat is reported to have and from none
 /// of its cities ([`Regime::ScienceUnseen`]): the science it makes, the
 /// technologies it knows, the launches it has finished, the research the
@@ -1227,7 +1263,7 @@ fn science_growth(g: &Game, parts: &ScienceParts) -> f64 {
 /// went on to take.
 ///
 /// `None` for a seat in flight, which is read by its flight, and for one
-/// with no science to read: a rival not met.
+/// with no science to read: a rival not met ([`unmet_science`]).
 pub(super) fn unseen_science(
     g: &Game,
     pid: usize,
