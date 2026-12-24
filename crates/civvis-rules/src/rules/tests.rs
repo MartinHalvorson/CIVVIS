@@ -579,6 +579,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // more below Warlord and 3 less from Emperor up.
     // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
     // Navigation School pays no Harbor adjacency.
+    // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
+    // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
         "fnv1a64:a505ddd6c06efa54"

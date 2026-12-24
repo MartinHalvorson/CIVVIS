@@ -3299,5 +3299,3 @@ The engine before this change measures **17,096 decisions /
 `0x590d_9876_9bd5_d718`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-profiles are unchanged. This re-pin records a rules boundary and does not
-establish stronger play.
