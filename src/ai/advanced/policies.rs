@@ -2333,6 +2333,9 @@ impl AdvancedAi {
     ) -> Option<String> {
         let available = g.available_governor_promotions(pid, governor);
         let strategy = self.pingala_title_strategy(g, strategy, governor);
+        let strategy = super::culture_pingala_first::probe_pingala(g, pid)
+            .filter(|_| governor == "pingala")
+            .unwrap_or(strategy);
         Self::governor_promotion_priority(strategy, governor)
             .iter()
             .find(|promotion| available.iter().any(|candidate| candidate == **promotion))

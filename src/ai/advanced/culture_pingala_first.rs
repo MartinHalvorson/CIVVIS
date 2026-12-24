@@ -63,6 +63,16 @@ use crate::game::Game;
 /// wait for another Governor's title.
 const PINGALA_LOYALTY_RUNWAY_STANDARD: u32 = 12;
 
+/// Probe only: which promotion Pingala takes first on the seat under test.
+pub(super) fn probe_pingala(g: &Game, pid: usize) -> Option<GrandStrategy> {
+    let gift = crate::game::seat_gift().filter(|_| g.is_handicap_exempt(pid))?;
+    match gift.pingala as i64 {
+        1 => Some(GrandStrategy::Science),
+        2 => Some(GrandStrategy::Culture),
+        _ => None,
+    }
+}
+
 impl AdvancedAi {
     fn culture_seat_titles_pingala_first(&self, g: &Game) -> bool {
         self.culture_seat_appoints_pingala_first
@@ -93,6 +103,15 @@ impl AdvancedAi {
         pid: usize,
         strategy: GrandStrategy,
     ) -> GrandStrategy {
+        if let Some(order) = probe_pingala(g, pid) {
+            let founded = g.players[pid]
+                .governor_roster
+                .get("pingala")
+                .is_some_and(|state| state.promotions.len() >= 2);
+            if strategy != GrandStrategy::Recovery && !founded {
+                return order;
+            }
+        }
         if strategy == GrandStrategy::Expansion && self.culture_seat_titles_pingala_first(g) {
             GrandStrategy::Culture
         } else if self.domination_titles_follow_science(g, pid, strategy) {
