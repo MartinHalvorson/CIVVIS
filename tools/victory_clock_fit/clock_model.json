@@ -7593,6 +7593,704 @@
    "science_unmet": 0,
    "science_unseen": 0
   },
+  "last_turn": {
+   "2 seats, deity": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 784,
+        "unpriced": 0.13265306122448983
+       },
+       "soonest": 41.57745550428477,
+       "unpriced": 0.4825313117996045,
+       "winner": 4.373248407643312
+      },
+      "before": {
+       "score_winner": {
+        "readings": 784,
+        "unpriced": 0.13265306122448983
+       },
+       "soonest": 41.57745550428477,
+       "unpriced": 0.4825313117996045,
+       "winner": 4.384713375796179
+      },
+      "past_the_last_turn": 0.040118177577359665,
+      "same_readings": {
+       "after": 4.373248407643312,
+       "before": 4.384713375796179,
+       "both": 785
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 784,
+        "unpriced": 0.13265306122448983
+       },
+       "soonest": 41.57745550428477,
+       "unpriced": 0.4825313117996045,
+       "winner": 4.373248407643312
+      },
+      "before": {
+       "score_winner": {
+        "readings": 784,
+        "unpriced": 0.13265306122448983
+       },
+       "soonest": 41.57745550428477,
+       "unpriced": 0.4825313117996045,
+       "winner": 4.384713375796179
+      },
+      "past_the_last_turn": 0.209366391184573,
+      "same_readings": {
+       "after": 4.373248407643312,
+       "before": 4.384713375796179,
+       "both": 785
+      }
+     }
+    },
+    "games": 40,
+    "on_the_limit": 16
+   },
+   "2 seats, emperor": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 147,
+        "unpriced": 0.0680272108843537
+       },
+       "soonest": 27.28529411764706,
+       "unpriced": 0.1941176470588235,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 147,
+        "unpriced": 0.0680272108843537
+       },
+       "soonest": 27.28529411764706,
+       "unpriced": 0.1941176470588235,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.04722222222222222,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 137
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 147,
+        "unpriced": 0.0680272108843537
+       },
+       "soonest": 27.28529411764706,
+       "unpriced": 0.1941176470588235,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 147,
+        "unpriced": 0.0680272108843537
+       },
+       "soonest": 27.28529411764706,
+       "unpriced": 0.1941176470588235,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.3,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 137
+      }
+     }
+    },
+    "games": 4,
+    "on_the_limit": 3
+   },
+   "2 seats, immortal": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 77.55555555555556,
+       "unpriced": 0.7777777777777778,
+       "winner": 38.6875
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 77.55555555555556,
+       "unpriced": 0.7777777777777778,
+       "winner": 38.6875
+      },
+      "past_the_last_turn": 0.025157232704402517,
+      "same_readings": {
+       "after": 38.6875,
+       "before": 38.6875,
+       "both": 8
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 77.55555555555556,
+       "unpriced": 0.7777777777777778,
+       "winner": 38.6875
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 77.55555555555556,
+       "unpriced": 0.7777777777777778,
+       "winner": 38.6875
+      },
+      "past_the_last_turn": 0.0,
+      "same_readings": {
+       "after": 38.6875,
+       "before": 38.6875,
+       "both": 8
+      }
+     }
+    },
+    "games": 2,
+    "on_the_limit": 0
+   },
+   "6 seats, deity": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 10.428063671204308,
+       "unpriced": 0.07093368525239196,
+       "winner": 8.84392949979082
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 10.428063671204308,
+       "unpriced": 0.07093368525239196,
+       "winner": 8.845914202824657
+      },
+      "past_the_last_turn": 0.07331233739559086,
+      "same_readings": {
+       "after": 8.843929499790818,
+       "before": 8.845914202824657,
+       "both": 2816
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 16.652081821181124,
+       "unpriced": 0.5084130649950511,
+       "winner": 19.19039597315436
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 16.652081821181124,
+       "unpriced": 0.5084130649950511,
+       "winner": 20.132630872483222
+      },
+      "past_the_last_turn": 0.3146455062963602,
+      "same_readings": {
+       "after": 19.190395973154363,
+       "before": 20.132630872483222,
+       "both": 1490
+      }
+     }
+    },
+    "games": 90,
+    "on_the_limit": 0
+   },
+   "6 seats, deity, a turn limit of its own": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 255,
+        "unpriced": 0.5725490196078431
+       },
+       "soonest": 1.3716623921591917,
+       "unpriced": 0.49829351535836175,
+       "winner": 1.733739113471259
+      },
+      "before": {
+       "score_winner": {
+        "readings": 255,
+        "unpriced": 1.0
+       },
+       "soonest": 1.3716623921591917,
+       "unpriced": 0.870307167235495,
+       "winner": 6.706832886323027
+      },
+      "past_the_last_turn": 0.8762418393414704,
+      "same_readings": {
+       "after": 6.706832886323027,
+       "before": 6.706832886323027,
+       "both": 38
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 255,
+        "unpriced": 0.5725490196078431
+       },
+       "soonest": 1.618122866894198,
+       "unpriced": 0.5324232081911262,
+       "winner": 2.77992700729927
+      },
+      "before": {
+       "score_winner": {
+        "readings": 255,
+        "unpriced": 1.0
+       },
+       "soonest": 1.618122866894198,
+       "unpriced": 0.9044368600682594,
+       "winner": 13.601785714285713
+      },
+      "past_the_last_turn": 0.9011560693641618,
+      "same_readings": {
+       "after": 13.601785714285713,
+       "before": 13.601785714285713,
+       "both": 28
+      }
+     }
+    },
+    "games": 13,
+    "on_the_limit": 12
+   },
+   "6 seats, emperor": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.406909304824167,
+       "unpriced": 0.3362068965517241,
+       "winner": 11.079550212295452
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.406909304824167,
+       "unpriced": 0.3362068965517241,
+       "winner": 11.079550212295452
+      },
+      "past_the_last_turn": 0.09735146743020759,
+      "same_readings": {
+       "after": 11.079550212295452,
+       "before": 11.079550212295452,
+       "both": 77
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 13.592672413793103,
+       "unpriced": 0.4224137931034483,
+       "winner": 9.279850746268657
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 13.592672413793103,
+       "unpriced": 0.4224137931034483,
+       "winner": 9.279850746268657
+      },
+      "past_the_last_turn": 0.3921901528013582,
+      "same_readings": {
+       "after": 9.279850746268657,
+       "before": 9.279850746268657,
+       "both": 67
+      }
+     }
+    },
+    "games": 3,
+    "on_the_limit": 0
+   },
+   "6 seats, immortal": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.309083580702344,
+       "unpriced": 0.292604501607717,
+       "winner": 15.402405117453377
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.309083580702344,
+       "unpriced": 0.292604501607717,
+       "winner": 15.402405117453377
+      },
+      "past_the_last_turn": 0.07883484767504008,
+      "same_readings": {
+       "after": 15.402405117453377,
+       "before": 15.402405117453377,
+       "both": 220
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 16.79083601286174,
+       "unpriced": 0.6752411575562701,
+       "winner": 14.620198019801979
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 16.79083601286174,
+       "unpriced": 0.6752411575562701,
+       "winner": 14.649702970297026
+      },
+      "past_the_last_turn": 0.37903717245581964,
+      "same_readings": {
+       "after": 14.620198019801979,
+       "before": 14.649702970297028,
+       "both": 101
+      }
+     }
+    },
+    "games": 9,
+    "on_the_limit": 0
+   },
+   "6 seats, immortal, a turn limit of its own": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 69,
+        "unpriced": 0.927536231884058
+       },
+       "soonest": 12.293225786576226,
+       "unpriced": 0.524904214559387,
+       "winner": 8.63350533959818
+      },
+      "before": {
+       "score_winner": {
+        "readings": 69,
+        "unpriced": 1.0
+       },
+       "soonest": 12.293225786576226,
+       "unpriced": 0.5440613026819923,
+       "winner": 8.996257664791383
+      },
+      "past_the_last_turn": 0.2863070539419087,
+      "same_readings": {
+       "after": 8.996257664791383,
+       "before": 8.996257664791383,
+       "both": 119
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 69,
+        "unpriced": 0.927536231884058
+       },
+       "soonest": 19.703639846743293,
+       "unpriced": 0.6245210727969348,
+       "winner": 21.917346938775513
+      },
+      "before": {
+       "score_winner": {
+        "readings": 69,
+        "unpriced": 1.0
+       },
+       "soonest": 19.703639846743293,
+       "unpriced": 0.6436781609195402,
+       "winner": 23.095698924731185
+      },
+      "past_the_last_turn": 0.37886872998932764,
+      "same_readings": {
+       "after": 23.095698924731185,
+       "before": 23.095698924731185,
+       "both": 93
+      }
+     }
+    },
+    "games": 8,
+    "on_the_limit": 3
+   },
+   "6 seats, prince": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 17.015940455698743,
+       "unpriced": 0.49924585218702866,
+       "winner": 16.613061673675492
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 17.015940455698743,
+       "unpriced": 0.49924585218702866,
+       "winner": 16.614516872427448
+      },
+      "past_the_last_turn": 0.15978233984664852,
+      "same_readings": {
+       "after": 16.613061673675492,
+       "before": 16.614516872427448,
+       "both": 332
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 28.43666666666667,
+       "unpriced": 0.6274509803921569,
+       "winner": 24.79255060728745
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 28.43666666666667,
+       "unpriced": 0.6274509803921569,
+       "winner": 24.877004048582993
+      },
+      "past_the_last_turn": 0.4742857142857143,
+      "same_readings": {
+       "after": 24.79255060728745,
+       "before": 24.877004048583,
+       "both": 247
+      }
+     }
+    },
+    "games": 22,
+    "on_the_limit": 0
+   },
+   "ended before it": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 22.070734006164805,
+       "unpriced": 0.2776589539179467,
+       "winner": 10.694377052772046
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 22.070734006164805,
+       "unpriced": 0.2776589539179467,
+       "winner": 10.69843413210689
+      },
+      "past_the_last_turn": 0.08147949131291421,
+      "same_readings": {
+       "after": 10.694377052772046,
+       "before": 10.69843413210689,
+       "both": 3715
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 27.73292436321213,
+       "unpriced": 0.5840948862531595,
+       "winner": 20.143567087424028
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 27.73292436321213,
+       "unpriced": 0.5840948862531595,
+       "winner": 20.815268817204302
+      },
+      "past_the_last_turn": 0.3426460401754791,
+      "same_readings": {
+       "after": 20.143567087424028,
+       "before": 20.815268817204302,
+       "both": 2139
+      }
+     }
+    },
+    "games": 157,
+    "on_the_limit": 0
+   },
+   "ended on the limit": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.2581673306772908
+       },
+       "soonest": 7.6609561752988045,
+       "unpriced": 0.2581673306772908,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.349003984063745
+       },
+       "soonest": 7.6609561752988045,
+       "unpriced": 0.349003984063745,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.5245048247841544,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 817
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.2581673306772908
+       },
+       "soonest": 7.6609561752988045,
+       "unpriced": 0.2581673306772908,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.349003984063745
+       },
+       "soonest": 7.6609561752988045,
+       "unpriced": 0.349003984063745,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.9119094488188977,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 817
+      }
+     }
+    },
+    "games": 34,
+    "on_the_limit": 34
+   },
+   "every game": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.2581673306772908
+       },
+       "soonest": 19.244183337559484,
+       "unpriced": 0.27383557361675526,
+       "winner": 8.551358319209676
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.349003984063745
+       },
+       "soonest": 19.244183337559484,
+       "unpriced": 0.291653641763051,
+       "winner": 8.769788790992298
+      },
+      "past_the_last_turn": 0.1362509025837441,
+      "same_readings": {
+       "after": 8.766463095994737,
+       "before": 8.769788790992298,
+       "both": 4532
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.2581673306772908
+       },
+       "soonest": 23.795706470772114,
+       "unpriced": 0.520162550797124,
+       "winner": 14.034882736156353
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1255,
+        "unpriced": 0.349003984063745
+       },
+       "soonest": 23.795706470772114,
+       "unpriced": 0.5379806189434198,
+       "winner": 15.062198917456023
+      },
+      "past_the_last_turn": 0.3839317581554715,
+      "same_readings": {
+       "after": 14.576146820027063,
+       "before": 15.062198917456023,
+       "both": 2956
+      }
+     }
+    },
+    "games": 191,
+    "on_the_limit": 34
+   }
+  },
   "models": {
    "diplomacy": {
     "bias": 4.47641,
@@ -21588,6 +22286,704 @@
    "religion_open": 4,
    "science_build": 8,
    "science_flight": 0
+  },
+  "last_turn": {
+   "as dealt": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 13.997883171249526,
+       "unpriced": 0.0029290321561940003,
+       "winner": 14.762928950366344
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 13.997883171249526,
+       "unpriced": 0.0029290321561940003,
+       "winner": 14.849069417488582
+      },
+      "past_the_last_turn": 0.3097970158483013,
+      "same_readings": {
+       "after": 14.762928950366344,
+       "before": 14.849069417488579,
+       "both": 126292
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 26.342232854108936,
+       "unpriced": 0.49464326598927866,
+       "winner": 27.63615560068739
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 26.342232854108936,
+       "unpriced": 0.49464326598927866,
+       "winner": 29.233598656459932
+      },
+      "past_the_last_turn": 0.2058006655147016,
+      "same_readings": {
+       "after": 27.636155600687392,
+       "before": 29.233598656459925,
+       "both": 64010
+      }
+     }
+    },
+    "games": 3982,
+    "on_the_limit": 0
+   },
+   "ended before it": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.86445746397284,
+       "unpriced": 0.006838916490014224,
+       "winner": 15.532079142344923
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 14.86445746397284,
+       "unpriced": 0.006838916490014224,
+       "winner": 15.745466094238003
+      },
+      "past_the_last_turn": 0.2917409471775458,
+      "same_readings": {
+       "after": 15.532079142344921,
+       "before": 15.745466094237997,
+       "both": 211298
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 28.970005939019828,
+       "unpriced": 0.42099993889627874,
+       "winner": 26.365253929081703
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 28.970005939019828,
+       "unpriced": 0.42099993889627874,
+       "winner": 27.96266520002597
+      },
+      "past_the_last_turn": 0.21189092867477893,
+      "same_readings": {
+       "after": 26.365253929081696,
+       "before": 27.962665200025974,
+       "both": 123184
+      }
+     }
+    },
+    "games": 6503,
+    "on_the_limit": 0
+   },
+   "ended on the limit": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.42144265822028326
+       },
+       "soonest": 10.766563213267169,
+       "unpriced": 0.4122048164601356,
+       "winner": 0.41524068337633974
+      },
+      "before": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.6715472419769318
+       },
+       "soonest": 10.766563213267169,
+       "unpriced": 0.6568272153378536,
+       "winner": 1.3507757699709568
+      },
+      "past_the_last_turn": 0.6501278357421931,
+      "same_readings": {
+       "after": 0.711234936472913,
+       "before": 1.3507757699709566,
+       "both": 5871
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.42144265822028326
+       },
+       "soonest": 4.89209141921908,
+       "unpriced": 0.42091419219078796,
+       "winner": 0.49341677601695777
+      },
+      "before": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.6715472419769318
+       },
+       "soonest": 4.89209141921908,
+       "unpriced": 0.665536591068506,
+       "winner": 1.7151695211464524
+      },
+      "past_the_last_turn": 0.5007815965694248,
+      "same_readings": {
+       "after": 0.8542957008039148,
+       "before": 1.7151695211464522,
+       "both": 5722
+      }
+     }
+    },
+    "games": 376,
+    "on_the_limit": 376
+   },
+   "every game": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.42144265822028326
+       },
+       "soonest": 14.560896598145586,
+       "unpriced": 0.03700932302565463,
+       "winner": 14.845328834948678
+      },
+      "before": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.6715472419769318
+       },
+       "soonest": 14.560896598145586,
+       "unpriced": 0.05521597835213454,
+       "winner": 15.35631650615788
+      },
+      "past_the_last_turn": 0.31701952503479364,
+      "same_readings": {
+       "after": 15.131408805728393,
+       "before": 15.356316506157881,
+       "both": 217169
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.42144265822028326
+       },
+       "soonest": 27.18637948802328,
+       "unpriced": 0.4209935569757375,
+       "winner": 24.4394115304566
+      },
+      "before": {
+       "score_winner": {
+        "readings": 16733,
+        "unpriced": 0.6715472419769318
+       },
+       "soonest": 27.18637948802328,
+       "unpriced": 0.4392002123022174,
+       "winner": 26.79756683164476
+      },
+      "past_the_last_turn": 0.23671087263572022,
+      "same_readings": {
+       "after": 25.232849673405426,
+       "before": 26.797566831644765,
+       "both": 128906
+      }
+     }
+    },
+    "games": 6879,
+    "on_the_limit": 376
+   },
+   "required_victories 2": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 1078,
+        "unpriced": 0.4424860853432282
+       },
+       "soonest": 13.264638265692378,
+       "unpriced": 0.09038112522686026,
+       "winner": 12.214179738195744
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1078,
+        "unpriced": 0.6623376623376623
+       },
+       "soonest": 13.264638265692378,
+       "unpriced": 0.1333938294010889,
+       "winner": 13.595302225820173
+      },
+      "past_the_last_turn": 0.48499738209351967,
+      "same_readings": {
+       "after": 12.820412324154361,
+       "before": 13.59530222582017,
+       "both": 4775
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 1078,
+        "unpriced": 0.4424860853432282
+       },
+       "soonest": 13.542139745916517,
+       "unpriced": 0.13176043557168782,
+       "winner": 15.821252090301002
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1078,
+        "unpriced": 0.6623376623376623
+       },
+       "soonest": 13.542139745916517,
+       "unpriced": 0.17477313974591646,
+       "winner": 18.446140312293817
+      },
+      "past_the_last_turn": 0.3896359139820168,
+      "same_readings": {
+       "after": 16.64589179678909,
+       "before": 18.44614031229382,
+       "both": 4547
+      }
+     }
+    },
+    "games": 120,
+    "on_the_limit": 25
+   },
+   "required_victories 3": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 2940,
+        "unpriced": 0.45612244897959187
+       },
+       "soonest": 0.2105057071004847,
+       "unpriced": 0.45612244897959187,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 2940,
+        "unpriced": 0.6738095238095239
+       },
+       "soonest": 0.2105057071004847,
+       "unpriced": 0.6738095238095239,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.5905121619579997,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 959
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 2940,
+        "unpriced": 0.45612244897959187
+       },
+       "soonest": 0.00527551020408163,
+       "unpriced": 0.45612244897959187,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 2940,
+        "unpriced": 0.6738095238095239
+       },
+       "soonest": 0.00527551020408163,
+       "unpriced": 0.6738095238095239,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.40922985606173023,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 959
+      }
+     }
+    },
+    "games": 60,
+    "on_the_limit": 60
+   },
+   "required_victories 4": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.39540816326530615
+       },
+       "soonest": 0.0,
+       "unpriced": 0.39540816326530615,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.6494897959183674
+       },
+       "soonest": 0.0,
+       "unpriced": 0.6494897959183674,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.598933261012046,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 687
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.39540816326530615
+       },
+       "soonest": 0.0,
+       "unpriced": 0.39540816326530615,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.6494897959183674
+       },
+       "soonest": 0.0,
+       "unpriced": 0.6494897959183674,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.4103374588193393,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 687
+      }
+     }
+    },
+    "games": 40,
+    "on_the_limit": 40
+   },
+   "required_victories 5": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.4173469387755102
+       },
+       "soonest": 0.0,
+       "unpriced": 0.4173469387755102,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.653061224489796
+       },
+       "soonest": 0.0,
+       "unpriced": 0.653061224489796,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.5999863871494691,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 680
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.4173469387755102
+       },
+       "soonest": 0.0,
+       "unpriced": 0.4173469387755102,
+       "winner": 0.0
+      },
+      "before": {
+       "score_winner": {
+        "readings": 1960,
+        "unpriced": 0.653061224489796
+       },
+       "soonest": 0.0,
+       "unpriced": 0.653061224489796,
+       "winner": 0.0
+      },
+      "past_the_last_turn": 0.40846136717880205,
+      "same_readings": {
+       "after": 0.0,
+       "before": 0.0,
+       "both": 680
+      }
+     }
+    },
+    "games": 40,
+    "on_the_limit": 40
+   },
+   "shorter_turn_limit 1": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 10.168356910611726,
+       "unpriced": 0.0020000000000000018,
+       "winner": 14.504921574375919
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 10.168356910611726,
+       "unpriced": 0.0020000000000000018,
+       "winner": 14.972554730066587
+      },
+      "past_the_last_turn": 0.3583706145514481,
+      "same_readings": {
+       "after": 14.504921574375919,
+       "before": 14.972554730066587,
+       "both": 1497
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 20.101926666666667,
+       "unpriced": 0.5013333333333334,
+       "winner": 22.68581550802139
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 20.101926666666667,
+       "unpriced": 0.5013333333333334,
+       "winner": 25.597393048128346
+      },
+      "past_the_last_turn": 0.4294890300230947,
+      "same_readings": {
+       "after": 22.68581550802139,
+       "before": 25.59739304812834,
+       "both": 748
+      }
+     }
+    },
+    "games": 45,
+    "on_the_limit": 0
+   },
+   "shorter_turn_limit 2": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 9.029628403497501,
+       "unpriced": 0.0,
+       "winner": 11.353902914346731
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 9.029628403497501,
+       "unpriced": 0.0,
+       "winner": 12.024738688059244
+      },
+      "past_the_last_turn": 0.5960145454545455,
+      "same_readings": {
+       "after": 11.353902914346731,
+       "before": 12.024738688059246,
+       "both": 1525
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 15.98328524590164,
+       "unpriced": 0.5075409836065574,
+       "winner": 16.64536617842876
+      },
+      "before": {
+       "score_winner": {
+        "readings": 0,
+        "unpriced": 0.0
+       },
+       "soonest": 15.98328524590164,
+       "unpriced": 0.5075409836065574,
+       "winner": 33.56969374167776
+      },
+      "past_the_last_turn": 0.7461543815688731,
+      "same_readings": {
+       "after": 16.645366178428763,
+       "before": 33.56969374167777,
+       "both": 751
+      }
+     }
+    },
+    "games": 45,
+    "on_the_limit": 0
+   },
+   "shorter_turn_limit 3": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 578,
+        "unpriced": 0.40830449826989623
+       },
+       "soonest": 9.702659495473904,
+       "unpriced": 0.08210237031947787,
+       "winner": 11.54229941280383
+      },
+      "before": {
+       "score_winner": {
+        "readings": 578,
+        "unpriced": 0.8304498269896194
+       },
+       "soonest": 9.702659495473904,
+       "unpriced": 0.1659223634489866,
+       "winner": 16.05611192114103
+      },
+      "past_the_last_turn": 0.870772253286988,
+      "same_readings": {
+       "after": 12.702233950169617,
+       "before": 16.05611192114103,
+       "both": 2428
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 578,
+        "unpriced": 0.40830449826989623
+       },
+       "soonest": 13.53664720027482,
+       "unpriced": 0.5901751975266232,
+       "winner": 10.129010896898574
+      },
+      "before": {
+       "score_winner": {
+        "readings": 578,
+        "unpriced": 0.8304498269896194
+       },
+       "soonest": 13.53664720027482,
+       "unpriced": 0.6739951906561319,
+       "winner": 26.92322444678609
+      },
+      "past_the_last_turn": 0.8992274612779236,
+      "same_readings": {
+       "after": 12.733308746048472,
+       "before": 26.92322444678609,
+       "both": 949
+      }
+     }
+    },
+    "games": 90,
+    "on_the_limit": 17
+   },
+   "shorter_turn_limit 4": {
+    "by": {
+     "fit": {
+      "after": {
+       "score_winner": {
+        "readings": 2707,
+        "unpriced": 0.5027705947543406
+       },
+       "soonest": 0.7761349287095947,
+       "unpriced": 0.4357989113032341,
+       "winner": 1.0793674766218304
+      },
+      "before": {
+       "score_winner": {
+        "readings": 2707,
+        "unpriced": 0.8799408939785741
+       },
+       "soonest": 0.7761349287095947,
+       "unpriced": 0.7627281460134486,
+       "winner": 12.309781571833327
+      },
+      "past_the_last_turn": 0.9965389160898194,
+      "same_readings": {
+       "after": 2.56659310905218,
+       "before": 12.309781571833327,
+       "both": 741
+      }
+     },
+     "forecaster": {
+      "after": {
+       "score_winner": {
+        "readings": 2707,
+        "unpriced": 0.5027705947543406
+       },
+       "soonest": 0.742776176753122,
+       "unpriced": 0.5430675632404739,
+       "winner": 0.3498458304134548
+      },
+      "before": {
+       "score_winner": {
+        "readings": 2707,
+        "unpriced": 0.8799408939785741
+       },
+       "soonest": 0.742776176753122,
+       "unpriced": 0.8699967979506885,
+       "winner": 8.108423645320197
+      },
+      "past_the_last_turn": 0.9983529235606798,
+      "same_readings": {
+       "after": 1.2296305418719213,
+       "before": 8.108423645320197,
+       "both": 406
+      }
+     }
+    },
+    "games": 105,
+    "on_the_limit": 95
+   }
   },
   "models": {
    "culture": {

@@ -920,6 +920,50 @@ def closer(held):
                 and any(a < b for b, a in pairs))
 
 
+def last_turn(corpus, sets, groups, log):
+    """What the two rules of the game's last turn (`last_turn::hold`, `score.held`) take off
+    the clocks the standings show: no clock past the turn limit, and the Score clock for the
+    top score of the table. `sets` is the clocks by who reads them (the forecaster, a fit)
+    and `groups` the games by name. Each group and reader: the two headline means and how
+    much of the winner's road has a clock, as read and as held; the winner's own clock on
+    the readings that had one either way, which is the holding alone; and the winner's
+    readings in the games the limit ended, with the share of them that had no Score clock.
+    Every game is dated as the standings date it (`score.dated`)."""
+    on_time = score.dated(corpus)
+    game_of = corpus.sample["game"]
+    ran_out = np.array([game["end"] >= game["limit"] for game in corpus.games])
+
+    def told(measured):
+        crowned = measured["roads"]["score"]
+        return {"winner": measured["winner_mean"], "unpriced": measured["winner_unpriced"],
+                "soonest": measured["phases"]["all"]["mean"],
+                "score_winner": {"readings": crowned["n"], "unpriced": crowned["unpriced"]}}
+
+    out = {}
+    for name, games in groups:
+        if not games.any():
+            continue
+        rows = games[game_of]
+        entry = out[name] = {"games": int(games.sum()),
+                             "on_the_limit": int((games & ran_out).sum()), "by": {}}
+        for reader, clocks in sets.items():
+            shown = score.held(corpus, clocks)
+            before = score.measure(on_time, clocks, rows)
+            after = score.measure(on_time, shown, rows)
+            both = score.same_readings(on_time, clocks, shown, rows).get("all")
+            entry["by"][reader] = {
+                "past_the_last_turn": score.past_the_last_turn(on_time, clocks, rows),
+                "before": told(before), "after": told(after),
+                "same_readings": both and {key: both[key] for key in ("both", "before", "after")},
+            }
+            log(f"  {name} ({entry['games']} games, {entry['on_the_limit']} on the limit), {reader}: "
+                f"winner's clock {before['winner_mean']:.2f} to {after['winner_mean']:.2f} "
+                f"(none for {before['winner_unpriced']:.0%} to {after['winner_unpriced']:.0%}), "
+                f"soonest {before['phases']['all']['mean']:.2f} to {after['phases']['all']['mean']:.2f}"
+                + (f", on the same readings {both['before']:.2f} to {both['after']:.2f}" if both else ""))
+    return out
+
+
 def both_means(measured):
     """The two headline means together: what two readers of the same games are told apart by."""
     return measured["winner_mean"] + measured["phases"]["all"]["mean"]
@@ -1157,6 +1201,22 @@ def set_up(corpus, record, log, jobs, kept=None):
     out["other_tables"]["at_once"] = there
     readers["together_elsewhere"] = there["carried"]
     readers["together_elsewhere_where_priced"] = there["where_priced"]["carried"]
+    # The game's last turn: what holding the clocks to it takes off, by the forecaster's
+    # clocks and by this fit's, the games as dealt and the ones a limit or a count of
+    # victories of the player's own makes end on it.
+    log("  the last turn:")
+    alone_at_stock = {}
+    for kind in ("shorter_turn_limit", "required_victories"):
+        for value in sorted({kinds[0][1] for kinds, stock in zip(found, corpus.stock)
+                             if stock and len(kinds) == 1 and kinds[0][0] == kind}):
+            alone_at_stock[f"{kind} {value}"] = np.array(
+                [stock and kinds == [(kind, value)] for kinds, stock in zip(found, corpus.stock)])
+    ran_out = np.array([game["end"] >= game["limit"] for game in corpus.games])
+    out["last_turn"] = last_turn(
+        corpus, {"forecaster": corpus.published, "fit": apart},
+        [("every game", every), ("ended on the limit", ran_out), ("ended before it", ~ran_out),
+         ("as dealt", np.array([not setups_of(game) for game in corpus.games]))]
+        + list(alone_at_stock.items()), log)
     log(f"  read by the fit of the engine's own games: {readers['played']}")
     log(f"  read by the fit that reads the setup: {readers['set_up']}, {readers['together']} at once, "
         f"{'at every table' if readers['every_table'] else 'at the stock table'}; at another "
@@ -1457,8 +1517,8 @@ def main():
             if not filled[regime]["kept"]:
                 dropped += (regime,)
         if dropped:
-            record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs,
-                                        without=dropped)
+            record["mirror"], apart = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs,
+                                            without=dropped)
         record["mirror"]["filling"] = filled
         record["mirror"]["corpus"]["own_turn_limit"] = int(host.own_limit.sum())
         record["mirror"]["corpus"]["without_readings"] = host.unread
@@ -1468,6 +1528,20 @@ def main():
             host, clocks(host, record["models"]), every,
             "mirrored games, by the fit of the engine's own games", log)
         record["mirror"]["borrowed"] = borrowed(host, every, record, log)
+        # The game's last turn, on every mirrored game: the ones with a turn limit of their
+        # own too, which no fit is published for and the forecaster reads.
+        log("  the last turn:")
+        ran_out = np.array([game["end"] >= game["limit"] for game in host.games])
+        tables = sorted({(game["players"], game["difficulty"], bool(own))
+                         for game, own in zip(host.games, host.own_limit)})
+        record["mirror"]["last_turn"] = last_turn(
+            host, {"forecaster": host.published, "fit": apart},
+            [("every game", np.ones(len(host.games), bool)), ("ended on the limit", ran_out),
+             ("ended before it", ~ran_out)]
+            + [(f"{seats} seats, {level}" + (", a turn limit of its own" if own else ""),
+                np.array([(game["players"], game["difficulty"], bool(limit)) == (seats, level, own)
+                          for game, limit in zip(host.games, host.own_limit)]))
+               for seats, level, own in tables], log)
     if args.write:
         emit.write(record, JSON_PATH, RUST_PATH)
         log(f"wrote {JSON_PATH} and {RUST_PATH}")

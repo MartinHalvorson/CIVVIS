@@ -1103,10 +1103,121 @@ clocks to 0.005 of a turn, none wrong.
 **Recorded games of Civilization VI with a turn limit of their own.**
 Twenty-one of the recorded games have one. Fifteen were cut at turn 120 of
 250: all fifteen ended on the limit, by Score, and the forecaster's clock
-and the mirror's fit both read them one turn off. The other six are at four
+and the mirror's fit both read them one turn off by the export's count (to
+the turn, as the standings date such a game: see the game's last turn,
+below). The other six are at four
 tables, one or two games each (a limit of 248 or 249, and two of 650): too
 few to hold any fit to, and a mirrored game with a setup of its own keeps
 the forecaster.
+
+### The game's last turn
+
+A game with a turn limit ends on it whatever anybody is doing: the limit
+crowns the top score, or calls the game off where Score is not one of its
+victories. Nothing is won on a later turn. A clock reads one road on its own
+and knows nothing of that. On the engine's own games set up as dealt,
+31% of the fit's road clocks and 21% of the forecaster's name a turn after
+the last one; with a turn limit three tenths short of the speed's own, 87%
+do. And the forecaster gives a seat the Score clock only once the seat has
+met every rival, which a seat at a table of six seldom has before the middle
+of a game: in the 376 games of the engine's own that the limit ended, the
+seat it crowned held the Score clock on 33% of its readings.
+
+So the standings hold every published clock to the last turn
+(`last_turn::hold`, after every road has its clock, whichever fit or the
+forecaster gave it):
+
+- **No clock runs past the turn limit.** A road read as finishing later is
+  held to the limit: the last turn is the soonest the seat can still finish
+  it, and the nearest a clock can say to what was read. Against any end a
+  game can have, a held clock is never further out than the one it was held
+  from.
+- **The Score clock is the top score's.** The limit crowns the highest score
+  among every living seat, so the seat whose score tops the table, every
+  living rival counted whether it has met them or not, reads the limit, and
+  nobody else has a Score clock. Seats level at the top hold it together.
+- **Level with a road held there, Score leads.** A seat's roads are listed
+  soonest first; a road that shares the last turn with the Score clock was
+  read past the end of the game, and the limit's own verdict is listed ahead
+  of it.
+
+Display only, as every published clock is: the planner's forecasts are not
+touched, and a world played on past its result has no limit to hold to.
+
+| The engine's own games, each read without its fifth | Games | Ended on the limit | Clock shown | Road clocks read past the last turn | Winner's own clock where it had one: as read | held | Winner's readings with no clock: as read | held |
+|---|---|---|---|---|---|---|---|---|
+| Set up as dealt, every table | 3,982 | 0 | the fit's | 31% | 14.85 | 14.76 | 0% | 0% |
+| ... the same games by the forecaster, shown where no fit is | 3,982 | 0 | the forecaster's | 21% | 29.23 | 27.64 | 49% | 49% |
+| Turn limit one tenth short | 45 | 0 | the fit's | 36% | 14.97 | 14.50 | 0% | 0% |
+| Turn limit two tenths short | 45 | 0 | the fit's | 60% | 12.02 | 11.35 | 0% | 0% |
+| Turn limit three tenths short | 90 | 17 | the fit's | 87% | 16.06 | 12.70 | 17% | 8% |
+| Turn limit four tenths short | 105 | 95 | the forecaster's | 100% | 8.11 | 1.23 | 87% | 54% |
+| Two victory types needed | 120 | 25 | the fit's | 48% | 13.60 | 12.82 | 13% | 9% |
+| Three needed | 60 | 60 | the forecaster's | 41% | 0.00 | 0.00 | 67% | 46% |
+| Four needed | 40 | 40 | the forecaster's | 41% | 0.00 | 0.00 | 65% | 40% |
+| Five needed | 40 | 40 | the forecaster's | 41% | 0.00 | 0.00 | 65% | 42% |
+
+Every game is read by clocks fitted without its fifth of the games, and
+dated as the standings date it (below). As dealt, where no game of 3,982
+ran to its limit, the hold costs nothing and takes a tenth of a turn off the
+fit's clock for the seat that wins (14.85 to 14.76); where the forecaster is
+shown instead it takes 1.6 turns off (29.2 to 27.6, on the half of the winner's
+readings it has a clock for). With a turn limit of the player's own it is
+worth more the shorter the limit: half a turn at one and two tenths short,
+3.4 turns at three (16.1 to 12.7), and at four tenths short, where the
+forecaster is shown and nearly every clock it has is read past the end,
+8.1 to 1.2.
+
+| Games the turn limit ended | Games | Readings of the seat it crowned | With a Score clock: by the forecaster's rule | as the top score |
+|---|---|---|---|---|
+| The engine's own, every one | 376 | 16,733 | 33% | 58% |
+| ... a turn limit three tenths short | 17 | 578 | 17% | 59% |
+| ... four tenths short | 95 | 2,707 | 12% | 50% |
+| ... two victory types needed | 25 | 1,078 | 34% | 56% |
+| ... three needed | 60 | 2,940 | 33% | 54% |
+| Civilization VI, six seats at Deity, a limit of 120 | 12 | 255 | 0% | 43% |
+| ... six seats at Immortal, a limit of 120 | 3 | 69 | 0% | 7% |
+| ... duels at Deity | 16 | 784 | 87% | 87% |
+
+The seat the limit went on to crown has the Score clock on 58% of its
+readings where it had it on 33%; the rest are turns on which another seat
+was ahead. In the recorded games of Civilization VI cut at turn 120, the
+seat crowned at Deity had a Score clock on none of its 255 readings: the
+mirror cannot tell which rivals a rival has met, so by the forecaster's rule
+a rival never had one. It has one on 43% of them now. A duel's two seats
+meet early and the rule changes nothing there.
+
+**The table's soonest clock does not move.** The scorer has always read it
+no later than the limit (`score.measure`): what it assumed of the
+standings, they now show. On the mirrored table the fit is published at (six
+seats at Deity, the speed's own limit, 90 games) 7% of the fit's clocks are
+read past the last turn and the winner's own clock is where it was (8.85
+to 8.84).
+
+**A game its limit ended is dated on the limit.** The export counts such a
+game to the wrap past its limit (`Game::turn`), a turn nobody plays; the
+standings report it on the limit (`Game::reported_turn`). The tables of this
+section date it as the standings do (`score.dated`). The sections above
+count by the export, which is where a Score clock "a turn off" comes from:
+it named the turn exactly.
+
+**What is left in a game the limit ends** is a road read as finishing inside
+the limit that does not. Over the 376 games the table's soonest clock is
+4.9 turns out by the forecaster and 10.8 by the fit. Where the forecaster
+is the one shown it is 0.0 to 0.7 of a turn out (three or more victory types
+needed, a limit four tenths short); where the fit is shown, most games end
+before the limit and the fit is the closer over all of them (three tenths
+short: 9.7 against 13.5).
+
+**Recorded games with a turn limit of their own, by the mirror's fit.** The
+fit was made on none of them. Held to the limit it reads the 13 at
+Deity 1.7 turns out for the seat that wins and 1.4 for the soonest clock,
+against the forecaster's 2.8 and 1.6; the 8 at Immortal 8.6 and 12.3
+against 21.9 and 19.7. Closer both times, on thirteen games and eight where
+the rule asks forty, and the second at a table the mirror's fit is not
+published to. They keep the forecaster, with its clocks held.
+
+**A build against its record.** PENDING
 
 ### Domination and Score
 
@@ -1123,8 +1234,11 @@ a clock would have read. The forecaster puts a conquest clock on 6% of
 readings in these games and it is 154 to 172 turns out; it is rarely the
 soonest on the table. With Score on, the game ends on its limit: the
 winner's Score clock is one turn out wherever it has one (half its
-readings) and the soonest clock on the table is 4.4 turns out. Domination
-and Score keep the forecaster.
+readings) and the soonest clock on the table is 4.4 turns out. That is by
+the export's count, which runs to the wrap past the limit: the Score clock
+named the turn the standings date the game on, and it is now the top
+score's, met or not (the section before). Domination and Score keep the
+forecaster.
 
 ### The stock table's age
 
@@ -1326,7 +1440,7 @@ games' spread allows for chance.
   fits**: alone by the fit of the engine's own games (the seat that wins
   9 to 19 turns closer on 240 games), with other things set by the fit that
   reads the setup. Four tenths short and more a game ends on its limit and
-  keeps the forecaster, which is a turn or two off.
+  keeps the forecaster, whose clocks are held to the limit.
 - **Two things that read no closer together are kept apart**, whatever each
   does alone: a shorter turn limit with two victory types needed, 38 of 45
   games of which ended on the limit.
@@ -1348,6 +1462,15 @@ games' spread allows for chance.
   read in the order of their names.** A verdict that hangs on the sign of an
   interval's end (the lent Prince table's) turned with the order its games
   were replayed in, on 2,000 draws; it does not on 180,000.
+- **No published clock runs past the game's last turn, and the Score clock
+  is the top score's** (`last_turn::hold`), whichever fit or the forecaster
+  gave the clock. On the readings that had a clock, the seat that wins reads
+  3.4 turns closer with a turn limit three tenths short (16.1 to 12.7), 6.9
+  at four tenths (8.1 to 1.2), 1.6 wherever the forecaster is shown in a game
+  set up as dealt, and a tenth of a turn by the fit there. In the 376 games
+  the limit ended, the seat it crowned has the Score clock on 58% of its
+  readings where it had it on 33%; a rival crowned in a recorded game of
+  Civilization VI, which had none on any turn, on 43%.
 - **A road is held against the forecaster on its own** before a fit's sizes
   are judged, so that a road newly eligible and badly fitted is left alone
   and does not take the fit's tables with it. Mirrored Religion reached
@@ -1355,8 +1478,9 @@ games' spread allows for chance.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
   Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a turn
   limit four tenths or more short of the speed's own and three or more
-  victory types needed (both end on the turn limit, where the forecaster is
-  a turn off), Domination, Score.
+  victory types needed (both end on the turn limit, where the forecaster,
+  held to it, calls the turn and has the soonest clock on the table within
+  a turn), Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **An early clock is not drawn toward the table's usual end.** In the
   first fifty turns the fit's soonest clock reads no closer than the turn a
@@ -1390,8 +1514,14 @@ Open, and why:
   of it is reported. With it one in five of the Science clocks of seats that
   did not win has run out by the end of the game, where one in seven had.
 - A setup of the player's own on a mirrored game keeps the forecaster: the
-  only ones recorded are turn limits, fifteen games that ended on a limit of
-  120 (a turn off by either clock) and six at four tables.
+  only ones recorded are turn limits, twenty-one games, fifteen of which
+  ended on a limit of 120. Held to the limit the mirror's fit reads them
+  closer than the forecaster does (thirteen at Deity, eight at Immortal),
+  on too few games for the rule.
+- In a game the limit ends, a road read as finishing inside the limit that
+  does not is what is left: the table's soonest clock is 4.9 turns out over
+  the 376 such games of the engine's own by the forecaster, and under a
+  turn where the forecaster is the one shown.
 
 ## The games
 

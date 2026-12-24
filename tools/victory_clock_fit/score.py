@@ -22,6 +22,7 @@ games are read by that table too (`by_record`), each group's entry has what it s
 what the build took off it as `replaced`, and two more groups are scored: `other_tables_already`,
 the other tables both were published at, and `tables_added`, the ones only this one is.
 """
+import copy
 import json
 import os
 import sys
@@ -127,6 +128,47 @@ def measure(corpus, clocks, samples=None, detail=None):
             "by": float(short[early].mean()) if early.any() else 0.0,
         }
     return out
+
+
+# `finite_clock` in victory_portfolio.rs: a turn limit from here up is no limit at all.
+NO_LIMIT = 100_000
+
+
+def held(corpus, clocks):
+    """`clocks` as the standings show them (`last_turn::hold`): no road's past the game's last
+    turn, and the Score road's on the last turn for the top score of the table, met or not,
+    and for nobody else. A game with no turn limit keeps every clock as it was read."""
+    s = corpus.sample
+    limited = (s["limit"] > 0) & (s["limit"] < NO_LIMIT)
+    last = (s["limit"] - s["turn"]).astype(float)
+    out = np.where(limited[:, None], np.minimum(clocks, last[:, None]), clocks)
+    score = ROAD["score"]
+    crowned = corpus.crowned & corpus.enabled[:, score]
+    out[:, score] = np.where(limited, np.where(crowned, last, np.nan), clocks[:, score])
+    return out
+
+
+def dated(corpus):
+    """The same games, each ended on the turn the standings date it. A game its turn limit
+    ended is exported on the wrap past the limit (`Game::turn`, a turn nobody plays) and
+    reported on the limit itself (`Game::reported_turn`): read by the export, a clock that
+    names the limit is a turn short of an end it called exactly."""
+    out = copy.copy(corpus)
+    out.sample = dict(corpus.sample, end=np.minimum(corpus.sample["end"], corpus.sample["limit"]))
+    return out
+
+
+def past_the_last_turn(corpus, clocks, samples=None):
+    """The share of the road clocks of living seats that read past the game's last turn."""
+    s = corpus.sample
+    rows = s["alive"] & (s["turn"] < s["end"])
+    if samples is not None:
+        rows = rows & samples
+    roads = [ROAD[road] for road in ROADS if road != "score"]
+    read = clocks[rows][:, roads]
+    last = (s["limit"] - s["turn"]).astype(float)[rows]
+    priced = np.isfinite(read)
+    return float((read > last[:, None])[priced].mean()) if priced.any() else 0.0
 
 
 # An interval's ends are estimates too. Drawn 2,000 times, the low end of what a fit took off
