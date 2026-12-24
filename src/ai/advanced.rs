@@ -11942,6 +11942,10 @@ pub struct AdvancedAi {
     /// training a Settler. See `advanced/settler_card_needs_a_settler.rs`.
     /// Opt-in.
     settler_card_needs_a_settler: bool,
+    /// `stalled-capital-keeps-the-food-focus`: the opening capital's Food
+    /// focus taken at zero surplus is not released by the settler pump. See
+    /// `advanced/stalled_capital_keeps_the_food_focus.rs`. Off by default.
+    stalled_capital_keeps_the_food_focus: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -13062,6 +13066,9 @@ mod russia_tundra;
 /// `stacked-great-people-step-apart`: see
 /// `advanced/stacked_great_people_step_apart.rs`.
 mod stacked_great_people_step_apart;
+/// `stalled-capital-keeps-the-food-focus`: see
+/// `advanced/stalled_capital_keeps_the_food_focus.rs`.
+mod stalled_capital_keeps_the_food_focus;
 /// `stalled-conquest-takes-science`: see
 /// `advanced/stalled_conquest_takes_science.rs`.
 mod stalled_conquest_takes_science;

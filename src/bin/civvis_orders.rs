@@ -633,11 +633,11 @@ struct Order {
 fn append_citizen_growth_orders(
     snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
-    widened: bool,
+    food: impl Into<citizen_growth::FoodRules>,
     leans: citizen_growth::ProductionLeans,
     orders: &mut Vec<Order>,
 ) -> usize {
-    let mut choices = citizen_growth::choices(snapshot, state, widened);
+    let mut choices = citizen_growth::choices(snapshot, state, food);
     // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
     // `diplo-wonder-leans-on-production` and
     // `capped-city-leans-on-production`: see
@@ -5615,7 +5615,8 @@ fn decide(
     if builder_operations_held > 0 {
         note_bits.push(format!("builder_operations_held={builder_operations_held}"));
     }
-    // `food-focus-grows-the-small-city`: see `citizen_growth::choices`.
+    // `food-focus-grows-the-small-city` and
+    // `stalled-capital-keeps-the-food-focus`: see `citizen_growth::choices`.
     // `settler-pump-leans-on-production`, `space-city-leans-on-production`,
     // `diplo-wonder-leans-on-production` and
     // `capped-city-leans-on-production`: see
@@ -5623,7 +5624,10 @@ fn decide(
     let citizen_growth_orders = append_citizen_growth_orders(
         snapshot,
         state,
-        ai.food_focus_grows_the_small_city(),
+        citizen_growth::FoodRules {
+            widened: ai.food_focus_grows_the_small_city(),
+            capital_keeps_stall: ai.stalled_capital_keeps_the_food_focus(),
+        },
         citizen_growth::ProductionLeans {
             settler_pump: ai.settler_pump_leans_on_production(),
             space_city: ai.space_city_leans_on_production(),

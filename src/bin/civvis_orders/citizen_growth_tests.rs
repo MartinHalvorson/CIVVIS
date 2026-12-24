@@ -349,6 +349,117 @@ fn the_widened_request_spares_the_capital_in_the_opening() {
     assert_eq!(proposed[0].verb.as_deref(), Some("FAVOR_FOOD"));
 }
 
+/// `food-focus-grows-the-small-city` and `stalled-capital-keeps-the-food-focus`
+/// both on.
+fn orders_stall_kept(snapshot: &Snapshot, state: &StateSnapshot) -> Vec<Order> {
+    let mut proposed = Vec::new();
+    super::super::append_citizen_growth_orders(
+        snapshot,
+        state,
+        FoodRules {
+            widened: true,
+            capital_keeps_stall: true,
+        },
+        ProductionLeans::default(),
+        &mut proposed,
+    );
+    proposed
+}
+
+/// `stalled-capital-keeps-the-food-focus`: live 025926Z's Niani, the frame
+/// after #4003 favoured Food at zero surplus. The focus has made it grow, and
+/// the widened pump rule releases it in the same turn; with the gene the
+/// opening capital keeps it. The ordinary releases still apply, a capital
+/// that stalled nowhere is asked nothing new, and past the opening or in
+/// another city training a Settler the pump release is unchanged.
+#[test]
+fn the_opening_capital_keeps_its_stall_focus() {
+    let (snapshot, state) = observation();
+    let mut stalled = state.clone();
+    stalled.cities[0].capital = true;
+    stalled.cities[0].producing = Some("UNIT_SETTLER".into());
+    let favour = orders_stall_kept(&snapshot, &stalled);
+    assert_eq!(favour.len(), 1);
+    assert_eq!(favour[0].verb.as_deref(), Some("FAVOR_FOOD"));
+    assert_eq!(
+        orders_widened(&snapshot, &stalled, true)[0].verb.as_deref(),
+        Some("FAVOR_FOOD"),
+        "the request itself is the same either way"
+    );
+
+    let mut focused = stalled.clone();
+    focused.cities[0].food_favored = Some(true);
+    focused.cities[0].food_focus_managed = Some(true);
+    focused.cities[0].food_surplus = 2.0;
+    let off = orders_widened(&snapshot, &focused, true);
+    assert_eq!(off.len(), 1);
+    assert_eq!(
+        off[0].verb.as_deref(),
+        Some("RELEASE_FOOD"),
+        "off: released"
+    );
+    assert!(
+        orders_stall_kept(&snapshot, &focused).is_empty(),
+        "on: the opening capital keeps the focus"
+    );
+    let mut training_warrior = focused.clone();
+    training_warrior.cities[0].producing = Some("UNIT_WARRIOR".into());
+    assert!(orders_stall_kept(&snapshot, &training_warrior).is_empty());
+
+    for (what, city) in [
+        ("damaged", {
+            let mut c = focused.cities[0].clone();
+            c.damage = 10.0;
+            c
+        }),
+        ("housing", {
+            let mut c = focused.cities[0].clone();
+            c.housing = Some(f64::from(c.pop) + 1.0);
+            c
+        }),
+        ("six citizens", {
+            let mut c = focused.cities[0].clone();
+            c.pop = 6;
+            c.housing = Some(12.0);
+            c
+        }),
+    ] {
+        let mut board = focused.clone();
+        board.cities[0] = city;
+        let proposed = orders_stall_kept(&snapshot, &board);
+        assert_eq!(proposed.len(), 1, "{what}");
+        assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_FOOD"), "{what}");
+    }
+
+    let mut town = focused.clone();
+    town.cities[0].capital = false;
+    let proposed = orders_stall_kept(&snapshot, &town);
+    assert_eq!(proposed.len(), 1, "another pump city is released as before");
+    assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_FOOD"));
+
+    let (later, state) = observation_at(CAPITAL_PUMP_UNTIL + 1);
+    let mut grown = state.clone();
+    grown.cities[0].capital = true;
+    grown.cities[0].producing = Some("UNIT_SETTLER".into());
+    grown.cities[0].food_favored = Some(true);
+    grown.cities[0].food_focus_managed = Some(true);
+    grown.cities[0].food_surplus = 2.0;
+    let proposed = orders_stall_kept(&later, &grown);
+    assert_eq!(
+        proposed.len(),
+        1,
+        "past the opening the pump release returns"
+    );
+    assert_eq!(proposed[0].verb.as_deref(), Some("RELEASE_FOOD"));
+
+    let mut growing = stalled.clone();
+    growing.cities[0].food_surplus = 1.0;
+    assert!(
+        orders_stall_kept(&snapshot, &growing).is_empty(),
+        "a capital that did not stall is asked nothing"
+    );
+}
+
 /// Seat p3's capital on turn 11 of `hotseat-20261128T031456Z`, as its first
 /// `state` frame exported it (the fields the rule reads): four citizens, a
 /// Settler half built at 4 Production a turn on a Food surplus of 7, no

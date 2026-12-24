@@ -7990,6 +7990,14 @@ pub const GENES: &[Gene] = &[
     // Settler for Colonization and Expropriation. See
     // `advanced/settler_card_needs_a_settler.rs`.
     Gene { tag: "settler-card-needs-a-settler", field: "settler_card_needs_a_settler", kind: Kind::OptIn, enable: AdvancedAi::enable_settler_card_needs_a_settler, disable: AdvancedAi::disable_settler_card_needs_a_settler },
+    // `stalled-capital-keeps-the-food-focus` (native seat only): live
+    // 2026-12-13/14, 145 games: the opening capital took the growth
+    // recovery's Food focus at zero surplus and the settler pump released it
+    // in the same turn 29 times (the focus's own surplus read as growth);
+    // Deity Mali 025926Z stood at two citizens from t8 to t63. The pump
+    // release passes over the capital through turn 60. See
+    // `advanced/stalled_capital_keeps_the_food_focus.rs`.
+    Gene { tag: "stalled-capital-keeps-the-food-focus", field: "stalled_capital_keeps_the_food_focus", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_capital_keeps_the_food_focus, disable: AdvancedAi::disable_stalled_capital_keeps_the_food_focus },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

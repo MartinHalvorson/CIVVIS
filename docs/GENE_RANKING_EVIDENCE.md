@@ -193,6 +193,7 @@ These screenable genes have no on/off result, so they receive no rank. Their dis
 | `safe-capital-yields-the-falling-city` | off (unmeasured) | Opt-in gene `safe-capital-yields-the-falling-city`; see `advanced/safe_capital_yields_the_falling_city.rs`. | 1 \| 1 |
 | `settler-card-needs-a-settler` | off (unmeasured) | Opt-in gene `settler-card-needs-a-settler`: Colonization and Expropriation require a queued Settler; see `advanced/settler_card_needs_a_settler.rs`. | 1 \| 1 |
 | `settler-claims-ask-the-site-gate` | off (unmeasured) | `settler-claims-ask-the-site-gate`: the early floor and banked-Settler claims ask the production arm's site gate first. | 1 \| 1 |
+| `stalled-capital-keeps-the-food-focus` | off (unmeasured) | Opt-in gene `stalled-capital-keeps-the-food-focus`; see `Self::stalled_capital_keeps_the_food_focus`. | 1 \| 1 |
 | `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
 | `wanted-deposit-outruns-the-near-job` | off (unmeasured) | Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`. | 1 \| 1 |
 

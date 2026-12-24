@@ -84,6 +84,27 @@ impl ProductionLeans {
     }
 }
 
+/// Which Food focus rules are on. A plain `bool` is the widened request
+/// alone, as callers passed it before the second rule existed.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct FoodRules {
+    /// `food-focus-grows-the-small-city`.
+    pub widened: bool,
+    /// `stalled-capital-keeps-the-food-focus`: the settler pump release
+    /// passes over the capital through [`CAPITAL_PUMP_UNTIL`]. See
+    /// `src/ai/advanced/stalled_capital_keeps_the_food_focus.rs`.
+    pub capital_keeps_stall: bool,
+}
+
+impl From<bool> for FoodRules {
+    fn from(widened: bool) -> Self {
+        Self {
+            widened,
+            capital_keeps_stall: false,
+        }
+    }
+}
+
 pub(super) struct Choice {
     pub city: i64,
     pub verb: &'static str,
@@ -206,11 +227,16 @@ fn imminent_loss(city: &mirror::StateCity) -> bool {
 /// only in one stalled at zero, unless it is training a Settler or is the
 /// capital through turn [`CAPITAL_PUMP_UNTIL`]; and it releases a growing
 /// city's focus when a Settler starts or while it is that capital.
+/// `stalled-capital-keeps-the-food-focus` spares that capital the release.
 pub(super) fn choices(
     snapshot: &mirror::Snapshot,
     state: &mirror::StateSnapshot,
-    widened: bool,
+    rules: impl Into<FoodRules>,
 ) -> Vec<Choice> {
+    let FoodRules {
+        widened,
+        capital_keeps_stall,
+    } = rules.into();
     let mut choices = Vec::new();
     for city in &state.cities {
         let (Some(favored), Some(disfavored), Some(managed)) = (
@@ -238,8 +264,14 @@ pub(super) fn choices(
         // (the host's own allocation ran -2 Food at the housing cap, so the
         // agent restored the focus), made 5 Production a turn where the
         // released frames show 11, and ordered its first Settler at t44.
-        let settler_pump = city.producing.as_deref() == Some("UNIT_SETTLER")
-            || (city.capital && state.turn <= CAPITAL_PUMP_UNTIL);
+        let opening_capital = city.capital && state.turn <= CAPITAL_PUMP_UNTIL;
+        let settler_pump = city.producing.as_deref() == Some("UNIT_SETTLER") || opening_capital;
+        // `stalled-capital-keeps-the-food-focus`: neither the widened request
+        // nor the rescue reaches the opening capital, so a focus it holds was
+        // taken at zero surplus, and the surplus it shows is the focus's own.
+        // Live 025926Z: favoured and released in one turn nine times, two
+        // citizens from t8 to t63.
+        let pump_releases = settler_pump && !(capital_keeps_stall && opening_capital);
         let verb = if managed {
             // A release can span exports. The mod owns it until the final
             // end-turn safety check, including any necessary restoration.
@@ -250,7 +282,7 @@ pub(super) fn choices(
                         || city.pop >= 6
                         || state.turn >= 130
                         || threatened
-                        || (widened && settler_pump && city.food_surplus > 1e-6)
+                        || (widened && pump_releases && city.food_surplus > 1e-6)
                 }
             };
             (favored && !disfavored && city.food_focus_release_blocked != Some(true) && release)

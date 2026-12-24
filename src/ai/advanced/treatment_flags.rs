@@ -1399,6 +1399,9 @@ impl AdvancedAi {
         /// Expropriation require a queued Settler; see
         /// `advanced/settler_card_needs_a_settler.rs`.
         settler_card_needs_a_settler => enable_settler_card_needs_a_settler, disable_settler_card_needs_a_settler;
+        /// Opt-in gene `stalled-capital-keeps-the-food-focus`; see
+        /// [`Self::stalled_capital_keeps_the_food_focus`].
+        stalled_capital_keeps_the_food_focus => enable_stalled_capital_keeps_the_food_focus, disable_stalled_capital_keeps_the_food_focus;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.
