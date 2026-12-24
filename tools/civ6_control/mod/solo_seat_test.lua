@@ -119,7 +119,7 @@ local function game(refuse, set)
 		UI = { RequestAction = function(action)
 			g.sent[#g.sent + 1] = { action = action, as = g.localPlayer }
 			if g.refuse > 0 then g.refuse = g.refuse - 1; return end
-			if g.pending then return end
+			if g.pending and not g.lenient then return end
 			if g.localPlayer == g.active then g.over = true end
 		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
@@ -208,6 +208,10 @@ for _, wait in ipairs({ "1>3", "3>1", "1>0" }) do
 	assert(g.over == true and g.pending == nil, wait)
 	assert(#g.talks == 1 and g.talks[1] == other .. ">1 MAKE_DEAL" and #g.closed == 1 and #g.deals == 1, table.concat(g.talks, ","))
 end
+-- One that holds nothing is left alone: no screen flashes at the person for it.
+g = game(); g.lenient = true; g.toFirst(); g.frame(0.01); g.pending = "1>0"
+g.agent.UI.RequestAction("end"); for _ = 1, 40 do if g.over then break end; g.frame(0.05) end
+assert(g.over == true and #g.talks == 0)
 -- The turn ends while it is at it: the session is closed all the same.
 g = game(); g.toFirst(); g.frame(0.01); g.pending = "1>3"; g.agent.UI.RequestAction("end")
 for _ = 1, 40 do if #g.talks > 0 then break end; g.frame(0.05) end
@@ -223,11 +227,17 @@ g.agent.UI.RequestAction("end"); g.frame(0.01)
 g.frame(0.01)
 assert(#g.sent == 0 and g.slot[2] == 3, "marked, and not pressed in the same breath")
 g.frame(0.2); assert(#g.sent == 1)
-frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 1, "refused twice: unmarked again")
-g.sessions["1>2"] = 12; frames(g, 10)
-assert(#g.sent == 2 and g.slot[2] == 1, "a deal is open: no mark and no press")
-frames(g, 60)
-assert(g.over == true and #g.closed == 1)
+frames(g, 5); assert(#g.sent == 2 and g.slot[2] == 3, "refused, but the turn may still pass: it stays marked")
+g.refuse = 9; g.sessions["1>2"] = 12; frames(g, 60)
+assert(g.over == true and #g.closed == 1 and g.slot[2] == 3, "a session that came up since is closed")
+-- A leader's screen in the middle of its turn, first meetings among them: the seat is
+-- marked while it is up, or closing it would end the turn, and nothing is pressed.
+g = game(0, person); fire(g.hooks.loaded); g.toFirst(); frames(g, 3); assert(g.slot[1] == 1)
+g.sessions["1>0"] = 3; g.frame(0.01); assert(g.slot[1] == 3)
+g.agent.UI.RequestAction("end"); frames(g, 100); assert(#g.sent == 0 and #g.closed == 0 and g.slot[1] == 3)
+g.sessions = {}; g.frame(0.01); assert(g.slot[1] == 3)
+g.frame(0.1); assert(g.slot[1] == 3, "until the game is done with it")
+g.frame(0.2); assert(g.slot[1] == 1); frames(g, 10); assert(g.over == true)
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); g.frame(0.01); g.frame(0.2); g.close(1); g.open(2)
 assert(g.X.CivvisSoloOpen.seat == 2 and g.slot[1] == 1, "and its turn is ours")
@@ -358,7 +368,7 @@ assert(#g.talks == 0 and g.X.CivvisSoloAsks == nil)
 -- With nobody in the seat its screen closes by itself.
 g = game(); g.toFirst(); g.frame(0.01); g.sessions["1>0"] = 40
 g.agent.UI.RequestAction("end")
-for _ = 1, 14 do g.frame(0.5) end
+for _ = 1, 16 do g.frame(0.5) end
 assert(g.closed[1] == 40 and g.over == true)
 
 -- An abandoned deal is closed first, never in the same frame as End Turn.

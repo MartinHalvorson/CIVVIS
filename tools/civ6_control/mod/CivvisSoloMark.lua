@@ -35,13 +35,8 @@ end
 --
 -- Never in the same breath as End Turn: the next rival's turn then began while the
 -- session was still closing, and the game core stopped (solo-20261224T053607Z t13).
-local function closeDeals(open)
+local function closeSessions(open)
 	local closed = false;
-	if (open.waits or 0) < 4 and CivvisSoloDeals(open) then
-		-- Its own agent first: a deal takes a moment to be answered.
-		open.waits = (open.waits or 0) + 1;
-		return true;
-	end
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
 		if other ~= open.seat and other ~= Game.GetLocalPlayer() then
 			local session = DiplomacyManager.FindOpenSessionID(open.seat, other);
@@ -49,6 +44,14 @@ local function closeDeals(open)
 		end
 	end
 	return closed;
+end
+local function closeDeals(open)
+	if (open.waits or 0) < 4 and CivvisSoloDeals(open) then
+		-- Its own agent first: a deal takes a moment to be answered.
+		open.waits = (open.waits or 0) + 1;
+		return true;
+	end
+	return closeSessions(open);
 end
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
@@ -253,11 +256,30 @@ local function finish(open, dt)
 		open.freed, open.ending = (open.freed or 0) + 1, 0;
 		return;
 	end
+	-- The next seat stays marked however often End Turn is refused: the turn can still
+	-- pass a moment after (solo-20261224T081825Z t15 took its mark off just then).
+	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
 	X.CivvisSoloPress();
-	if open.presses == nil or open.presses % 2 ~= 0 then open.ending = -0.35; return; end
-	-- Refused twice: the mark comes off, and what is open is looked at again.
-	if open.marked then X.CivvisSoloMark(open.marked, false); end
-	open.marked, open.ending = nil, 0;
+	open.ending = -0.35;
+end
+
+-- A leader's screen that opens in the middle of a rival's turn (it met the person, or
+-- Civ VI has something to say for it) ends that turn when it closes, and the seats
+-- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
+local function hold(open, dt)
+	local talks = open.marked == nil and asked == nil
+		and DiplomacyManager.FindOpenSessionID(open.seat, Game.GetLocalPlayer()) ~= nil;
+	if talks then
+		if open.held == nil then X.CivvisSoloMark(open.seat, true); end
+		open.held = 0;
+	elseif open.held ~= nil then
+		open.held = open.held + dt;
+		if open.held >= 0.2 then
+			open.held = nil;
+			X.CivvisSoloMark(open.seat, false);
+		end
+	end
+	return open.held ~= nil;
 end
 
 -- The game loads a mod's contexts hidden (InGame.lua:347), and a hidden context
@@ -284,12 +306,13 @@ ContextPtr:SetUpdate(function(dt)
 		X.CivvisSoloMark(open.seat, false);
 	end
 	-- Whatever goes wrong in a talk, the turn is still ended.
+	busy = hold(open, dt) or busy;
 	if not busy then
 		local ok, trading = pcall(trade, open, dt);
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if not busy and open.close ~= nil and asked == nil and not waitForPerson(dt) then
+	if open.close ~= nil and asked == nil and not waitForPerson(dt) and not busy then
 		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;
