@@ -5427,8 +5427,9 @@ still missing.
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows for cities and tiles besides
-their yields; "What Natural Wonders give the units that visit them" has the rows for units. Two are now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
+Three Natural Wonders have `GameModifiers` rows besides their yields and what
+they give units ("What Natural Wonders give the units that visit them"). Two are
+now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
 there:
 
 - `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
