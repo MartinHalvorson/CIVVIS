@@ -90,7 +90,16 @@ impl AdvancedAi {
         // This unit already occupies its work tile, so another stale target
         // cannot hide the baseline from the comparison.
         reserved.remove(&current);
-        let ranked = self.builder_jobs_ranked(g, pid, uid, strategy, &reserved);
+        let mut ranked = self.builder_jobs_ranked(g, pid, uid, strategy, &reserved);
+        // The sweep assigns no job inside a hostile's reach. Without the same
+        // bar here a Builder left good work for a job the sweep refused a turn
+        // later, and walked back.
+        if self.builder_reach_safety_on() {
+            let reach = self.builder_reach(g, pid, current, civilian_safety::REACH_SCAN_RADIUS);
+            ranked.retain(|pos| {
+                *pos == current || self.builder_job_out_of_reach(g, pid, uid, *pos, &reach)
+            });
+        }
         // `builder-prices-travel-in-turns`: the same price `builder_jobs_ranked`
         // just ranked with, so the comparison below reads one scale.
         let travel = self.builder_travel(g, uid);

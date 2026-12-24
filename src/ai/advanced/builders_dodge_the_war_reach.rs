@@ -34,6 +34,21 @@
 //! `builders-work-through-raiders`, the Builder keeps the full reach as
 //! before. Settlers are untouched. Off, nothing changes.
 //!
+//! **A Builder kept from its job takes a safe one.** When the step to its job
+//! is refused, the sweep and the opening's own picker (`production-first`)
+//! offer the next safe jobs before the Builder stands still, and work in hand
+//! is no longer left for a job inside the reach. A land soldier out of sight
+//! counts only where unseen ground lies within its movement of the tile, so
+//! an empty field in full view hides nobody; ships and scouts still may.
+//!
+//! **Why (live, 146 Deity games to t120, 12-24).** At war a Builder spent 29%
+//! of its turns idle and 11% working (7% and 22% at peace). Over 5,621
+//! Builder-turns at war with 91 captures, a soldier in sight one hex away
+//! took the Builder 5.6% of the time and two hexes away 2.4%; one last seen
+//! within two hexes and since out of sight took none of 215. Replaying 50 of
+//! those games on their recorded boards, turns spent working rose from 19.7%
+//! to 21.3% and idle ones fell from 10.1% to 8.3%.
+//!
 //! **Probe** (`gene_screen --games 6 --live-genome`, seeds 99352300-05, 17
 //! seats on, 19 off): units lost to majors fell from 1.47 to 0.76 a seat
 //! while units lost to barbarians held (3.16 off, 3.41 on); win 23.5% on
