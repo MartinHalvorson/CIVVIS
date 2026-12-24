@@ -70,8 +70,10 @@ def needed(absent: Iterable[str], root: Path = ROOT, changed: str | None = None)
         return []
     ledger = json.loads((root / "docs" / "gene_ledger.json").read_text(encoding="utf-8"))
     wanted = {entry.get("path") for group in ("sources", "reporting_batches") for entry in ledger.get(group, [])}
+    # Counted over the ones already here too, or a second run would go on back.
+    tracked = _git(root, "ls-files", "-z", "--", FOLDER).decode().split("\0")
     seats = 0
-    for _, path in sorted(((found.group(1), path) for path in absent
+    for _, path in sorted(((found.group(1), path) for path in tracked
                            if (found := evidence_floor.BATCH_START.search(path))), reverse=True):
         if seats >= evidence_floor.WINDOW_GAMES * SEATS * 5 / 4:
             break

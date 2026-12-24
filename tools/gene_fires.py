@@ -278,15 +278,17 @@ def _screen_evidence(path: Path) -> list[tuple[bool, str]]:
     return found
 
 
-def _likeliest_first(files: list[Path]) -> list[Path]:
-    """The newest batch, then every screen that is not one, then the older
-    batches from the newest back."""
+def _likeliest_first(files: list[Path], wanted: set[str]) -> list[Path]:
+    """The newest batch, then the probes of the genes asked for (a new gene
+    brings one of its own name), then every other screen that is not a batch,
+    then the older batches from the newest back."""
     def begun(path: Path) -> str:
         found = evidence_floor.BATCH_START.search(path.name)
         return found.group(1) if found else ""
 
     batches = sorted((path for path in files if begun(path)), key=begun, reverse=True)
-    return batches[:1] + [path for path in files if not begun(path)] + batches[1:]
+    others = sorted((path for path in files if not begun(path)), key=lambda path: path.stem not in wanted)
+    return batches[:1] + others + batches[1:]
 
 
 def _bring_the_rest() -> bool:
@@ -331,7 +333,7 @@ def firing_evidence(wanted: set[str] | None = None) -> tuple[dict[str, list[str]
         return wanted is not None and wanted <= fired.keys()
 
     files = _screen_files()
-    if not read(files if wanted is None else _likeliest_first(files)) and _bring_the_rest():
+    if not read(files if wanted is None else _likeliest_first(files, wanted)) and _bring_the_rest():
         read(sorted(set(_screen_files()) - set(files), reverse=True))
     return fired, flat
 

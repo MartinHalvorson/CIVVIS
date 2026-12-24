@@ -67,6 +67,8 @@ class Checkout(unittest.TestCase):
         self.assertGreater(25 * 10_000, evidence_floor.WINDOW_GAMES)
         self.assertEqual(json.loads((self.root / batch(4)).read_text(encoding="utf-8"))["day"], 4)
         self.assertEqual(checkout_reports.left_out(self.root), [batch(3), batch(5)])
+        # Asked again it has them, and does not go on to the next ones back.
+        self.assertEqual(checkout_reports.needed([batch(3), batch(5)], self.root, ""), [])
 
     def test_a_deleted_report_is_not_one_the_checkout_left_out(self):
         checkout_reports.bring(self.root, checkout_reports.left_out(self.root))

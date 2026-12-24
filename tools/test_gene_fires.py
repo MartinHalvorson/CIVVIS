@@ -121,7 +121,8 @@ class WhatCountsAsFiring(unittest.TestCase):
             for name, rows in ((batch(22), [_row("old", win_se_pp=0.7), _row("flat")]),
                                (batch(24), [_row("new", win_se_pp=0.7)]),
                                (batch(23), [_row("new", win_se_pp=0.7), _row("old", win_se_pp=0.7)]),
-                               ("probe.json", [_row("probed", win_se_pp=0.7)])):
+                               ("another.json", [_row("else", win_se_pp=0.7)]),
+                               ("probed.json", [_row("probed", win_se_pp=0.7)])):
                 (screens / name).write_text(json.dumps(_screen(rows)), encoding="utf-8")
             with mock.patch.object(gene_fires, "SCREENS", screens), \
                     mock.patch.object(gene_fires, "_screen_evidence", wraps=gene_fires._screen_evidence) as asked:
@@ -131,11 +132,11 @@ class WhatCountsAsFiring(unittest.TestCase):
                     return set(fired) & (wanted or set(fired)), [call.args[0].name for call in asked.call_args_list]
 
                 self.assertEqual(read({"new"}), ({"new"}, [batch(24)]))
-                self.assertEqual(read({"new", "probed"}), ({"new", "probed"}, [batch(24), "probe.json"]))
-                self.assertEqual(read({"old"}), ({"old"}, [batch(24), "probe.json", batch(23)]))
+                self.assertEqual(read({"new", "probed"}), ({"new", "probed"}, [batch(24), "probed.json"]))
+                self.assertEqual(read({"old"}), ({"old"}, [batch(24), "another.json", "probed.json", batch(23)]))
                 # What nothing proves is known after the last file and not before.
-                self.assertEqual(read({"new", "flat"}), ({"new"}, [batch(24), "probe.json", batch(23), batch(22)]))
-                self.assertEqual(len(read(None)[1]), 4)
+                self.assertEqual(read({"new", "flat"}), ({"new"}, [batch(24), "another.json", "probed.json", batch(23), batch(22)]))
+                self.assertEqual(len(read(None)[1]), 5)
 
     def test_a_tag_is_not_called_unproven_while_a_screen_is_left_out(self):
         """In a sparse checkout the screens on disk are not all there are."""
