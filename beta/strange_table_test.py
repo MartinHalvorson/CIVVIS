@@ -10,8 +10,8 @@ STRANGE = (Path(__file__).resolve().parent.parent / "web/assets/app_debugger.js"
 
 
 def function(name):
-    found = re.search(rf"^function {name}\(.*?(?:^\}}|\}})$", STRANGE, re.M | re.S)
-    return found[0]
+    """A function of the page: one line, or up to the brace at the margin."""
+    return re.search(rf"^function {name}\(.*?(?:^\}}$|(?<=\}})(?=\n(?:function|//|const)))", STRANGE, re.M | re.S)[0]
 
 
 def wrapper():
@@ -105,7 +105,7 @@ class Table(unittest.TestCase):
 
     def test_time_goes_on_when_the_world_it_waited_for_is_deleted(self):
         close = function("strangeClose")
-        self.assertIn("if (strange.run) strangeStep();", close[close.index("deleted`);"):])
+        self.assertIn("if (strange.run) strangeStep();", close[close.index(" deleted`);"):])
         # And a step nobody asked for is taken all the same, a moment later.
         self.assertIn("strange.meterTimer = setInterval(() => { if (strange.run) strangeStep();", STRANGE)
 
