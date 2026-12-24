@@ -950,7 +950,7 @@
           el("p", "gen-tile-more", at === c.rolling.length - 1 ? "these" : `to ${long(c.first + at * DAY)}`));
         c.card.querySelector(".gen-tiles").append(peak);
       }
-      if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend("A bar is one day\u2019s games. ");
+      if (c.few && c.daily.length) c.card.querySelector(".gen-note").prepend(c.barNote = el("span", "gen-bar-note", "A bar is one day\u2019s games. "));
       const undated = c.card.querySelector(".gen-undated");
       if (undated && c.undated) undated.textContent = `${fmt(c.undated)} games with no recorded day are in the total only.`;
       for (const th of c.card.querySelectorAll(".gen-table th:last-child")) th.textContent = `Games in the ${span} days to it`;
@@ -1080,6 +1080,7 @@
         c.plot.after(c.avgKey);
       }
       c.avgKey.hidden = !drewAvg;
+      if (c.barNote) c.barNote.hidden = line; // the running total is a line
       // What is pointed at: a rule down the plot at its day, and on the
       // line a dot. The whole plot takes the pointer, so a day is found by
       // where the pointer is along it and never by landing on a mark.
