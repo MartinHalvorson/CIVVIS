@@ -662,7 +662,7 @@ class TheCities(unittest.TestCase):
         self.assertIn('const WIN_BANDS = [["Under 5", 0, 5], ["5–6", 5, 7], ["7–8", 7, 9], ["9 or more", 9, Infinity]];', script)
         # Nine is the lever of Civ Analytics' first panel.
         self.assertIn("const ENOUGH = 9,", script)
-        self.assertIn('name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 }', (BETA / "civs.html").read_text(encoding="utf-8"))
+        self.assertIn('name: "Nine cities by turn 100", adds: "cities", them: true, at: CITIES100, has: (n) => n > 8 }', (BETA / "civs.html").read_text(encoding="utf-8"))
         self.assertIn("r[CITIES100] >= lo && r[CITIES100] < hi", script)
         self.assertIn("(r) => r[CITIES100] >= ENOUGH", script)
         # A game with no turn-100 mark (-1) is in no band and no share.

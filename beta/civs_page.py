@@ -2774,7 +2774,7 @@ def main(argv: list[str]) -> int:
         if data.get("civs"):
             said.append(f"{data['civs'].get('games')} games' civ records")
         if data.get("worth_adding"):
-            said.append(f"what is worth adding over {data['worth_adding']['games']} games")
+            said.append(f"what {len(data['worth_adding']['measures'])} things are worth adding")
         print(f"civs_page: wrote {', '.join(said)} into {page}", file=sys.stderr)
     return 0
 
