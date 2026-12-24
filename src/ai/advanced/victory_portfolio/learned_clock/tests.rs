@@ -200,7 +200,9 @@ fn a_mirrored_game_is_read_by_the_fit_of_mirrored_games() {
 /// the played fit is published at and the mirror's own fit is not, where at
 /// least the rule's fewest mirrored games were recorded and the whole
 /// interval of what the borrowed clocks took off the forecaster's, on the
-/// winner's own clock and on the soonest clock, is above zero.
+/// winner's own clock and on the soonest clock, is above zero. A table lent
+/// through lines of its own is judged as it is shown: each of its games read
+/// through lines made on the others.
 #[test]
 fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
     let record = record();
@@ -214,7 +216,15 @@ fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
     for &(seats, limit, level) in MIRROR_BORROWED_TABLES.iter() {
         assert!(TABLES.contains(&(seats, limit, level)));
         assert!(!MIRROR_TABLES.contains(&(seats, limit, level)));
-        let held = &lent["held_out"][format!("{seats},{limit},{level}")];
+        let key = format!("{seats},{limit},{level}");
+        let through_lines = MIRROR_BORROWED_LINES
+            .iter()
+            .any(|(table, _)| *table == (seats, limit, level));
+        let held = if through_lines {
+            &lent["through_lines"][&key]
+        } else {
+            &lent["held_out"][&key]
+        };
         assert!(held["games"].as_u64().expect("games") >= fewest);
         for clock in ["winner_mean", "soonest_mean"] {
             let gain = numbers(&held["interval"][clock]["gain"]);
@@ -223,6 +233,75 @@ fn a_mirror_borrows_the_played_fit_only_where_the_record_shows_it_closer() {
         let g = mirrored(dealt((seats, limit, level)));
         assert!(fitted_for(&g));
         assert_eq!(Fit::of(&g), Fit::Played);
+    }
+}
+
+/// A lent table's clock is read through the line its own mirrored games put
+/// on the road: the record's lines, on the record's tables, each a road
+/// enough of the table's games were won on, and read closer than the table
+/// as lent on games the lines were not made on. The line is the record's
+/// arithmetic, and no other game's clock goes through one.
+#[test]
+fn a_lent_tables_clock_is_read_through_the_line_its_own_games_put_on_the_road() {
+    const ROADS: [VictoryTarget; 6] = [
+        VictoryTarget::Science,
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+        VictoryTarget::Domination,
+        VictoryTarget::Score,
+    ];
+    let record = record();
+    let lent = &record["mirror"]["borrowed"];
+    let recorded = lent["lines"].as_object().expect("lines by table");
+    assert_eq!(MIRROR_BORROWED_LINES.len(), recorded.len());
+    let fewest_won = lent["fewest_won_for_a_line"].as_u64().expect("fewest won");
+    assert!(fewest_won >= 5);
+    for &((seats, limit, level), lines) in MIRROR_BORROWED_LINES.iter() {
+        let table = (seats, limit, level);
+        let key = format!("{seats},{limit},{level}");
+        assert!(MIRROR_BORROWED_TABLES.contains(&table), "{key}");
+        let roads = recorded[&key].as_object().expect("lines by road");
+        assert_eq!(lines.len(), roads.len(), "{key}");
+        assert!(!lines.is_empty(), "{key}");
+        // What the lines did on games they were not made on, beside the table as lent.
+        let (as_lent, read) = (&lent["held_out"][&key], &lent["through_lines"][&key]);
+        for path in [["after", "winner_mean"], ["after", "phases"]] {
+            let mean = |held: &Value| {
+                let value = &held[path[0]][path[1]];
+                if path[1] == "phases" {
+                    value["all"]["mean"].as_f64()
+                } else {
+                    value.as_f64()
+                }
+                .expect("a mean")
+            };
+            assert!(mean(read) <= mean(as_lent), "{key} {path:?}");
+        }
+        let shown = mirrored(dealt(table));
+        let own = dealt(table);
+        for target in ROADS {
+            let line = lines.iter().find(|(road, _, _)| *road == target.as_str());
+            for turns in [0.0, 4.0, 25.0, 80.0, 200.0] {
+                assert_eq!(through_line(&own, target, turns), turns, "not a mirror");
+                let read = through_line(&shown, target, turns);
+                let Some(&(road, bias, slope)) = line else {
+                    assert_eq!(read, turns, "{key} {}: no line", target.as_str());
+                    continue;
+                };
+                assert_eq!(numbers(&roads[road]), vec![bias, slope], "{key} {road}");
+                let want =
+                    (libm::exp(bias + slope * libm::log(turns + LOG_OFFSET)) - LOG_OFFSET).max(0.0);
+                assert!((read - want).abs() < 1e-9, "{key} {road} {turns}");
+                // A line moves a clock and keeps the order of two clocks.
+                assert!(slope > 0.0, "{key} {road}");
+            }
+        }
+    }
+    // A mirror at a table of its own fit, and one at no fit's table, read no line.
+    let own_table = mirrored(dealt(MIRROR_TABLES[0]));
+    for target in ROADS {
+        assert_eq!(through_line(&own_table, target, 40.0), 40.0);
     }
 }
 
