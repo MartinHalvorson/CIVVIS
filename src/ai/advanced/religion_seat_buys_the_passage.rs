@@ -97,7 +97,7 @@ impl AdvancedAi {
         }
         let wanted: Vec<usize> = (0..g.players.len())
             .filter(|rival| Some(*rival) != excluded_partner)
-            .filter(|rival| (g.turn + *rival as u32) % PASSAGE_ASK_TURNS == 0)
+            .filter(|rival| (g.turn + *rival as u32).is_multiple_of(PASSAGE_ASK_TURNS))
             .filter(|rival| self.religion_chart_wants_passage(g, pid, *rival))
             .filter(|rival| self.passage_hold(g, pid, *rival).is_none())
             .collect();
