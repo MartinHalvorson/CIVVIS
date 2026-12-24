@@ -3324,8 +3324,8 @@ records a rules boundary and does not establish stronger play.
 ## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
 
 `docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
-seventeen combat and unit rules, among them how Corps form, where allied land
-heals, what Battlecry counts against, and the Citizen a Janissary costs. "The
+combat and unit rules, among them how Corps form, where allied land heals and
+what Battlecry counts against. "A blow passes over a peaceful civilian". "The
 last city is the end": a Settler no longer keeps a civilization that has lost its
 last city. "Culture and religion rules taken from their own rows": eighteen more,
 among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
@@ -3335,6 +3335,6 @@ Spies, Mali's districts and the line of the Great Wall.
 
 The engine before this change measures **17,308 decisions /
 `0x5ed4_8024_21cb_759b`**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.
+**17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.
