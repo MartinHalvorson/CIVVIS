@@ -5020,7 +5020,7 @@ impl Game {
             * multiplier
             * formation_multiplier
             * (1.0 - purchase_discount / 100.0).max(0.0);
-        if spec.class == "military" {
+        if Self::mercenary_companies_price(spec) {
             cost *= if currency == "gold" {
                 ctx.merc_gold_mult
             } else {
@@ -5223,7 +5223,7 @@ impl Game {
             * multiplier
             * formation_multiplier
             * (1.0 - purchase_discount / 100.0).max(0.0);
-        if spec.class == "military" && !self.active_congress_effects.is_empty() {
+        if Self::mercenary_companies_price(spec) && !self.active_congress_effects.is_empty() {
             if self.congress_effect_active("mercenary_companies", "A", currency) {
                 cost *= 2.0;
             } else if self.congress_effect_active("mercenary_companies", "B", currency) {
@@ -5771,8 +5771,11 @@ impl Game {
         // are now refused outright; every remaining Faith purchase pays the
         // stock two-for-one.
         let conversion = 2.0;
-        let discount = self
-            .city_district_effect(city, "gold_faith_purchase_discount_pct")
+        // Theocracy's 15% covers buildings as well: 190 Faith for a Mosque
+        // becomes 160 and 80 for a Water Mill 65, rounded down to a five.
+        let government = self.gov_effects(pid).faith_purchase_discount_pct;
+        let discount = (self.city_district_effect(city, "gold_faith_purchase_discount_pct")
+            + government)
             .clamp(0.0, 100.0);
         let price = self.item_cost_for_city(pid, cid, &item) * conversion;
         let left = if worship {
@@ -5780,7 +5783,12 @@ impl Game {
         } else {
             1.0
         };
-        Some(price * (1.0 - discount / 100.0) * left)
+        let price = price * (1.0 - discount / 100.0) * left;
+        Some(if government > 0.0 {
+            Self::round_purchase_cost(price)
+        } else {
+            price
+        })
     }
 
     /// Stock Gold purchase price for an ordinary building. City defenses,
@@ -7464,6 +7472,18 @@ impl Game {
         self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
     }
 
+    /// The Gold a unit of `spec` costs a turn in this formation, before any
+    /// discount: 1.5 times one unit's for a Corps and twice for an Army. The
+    /// host charges a half as a whole Gold: 5 for a Corps of 3 Gold units, 8
+    /// for one of 5 (all 1,278 rows of a Corps with a half, 13 logged games).
+    pub(crate) fn formation_upkeep(spec: &crate::rules::UnitSpec, formation: u8) -> f64 {
+        match formation {
+            0 => spec.maintenance,
+            1 => (spec.maintenance * 1.5).ceil(),
+            _ => spec.maintenance * 2.0,
+        }
+    }
+
     #[inline]
     fn unit_gold_maintenance_cost_with_policies(
         &self,
@@ -7475,11 +7495,6 @@ impl Game {
         if unit.levied_from.is_some() {
             return 0.0;
         }
-        let formation = match unit.formation {
-            1 => 1.5,
-            2.. => 2.0,
-            _ => 1.0,
-        };
         let surcharge = if spec.class == "military" {
             military_surcharge
         } else {
@@ -7496,7 +7511,7 @@ impl Game {
             .and_then(|facts| facts.maintenance)
         {
             Some(bill) => bill.max(0.0),
-            None => spec.maintenance * formation,
+            None => Self::formation_upkeep(spec, unit.formation),
         };
         (base - discount).max(0.0) + surcharge
     }
@@ -7705,8 +7720,8 @@ impl Game {
         let buildings = city
             .buildings
             .iter()
-            .filter(|building| !city.pillaged_buildings.contains(*building))
-            .filter(|building| self.building_district_is_active(city, building))
+            // A pillaged building is still paid for and a pillaged district is
+            // not: 318 of 318 and 207 of 207 logged turns.
             .map(|building| {
                 let base = self.rules.buildings[building].maintenance;
                 if *building == flood_barrier {

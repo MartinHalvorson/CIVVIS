@@ -6501,3 +6501,60 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
+
+## Prices, upkeep and city Strength read on the same turn (2026-12-24)
+
+`live_divergence` also compares 23 other figures the game reports about our seat
+(`src/mirror/board_numbers.rs`). The live board plans on the game's own prices and
+Housing, which hides a wrong rule of ours, so the comparison takes those answers
+away first. Over the same 40 Online games, the share that matched to 0.05:
+
+| Figure | rows | before | after |
+|---|---:|---:|---:|
+| Upkeep of districts and buildings | 4,655 | 87.0% | 99.6% |
+| Upkeep of units | 4,655 | 91.2% | 99.6% |
+| Faith price | 381 | 87.1% | 100% |
+| Gold price | 6,485 | 99.9% | 100% |
+| Production cost of a unit | 35,813 | 96.8% | 100% |
+
+Amenities needed, the Food for a Citizen, Governor titles, policy slots, domestic
+Tourists, upgrade prices, Wonder costs, Power and Spy capacity already matched.
+
+What changed in between:
+
+- **A pillaged building still costs its upkeep**, on 318 of 318 turns, and so do the
+  buildings of a pillaged district. The pillaged district itself is free (207 of 207).
+- **A Corps pays a whole Gold for the half**: 5 for a Corps of 3 Gold units, 8 for one
+  of 5. `Game::formation_upkeep` is the one place that says so. The AI held four
+  copies of the sum without the rounding.
+- **Mercenary Companies** changes the price of support units too, and rounds the half
+  up: a Battering Ram for 16 of 32, a Siege Tower for 25 of 50, a Medic for 93 of 185.
+- **Theocracy's 15%** applies to buildings bought with Faith: a Mosque for 160 of 190,
+  a Water Mill for 65 of 80.
+- **An upgraded Corps or Army counts with its 10 or 17** in the strongest unit that sets
+  every city's Strength. Joining units does not count, and neither does training a Fleet.
+- **Aircraft do not count toward a city's Strength.** On 367 city-turns in 4 games an
+  aircraft was stronger than every other unit. Counting it matched none of them and
+  leaving it out matches 163. Nearly all the others read 4 to 10 more than ours, as an
+  upgraded Corps would give. A Bomber parked in a city is no garrison (13 city-turns).
+- **The district discount counts finished districts at a technology or civic.** The
+  total and each family's count are taken when one completes, and districts under
+  construction count at once. So a district that finishes makes the next one of its
+  family cheap again until then. A district finished in the turn processing that also
+  completes the technology joins its family's count and not the total. Of 10,953 offers
+  in 14 games, 169 differed before and 59 differ now.
+
+What is left is in the reading, or known:
+
+- The live board does not know how many Builders, Settlers, Spies or religious units
+  came before, on which turn a district was placed, which Corps was upgraded or when
+  the district count was taken.
+- Great Person points and the score reach the log a turn late. Military strength
+  includes a share of the treasury that we only estimate.
+- **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
+  prices its Gold from 32.5. We charge the 32.5.
+- **Amenities match on 55% of city-turns, and 95.3% without luxuries.** The live board does
+  not know the luxuries we have by deals or from Great Merchants: 2,092 of the 8,991
+  kinds held on a turn are not on our land. Which of several equally needy cities a
+  luxury serves is not settled either: no order of ties that we tried matches more than
+  73% of cities. The live game's own totals correct both before the AI plans.

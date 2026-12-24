@@ -7954,6 +7954,10 @@ pub struct AdvancedAi {
     /// the workshops, then the seat turns to Science. See
     /// `advanced/production_first.rs`. The gene ledger decides its default.
     production_first: bool,
+    /// ProdMaxxer's own plan, set by [`AdvancedAi::play_industry_first`] and
+    /// by no gene: the same opening with no race chosen at the start, and the
+    /// victory named when it closes. See `advanced/production_first.rs`.
+    plays_industry_first: bool,
     /// `production-first`: this turn's Builder jobs and the turn they were
     /// read on, dropped when one is done.
     production_first_jobs: Option<(u32, Vec<production_first::Job>)>,
@@ -17115,12 +17119,9 @@ impl AdvancedAi {
                     .max()?;
                 let (target, price, _) = g.unit_gold_upgrade_offer(pid, uid)?;
                 let to = &g.rules.units[target];
-                let formation = match unit.formation {
-                    0 => 1.0,
-                    1 => 2.0,
-                    _ => 3.0,
-                };
-                let upkeep = (to.maintenance - from.maintenance).max(0.0) * formation;
+                let upkeep = (Game::formation_upkeep(to, unit.formation)
+                    - Game::formation_upkeep(from, unit.formation))
+                .max(0.0);
                 let gain = to.strength.max(to.ranged_attack_strength())
                     - from.strength.max(from.ranged_attack_strength());
                 (gain > 0.0

@@ -72,7 +72,9 @@ impl AdvancedAi {
             }
             return;
         }
-        if g.is_arena() {
+        // ProdMaxxer opens on no race and names its victory later
+        // (`production_first`).
+        if self.plays_industry_first || g.is_arena() {
             return;
         }
         // Use the game's clock. Durations such as a trade agreement scale

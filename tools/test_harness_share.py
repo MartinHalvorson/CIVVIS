@@ -1191,7 +1191,22 @@ class TheGate(unittest.TestCase):
         for name, text in self.jobs.items():
             for line in text.split("\n"):
                 if "cargo test" in line and "--lib" in line and "harness_share.py" not in line:
-                    self.fail(f"{name} builds the library's whole harness: {line.strip()}")
+                    self.assertEqual((name, line.strip()), ("cargo-test", f"run: {self.COMMAND}"))
+                    (step,) = [step for step in text.split("\n      - ") if line in step.split("\n")]
+                    self.assertEqual(re.findall(r"(?m)^        if: (.*)$", step), [
+                        "github.event_name != 'pull_request' && steps.scope.outputs.rust_gate == 'true'"])
+
+    def test_main_builds_every_test_in_one_job(self):
+        """Nobody waits for `main`'s run and its jobs wait for runners, and
+        one build costs a third less runner time than two (#9388). A push has
+        every test once: the whole in `cargo-test`, and no job with a share."""
+        gate = self.jobs["cargo-test"]
+        self.assertEqual(gate.count(f"\n        run: {self.COMMAND}\n"), 1)
+        for name in self.shares:
+            (step,) = [step for step in self.jobs[name].split("\n      - ")
+                       if "run: python3 tools/harness_share.py " in step]
+            asked = step if name == "cargo-test" else self.jobs[name].split("    steps:\n", 1)[0]
+            self.assertRegex(asked, r"(?m)^ +if: github\.event_name == 'pull_request' && ", name)
 
     def test_every_share_is_built_with_the_same_settings(self):
         wanted = ("      CARGO_INCREMENTAL: 0\n",
@@ -1216,8 +1231,9 @@ class TheGate(unittest.TestCase):
                 continue
             self.assertIn(f"--rust-lane {name} ", gate)
             text = self.jobs[name]
-            # The share is built whenever the change needs Rust, on the
-            # condition `cargo-test` builds its own on and no other.
+            # The share is built whenever a pull request needs Rust, on the
+            # condition `cargo-test` builds its own on and no other. (The
+            # whole of this job is a pull request's.)
             conditions = []
             for body in (gate, text):
                 (step,) = [step for step in body.split("\n      - ")
@@ -1225,24 +1241,29 @@ class TheGate(unittest.TestCase):
                 conditions.append(re.findall(r"(?m)^        if: (.*)$", step))
             self.assertEqual(conditions[1], [
                 "steps.scope.outputs.rust_gate == 'true'"])
-            self.assertEqual(conditions[0], conditions[1])
+            self.assertEqual(conditions[0], [f"github.event_name == 'pull_request' && {conditions[1][0]}"])
             self.assertNotIn("continue-on-error", text)
             self.assertNotIn("|| true", text)
 
-    def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
+    def test_each_measures_its_build_and_mains_samples_its_tests_one_to_a_process(self):
+        again = "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"
         for name in self.shares:
             text = self.jobs[name]
+            mains = (f"run: {self.COMMAND}\n",) if name == "cargo-test" else ()
             order = [text.index(step) for step in (
                 "tools/ci_peak_memory.py watch ",
                 "python3 tools/harness_share.py ",
+                *mains,
                 "tools/ci_peak_memory.py report ",
-                "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast",
+                *((again,) if mains else ()),
             )]
             self.assertEqual(order, sorted(order), name)
-            self.assertIn("uses: taiki-e/install-action@nextest\n"
-                          "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
-                          "&& steps.scope.outputs.rust_gate == 'true'",
-                          text, name)
+            # The sample is of `main`, which has the one job.
+            self.assertEqual("nextest" in text, bool(mains), name)
+        self.assertIn("uses: taiki-e/install-action@nextest\n"
+                      "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
+                      "&& steps.scope.outputs.rust_gate == 'true'",
+                      self.jobs["cargo-test"])
 
 
 if __name__ == "__main__":

@@ -1878,7 +1878,7 @@ impl Game {
         false
     }
 
-    pub(super) fn unit_formation_bonus(&self, unit: &Unit) -> f64 {
+    pub(crate) fn unit_formation_bonus(&self, unit: &Unit) -> f64 {
         let base = match unit.formation {
             1 => 10.0,
             2.. => 17.0,
