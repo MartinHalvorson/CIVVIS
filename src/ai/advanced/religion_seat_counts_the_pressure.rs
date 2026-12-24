@@ -91,6 +91,10 @@ pub(super) const ADVANTAGE_BONUS: i32 = 25;
 /// Paid against a major's city outside its campaign.
 pub(super) const OUTSIDE_CAMPAIGN: i32 = 180;
 
+/// How near a city a spreader of ours counts as already working it: one
+/// turn's walk on open ground.
+pub(super) const CORPS_AT_A_CITY: i32 = 4;
+
 /// Count only quick completions, not a distant campaign whose route or
 /// pressure will have changed before the first spread.
 const QUICK_FLIP_HORIZON: i32 = 4;
@@ -333,6 +337,66 @@ impl AdvancedAi {
             demand += open.iter().take(owed + CAMPAIGN_SPARE).sum::<u32>();
         }
         Some(demand)
+    }
+
+    /// EXPERIMENT ONLY: a number from the environment for the measured seat.
+    pub(super) fn spreader_trial(g: &Game, pid: usize, name: &str, shipped: i32) -> i32 {
+        if !g.is_handicap_exempt(pid) && g.host_observed.is_empty() {
+            return shipped;
+        }
+        std::env::var(name)
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(shipped)
+    }
+
+    /// The target within `reach` tiles of `uid` that the spreaders already
+    /// around it can convert between them, each keeping its last charge: the
+    /// nearest, then the one that needs the fewest charges. An index into
+    /// `targets`; only a rival's city the pressure plan prices counts.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn city_the_corps_can_finish(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        religion: &str,
+        targets: &[u32],
+        plan: &BTreeMap<u32, i32>,
+        reach: i32,
+    ) -> Option<usize> {
+        let here = g.units.get(&uid)?.pos;
+        let (spread, eviction) = Self::spreader_strength(g, uid);
+        targets
+            .iter()
+            .enumerate()
+            .filter(|(_, cid)| plan.contains_key(cid))
+            .filter_map(|(index, cid)| {
+                let city = &g.cities[cid];
+                let distance = g.wdist(here, city.pos);
+                if distance > reach {
+                    return None;
+                }
+                let needed = FlipRows::read(g, city, religion)?.charges(spread, eviction);
+                if needed == 0 || needed > CHARGE_CAP {
+                    return None;
+                }
+                let at_hand: i32 = g
+                    .units
+                    .values()
+                    .filter(|unit| {
+                        unit.owner == pid
+                            && unit.charges > 1
+                            && matches!(unit.kind.as_str(), "apostle" | "missionary")
+                            && unit.religion.as_deref() == Some(religion)
+                            && g.wdist(unit.pos, city.pos) <= CORPS_AT_A_CITY
+                    })
+                    .map(|unit| unit.charges - 1)
+                    .sum();
+                (needed as i32 <= at_hand).then_some((distance.max(1), needed, index))
+            })
+            .min()
+            .map(|(_, _, index)| index)
     }
 
     /// What one spread by `uid` adds to its faith in a foreign city and the

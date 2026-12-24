@@ -247,6 +247,7 @@ impl AdvancedAi {
         } else {
             BTreeMap::new()
         };
+        let walk_price = Self::spreader_trial(g, pid, "CIVVIS_WALK", 4);
         let mut targets: Vec<(bool, i32, std::cmp::Reverse<u32>, Pos)> = g
             .cities
             .values()
@@ -287,7 +288,7 @@ impl AdvancedAi {
                     + swing / 10
                     + pressure_plan.get(&city.id).copied().unwrap_or(0)
                     + Self::religious_veto_target_bonus(pid, city, veto.as_ref(), held)
-                    - g.wdist(current, city.pos) * 4
+                    - g.wdist(current, city.pos) * walk_price
                     - war_guard_penalty;
                 (
                     recovery.contains(&city.id),
@@ -309,6 +310,20 @@ impl AdvancedAi {
             }
         }
         targets.sort_by_shared(|left, right| right.cmp(left));
+        let reach = Self::spreader_trial(g, pid, "CIVVIS_FINISH", 0);
+        if reach > 0 && !pressure_plan.is_empty() {
+            let ids: Vec<u32> = targets.iter().map(|(_, _, id, _)| id.0).collect();
+            if let Some(index) =
+                self.city_the_corps_can_finish(g, pid, uid, &religion, &ids, &pressure_plan, reach)
+            {
+                targets[..=index].rotate_right(1);
+                think!(self.journal(), Faith, Detail,
+                    "Spreader {uid} finishes the city it is at";
+                    "the spreaders within {} tiles hold the charges it still needs",
+                    super::religion_seat_counts_the_pressure::CORPS_AT_A_CITY;
+                    targets[0].3);
+            }
+        }
         // See `founder_home_targets` (`founder-converts-its-own-cities`): a
         // founder's spreader converts our own cities before any foreign one.
         self.founder_home_targets(g, pid, &religion, &mut targets, |(_, _, _, pos)| *pos);
