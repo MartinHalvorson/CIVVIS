@@ -1459,7 +1459,7 @@ How each is read:
   territory and parks. No log has a preview of one of these units.
 - **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
   log says otherwise.
-- **An embarked unit has none of it**, as it has none of Oligarchy's.
+- **An embarked unit defends with none of it**, as it does without Oligarchy's.
 - **A Carolean fights by the Movement it has before the blow**, so the strengths
   of a melee attack are read before the attack is paid for. Fortifying takes a
   unit's Movement here and not in the host: a Carolean that dug in without

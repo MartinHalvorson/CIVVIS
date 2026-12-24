@@ -193,8 +193,8 @@ impl Game {
         let Some(tile) = self.map.get(ground) else {
             return 0.0;
         };
-        // `UBOAT_OCEAN_COMBAT`. The others are land units that only melee, so
-        // over water they are embarked and under attack, and have nothing.
+        // `UBOAT_OCEAN_COMBAT`. The others are land units and the ground they
+        // name is land: under attack over water, they are embarked.
         if ability == UnitAbility::UBoat {
             return if tile.terrain == "ocean" { 10.0 } else { 0.0 };
         }
