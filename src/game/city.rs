@@ -31,6 +31,7 @@ pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
 mod great_mountains;
 mod last_best_west;
+mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
 /// Appeal and national parks. See `game/city/parks.rs`.
@@ -524,6 +525,7 @@ enum ImpYieldKind {
     IceHockeyRink,
     Kampung,
     Mission,
+    NubianPyramid,
     OpenAirMuseum,
     OutbackStation,
     Polder,
@@ -564,6 +566,7 @@ impl ImpYieldKind {
             "ice_hockey_rink" => Self::IceHockeyRink,
             "kampung" => Self::Kampung,
             "mission" => Self::Mission,
+            "nubian_pyramid" => Self::NubianPyramid,
             "open_air_museum" => Self::OpenAirMuseum,
             "outback_station" => Self::OutbackStation,
             "polder" => Self::Polder,
@@ -2230,6 +2233,7 @@ pub(super) struct CityTileYieldContext {
     mother_russia: bool,
     last_best_west: bool,
     great_mountains: bool,
+    leader_land: Option<leader_land::LeaderLand>,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -3202,10 +3206,12 @@ impl Game {
         ctx.mother_russia = self.has_mother_russia(pid);
         ctx.last_best_west = self.has_last_best_west(pid);
         ctx.great_mountains = self.has_great_mountains(pid);
+        ctx.leader_land = self.leader_land(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
             || ctx.mother_russia
             || ctx.last_best_west
             || ctx.great_mountains
+            || ctx.leader_land.is_some()
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -3860,6 +3866,7 @@ impl Game {
                 | ImpYieldKind::IceHockeyRink
                 | ImpYieldKind::Kampung
                 | ImpYieldKind::Mission
+                | ImpYieldKind::NubianPyramid
                 | ImpYieldKind::OpenAirMuseum
                 | ImpYieldKind::OutbackStation
                 | ImpYieldKind::Polder
@@ -4118,6 +4125,11 @@ impl Game {
             {
                 yields.add(Self::last_best_west_plot(tile.terrain, imp));
             }
+            if let (Some(land), false, Some(imp)) =
+                (ctx.leader_land, tile.pillaged, tile.improvement)
+            {
+                yields.add(self.leader_land_plot(land, pos, tile.resource, imp));
+            }
             if ctx.great_mountains {
                 self.add_great_mountains_plot(pos, tile, &mut yields);
             }
@@ -4151,6 +4163,7 @@ impl Game {
         }
         if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
             yields.add(self.last_best_west_yields(pid, tile.terrain, imp));
+            yields.add(self.leader_land_yields(pid, pos, tile.resource, imp));
         }
         if self.has_great_mountains(pid) {
             self.add_great_mountains_plot(pos, tile, &mut yields);
@@ -4322,6 +4335,7 @@ impl Game {
                         .unwrap_or(0.0);
                 }
             }
+            ImpYieldKind::NubianPyramid => self.add_nubian_pyramid_districts(pos, yields),
             ImpYieldKind::Sphinx => {
                 let effects = &self.rules.improvements["sphinx"].effects;
                 yields.culture += self.tree_effect(pid, crate::name!("sphinx_culture"));
@@ -9438,14 +9452,13 @@ impl Game {
         if self.is_arena() && !self.tactics.unique_units {
             return unit;
         }
-        // Firaxis attaches Tagma to Basil's leader trait, not Byzantium.
-        // A known different native leader uses the Knight both when the
-        // base unit is requested and when production scans the Tagma row.
-        if matches!(unit.as_str(), "knight" | "tagma")
-            && self.owns_civ_unique(pid, "Byzantium")
-            && !self.byzantium_uses_basil_kit(pid)
-        {
-            return crate::name!("knight");
+        // Firaxis attaches some units to a leader's trait, not the civilization's:
+        // Tagma is Basil's. Another leader fields the ordinary unit both when that
+        // is requested and when production scans the unique row.
+        if let Some((base, unique)) = self.withheld_leader_unit(pid) {
+            if unit == base || unit == unique {
+                return base;
+            }
         }
         let owned = |name: &Name| {
             self.rules.units[*name]

@@ -1610,6 +1610,39 @@ and nothing may rewrite the module behind it. When the tool meets an
 instruction it does not know, or Node is missing, the engine is published
 without hints and the run carries a warning.
 
+## A patched engine keeps its compiled code (2026-12-24)
+
+Chrome keeps the code it compiled for the engine and the next visit takes it up: a
+tenth of the compiling, and the first turns at full speed. It does so only for a
+response out of its own HTTP cache. Tried one by one, three visits each: an engine
+from bytes, from a `new Response` around them, and from Cache Storage are compiled
+from nothing on every visit.
+
+A returning browser patches the engine it holds (`beta/engine_delta.mjs`)
+and runs it from bytes. So after every update the first visit kept nothing, the
+second ran the whole engine out of the cache for the first time and compiled all of
+it again, and only the third was quick. The front page is updated up to four times a
+day.
+
+**The change.** When the whole engine has arrived behind a patched one, the engine's
+thread compiles it from the cache too (`keepCode`, `beta/worker.js`). A browser process
+has one copy of the code of a module, so that takes 20 ms and compiles nothing again,
+and what the running engine has compiled is kept beside the cached one. Only in
+browsers made of Chromium: Safari and Firefox would compile it a second time.
+
+The front page and then `/test` three times, in one browser profile, from a copy of
+both lanes; the middle of three rounds:
+
+| | first turn | turn 40 | turn 100 | compiling, processor time |
+|---|---|---|---|---|
+| patched visit | 0.42 → 0.45 s | 1.29 → 1.32 s | 3.39 → 3.29 s | 4.1 → 4.0 s |
+| the visit after it | 0.41 → 0.33 s | 1.33 → 1.07 s | 3.37 → 2.95 s | 4.0 → 0.5 s |
+| the third | 0.30 → 0.29 s | 1.01 → 0.97 s | 2.84 → 2.54 s | 0.4 → 0.4 s |
+
+That is on eighteen cores, where the compiling is done beside the game. The first
+visit after an update still compiles everything: the code belongs to the file, and
+the file is new.
+
 ## A first map was built as a tree to be written out once (2026-12-22)
 
 A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
