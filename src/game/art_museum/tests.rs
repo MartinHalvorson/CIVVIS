@@ -86,6 +86,8 @@ fn a_theme_is_one_type_of_art_and_any_era() {
 #[test]
 fn a_few_peoples_works_are_worth_more_than_their_kind() {
     assert_eq!(extras(&[("writing", "Valmiki")]), paid(0, 2.0, 2.0));
+    let host_valmiki = "LOC_GREAT_PERSON_INDIVIDUAL_VALMIKIY_NAME";
+    assert_eq!(extras(&[("writing", host_valmiki)]), paid(0, 2.0, 2.0));
     assert_eq!(extras(&[("writing", "Homer")]), paid(0, 0.0, 0.0));
     // A second Tohaku in the museum falls from 4 Tourism to 1, not to 2.
     assert_eq!(
