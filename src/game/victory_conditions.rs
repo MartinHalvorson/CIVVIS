@@ -1255,23 +1255,16 @@ fn the_expedition_goes_where_the_survey_reached() {
 }
 
 #[test]
-fn standard_speed_keeps_the_legacy_spaceport_production_estimate() {
+fn a_spaceport_adds_no_production_of_its_own() {
     let mut g = game_with_capitals(2, 410, 300);
-    g.game_speed = GameSpeed::Standard;
     let cid = g.player_city_ids(0)[0];
     let launch = Item::Project {
         project: crate::name!("launch_earth_satellite"),
     };
-    let repair = Item::Project {
-        project: crate::name!("repair_outer_defenses"),
-    };
-
-    assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 2.0);
-    assert_eq!(
-        g.item_prod_mult(0, cid, Some(&repair)),
-        1.0,
-        "the production stack applies only to Spaceport projects"
-    );
+    for speed in [GameSpeed::Online, GameSpeed::Standard, GameSpeed::Marathon] {
+        g.game_speed = speed;
+        assert_eq!(g.item_prod_mult(0, cid, Some(&launch)), 1.0, "{speed:?}");
+    }
 }
 
 #[test]
