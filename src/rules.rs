@@ -147,6 +147,34 @@ pub enum WonderShape {
     Roraima,
     /// Piopiotahi/Lysefjord's triangle with land behind and water in front.
     CoastalTriangle,
+    /// `PLACEMENT_TORRES_DEL_PAINE` and `PLACEMENT_YOSEMITE`: a hex and the
+    /// one due east of it, in no other heading. Eyjafjallajokull uses it too.
+    EastWest,
+    /// `PLACEMENT_PAITITI`: a triangle that always points north.
+    PointingUp,
+    /// `PLACEMENT_CLIFFS_DOVER`: a hex with two hexes of sea side by side, and
+    /// the next one along that shore.
+    Shore,
+    /// `PLACEMENT_GIANTS_CAUSEWAY`: a flat hex and the first sea beside it.
+    Causeway,
+}
+
+impl WonderShape {
+    /// Whether `Features.CustomPlacement` names this layout. The script cuts
+    /// a cliff along every shore of a wonder it lays out itself
+    /// (`SetNaturalCliff`) and leaves the others' alone.
+    pub fn is_custom(self) -> bool {
+        match self {
+            Self::Single | Self::Adjacent | Self::Triangle | Self::Diamond => false,
+            Self::Straight
+            | Self::Roraima
+            | Self::CoastalTriangle
+            | Self::EastWest
+            | Self::PointingUp
+            | Self::Shore
+            | Self::Causeway => true,
+        }
+    }
 }
 
 /// Where on the map a Natural Wonder is allowed to appear.
@@ -239,6 +267,15 @@ pub struct FeatureSpec {
     pub move_cost: f64,
     #[serde(default)]
     pub natural_wonder: bool,
+    /// `Features.AddsFreshWater`: land beside this has fresh water. The Oasis
+    /// and four Natural Wonders: Crater Lake, Ik-Kil, Pamukkale and the
+    /// Fountain of Youth.
+    #[serde(default)]
+    pub fresh_water: bool,
+    /// `Features.Lake`: the wonder is a lake, so its hexes are water. Crater
+    /// Lake, the Dead Sea and Lake Retba; only the first waters a city.
+    #[serde(default)]
+    pub lake: bool,
     /// `Features_XP2.Volcano`: this feature is a volcanic cone that can go
     /// active and erupt. Gathering Storm ships the flag on four features, not
     /// one — the generic Volcano and the three volcanic Natural Wonders,
@@ -4437,6 +4474,22 @@ impl Rules {
     #[inline]
     pub fn is_water(&self, t: &Tile) -> bool {
         self.terrains[t.terrain].water
+    }
+
+    /// Whether this tile gives fresh water to the land beside it, a river
+    /// apart (a river belongs to the edges of the land it waters): any lake,
+    /// and every `Features.AddsFreshWater` feature. The Dead Sea and Lake
+    /// Retba are lakes without the flag, and water nobody.
+    #[inline]
+    pub fn is_fresh_water_source(&self, t: &Tile) -> bool {
+        let lake = t.terrain == crate::name!("lake");
+        match t.feature {
+            Some(feature) => {
+                let spec = &self.features[feature];
+                spec.fresh_water || (lake && !spec.natural_wonder)
+            }
+            None => lake,
+        }
     }
 
     /// Whether this tile carries a volcanic cone — the shipped
