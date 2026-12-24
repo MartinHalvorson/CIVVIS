@@ -105,11 +105,7 @@ impl AdvancedAi {
         let major = |owner: usize| {
             owner != pid
                 && g.players.get(owner).is_some_and(|player| {
-                    player.alive
-                        && !player.is_minor
-                        && !player.is_barbarian
-                        && !player.is_free_city
-                        && !g.same_team(pid, owner)
+                    player.alive && player.is_major() && !g.same_team(pid, owner)
                 })
         };
         if let Some(city) = plan

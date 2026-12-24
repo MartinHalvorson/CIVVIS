@@ -166,7 +166,7 @@ impl AdvancedAi {
         let enemies: Vec<usize> = g
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.id != pid && g.is_at_war(pid, p.id))
+            .filter(|p| p.is_major() && p.id != pid && g.is_at_war(pid, p.id))
             .map(|p| p.id)
             .collect();
         if self.active_victory_target(g) != Some(VictoryTarget::Domination)

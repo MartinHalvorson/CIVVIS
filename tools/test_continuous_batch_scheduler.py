@@ -1266,7 +1266,7 @@ class SourcePreparation(unittest.TestCase):
 
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 source = scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo")
 
             self.assertEqual(source["commit"], commit)
@@ -1282,7 +1282,7 @@ class SourcePreparation(unittest.TestCase):
             commands.clear()
             with mock.patch.object(scheduler, "git_output", side_effect=git_output), \
                     mock.patch.object(scheduler, "run_checked", side_effect=run_checked), \
-                    mock.patch.object(scheduler, "sha256", return_value="b" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="b" * 64):
                 scheduler.ensure_source(root, scheduler.new_state(100, 1), root / "repo",
                                         build_jobs=9)
             self.assertIn(
@@ -2008,7 +2008,7 @@ class PublicationOverlap(unittest.TestCase):
                 raw = root / batch["rows"]
                 complete_rows(raw, seed_first=6_000, target_games=100, complete_games=2)
                 raw.write_bytes(raw.read_bytes() + b'{"kind":"game","seed":6002,"arm":0,"seat":0')
-                raw_hash = scheduler.sha256(raw)
+                raw_hash = scheduler.sha256_file(raw)
                 ident = batch["id"]
                 if resume_sealed:
                     scheduler.seal_deadline_cutoff(root, path, state, analyze=False)
@@ -2164,7 +2164,7 @@ class PrebuiltSource(unittest.TestCase):
         binary.write_bytes(b"prebuilt binary")
         record = {"schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
                   "commit": self.COMMIT, "worktree": str(worktree), "binary": str(binary),
-                  "binary_sha256": scheduler.sha256(binary), "build": "pgo", **changes}
+                  "binary_sha256": scheduler.sha256_file(binary), "build": "pgo", **changes}
         path = root / scheduler.PREBUILT_SOURCE_NAME
         scheduler.atomic_json(path, record)
         return path
@@ -4301,7 +4301,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
             root = Path(temporary)
             repo, base = self.repo(root)
             with mock.patch.object(scheduler, "build_gene_screen", return_value="plain") as build, \
-                    mock.patch.object(scheduler, "sha256", return_value="e" * 64):
+                    mock.patch.object(scheduler, "sha256_file", return_value="e" * 64):
                 worktree = root / "state" / "sources" / base
                 worktree.parent.mkdir(parents=True)
                 git(repo, "worktree", "add", "-q", "--detach", str(worktree), base)
@@ -4441,7 +4441,7 @@ class SerialSpeculativeBuild(unittest.TestCase):
         scheduler.atomic_json(state_root / scheduler.PREBUILT_SOURCE_NAME, {
             "schema": scheduler.PREBUILT_SOURCE_SCHEMA, "prepared_at": scheduler.utc_now(),
             "commit": commit, "worktree": str(worktree), "binary": str(binary),
-            "binary_sha256": scheduler.sha256(binary), "build": "pgo"})
+            "binary_sha256": scheduler.sha256_file(binary), "build": "pgo"})
         return state_root, worktree
 
     def test_a_build_of_the_publication_head_is_adopted_for_a_main_that_built_the_same(self):

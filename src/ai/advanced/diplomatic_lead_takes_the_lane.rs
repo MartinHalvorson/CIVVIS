@@ -61,11 +61,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !g.same_team(pid, rival.id)
+                rival.id != pid && rival.alive && rival.is_major() && !g.same_team(pid, rival.id)
             })
             .map(|rival| rival.dvp)
             .max()

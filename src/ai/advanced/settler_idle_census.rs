@@ -221,7 +221,7 @@ fn run_arm(arm: &str, maps: u64, opt_ins: &[String]) {
         game.set_fog_memory(false);
         game.set_war_ledger(false);
         let majors: Vec<usize> = (0..game.players.len())
-            .filter(|&pid| !game.players[pid].is_minor && !game.players[pid].is_barbarian)
+            .filter(|&pid| game.players[pid].is_major())
             .collect();
         let journals: Vec<Journal> = (0..game.players.len())
             .map(|_| Journal::recording())

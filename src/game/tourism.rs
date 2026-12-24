@@ -668,7 +668,7 @@ impl Game {
     pub(super) fn starting_major_count(&self) -> usize {
         self.players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .count()
     }
 
@@ -683,10 +683,8 @@ impl Game {
             || self.same_team(source, target)
             || !self.players[source].alive
             || !self.players[target].alive
-            || self.players[source].is_minor
-            || self.players[source].is_barbarian
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[source].is_major()
+            || !self.players[target].is_major()
         {
             return 0;
         }

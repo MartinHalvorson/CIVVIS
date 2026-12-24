@@ -950,8 +950,7 @@ impl ViewRatesContext {
                         }
                     }
                 }
-            } else if !p.is_minor
-                && !p.is_barbarian
+            } else if p.is_major()
                 && !p.governor_roster.is_empty()
                 && p.id < n
                 && p.governor_roster
@@ -1037,7 +1036,7 @@ impl ViewRatesContext {
         // Level-3 Economic Alliances relay a partner's city-state unique bonuses,
         // so fold the partner's suzerained minors into the seat's stamp.
         for p in game.players.iter() {
-            if !p.is_minor && !p.is_barbarian && p.id < n && !p.alliances.is_empty() {
+            if p.is_major() && p.id < n && !p.alliances.is_empty() {
                 for (&partner, al) in &p.alliances {
                     if partner < n && al.ends > game.turn && al.level >= 3 && al.kind == "economic"
                     {
@@ -3183,8 +3182,7 @@ impl Game {
                             );
                         }
                         for p in self.players.iter() {
-                            if !p.is_minor
-                                && !p.is_barbarian
+                            if p.is_major()
                                 && p.governor_roster.get(amani).is_some_and(|st| {
                                     st.city.is_some() && !st.promotions.is_empty()
                                 })
@@ -4626,7 +4624,7 @@ impl Game {
         let self_has_alliances = !player.alliances.is_empty();
         let mut major_mask = 0u64;
         for p in self.players.iter() {
-            if p.id < 64 && !p.is_minor && !p.is_free_city && !p.is_barbarian {
+            if p.id < 64 && p.is_major() {
                 major_mask |= 1u64 << p.id;
             }
             h.bytes(p.age.as_bytes());
@@ -4737,7 +4735,7 @@ impl Game {
                 }
             } else {
                 let owner = &self.players[source.owner];
-                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                if !owner.is_major() {
                     continue;
                 }
             }
@@ -5542,7 +5540,7 @@ impl Game {
                                                     continue;
                                                 }
                                                 let p = &self.players[o];
-                                                if !p.is_minor && !p.is_barbarian {
+                                                if p.is_major() {
                                                     mm |= 1u64 << o;
                                                 }
                                                 if !self.is_at_war(pid, o)
@@ -5557,9 +5555,7 @@ impl Game {
                                     want_major_border = (major_mask & bit) != 0;
                                     want_closed_border = (closed_mask & bit) != 0;
                                 } else {
-                                    if !self.players[owner].is_minor
-                                        && !self.players[owner].is_barbarian
-                                    {
+                                    if self.players[owner].is_major() {
                                         want_major_border = true;
                                     }
                                     if !self.is_at_war(pid, owner)
@@ -6070,7 +6066,7 @@ impl Game {
                                             continue;
                                         }
                                         let p = &self.players[o];
-                                        if !p.is_minor && !p.is_barbarian {
+                                        if p.is_major() {
                                             mm |= 1u64 << o;
                                         }
                                         if !self.is_at_war(pid, o) && !self.has_open_borders(pid, o)
@@ -6090,7 +6086,7 @@ impl Game {
                                 closed_border_indices.push(index);
                             }
                         } else {
-                            if !self.players[owner].is_minor && !self.players[owner].is_barbarian {
+                            if self.players[owner].is_major() {
                                 unseen_major_borders.push(pos);
                                 unseen_major_border_indices.push(index);
                             }
