@@ -143,10 +143,14 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
 
     def test_the_panels_that_always_stand_over_the_map_have_no_blur_on_any_page(self):
         # A `backdrop-filter` is drawn again for every picture of the map under it, paused or not.
-        sheet = re.sub(r"/\*.*?\*/", "", text(WEB / "index.html"), flags=re.S)
+        # The stylesheet and not the whole page: the pattern tries again from every character of a
+        # stretch without a brace, and the page has one of 68,000, which was 100 s of every gate.
+        index = text(WEB / "index.html")
+        sheet = re.sub(r"/\*.*?\*/", "", index[index.index("<style>"):index.index("</style>")], flags=re.S)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)
         for panel in ("#playerhud", "#victoryhud", "#zoomctl-main"):
             grounds = []
-            for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
+            for names, body in rules:
                 if any(name.split()[-1:] == [panel] for name in names.split(",")):
                     self.assertNotIn("backdrop-filter", body, names)
                     grounds += re.findall(r"background:([^;]+);", body)
