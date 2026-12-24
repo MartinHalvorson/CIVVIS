@@ -446,6 +446,19 @@ need no such chain are Future-era and worth one point each. That leaves the
 congress, at ±2 from the Modern era, as very nearly the whole of a 20-point
 victory — which is why the lane completes about twice in a hundred games.
 
+## What a Research Alliance needs (2026-12-24)
+
+**Civil Service on both sides, like every other Alliance.** The engine asked for
+Scientific Theory on both sides as well. The shipped game does not: in
+`DiplomaticActions`, all five `DIPLOACTION_ALLIANCE_*` rows have `CIVIC_CIVIL_SERVICE`
+as `InitiatorPrereqCivic` and `TargetPrereqCivic`, and no row has an
+`InitiatorPrereqTech` or `TargetPrereqTech` (Gathering Storm, read from the game's
+own database). The gate looks like the Research Agreement of the base game, which
+the expansions replaced; no such action is in the table.
+
+`research_agreements` is gone from `data/tree_effects.json`, and with it the wait
+for Scientific Theory in `research-alliance-first`.
+
 ## Online Space Race production
 
 The installed Gathering Storm database sets `GameSpeeds.CostMultiplier` to
@@ -6484,16 +6497,3 @@ of 34), and a unit on flat ground does not see a Hills city over a Hill (0 of
 
 The largest piece of what is left is water seen in Civ VI with no unit of ours
 near. It is not explained.
-
-### What a Research Alliance needs (2026-12-24)
-
-**Civil Service on both sides, like every other Alliance.** The engine asked for
-Scientific Theory on both sides as well. The shipped game does not: in
-`DiplomaticActions`, all five `DIPLOACTION_ALLIANCE_*` rows have `CIVIC_CIVIL_SERVICE`
-as `InitiatorPrereqCivic` and `TargetPrereqCivic`, and no row has an
-`InitiatorPrereqTech` or `TargetPrereqTech` (Gathering Storm, read from the game's
-own database). The gate looks like the Research Agreement of the base game, which
-the expansions replaced; no such action is in the table.
-
-`research_agreements` is gone from `data/tree_effects.json`, and with it the wait
-for Scientific Theory in `research-alliance-first`.
