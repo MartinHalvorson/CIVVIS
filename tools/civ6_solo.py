@@ -65,28 +65,29 @@ RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "cultu
 def share_out(seats: list[int], event: dict) -> dict[int, str]:
     """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
     others for strangers and opens on Diplomacy, where several only take each other's
-    votes: at Deity the first of six won at t141, and at t119 with the races shared out
-    (docs/CIV6_WORKSHOP.md). One seat plays for Diplomacy, one for Religion and
-    the others for Culture and Science, as the engine deals them among its own players
-    (src/ai/advanced/adaptive_early_victory.rs, `split_opening`). Which seat has which
-    is drawn from the game's seed: another game differs, a loaded save does not."""
+    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion and
+    Diplomacy and the others for Science, the one race where a second seat takes nothing
+    from the first: two Culture seats held each other up for ten turns and more, for each
+    needs more visitors than the other keeps tourists at home (single-20261224T214233Z
+    t121-t131). Which seat has which is drawn from the game's seed: another game differs,
+    a loaded save does not."""
     if len(seats) < 2:
         return {seat: "civvis" for seat in seats}
     races = {RACES[name] for name in event.get("open", RACES) if name in RACES}
     left = sorted(seats)
     random.Random(f"races {event.get('seed')}").shuffle(left)
     goals: dict[int, str] = {}
-    # One faith cannot carry a table where Firaxis' own players found theirs.
-    scarce = ["diplomatic"] + (["religious"] if event.get("lineup") != "split" else [])
-    if len(seats) <= 3:
-        scarce.reverse()
-    for lane in scarce:
+    # By how often a seat alone in its race won, so a short table has the strongest.
+    for lane in ("culture", "religious", "science", "diplomatic"):
+        # One faith cannot carry a table where Firaxis' own players found theirs.
+        if lane not in races or lane == "religious" and event.get("lineup") == "split":
+            continue
         able = [seat for seat in left if lane != "religious" or seat not in event.get("no_religion", ())]
-        if lane in races and able:
+        if able:
             goals[able[0]] = lane
             left.remove(able[0])
-    rest = [lane for lane in ("culture", "science") if lane in races] or ["civvis"]
-    goals.update({seat: rest[place % len(rest)] for place, seat in enumerate(left)})
+    rest = next((lane for lane in ("science", "culture") if lane in races), "civvis")
+    goals.update({seat: rest for seat in left})
     return dict(sorted(goals.items()))
 
 

@@ -593,11 +593,11 @@ sees what that rival can see, and saves are ordinary Single Player saves.
 **Each rival gets a goal of its own** (`share_out` in `tools/civ6_solo.py`). Asked to
 choose, every engine at a Civ VI table took the others for strangers and opened on
 Diplomacy: all twelve engine rivals of our first four Deity games did, and took each
-other's votes. Now one plays for Diplomacy, one for Religion and the others for Culture
-and Science. The game's seed decides who has which, so opponents differ from game to game
-and a loaded save goes on with the same ones. A closed victory is left out, Kongo is never
-sent for a religion, beside Firaxis' own players no rival plays for Religion, and a
-specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
+other's votes. Now one plays for Culture, one for Religion, one for Diplomacy and the
+others for Science. The game's seed decides who has which, so opponents differ from game
+to game and a loaded save goes on with the same ones. A closed victory is left out, Kongo
+is never sent for a religion, beside Firaxis' own players no rival plays for Religion, and
+a specialty in **Choose AI** still gives every rival that one. In the simulator, six seats
 with Deity's bonuses on a small map with continents, Online speed (150 maps, default
 genome with the live lists):
 
@@ -606,10 +606,18 @@ genome with the live lists):
 | Diplomacy, as before | 141 | Science 141, Diplomacy 9 |
 | Science | 128 | Science |
 | Culture | 121 | Culture |
-| The races shared out | **119** | Culture 90, Religion 54, Diplomacy 6 |
+| One Diplomacy, one Religion, the rest Culture | **119** | Culture 90, Religion 54, Diplomacy 6 |
 
 The first row is the real game's too: engine rivals won there on Science at turns 138 and
-140. The simulated table that shares the races leaves Science out.
+140.
+
+Only one seat plays for Culture, although the simulator likes several. That victory needs
+more visitors than any rival keeps tourists at home, and in the real game a second Culture
+seat raised that bar for the first from about 147 to 364 at turn 131
+(`single-20261224T214233Z`). In 1,200 further simulated games with goals drawn at random, a
+seat alone in its race won 44% of the time on Culture, 32% on Religion, 30% on Science and
+8% on Diplomacy. A second Religion seat left almost nothing for either (1% each); Science
+bears a second one best (24% each, 48% together).
 
 Release the app first and the item second: the Workshop page sends players to a download
 that must already have **Single Player** in it.

@@ -307,6 +307,26 @@ do
 	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>1 MAKE_DEAL", h.talks[1])
 	assert(#h.deals == 1 and next(h.sessions) == nil, "and the talk is closed again")
 end
+-- An offer of a seat's that never came up on the person's screen is turned down for them,
+-- in their own turn and in one Civ VI's AI plays for the seat. Not while they talk to
+-- somebody, not one that is gone by itself, and not before it had the time to come up.
+for _, turn in ipairs({ 0, 3 }) do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.open(0); frames(h, 40)
+	if turn == 3 then h.pending = "3>0"; h.close(0); h.slot[3] = 1; h.open(3); assert(h.X.CivvisSoloOpen == nil) end
+	h.pending = "3>0"; frames(h, 40); assert(#h.talks == 0, "it may still come up")
+	h.pending = nil; frames(h, 60); assert(#h.talks == 0 and #h.deals == 0)
+	h.pending = "3>0"; h.sessions["4>0"] = 90; frames(h, 90); assert(#h.talks == 0, "the person is talking")
+	h.sessions = {}; frames(h, 80)
+	assert(h.pending == nil and #h.talks == 1 and h.talks[1] == "0>3 MAKE_DEAL", h.talks[1])
+	assert(#h.deals == 1 and h.deals[1]:find("^3>0 rejected") and next(h.sessions) == nil, h.deals[1])
+end
+-- A seat of ours that Civ VI's AI played does not cost the next one its engine.
+do
+	local h = game(0, { age = 1, lineup = "mixed" }); fire(h.hooks.loaded); h.toFirst(); h.frame(0.01)
+	h.close(1); h.slot[2] = 1; h.open(2)
+	assert(h.X.CivvisSoloOpen == nil and h.slot[3] == 3, "seat 3 is marked behind it")
+	h.close(2); h.open(3); assert(h.X.CivvisSoloOpen.seat == 3)
+end
 g = game(6); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); frames(g, 60)
 assert(#g.sent >= 7 and g.over == true and #g.deals == 0, "pressed until the game takes it")

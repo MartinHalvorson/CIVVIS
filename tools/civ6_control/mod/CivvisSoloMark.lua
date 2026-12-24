@@ -80,7 +80,7 @@ end
 local function released(dt)
 	if stuck == nil then return false; end
 	stuck.wait = stuck.wait + dt;
-	if stuck.wait >= 0.05 then
+	if stuck.wait >= (stuck.after or 0.05) then
 		local seat, other = stuck.seat, stuck.other;
 		stuck = nil;
 		pcall(DealManager.SendWorkingDeal, DealProposalAction.REJECTED, seat, other);
@@ -318,6 +318,32 @@ local function unheard(dt)
 	end
 end
 
+-- An offer to the person can be left with no screen at all: Civ VI had a remark of its own
+-- for them from the same rival, showed that one, and never came back to the offer. Its
+-- seat then went unmarked, and Civ VI's AI, playing it, waited for the answer for good
+-- (single-20261224T222026Z t136, where this set the game going again after two minutes).
+-- Turned down for the person as above, once nothing has been on their screen for `LATE`
+-- seconds. Not in the middle of an open seat's turn, which has its own way (`release`).
+local unshown, looked = 0, 0;
+local function unseenOffer(dt)
+	looked = looked + dt;
+	if looked < 0.5 then return; end
+	local passed, me = looked, Game.GetLocalPlayer();
+	looked = 0;
+	if talking() == nil and not shows("DiplomacyActionView") and not shows("DiplomacyDealView") then
+		for seat in pairs(X.CivvisSoloSeats or {}) do
+			if DealManager.HasPendingDeal(seat, me) == true then
+				unshown = unshown + passed;
+				if unshown < LATE then return; end
+				stuck = { seat = seat, other = me, wait = 0, after = 1 };
+				DiplomacyManager.RequestSession(me, seat, "MAKE_DEAL");
+				break;
+			end
+		end
+	end
+	unshown = 0;
+end
+
 -- A deal the person put to a seat while it was marked waits for an answer nobody gives,
 -- and Civ VI does not let them end their turn while it does. Their own cancel and every
 -- refusal, from either side, left it there. Asked what it thinks of the deal, unmarked
@@ -443,6 +469,7 @@ ContextPtr:SetUpdate(function(dt)
 		since, seat = nil, nil;
 		pcall(unheard, dt);
 		pcall(unanswered, dt);
+		if not busy then pcall(unseenOffer, dt); end
 		return;
 	end
 	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,

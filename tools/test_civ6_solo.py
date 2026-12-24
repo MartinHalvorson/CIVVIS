@@ -55,13 +55,14 @@ class Command(unittest.TestCase):
             return brains.call_args.args[5]
         self.assertEqual([lane("moonshot"), lane("split", "science"), lane("holy", "science")],
                          ["science", "science", "religious"])
-        self.assertEqual(sorted(lane("split").values()), ["culture", "diplomatic"])
+        self.assertEqual(sorted(lane("split").values()), ["culture", "science"])
 
     def test_the_rivals_share_the_races_out(self) -> None:
         def goals(seats, **event):
             return sorted(solo.share_out(list(seats), {"seed": "7", **event}).values())
-        self.assertEqual(goals(range(1, 6)), ["culture", "culture", "diplomatic", "religious", "science"])
-        self.assertEqual(goals([1, 2]), ["diplomatic", "religious"])
+        self.assertEqual(goals(range(1, 6)), ["culture", "diplomatic", "religious", "science", "science"],
+                         "two Culture seats hold each other up")
+        self.assertEqual(goals([1, 2]), ["culture", "religious"])
         self.assertEqual(goals([1]), ["civvis"], "alone it takes the race that one seat wins most often")
         self.assertEqual(goals([1, 3, 5], lineup="split"), ["culture", "diplomatic", "science"],
                          "Firaxis' own players found religions of their own")
