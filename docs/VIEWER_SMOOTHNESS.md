@@ -1336,6 +1336,15 @@ well was worse than before: the table is laid out anew for each lot (layout
 inside the box; nothing else moves. A find in the page in the first second or
 so does not see the later rows.
 
+Civ Analytics had the same trouble in one table: the policy cards, 2,700 of
+its 4,900 elements, four screens down. The page is shown without it, and it is
+drawn when the page is idle or at the reader's first press, key or scroll. An
+address that points into the page has it from the start, or it would push the
+part asked for down. Measured the same way, 16 loads each: long tasks until
+the page is seen 187 ms to 96, the page seen at 262 ms and not 384. Unreviewed
+Gen AI Charts, the largest of these pages (12,000 elements), already draws its
+charts one by one after it is shown; it was left as it is.
+
 *Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
 out until they are shown: the scripts measure the parts they fill, so
 Tournaments was laid out more often and not less (277 ms against 179). And

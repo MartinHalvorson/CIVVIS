@@ -6626,6 +6626,8 @@ Not modelled: Alexander's and Gorgo's Grievances fade twice as fast
 (`TRAIT_SHORT_LIFE_GRIEVANCE_DECAY`, `TRAIT_WITH_SHIELD_GRIEVANCE_DECAY`). The two
 rows hang on agendas, which only a computer player has.
 
+
+
 ## What the World Congress offers (2026-12-24)
 
 `DLC/Expansion2/Scripts/WorldCongress.lua` has a validator for each resolution,
