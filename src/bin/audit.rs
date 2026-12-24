@@ -104,6 +104,8 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
 
 /// How long a unit or city may sit doing nothing before it is worth reporting.
 const IDLE_TURNS: u32 = 25;
+/// How often every city's menu is asked again, item by item.
+const MENU_CHECK_TURNS: u32 = 10;
 const WAR_MIN_TURNS: u32 = 10;
 
 /// A unit walking in a circle looks busy from the outside and is invisible to
@@ -885,6 +887,20 @@ fn audit_turn(g: &Game, history: &mut History, found: &mut Findings, motion: &mu
                 "city with no religious standing at all",
                 format!("city {id} ({})", city.name),
             );
+        }
+
+        // A city may start whatever it is offered. An AI that picks an item the
+        // engine then refuses builds nothing that turn, too short for the idle
+        // check below.
+        if g.turn.is_multiple_of(MENU_CHECK_TURNS) {
+            for item in g.producible_items(city.owner, *id) {
+                if !g.can_produce(city.owner, *id, &item) {
+                    found.violation(
+                        "city offered an item it may not build",
+                        format!("city {id} ({}): {item:?}", city.name),
+                    );
+                }
+            }
         }
 
         // An empty queue is a city converting Production into nothing.
