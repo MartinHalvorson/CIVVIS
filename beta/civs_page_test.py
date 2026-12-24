@@ -121,8 +121,8 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.
-        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a>', PAGE)
-        self.assertIn('id="civ-wide"', (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertIn('A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-adding">self-play tests what is worth adding</a>.', PAGE)
+        self.assertIn('id="civ-adding"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -530,8 +530,8 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         # What self-play carries over goes to the page that draws it.
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page), {"civs": {}})
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
-        self.assertEqual(civs_page.for_page({"civs": {}, "science_rules": {"games": 1}}, page), {"civs": {}})
-        self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertEqual(civs_page.for_page({"civs": {}, "worth_adding": {"games": 1}}, page), {"civs": {}})
+        self.assertIn(".worth_adding", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertEqual(civs_page.for_page({"civs": {}, "ai_mods": {"mods": []}}, page), {"civs": {}})
         self.assertIn(".ai_mods", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertEqual(civs_page.for_page({"civs": {}, "culture_race": {"levels": []}}, page), {"civs": {}})
@@ -672,23 +672,20 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page.ranks, "civs", return_value=civs), \
                 mock.patch.object(civs_page.ranks, "results", return_value=[{}]), \
                 mock.patch.object(civs_page, "game_rows", return_value=games), \
-                mock.patch.object(civs_page.science_rules, "science_rules", return_value={"games": 9}), \
-                mock.patch.object(civs_page.cities_rules, "cities_rules", return_value={"games": 8}), \
+                mock.patch.object(civs_page.worth_adding, "worth_adding", return_value={"games": 9}), \
                 contextlib.redirect_stderr(io.StringIO()):
             record = civs_page.record(BETA.parent)
-        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"], record["cities_rules"]),
-                         (tree, civs, games, {"games": 9}, {"games": 8}))
+        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["worth_adding"]),
+                         (tree, civs, games, {"games": 9}))
         # What cannot be read costs the page that figure, never the publish.
         with mock.patch.object(civs_page.research_page, "build_orders_record", side_effect=ValueError("no ledger")), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=None), \
                 mock.patch.object(civs_page.ranks, "results", return_value=None), \
                 mock.patch.object(civs_page, "SELF_PLAY", pathlib.Path("no/such/file.json")), \
-                mock.patch.object(civs_page.science_rules, "science_rules", side_effect=ValueError("no reports")), \
-                mock.patch.object(civs_page.cities_rules, "cities_rules", side_effect=ValueError("no batch")), \
+                mock.patch.object(civs_page.worth_adding, "worth_adding", side_effect=ValueError("no reports")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(civs_page.record(BETA.parent))
-        self.assertIn("civs_page: the rules not sorted by science (no reports)", said.getvalue())
-        self.assertIn("civs_page: the rules not sorted by cities (no batch)", said.getvalue())
+        self.assertIn("civs_page: the rules not sorted by what they add (no reports)", said.getvalue())
         self.assertIn("civs_page: no tree of build orders (no ledger)", said.getvalue())
         self.assertIn("civs_page: no self-play seats", said.getvalue())
 
@@ -2063,7 +2060,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
                              "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
             self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
-                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: does adding cities win more?")
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead is not proof of cause: self-play tests what is worth adding.")
             # First on the page, and each row stands inside it.
             self.assertTrue(self.dev.evaluate(
                 "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
