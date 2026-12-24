@@ -110,11 +110,22 @@ impl BasicAi {
         // stock ones. See `ai/prod_tiles_call_the_builders.rs`.
         let (wanted, production) = self.worked_backlog_charges_wanted(g, pid, backlog);
         let cover = Self::builder_charge_cover(g, pid);
+        // An empire with zero Builder charges in hand or queued that already
+        // owns a revealed, unimproved strategic deposit (e.g., Tundra/Desert
+        // Oil or Uranium that no citizen works yet) needs a Builder even when
+        // worked tiles are already improved.
+        let unworked_strategic_need = cover == 0
+            && g.player_city_ids(pid).into_iter().any(|other_cid| {
+                g.cities[&other_cid].owned_tiles.iter().any(|&pos| {
+                    Self::unopened_strategic_source(g, pos)
+                        && g.has_valid_builder_improvement(pid, pos)
+                })
+            });
         // `the-worked-backlog-gets-its-builder-first`: a backlog two or more
         // tiles ahead of the charges wants a Builder whatever the quota below
         // says. Always false with the gene off, which leaves the stock gates.
         // See `ai/advanced/the_worked_backlog_gets_its_builder_first.rs`.
-        if !self.worked_backlog_runs_ahead(backlog, cover) {
+        if !self.worked_backlog_runs_ahead(backlog, cover) && !unworked_strategic_need {
             if production.is_none() && backlog < Self::WORKED_BACKLOG_MIN_TILES {
                 return None;
             }

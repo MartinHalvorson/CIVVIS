@@ -629,6 +629,8 @@ impl AdvancedAi {
                 "future_victory_science",
                 "five_year_plan",
                 "rationalism",
+                "natural_philosophy",
+                "craftsmen",
                 "nobel_prize",
                 "international_space_agency",
                 "ecommerce",
@@ -860,6 +862,20 @@ impl AdvancedAi {
                 if g.gov_slots(pid).economic.max(0) as usize > committed_slots {
                     timed.push("urban_planning");
                 }
+                // On a Science seat with Five-Year Plan available, keep the
+                // +100% Campus & Industrial Zone adjacency card ahead of a
+                // routine queued Builder card (`builder_window_card` still
+                // claims rank 0 when a Builder finishes within 3 turns).
+                if objective == GrandStrategy::Science
+                    && desired.contains(&"five_year_plan")
+                    && (g.players[pid]
+                        .policies
+                        .contains(&crate::name!("five_year_plan"))
+                        || g.policy_available(pid, crate::name!("five_year_plan")))
+                {
+                    desired.retain(|card| *card != "five_year_plan");
+                    timed.insert(0, "five_year_plan");
+                }
                 timed.extend(desired);
                 desired = timed;
             }
@@ -967,7 +983,7 @@ impl AdvancedAi {
         // Inserted after the lane's own leading cards rather than in front of
         // them: a Religion empire keeps its opening, and picks these up with a
         // slot it would otherwise fill from the tail of its list.
-        if self.research_economy {
+        if self.research_economy && objective != GrandStrategy::Science {
             const RESEARCH_MULTIPLIERS: [&str; 2] = ["rationalism", "natural_philosophy"];
             let has_campus = city_ids
                 .iter()
@@ -1259,6 +1275,45 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
+        // On a Science seat, defer adjacency/building cards that currently pay
+        // zero (e.g., Military Research with zero Military Academies, Seaports,
+        // or Renaissance Walls, which otherwise evicts Craftsmen on Monarchy).
+        if objective == GrandStrategy::Science {
+            let has_campus = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")));
+            if !has_campus && desired.contains(&"natural_philosophy") {
+                desired.retain(|card| *card != "natural_philosophy");
+                unproductive_economic_cards.insert("natural_philosophy".to_string());
+            }
+            let has_iz = city_ids.iter().any(|cid| {
+                g.city_has_district_family(&g.cities[cid], crate::name!("industrial_zone"))
+            });
+            if !has_iz && desired.contains(&"craftsmen") {
+                desired.retain(|card| *card != "craftsmen");
+                unproductive_economic_cards.insert("craftsmen".to_string());
+            }
+            if !has_campus && !has_iz && desired.contains(&"five_year_plan") {
+                desired.retain(|card| *card != "five_year_plan");
+                unproductive_economic_cards.insert("five_year_plan".to_string());
+            }
+            let has_mil_research_building = city_ids.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.buildings.iter().any(|b| {
+                    !city.pillaged_buildings.contains(b)
+                        && matches!(
+                            b.as_str(),
+                            "military_academy" | "seaport" | "renaissance_walls"
+                        )
+                })
+            });
+            if !has_mil_research_building && desired.contains(&"military_research") {
+                desired.retain(|card| *card != "military_research");
+                unproductive_economic_cards.insert("military_research".to_string());
+            }
+        }
+        let science_core_upgrade = self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && objective == GrandStrategy::Science;
         // `settler-card-needs-a-settler`: drop dead Expropriation/Colonization
         // when no city is training a Settler (e.g. after Urban Planning
         // obsoletes or under an Expansion strategy fallback).
@@ -1768,6 +1823,43 @@ impl AdvancedAi {
                             && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency
                                 && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // Core Science and Industrial Zone multipliers
+                        // (`five_year_plan`, `rationalism`, `natural_philosophy`,
+                        // `craftsmen`) may take a lower-ranked ordinary card's
+                        // slot on a Science seat so value-review cards such as
+                        // New Deal, Ecommerce, or Classical Republic legacy do
+                        // not lock out the lane's primary yield doublers.
+                        || (science_core_upgrade
+                            && matches!(
+                                card,
+                                "five_year_plan"
+                                    | "rationalism"
+                                    | "natural_philosophy"
+                                    | "craftsmen"
+                            )
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !matches!(
+                                current.as_str(),
+                                "limitanei"
+                                    | "praetorium"
+                                    | "integrated_space_cell"
+                                    | "future_victory_science"
+                            )
+                            && !(liberalism_repair && current.as_str() == "liberalism")
+                            && !(maintenance_emergency
+                                && matches!(current.as_str(), "conscription" | "levee_en_masse"))
+                            && !drain_cards
+                                .iter()
+                                .any(|(gold_card, _)| *gold_card == current.as_str()))
                 })
                 .filter(|current| Self::policy_swap_fits(g, pid, current, card))
                 .cloned()

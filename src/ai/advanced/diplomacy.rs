@@ -2672,6 +2672,11 @@ impl AdvancedAi {
                         - shared_from_partner as i64 * 300;
                     let score = if self.envoy_building_dividends {
                         let ours = g.suzerain_of(minor.id) == Some(pid);
+                        let suzerain_mult_bonus = if !shared_from_partner {
+                            self.envoy_suzerain_multiplier_bonus(g, pid, minor.id, strategy)
+                        } else {
+                            0.0
+                        };
                         let price = |(placements, count, yields): (i64, i64, Yields)| {
                             let economic = self.yield_value(yields, strategy) * 14.0;
                             let capture = !ours && count >= 3 && count > rival;
@@ -2681,7 +2686,7 @@ impl AdvancedAi {
                             // unique prize pay only on a reachable takeover
                             // or defense, and a shared prize is not bought twice.
                             let political = if (capture || defend) && !shared_from_partner {
-                                (alignment + unique_alignment) * 10
+                                ((alignment + unique_alignment) * 10
                                     + if capture {
                                         denial
                                             + (suzerain_prize
@@ -2690,18 +2695,21 @@ impl AdvancedAi {
                                                 * needed
                                     } else {
                                         0
-                                    }
+                                    }) as f64
+                                    + suzerain_mult_bonus
                             } else {
-                                0
+                                0.0
                             };
-                            ((economic + political as f64) / placements as f64).round() as i64
+                            ((economic + political) / placements as f64).round() as i64
                         };
                         let dividend = g
                             .envoy_investment_options(pid, minor.id)
                             .into_iter()
                             .map(price)
                             .max();
-                        let saved = dividend.unwrap_or(0);
+                        let saved = dividend
+                            .unwrap_or(0)
+                            .max(self.multi_turn_tier_dividend(g, pid, minor.id, strategy));
                         // `saved-envoys-work-the-takeover`: exactly `saved`
                         // with the gene off.
                         self.saved_envoy_work_score(

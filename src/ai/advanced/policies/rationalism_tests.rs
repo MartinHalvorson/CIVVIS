@@ -175,3 +175,89 @@ fn a_seowon_can_pay_for_rationalism_before_fifteen_population() {
     );
     assert!(slots_rationalism(g, VictoryTarget::Science));
 }
+
+#[test]
+fn dead_military_research_does_not_evict_craftsmen_on_science_seat() {
+    let (mut g, cid, _) = research_city();
+    crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    g.players[0].civics.insert(crate::name!("urbanization"));
+    g.players[0].policies = [
+        "conscription",
+        "craftsmen",
+        "merchant_confederation",
+        "natural_philosophy",
+        "gov_classical_republic",
+        "town_charters",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(0, BTreeSet::from([crate::name!("military_research")]));
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0].policies.contains(&crate::name!("craftsmen")),
+        "Craftsmen must stay slotted for standing Industrial Zones"
+    );
+    assert!(
+        !g.players[0]
+            .policies
+            .contains(&crate::name!("military_research")),
+        "Military Research with zero Academies/Seaports/Renaissance Walls must wait"
+    );
+}
+
+#[test]
+fn five_year_plan_and_rationalism_displace_lower_ranked_desired_cards_on_science() {
+    let (mut g, cid, _) = research_city();
+    g.cities.get_mut(&cid).unwrap().pop = 15;
+    crate::game::install_test_district(&mut g, cid, "industrial_zone");
+    g.players[0].government = Some("communism".into());
+    g.players[0].civics.extend([
+        crate::name!("ideology"),
+        crate::name!("class_struggle"),
+        crate::name!("suffrage"),
+        crate::name!("globalization"),
+    ]);
+    // Communism: 3 military, 3 economic, 1 diplomatic, 1 wildcard.
+    // Lower-ranked desired cards fill the Economic + Wildcard slots.
+    g.players[0].policies = [
+        "levee_en_masse",
+        "after_action_reports",
+        "national_identity",
+        "merchant_confederation",
+        "ecommerce",
+        "new_deal",
+        "market_economy",
+        "gov_classical_republic",
+    ]
+    .into_iter()
+    .map(Name::new)
+    .collect();
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(
+            0,
+            BTreeSet::from([crate::name!("five_year_plan"), crate::name!("rationalism")]),
+        );
+    g.board_written();
+
+    let ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+    assert!(
+        g.players[0]
+            .policies
+            .contains(&crate::name!("five_year_plan")),
+        "Five-Year Plan must displace lower-ranked desired Economic filler: {:?}",
+        g.players[0].policies
+    );
+    assert!(
+        g.players[0].policies.contains(&crate::name!("rationalism")),
+        "paying Rationalism must displace lower-ranked desired Economic filler: {:?}",
+        g.players[0].policies
+    );
+}

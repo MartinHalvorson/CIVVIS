@@ -122,6 +122,127 @@ impl AdvancedAi {
         )
     }
 
+    /// Additional Farm adjacency Food (Feudalism pair bonus / Replaceable
+    /// Parts per-Farm bonus) gained by building a Farm at `pos`: both the
+    /// adjacency earned on `pos` itself and the marginal adjacency lift on
+    /// neighboring owned Farms.
+    fn farm_adjacency_food_gain(g: &Game, pid: usize, pos: Pos) -> f64 {
+        let mechanized = g.tree_effect(pid, crate::name!("farm_adjacency_food"));
+        let pair = if mechanized > 0.0 {
+            0.0
+        } else {
+            g.tree_effect(pid, crate::name!("farm_pair_adjacency_food"))
+        };
+        if mechanized <= 0.0 && pair <= 0.0 {
+            return 0.0;
+        }
+        let farm_name = crate::name!("farm");
+        let is_farm = |p: Pos| {
+            g.map
+                .get(p)
+                .is_some_and(|t| t.improvement == Some(farm_name) && !t.pillaged)
+        };
+        let mut adj_farms = 0usize;
+        let mut neighbor_gain = 0.0;
+        for nbr in g.nbrs(pos) {
+            if !is_farm(nbr) {
+                continue;
+            }
+            adj_farms += 1;
+            let nbr_owned = g
+                .map
+                .get(nbr)
+                .and_then(|t| t.owner_city)
+                .and_then(|cid| g.cities.get(&cid))
+                .is_some_and(|c| c.owner == pid);
+            if !nbr_owned {
+                continue;
+            }
+            if mechanized > 0.0 {
+                neighbor_gain += mechanized;
+            } else {
+                // Adding this Farm lifts a neighbor's adjacent-farm count from
+                // `before` to `before + 1`; Feudalism pays on every even count.
+                let before = g
+                    .nbrs(nbr)
+                    .into_iter()
+                    .filter(|&nn| nn != pos && is_farm(nn))
+                    .count();
+                if (before + 1) % 2 == 0 {
+                    neighbor_gain += pair;
+                }
+            }
+        }
+        let self_gain = if mechanized > 0.0 {
+            adj_farms as f64 * mechanized
+        } else {
+            (adj_farms / 2) as f64 * pair
+        };
+        self_gain + neighbor_gain
+    }
+
+    /// Science Pop-15 Rationalism growth & housing premium on Food/Housing
+    /// improvements in a Pop 6..14 Campus city: credits Feudalism/Replaceable
+    /// Parts Farm adjacency Food, values `+0.5` Housing when growth is
+    /// housing-throttled (`headroom < 2.0`), and boosts Food improvements in
+    /// Pop 8..14 low-surplus Campus cities pushing toward Rationalism's Pop-15
+    /// +50% Campus building Science tier.
+    #[allow(clippy::too_many_arguments)]
+    fn science_pop15_growth_premium_with_ctx(
+        &self,
+        g: &Game,
+        pid: usize,
+        pos: Pos,
+        city: &crate::game::City,
+        spec: &crate::rules::ImprovementSpec,
+        strategy: GrandStrategy,
+        city_ctx: &mut builders::BuilderCityCtx,
+    ) -> f64 {
+        if self.active_victory_target(g) != Some(VictoryTarget::Science)
+            || city.pop < 6
+            || city.pop >= 15
+            || !g.city_has_district_family(city, crate::name!("campus"))
+        {
+            return 0.0;
+        }
+        if g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
+            > crate::game::CITY_WORK_RANGE
+        {
+            return 0.0;
+        }
+        let is_farm = spec.yields.food > 0.0
+            && spec.yields.production == 0.0
+            && spec.housing > 0.0
+            && spec.resources.iter().any(|r| r.as_str() == "wheat");
+        let adj_food = if is_farm {
+            Self::farm_adjacency_food_gain(g, pid, pos)
+        } else {
+            0.0
+        };
+        let mut bonus = if adj_food > 0.0 {
+            self.yield_value(
+                Yields {
+                    food: adj_food,
+                    ..Yields::default()
+                },
+                strategy,
+            )
+        } else {
+            0.0
+        };
+        let headroom = city_ctx.housing_headroom(g, city);
+        if spec.housing > 0.0 && headroom < 2.0 {
+            // Crossing Housing headroom 1 -> 2 lifts growth from 25%/50% back
+            // to 100%, unlocking Pop 15 for Rationalism.
+            bonus += spec.housing * 12.0;
+        }
+        let added_food = spec.yields.food + adj_food;
+        if city.pop >= 8 && added_food > 0.0 && headroom >= 1.0 && city_ctx.food_surplus(g) < 8.0 {
+            bonus += added_food * 2.5;
+        }
+        bonus
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn worked_production_premium_with_ctx(
         &self,
@@ -138,24 +259,27 @@ impl AdvancedAi {
         if !self.builders_improve_the_worked_for_production {
             return 0.0;
         }
+        let growth_bonus =
+            self.science_pop15_growth_premium_with_ctx(g, pid, pos, city, spec, strategy, city_ctx);
         let production = spec.yields.production + tree_prod;
         if production <= 0.0
             || !*tile_worked.get_or_init(|| self.city_works_the_tile(g, pid, city.id, pos))
         {
-            return 0.0;
+            return growth_bonus;
         }
         if city_ctx.food_surplus(g) <= WORKED_FOOD_SURPLUS_FLOOR
             && city_ctx.housing_headroom(g, city) > 1.0
         {
-            return 0.0;
+            return growth_bonus;
         }
-        self.yield_value(
-            Yields {
-                production,
-                ..Yields::default()
-            },
-            strategy,
-        ) * WORKED_PRODUCTION_PREMIUM
-            * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
+        growth_bonus
+            + self.yield_value(
+                Yields {
+                    production,
+                    ..Yields::default()
+                },
+                strategy,
+            ) * WORKED_PRODUCTION_PREMIUM
+                * (1.0 + city_ctx.shortfall(self, g) * PRODUCTION_FOUNDATION_IMPROVEMENT_MULTIPLIER)
     }
 }
