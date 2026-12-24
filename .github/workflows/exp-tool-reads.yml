@@ -1,0 +1,107 @@
+name: exp-tool-reads
+
+# Experiment (not for merge). Which files of the repository does each test
+# file of `tools/` open or ask after, counting the programs it starts, and
+# which of them ask git about the repository itself? One runner, the job of
+# `repository-ratchets` with each test file under strace.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-tool-reads.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-tool-reads-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    env:
+      # A module read from its compiled copy would not show as read.
+      PYTHONDONTWRITEBYTECODE: 1
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+      - run: command -v strace || (sudo apt-get update || true; sudo apt-get install -y strace)
+      - name: Bring the evidence the checks read
+        run: python3 tools/checkout_reports.py --all
+      - name: Fetch clean source revisions for ledger checks
+        run: |
+          python3 - <<'P' | sort -u | while read c; do git fetch -q --no-tags --depth=1 --filter=blob:none origin "$c"; done
+          import json
+          d = json.load(open("docs/gene_ledger.json"))
+          for g in ("sources", "reporting_batches"):
+              for e in d.get(g, []):
+                  c = (e.get("build") or {}).get("commit", "")
+                  if c and not e.get("unverified"): print(c)
+          P
+      - name: Every test file under a tracer, four at a time
+        run: |
+          mkdir -p /tmp/t
+          one() {
+            n="$1"; s=$(date +%s.%N)
+            strace -f --seccomp-bpf -qq -y -s 4096 -e trace=open,openat,openat2,execve,stat,lstat,newfstatat,statx,access,faccessat,faccessat2 \
+              -o "/tmp/t/$n.trace" python3 -m unittest discover -s tools -p "$n" > "/tmp/t/$n.out" 2>&1; c=$?
+            echo "$n $c $(echo "$(date +%s.%N) - $s" | bc)" >> /tmp/t/times
+            python3 /tmp/read.py "$n" && rm -f "/tmp/t/$n.trace"
+          }
+          export -f one
+          cat > /tmp/read.py <<'P'
+          import json, os, re, subprocess, sys
+          root, name = os.getcwd(), sys.argv[1]
+          tracked = set(subprocess.run(["git", "ls-files", "-z"], capture_output=True, text=True).stdout.split("\0"))
+          dirs = {d for f in tracked for d in [f.rsplit("/", i)[0] for i in range(1, f.count("/") + 1)]}
+          opened = re.compile(r'^\d+ +(?:open|openat|openat2)\(.*\) = \d+<([^>]+)>')
+          asked = re.compile(r'^(\d+) +(?:stat|lstat|access|(?:newfstatat|statx|faccessat2?)\((?:AT_FDCWD|\d+)<([^>]*)>, |)\(?"([^"]+)".*\) = 0')
+          files, listed, only, gits, asks, half = set(), set(), set(), set(), 0, {}
+          for l in open(f"/tmp/t/{name}.trace", errors="replace"):
+              pid = l.split(" ", 1)[0]
+              if l.rstrip().endswith("<unfinished ...>"):
+                  half[pid] = l.rstrip()[:-len("<unfinished ...>")]; continue
+              m = re.match(r"\d+ +<\.\.\. \w+ resumed>(.*)", l)
+              if m: l = half.pop(pid, pid + " ") + m[1]
+              if "execve(" in l and re.search(r'execve\("[^"]*/git"', l) and "= 0" in l: gits.add(pid)
+              m = opened.search(l)
+              if m and m[1].startswith(root + "/"):
+                  p = m[1][len(root) + 1:]
+                  if p.startswith(".git/"): asks += pid in gits
+                  elif pid in gits: pass
+                  elif p in tracked: files.add(p)
+                  elif p in dirs: listed.add(p)
+              elif m and m[1] == root and pid not in gits: listed.add("")
+              a = asked.match(l)
+              if a and pid not in gits:
+                  p = os.path.normpath(os.path.join(a[2] or root, a[3]))
+                  if p.startswith(root + "/") and p[len(root) + 1:] in tracked: only.add(p[len(root) + 1:])
+          json.dump({"files": sorted(files), "asked": sorted(only - files), "listed": sorted(listed), "git": len(gits), "asks_git": asks}, open(f"/tmp/t/{name}.json", "w"))
+          P
+          python3 tools/run_tool_tests.py --list | xargs -P 4 -I{} bash -c 'one {}'
+      - name: What each opened
+        if: always()
+        run: |
+          python3 - <<'P'
+          import json
+          out = {}
+          for line in open("/tmp/t/times"):
+              n, c, s = line.split()
+              out[n] = {**json.load(open(f"/tmp/t/{n}.json")), "code": int(c), "s": float(s)}
+          json.dump(out, open("/tmp/reads.json", "w"))
+          print(len(out), "files; failed:", [n for n, r in out.items() if r["code"] not in (0, 5)])
+          for n, r in sorted(out.items(), key=lambda x: -x[1]["s"])[:40]:
+              print(f'{r["s"]:6.1f} s {n} files {len(r["files"])} asked {len(r["asked"])} listed {len(r["listed"])} git {r["git"]} of this repository {r["asks_git"]}')
+          P
+          for n in $(awk '$2 != 0 && $2 != 5 {print $1}' /tmp/t/times); do echo "== $n"; tail -12 "/tmp/t/$n.out"; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: reads
+          path: /tmp/reads.json
+          retention-days: 7
