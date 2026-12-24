@@ -2555,3 +2555,32 @@ fn a_city_state_type_read_after_the_cheaper_test_answers_the_same() {
     assert!(suzerainties > 0, "no Suzerainty was ever counted");
     assert!(paying > 0, "no Envoy ever paid");
 }
+
+/// 158 of 158 live city-turns with a resource under the City Center left it
+/// out of Johannesburg's count, 2026-12-24.
+#[test]
+fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
+    let (mut game, cities) = game_with_capitals(1, 89_011);
+    let city = cities[0];
+    let center = game.cities[&city].pos;
+    let owned: Vec<Pos> = game.cities[&city].owned_tiles.iter().copied().collect();
+    for at in &owned {
+        let tile = game.map.tiles.get_mut(at).unwrap();
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    let minor = add_city_state(&mut game, "Johannesburg");
+    let paid = |game: &Game| {
+        let mut suzerain = game.clone();
+        make_suzerain(&mut suzerain, 0, minor);
+        suzerain.city_yields(city).production - game.city_yields(city).production
+    };
+    let none = paid(&game);
+    game.map.tiles.get_mut(&center).unwrap().resource = Some(crate::name!("wheat"));
+    assert_eq!(paid(&game), none);
+    let field = owned.into_iter().find(|at| *at != center).unwrap();
+    let tile = game.map.tiles.get_mut(&field).unwrap();
+    tile.resource = Some(crate::name!("wheat"));
+    tile.improvement = Some(crate::name!("farm"));
+    assert_eq!(paid(&game), none + 1.0);
+}
