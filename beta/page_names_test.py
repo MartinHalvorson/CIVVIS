@@ -59,8 +59,11 @@ class Named(unittest.TestCase):
         names = {address: name for name, address in SIMULATOR.items()}
         for address, title in titles.items():
             self.assertEqual(title.replace(" · CIVVIS.ai", ""), names[address])
-        # Set before the page is drawn, in the head's first script.
-        self.assertLess(VIEWER.index("document.title = PAGE_TITLES[page]"), VIEWER.index("</script>"))
+        # Set before the page is drawn, in the head's first script after the
+        # one that hears of a lost script (beta/lost_script_test.py).
+        first = VIEWER.index("<script>")
+        self.assertIn("document.title = PAGE_TITLES[page]", VIEWER[first:VIEWER.index("</script>", first)])
+        self.assertLess(first, VIEWER.index("</head>"))
 
 
 if __name__ == "__main__":
