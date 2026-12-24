@@ -523,9 +523,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Printing, and Alfred Nobel pays 100 points toward every Great Person.
     // 2026-12-24: four Merchants leave their luxury in a city instead of Gold, two
     // of them new to the roster.
+    // 2026-12-24: a flood's fertility is rated for each of the three
+    // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
+    // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:90f7d117ce80185e"
+        "fnv1a64:ab8d4fb710aec13d"
     );
 }
 
