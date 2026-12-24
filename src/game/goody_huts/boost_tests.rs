@@ -1,4 +1,5 @@
-//! Which Eurekas and Inspirations a tribal village teaches.
+//! Which Eurekas and Inspirations a tribal village teaches, and from which
+//! turn a reward appears.
 use super::*;
 
 #[test]
@@ -51,5 +52,35 @@ fn the_nodes_without_a_shipped_boost_have_no_trigger_here_either() {
     for name in NEVER_BOOSTED {
         let node = game.rules.techs.get(name).or(game.rules.civics.get(name));
         assert!(node.expect(name).boost.is_none(), "{name}");
+    }
+}
+
+#[test]
+fn a_reward_opens_at_its_turn_for_this_game_speed() {
+    // Every Faith reward waits for a turn, the smallest for 20 on Standard.
+    for (speed, opens) in [
+        (GameSpeed::Online, 10),
+        (GameSpeed::Standard, 20),
+        (GameSpeed::Marathon, 60),
+    ] {
+        let mut game = Game::new_full(2, 24, 16, 6_106, 250, 0, false);
+        game.game_speed = speed;
+        let settler = game
+            .player_unit_ids(0)
+            .into_iter()
+            .find(|id| game.units[id].kind == "settler")
+            .unwrap();
+        let pos = game.units[&settler].pos;
+        game.found_city_for(0, pos, None);
+        for (turn, pays) in [(opens - 1, false), (opens, true)] {
+            game.turn = turn;
+            let before = game.players[0].faith;
+            assert_eq!(
+                game.roll_category_reward(0, settler, pos, "faith"),
+                pays,
+                "{speed:?} on turn {turn}"
+            );
+            assert_eq!(game.players[0].faith > before, pays);
+        }
     }
 }

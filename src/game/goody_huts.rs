@@ -96,6 +96,11 @@ impl Game {
     /// first city).
     fn roll_category_reward(&mut self, owner: usize, uid: u32, pos: Pos, category: &str) -> bool {
         let has_city = self.cities.values().any(|c| c.owner == owner);
+        // The shipped `Turn` is for Standard speed and shrinks with the cost
+        // of everything else: over 600 live Online games, 52 of these rewards
+        // came before their full turn and none before half of it.
+        let turn = f64::from(self.turn);
+        let opened = |min_turn: u32| turn >= self.game_speed.scale(f64::from(min_turn));
         let Some(rewards) = self.rules.goody_huts.get(category) else {
             return false;
         };
@@ -103,7 +108,7 @@ impl Game {
             .iter()
             .filter(|(_, reward)| {
                 reward.weight > 0
-                    && self.turn >= reward.min_turn
+                    && opened(reward.min_turn)
                     && (!reward.requires_city || has_city)
             })
             .map(|(name, reward)| (name.clone(), reward.weight))
