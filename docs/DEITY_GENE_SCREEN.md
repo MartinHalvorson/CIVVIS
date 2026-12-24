@@ -33,6 +33,12 @@ with an opening rush). A report says how its baseline compares with 36 live game
 under "Field v live games", and warns when the two part. See
 [`docs/CHEAT_SCALE.md`](CHEAT_SCALE.md), "rivals that fight as hard as the live ones".
 
+Since later on 2026-12-24 (PR #9542) its chairs vote on World Leader one by one,
+as RHAI v5 does (`src/ai/advanced/diplomacy/host_world_leader.rs`). Before, all
+five turned on a seat with 15 points in 62% to 80% of sessions; live, RHAI v5
+voted such a seat down in 1 of 15. Do not pool wins with the Diplomatic victory
+on from before and after.
+
 Note on `deity-no-diplo-religion`: refitted on 2026-12-23, and its rivals'
 Culture race on 2026-12-24 (every chair plays Science and draws the visitors a
 real rival does). Snapshots before 2026-12-23 played rivals that launched at a median turn 160 to 171, where real ones do

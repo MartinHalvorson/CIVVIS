@@ -335,7 +335,9 @@ impl<'a> Table<'a> {
         // `genomes[index]` — the arm's draw — never reaches it.
         let mut ai = if self.rhai_live && profile.faithful {
             let genome = rhai_live_genome(genes);
-            rival_seat_on(genes, &genome, seed, offset, profile.rival_pace)
+            let mut rhai = rival_seat_on(genes, &genome, seed, offset, profile.rival_pace);
+            rhai.set_rival_votes_as_rhai_five();
+            rhai
         } else if profile.faithful {
             faithful_rival_seat(genes, seed, offset, profile.rival_pace)
         } else {
