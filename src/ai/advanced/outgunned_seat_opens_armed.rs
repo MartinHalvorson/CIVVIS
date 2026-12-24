@@ -43,8 +43,8 @@ use crate::name::Name;
 use crate::think;
 
 /// The rivals' Combat Strength from difficulty, above ours, that arms the
-/// opening. Deity gives 4, Immortal 2.
-pub(crate) const OUTGUNNED_BY: f64 = 3.0;
+/// opening. Deity gives 4, Immortal 3; the rule was measured at Deity alone.
+pub(crate) const OUTGUNNED_BY: f64 = 4.0;
 
 /// Land shooters the opening holds.
 pub(crate) const OPENING_ARCHERS: usize = 4;

@@ -221,7 +221,7 @@ the operator is playing on this Mac), and any outcome.
 ### At Deity the opening is armed: `outgunned-seat-opens-armed` (2026-12-22)
 
 `src/ai/advanced/outgunned_seat_opens_armed.rs`, armed live. Where the
-difficulty gives our rivals 3 or more Combat Strength (Deity only), Oligarchy
+difficulty gives our rivals 4 or more Combat Strength (Deity only), Oligarchy
 comes before Classical Republic, and from live turn 20 to 60 the city that
 finishes one soonest builds an Archer until we hold four; a Settler keeps its
 queue. Each half was positive but under the bar on 400 paired maps. Together,
