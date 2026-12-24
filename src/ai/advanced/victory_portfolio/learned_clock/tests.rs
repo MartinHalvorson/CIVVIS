@@ -1218,9 +1218,11 @@ fn conquest_game(shape: (usize, u32, usize), victories: &str, own: GameOptions) 
 /// turn limit aside), at a table the record's fit of conquests is carried
 /// to. There the clock is that fit's arithmetic on the seat's readings, and
 /// it stands in for the forecaster's conquest clock only: a seat the
-/// forecaster reads no conquest for is given none. With another road open,
-/// on a mirror, under a setup of the player's own or the Mercy Rule, and at
-/// a table the fit is not carried to, the road keeps the forecaster.
+/// forecaster reads no conquest for is given none. With things of the
+/// player's own set it speaks as far as the record carries it to each, and
+/// for as many at once. With another road open, on a mirror, with more set
+/// than that, and at a table the fit is not carried to, the road keeps the
+/// forecaster.
 #[test]
 fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_conquests() {
     let record = record();
@@ -1257,24 +1259,27 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
             "{shape:?}: the game's other roads are read by the fit of the engine's own games"
         );
     }
-    // The fit is made for a kind of game, by its seats, that only conquest
-    // can win and enough games of which were won so; the table's sizes are
-    // those kinds'.
+    // A fit is tried on a kind of game, by its seats, that only conquest
+    // can win and enough games of which were won so. A kind is carried when
+    // its own games read closer by the fit; the table's sizes are the kinds
+    // carried.
     let fewest = conquest["fewest_winning_games"].as_u64().unwrap();
-    let mut fitted_at = std::collections::BTreeSet::new();
+    let mut carried_at = std::collections::BTreeSet::new();
     for (name, kind) in conquest["kinds"].as_object().unwrap() {
         let only = kind["only_conquest"].as_bool().unwrap();
         let fitted = kind["fitted"].as_bool().unwrap();
+        let carried = kind["carried"].as_bool().unwrap();
         assert_eq!(
             fitted,
             only && kind["won"].as_u64().unwrap() >= fewest,
             "{name}"
         );
-        if fitted {
-            fitted_at.insert(kind["seats"].as_u64().unwrap() as usize);
+        assert!(fitted || !carried, "{name}: carried without a fit");
+        if carried {
+            carried_at.insert(kind["seats"].as_u64().unwrap() as usize);
         }
     }
-    assert_eq!(seated, fitted_at.into_iter().collect::<Vec<_>>());
+    assert_eq!(seated, carried_at.into_iter().collect::<Vec<_>>());
     let Some(&shape) = listed.first() else {
         return;
     };
@@ -1355,28 +1360,118 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
         &mirrored(conquest_game(shape, "domination", own())),
         "a mirrored game",
     );
-    kept_by_the_forecaster(
-        &conquest_game(
-            shape,
-            "domination",
-            GameOptions {
-                start_era: 1,
-                ..own()
-            },
-        ),
-        "a later start",
+    // With one thing of the player's own set the fit speaks as far as the
+    // record carries it, and under the Mercy Rule by the record's word.
+    let carried = &conquest["own_setup"];
+    assert_eq!(CONQUEST_READS.to_vec(), settings(&carried["reads"]));
+    assert_eq!(
+        CONQUEST_MERCY_RULE,
+        carried["mercy_rule"].as_bool().expect("carried or not")
     );
-    kept_by_the_forecaster(
-        &conquest_game(
-            shape,
-            "domination",
-            GameOptions {
-                mercy_rule: Some(0.9),
-                ..own()
-            },
-        ),
-        "the Mercy Rule",
-    );
+    for (kind, far) in carried["carried"].as_object().unwrap() {
+        let far = far.as_u64().expect("how far a setting is carried") as usize;
+        let read = CONQUEST_READS
+            .iter()
+            .filter(|(setting, _)| setting.name() == kind)
+            .map(|&(_, value)| value)
+            .collect::<Vec<_>>();
+        if kind == "mercy_rule" {
+            assert_eq!(CONQUEST_MERCY_RULE, far > 0);
+        } else {
+            assert_eq!(read, (1..=far).collect::<Vec<_>>(), "{kind}");
+        }
+    }
+    let read_by_the_fit = |g: &Game, why: &str| {
+        assert!(conquest_fitted(g), "{why}");
+        assert!(fitted_for(g), "{why}");
+        let seat = Seat::read(g, 0);
+        let yields = empire_yields(g, 0);
+        let read = readings(g, 0, VictoryTarget::Domination, yields, &seat).expect("readings");
+        let turns = Regime::Domination.model(Fit::Conquest).turns(&read.values) * stretch(g);
+        assert_eq!(domination(g, 0), Some(turns), "{why}");
+        let mut priced = [VictoryEstimate::new(
+            VictoryTarget::Domination,
+            0.0,
+            "strength",
+        )];
+        priced[0].finish(g.turn, 77.0, 0.3);
+        publish(g, 0, yields, &mut priced);
+        assert_eq!(
+            priced[0].finish_turn,
+            (0.0..=MAX_CLOCK_TURNS)
+                .contains(&turns)
+                .then(|| f64::from(g.turn) + turns),
+            "{why}"
+        );
+    };
+    let at_once = carried["at_once"].as_u64().expect("how many at once") as usize;
+    assert_eq!(CONQUEST_TOGETHER, at_once);
+    let sizes = &crate::setup::CIV6_MAP_SIZES;
+    let dealt = sizes
+        .iter()
+        .position(|size| size.id == crate::setup::MapSize::for_players(seats).id)
+        .expect("the size the table is dealt");
+    let set_up = |things: &[(Setting, usize)], mercy: bool| {
+        let mut options = own();
+        for &(setting, value) in things {
+            match setting {
+                Setting::StartEra => options.start_era = value,
+                Setting::ShorterTurnLimit => options.max_turns = limit - limit * value as u32 / 10,
+                Setting::MapLarger => {
+                    let size = &sizes[dealt + value];
+                    options.width = size.width;
+                    options.height = size.height;
+                }
+                other => unreachable!("{other:?} is not set here"),
+            }
+        }
+        if mercy {
+            options.mercy_rule = Some(0.9);
+        }
+        options
+    };
+    let era = |value| (Setting::StartEra, value);
+    let short = |value| (Setting::ShorterTurnLimit, value);
+    let larger = |value| (Setting::MapLarger, value);
+    let mut cases: Vec<(Vec<(Setting, usize)>, bool)> = vec![(Vec::new(), true)];
+    // One thing set, at every value near and far.
+    cases.extend((1..=8).map(|value| (vec![era(value)], false)));
+    cases.extend((1..=7).map(|value| (vec![short(value)], false)));
+    cases.extend((1..=3).map(|value| (vec![larger(value)], false)));
+    // Several at once, the Mercy Rule counted among them.
+    for mercy in [false, true] {
+        cases.push((vec![era(1), short(1)], mercy));
+        cases.push((vec![era(2), larger(1)], mercy));
+        cases.push((vec![short(2), larger(1)], mercy));
+        cases.push((vec![era(1), short(1), larger(1)], mercy));
+    }
+    cases.push((vec![era(1)], true));
+    cases.push((vec![short(1)], true));
+    cases.push((vec![larger(1)], true));
+    // One thing the fit is carried to beside one set past where it is.
+    cases.push((vec![era(1), short(7)], false));
+    cases.push((vec![era(1), larger(3)], false));
+    for (things, mercy) in cases {
+        let why = format!("{things:?}, the Mercy Rule {mercy}");
+        let g = conquest_game(shape, "domination", set_up(&things, mercy));
+        let found = own_settings(&g).expect("a setup this build can count");
+        assert!(
+            found.len() == things.len() && things.iter().all(|thing| found.contains(thing)),
+            "{why}: {found:?}"
+        );
+        let spoken_for = things.len() + usize::from(mercy) <= at_once
+            && things.iter().all(|thing| CONQUEST_READS.contains(thing))
+            && (!mercy || CONQUEST_MERCY_RULE);
+        if spoken_for {
+            read_by_the_fit(&g, &why);
+        } else {
+            kept_by_the_forecaster(&g, &why);
+        }
+        kept_by_the_forecaster(
+            &conquest_game(shape, "science,domination", set_up(&things, mercy)),
+            &format!("{why}, another road open"),
+        );
+    }
     // A table of a size no game was won by conquest at.
     let wider = (0..crate::civ6::DIFFICULTIES.len())
         .map(|level| (6, limit, level))

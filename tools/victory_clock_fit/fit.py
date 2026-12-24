@@ -49,7 +49,9 @@ speed's own). They are kept out of every fit and read by the one the gate names 
 can win: `clock_export --players 2 --victories domination`, or `domination,score`. The
 Domination regime is fitted on them apart from every other fit (`conquest`,
 `CONQUEST_MODELS`) and published for such games at the tables whose games read closer by it
-(`CONQUEST_TABLES`). No other fit is made on them.
+(`CONQUEST_TABLES`). No other fit is made on them. Such games with a setup of the player's
+own among them are kept out of the fit and read by it: how far it is carried to a setup
+(`CONQUEST_READS`).
 """
 import argparse
 import itertools
@@ -1000,13 +1002,21 @@ def only_conquest(game):
     return "domination" not in off and ROADS_BESIDE_CONQUEST <= off
 
 
+def no_further(after, before):
+    """Whether a mean is no further out than it was. Where there was nothing to average (no
+    seat that won had a clock on the road in those games) nothing is further out."""
+    return not after > before
+
+
 def conquest_kinds(corpus):
     """The engine's own games set up as dealt, by their seats and by whether only conquest
-    can win them: each kind's games, how many of them ended by conquest and whether the
-    Domination road is fitted for it. A kind is fitted when only conquest can win it and
-    enough of its games ended so (`FEWEST_WINNING_GAMES`); with another road open it never
-    is, however a game of it ended. Returns the kinds as the record keeps them, each kind's
-    games, and the games of the fitted kinds together."""
+    can win them: each kind's games, how many of them ended by conquest and whether a fit
+    of the Domination road is tried on it (`fitted`). One is when only conquest can win the
+    kind and enough of its games ended so (`FEWEST_WINNING_GAMES`); with another road open
+    it never is, however a game of it ended. Whether the kind is then `carried` is the
+    study's to say (`conquest`): no kind is until its own games read closer. Returns the
+    kinds as the record keeps them, each kind's games, and the games of the kinds a fit is
+    tried on together."""
     seats = np.array([game["players"] for game in corpus.games])
     alone = np.array([only_conquest(game) for game in corpus.games])
     dealt = (corpus.pool == "site") & ~corpus.own_limit & ~corpus.own_setup
@@ -1021,7 +1031,8 @@ def conquest_kinds(corpus):
             games_of[name] = games
             kinds[name] = {"seats": int(size), "only_conquest": only,
                            "games": int(games.sum()), "won": int((games & won).sum()),
-                           "fitted": bool(only and (games & won).sum() >= FEWEST_WINNING_GAMES)}
+                           "fitted": bool(only and (games & won).sum() >= FEWEST_WINNING_GAMES),
+                           "carried": False}
             if kinds[name]["fitted"]:
                 mine |= games
     return kinds, games_of, mine
@@ -1035,19 +1046,27 @@ def conquest(corpus, record, log, jobs=1):
     the Domination regime has never had the games for a fit. They do conquer where nothing
     else wins, at a table small enough. `corpus` is the engine's own games set up as
     dealt, the ones that fit was made on and games played with Domination the one road
-    open (Score on the limit aside). The games only conquest can win, of a size enough of
-    them ended by conquest at, have the regime fitted for them (`conquest_kinds`); every
-    such game is read by a fit made without its part.
+    open (Score on the limit aside). A fit of the regime is tried on the games only
+    conquest can win, of every size enough of them ended by conquest at (`conquest_kinds`),
+    together; every such game is read by a fit made without its part.
 
     The fitted clock stands in for the forecaster's conquest clock where the forecaster has
     one, and nowhere else: a seat the forecaster reads no conquest for is given none (the
-    clocks it would get are scored too, `everywhere`, and say why). It is kept when the
-    whole 95% interval of what it takes off both headline means is above zero, and carried
+    clocks it would get are scored too, `everywhere`, and say why). A kind of game is
+    carried when the whole 95% interval of what the fitted clock takes off both headline
+    means of its own games is above zero. A kind that is not is left out: the fit that
+    ships is made again on the kinds carried, and what the kind read as is kept (`trial`),
+    by the fit of every kind tried and by a fit of its own games alone. The fit is carried
     to the speeds and difficulties whose games then read closer (`carried`: enough games,
-    the soonest clock closer and the winner's own no further). The kinds it is not fitted
-    for are read by the fit of all the games it is, which saw none of them, to say what
-    carrying it there would do. The games with another road open are also read with no
-    conquest clock at all (`another_road_open`): what the forecaster's is worth there.
+    the soonest clock closer and the winner's own no further). The kinds not in the fit
+    are read by it, which saw none of them, to say what carrying it there would do. The
+    games with another road open are also read with no conquest clock at all
+    (`another_road_open`): what the forecaster's is worth there.
+
+    Games of the kinds carried with one thing of the player's own set are read by the fit
+    as it ships (`own_setup`), and it speaks for a setting as far as every value on the way
+    read closer (`CONQUEST_READS`, `CONQUEST_MERCY_RULE`); with several set at once, for as
+    many as every combination played read closer (`CONQUEST_TOGETHER`).
 
     Every other road is as the standings show it, by the fit of the engine's own games;
     clocks are scored as the standings show them (`score.held`) and games dated as the
@@ -1069,33 +1088,36 @@ def conquest(corpus, record, log, jobs=1):
     if not mine.any():
         return out
     part = C.fold(corpus.seed, FOLDS)
-    parts, whole = fit_parts(corpus, mine, part, weight, HIDDEN, ["domination"], jobs, log)
-    model = whole["domination"]
-    turns = np.full(len(game_of), np.nan)
-    for k, trained in enumerate(parts):
-        sid, left = predicted(corpus, trained["domination"], "domination", (mine & (part == k))[game_of])
-        turns[sid] = left
-    # The kinds it is not fitted for, by the fit of all the games it is.
-    sid, left = predicted(corpus, model, "domination", (dealt & ~mine)[game_of])
-    turns[sid] = left
     # Every other road as the standings show it: by the fit of the engine's own games.
     shown = clocks(corpus, record["models"])
-    read = np.isfinite(turns)
-    priced = read & np.isfinite(shown[:, road])
     on_time = score.dated(corpus)
     before = score.held(corpus, shown)
-    apart = shown.copy()
-    apart[priced, road] = turns[priced]
-    after = score.held(corpus, apart)
-    wide = shown.copy()
-    wide[read, road] = turns[read]
-    everywhere = score.held(corpus, wide)
 
-    def told(games):
+    def fitted_on(mine):
+        """The regime fitted on the games `mine`: its model, and the clocks the standings
+        would show by it, given where the forecaster has a conquest clock and given wherever
+        it reads. Each of its games is read by a fit made without the game's part, every
+        other game by the fit of them all."""
+        parts, whole = fit_parts(corpus, mine, part, weight, HIDDEN, ["domination"], jobs, log)
+        turns = np.full(len(game_of), np.nan)
+        for k, trained in enumerate(parts):
+            sid, left = predicted(corpus, trained["domination"], "domination", (mine & (part == k))[game_of])
+            turns[sid] = left
+        sid, left = predicted(corpus, whole["domination"], "domination", (~mine)[game_of])
+        turns[sid] = left
+        read = np.isfinite(turns)
+        priced = read & np.isfinite(shown[:, road])
+        apart = shown.copy()
+        apart[priced, road] = turns[priced]
+        wide = shown.copy()
+        wide[read, road] = turns[read]
+        return whole["domination"], score.held(corpus, apart), score.held(corpus, wide)
+
+    def told(games, after, everywhere):
         rows = games[game_of]
         arms = {"before": score.measure(on_time, before, rows), "after": score.measure(on_time, after, rows),
                 "everywhere": score.measure(on_time, everywhere, rows)}
-        scores = {"games": int(games.sum()), "won": int((games & won).sum())}
+        scores = {"games": int(games.sum()), "won": int((games & (corpus.victory == road)).sum())}
         for arm, measured in arms.items():
             conquerors, others = measured["roads"]["domination"], measured["losers"].get("domination")
             scores[arm] = dict(brief(measured), conqueror={
@@ -1113,23 +1135,57 @@ def conquest(corpus, record, log, jobs=1):
             f"({gain['soonest_mean']['gain'][0]:+.2f} to {gain['soonest_mean']['gain'][1]:+.2f}); "
             f"given wherever it reads, {scores['everywhere']['winner']:.2f} and {scores['everywhere']['soonest']:.2f}")
 
-    out["held_out"] = told(mine)
-    show("the kinds fitted, each game read without its part", out["held_out"])
-    gain = out["held_out"]["interval"]
-    out["kept"] = bool(gain["winner_mean"]["gain"][0] > 0 and gain["soonest_mean"]["gain"][0] > 0)
+    def closer(scores):
+        gain = scores["interval"]
+        return bool(gain["winner_mean"]["gain"][0] > 0 and gain["soonest_mean"]["gain"][0] > 0)
+
+    # A fit is tried on every kind with the conquests for one, together. A kind is carried
+    # when its own games then read closer on both headline means by the whole interval; one
+    # that does not is left out of the fit that ships, which is made again without it. What
+    # it read as is kept (`trial`): by the fit of every kind tried, and by a fit of its own
+    # games alone.
+    tried = [name for name, entry in kinds.items() if entry["fitted"]]
+    model, after, everywhere = fitted_on(mine)
+    carried = [name for name in tried if closer(told(games_of[name], after, everywhere))]
+    if len(carried) < len(tried):
+        out["trial"] = {}
+        for name in tried:
+            if name in carried:
+                continue
+            _, own_after, own_everywhere = fitted_on(games_of[name])
+            out["trial"][name] = {"together": told(games_of[name], after, everywhere),
+                                  "alone": told(games_of[name], own_after, own_everywhere)}
+            show(f"{name}, by the fit of every kind tried: not carried", out["trial"][name]["together"])
+            show(f"{name}, by a fit of its own games alone", out["trial"][name]["alone"])
+        mine = np.zeros(len(corpus.games), bool)
+        for name in carried:
+            mine |= games_of[name]
+        if mine.any():
+            model, after, everywhere = fitted_on(mine)
+    for name, entry in kinds.items():
+        entry["carried"] = name in carried
+    if not mine.any():
+        return out
+
+    def tell(games):
+        return told(games, after, everywhere)
+
+    out["held_out"] = tell(mine)
+    show("the kinds carried, each game read without its part", out["held_out"])
+    out["kept"] = closer(out["held_out"])
     out["by_kind"] = {}
     for name, games in games_of.items():
         if kinds[name]["only_conquest"] or kinds[name]["won"] or kinds[name]["seats"] <= 3:
-            out["by_kind"][name] = told(games)
-            show(name + ("" if kinds[name]["fitted"] else ", never fitted on"), out["by_kind"][name])
+            out["by_kind"][name] = tell(games)
+            show(name + ("" if kinds[name]["carried"] else ", not in the fit"), out["by_kind"][name])
     out["by_axis"] = {}
     for axis in ("speed", "difficulty", "map"):
         values = np.array([AXES[axis](game) for game in corpus.games])
         out["by_axis"][axis] = {}
         for value in sorted(set(values[mine])):
-            scores = out["by_axis"][axis][value] = told(mine & (values == value))
+            scores = out["by_axis"][axis][value] = tell(mine & (values == value))
             scores["carried"] = bool(scores["games"] >= FEWEST_GAMES
-                                     and scores["after"]["winner"] <= scores["before"]["winner"]
+                                     and no_further(scores["after"]["winner"], scores["before"]["winner"])
                                      and scores["after"]["soonest"] < scores["before"]["soonest"])
             show(f"{axis} {value}" + (": carried" if scores["carried"] else ""), scores)
     # With another road open nobody conquers: what the forecaster's conquest clock is worth
@@ -1157,11 +1213,69 @@ def conquest(corpus, record, log, jobs=1):
         f"{told_open['interval']['soonest_mean']['gain'][1]:+.3f})")
     limits = {game["speed"]: int(game["pace"]) for game in corpus.games}
     rule = out["tables"]
-    rule["seats"] = sorted({entry["seats"] for entry in out["kinds"].values() if entry["fitted"]})
+    rule["seats"] = sorted({entry["seats"] for entry in out["kinds"].values() if entry["carried"]})
     rule["speeds"] = [speed for speed in sorted(limits, key=limits.get)
                       if out["by_axis"]["speed"].get(speed, {}).get("carried")]
     rule["difficulties"] = [level for level in C.LEVELS
                             if out["by_axis"]["difficulty"].get(level, {}).get("carried")]
+    # Games of the kinds carried with one thing of the player's own set (a later start, a
+    # larger map, a turn limit cut short, the Mercy Rule): the fit saw none. Each value's
+    # games are read by the fit as it ships, where the forecaster has a conquest clock: a
+    # value is closer on enough games with the table's soonest clock closer and the
+    # winner's own no further out. The fit speaks for a kind of setting as far as every
+    # value on the way read closer (`reach`, as the fit of the engine's own games is carried
+    # to a setup).
+    seats = np.array([game["players"] for game in corpus.games])
+    alone = np.array([only_conquest(game) for game in corpus.games])
+    set_up = ((corpus.pool == "site") & alone & np.isin(seats, rule["seats"])
+              & (corpus.own_limit | corpus.own_setup))
+    found = [setup_of(game) if on else None for game, on in zip(corpus.games, set_up)]
+    own = out["own_setup"] = {"held_out": {}, "carried": {}, "reads": [], "mercy_rule": False, "at_once": 0}
+    for kind in sorted({one[0] for one in found if one}):
+        closer = {}
+        for value in sorted({one[1] for one in found if one and one[0] == kind}):
+            scores = own["held_out"][f"{kind} {value}"] = tell(np.array([one == (kind, value) for one in found]))
+            closer[value] = scores["closer"] = bool(
+                scores["games"] >= FEWEST_GAMES
+                and no_further(scores["after"]["winner"], scores["before"]["winner"])
+                and scores["after"]["soonest"] < scores["before"]["soonest"])
+            show(f"a setup of the player's own, {kind} {value}" + (": closer" if closer[value] else ""), scores)
+        own["carried"][kind] = reach(kind, closer)
+        log(f"  {kind}: carried {own['carried'][kind]} (played {sorted(closer)})")
+    # Several things set at once, each no further than the fit is carried to it alone: the
+    # games of every combination of kinds played, by how many are set. The fit speaks for as
+    # many at once as every combination of that many, and of every number below it, read
+    # closer.
+    several = [setups_of(game) if on else [] for game, on in zip(corpus.games, set_up)]
+    within = [len(things) > 1 and all(value <= own["carried"].get(kind, 0) for kind, value in things)
+              for things in several]
+    own["together"] = {}
+    for count in sorted({len(things) for things, on in zip(several, within) if on}):
+        told_at = own["together"][str(count)] = {"combinations": {}}
+        names = sorted({" with ".join(sorted(kind for kind, _ in things))
+                        for things, on in zip(several, within) if on and len(things) == count})
+        for name in names:
+            games = np.array([on and len(things) == count
+                              and " with ".join(sorted(kind for kind, _ in things)) == name
+                              for things, on in zip(several, within)])
+            scores = told_at["combinations"][name] = tell(games)
+            scores["closer"] = bool(
+                scores["games"] >= FEWEST_GAMES
+                and no_further(scores["after"]["winner"], scores["before"]["winner"])
+                and scores["after"]["soonest"] < scores["before"]["soonest"])
+            show(f"{count} things of the player's own at once, {name}" + (": closer" if scores["closer"] else ""),
+                 scores)
+        told_at["closer"] = all(scores["closer"] for scores in told_at["combinations"].values())
+    at_once = 1
+    while own["together"].get(str(at_once + 1), {}).get("closer"):
+        at_once += 1
+    own["at_once"] = 0
+    if out["kept"]:
+        own["reads"] = [[kind, value] for kind in BOARD_SETUPS if kind not in WHOLE_SETUPS
+                        for value in range(1, int(own["carried"].get(kind, 0)) + 1)]
+        own["mercy_rule"] = bool(own["carried"].get("mercy_rule"))
+        own["at_once"] = at_once if own["reads"] or own["mercy_rule"] else 0
+    log(f"  things of the player's own at once: {own['at_once']}")
     if out["kept"]:
         rule["published"] = sorted([size, limits[speed], C.LEVELS.index(level)] for size in rule["seats"]
                                    for speed in rule["speeds"] for level in rule["difficulties"])

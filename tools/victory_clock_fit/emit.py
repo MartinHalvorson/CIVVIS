@@ -198,6 +198,22 @@ def rust(record):
               "pub(super) static MERCY_RULE: bool = "
               f"{'true' if record.get('setups', {}).get('mercy_rule', {}).get('carried') else 'false'};",
               ""]
+    carried = record.get("conquest", {}).get("own_setup", {})
+    lines += settings("CONQUEST_READS", carried.get("reads", []),
+                      ["Each thing of the player's own in a game's setup, and how far it is set, that",
+                       "the fit of conquests reads a game only conquest can win by when nothing else",
+                       "is set: games played so, which that fit never saw, read closer by its clock",
+                       "than by the forecaster's, and so did every value on the way."])
+    lines += ["/// Whether the fit of conquests speaks for such a game under the Mercy Rule: games",
+              "/// played so read closer by its clock than by the forecaster's.",
+              "pub(super) static CONQUEST_MERCY_RULE: bool = "
+              f"{'true' if carried.get('mercy_rule') else 'false'};",
+              "",
+              "/// How many things of the player's own at once (the Mercy Rule counted as one)",
+              "/// the fit of conquests speaks for, each set no further than it is carried to",
+              "/// alone: every combination of that many, and of fewer, read closer by its clock.",
+              f"pub(super) static CONQUEST_TOGETHER: usize = {int(carried.get('at_once', 0))};",
+              ""]
     wait = float(record.get("set_up", {}).get("wait_behind", {}).get("turns", 0))
     lines += ["/// In a game that asks more than one victory of its winner, the turns, at the",
               "/// fitted speed, that a road waits behind a seat's soonest for each road ahead of",

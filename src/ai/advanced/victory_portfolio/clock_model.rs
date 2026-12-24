@@ -588,6 +588,35 @@ pub(super) static OWN_SETUPS_AT_EVERY_TABLE: bool = true;
 /// the rule cut short, so it does once games played both ways bore that out.
 pub(super) static MERCY_RULE: bool = true;
 
+/// Each thing of the player's own in a game's setup, and how far it is set, that
+/// the fit of conquests reads a game only conquest can win by when nothing else
+/// is set: games played so, which that fit never saw, read closer by its clock
+/// than by the forecaster's, and so did every value on the way.
+pub(super) static CONQUEST_READS: [(Setting, usize); 13] = [
+    (Setting::MapLarger, 1),
+    (Setting::StartEra, 1),
+    (Setting::StartEra, 2),
+    (Setting::StartEra, 3),
+    (Setting::StartEra, 4),
+    (Setting::StartEra, 5),
+    (Setting::StartEra, 6),
+    (Setting::ShorterTurnLimit, 1),
+    (Setting::ShorterTurnLimit, 2),
+    (Setting::ShorterTurnLimit, 3),
+    (Setting::ShorterTurnLimit, 4),
+    (Setting::ShorterTurnLimit, 5),
+    (Setting::ShorterTurnLimit, 6),
+];
+
+/// Whether the fit of conquests speaks for such a game under the Mercy Rule: games
+/// played so read closer by its clock than by the forecaster's.
+pub(super) static CONQUEST_MERCY_RULE: bool = true;
+
+/// How many things of the player's own at once (the Mercy Rule counted as one)
+/// the fit of conquests speaks for, each set no further than it is carried to
+/// alone: every combination of that many, and of fewer, read closer by its clock.
+pub(super) static CONQUEST_TOGETHER: usize = 4;
+
 /// In a game that asks more than one victory of its winner, the turns, at the
 /// fitted speed, that a road waits behind a seat's soonest for each road ahead of
 /// it the seat has to finish first: the wait that brought the soonest clock

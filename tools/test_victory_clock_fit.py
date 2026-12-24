@@ -1150,9 +1150,21 @@ class RecordTest(unittest.TestCase):
         self.assertEqual(made["fewest_winning_games"], 20)
         self.assertEqual(made["fewest_games"], 40)
         fitted = {name: kind for name, kind in made["kinds"].items() if kind["fitted"]}
-        self.assertEqual(list(fitted), ["seats 2, only conquest"])
+        self.assertEqual(list(fitted), ["seats 2, only conquest", "seats 3, only conquest"])
         for name, kind in made["kinds"].items():
             self.assertEqual(kind["fitted"], kind["only_conquest"] and kind["won"] >= 20, name)
+            self.assertLessEqual(kind["carried"], kind["fitted"], name)
+        # A fit was tried on both kinds together, and a kind is carried by its own games:
+        # the duels are; three majors read closer for the seat that wins and further on the
+        # table's soonest clock, by that fit and by one of their own games alone, and are
+        # left out of the fit that ships.
+        self.assertEqual([name for name, kind in fitted.items() if kind["carried"]], ["seats 2, only conquest"])
+        self.assertEqual(list(made["trial"]), ["seats 3, only conquest"])
+        for arm in ("together", "alone"):
+            tried = made["trial"]["seats 3, only conquest"][arm]
+            self.assertEqual(tried["games"], fitted["seats 3, only conquest"]["games"])
+            self.assertGreater(tried["interval"]["winner_mean"]["gain"][0], 0.0, arm)
+            self.assertLess(tried["interval"]["soonest_mean"]["gain"][1], 0.0, arm)
         duels = fitted["seats 2, only conquest"]
         self.assertGreaterEqual(duels["games"], 600)
         self.assertGreaterEqual(duels["won"], 200)
@@ -1198,12 +1210,60 @@ class RecordTest(unittest.TestCase):
         # The kinds it was not made for, read by it: none closer on both means.
         for name, kind in made["kinds"].items():
             scores = made["by_kind"].get(name)
-            if scores is None or kind["fitted"]:
+            if scores is None or kind["carried"]:
                 continue
             self.assertFalse(scores["after"]["soonest"] < scores["before"]["soonest"]
                              and scores["after"]["winner"] < scores["before"]["winner"], name)
         self.assertGreater(made["by_kind"]["seats 3, only conquest"]["after"]["soonest"],
                            made["by_kind"]["seats 3, only conquest"]["before"]["soonest"])
+        # A duel only conquest can win with one thing of the player's own set, which the fit
+        # never saw: read by it, each value played is closer or not by its own games, and
+        # the fit speaks for a setting as far as every value on the way was closer.
+        own = made["own_setup"]
+        played = {}
+        for name, scores in own["held_out"].items():
+            kind, value = name.rsplit(" ", 1)
+            # No seat that won had a conquest clock where every game ran to its limit: the
+            # winner's own clock is then no number, and no further out.
+            before, after = scores["before"]["winner"], scores["after"]["winner"]
+            further = before is not None and after is not None and after > before
+            closer = (scores["games"] >= 40 and not further
+                      and scores["after"]["soonest"] < scores["before"]["soonest"])
+            self.assertEqual(scores["closer"], closer, name)
+            played.setdefault(kind, {})[int(value)] = closer
+        self.assertEqual(sorted(played), ["map_size_larger", "mercy_rule", "shorter_turn_limit", "start_era"])
+        for kind, closer in played.items():
+            far = 0
+            while closer.get(far + 1):
+                far += 1
+            self.assertEqual(own["carried"][kind], far, kind)
+            self.assertGreaterEqual(len(closer), 1 if kind == "mercy_rule" else 3, kind)
+        self.assertEqual(own["mercy_rule"], own["carried"]["mercy_rule"] == 1)
+        self.assertEqual(own["reads"], [[kind, value] for kind in ("map_size_larger", "start_era", "shorter_turn_limit")
+                                        for value in range(1, own["carried"][kind] + 1)])
+        # Several things set at once, each no further than the fit is carried to it: every
+        # combination of kinds was played, two, three and all four at once, and the fit
+        # speaks for as many at once as every combination of that many, and of fewer, was
+        # closer by the same rule.
+
+        def is_closer(scores):
+            before, after = scores["before"]["winner"], scores["after"]["winner"]
+            further = before is not None and after is not None and after > before
+            return (scores["games"] >= 40 and not further
+                    and scores["after"]["soonest"] < scores["before"]["soonest"])
+
+        together = own["together"]
+        self.assertEqual({count: len(told["combinations"]) for count, told in together.items()},
+                         {"2": 6, "3": 4, "4": 1})
+        for count, told in together.items():
+            for name, scores in told["combinations"].items():
+                self.assertEqual(len(name.split(" with ")), int(count), name)
+                self.assertEqual(scores["closer"], is_closer(scores), name)
+            self.assertEqual(told["closer"], all(scores["closer"] for scores in told["combinations"].values()))
+        at_once = 1
+        while together.get(str(at_once + 1), {}).get("closer"):
+            at_once += 1
+        self.assertEqual(own["at_once"], at_once)
         # With another road open the forecaster's conquest clock is on few readings and the
         # table reads the same with none at all: nothing is to be had from the road there.
         elsewhere = made["another_road_open"]
@@ -1227,6 +1287,9 @@ class RecordTest(unittest.TestCase):
         with open(READINGS) as handle:
             source = handle.read()
         self.assertIn("Self::Conquest => &CONQUEST_TABLES,", source)
+        self.assertIn("own.len() + usize::from(mercy) <= CONQUEST_TOGETHER", source)
+        self.assertIn("&& own.iter().all(|thing| CONQUEST_READS.contains(thing))", source)
+        self.assertIn("&& (!mercy || CONQUEST_MERCY_RULE)", source)
         self.assertIn("forecast.target == VictoryTarget::Domination", source)
 
     def test_two_things_that_read_no_closer_together_are_kept_apart(self):
@@ -2081,10 +2144,12 @@ class FitTest(unittest.TestCase):
         self.assertEqual([fit.only_conquest(one) for one in games.games], [True] * 7 + [False, True])
         kinds, games_of, mine = fit.conquest_kinds(games)
         self.assertEqual(kinds, {
-            "seats 2, only conquest": {"seats": 2, "only_conquest": True, "games": 7, "won": 6, "fitted": False},
+            "seats 2, only conquest": {"seats": 2, "only_conquest": True, "games": 7, "won": 6,
+                                       "fitted": False, "carried": False},
             "seats 2, another road open": {"seats": 2, "only_conquest": False, "games": 1, "won": 1,
-                                           "fitted": False},
-            "seats 3, only conquest": {"seats": 3, "only_conquest": True, "games": 1, "won": 0, "fitted": False},
+                                           "fitted": False, "carried": False},
+            "seats 3, only conquest": {"seats": 3, "only_conquest": True, "games": 1, "won": 0,
+                                       "fitted": False, "carried": False},
         })
         self.assertFalse(mine.any())
         self.assertEqual(list(games_of["seats 2, another road open"]), [False] * 7 + [True, False])
@@ -2110,6 +2175,21 @@ class FitTest(unittest.TestCase):
         finally:
             fit.FEWEST_WINNING_GAMES = fewest
         self.assertFalse(kinds["seats 2, another road open"]["fitted"])
+
+    def test_a_mean_with_nothing_to_average_is_no_further_out(self):
+        """A setting is carried when the soonest clock is closer and the winner's own no
+        further out. Where every game ran to its turn limit no seat won by conquest, the
+        winner's own clock has nothing to average, and nothing is further out."""
+        import fit
+        nothing = float("nan")
+        self.assertTrue(fit.no_further(3.0, 3.0))
+        self.assertTrue(fit.no_further(2.5, 3.0))
+        self.assertFalse(fit.no_further(3.5, 3.0))
+        self.assertTrue(fit.no_further(nothing, nothing))
+        # How far a setting is carried: as far as every value on the way read closer.
+        self.assertEqual(fit.reach("start_era", {1: True, 2: True, 3: False, 4: True}), 2)
+        self.assertEqual(fit.reach("mercy_rule", {1: True}), 1)
+        self.assertEqual(fit.reach("mercy_rule", {1: False}), 0)
 
     def test_the_fits_of_a_study_are_the_same_made_one_at_a_time_or_together(self):
         import fit
