@@ -5640,9 +5640,63 @@ function planetSoftFewTiles(map, {basis:{out}, sheet}) {
   for (let cell = 0; cell < map.cells.length && known < enough; cell++) if (dot3(map.cells[cell].center, out) > behind && TMAP.get(map.cellKeys[cell])) known++;
   return !(map.soft.drawn = known >= enough);
 }
+// A pixel is some forty steps of arithmetic, and vector instructions take four
+// channels or four pixels a step: `planetSoftFill` below, built from
+// tools/globe_fill.rs by tools/globe_fill.py. It reads only its own memory, so
+// what it reads is kept there from the start (`planetSoftRoom`), and nothing
+// large is copied for a picture. A browser without them fills in JavaScript.
+const PLANET_SOFT_FILL_OF = "d97c69201212d7ea", PLANET_SOFT_FILL =
+  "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";
+// Arrays by the name they have on an object, `make(object, name, ...)`, in the
+// fill's memory where there is one. That grows for a large window or a close
+// look, and cannot shrink: once three quarters of it are empty what is left moves
+// to a new one. Either way arrays move only as one is made, and a view that was
+// kept from before is stale: they are read off their objects.
+const PLANET_SOFT_SPARE = 1 << 25;
+function planetSoftRoom() {
+  let parts = [], module = null, fill = null, memory = null, base = 0;
+  const open = () => { let start; ({fill, memory, __heap_base:start} = new WebAssembly.Instance(module, {}).exports); base = start.value + 15 & ~15; };
+  const look = part => part.owner[part.name] = new part.Type(memory.buffer, part.at, part.length);
+  const grown = end => end > memory.buffer.byteLength && memory.grow(end - memory.buffer.byteLength + 65535 >> 16) > 0;
+  const move = () => {
+    const from = memory.buffer; open(); let at = base;
+    grown(parts.reduce((end, part) => end + part.bytes, base));
+    for (const part of parts) {
+      const bytes = part.length * part.Type.BYTES_PER_ELEMENT;
+      new Uint8Array(memory.buffer, at, bytes).set(new Uint8Array(from, part.at, bytes));
+      part.at = at; at += part.bytes; look(part);
+    }
+  };
+  try { module = new WebAssembly.Module(Uint8Array.from(atob(PLANET_SOFT_FILL), code => code.charCodeAt(0))); open(); } catch (_) { fill = null; }
+  const room = {
+    get fill() { return fill; },
+    drop(owner, name) { parts = parts.filter(part => part.owner !== owner || name !== undefined && part.name !== name); },
+    make(owner, name, Type, length) {
+      room.drop(owner, name);
+      // The first gap it fits, and sixteen bytes that four pixels at a time may read past its end.
+      const bytes = length * Type.BYTES_PER_ELEMENT + 31 & ~15; let at = base, next = 0;
+      try {
+        if (fill && memory.buffer.byteLength > 4 * parts.reduce((all, part) => all + part.bytes, bytes) + PLANET_SOFT_SPARE) move();
+        at = base;
+        while (next < parts.length && parts[next].at - at < bytes) { at = parts[next].at + parts[next].bytes; next++; }
+        if (fill && grown(at + bytes)) parts.forEach(look);
+      } catch (_) { fill = null; }   // Out of memory: what there is stays where it is, and JavaScript reads it there.
+      if (!fill) return owner[name] = new Type(length);
+      const part = {owner, name, Type, length, at, bytes};
+      parts.splice(next, 0, part);
+      return look(part).fill(0);
+    },
+  };
+  room.make(room, "frame", Int32Array, 64);
+  return room;
+}
 function planetSoftGl() {
-  const bound = {}, skip = {x:0, y:0}, none = () => {};
-  const made = (width, height) => ({width, height, inks:[0, 1, 2].map(level => new Uint32Array((width >> level) * (height >> level)))});
+  const bound = {}, skip = {x:0, y:0}, none = () => {}, room = planetSoftRoom();
+  const made = (width, height) => {
+    const face = {width, height, inks:[]};
+    for (let level = 0; level < 3; level++) room.make(face.inks, level, Uint32Array, (width >> level) * (height >> level));
+    return face;
+  };
   // A canvas's pixels, their colour multiplied by how opaque they are.
   const put = (to, x, y, width, height, canvas) => {
     const from = new Uint32Array(canvas.getContext("2d").getImageData(skip.x, skip.y, width, height).data.buffer), [ink] = to.inks;
@@ -5668,14 +5722,16 @@ function planetSoftGl() {
   };
   const gl = {
     TEXTURE_2D:1, TEXTURE_CUBE_MAP:2, ARRAY_BUFFER:3, UNPACK_SKIP_PIXELS:4, UNPACK_SKIP_ROWS:5, TEXTURE_CUBE_MAP_POSITIVE_X:16,
-    createTexture:() => ({faces:[]}), deleteTexture:texture => { if (texture) texture.faces = []; },
+    room, createTexture:() => ({faces:[]}),
+    deleteTexture:texture => { if (!texture) return; for (const face of texture.faces) if (face) room.drop(face.inks); texture.faces = []; },
     bindTexture(target, texture) { bound[target] = texture; },
     pixelStorei(name, value) { if (name === gl.UNPACK_SKIP_PIXELS) skip.x = value; else if (name === gl.UNPACK_SKIP_ROWS) skip.y = value; },
     texImage2D(target, level, format, ...rest) {
       const canvas = rest.length === 3 ? rest[2] : null, width = canvas ? canvas.width : rest[0], height = canvas ? canvas.height : rest[1];
-      const face = made(width, height);
+      const {faces} = bound[target < 16 ? target : gl.TEXTURE_CUBE_MAP], at = target < 16 ? 0 : target - 16;
+      if (faces[at]) room.drop(faces[at].inks);
+      const face = faces[at] = made(width, height);
       if (canvas) put(face, 0, 0, width, height, canvas);
-      if (target < 16) bound[target].faces[0] = face; else bound[gl.TEXTURE_CUBE_MAP].faces[target - 16] = face;
     },
     texSubImage2D(target, level, x, y, ...rest) {
       const canvas = rest.at(-1), sized = rest.length === 5, face = target < 16 ? bound[target].faces[0] : bound[gl.TEXTURE_CUBE_MAP].faces[target - 16];
@@ -5691,7 +5747,7 @@ function planetSoftGpu() {
   for (let face = 0; face < 6; face++) gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   return {soft:true, canvas:null, gl, width:0, height:0, maxWidth:Infinity, maxHeight:Infinity, lost:false, overlay:null,
-          map:planetGpuMapHolds({soft:{ids:[], size:0, planet:null, stage:null}, lines, marks, staticBuffer:gl.createBuffer(), dynamicBuffer:gl.createBuffer(),
+          map:planetGpuMapHolds({soft:{ids:[], size:0, planet:null, stage:null, room:gl.room}, lines, marks, staticBuffer:gl.createBuffer(), dynamicBuffer:gl.createBuffer(),
                                  maxTexture:2048, maxCube:PLANET_SOFT_FACE_MAX, maxClose:0})};
 }
 const PLANET_SOFT_NO_IDS = new Uint16Array(0);
@@ -5727,19 +5783,25 @@ function planetSoftColumn(size) {
 // same for as long as the globe turns in one place. On a chart a pixel's
 // distance from the middle is an angle.
 function planetSoftStage(gpu, frame) {
-  const held = gpu.map.soft.stage, {width, height} = gpu, chart = frame.sheet != null;
+  const {soft} = gpu.map, {room} = soft, held = soft.stage, {width, height} = gpu, chart = frame.sheet != null;
   if (held && held.width === width && held.height === height && held.dpr === DPR && held.radius === frame.radius &&
       held.centerX === frame.centerX && held.centerY === frame.centerY && held.sheet === frame.sheet) return held;
   const R = frame.radius * DPR, X = frame.centerX * DPR, Y = frame.centerY * DPR;
   const reach = chart ? Math.acos(Math.max(-1, frame.sheet)) * R : R + .5;
   const top = Math.max(0, Math.floor(Y - reach)), bottom = Math.min(height, Math.ceil(Y + reach)), rows = Math.max(0, bottom - top);
-  const from = new Int32Array(rows), to = new Int32Array(rows), start = new Int32Array(rows + 1);
+  if (held) room.drop(held);
+  const stage = {}, start = new Int32Array(rows + 1), sized = !(soft.out && held && held.width === width && held.height === height);
+  room.make(stage, "from", Int32Array, rows); room.make(stage, "to", Int32Array, rows);
+  if (sized) room.make(soft, "out", Uint32Array, width * height);
+  let {from, to} = stage;
   for (let row = 0; row < rows; row++) {
     const v = top + row + .5 - Y, half = Math.sqrt(Math.max(0, reach * reach - v * v));
     from[row] = Math.min(width, Math.max(0, Math.ceil(X - half - .5))); to[row] = Math.max(from[row], Math.min(width, Math.ceil(X + half - .5)));
     start[row + 1] = start[row] + to[row] - from[row];
   }
-  const count = start[rows], toward = new Float32Array(count), spread = chart ? new Float32Array(count) : null, rim = [];
+  const count = start[rows], rim = [];
+  stage.spread = null; room.make(stage, "toward", Float32Array, count); if (chart) room.make(stage, "spread", Float32Array, count);
+  const {toward, spread} = stage; ({from, to} = stage);
   for (let row = 0, at = 0; row < rows; row++) {
     const v = (top + row + .5 - Y) / R;
     for (let x = from[row]; x < to[row]; x++, at++) {
@@ -5751,14 +5813,13 @@ function planetSoftStage(gpu, frame) {
   }
   let left = width, right = 0;
   for (let row = 0; row < rows; row++) if (to[row] > from[row]) { left = Math.min(left, from[row]); right = Math.max(right, to[row]); }
-  const image = held && held.width === width && held.height === height ? held.image : new ImageData(width, height);
-  return gpu.map.soft.stage = {width, height, dpr:DPR, radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, sheet:frame.sheet, R, X, Y,
-    top, rows, from, to, start, toward, spread, rim, left, right, image, out:new Uint32Array(image.data.buffer), ocean:null, fresh:true};
+  return soft.stage = Object.assign(stage, {width, height, dpr:DPR, radius:frame.radius, centerX:frame.centerX, centerY:frame.centerY, sheet:frame.sheet, R, X, Y,
+    top, rows, rim, left, right, ocean:null, ink:null, fresh:true});
 }
 // The bare sphere under tiles nobody has seen: the canvas's own gradient, one
 // look for every four pixels each way.
-function planetSoftOcean(stage, frame) {
-  if (stage.ocean?.spectator === frame.spectator) return stage.ocean.ink;
+function planetSoftOcean(stage, frame, room) {
+  if (stage.ocean?.spectator === frame.spectator) return stage.ink;
   const canvas = document.createElement("canvas"), g = canvas.getContext("2d", {willReadFrequently:true});
   const wide = Math.max(1, stage.right - stage.left + 3 >> 2), tall = Math.max(1, stage.rows + 3 >> 2);
   const r = frame.sheet != null ? planetStageReach(frame.centerX, frame.centerY) * DPR : stage.R, x = stage.X - stage.left, y = stage.Y - stage.top;
@@ -5766,14 +5827,15 @@ function planetSoftOcean(stage, frame) {
   const wash = g.createRadialGradient(x - r * .32, y - r * .36, r * .05, x, y, r);
   (frame.spectator ? ["#46679f", "#14315e", "#091a3a", "#020714"] : PARCH_SPHERE).forEach((stop, index) => wash.addColorStop([0, .52, .88, 1][index], stop));
   g.fillStyle = wash; g.fillRect(0, 0, 4 * wide, 4 * tall);
-  return (stage.ocean = {spectator:frame.spectator, ink:new Uint32Array(g.getImageData(0, 0, wide, tall).data.buffer)}).ink;
+  stage.ocean = {spectator:frame.spectator}; room.make(stage, "ink", Uint32Array, wide * tall).set(new Uint32Array(g.getImageData(0, 0, wide, tall).data.buffer));
+  return stage.ink;
 }
 // What the vertex shader works out for a tile: its colour as it is lit, the
 // tint a lens lays over it, and where in the sheet its mark is from.
 function planetSoftCells(map, frame, marks) {
   const count = map.cells.length, soft = map.soft;
-  if (soft.colour?.length !== count) Object.assign(soft, {colour:new Uint32Array(count), kind:new Uint8Array(count), tint:new Uint32Array(count), tinted:new Int32Array(count),
-    markX:new Float32Array(count), markY:new Float32Array(count), markStep:new Float32Array(count), slotX:new Int32Array(count), slotY:new Int32Array(count)});
+  if (soft.colour?.length !== count) for (const [name, Type] of [["colour", Uint32Array], ["kind", Uint8Array], ["tint", Uint32Array], ["tinted", Int32Array], ["markX", Float32Array],
+    ["markY", Float32Array], ["markStep", Float32Array], ["slotX", Int32Array], ["slotY", Int32Array]]) soft.room.make(soft, name, Type, count);
   const {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft, at = map.staticBuffer.data, ground = map.instances.data;
   const {basis:{out, right, up}, radius, centerX, centerY} = frame, chart = frame.sheet != null, behind = frame.sheet ?? -.03;
   const slot = marks ? marks.slot : 0, texels = marks ? slot / (2 * PLANET_GPU_MAP_MARK_HALF) : 0, ringX = new Float64Array(6), ringY = new Float64Array(6);
@@ -5815,7 +5877,7 @@ function planetSoftCells(map, frame, marks) {
 // The fragment shader, a pixel at a time. Colours are multiplied two channels
 // at a time, in 256ths.
 function planetSoftFill(stage, ocean, basis, size, faces, ids, soft, slot, sheet) {
-  const {width, top, rows, from, to, toward, spread, out, R, X, Y, left, right} = stage, oceans = right - left + 3 >> 2, {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft;
+  const {width, top, rows, from, to, toward, spread, R, X, Y, left, right} = stage, {out} = soft, oceans = right - left + 3 >> 2, {colour, kind, tint, tinted, markX, markY, markStep, slotX, slotY} = soft;
   const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS;
   const column = soft.column, inks = [0, 1, 2].map(level => faces.map(face => face.inks[level])), slots = [0, 1, 2].map(level => (slot >> level) - 2);
   let at = 0;
@@ -5875,24 +5937,41 @@ function planetSoftFill(stage, ocean, basis, size, faces, ids, soft, slot, sheet
     }
   }
 }
+// The same by tools/globe_fill.rs, or false where something it reads is not in its
+// memory. The words are the fields of its `Frame`, in their order.
+function planetSoftFillFast(stage, ocean, basis, size, faces, ids, soft, slot, sheet) {
+  const {fill, frame:words} = soft.room, {buffer} = words; let whole = Boolean(fill);
+  const at = array => { if (!array?.length) return 0; if (array.buffer !== buffer) whole = false; return array.byteOffset; };
+  words.set([soft.out, stage.toward, stage.spread, ocean, stage.from, stage.to, soft.colour, soft.kind, soft.tint, soft.tinted, soft.markX, soft.markY, soft.markStep, soft.slotX, soft.slotY,
+    ...ids, ...[0, 1, 2].flatMap(level => faces.map(face => face.inks[level])), ...[0, 1, 2].map(level => sheet?.inks[level]), soft.column].map(at));
+  words.set([stage.width, stage.top, stage.rows, stage.left, stage.right - stage.left + 3 >> 2, size, slot, sheet?.width || 0], 43);
+  new Float32Array(buffer, words.byteOffset, 64).set([PLANET_SOFT_STEPS, stage.R, stage.X, stage.Y, ...basis.out, ...basis.right, ...basis.up], 51);
+  if (whole) fill(words.byteOffset);
+  return whole;
+}
 function planetSoftDraw(gpu, frame) {
-  const {map} = gpu, {soft, bake} = map, size = bake.faceSize, stage = planetSoftStage(gpu, frame);
+  const {map} = gpu, {soft, bake} = map, {room} = soft, size = bake.faceSize, stage = planetSoftStage(gpu, frame);
   if (soft.size !== size || soft.planet !== map.planet) {
-    Object.assign(soft, {size, planet:map.planet, ids:[], column:planetSoftColumn(size)});
+    room.drop(soft.ids); Object.assign(soft, {size, planet:map.planet, ids:[]});
+    const column = planetSoftColumn(size); room.make(soft, "column", Uint16Array, column.length).set(column);
   }
   for (const square of planetGpuMapSquares(size))
-    if (!soft.ids[square.face] && planetGpuMapSquareShows(square, frame)) soft.ids[square.face] = planetSoftFaceIds(map, bake, square.face);
-  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null, ids = [0, 1, 2, 3, 4, 5].map(face => soft.ids[face] || PLANET_SOFT_NO_IDS);
-  planetSoftCells(map, frame, marks);
-  if (stage.fresh) stage.out.fill(0xff000000);
-  planetSoftFill(stage, planetSoftOcean(stage, frame), frame.basis, size, map.lines.faces, ids, soft, marks ? marks.slot : 0, map.marks.faces[0]);
+    if (!soft.ids[square.face] && planetGpuMapSquareShows(square, frame)) room.make(soft.ids, square.face, Uint16Array, size * size).set(planetSoftFaceIds(map, bake, square.face));
+  const marks = frame.scale > PLANET_STRATEGIC_DETAIL_SCALE ? map.marks_ : null;
+  planetSoftCells(map, frame, marks); planetSoftOcean(stage, frame, room);
+  if (stage.fresh) soft.out.fill(0xff000000);
+  // From here nothing makes room, and what is read off them now stays.
+  const ids = [0, 1, 2, 3, 4, 5].map(face => soft.ids[face] || PLANET_SOFT_NO_IDS);
+  const asked = [stage, stage.ink, frame.basis, size, map.lines.faces, ids, soft, marks ? marks.slot : 0, map.marks.faces[0]];
+  if (!planetSoftFillFast(...asked)) planetSoftFill(...asked);
   // The globe's edge fades into the black behind it over a pixel.
-  const {out, rim} = stage;
+  const {out} = soft, {rim, width, height} = stage;
   for (let at = 0; at < rim.length; at += 2) {
     const c = out[rim[at]], part = rim[at + 1];
     out[rim[at]] = -16777216 | Math.imul(c & 0xff00ff, part) >>> 8 & 0xff00ff | (Math.imul(c >>> 8 & 255, part) >>> 8) << 8;
   }
-  soft.image = stage.image;
+  if (soft.image?.data.buffer !== out.buffer || soft.image.data.byteOffset !== out.byteOffset || soft.image.width !== width || soft.image.height !== height)
+    soft.image = new ImageData(new Uint8ClampedArray(out.buffer, out.byteOffset, out.byteLength), width, height);
   stage.fresh = false;
 }
 // ---- Zoomed in, only the squares on the stage are kept --------------------
