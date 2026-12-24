@@ -20458,7 +20458,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local asked = peaceAsked[subject];
 		-- The seat's own process paces its asks (`HostPeaceRetries` in
-		-- civvis_orders.rs: five turns, two in a quiet war), so here the window
+		-- civvis_orders.rs: two turns, five for a city-state), so here the window
 		-- is only the floor under it. A hotseat keeps the full window.
 		local window = cfg.PeaceRetryTurns or 5;
 		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then

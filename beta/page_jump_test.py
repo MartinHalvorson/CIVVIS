@@ -40,18 +40,15 @@ import http.server
 import json
 import pathlib
 import re
-import shutil
-import subprocess
 import sys
 import threading
 import time
 import unittest
-import urllib.request
 
 BETA = pathlib.Path(__file__).resolve().parent
 sys.path.insert(0, str(BETA))
 import minify_html  # noqa: E402
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether  # noqa: E402
+from headless import Chrome, chrome_installed  # noqa: E402
 
 # Every data-driven page whose sections are filled and shown by footer scripts.
 PAGES = {
@@ -146,31 +143,15 @@ class Half(http.server.BaseHTTPRequestHandler):
 
 class InABrowser(unittest.TestCase):
     def test_half_a_page_shows_its_introduction_and_the_rest_moves_nothing(self):
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             self.skipTest("no Chrome on this machine to open the pages in")
         site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), Half)
         threading.Thread(target=site.serve_forever, daemon=True).start()
         self.addCleanup(site.server_close)
         self.addCleanup(site.shutdown)
-        profile, port = fresh_profile("civvis-page-jump-"), free_port()
-        self.addCleanup(shutil.rmtree, profile, ignore_errors=True)
-        browser = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1280,900", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(browser)
-        self.addCleanup(browser.wait)
-        self.addCleanup(browser.terminate)
-        target, deadline = None, time.time() + 60
-        while target is None and time.time() < deadline:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((one for one in json.load(answer) if one.get("type") == "page"), None)
-            except OSError:
-                time.sleep(0.2)
-        self.assertIsNotNone(target, "Chrome never offered a debuggable page within 60s")
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        chrome = Chrome("page-jump", "--disable-gpu", "--window-size=1280,900")
+        self.addCleanup(chrome.close)
+        dev = chrome.dev
         dev.call("Page.enable")
         dev.call("Runtime.enable")
         dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": (

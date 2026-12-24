@@ -12,6 +12,7 @@
 
 use super::*;
 
+mod errands;
 mod gifts;
 mod great_library;
 #[cfg(test)]
@@ -78,6 +79,7 @@ impl GpActivationReqs {
             }
             match (s.len(), s.as_bytes()[0]) {
                 (17, b'w') if s == "wonder_production" => reqs.flags |= GP_REQ_WONDER_PROD,
+                (15, b'w') if s == "wonder_purchase" => reqs.flags |= GP_REQ_WONDER_PROD,
                 (14, b'c') if s == "campus_tourism" => reqs.flags |= GP_REQ_CAMPUS_TOURISM,
                 (23, b'i') if s == "industrial_zone_tourism" => reqs.flags |= GP_REQ_IZ_TOURISM,
                 (11, b'f') if s == "free_trader" => reqs.flags |= GP_REQ_TRADE_CITY,
@@ -581,7 +583,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 18] = [
+const LASTING_EFFECTS: [(&str, &str); 22] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -611,12 +613,22 @@ const LASTING_EFFECTS: [(&str, &str); 18] = [
     ("factories_production", "great_person:factory_production"),
     ("coal_per_turn", "great_person:coal_per_turn"),
     (
-        "military_unit_production_pct",
-        "great_person:military_unit_production_pct",
-    ),
-    (
         "naval_raider_production_pct",
         "great_person:naval_raider_production_pct",
+    ),
+    (
+        "industrial_zone_culture_bomb",
+        "great_person:industrial_zone_culture_bomb",
+    ),
+    (
+        "land_flanking_bonus_pct",
+        "great_person:land_flanking_bonus_pct",
+    ),
+    ("naval_ocean_access", "great_person:naval_ocean_access"),
+    ("naval_sight", "great_person:naval_sight"),
+    (
+        "naval_combat_strength",
+        "great_person:naval_combat_strength",
     ),
     (
         "war_weariness_reduction_pct",
@@ -1704,6 +1716,7 @@ impl Game {
         if self.players[pid].is_minor {
             return;
         }
+        self.send_waiting_great_people(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -1836,7 +1849,11 @@ impl Game {
         // Where a person with gifts may retire is written with the gifts and
         // replaces the class-wide Campus and Industrial Zone rules.
         let gifts = spec.gifts.as_deref().filter(|_| !live_named_offer);
-        if let Some(district) = gifts.and_then(|gifts| gifts.district) {
+        // One who can wait for a district is recruited without it.
+        if let Some(district) = gifts
+            .filter(|gifts| gifts.errand.is_none())
+            .and_then(|gifts| gifts.district)
+        {
             if !self.has_great_person_district(pid, district) {
                 return Err(GpActivationBlocker::NeedsDistrict(district));
             }
@@ -2055,7 +2072,7 @@ impl Game {
         }
         self.retire_great_person(id.clone(), kind);
         self.note(pid, "People", format!("recruited {}", spec.name), None);
-        self.players[pid].great_people.push(id);
+        self.players[pid].great_people.push(id.clone());
         *self.players[pid]
             .gp_claimed
             .entry(kind.to_string())
@@ -2082,8 +2099,7 @@ impl Game {
                 0
             };
         for _ in 0..activations {
-            self.named_great_person_effect(pid, &spec);
-            self.vatican_great_person_pressure(pid);
+            self.use_great_person(pid, &id, &spec);
         }
         self.apply_great_person_district_effects(pid);
         self.rivals_learn_of_great_person(pid, kind);
@@ -2306,6 +2322,9 @@ impl Game {
                 }
             }
         }
+        if spec.effects.contains_key("wonder_purchase") {
+            self.buy_wonder_production(pid);
+        }
         if let Some(amount) = spec.effects.get("wonder_production") {
             let target = self
                 .player_city_ids(pid)
@@ -2365,6 +2384,34 @@ impl Game {
         {
             self.great_person_effect(pid, &spec.kind);
         }
+    }
+
+    /// Shah Jahan, `EFFECT_PURCHASE_PRODUCTION_IN_CITY`: Production toward the
+    /// Wonder under construction at 2 Gold each, no more than it needs or the
+    /// treasury pays for.
+    fn buy_wonder_production(&mut self, pid: usize) {
+        const GOLD_EACH: f64 = 2.0;
+        let target = self
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|city| {
+                let item = self.cities[&city].queue.first()?;
+                matches!(item, Item::Wonder { .. }).then(|| {
+                    let left =
+                        self.item_cost_for_city(pid, city, item) - self.cities[&city].production;
+                    (left, city)
+                })
+            })
+            .max_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then(b_id.cmp(a_id)));
+        let Some((left, city)) = target else {
+            return;
+        };
+        let bought = left
+            .min(self.players[pid].gold / GOLD_EACH)
+            .floor()
+            .max(0.0);
+        self.players[pid].gold -= bought * GOLD_EACH;
+        self.cities.get_mut(&city).unwrap().production += bought;
     }
 
     fn great_person_trade_city(&self, pid: usize, kind: &str) -> Option<u32> {
@@ -2597,6 +2644,12 @@ impl Game {
         if !self.owns_civ_unique(city.owner, "Scotland") {
             return 0.0;
         }
+        self.happiness_scale(city)
+    }
+
+    /// Civ VI's bonuses for a happy city are twice as large in an ecstatic
+    /// one, and there are none below.
+    pub(super) fn happiness_scale(&self, city: &City) -> f64 {
         match self.city_happiness(city) {
             "ecstatic" => 2.0,
             "happy" => 1.0,
