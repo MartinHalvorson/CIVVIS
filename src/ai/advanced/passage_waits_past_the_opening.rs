@@ -35,6 +35,9 @@
 //! `racer-chart-buys-the-passage` waives the military clause (not the
 //! opening) while `denial-charts-the-racer` hunts a Science racer whose
 //! cities we have not all seen; see `advanced/racer_chart_buys_the_passage.rs`.
+//! `religion-seat-buys-the-passage` waives it for a rival whose cities a
+//! Religion seat knows too few of; see
+//! `advanced/religion_seat_buys_the_passage.rs`.
 use super::city_state_harvest::harvest_floor;
 use super::AdvancedAi;
 use crate::game::{Game, QuickDeal};
@@ -100,6 +103,11 @@ impl AdvancedAi {
         // `racer-chart-buys-the-passage`: the military clause is waived while
         // `denial-charts-the-racer` hunts a racer whose cities are unseen.
         if self.racer_chart_waiver(g, pid).is_some() {
+            return None;
+        }
+        // `religion-seat-buys-the-passage`: and for a rival whose cities a
+        // Religion seat knows too few of to convert.
+        if self.religion_chart_wants_passage(g, pid, partner) {
             return None;
         }
         Some(hold)
