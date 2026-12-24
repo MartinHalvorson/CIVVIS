@@ -22,6 +22,7 @@ use crate::game::adjacency::PlotAdjacencies;
 use crate::game::{LoyaltyEmpireCtx, SpeculativeLoyaltyBounds};
 use crate::shared_sort::SharedSort;
 
+mod frontier;
 #[cfg(test)]
 mod scan_tests;
 
@@ -2694,6 +2695,11 @@ impl AdvancedAi {
                         ) <= SETTLER_STEP_RISK_LIMIT
                 })
             });
+        }
+        // Price a new border only after the walk, founding and safety checks.
+        // Both the one-turn pick and the longer route see the same comparison.
+        if self.settler_walks_to_the_better_site {
+            frontier::price_new_border(g, pid, &mut candidates);
         }
         // The one-turn routed branch: the candidate value already carries
         // the gene's walk price, so it is not charged again here.
