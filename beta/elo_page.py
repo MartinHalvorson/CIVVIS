@@ -236,13 +236,13 @@ import datetime
 import functools
 import json
 import math
-import os
 import pathlib
 import re
 import statistics
 import subprocess
 import sys
 
+import fill_cache
 import home_rankings as ranks
 import page_slot
 import research_page
@@ -2066,27 +2066,6 @@ def for_page(data: dict | None, page: str) -> dict | None:
     return out or data
 
 
-def _cached_record(source: pathlib.Path) -> dict | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "elo_page.json"
-        if cache_path.is_file():
-            try:
-                return json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        data = record(source)
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-        return data
-    return record(source)
-
-
 #: The site's one Elo table: its rules, markup and script, and the line of a
 #: page each of them takes the place of.
 TABLE_PARTS = {
@@ -2136,7 +2115,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)
         return 0
-    data = _cached_record(pathlib.Path(argv[1]))
+    data = fill_cache.kept(fill_cache.place("elo_page"), lambda: record(pathlib.Path(argv[1])))
     filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"elo_page: {page} has no elo slot; left as it is", file=sys.stderr)

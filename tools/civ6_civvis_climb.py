@@ -82,6 +82,7 @@ from civ6_control import (game_speed, gamelock, host_health, install, launcher, 
                           live_pause, macos_input, macos_window, popup_clear,
                           restart_handoff)
 import civ6_env as env  # noqa: E402
+import civ6_switches  # noqa: E402
 from civ6_env import pid_alive as process_running  # noqa: E402
 import computer_control as desktop_control  # noqa: E402
 # The objective list is not restated here. This launcher's `--victory` is
@@ -2451,20 +2452,7 @@ def play_command(args, tag: str, orders_db: Path, orders_bin: Path,
            if getattr(args, "restart_below_leader_ratio", None) is not None else [])
         + (["--no-peace-deterrence"] if args.no_peace_deterrence else [])
         + DEAL_SESSION_FLAGS.get(getattr(args, "deal_sessions", None) or "off", [])
-        + (["--deal-ask-on-tick"] if getattr(args, "deal_ask_on_tick", False) else [])
-        + (["--deal-counter-refuse"] if getattr(args, "deal_counter_refuse", False) else [])
-        + (["--luxury-quote-proposals"] if getattr(args, "luxury_quote_proposals", False) else [])
-        + (["--unanswered-proposal-withdraw"]
-           if getattr(args, "unanswered_proposal_withdraw", False) else [])
-        + (["--dv-join-winner"] if getattr(args, "dv_join_winner", False) else [])
-        + (["--wc-join-plurality"] if getattr(args, "wc_join_plurality", False) else [])
-        + (["--wc-join-cast"] if getattr(args, "wc_join_cast", False) else [])
-        + (["--dv-join-cast"] if getattr(args, "dv_join_cast", False) else [])
-        + (["--wc-carry-tie"] if getattr(args, "wc_carry_tie", False) else [])
-        + (["--wc-carry-offered"] if getattr(args, "wc_carry_offered", False) else [])
-        + (["--wc-join-competitions"] if getattr(args, "wc_join_competitions", False) else [])
-        + (["--dv-claim-cast"] if getattr(args, "dv_claim_cast", False) else [])
-        + (["--wc-military-edge"] if getattr(args, "wc_military_edge", False) else [])
+        + civ6_switches.words(args)
         + [word for player, last_turn in sorted((quarantine or {}).items())
            for word in ("--deal-session-quarantine", f"{player}:{last_turn}")]
         + [word for player, last_turn in sorted((peace_hold or {}).items())
@@ -3210,8 +3198,8 @@ def deal_sessions_mode(requested: str | None, environ=None, path: Path | None = 
     return value
 
 
-#: Policy-file and environment values that turn an opt-in deal switch on.
-DEAL_ASK_ON_TICK_ON = ("1", "true", "yes", "on")
+#: Policy-file and environment values that turn an opt-in switch on.
+SWITCH_ON = ("1", "true", "yes", "on")
 
 
 def policy_switch(key: str, requested: bool | None, environ=None,
@@ -3222,215 +3210,7 @@ def policy_switch(key: str, requested: bool | None, environ=None,
     `deploy/live-policy.txt` (`policy_value`); else off."""
     if requested is not None:
         return bool(requested)
-    return policy_value(key, environ, path, tree).lower() in DEAL_ASK_ON_TICK_ON
-
-
-def deal_ask_on_tick_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether a game's peace and alliance questions go out on the next tick
-    (`civ6_play.py --deal-ask-on-tick`, `CivvisTrade.askDeferred`).
-
-    `--deal-ask-on-tick` / `--no-deal-ask-on-tick`, else
-    `CIVVIS_DEAL_ASK_ON_TICK` (see `policy_switch`). Opt-in: whether asking
-    from the tick saves the rival's counter (the hang behind every
-    `counter_not_sent`) is what turning it on measures.
-    """
-    return policy_switch("CIVVIS_DEAL_ASK_ON_TICK", requested, environ, path)
-
-
-def deal_counter_refuse_mode(requested: bool | None, environ=None,
-                             path: Path | None = None) -> bool:
-    """Whether a refused peace or alliance ask left on the deal screen is
-    declined with REJECTED when its counter hold runs out
-    (`civ6_play.py --deal-counter-refuse`, `CivvisTrade.onHoldExpired`).
-
-    `--deal-counter-refuse` / `--no-deal-counter-refuse`, else
-    `CIVVIS_DEAL_COUNTER_REFUSE` (see `policy_switch`). Opt-in: all nine hung
-    rival turns after a `counter_not_sent` close on 2026-11-15..16 followed a
-    bare close of that screen; whether declining instead releases the
-    rival's pending counter is what turning it on measures (ledger: `closed`
-    `why=rejected_working_deal`).
-    """
-    return policy_switch("CIVVIS_DEAL_COUNTER_REFUSE", requested, environ, path)
-
-
-def luxury_quote_proposals_mode(requested: bool | None, environ=None,
-                                path: Path | None = None) -> bool:
-    """Whether a luxury ask the rival refuses with its own price inside our
-    ceiling waits for the quote behind the refusal and takes it
-    (`civ6_play.py --luxury-quote-proposals`, `CivvisTrade.luxuryQuote`).
-
-    `--luxury-quote-proposals` / `--no-luxury-quote-proposals`, else
-    `CIVVIS_LUXURY_QUOTE_PROPOSALS` (see `policy_switch`). Opt-in: 58 Lv 8
-    games on 2026-11-19 walked away from 140 such answers (ledger:
-    `deal_quote_wait` then `deal_closed` with a `RESOURCES:` want;
-    `loaded.luxury_quote_proposals`).
-    """
-    return policy_switch("CIVVIS_LUXURY_QUOTE_PROPOSALS", requested, environ, path)
-
-
-def unanswered_proposal_withdraw_mode(requested: bool | None, environ=None,
-                                      path: Path | None = None) -> bool:
-    """Whether an ask we sent whose session closed unanswered is withdrawn
-    before the turn ends (`civ6_play.py --unanswered-proposal-withdraw`,
-    `CivvisTrade.withdraw`).
-
-    `--unanswered-proposal-withdraw` / `--no-unanswered-proposal-withdraw`,
-    else `CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW` (see `policy_switch`). Opt-in:
-    all three `session_closed` asks of 2026-11-20 04:00-08:20Z hung that
-    rival's turn; whether the withdrawal releases it is what turning it on
-    measures (ledger: `unanswered_withdraw` with `before`/`after`, then no
-    `ai_phase_stall`; `loaded.unanswered_proposal_withdraw`).
-    """
-    return policy_switch("CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW", requested, environ, path)
-
-
-def dv_join_winner_mode(requested: bool | None, environ=None,
-                        path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory ballot votes A on the rival predicted to
-    take the +2 when our bank cannot outvote it (`civ6_play.py
-    --dv-join-winner`, `CivvisDvJoinWinner`).
-
-    `--dv-join-winner` / `--no-dv-join-winner`, else `CIVVIS_DV_JOIN_WINNER`
-    (see `policy_switch`). Opt-in: on 92 live Deity games of 2026-11-19/20 a
-    rival took option A on its own votes in about half the sessions while we
-    cast a token B or lost a claim, and 26 losses ended at 17-19 points; the
-    prediction (each rival's Favor spent this session) is recorded either way
-    (`wc_ballot_context.dv_prediction`), and the arm's ballots read `join` or
-    `outbid` as their `diplomatic_resolution_mode`; `loaded.dv_join_winner`.
-    """
-    return policy_switch("CIVVIS_DV_JOIN_WINNER", requested, environ, path)
-
-
-def wc_join_plurality_mode(requested: bool | None, environ=None,
-                           path: Path | None = None) -> bool:
-    """Whether a seat racing the Congress votes the Migration Treaty, World
-    Ideology and Mercenary Companies with the block predicted to carry them
-    (`civ6_play.py --wc-join-plurality`, `CivvisWcJoinPlurality`).
-
-    `--wc-join-plurality` / `--no-wc-join-plurality`, else
-    `CIVVIS_WC_JOIN_PLURALITY` (see `policy_switch`). Opt-in: on 746 regular
-    resolutions of 55 live Deity games of 2026-11-19/20 our vote matched the
-    winner on 512, and the rivals' own blocks carried 222 of the 234 misses;
-    the reading is recorded either way (`wc_ballot_context.wc_prediction`,
-    `would` when unarmed, `choice` when armed); `loaded.wc_join_plurality`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_PLURALITY", requested, environ, path)
-
-
-def wc_join_cast_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether every regular World Congress resolution votes with the rivals'
-    cast votes (`civ6_play.py --wc-join-cast`, `CivvisWcJoinCast`).
-
-    `--wc-join-cast` / `--no-wc-join-cast`, else `CIVVIS_WC_JOIN_CAST` (see
-    `policy_switch`). Opt-in: the review already shows the rivals' votes at our
-    ballot (equal to the settled ones on 69 of 69 Diplomatic Victory sessions
-    of 2026-12-04/05), yet on live six-player Deity games with the Diplomatic
-    victory on our vote matched Luxury 1 of 23, Trade Treaty 5 of 13 and
-    Patronage 5 of 13, about 4 points a game, the median a loss ended short of
-    twenty. The arm moves our vote onto the outcome it would not change; the
-    reading is recorded either way (`wc_ballot_context.wc_cast_join`, `would`
-    when unarmed, `choice` when armed); `loaded.wc_join_cast`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_CAST", requested, environ, path)
-
-
-def dv_join_cast_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory resolution votes with the rivals' cast
-    votes too (`civ6_play.py --dv-join-cast`, `CivvisWcJoinCast` with `dv`).
-
-    `--dv-join-cast` / `--no-dv-join-cast`, else `CIVVIS_DV_JOIN_CAST` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, 12 of 49
-    Diplomatic Victory votes missed the result (free B votes on a rival while
-    A carried another, brace votes, lost claims of 8-12 bought votes); the arm
-    moves the vote onto the result it would not change, for the point and the
-    claim's Favor back (replay: matched 37 -> 41, 21 bought votes back). Recorded as `wc_ballot_context.wc_cast_join` with
-    `dv`, the mode "cast_join"; `loaded.dv_join_cast`.
-    """
-    return policy_switch("CIVVIS_DV_JOIN_CAST", requested, environ, path)
-
-
-def dv_claim_cast_mode(requested: bool | None, environ=None,
-                       path: Path | None = None) -> bool:
-    """Whether the Diplomatic Victory resolution claims A on us when the
-    rivals' cast votes price the claim (`civ6_play.py --dv-claim-cast`,
-    `CivvisWcJoinCast` with `dv`, choice `claim`).
-
-    `--dv-claim-cast` / `--no-dv-claim-cast`, else `CIVVIS_DV_CLAIM_CAST` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05, three of
-    24 sessions without a claim had it in the bank by the cast votes (two
-    "brace" votes, one "redirect"; +9 points), and the won claims bought 316
-    Favor more than the cast votes needed. Recorded as
-    `wc_ballot_context.wc_cast_join` (`claim`, `claim_votes`, `claim_price`),
-    the mode "cast_claim"; `loaded.dv_claim_cast`.
-    """
-    return policy_switch("CIVVIS_DV_CLAIM_CAST", requested, environ, path)
-
-
-def wc_military_edge_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether, in a two-major game, Military Advisory votes B on the rival's
-    own class or A on ours (`civ6_play.py --wc-military-edge`,
-    `CivvisWcJoinCast`, choice `edge`).
-
-    `--wc-military-edge` / `--no-wc-military-edge`, else
-    `CIVVIS_WC_MILITARY_EDGE` (see `policy_switch`). Opt-in: in the T11 Deity
-    duels (won by war; 1 of 20) the rival's one vote is A on its own main
-    class and the ballot's free vote went to A on Recon. Recorded as
-    `wc_ballot_context.wc_cast_join` (`edge`, `edge_threat`, `edge_top`,
-    `edge_votes`, `edge_price`); `loaded.wc_military_edge`.
-    """
-    return policy_switch("CIVVIS_WC_MILITARY_EDGE", requested, environ, path)
-
-
-def wc_carry_tie_mode(requested: bool | None, environ=None,
-                      path: Path | None = None) -> bool:
-    """Whether a regular resolution our own target ties buys the one vote that
-    carries it (`civ6_play.py --wc-carry-tie`, `CivvisWcJoinCast`).
-
-    `--wc-carry-tie` / `--no-wc-carry-tie`, else `CIVVIS_WC_CARRY_TIE` (see
-    `policy_switch`). Opt-in: on live Deity games of 2026-12-02..05 our target
-    tied for the most votes 123 times and the host picked it 61; the second
-    vote (4-10 Favor) wins it outright, for the point a matching vote earns.
-    Recorded as `wc_ballot_context.wc_cast_join` (`carry`, `carry_price`);
-    `loaded.wc_carry_tie`.
-    """
-    return policy_switch("CIVVIS_WC_CARRY_TIE", requested, environ, path)
-
-
-def wc_carry_offered_mode(requested: bool | None, environ=None,
-                          path: Path | None = None) -> bool:
-    """Whether a regular resolution our vote would miss buys the fewest votes
-    that carry a target the ballot offers (`civ6_play.py --wc-carry-offered`,
-    `CivvisWcJoinCast`, choice `offer`).
-
-    `--wc-carry-offered` / `--no-wc-carry-offered`, else
-    `CIVVIS_WC_CARRY_OFFERED` (see `policy_switch`). Opt-in: it takes what the
-    join and the tie rules leave, a target the rivals carry that we have not
-    met, a tie we are one of, and an option tie. Recorded as
-    `wc_ballot_context.wc_cast_join` (`offer`, `offer_option`,
-    `offer_target`, `offer_votes`, `offer_price`); `loaded.wc_carry_offered`.
-    """
-    return policy_switch("CIVVIS_WC_CARRY_OFFERED", requested, environ, path)
-
-
-def wc_join_competitions_mode(requested: bool | None, environ=None,
-                              path: Path | None = None) -> bool:
-    """Whether a Science, Culture or Religious seat votes itself into every
-    scored competition while the Diplomatic victory is on, and any other seat
-    into the Aid Requests (`civ6_play.py --wc-join-competitions`,
-    `CivvisCongressJoin.choose`).
-
-    `--wc-join-competitions` / `--no-wc-join-competitions`, else
-    `CIVVIS_WC_JOIN_COMPETITIONS` (see `policy_switch`). Opt-in: without it
-    only a Diplomatic seat or a Congress racer joins them all, and the armed
-    `racer-seat-claims-the-competition` has no competition to act on.
-    Recorded as `wc_join_vote` (`votes`, `skipped`);
-    `loaded.wc_join_competitions`.
-    """
-    return policy_switch("CIVVIS_WC_JOIN_COMPETITIONS", requested, environ, path)
+    return policy_value(key, environ, path, tree).lower() in SWITCH_ON
 
 
 def operator_victory_lane(requested: str, path: Path | None = None,
@@ -4062,112 +3842,7 @@ def _main(resources: ExitStack) -> int:
                     help="forwarded to civ6_play.py: sessions for trades, peace sent directly")
     ap.add_argument("--no-deal-sessions", dest="deal_sessions", action="store_const",
                     const="off", help="send every deal directly, whatever the policy says")
-    ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick", action="store_const",
-                    const=True, default=None,
-                    help="forwarded to civ6_play.py: put peace and alliance questions "
-                         "on the next tick (default: CIVVIS_DEAL_ASK_ON_TICK, else off)")
-    ap.add_argument("--no-deal-ask-on-tick", dest="deal_ask_on_tick", action="store_const",
-                    const=False, help="ask inside the opening statement, whatever the policy says")
-    ap.add_argument("--deal-counter-refuse", dest="deal_counter_refuse", action="store_const",
-                    const=True, default=None,
-                    help="forwarded to civ6_play.py: decline a refusal left on the deal "
-                         "screen with REJECTED (default: CIVVIS_DEAL_COUNTER_REFUSE, else off)")
-    ap.add_argument("--no-deal-counter-refuse", dest="deal_counter_refuse",
-                    action="store_const", const=False,
-                    help="close an expired counter wait as before, whatever the policy says")
-    ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: propose back a luxury ask refused "
-                         "with a price inside our ceiling (default: "
-                         "CIVVIS_LUXURY_QUOTE_PROPOSALS, else off)")
-    ap.add_argument("--no-luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_const", const=False,
-                    help="walk away from a priced luxury refusal as before, whatever "
-                         "the policy says")
-    ap.add_argument("--unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: withdraw an ask whose session "
-                         "closed unanswered before the turn ends (default: "
-                         "CIVVIS_UNANSWERED_PROPOSAL_WITHDRAW, else off)")
-    ap.add_argument("--no-unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_const", const=False,
-                    help="end the turn after an unanswered ask's hold as before, "
-                         "whatever the policy says")
-    ap.add_argument("--dv-join-winner", dest="dv_join_winner",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: vote A on the rival predicted to "
-                         "take the Diplomatic Victory +2 when our bank cannot outvote "
-                         "it (default: CIVVIS_DV_JOIN_WINNER, else off)")
-    ap.add_argument("--no-dv-join-winner", dest="dv_join_winner",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory ballot as before, whatever the "
-                         "policy says")
-    ap.add_argument("--wc-join-plurality", dest="wc_join_plurality",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: vote the Migration Treaty, World "
-                         "Ideology and Mercenary Companies with the block predicted to "
-                         "carry them (default: CIVVIS_WC_JOIN_PLURALITY, else off)")
-    ap.add_argument("--no-wc-join-plurality", dest="wc_join_plurality",
-                    action="store_const", const=False,
-                    help="cast those resolutions as before, whatever the policy says")
-    ap.add_argument("--wc-join-cast", dest="wc_join_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: on every regular resolution, move "
-                         "our vote onto the option and target the rivals' cast votes "
-                         "already carry (default: CIVVIS_WC_JOIN_CAST, else off)")
-    ap.add_argument("--no-wc-join-cast", dest="wc_join_cast",
-                    action="store_const", const=False,
-                    help="cast the regular resolutions as before, whatever the policy says")
-    ap.add_argument("--dv-join-cast", dest="dv_join_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
-                         "moves our vote onto the option and target the rivals' cast "
-                         "votes already carry (default: CIVVIS_DV_JOIN_CAST, else off)")
-    ap.add_argument("--no-dv-join-cast", dest="dv_join_cast",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory resolution as before, whatever the policy says")
-    ap.add_argument("--wc-military-edge", dest="wc_military_edge",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: in a two-major game Military Advisory "
-                         "votes B on the rival's own class, or A on ours (default: "
-                         "CIVVIS_WC_MILITARY_EDGE, else off)")
-    ap.add_argument("--no-wc-military-edge", dest="wc_military_edge",
-                    action="store_const", const=False,
-                    help="cast Military Advisory as before, whatever the policy says")
-    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: the Diplomatic Victory resolution "
-                         "claims A on us with the fewest votes the rivals' cast votes "
-                         "leave winning, when the bank pays it (default: "
-                         "CIVVIS_DV_CLAIM_CAST, else off)")
-    ap.add_argument("--no-dv-claim-cast", dest="dv_claim_cast",
-                    action="store_const", const=False,
-                    help="cast the Diplomatic Victory claim as before, whatever the policy says")
-    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a regular resolution our own target "
-                         "ties buys the one vote that carries it (default: "
-                         "CIVVIS_WC_CARRY_TIE, else off)")
-    ap.add_argument("--no-wc-carry-tie", dest="wc_carry_tie",
-                    action="store_const", const=False,
-                    help="leave target ties to the host, whatever the policy says")
-    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a regular resolution our vote would "
-                         "miss buys the fewest votes that carry a target the ballot offers "
-                         "(default: CIVVIS_WC_CARRY_OFFERED, else off)")
-    ap.add_argument("--no-wc-carry-offered", dest="wc_carry_offered",
-                    action="store_const", const=False,
-                    help="leave a missed resolution missed, whatever the policy says")
-    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions",
-                    action="store_const", const=True, default=None,
-                    help="forwarded to civ6_play.py: a Science, Culture or Religious seat "
-                         "votes itself into every scored competition while the Diplomatic "
-                         "victory is on, and any other seat into the Aid Requests "
-                         "(default: CIVVIS_WC_JOIN_COMPETITIONS, else off)")
-    ap.add_argument("--no-wc-join-competitions", dest="wc_join_competitions",
-                    action="store_const", const=False,
-                    help="join only the lane's own competitions, whatever the policy says")
+    civ6_switches.add_policy_flags(ap)
     ap.add_argument("--tile-export-every", type=int, default=4,
                     help="turns between map exports; the operator watches this against the game")
     ap.add_argument("--combat-frames", type=int, default=0,
@@ -4225,20 +3900,7 @@ def _main(resources: ExitStack) -> int:
         args.victory = open_victory_lane(args.victory, args.victories_off)
     # Re-read per game as well: the deal channel is a policy-file key.
     args.deal_sessions = deal_sessions_mode(args.deal_sessions)
-    args.deal_ask_on_tick = deal_ask_on_tick_mode(args.deal_ask_on_tick)
-    args.deal_counter_refuse = deal_counter_refuse_mode(args.deal_counter_refuse)
-    args.luxury_quote_proposals = luxury_quote_proposals_mode(args.luxury_quote_proposals)
-    args.unanswered_proposal_withdraw = unanswered_proposal_withdraw_mode(
-        args.unanswered_proposal_withdraw)
-    args.dv_join_winner = dv_join_winner_mode(args.dv_join_winner)
-    args.wc_join_plurality = wc_join_plurality_mode(args.wc_join_plurality)
-    args.wc_join_cast = wc_join_cast_mode(args.wc_join_cast)
-    args.dv_join_cast = dv_join_cast_mode(args.dv_join_cast)
-    args.wc_carry_tie = wc_carry_tie_mode(args.wc_carry_tie)
-    args.wc_carry_offered = wc_carry_offered_mode(args.wc_carry_offered)
-    args.wc_join_competitions = wc_join_competitions_mode(args.wc_join_competitions)
-    args.dv_claim_cast = dv_claim_cast_mode(args.dv_claim_cast)
-    args.wc_military_edge = wc_military_edge_mode(args.wc_military_edge)
+    civ6_switches.settle(args, policy_switch)
     # The game's score clock: the speed's own limit unless `--max-turns` names
     # one, then the operator's per-batch cap over either. See TURN_CAP_FILE.
     args.max_turns = operator_turn_cap(

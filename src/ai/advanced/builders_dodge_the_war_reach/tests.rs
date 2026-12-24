@@ -145,3 +145,277 @@ fn a_builder_beside_a_raider_stays() {
     assert_eq!(ai.civilian_flee_step(&mut game, 0, builder), None);
     assert_eq!(game.units[&builder].pos, start);
 }
+
+/// `sites` join the land of our city nearest to them.
+fn give_land(game: &mut Game, sites: &[Pos]) {
+    for &site in sites {
+        let city = game
+            .player_city_ids(0)
+            .into_iter()
+            .min_by_key(|city| game.wdist(game.cities[city].pos, site))
+            .unwrap();
+        for other in game.player_city_ids(0) {
+            let owned = &mut game.cities.get_mut(&other).unwrap().owned_tiles;
+            owned.retain(|tile| *tile != site);
+        }
+        game.map.tiles.get_mut(&site).unwrap().owner_city = Some(city);
+        let owned = &mut game.cities.get_mut(&city).unwrap().owned_tiles;
+        owned.push(site);
+    }
+}
+
+/// A Builder of ours beside a city of ours, with the major's Warrior where
+/// [`fronts`] put it, a job the way to which runs through that Warrior's
+/// reach, and a job it can walk to in safety. Every other tile of ours is
+/// already improved.
+fn a_blocked_job_and_a_safe_one() -> (Game, AdvancedAi, u32, Pos, Pos) {
+    let (mut game, mut ai, builder, major, _) = fronts();
+    ai.enable_builders_dodge_the_war_reach();
+    game.remove_unit(builder);
+    for tech in ["mining", "bronze_working"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let reach = ai.builder_reach(&game, 0, major, 10);
+    let open = |game: &Game, at: Pos| {
+        game.map.get(at).is_some()
+            && game.city_at(at).is_none()
+            && game.unit_ids_at(at).is_empty()
+            && !reach.covers(game, at)
+    };
+    let (start, blocked, site) = game
+        .wdisk(major, 4)
+        .into_iter()
+        .filter(|start| open(&game, *start))
+        .find_map(|start| {
+            let mut trial = game.clone();
+            let unit = trial.spawn_test_unit("builder", 0, start);
+            let mut jobs = game.wdisk(start, 5);
+            jobs.sort_by_key(|job| (game.wdist(start, *job), *job));
+            let blocked = jobs
+                .into_iter()
+                .filter(|job| *job != start && open(&game, *job))
+                .find(|job| {
+                    trial
+                        .route_step(unit, *job, 0)
+                        .is_some_and(|next| reach.covers(&game, next))
+                })?;
+            // The city both jobs belong to stands clear of the reach.
+            let site = game.wdisk(start, 2).into_iter().find(|site| {
+                open(&game, *site)
+                    && game.wdist(start, *site) == 2
+                    && game.wdist(blocked, *site) <= 3
+                    && *site != blocked
+            })?;
+            Some((start, blocked, site))
+        })
+        .expect("fixture: a job on the far side of the Warrior's reach");
+    let safe = game
+        .nbrs(start)
+        .into_iter()
+        .filter(|job| open(&game, *job) && *job != site && game.wdist(site, *job) <= 3)
+        .max_by_key(|job| game.wdist(major, *job))
+        .expect("fixture: a safe job next door");
+    let founder = game.spawn_test_unit("settler", 0, site);
+    game.apply(0, &Action::FoundCity { unit: founder }).unwrap();
+    let builder = game.spawn_test_unit("builder", 0, start);
+    game.units.get_mut(&builder).unwrap().moves_left = 2.0;
+    for city in game.player_city_ids(0) {
+        for tile in game.cities[&city].owned_tiles.clone() {
+            game.map.tiles.get_mut(&tile).unwrap().improvement = Some(crate::name!("farm"));
+        }
+    }
+    give_land(&mut game, &[blocked, safe]);
+    for job in [blocked, safe] {
+        let tile = game.map.tiles.get_mut(&job).unwrap();
+        tile.improvement = None;
+        tile.resource = Some(crate::name!("iron"));
+        tile.hills = true;
+    }
+    let next = game.route_step(builder, blocked, 0).unwrap();
+    assert!(
+        reach.covers(&game, next),
+        "fixture: the way to the job runs through the Warrior's reach"
+    );
+    (game, ai, builder, blocked, safe)
+}
+
+/// A land soldier we lost sight of stands on no tile we see. It counts against
+/// a job only when unseen ground lies inside its movement of that job.
+#[test]
+fn a_soldier_out_of_sight_counts_only_where_it_could_come_from() {
+    let (mut game, mut ai, _, major, _) = fronts();
+    ai.enable_builders_dodge_the_war_reach();
+    let soldier = game
+        .unit_ids_at(major)
+        .iter()
+        .copied()
+        .find(|unit| game.units[unit].owner == 1)
+        .unwrap();
+    game.remove_unit(soldier);
+    game.turn = 20;
+    ai.hostile_last_seen.insert(
+        999_999,
+        RememberedHostile {
+            pos: major,
+            when: game.turn - 1,
+            owner: 1,
+            kind: crate::name!("warrior"),
+        },
+    );
+    assert!(
+        ai.builder_reach(&game, 0, major, 10).covers(&game, major),
+        "ground two tiles off is out of sight, and the soldier may stand there"
+    );
+
+    for post in [(11, 5), (13, 5), (12, 6)] {
+        game.spawn_test_unit("scout", 0, post);
+    }
+    let seen = game.player_vision_frame(0);
+    assert!(
+        game.wdisk(major, 2)
+            .into_iter()
+            .all(|at| game.sees(&seen, at)),
+        "fixture: we see all the ground a Warrior could come from"
+    );
+    assert!(
+        !ai.builder_reach(&game, 0, major, 10).covers(&game, major),
+        "an empty field we see hides nobody"
+    );
+    assert!(
+        ai.barbarian_reach(&game, 0, major, 10).covers(&game, major),
+        "the Settler keeps every lesson"
+    );
+    ai.hostile_last_seen.get_mut(&999_999).unwrap().kind = crate::name!("scout");
+    assert!(
+        ai.builder_reach(&game, 0, major, 10).covers(&game, major),
+        "a scout may hide on ground we see"
+    );
+}
+
+/// The way to its job runs through a hostile's reach: the Builder takes the
+/// other job today, and with no other it keeps the first and waits.
+#[test]
+fn a_builder_kept_from_its_job_takes_one_it_can_reach() {
+    let (mut game, mut ai, builder, blocked, safe) = a_blocked_job_and_a_safe_one();
+    let start = game.units[&builder].pos;
+    let mut alone = game.clone();
+    alone.map.tiles.get_mut(&safe).unwrap().improvement = Some(crate::name!("mine"));
+    let mut waiting = ai.clone();
+
+    ai.builder_targets.insert(builder, blocked);
+    assert!(ai.advanced_builder_step(&mut game, 0, builder, GrandStrategy::Science));
+    assert_eq!(game.units[&builder].pos, safe);
+    assert_eq!(ai.builder_targets.get(&builder), Some(&safe));
+
+    waiting.builder_targets.insert(builder, blocked);
+    assert!(!waiting.advanced_builder_step(&mut alone, 0, builder, GrandStrategy::Science));
+    assert_eq!(alone.units[&builder].pos, start);
+    assert_eq!(waiting.builder_targets.get(&builder), Some(&blocked));
+}
+
+/// `production-first` picks the opening's jobs itself and does the same.
+#[test]
+fn the_openings_builder_takes_the_next_run_when_its_step_is_refused() {
+    let (mut game, mut ai, builder, blocked, safe) = a_blocked_job_and_a_safe_one();
+    ai.enable_production_first();
+    let start = game.units[&builder].pos;
+    // One charge, and the blocked job pays much more: a Farm against a Mine on
+    // the first Iron.
+    game.units.get_mut(&builder).unwrap().charges = 1;
+    let tile = game.map.tiles.get_mut(&safe).unwrap();
+    tile.resource = None;
+    tile.hills = false;
+    let mut quiet = game.clone();
+    for unit in quiet.unit_ids_at((12, 5)).to_vec() {
+        quiet.remove_unit(unit);
+    }
+    let mut unworried = ai.clone();
+    assert_eq!(
+        unworried.production_first_builder_step(&mut quiet, 0, builder),
+        Some(true)
+    );
+    assert_eq!(
+        unworried.builder_targets.get(&builder),
+        Some(&blocked),
+        "fixture: with the Warrior gone the opening wants the blocked job"
+    );
+    let mut alone = game.clone();
+    alone.map.tiles.get_mut(&safe).unwrap().improvement = Some(crate::name!("farm"));
+    let mut waiting = ai.clone();
+
+    assert_eq!(
+        ai.production_first_builder_step(&mut game, 0, builder),
+        Some(true)
+    );
+    assert_eq!(game.units[&builder].pos, safe);
+
+    assert_eq!(
+        waiting.production_first_builder_step(&mut alone, 0, builder),
+        Some(false)
+    );
+    assert_eq!(alone.units[&builder].pos, start);
+    assert_eq!(waiting.builder_targets.get(&builder), Some(&blocked));
+}
+
+/// Work here is not left for a better job a soldier could stand on next turn:
+/// the sweep would refuse that job a turn later and send the Builder back.
+#[test]
+fn a_builder_does_not_leave_work_for_a_job_inside_the_war_reach() {
+    let (mut game, mut ai, builder, _, safe) = a_blocked_job_and_a_safe_one();
+    let start = game.units[&builder].pos;
+    let reach = ai.builder_reach(&game, 0, start, 10);
+    let better = game
+        .wdisk(start, 3)
+        .into_iter()
+        .find(|at| {
+            let near = game.player_city_ids(0).into_iter();
+            reach.covers(&game, *at)
+                && game.unit_ids_at(*at).is_empty()
+                && near
+                    .map(|city| game.wdist(game.cities[&city].pos, *at))
+                    .any(|far| far <= 3)
+        })
+        .expect("fixture: a tile the Warrior could take");
+    give_land(&mut game, &[start, better]);
+    game.map.tiles.get_mut(&safe).unwrap().improvement = Some(crate::name!("mine"));
+    game.map.tiles.get_mut(&start).unwrap().improvement = None;
+    let tile = game.map.tiles.get_mut(&better).unwrap();
+    tile.improvement = None;
+    tile.resource = Some(crate::name!("iron"));
+    tile.hills = true;
+    assert_eq!(
+        ai.more_useful_builder_job(&mut game, 0, builder, GrandStrategy::Science),
+        None
+    );
+    assert_eq!(game.units[&builder].pos, start);
+    ai.builders_dodge_the_war_reach = false;
+    assert_eq!(
+        ai.more_useful_builder_job(&mut game, 0, builder, GrandStrategy::Science),
+        Some(true),
+        "fixture: with no soldier to mind the better job wins"
+    );
+}
+
+/// The pass that moves an owner the unit pass left standing reads the same
+/// reach: a Builder works through raiders there too, and a Settler does not.
+#[test]
+fn a_builder_left_standing_walks_on_past_a_raider() {
+    let (mut game, mut ai, builder, _, _) = fronts();
+    ai.enable_builders_dodge_the_war_reach();
+    ai.enable_commitment_owner_acts();
+    game.remove_unit(builder);
+    let (start, job) = ((5, 10), (5, 8));
+    let builder = game.spawn_test_unit("builder", 0, start);
+    let settler = game.spawn_test_unit("settler", 0, start);
+    for unit in [builder, settler] {
+        game.units.get_mut(&unit).unwrap().moves_left = 2.0;
+    }
+    assert!(ai.barbarian_reach(&game, 0, start, 10).covers(&game, start));
+    ai.builder_targets.insert(builder, job);
+    ai.settler_targets.insert(settler, job);
+    ai.commitment_owners_act(&mut game, 0);
+    assert_eq!(game.wdist(game.units[&builder].pos, job), 1);
+    assert_eq!(ai.builder_targets.get(&builder), Some(&job));
+    assert_eq!(game.units[&settler].pos, start);
+    assert!(!ai.settler_targets.contains_key(&settler));
+}
