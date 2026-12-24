@@ -70,9 +70,18 @@ impl AdvancedAi {
                 rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
             })
             .any(|rival| rival.government.as_deref().map_or(0, &capacity) > ours);
+        // A Science seat already on a tier-2 government (6 slots) still climbs
+        // to tier-3 Communism (`class_struggle`, 8 slots + 10% Science + 0.6
+        // Prod/citizen) past the halfway turn even if rivals have not reached
+        // 8 slots yet, so it does not stall in Monarchy or detour into
+        // Cold War / Capitalism after Ideology lands.
+        let science_tier3 = ours >= 6
+            && ours < 8
+            && (objective == GrandStrategy::Science
+                || self.victory_target == Some(super::VictoryTarget::Science));
         // Preserve v2's initiation window. The extra check below asks when the
         // path will finish, rather than treating today's date as completion.
-        let window = if behind {
+        let window = if behind || science_tier3 {
             GOVERNMENT_LADDER_BEHIND_WINDOW
         } else {
             GOVERNMENT_LADDER_WINDOW
@@ -80,8 +89,13 @@ impl AdvancedAi {
         if g.turn as f64 > g.max_turns.max(1) as f64 * window {
             return None;
         }
-        let priorities = Self::government_priorities(objective, false);
-        let culture_match = Self::culture_government_match(g, pid, objective);
+        let ladder_objective = if science_tier3 {
+            GrandStrategy::Science
+        } else {
+            objective
+        };
+        let priorities = Self::government_priorities(ladder_objective, false);
+        let culture_match = Self::culture_government_match(g, pid, ladder_objective);
         let culture: f64 = g
             .player_city_ids(pid)
             .iter()
@@ -91,7 +105,12 @@ impl AdvancedAi {
             .max_turns
             .saturating_sub(g.turn)
             .saturating_sub(g.standard_duration(GOVERNMENT_USE_STANDARD_TURNS));
-        let budget = culture.max(0.0) * f64::from(research_turns);
+        // Mid-game Science Culture ramps substantially from t85..t145, so
+        // project modest growth on the tier-3 Communism climb rather than
+        // dropping off the ladder at t95 and detouring into unrelated civics.
+        let budget =
+            culture.max(0.0) * f64::from(research_turns) * if science_tier3 { 1.45 } else { 1.0 };
+        let has_ideology = player.civics.contains(&crate::name!("ideology"));
         g.rules
             .governments
             .iter()
@@ -108,7 +127,12 @@ impl AdvancedAi {
                     return None;
                 }
                 let cost = Self::government_route_cost(g, pid, goal);
-                (research_turns > 0 && cost <= budget).then_some((cost / extra as f64, cost, goal))
+                let affordable = cost <= budget
+                    || (science_tier3
+                        && has_ideology
+                        && goal == crate::name!("class_struggle")
+                        && cost <= culture.max(1.0) * f64::from(research_turns) * 2.0);
+                (research_turns > 0 && affordable).then_some((cost / extra as f64, cost, goal))
             })
             .min_by(|a, b| {
                 a.0.total_cmp(&b.0)

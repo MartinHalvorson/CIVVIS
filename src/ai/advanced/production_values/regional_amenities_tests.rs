@@ -274,3 +274,120 @@ fn a_wide_shortage_keeps_a_stage_per_three_short_cities() {
     assert!(game.cities[&in_range].queue.is_empty());
     assert!(game.cities[&other].queue.is_empty());
 }
+
+#[test]
+fn pop10_science_empire_preempts_repeatable_crg_for_zoo_before_minus_three() {
+    let (mut game, cities, _, zoo) = fixture();
+    let [host, in_range, other, _far] = cities;
+    for cid in cities {
+        game.cities.get_mut(&cid).unwrap().pop = 12;
+        game.cities.get_mut(&cid).unwrap().queue = vec![Item::Project {
+            project: crate::name!("campus_research_grants"),
+        }];
+    }
+    // Host is content (0), while two Pop-12 neighbors in 6-tile Zoo reach sit
+    // at -1 (above the ordinary -3 emergency bar).
+    observe(&mut game, cities, [0, -1, -1, 0]);
+    let mut ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    ai.enable_amenity_project_preemption();
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+
+    ai.redirect_repeatable_projects_for_amenity_crisis(&mut game, 0, &plan, false);
+    assert_eq!(
+        game.cities[&host].queue.first(),
+        Some(&zoo),
+        "Pop-10+ Science empire pauses repeatable CRG for regional Zoo covering short neighbors"
+    );
+    assert_eq!(
+        game.cities[&in_range].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("campus_research_grants")
+        }),
+        "only one repair reservation is taken"
+    );
+    assert_eq!(
+        game.cities[&other].queue.first(),
+        Some(&Item::Project {
+            project: crate::name!("campus_research_grants")
+        })
+    );
+}
+
+#[test]
+fn pop10_science_empire_renews_missing_luxury_on_amenity_dip() {
+    let (mut game, cities, _, _) = fixture();
+    game.turn = 120; // 120 % 3 == 0 == pid % 3
+    game.record_contact(0, 1);
+    game.players[0].gold = 400.0;
+    game.players[0].gold_per_turn = 40.0;
+    game.players[1].gold = 300.0;
+    game.players[1].gold_per_turn = 30.0;
+    for cid in cities {
+        game.cities.get_mut(&cid).unwrap().pop = 12;
+    }
+    observe(&mut game, cities, [-1, -1, 0, 0]);
+
+    // Found a city for rival 1 and give it two improved copies of Silk so
+    // Quick Deals quotes a luxury buy.
+    let rival_city = game
+        .player_city_ids(1)
+        .into_iter()
+        .next()
+        .unwrap_or_else(|| {
+            let pos = game
+                .player_unit_ids(1)
+                .into_iter()
+                .find_map(|uid| {
+                    (game.units[&uid].kind == "settler").then_some(game.units[&uid].pos)
+                })
+                .unwrap_or((30, 12));
+            game.found_city_for(1, pos, None)
+        });
+    let mut granted = 0usize;
+    for pos in game.cities[&rival_city].owned_tiles.clone() {
+        if pos == game.cities[&rival_city].pos {
+            continue;
+        }
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        if !game.rules.is_water(tile) && tile.district.is_none() {
+            tile.resource = Some(crate::name!("silk"));
+            tile.improvement = Some(crate::name!("plantation"));
+            tile.pillaged = false;
+            granted += 1;
+            if granted >= 2 {
+                break;
+            }
+        }
+    }
+    game.players[0].techs.insert(crate::name!("irrigation"));
+    game.players[1].techs.insert(crate::name!("irrigation"));
+    assert_eq!(game.resource_access_count(0, "silk"), 0);
+    assert!(game.resource_access_count(1, "silk") >= 2);
+
+    let ai = AdvancedAi::targeting(super::super::VictoryTarget::Science);
+    let plan = StrategicPlan {
+        strategy: GrandStrategy::Science,
+        target_player: None,
+        target_city: None,
+        threatened_city: None,
+        desired_cities: 6,
+        assessed_turn: game.turn,
+    };
+    let cids = game.player_city_ids(0);
+    ai.renew_science_amenity_luxuries(&mut game, 0, &plan, &cids);
+    assert!(
+        game.resource_access_count(0, "silk") >= 1,
+        "Pop-10+ Science empire should buy missing Luxury when Amenities dip below 0"
+    );
+    assert!(
+        game.players[0].gold >= 80.0,
+        "must preserve the 80 Gold treasury reserve"
+    );
+}
