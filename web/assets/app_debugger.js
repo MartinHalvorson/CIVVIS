@@ -6809,12 +6809,20 @@ function strangeElo(letter) {
   if (!entry || !Number.isFinite(Number(entry.elo)) || entry.elo === null) return null;
   return {value: Number(entry.elo), text: typeof strategyElo === "function" ? strategyElo(entry) : String(Math.round(Number(entry.elo)))};
 }
+// A world's numbers as they stood on the turn on show. While time runs a world
+// that is not on the screen is moved on to the next turn as soon as it is
+// asked for (`strangeHeadlessStep`), and its row was a turn ahead of the count.
+function strangeNumbers(letter) {
+  const pane = debugSplit.panes[letter], showing = strange.run ? strange.run.showing : null;
+  const stood = typeof showing === "number" && pane.turn > showing ? (debugSplit.history[letter] || new Map()).get(showing) : null;
+  return stood || pane.numbers || {};
+}
 // What a world's table row is sorted by in a column: a number, or the
 // player's name.
 function strangeSortValue(letter, key) {
   if (key === "elo") { const elo = strangeElo(letter); return elo ? elo.value : null; }
   if (key === "player") return strangeHandle(debugSplit.panes[letter].strategy).toLowerCase();
-  const value = (debugSplit.panes[letter].numbers || {})[key];
+  const value = strangeNumbers(letter)[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
 // Which way a column sorts when it is first picked: the most first, but a
@@ -7644,6 +7652,9 @@ function strangeClose(letter) {
   }
   strange.tree = null;
   strangeSay(`${name} deleted`);
+  // The rest may have been waiting on this world alone, and have said all
+  // they had to say: time goes on without it.
+  if (strange.run) strangeStep();
 }
 // Locked, the worlds go through the turns together (operator 2026-11-23:
 // "the doctor strange tool should step through turns in sync when locked
@@ -7729,7 +7740,7 @@ function strangeAsk(run) {
     strangeAheadNext(true);
     if (live.some(letter => strange.peeks[letter] && strangeKept(letter) < next)) {
       run.asked = null;
-      strangeDraw();
+      if (strangeDrawWait() === 0) strangeDraw();
       return;
     }
   }
@@ -7743,7 +7754,7 @@ function strangeAsk(run) {
     debugSplitTell(letter, {civvis: "pane-follow", turn: run.asked, how: "travel", hold: true});
     told++;
   }
-  strangeDraw();
+  if (strangeDrawWait() === 0) strangeDraw();
   // Every world moved by the page alone: nothing will answer to say so.
   if (told === 0) strangeStep();
 }
@@ -7831,6 +7842,9 @@ function strangeShow() {
     let budget = STRANGE_FRAME_DRAW_MS, many = 0;
     while (told.length && (!running || many === 0 || (many < STRANGE_DRAWN_MOST && budget > 0))) {
       const [letter, said] = told.shift();
+      // A world deleted since the frame before is told nothing, and the
+      // worlds after it still are.
+      if (!debugSplit || !debugSplit.panes[letter]) continue;
       budget -= strangeDrawCost(letter);
       // A headless world draws nothing, and is told in whatever frame.
       if (!debugSplit.panes[letter].headless) many++;
@@ -9134,7 +9148,7 @@ function strangeMount() {
   strange.stale = true;
   strangeLayout();
   clearInterval(strange.meterTimer);
-  strange.meterTimer = setInterval(() => { strangeAheadWatch(); strangeSwanWatch(); strangeSearchWatch(); strangeSendWatch(); strangeForesee(); strangeMeasure(); }, STRANGE_METER_MS);
+  strange.meterTimer = setInterval(() => { if (strange.run) strangeStep(); strangeAheadWatch(); strangeSwanWatch(); strangeSearchWatch(); strangeSendWatch(); strangeForesee(); strangeMeasure(); }, STRANGE_METER_MS);
   strangeMeasure();
   requestAnimationFrame(strangePaint);
 }
@@ -9292,6 +9306,33 @@ function strangeHeadlessFor(win) {
   return false;
 }
 
+// While time runs the table is written once a turn: when every map has changed
+// to the turn and every world has said its numbers for it (`strangeTurnWhole`),
+// which the last of them does a moment after. Each of eleven worlds then says
+// its next turn at a moment of its own, and the table was written for each:
+// nine times a turn, each with a few more rows a turn ahead of the count. What
+// is said meanwhile comes with the next turn, or half a second after the last
+// writing. Worlds opened, deleted or over are written at once.
+const STRANGE_REPORT_MS = 500;
+function strangeWho() { return strangeOpen().map(letter => `${letter}${debugSplit.panes[letter].over ? "." : ""}`).join(""); }
+function strangePaced() {
+  const run = strange.run, last = strange.written;
+  return !!run && !run.stop && strange.locked && !!last && last.run === run && last.who === strangeWho();
+}
+function strangeTurnWhole() {
+  if (!strangePaced()) return false;
+  const turn = strangeShowing(), split = debugSplit;
+  return strange.written.turn !== turn && strangeOpen().every(letter => {
+    const pane = split.panes[letter], history = split.history[letter];
+    return !!pane.over || typeof pane.stood === "number" || !!pane.born || !history || history.has(turn);
+  });
+}
+// How long what a world has just said may wait, in ms: 0 is not at all.
+function strangeDrawWait() {
+  if (!strangePaced() || strangeTurnWhole()) return 0;
+  return Math.max(0, strange.written.at + STRANGE_REPORT_MS - performance.now());
+}
+
 // What is written on the highway, drawn from the split's record whenever the
 // split is drawn.
 function strangeDraw() {
@@ -9299,6 +9340,7 @@ function strangeDraw() {
   if (!split || !hud || !hud.isConnected) return;
   const open = strangeOpen();
   if (open.length === 0) return;
+  strange.written = {run: strange.run, who: strangeWho(), turn: strangeShowing(), at: performance.now()};
   if (!open.includes(strange.follow)) strange.follow = open[0];
   const tree = strange.tree = strangeTree(), panes = split.panes, follow = strange.follow;
   const idle = strangeIdle(), many = open.length > 1, one = !Number.isFinite(tree.splits);
@@ -9464,7 +9506,7 @@ function strangeDraw() {
     : open.length === 2 ? `${strangeName(open[0])} and ${strangeName(open[1])} parted on turn ${tree.splits}`
     : `The worlds first parted on turn ${tree.splits}`));
   for (const letter of open) {
-    const pane = panes[letter], numbers = pane.numbers || {}, name = strangeName(letter);
+    const pane = panes[letter], numbers = strangeNumbers(letter), name = strangeName(letter);
     const picker = hud.querySelector(`[data-strange-agent="${letter}"]`);
     if (!picker) continue;
     debugOfferAgents(picker, pane.strategy);
@@ -9536,7 +9578,7 @@ function strangeDraw() {
   const ranked = strangeRanks(open), tiers = strangeTiers(ranked);
   const sameAs = {};
   for (const group of strangeSame(open)) for (const letter of group.slice(1)) sameAs[letter] = group[0];
-  const numbers = letter => panes[letter].numbers || {};
+  const numbers = strangeNumbers;
   const colLeaders = new Map();
   const colMaxFor = key => {
     if (colLeaders.has(key)) return colLeaders.get(key);
@@ -10402,9 +10444,16 @@ if (STRANGE) {
   // layouts a turn on the one thread all of them draw on. A tab out of
   // sight paints no frames, so a short timer draws it as well.
   const draw = drawDebugSplit;
-  let drawing = null;
+  let drawing = null, late = 0;
+  const write = () => {
+    clearTimeout(late);
+    const wait = strangeDrawWait();
+    late = wait > 0 ? setTimeout(write, wait) : 0;
+    if (!late) try { strangeDraw(); } catch (error) { console.error("doctor strange", error); }
+  };
   drawDebugSplit = function () {
-    try { strangeStep(); } catch (error) { console.error("doctor strange", error); }
+    // A turn that is whole is written at once, before the frame it is seen in.
+    try { strangeStep(); if (strangeTurnWhole()) strangeDraw(); } catch (error) { console.error("doctor strange", error); }
     if (drawing) return;
     const now = () => {
       if (!drawing) return;
@@ -10412,7 +10461,7 @@ if (STRANGE) {
       clearTimeout(drawing.timer);
       drawing = null;
       draw();
-      try { strangeDraw(); } catch (error) { console.error("doctor strange", error); }
+      write();
     };
     drawing = {frame: requestAnimationFrame(now), timer: setTimeout(now, 50)};
   };

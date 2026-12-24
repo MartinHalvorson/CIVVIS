@@ -3672,6 +3672,39 @@ unit is ever selected and none of this happens. Set `civvis-debugger-view-v1` to
 
 `beta/one_picture_test.py` plays the hand-over on the page's own functions.
 
+## The worlds' table was written nine times a turn (2026-12-24)
+
+Doctor Strange shows a turn on every map in one frame, but its table was written
+each time a world said something, once a frame. Eleven worlds say their next turn
+at eleven moments, so the table was written nine times for a turn, 7-8 ms each at
+quarter speed: 158 ms of every second, most of it to put a few more rows a turn
+ahead of the count.
+
+It is written once a turn now, when the maps have changed to it and every world
+has said its numbers for it (`strangeTurnWhole`). The last world shows the turn
+first and says its numbers in the message after, so writing with the change left
+that world's row a turn behind; and waiting for the next frame cost a third of the
+gain, so it is written as soon as the last numbers are in. What else is said comes
+with the next turn or half a second later (`STRANGE_REPORT_MS`); pausing,
+following, deleting and a game that ends are written at once, as before. A row is
+also of the turn on show (`strangeNumbers`): worlds not on the screen are moved on
+early, and six or seven of eleven rows were a turn ahead all the time.
+
+Turns a second over the same turns of the same game, by turns:
+
+| | before | an unchanged twin | after |
+|---|---|---|---|
+| quarter speed | 3.6, 3.7, 3.3, 3.3, 3.3 | 3.0, 3.4, 3.3, 3.7, 3.2 | 4.0, 4.0, 4.2, 4.3, 4.2 |
+| pictures a second there, mean | 29.1 | 28.2 | 33.1 |
+| full speed, mean of 8 | 12.0 | | 13.7 |
+
+**A world deleted while time runs could stop time for good.** Found here by
+deleting worlds at random moments, and older than this change. The worlds are told
+to show a turn a few a frame, and one deleted between two frames threw, so the
+worlds after it were never told; and when the deleted world was the one the rest
+were waiting for, nothing took the next step. On 44 pages with some 350 deletions
+the old page threw on 18 and stood still on 3, the new one on none.
+
 ## Units on the road held up the turn that opened (2026-12-23)
 
 A unit sent further than it can walk today is under a standing order, and at the top of
