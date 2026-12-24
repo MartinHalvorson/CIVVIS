@@ -73,6 +73,7 @@ local function game(refuse, set, X0)
 		ActionTypes = { ACTION_ENDTURN = "end" }, InterfaceModeTypes = { SELECTION = "selection" },
 		PlayerConfigurations = setmetatable({}, { __index = function(_, id)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
+				GetCivilizationTypeName = function() return id == 2 and "CIVILIZATION_KONGO" or "CIVILIZATION_ROME" end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
@@ -151,7 +152,8 @@ local function game(refuse, set, X0)
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
 		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
-		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
+		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end,
+			IsVictoryEnabled = function(name) assert(not g.odd); return name ~= "VICTORY_CULTURE" end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
 		GameConfiguration = { IsHotseat = function() return false end, IsAnyMultiplayer = function() return set ~= nil and set.online == true end,
 			GetValue = function(key) if key == "CIVVIS_LINEUP" then return set and set.lineup end return "shipped" end },
@@ -632,6 +634,9 @@ assert(g.slot[4] == 1, "a mark left in a save comes off")
 assert(g.X.CivvisSoloSeats[1] and g.X.CivvisSoloSeats[5] and not g.X.CivvisSoloSeats[0])
 assert(g.X.CivvisAiFixRest == ",")
 assert(table.concat(g.log):find('"seats":[1,2,3,4,5],"lineup":"mixed","person":0', 1, true))
+assert(table.concat(g.log):find('"max_turns":250,"seed":"shipped","open":["technology","religious","diplomatic"],"no_religion":[2]}', 1, true))
+g = game(0, { age = 1, lineup = "mixed" }); g.odd = true; fire(g.hooks.loaded)
+assert(table.concat(g.log):find('"max_turns":250}', 1, true), "the seats are named whatever else the game answers")
 g.toFirst(); assert(g.X.CivvisSoloOpen.seat == 1)
 g = game(0, { age = 1, lineup = "split" }); fire(g.hooks.loaded)
 assert(g.X.CivvisSoloSeats[1] and not g.X.CivvisSoloSeats[2] and g.X.CivvisSoloSeats[3] and g.X.CivvisAiFixRest == ",2,4,")

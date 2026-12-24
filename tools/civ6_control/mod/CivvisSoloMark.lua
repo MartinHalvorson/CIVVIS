@@ -526,12 +526,26 @@ local function rivals()
 	end
 	return found, list, others, lineup;
 end
--- One line for the CIVVIS program: which seats it is to play in this game.
+-- One line for the CIVVIS program: which seats it is to play in this game, and what it
+-- needs to share the races out between them (civ6_solo.py, `share_out`). The seed names
+-- the game, so a save goes on with the goals it had. Without these the seats still play.
 local function announce(list, lineup)
+	local races = "";
+	pcall(function()
+		local open, kongo = {}, {};
+		for _, victory in ipairs({ "TECHNOLOGY", "CULTURE", "RELIGIOUS", "DIPLOMATIC" }) do
+			if Game.IsVictoryEnabled("VICTORY_" .. victory) then open[#open + 1] = '"' .. victory:lower() .. '"'; end
+		end
+		for _, id in ipairs(list) do
+			if PlayerConfigurations[id]:GetCivilizationTypeName() == "CIVILIZATION_KONGO" then kongo[#kongo + 1] = id; end
+		end
+		races = string.format(',"seed":"%s","open":[%s],"no_religion":[%s]',
+			tostring(GameConfiguration.GetValue("GAME_SYNC_RANDOM_SEED")), table.concat(open, ","), table.concat(kongo, ","));
+	end);
 	pcall(function()
 		Automation.Log(string.format('CIVVISJSON {"ctx":"solo","kind":"solo_game","run":"%s","turn":%d,"seats":[%s],'
-			.. '"lineup":"%s","person":%d,"max_turns":%d}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
-			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0));
+			.. '"lineup":"%s","person":%d,"max_turns":%d%s}\n', tostring(cfg.RunTag), Game.GetCurrentGameTurn(),
+			table.concat(list, ","), tostring(lineup or ""), Game.GetLocalPlayer(), Game.GetMaxGameTurns() or 0, races));
 		Automation.Log("CIVVIS_SOLO .\n");
 	end);
 end

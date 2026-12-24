@@ -51,10 +51,36 @@ class Command(unittest.TestCase):
         def lane(lineup: str, *victory: str) -> str:
             with mock.patch.object(solo.hotseat, "Brains") as brains:
                 table = solo.Table(Path("/r"), "t", Path("/r/o.sqlite"), Path("/b"), [], {}, mock.Mock(), *victory)
-                table.seat({"seats": [1], "lineup": lineup, "turn": 1}, mock.Mock())
+                table.seat({"seats": [1, 3], "lineup": lineup, "turn": 1}, mock.Mock())
             return brains.call_args.args[5]
-        self.assertEqual([lane("split"), lane("moonshot"), lane("split", "science"), lane("holy", "science")],
-                         ["civvis", "science", "science", "religious"])
+        self.assertEqual([lane("moonshot"), lane("split", "science"), lane("holy", "science")],
+                         ["science", "science", "religious"])
+        self.assertEqual(sorted(lane("split").values()), ["culture", "diplomatic"])
+
+    def test_the_rivals_share_the_races_out(self) -> None:
+        def goals(seats, **event):
+            return sorted(solo.share_out(list(seats), {"seed": "7", **event}).values())
+        self.assertEqual(goals(range(1, 6)), ["culture", "culture", "diplomatic", "religious", "science"])
+        self.assertEqual(goals([1, 2]), ["diplomatic", "religious"])
+        self.assertEqual(goals([1]), ["civvis"], "alone it takes the race that one seat wins most often")
+        self.assertEqual(goals([1, 3, 5], lineup="split"), ["culture", "diplomatic", "science"],
+                         "Firaxis' own players found religions of their own")
+        self.assertEqual(goals(range(1, 6), open=["technology", "religious"]),
+                         ["religious", "science", "science", "science", "science"])
+        self.assertEqual(goals(range(1, 4), open=[]), ["civvis"] * 3)
+
+    def test_the_goals_change_with_the_game_and_not_with_a_reload(self) -> None:
+        deals = [tuple(solo.share_out([5, 1, 2, 3, 4], {"seed": str(seed)}).values()) for seed in range(40)]
+        self.assertGreater(len(set(deals)), 15)
+        self.assertEqual(solo.share_out([1, 2, 3, 4, 5], {"seed": "3", "turn": 90}),
+                         solo.share_out([5, 4, 3, 2, 1], {"seed": "3", "turn": 1}))
+
+    def test_kongo_never_races_for_a_religion(self) -> None:
+        for seed in range(40):
+            goals = solo.share_out([1, 2, 3, 4], {"seed": str(seed), "no_religion": [2]})
+            self.assertNotEqual(goals[2], "religious")
+            self.assertIn("religious", goals.values())
+        self.assertNotIn("religious", solo.share_out([1, 2], {"seed": "1", "no_religion": [1, 2]}).values())
 
     def test_further_arguments_go_to_the_game(self) -> None:
         self.assertEqual(self.command("--seats", "1", "--", "--speed", "x")[-2:], ["--speed", "x"])
