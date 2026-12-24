@@ -15709,7 +15709,10 @@ impl AdvancedAi {
                 }
                 if let Item::Building { building } = &item {
                     let dig_wanted = self.dig_museum_bonus(g, pid, *building) > 0.0;
-                    if self.base.buys_the_wrong_museum(g, pid, city, *building, dig_wanted) {
+                    if self
+                        .base
+                        .buys_the_wrong_museum(g, pid, city, *building, dig_wanted)
+                    {
                         continue;
                     }
                 }
