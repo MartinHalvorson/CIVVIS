@@ -119,6 +119,16 @@ cam.scale = 8; tilt = 1; out.close = flatCoverTest(33) === null;
         # So near that one tile's ink reaches further than a panel: nothing is left out.
         self.assertTrue(out["close"])
 
+    def test_a_city_is_left_out_only_with_its_nameplate_and_the_glow_round_it(self):
+        out = self.page("""
+draw(); told(); const spans = () => { const hidden = flatCityHidden(), across = [], down = []; for (let n = -400; n <= 400; n++) { if (hidden(n, -200)) across.push(n); if (hidden(0, n)) down.push(n); } return [across[0], across.at(-1), down[0], down.findLast(n => n < 0)]; };
+out.near = spans(); cam.scale = .5; out.far = spans();
+""")
+        # The panel is 6..394 of 400 and ends at 60 of 200. A plate is five hex sides of 10 each
+        # way and two up, and its glow 8 pixels more at any zoom, which are 16 units at half size.
+        self.assertEqual(out["near"], [-194 + 59, 193 - 58, -400, -40 - 29])
+        self.assertEqual(out["far"], [-388 + 67, 387 - 66, -400, -80 - 37])
+
     def test_a_natural_wonder_is_always_drawn(self):
         out = self.page("draw(); told(); out.drawn = draw([at(0, 50), at(0, 50, 'wonder'), at(0, -20)]);")
         self.assertEqual(out["drawn"], [[0, 50], [0, -20]])

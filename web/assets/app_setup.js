@@ -4372,6 +4372,7 @@ function collectFlatOnscreenTiles(halfW, topY, botY) {
 // is drawn there and then, so nobody sees that it was missing.
 const FLAT_COVER_TILE = 3.3;          // hex sides: paper fades into a tile from past its neighbour
 const FLAT_COVER_CITY = [5, 2];       // across, for the longest nameplate, and up and down
+const FLAT_COVER_GLOW = 8;            // pixels: a nameplate's glow is as wide at any zoom
 const flatCover = {
   watch: null,
   panels: [],
@@ -4413,6 +4414,10 @@ function flatCoverTest(across, down = across) {
   flatCover.cut = flatCover.panels;
   return (x, y) => boxes.some(box => x > box[0] && x < box[2] && y > box[1] && y < box[3]);
 }
+function flatCityHidden() {
+  const glow = FLAT_COVER_GLOW / cam.scale;
+  return flatCoverTest(FLAT_COVER_CITY[0] * S + glow, FLAT_COVER_CITY[1] * S + glow);
+}
 function uncoveredFlatTiles(onscreen) {
   flatCover.cut = null;
   const hidden = flatCoverTest(FLAT_COVER_TILE * S);
@@ -4432,7 +4437,10 @@ function drawFlatTerrainBatch(onscreen) {
   }
   const chunk = FLAT_HEX_BATCH_CHUNK * 2;
   const size = S + 0.6;
-  for (const [color, coords] of byColor) {
+  // Neighbours lie over each other by a hair, so the colours have an order of
+  // their own: by the first tile met, a tile more or less at an edge of the
+  // view moved the line between two others.
+  for (const [color, coords] of [...byColor].sort((a, b) => a[0] < b[0] ? -1 : 1)) {
     cx.fillStyle = color;
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
@@ -4667,9 +4675,10 @@ function drawFlatTerritoryWashes(onscreen) {
     coords.push(entry[1], entry[0] - elev(t));
   }
   if (!byOwner.size) return;
+  const owners = [...byOwner].sort((a, b) => a[0] - b[0]);
   const chunk = FLAT_HEX_BATCH_CHUNK * 2;
   cx.globalAlpha = TERRITORY_TINT_SCALE * 0.11;
-  for (const [owner, coords] of byOwner) {
+  for (const [owner, coords] of owners) {
     cx.fillStyle = pcol(owner);
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
@@ -4678,7 +4687,7 @@ function drawFlatTerritoryWashes(onscreen) {
       cx.fill();
     }
   }
-  for (const [owner, coords] of byOwner) {
+  for (const [owner, coords] of owners) {
     cx.fillStyle = pcol(owner);
     cx.globalAlpha = TERRITORY_TINT_SCALE * (ownerIsCityState(owner)
       ? MAP_CIV_HIERARCHY.flatWashCityState

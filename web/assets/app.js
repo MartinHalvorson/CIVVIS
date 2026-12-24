@@ -26060,7 +26060,7 @@ function drawFlatGround(now0) {
   // A single colour would also dissolve into terrain sharing its hue — green
   // borders into grassland, gold into desert; whichever of the pair the ground
   // steals, the other still draws the line.
-  for (const [owner, segs] of borderSegs) {
+  for (const [owner, segs] of [...borderSegs].sort((a, b) => a[0] - b[0])) {
     const [dark, light] = jerseyLanes(owner);
     const cityState = ownerIsCityState(owner);
     const presence = cityState ? MAP_CIV_HIERARCHY.frontierCityState : 1;
@@ -26339,7 +26339,7 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
-  const cityHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_CITY[0] * S, FLAT_COVER_CITY[1] * S) : null;
+  const cityHidden = typeof flatCityHidden === "function" ? flatCityHidden() : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
