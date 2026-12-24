@@ -77,6 +77,7 @@
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
+//!               [--rival-apostle-attacks HEALTHY:HURT]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -1102,6 +1103,13 @@ const OLDGUARD_KIND: &str = "oldguard";
 /// and keep the anchor's pace.
 fn oldguard_settles_like_deity(kind: &str, difficulty: &str) -> bool {
     kind == OLDGUARD_KIND && difficulty == "deity"
+}
+
+/// The two percentages of `--rival-apostle-attacks HEALTHY:HURT`.
+fn attack_shares(spec: &str) -> Option<(u8, u8)> {
+    let (healthy, hurt) = spec.split_once(':')?;
+    let read = |share: &str| share.trim().parse().ok().filter(|share: &u8| *share <= 100);
+    Some((read(healthy)?, read(hurt)?))
 }
 
 /// ⭐ A CALIBRATED CHAIR LEAVES THE STATUE OF LIBERTY TO OTHERS
@@ -2202,6 +2210,14 @@ struct Row {
     /// written before 2026-12-23, and not written then.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_150: Option<usize>,
+    /// The districts finished and the Production a turn at that mark
+    /// ([`unit_ledger::built`]), or the final ones when the game ended before
+    /// it. `None` in every file written before 2026-12-24, and not written
+    /// then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    districts_150: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    production_150: Option<f64>,
     /// Cities at RAW game turn `LIVE_BAND_GAME_TURN`, the mark the live
     /// ladder reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2942,6 +2958,11 @@ struct Header {
     /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks` (2026-12-24): the chances, in percent, a rival
+    /// chair takes to attack a healthy and a hurt religious unit of our seat
+    /// (`Game::rival_apostle_passes`). Absent, as in every earlier file, is all.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3409,6 +3430,8 @@ struct Profile {
     rival_statue: Option<rival_statue::RivalStatue>,
     /// ⭐ `--rival-contests-diplomacy`: see the header field.
     rival_contests_diplomacy: bool,
+    /// ⭐ `--rival-apostle-attacks`: see the header field.
+    rival_apostle_attacks: Option<(u8, u8)>,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3799,6 +3822,7 @@ fn play_game_with_target(
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
         ai_contests_diplomacy: profile.rival_contests_diplomacy,
+        ai_theological_attack_pct: profile.rival_apostle_attacks,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -3933,6 +3957,7 @@ fn play_game_with_target(
     let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
     let mut techs_at_pace: Option<Vec<usize>> = None;
     let mut cities_at_pace: Option<Vec<usize>> = None;
+    let mut built_at_pace: Option<Vec<(usize, f64)>> = None;
     // The opening band, read the same way at its own mark. See
     // `OPENING_BAND_STANDARD_TURN`.
     let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
@@ -4053,6 +4078,12 @@ fn play_game_with_target(
         }
         if techs_at_pace.is_none() && g.turn >= pace_turn {
             techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
+            built_at_pace = Some(
+                g.players
+                    .iter()
+                    .map(|p| unit_ledger::built(g, p.id))
+                    .collect(),
+            );
             cities_at_pace = Some(
                 g.players
                     .iter()
@@ -4252,6 +4283,11 @@ fn play_game_with_target(
                     .as_ref()
                     .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
             );
+            let (districts, production) = built_at_pace
+                .as_ref()
+                .map_or_else(|| unit_ledger::built(&world, seat), |marks| marks[seat]);
+            row.districts_150 = Some(districts);
+            row.production_150 = Some(production);
             // ⚠ `None` rather than the final count when the game ended before
             // the mark: the live side records nothing for a run that never
             // reached it, and a fallback here would compare a finished game
@@ -4562,6 +4598,8 @@ fn row_for_seat(
         techs_150: None,
         cities_60: None,
         cities_150: None,
+        districts_150: None,
+        production_150: None,
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
@@ -7263,6 +7301,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
                                 || first.rival_contests_diplomacy != found.rival_contests_diplomacy
+                                || first.rival_apostle_attacks != found.rival_apostle_attacks
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7371,6 +7410,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
         && !header.rival_contests_diplomacy
+        && header.rival_apostle_attacks.is_none()
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8373,6 +8413,12 @@ fn calibration_read(header: &Header) -> String {
     }
     if header.rival_contests_diplomacy {
         line.push_str(", the chairs contest the leader of the Diplomatic race");
+    }
+    if let Some((healthy, hurt)) = header.rival_apostle_attacks {
+        line.push_str(&format!(
+            ", the chairs take {healthy}% of their chances at a healthy religious unit of ours \
+             and {hurt}% at a hurt one"
+        ));
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9605,6 +9651,22 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // ⭐ `--rival-apostle-attacks HEALTHY:HURT`: see `Game::rival_apostle_passes`.
+    let rival_apostle_attacks = text(&args, "--rival-apostle-attacks").map(|spec| {
+        attack_shares(&spec).unwrap_or_else(|| {
+            eprintln!(
+                "--rival-apostle-attacks takes two percentages, HEALTHY:HURT, such as 50:100; \
+                 {spec:?} is not"
+            );
+            std::process::exit(2);
+        })
+    });
+    if rival_apostle_attacks.is_some() && handicap_arg.as_deref() != Some(HANDICAP_RIVALS) {
+        eprintln!(
+            "--rival-apostle-attacks acts on the handicapped chairs, so it needs --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -10106,6 +10168,7 @@ fn main() {
             .map(rival_statue::RivalStatue::id)
             .unwrap_or_default(),
         rival_contests_diplomacy,
+        rival_apostle_attacks,
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10191,6 +10254,7 @@ fn main() {
         rival_lanes,
         rival_statue,
         rival_contests_diplomacy,
+        rival_apostle_attacks,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10344,6 +10408,14 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn attack_shares_are_two_percentages() {
+        assert_eq!(attack_shares("50:100"), Some((50, 100)));
+        for bad in ["50", "50:101", "50:-1", "x:50", ""] {
+            assert_eq!(attack_shares(bad), None, "{bad:?}");
+        }
+    }
 
     #[test]
     fn an_unknown_flag_is_refused_and_every_read_flag_is_known() {
@@ -10528,6 +10600,7 @@ mod tests {
             rival_lanes: String::new(),
             rival_statue: String::new(),
             rival_contests_diplomacy: false,
+            rival_apostle_attacks: None,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
@@ -10678,6 +10751,8 @@ mod tests {
             techs_150: None,
             cities_60: None,
             cities_150: None,
+            districts_150: None,
+            production_150: None,
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
@@ -11898,19 +11973,28 @@ mod tests {
             "cities":8,"alive":true,"secs":50.0,"techs":41}"#;
         let old: Row = serde_json::from_str(legacy).unwrap();
         assert_eq!((old.cities_60, old.cities_150), (None, None));
+        assert_eq!((old.districts_150, old.production_150), (None, None));
         assert_eq!(old.cities, 8, "the end-of-game count is a different number");
         let text = serde_json::to_string(&old).unwrap();
         assert!(
-            !text.contains("cities_60") && !text.contains("cities_150"),
+            !["cities_60", "cities_150", "districts_150", "production_150"]
+                .iter()
+                .any(|name| text.contains(name)),
             "an old row stays byte for byte what it was: {text}"
         );
         let mut row = test_row(0, 0, "10", true);
         row.cities_60 = Some(5);
         row.cities_150 = Some(9);
+        row.districts_150 = Some(12);
+        row.production_150 = Some(97.5);
         let text = serde_json::to_string(&row).unwrap();
         assert!(text.contains("\"cities_60\":5,\"cities_150\":9"), "{text}");
         let back: Row = serde_json::from_str(&text).unwrap();
         assert_eq!((back.cities_60, back.cities_150), (Some(5), Some(9)));
+        assert_eq!(
+            (back.districts_150, back.production_150),
+            (Some(12), Some(97.5))
+        );
     }
 
     /// The band mark is the one the live corpus records against, and the two
@@ -14371,6 +14455,8 @@ mod tests {
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
                 row.cities_60 = Some(3);
                 row.cities_150 = Some(if on { 9 } else { 7 });
+                row.districts_150 = Some(if on { 13 } else { 10 });
+                row.production_150 = Some(if on { 97.0 } else { 73.0 });
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
                 row.loyalty_revolts = Some(if on { 0 } else { 1 });
@@ -14395,6 +14481,8 @@ mod tests {
         for (name, expected) in [
             ("cities_60", 0.0),
             ("cities_150", 2.0),
+            ("districts_150", 3.0),
+            ("production_150", 24.0),
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
             ("loyalty_revolts", -1.0),
@@ -14572,7 +14660,18 @@ mod tests {
         let (mut killed, mut lost) = (0u32, 0u32);
         let mut seats = Vec::new();
         let mut sample = String::new();
+        let mut finished = 0;
         for &seat in &majors {
+            // What it built is read off the same board: a seat that holds a
+            // city makes something a turn.
+            let (districts, production) = unit_ledger::built(&world, seat);
+            let own = world.cities.values().filter(|city| city.owner == seat);
+            assert_eq!(
+                districts,
+                own.map(|city| city.districts.len()).sum::<usize>()
+            );
+            assert_eq!(production > 0.0, !world.player_city_ids(seat).is_empty());
+            finished += districts;
             let before = ais[seat].strategy_census().last_orders.deaths();
             ais[seat].settle_last_orders(&world, seat);
             let mut row = row_for_seat(&world, 0, seed, seat, String::new(), 0.0);
@@ -14623,6 +14722,7 @@ mod tests {
             seats.join("; ")
         );
         assert!(lost > 0, "the game has to have a fight in it: {report}");
+        assert!(finished > 0, "somebody has to finish a district: {report}");
         assert!(deaths > 0, "{report}");
         assert!(
             f64::from(other) <= 0.25 * f64::from(deaths),

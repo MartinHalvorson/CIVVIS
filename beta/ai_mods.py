@@ -61,12 +61,25 @@ def gap(games: list[dict], mod: str, measure: str) -> list | None:
     if min(counts, default=0) < FEWEST:
         return None
     weights = [len(plain) * len(modded) / (len(plain) + len(modded)) for plain, modded in pairs]
-    means = [sum(weight * statistics.fmean(pair[side]) for weight, pair in zip(weights, pairs)) / sum(weights) for side in (0, 1)]
-    spread = sum(sum((value - statistics.fmean(side)) ** 2 for value in side) for pair in pairs for side in pair)
+    total_w = sum(weights)
+    means = [sum(weight * statistics.fmean(pair[side]) for weight, pair in zip(weights, pairs)) / total_w for side in (0, 1)]
     free = sum(counts) - 2 * len(pairs)
     if free < FEWEST:
         return None
-    margin = 1.96 * math.sqrt(spread / free / sum(weights))
+    # Side-specific pooled within-stratum variance (fallback for singleton strata)
+    # and heteroscedastic Welch-style stratified variance so a small high-variance
+    # modded sample is never artificially tightened by a huge low-variance plain sample.
+    side_var = []
+    for s in (0, 1):
+        ss = sum(sum((v - statistics.fmean(pair[s])) ** 2 for v in pair[s]) for pair in pairs if len(pair[s]) > 1)
+        df = sum(len(pair[s]) - 1 for pair in pairs if len(pair[s]) > 1)
+        side_var.append(ss / df if df > 0 else 0.0)
+    var_sum = 0.0
+    for weight, (plain, modded) in zip(weights, pairs):
+        v0 = (sum((v - statistics.fmean(plain)) ** 2 for v in plain) / (len(plain) - 1)) if len(plain) > 1 else side_var[0]
+        v1 = (sum((v - statistics.fmean(modded)) ** 2 for v in modded) / (len(modded) - 1)) if len(modded) > 1 else side_var[1]
+        var_sum += weight * weight * (v0 / len(plain) + v1 / len(modded))
+    margin = 1.96 * math.sqrt(var_sum) / total_w
     return [round(figure, 2) for figure in (means[1] - means[0], margin)] + [counts[1], counts[0]] + [round(means[1], 2), round(means[0], 2)]
 
 
