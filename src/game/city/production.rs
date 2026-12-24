@@ -224,7 +224,6 @@ pub(crate) struct ProductionRuleTables {
     /// Slot index into `all_unit_meta` indexed by unit `Name::id()` (`u16::MAX` = absent).
     unit_slot_by_id: Vec<u16>,
     /// Index of `"Byzantium"` in `rules.civs`, if present.
-    byzantium_civ_idx: Option<usize>,
     /// Per-civilization unique unit replacements `(base, cand)` indexed by `civ_idx`.
     civ_unit_repls: Box<[CivUnitReplList]>,
     /// Compact list of `(base, cand, unique_to_civ)` for unique unit replacements (fallback).
@@ -465,7 +464,6 @@ impl ProductionRuleTables {
         let mut unit_slot_by_id: Vec<u16> = vec![u16::MAX; max_u];
         let mut all_unit_meta: Vec<UnitFastMeta> = Vec::with_capacity(rules.units.len());
         let mut buildable_unit_meta: Vec<UnitFastMeta> = Vec::with_capacity(rules.units.len());
-        let byzantium_civ_idx = rules.civs.position_str("Byzantium");
         for (&uname, spec) in &rules.units {
             let mut flags = 0u8;
             if spec.buildable {
@@ -490,7 +488,7 @@ impl ProductionRuleTables {
                 flags |= U_CAN_FORMATIONS;
             }
             let has_replacement =
-                uname == names.tagma || rules.unit_replacements.get_interned(uname).is_some();
+                is_leader_unit(uname) || rules.unit_replacements.get_interned(uname).is_some();
             let (
                 upgrade_to_has_repl,
                 upgrade_to_buildable,
@@ -499,7 +497,7 @@ impl ProductionRuleTables {
                 upgrade_to_req_res,
             ) = if let Some(base) = spec.upgrade_to {
                 let has_r =
-                    base == names.tagma || rules.unit_replacements.get_interned(base).is_some();
+                    is_leader_unit(base) || rules.unit_replacements.get_interned(base).is_some();
                 if let Some(tspec) = rules.units.get_interned(base) {
                     (
                         has_r,
@@ -1065,13 +1063,16 @@ impl ProductionRuleTables {
                 civ_repl_masks_ready = false;
             }
         }
-        if let Some(byz_ci) = byzantium_civ_idx.filter(|&i| i < 128) {
-            for special in [names.tagma, names.knight] {
-                let id = special.id() as usize;
+        for row in &LEADER_UNITS {
+            let Some(ci) = rules.civs.position_str(row.civ).filter(|&i| i < 128) else {
+                continue;
+            };
+            for special in [row.unit, row.replaces] {
+                let id = Name::new(special).id() as usize;
                 if id >= unit_replaced_by_civ_mask.len() {
                     unit_replaced_by_civ_mask.resize(id + 1, 0);
                 }
-                unit_replaced_by_civ_mask[id] |= 1u128 << byz_ci;
+                unit_replaced_by_civ_mask[id] |= 1u128 << ci;
             }
         }
         let mut building_replaced_by_civ_mask: Vec<u128> =
@@ -1115,7 +1116,6 @@ impl ProductionRuleTables {
             generic_unit_indices,
             civ_unit_indices,
             unit_slot_by_id,
-            byzantium_civ_idx,
             civ_unit_repls,
             unit_repl_entries: unit_repl_entries.into_boxed_slice(),
             producible_building_meta: producible_building_meta.into_boxed_slice(),
@@ -1296,8 +1296,6 @@ struct ProductionNames {
     coal_power_plant: Name,
     oil_power_plant: Name,
     nuclear_power_plant: Name,
-    knight: Name,
-    tagma: Name,
     military_academy: Name,
     seaport: Name,
     ikanda: Name,
@@ -1347,8 +1345,6 @@ impl ProductionNames {
             coal_power_plant: crate::name!("coal_power_plant"),
             oil_power_plant: crate::name!("oil_power_plant"),
             nuclear_power_plant: crate::name!("nuclear_power_plant"),
-            knight: crate::name!("knight"),
-            tagma: crate::name!("tagma"),
             military_academy: crate::name!("military_academy"),
             seaport: crate::name!("seaport"),
             ikanda: crate::name!("ikanda"),
@@ -1850,6 +1846,29 @@ impl Game {
         (base * multiplier * (100.0 - formation_discount) * (100.0 - discount) / 10_000.0).ceil()
     }
 
+    /// Whether the empire holds what `cid` pays in `resource` to train `unit`.
+    ///
+    /// ⚠ This, not "holds any", is when Civilization VI takes the unit it replaces
+    /// off the menu. In 26 live Online games (2026-12-20 to 12-24) the Trebuchet
+    /// was on offer beside 9 Niter and never beside 10, a Bombard's price; Warrior,
+    /// Man-at-Arms, Heavy Chariot and Quadrireme alike, over 6,084 city turns with
+    /// 1 to 9 held. A city whose Governor cuts the price to 2 changes over at 2.
+    /// Between the two our board could train neither.
+    pub(in crate::game) fn city_affords_unit(&self, cid: u32, unit: Name, resource: Name) -> bool {
+        let held = self.strategic_stockpile(self.cities[&cid].owner, resource);
+        // A discount only lowers the full price, so most calls stop here.
+        self.stock_pays_full_price(held, unit)
+            || (held > 0.0
+                && held + f64::EPSILON >= self.unit_resource_cost(cid, &Item::Unit { unit }))
+    }
+
+    /// Whether `held` of its resource pays for `unit` where nothing cuts the price.
+    pub(in crate::game) fn stock_pays_full_price(&self, held: f64, unit: Name) -> bool {
+        let spec = self.rules.units.get_interned(unit);
+        held > 0.0
+            && spec.is_none_or(|spec| held + f64::EPSILON >= self.unit_resource_base_cost(spec))
+    }
+
     /// Drop queued units the owner has just retired. Without this a city that
     /// started a Slinger keeps finishing it long after Machinery, so the very
     /// technology that should have modernized the army delivers one more copy
@@ -2116,19 +2135,12 @@ impl Game {
         let resolve_repl = |u: Name| -> Name {
             if let Some((Some(civ_idx), uses_civ6)) = get_prod_ctx() {
                 if let Some(pairs) = t.civ_unit_repls.get(civ_idx) {
-                    let is_byz = t.byzantium_civ_idx == Some(civ_idx);
-                    if pairs.is_empty() && !is_byz {
+                    if pairs.is_empty() || !uses_civ6 {
                         return u;
                     }
-                    if !uses_civ6 {
-                        return u;
-                    }
-                    if is_byz && !self.byzantium_uses_basil_kit(pid) {
-                        if u == names.tagma {
-                            return names.knight;
-                        }
-                        if u == names.knight {
-                            return u;
+                    if let Some((base, unique)) = self.withheld_leader_unit(pid) {
+                        if u == base || u == unique {
+                            return base;
                         }
                     }
                     for &(from, to) in pairs.iter() {
@@ -2175,7 +2187,7 @@ impl Game {
                         };
                         if target_unlocked
                             && m.upgrade_to_req_res.is_none_or(|resource| {
-                                has_any_strategic && self.strategic_stockpile(pid, resource) > 0.0
+                                has_any_strategic && self.city_affords_unit(cid, base, resource)
                             })
                         {
                             return false;
@@ -2204,7 +2216,7 @@ impl Game {
                             if target_unlocked
                                 && tmeta.requires_resource.is_none_or(|resource| {
                                     has_any_strategic
-                                        && self.strategic_stockpile(pid, resource) > 0.0
+                                        && self.city_affords_unit(cid, target, resource)
                                 })
                             {
                                 return false;
@@ -2219,7 +2231,7 @@ impl Game {
                                 &target_spec.civic,
                             )
                             && target_spec.requires_resource.is_none_or(|resource| {
-                                has_any_strategic && self.strategic_stockpile(pid, resource) > 0.0
+                                has_any_strategic && self.city_affords_unit(cid, target, resource)
                             })
                         {
                             return false;
@@ -2450,19 +2462,12 @@ impl Game {
                 if let Some(t) = tables {
                     if let Some((Some(civ_idx), _)) = self.player_civ_and_pantheon_idx(pid) {
                         if let Some(pairs) = t.civ_unit_repls.get(civ_idx) {
-                            let is_byz = player.civ == "Byzantium";
-                            if pairs.is_empty() && !is_byz {
+                            if pairs.is_empty() || !self.uses_civ6_content(pid) {
                                 return u;
                             }
-                            if !self.uses_civ6_content(pid) {
-                                return u;
-                            }
-                            if is_byz && !self.byzantium_uses_basil_kit(pid) {
-                                if u == names.tagma {
-                                    return names.knight;
-                                }
-                                if u == names.knight {
-                                    return u;
+                            if let Some((base, unique)) = self.withheld_leader_unit(pid) {
+                                if u == base || u == unique {
+                                    return base;
                                 }
                             }
                             for &(from, to) in pairs.iter() {
@@ -2478,7 +2483,10 @@ impl Game {
             };
             // A civilization with a unique replacement cannot train the base.
             let has_repl = meta.map_or_else(
-                || unit == names.tagma || self.rules.unit_replacements.get_interned(unit).is_some(),
+                || {
+                    is_leader_unit(unit)
+                        || self.rules.unit_replacements.get_interned(unit).is_some()
+                },
                 |m| m.has_replacement,
             );
             if !minor_or_barb && has_repl && resolve_repl(unit) != unit {
@@ -2497,7 +2505,7 @@ impl Game {
                 if let Some(base) = spec.upgrade_to {
                     let upg_has_repl = meta.map_or_else(
                         || {
-                            base == names.tagma
+                            is_leader_unit(base)
                                 || self.rules.unit_replacements.get_interned(base).is_some()
                         },
                         |m| m.upgrade_to_has_repl,
@@ -2521,7 +2529,7 @@ impl Game {
                             });
                             if target_unlocked
                                 && m.upgrade_to_req_res.is_none_or(|resource| {
-                                    self.strategic_stockpile(pid, resource) > 0.0
+                                    self.city_affords_unit(cid, base, resource)
                                 })
                             {
                                 return false;
@@ -2551,7 +2559,7 @@ impl Game {
                                         });
                                 if target_unlocked
                                     && tmeta.requires_resource.is_none_or(|resource| {
-                                        self.strategic_stockpile(pid, resource) > 0.0
+                                        self.city_affords_unit(cid, target, resource)
                                     })
                                 {
                                     return false;
@@ -2566,7 +2574,7 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.strategic_stockpile(pid, resource) > 0.0
+                                    self.city_affords_unit(cid, target, resource)
                                 })
                             {
                                 return false;
@@ -5158,15 +5166,16 @@ impl Game {
         // entire unit catalogue instead of invoking `player_unit_replacement`
         // twice per unlocked unit.
         if !minor_or_barb && (!is_arena || self.tactics.unique_units) {
-            let non_basil_byz = owns_civ_unique("Byzantium") && !self.byzantium_uses_basil_kit(pid);
-            if non_basil_byz {
-                scratch.unit_repl_pairs.push((names.tagma, names.knight));
+            let withheld = self.withheld_leader_unit(pid);
+            let kept = withheld.map(|(base, _)| base);
+            if let Some((base, unique)) = withheld {
+                scratch.unit_repl_pairs.push((unique, base));
             }
             if let Some(t) = tables {
                 if uses_civ6_flag() {
                     if let Some(pairs) = civ_idx_opt.and_then(|idx| t.civ_unit_repls.get(idx)) {
                         for &(base, cand) in pairs.iter() {
-                            if non_basil_byz && base == names.knight {
+                            if kept == Some(base) {
                                 continue;
                             }
                             scratch.unit_repl_pairs.push((base, cand));
@@ -5174,7 +5183,7 @@ impl Game {
                     } else {
                         let mut last_base: Option<Name> = None;
                         for &(base, cand, civ) in t.unit_repl_entries.iter() {
-                            if civ != player_civ_name || (non_basil_byz && base == names.knight) {
+                            if civ != player_civ_name || kept == Some(base) {
                                 continue;
                             }
                             if last_base != Some(base) {
@@ -5186,7 +5195,7 @@ impl Game {
                 }
             } else {
                 for (&base, candidates) in &self.rules.unit_replacements {
-                    if non_basil_byz && base == names.knight {
+                    if kept == Some(base) {
                         continue;
                     }
                     if let Some(&cand) = candidates.iter().find(|&&cand| {
@@ -5217,6 +5226,8 @@ impl Game {
             if let Some(t) = tables {
                 let has_strategic = !player.strategic_resources.is_empty();
                 let mut stockpile_cache = [f64::NAN; 16];
+                let affords =
+                    |unit: Name, resource: Name| self.city_affords_unit(cid, unit, resource);
                 let mut stockpile_fast = |resource: Name| -> f64 {
                     if !has_strategic {
                         return 0.0;
@@ -5327,7 +5338,7 @@ impl Game {
                                     })
                                     && meta
                                         .upgrade_to_req_res
-                                        .is_none_or(|resource| stockpile_fast(resource) > 0.0)
+                                        .is_none_or(|resource| affords(base, resource))
                             } else if let Some(tmeta) = t.unit_meta(target) {
                                 (tmeta.flags & U_BUILDABLE) != 0
                                     && (if fast_bits {
@@ -5358,7 +5369,7 @@ impl Game {
                                     })
                                     && tmeta
                                         .requires_resource
-                                        .is_none_or(|resource| stockpile_fast(resource) > 0.0)
+                                        .is_none_or(|resource| affords(target, resource))
                             } else {
                                 self.rules
                                     .units
@@ -5371,9 +5382,9 @@ impl Game {
                                                 &target_spec.tech,
                                                 &target_spec.civic,
                                             )
-                                            && target_spec.requires_resource.is_none_or(
-                                                |resource| stockpile_fast(resource) > 0.0,
-                                            )
+                                            && target_spec
+                                                .requires_resource
+                                                .is_none_or(|resource| affords(target, resource))
                                     })
                             }
                         })
@@ -5533,7 +5544,7 @@ impl Game {
                                             &target_spec.civic,
                                         )
                                         && target_spec.requires_resource.is_none_or(|resource| {
-                                            self.strategic_stockpile(pid, resource) > 0.0
+                                            self.city_affords_unit(cid, target, resource)
                                         })
                                 })
                         })
