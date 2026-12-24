@@ -1293,9 +1293,8 @@ attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
-Still missing from units everywhere, not only at a city: the Garde Impériale's
-+10 on its capital's continent (`GARDE_CONTINENT_COMBAT`) and the Spear of
-Fionn's +5.
+Still missing from units everywhere, not only at a city: the Spear of Fionn's
++5. (The Garde Impériale's +10 is in "What unique units fight with".)
 
 ## The strength a city strikes with (2026-12-23)
 
@@ -1480,6 +1479,76 @@ modelled: Wilhelmina's Loyalty from her routes at home.
 Gitarja's row is with the city yields above: a City Center beside the Coast pays
 2 Faith. All 53 of her logged city readings match.
 
+## What unique units fight with (2026-12-24)
+
+Thirty-three unique units had the numbers the game ships and nothing of their
+own beside them. A Redcoat was a dearer Line Infantry. Their Combat Strength is
+in `src/game/unit_abilities.rs`, one row a unit type; what is only a number is
+an `effects` key in `data/units.json`.
+
+| unit | what it has | shipped modifier |
+|---|---|---|
+| Khevsureti | +7 on Hills, which cost it 1 Movement | `KHEVSURETI_HILLS_BUFF`, `KHEVSURETI_IGNORE_HILLS` |
+| Highlander | +5 on Hills or in Woods | `HIGHLANDER_COMBAT_BONUS_FOREST_AND_HILLS` |
+| Rough Rider | +10 on Hills; a kill on its Capital's continent pays half the loser's strength in Culture | `ROUGH_RIDER_BONUS_ON_HILLS`, `ROUGH_RIDER_POST_COMBAT_CULTURE` |
+| Redcoat | +10 off its Capital's continent | `REDCOAT_FOREIGN_COMBAT` |
+| Garde Impériale | +10 on it | `GARDE_CONTINENT_COMBAT` |
+| Digger | +10 on coastal land, and +5 outside its own territory | `DIGGER_BONUS_ON_COAST`, `DIGGER_NON_DOMESTIC_BONUS` |
+| Cossack | +5 in its own territory or beside it; moves after attacking | `COSSACK_LOCAL_COMBAT`, `COSSACK_MOVE_AND_ATTACK` |
+| Malón Raider | +5 within 4 tiles of its own territory | `MALON_RAIDER_TERRITORY_COMBAT_BONUS` |
+| U-Boat | +10 on Ocean | `UBOAT_OCEAN_COMBAT` |
+| Mountie | +5 within 2 tiles of a National Park, and 5 more if it is its own | `ALL_PARK_COMBAT_BONUS`, `OWNER_PARK_COMBAT_BONUS` |
+| Berserker | +10 attacking, -5 under a melee blow | `UNIT_STRONG_WHEN_ATTACKING`, `UNIT_WEAK_WHEN_DEFENDING` |
+| Hul'che | +5 against a wounded unit | `HULCHE_BONUS_VS_WOUNDED_UNITS` |
+| Sabum Kibittum | +17 against light and heavy cavalry, the War Cart included | `SABUM_KIBITTUM_ANTI_CAVALRY` |
+| Dromon | +10 against units | `DROMON_COMBAT_STRENGTH_AGAINST_UNITS` |
+| P-51 Mustang | +5 against fighters, +50% experience | `ANTI_FIGHTER_AIRCRAFT_COMBAT_BONUS`, `MUSTANG_MORE_EXPERIENCE` |
+| Hypaspist | +5 attacking a city or an Encampment, +50% Support | `HYPASPIST_SIEGE_BONUS`, `HYPASPIST_SUPPORT_BONUS` |
+| De Zeven Provinciën | +7 attacking a city or an Encampment | `ZEVEN_PROVINCIEN_BONUS_VS_DEF_DISTRICTS` |
+| Carolean | +3 for each point of Movement it has not used | `CAROLEAN_UNUSED_MOVEMENT_COMBAT` |
+| Conquistador | +10 with its owner's religious unit on its tile or beside it | `CONQUISTADOR_SPECIFIC_UNIT_COMBAT` |
+| Huszár | +3 for each Alliance in force | `HUSZAR_ALLIES_COMBAT_BONUS` |
+| Black Army | +3 for each levied unit beside it | `BLACK_ARMY_ADJACENT_LEVY` |
+| Llanero | +2 for each Llanero beside it | `LLANERO_ADJACENCY_STRENGTH` |
+| Jong | +5 in a formation | `JONG_BONUS_IN_FORMATION` |
+| Hetairoi | +5 with a Great General on its tile or beside it; a free promotion | `HETAIROI_GREAT_GENERAL_COMBAT_BONUS`, `HETAIROI_FREE_PROMOTION` |
+| Toa | an enemy beside it has 5 less, as beside a Varu | `TOA_NEGATIVE_COMBAT_MODIFIER` |
+| Samurai | its wounds take nothing from its strength | `SAMURAI_NO_REDUCTION_DAMAGE` |
+| Impi | twice the Flanking bonus, +25% experience | `IMPI_INCREASED_FLANKING_BONUS`, `IMPI_FASTER_COMBAT_XP` |
+| Okihtcitaw, Nau, Janissary | a free promotion | `OKIHTCITAW_FREE_PROMOTION`, `NAU_FREE_PROMOTION`, `CORBACI_FREE_PROMOTION` |
+| Voi Chiến | moves after attacking | `VOI_CHIEN_MOVE_AND_ATTACK` |
+| Mamluk | heals every turn, whatever it did | `MAMLUK_HEAL_EVERY_MOVE` |
+| Mandekalu Cavalry | a kill pays the loser's strength in Gold | `MANDEKALU_POST_COMBAT_GOLD` |
+
+How each is read:
+
+- **The ground is the tile under attack, for the attacker too.** That is what
+  the host's previews say of every plot requirement ("What the host's combat
+  previews say"). It is applied here to Hills, Woods, coast, Ocean, continent,
+  territory and parks. No log has a preview of one of these units.
+- **Neighbors are counted from the unit's own tile**, as a Hoplite's are. No
+  log says otherwise.
+- **An embarked unit defends with none of it**, as it does without Oligarchy's.
+- **A Carolean fights by the Movement it has before the blow**, so the strengths
+  of a melee attack are read before the attack is paid for. Fortifying takes a
+  unit's Movement here and not in the host: a Carolean that dug in without
+  moving counts all of it. A rival's Movement is not known on a live board, and
+  it is taken as full.
+- **A unit's `Percent` adds to its promotion's**: a Hypaspist cannot take
+  Square, but a unit with both would have 2.5 times the Support bonus.
+- **An enemy's Varu or Toa now weakens a unit in every exchange**: against a
+  city, and under a city's or an aircraft's fire. The modifier names no
+  opponent. Only a fight with another unit asked before.
+- **The Hetairoi's +5 needs a general on the map**, and only a live board has
+  one. A simulated game keeps generals as `data/great_people.json` charges.
+
+Still without: the Redcoat's free disembarking, the Berserker's +2 Movement in
+enemy territory, the Garde's and the Hetairoi's Great General points for a kill,
+the Malón Raider's cheaper pillaging, the Jong's shared Movement, the
+Conquistador's conversion of a captured city, the Impi's cheaper Corps and
+Armies, the Mandekalu Cavalry's guard over Traders, and a free promotion for a
+unit upgraded into one of the four.
+
 ## Mother Russia (2026-12-23)
 
 `src/game/city/mother_russia.rs` and Peter's row above. Read in five Deity games
@@ -1587,12 +1656,11 @@ Fifty-four rows, in five groups that need five different decisions.
 | Unresolved trait | 1 | `babylonian_sabum_kibittum` hangs off a trait that does not resolve to a plain `CivilizationTraits` row, so which gate it needs has to be settled before it is modelled. |
 
 Of the 36 reachable uniques, the ones whose whole ability is already a live
-effect key are the place to start — the Samurai's `NO_REDUCTION_DAMAGE` is
-`no_wounded_penalty`, de Zeven Provincien's +7 against districts is
-`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move` (it has it since 2026-12-24). The
-ones to leave alone are the abilities with no key at all: a home-continent
-bonus (Redcoat, Garde Impériale, Rough Rider), remaining-movement scaling
-(Carolean), and cheaper corps and armies (Impi).
+effect key are the place to start. An ability is a live effect key in
+`data/units.json` (the Domrey's move-and-shoot is `attack_after_move`) or, for a
+Combat Strength that depends on where or whom the unit fights, a row of
+`src/game/unit_abilities.rs`. "What unique units fight with" has the units that
+carry one or the other, and what each still lacks.
 
 ### Promotions
 
@@ -5144,7 +5212,7 @@ In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads o
 
 Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
 
-Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
+`TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
 ## Four civilizations' land (2026-12-23)
 
@@ -5462,3 +5530,29 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## What a first meeting shows (2026-12-24)
+
+Civilization VI opens a first meeting between two major civilizations with an
+offer that depends on where it happened
+(`Base/Assets/Gameplay/Data/DiplomacyStatements_FirstMeet.xml`). The engine
+recorded the contact and showed nothing. Over the 28 live Deity games of
+December 23 and 24, 109 first meetings have a logged offer:
+
+| Where | Offer | Meetings | A city of theirs known within 2 turns |
+|---|---|---:|---:|
+| our unit near a city of theirs | visit their city | 59 | 90% |
+| neutral ground | exchange capitals | 11 | 91%, the capital in 10 of 10 |
+| their unit near a city of ours | they visit ours | 39 | none; the median waits 25 turns |
+
+So the guest now sees the host's nearest city, the host sees nothing, and on
+neutral ground each side sees the other's capital
+(`src/game/visibility/first_meeting.rs`). "Near" is in the game's compiled code.
+Eight tiles, with the nearer side taken as the guest, names the logged offer in
+33 of the 40 meetings where both distances are known; no limit from 4 to 19 tiles
+does better.
+
+Two things are taken, not measured: the ring around a shown city is seen with
+it, and every seat accepts the offer. Our live seat declines to show a guest its
+own city, so a rival that meets it there may know less than the engine says. A
+contact the World Congress makes shows nothing.

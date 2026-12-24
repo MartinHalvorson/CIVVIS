@@ -515,6 +515,16 @@ impl Game {
                         s.buildings += self.religion_belief_effect(religion, names.temple_housing);
                     }
                 }
+                if self.gains_every_follower_belief(owner) {
+                    if has_active_shrine {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.shrine_housing);
+                    }
+                    if has_active_temple {
+                        s.buildings +=
+                            self.minority_follower_belief_effect(city, names.temple_housing);
+                    }
+                }
             }
         }
         if !city.wonders.is_empty() {
