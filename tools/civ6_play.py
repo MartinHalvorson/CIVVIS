@@ -2546,6 +2546,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
+        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+            "SoloSettings": (json.loads(args.solo_settings.read_text())
+                             if getattr(args, "solo_settings", None) else {})}
+           if getattr(args, "solo_seats", None) else {}),
         "RivalModIds": rival_mods.known_ids(),
         # Our own Workshop mod, CIVVIS AI fix: which seats play with it. None
         # in a game of ours, whatever this host's Steam account subscribes to,
@@ -8666,7 +8670,8 @@ def _play(args: argparse.Namespace) -> int:
         print("the game did not reach the main menu", file=sys.stderr)
         return 3
 
-    tail = watch.LogTail()
+    # The rivals' seat copies of a `--solo-seats` game write to the same log.
+    tail = watch.LogTail(needle=watch.run_needle(args.tag) if getattr(args, "solo_seats", None) else None)
     if handoff is not None:
         # The parked game keeps writing the same Automation.log: start after
         # everything the previous run left in it.
@@ -10550,6 +10555,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
     # Operator 2026-12-06: "we should test our top strategies against the
     # existing mods too. real strategy or whatever else is best."
+    ap.add_argument("--solo-seats", default=None, metavar="1,2,3",
+                    help="computer rivals' seats the CIVVIS engine plays in this Single Player "
+                         "game (tools/civ6_solo.py runs their engines)")
+    ap.add_argument("--solo-settings", type=Path, default=None, metavar="JSON",
+                    help="the mod settings those seats run with (tools/civ6_solo.py writes it)")
     ap.add_argument("--rival-mods", default=None,
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "

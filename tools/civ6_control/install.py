@@ -984,10 +984,88 @@ INSERT INTO Parameters (ParameterId, Name, Domain, DefaultValue, ConfigurationGr
 """)
 
 
+#: CIVVIS in the computer rivals' seats of a Single Player game (`SoloSeats`):
+#: the adapter put in front of each seat's agent copy, the gameplay script that
+#: opens and closes those seats' turns, and its interface half.
+SOLO_SEAT, SOLO_TURNS, SOLO_MARK = "CivvisSoloSeat", "CivvisSolo", "CivvisSoloMark"
+SOLO_FILES = (SOLO_SEAT, SOLO_TURNS, SOLO_MARK)
+SOLO_AGENT = "CivvisSoloAgent{seat}"
+#: What a rival's seat plays by: a Hot Seat seat's settings, in a game where
+#: every CIVVIS seat is out for itself and only seat 0 is a person's.
+SOLO_SETTINGS = {
+    "Hotseat": True, "SoloSeat": True, "CivvisDecides": True, "HotseatFreeForAll": True,
+    "HotseatHumanSeats": [0], "HotseatSeatsNeverWar": False, "HotseatFellowSeats": False,
+    "HotseatSpiesSpareSeats": False, "HotseatSparesSeatFaith": False, "HotseatBuysSeatFaith": False,
+    "HotseatName": None, "HotseatCover": False,
+    # As in a Hot Seat game (civ6_hotseat.py `HOTSEAT_ANSWER_POLLS`,
+    # `HOTSEAT_ORDER_QUEUE_MAX_TICKS`): a person is waiting for this turn.
+    # The seat is ticked ten times a second, and polls every second tick.
+    "CombatFramePolls": 100, "OrdersWaitPolls": 100, "OrdersFallbackPolls": 150,
+    "OrderQueueMaxTicks": 45, "HotseatFastTurns": True,
+}
+
+
+def solo_seats(config: dict) -> list[int]:
+    """The computer rivals' seats CIVVIS plays, in turn order."""
+    return sorted({int(seat) for seat in config.get("SoloSeats") or []})
+
+
+def solo_seat_config(config: dict, seat: int, settings: dict) -> dict:
+    """One rival seat's agent settings, under a run tag of its own.
+
+    `settings` (`SoloSettings`) is what a seat the engine plays runs with, where
+    that differs from the game's own seat 0 (`civ6_solo.seat_settings`)."""
+    settings = {key: value for key, value in settings.items() if key != "SoloExtraLua"}
+    return {**config, **settings, **SOLO_SETTINGS, "HotseatSeats": solo_seats(config), "HotseatSeat": int(seat),
+            "RunTag": hotseat_seat_tag(config.get("RunTag"), seat)}
+
+
+def solo_modinfo(text: str, seats: list[int]) -> str:
+    """The modinfo with one agent context per rival seat and the turn scripts."""
+    names = [SOLO_MARK] + [SOLO_AGENT.format(seat=seat) for seat in seats]
+    listed = f"\t\t<File>{SOLO_TURNS}.lua</File>\n" + "".join(
+        f"\t\t<File>{name}.xml</File>\n\t\t<File>{name}.lua</File>\n" for name in names)
+    contexts = "".join(f"\t\t\t<File>{name}.xml</File>\n" for name in names)
+    actions = (f'\t\t<AddGameplayScripts id="CivvisSoloTurns">\n\t\t\t<File>{SOLO_TURNS}.lua</File>\n'
+               f'\t\t</AddGameplayScripts>\n\t\t<AddUserInterfaces id="CivvisSoloSeats">\n'
+               f'\t\t\t<Properties>\n\t\t\t\t<Context>InGame</Context>\n\t\t\t</Properties>\n'
+               f'{contexts}\t\t</AddUserInterfaces>\n')
+    return (text.replace("\t</Files>", listed + "\t</Files>", 1)
+            .replace("\t</InGameActions>", actions + "\t</InGameActions>", 1))
+
+
+def _write_solo(target: Path, config: dict, agent_config: dict, agent: str, settings: dict) -> None:
+    """Everything a `SoloSeats` game adds; nothing at all without it."""
+    seats = solo_seats(config)
+    if not seats:
+        return
+    if config.get("Hotseat"):
+        raise SystemExit("SoloSeats is a Single Player game's; a Hot Seat game has HotseatSeats")
+    context = (MOD_SOURCE / f"{SOLO_MARK}.xml").read_text()
+    adapter = installed_lua((MOD_SOURCE / f"{SOLO_SEAT}.lua").read_text())
+    for seat in seats:
+        name = SOLO_AGENT.format(seat=seat)
+        _write_script(target / f"{name}.lua",
+                      prelude(solo_seat_config(agent_config, seat, settings)) + adapter + agent)
+        (target / f"{name}.xml").write_text(context)
+    own = prelude({"SoloSeats": seats, "SoloTurnSeconds": config.get("SoloTurnSeconds") or 45,
+                   "SoloDiag": bool(settings.get("SoloDiag"))})
+    # `civ6_solo.py --extra-lua`: a developer's own lines after both scripts.
+    extra = Path(settings["SoloExtraLua"]).read_text() if settings.get("SoloExtraLua") else ""
+    for name in (SOLO_TURNS, SOLO_MARK):
+        _write_script(target / f"{name}.lua",
+                      own + installed_lua((MOD_SOURCE / f"{name}.lua").read_text()) + extra)
+    (target / f"{SOLO_MARK}.xml").write_text(context)
+    modinfo = target / "CivvisControl.modinfo"
+    modinfo.write_text(solo_modinfo(modinfo.read_text(), seats))
+
+
 def _write_mod(target: Path, config: dict) -> None:
     """Materialize a fully configured control mod into a writable directory."""
     target.mkdir(parents=True, exist_ok=True)
     config = without_unseated_row_bonuses(config)
+    solo_settings = config.get("SoloSettings") or {}
+    config = {key: value for key, value in config.items() if key != "SoloSettings"}
     text = prelude(config)
     # Each playable agent reports the body it was installed with. Hash the
     # canonical rendered UTF-8 body, not the per-run or per-seat prelude.
@@ -1023,6 +1101,9 @@ def _write_mod(target: Path, config: dict) -> None:
                 _write_script(target / src.name, (text if src.stem == QUICK_DEALS_COMPAT else "") + source)
         elif src.stem == FRONT_LOBBY:
             # Never a file of its own: `front_menu` appends it to the menu script.
+            continue
+        elif src.stem in SOLO_FILES:
+            # Only a `SoloSeats` game carries them (`_write_solo`).
             continue
         elif src.stem in (HOTSEAT_OBSERVER, HOTSEAT_VIEW):
             # In no install but a see-through game's. Neither reads settings.
@@ -1075,6 +1156,7 @@ def _write_mod(target: Path, config: dict) -> None:
             (target / src.name).write_text(text_xml)
         else:
             shutil.copy2(src, target / src.name)
+    _write_solo(target, config, agent_config, agent, solo_settings)
     seats = hotseat_agent_seats(config)
     if config.get("RequireHarness") and not (seats and config.get("HarnessRun")):
         # Its gate (`CivvisHarness`) is a hotseat seat's, keyed on the run.
