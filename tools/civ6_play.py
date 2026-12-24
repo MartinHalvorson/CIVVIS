@@ -7487,6 +7487,13 @@ def play(args: argparse.Namespace) -> int:
             file=sys.stderr,
         )
         return 2
+    # A launch we cannot make must not take the lock, install a controller
+    # or enter the cleanup that quits a game. Attaching uses the path above.
+    blocker = launcher.launch_blocker()
+    if blocker:
+        reason = gamelock.operator_halt_description() or blocker
+        print(f"game start blocked: {reason}", file=sys.stderr)
+        return 6
     hold_macos_awake()
     wait_for_unlocked_session()
     if not gamelock.acquire(args.tag, wait_s=args.lock_wait,

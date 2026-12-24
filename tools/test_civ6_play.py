@@ -1620,7 +1620,8 @@ class Civ6PlayTest(unittest.TestCase):
 
     def test_play_waits_for_unlock_then_launches(self) -> None:
         cleanup_order = []
-        with patch.object(civ6_play.vision, "available", return_value=True), \
+        with patch.object(civ6_play.launcher, "launch_blocker", return_value=None), \
+             patch.object(civ6_play.vision, "available", return_value=True), \
              patch.object(civ6_play, "hold_macos_awake") as hold_awake, \
              patch.object(civ6_play, "screen_locked",
                           side_effect=[True, True, False]), \
@@ -1666,6 +1667,25 @@ class Civ6PlayTest(unittest.TestCase):
             civ6_play._uninstall_owned_mod("own-game")
             uninstall.assert_called_once_with()
 
+    def test_no_desktop_blocks_before_taking_ownership_of_civ(self) -> None:
+        error = io.StringIO()
+        with patch.object(civ6_play.vision, "available", return_value=True), \
+             patch.object(civ6_play.launcher, "launch_blocker", return_value="no desktop"), \
+             patch.object(civ6_play, "hold_macos_awake"), \
+             patch.object(civ6_play, "wait_for_unlocked_session"), \
+             patch.object(civ6_play.gamelock, "operator_halt_description", return_value=None), \
+             patch.object(civ6_play.gamelock, "acquire", return_value=False) as acquire, \
+             patch.object(civ6_play.gamelock, "foreign_run", return_value="other"), \
+             patch.object(civ6_play, "_play") as play, \
+             patch.object(civ6_play.launcher, "stop") as stop, \
+             patch.object(civ6_play.sys, "stderr", error):
+            code = civ6_play.play(args(tag="no-desktop", lock_wait=0.0))
+        self.assertEqual(code, 6)
+        self.assertIn("game start blocked: no desktop", error.getvalue())
+        acquire.assert_not_called()
+        play.assert_not_called()
+        stop.assert_not_called()
+
     def test_play_reports_an_explicit_operator_halt_instead_of_free_lock(self) -> None:
         halt = ("the game is explicitly halted since 2026-08-31T23:16:59Z "
                 "(reason: protected run); run gamelock.py --resume before "
@@ -1675,6 +1695,7 @@ class Civ6PlayTest(unittest.TestCase):
              patch.object(civ6_play, "hold_macos_awake"), \
              patch.object(civ6_play, "wait_for_unlocked_session"), \
              patch.object(civ6_play, "wait_for_safe_screen_capture"), \
+             patch.object(civ6_play.launcher, "launch_blocker", return_value=None), \
              patch.object(civ6_play.gamelock, "acquire", return_value=False), \
              patch.object(civ6_play.gamelock, "operator_halt_description",
                           return_value=halt), \
