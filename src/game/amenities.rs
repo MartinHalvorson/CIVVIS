@@ -1163,7 +1163,8 @@ struct EmpireLocalAmenityCtx {
     policy_at_3_districts: f64,
     policy_governor_amenity: f64,
     gov_effects: crate::rules::GovEffects,
-    war_weariness_loss: i64,
+    /// By city, for the cities that pay any.
+    war_weariness_losses: Vec<(u32, i64)>,
     has_governors: bool,
     regional_slots: Arc<Vec<RegionalSlot>>,
     /// Lazily memoized `city_is_powered` state per `regional_slots[i]` (`0`=unknown, `1`=false, `2`=true).
@@ -1303,12 +1304,6 @@ impl Game {
         let shared = theirs.iter().filter(|name| mine.contains(*name)).count() as f64;
         // Half the range rewards overlap, half punishes what he is missing.
         (2.0 * shared / theirs.len() as f64) - 1.0
-    }
-
-    /// Shipped `WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS`: every 400 points cost
-    /// one Amenity, in every city the civilization owns.
-    pub fn war_weariness_amenity_loss(&self, pid: usize) -> i64 {
-        (self.players[pid].war_weariness / 400.0).floor() as i64
     }
 
     pub(super) fn city_governor_active(&self, pid: usize, cid: u32) -> bool {
@@ -2699,7 +2694,7 @@ impl Game {
             policy_at_3_districts: pols[6],
             policy_governor_amenity: pols[7],
             gov_effects: self.gov_effects(pid),
-            war_weariness_loss: self.war_weariness_amenity_loss(pid),
+            war_weariness_losses: self.war_weariness_losses(pid, cities.iter().copied()),
             has_governors: !player.governors.is_empty(),
             regional_slots: self.regional_slots(pid),
             regional_slot_powered: [const { Cell::new(0) }; 32],
@@ -3395,12 +3390,10 @@ impl Game {
                 _ => self.policy_effect(pid, names.governor_amenity),
             };
         }
-        // War Weariness "is applied to every city you own as a negative
-        // Amenity" — it is empire-wide, not a property of the cities doing
-        // the fighting.
-        let war_weariness_loss = ctx
-            .map(|c| c.war_weariness_loss)
-            .unwrap_or_else(|| self.war_weariness_amenity_loss(pid));
+        let war_weariness_loss = match ctx {
+            Some(ctx) => war_weariness::loss_of(&ctx.war_weariness_losses, city.id),
+            None => self.war_weariness_city_loss(city),
+        };
         supply.round() as i64 - war_weariness_loss
     }
 
@@ -4475,7 +4468,7 @@ impl Game {
                 supply += self.policy_effect(pid, names.garrison_amenity);
             }
         }
-        let new_local = supply.round() as i64 - self.war_weariness_amenity_loss(pid);
+        let new_local = supply.round() as i64 - self.war_weariness_new_city_loss(pid);
 
         let existing_count = self.cities.with_ids_for_owner(pid, |cids| cids.len());
         let new_count = existing_count + 1;

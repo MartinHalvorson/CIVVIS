@@ -3408,7 +3408,7 @@ impl Game {
             h.u64(player.mass_driver_shots as u64);
         }
         h.u64(0xdead_0005);
-        h.u64(self.war_weariness_amenity_loss(other) as u64);
+        h.u64(self.war_weariness_stamp(other));
         h.u64(player.bankruptcy_amenity_penalty as u64);
         h.u64(player.citizen_food_bias.to_bits());
         // Keep `city_directives.len()` in the shared stamp so `own_settings_stamp`

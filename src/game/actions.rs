@@ -937,7 +937,7 @@ impl Game {
                     mix(
                         mix(
                             mix(
-                                mix(u64::from(p.alive), p.war_weariness.to_bits()),
+                                mix(u64::from(p.alive), self.war_weariness_stamp(p.id)),
                                 u64::from(p.gold < 0.0),
                             ),
                             p.counters.len() as u64,
@@ -1098,7 +1098,7 @@ impl Game {
                 let p = &self.players[pid];
                 h = fold_cross_player(h, p);
                 h = mix(h, self.cities.owner_generation(pid));
-                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, self.war_weariness_stamp(p.id));
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
                 h = mix(h, u64::from(p.pantheon.is_some()));
@@ -1180,7 +1180,7 @@ impl Game {
             h = mix(h, u64::from(p.religion.is_some()));
             h = mix(h, p.religion_beliefs.len() as u64);
             if p.id != skip_pid {
-                h = mix(h, p.war_weariness.to_bits());
+                h = mix(h, self.war_weariness_stamp(p.id));
                 h = mix(h, u64::from(p.gold < 0.0));
                 h = mix(h, p.policies.len() as u64);
                 h = mix(h, u64::from(p.pantheon.is_some()));
@@ -1440,14 +1440,14 @@ impl Game {
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
             Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
             Action::Attack { unit, target } => {
-                let foe = self.leader_target_weariness(pid, *target);
+                let blow = self.blow_at(pid, *target);
                 self.do_attack(pid, *unit, *target)
-                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+                    .inspect(|()| self.weary_of_blow(pid, blow))
             }
             Action::Ranged { unit, target } => {
-                let foe = self.leader_target_weariness(pid, *target);
+                let blow = self.blow_at(pid, *target);
                 self.do_ranged(pid, *unit, *target)
-                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+                    .inspect(|()| self.weary_of_blow(pid, blow))
             }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
@@ -1468,9 +1468,9 @@ impl Game {
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
             Action::AirStrike { unit, target } => {
-                let foe = self.leader_target_weariness(pid, *target);
+                let blow = self.blow_at(pid, *target);
                 self.do_air_strike(pid, *unit, *target)
-                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+                    .inspect(|()| self.weary_of_blow(pid, blow))
             }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
@@ -1601,30 +1601,38 @@ impl Game {
             }
             Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
             Action::CityStrike { city, target } => {
-                let foe = self.leader_target_weariness(pid, *target);
+                let blow = self.blow_at(pid, *target);
                 self.do_city_strike(pid, *city, *target)
-                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
             }
             Action::WmdStrike {
                 city,
                 target,
                 thermonuclear,
-            } => self
-                .do_wmd_strike(pid, *city, *target, *thermonuclear)
-                // WAR_WEARINESS_PER_WMD_LAUNCHED: launching is the single
-                // most expensive thing you can do to your own people.
-                .inspect(|()| self.add_war_weariness(pid, 10.0)),
+            } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_wmd_strike(pid, *city, *target, *thermonuclear)
+                    // Launching is the single most expensive thing you can do
+                    // to your own people.
+                    .inspect(|()| self.weary_of_launch(pid, blow))
+            }
             Action::AimMassDriver { site, ore } => self.do_aim_mass_driver(pid, *site, *ore),
             Action::MassDriverStrike { target } => self.do_mass_driver_strike(pid, *target),
             Action::BuildRailroad { unit } => self.do_build_railroad(pid, *unit),
             Action::EncampmentStrike { city, target } => {
+                let blow = self.blow_at(pid, *target);
                 self.do_encampment_strike(pid, *city, *target)
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
             }
             Action::DistrictStrike {
                 city,
                 source,
                 target,
-            } => self.do_defending_district_strike(pid, *city, *source, *target),
+            } => {
+                let blow = self.blow_at(pid, *target);
+                self.do_defending_district_strike(pid, *city, *source, *target)
+                    .inspect(|()| self.weary_of_city_shot(pid, blow))
+            }
             Action::KeepCity { city } => self.do_keep_city(pid, *city),
             Action::RazeCity { city } => self.do_raze_city(pid, *city),
             Action::LiberateCity { city } => self.do_liberate_city(pid, *city),

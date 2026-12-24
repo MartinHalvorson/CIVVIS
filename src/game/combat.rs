@@ -314,30 +314,6 @@ impl Game {
             + if unit.kind == "gaesatae" { 5.0 } else { 0.0 }
     }
 
-    /// Charge one bout of fighting. `WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS`
-    /// is 2 and `_IN_ALLIED_LANDS` is 1; fighting on your own soil is the
-    /// cheapest case. Policy and government reductions apply here, which is
-    /// what makes `war_weariness_multiplier` mean anything.
-    /// `foe` is what the side fought against makes of it, 1.0 as a rule.
-    pub(super) fn accrue_combat_weariness(&mut self, pid: usize, at: Pos, foe: f64) {
-        if !self.at_war_with_any_civilization(pid) {
-            return;
-        }
-        let owner = self
-            .map
-            .get(at)
-            .and_then(|tile| tile.owner_city)
-            .and_then(|cid| self.cities.get(&cid))
-            .map(|city| city.owner);
-        let home = owner == Some(pid);
-        let points = match owner {
-            Some(other) if other == pid => 1.0,
-            Some(other) if self.are_allied(pid, other) || self.same_team(pid, other) => 1.0,
-            _ => 2.0,
-        };
-        self.add_war_weariness(pid, points * foe * self.war_weariness_multiplier(pid, home));
-    }
-
     /// Whether a siege unit may still attack after moving this turn.
     /// Civilization VI's data gives every siege unit "Cannot move and attack
     /// in the same turn" (`ABILITY_NO_MOVE_AND_SHOOT`), lifted by Expert Crew.
@@ -797,7 +773,7 @@ impl Game {
         }
         // Throwing rocks at people from orbit is not free at home either,
         // though it is nothing like the price of a detonation.
-        self.add_war_weariness(pid, 2.0);
+        self.weary_of_slug(pid);
         self.lost_among(stood);
         Ok(())
     }

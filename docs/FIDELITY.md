@@ -5010,6 +5010,54 @@ board, the next turn's yields are exact this often:
 | Culture | 10% | 77% |
 | Gold | 27% | 77% |
 
+## War Weariness: who tires, and which cities pay (2026-12-24)
+
+The shipped data names the parameters and not how they combine. The engine added
+1 to 3 points a fight, took off 50 a turn, and charged an Amenity for every 400,
+so no war ever cost one. In 342 live games, 263 had some, on 13,961 turns, with
+up to 15 Amenities gone from one city.
+
+**What a fight adds.** The host reports each city's loss and every fight. Over
+stretches of eight turns or more in one war, points gained plus the 50 a turn
+that decay takes come to
+
+`(WARMONGER_BASE 16 + Eras.WarmongerPoints x WarmongerPercent) x place`
+
+for each fight the side itself starts. The percentage is the casus belli's.
+Fitted freely, war by war, it lands on the shipped value: 1.5 for a Surprise War
+(88 stretches), 0.5 for a Holy War (9), 0.25 to 0.5 for a Golden Age War (4). An
+error of 117 points is what counting whole Amenities costs by itself; the free
+fit's median error is 118 (r2 0.97), and with the shipped percentages it is 150.
+
+| The fight | Fitted weight | Fights | Used |
+|---|---|---|---|
+| Our unit attacks, own land | 0.8-1.1 | 459 | 1 |
+| Our unit attacks, enemy or neutral land | 1.6-2.1 | 409 | 2 |
+| The same, and it kills | 2.7-4.7 | 265 | 3 |
+| Our unit attacks a district, enemy land | 2.1-2.2 | 855 | 2 |
+| Our city or Encampment shoots, any land | 2.0-2.2 | 549 | 2 |
+| We are attacked | 0.0 | 2,431 | 0 |
+| We lose the unit attacked | 0.1-0.2 | 261 | 0 |
+
+So `PER_UNIT_KILLED` 3 stands in place of the 2 abroad, for the side that kills;
+charging 3 more for each kill misses by 202 to 260. It was charged to the loser.
+
+**Decay** is as shipped and does not scale with game speed: 2,000 at a treaty,
+200 a turn at peace, 50 at war. A war with a city-state alone decays at the
+peace rate, and its fights cost the 16 without the era: 16.7 fitted, on 95 turns
+only.
+
+**Which cities pay.** The empire loses one Amenity for each 400 points, not one
+in every city. Captured cities pay first, those whose first owner is still an
+enemy before the rest; then the most populous. Each pays up to the Amenities it
+needs, and captured ones 1 more, or 3 while their first owner is an enemy
+(`LOSS_OVER_REQ_AMENITIES_*`). That gives every city's figure on 13,024 of the
+13,961 turns (93%). Most of the turns shown to miss had the right cities and a
+different order between two of them.
+
+Not settled: five Protectorate Wars fit 0.75 or more where the shipped percentage
+is 0. The engine uses the shipped value.
+
 ## Favor lost to capitals and to carbon (2026-12-23)
 
 The host prints where each turn's Favor comes from. Over 60 live games of
@@ -5138,7 +5186,7 @@ progress, so the choice of price is not confirmed by a host reading.
 | `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
 | `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
 | `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
-| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India and for a unit lost to it |
+| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India |
 
 In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
 
