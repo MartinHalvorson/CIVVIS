@@ -69,8 +69,39 @@ def game_binary() -> Path:
 
 
 def steam_running() -> bool:
-    out = subprocess.run(["pgrep", "-f", "steam_osx"], capture_output=True, text=True)
-    return bool(out.stdout.strip())
+    """Check this user's Steam process, not command lines that mention it."""
+    # A shell waiting for steam_osx satisfied pgrep -f after Steam had exited.
+    result = subprocess.run(["pgrep", "-U", str(os.getuid()), "-x", "steam_osx"],
+                            stdout=subprocess.DEVNULL)
+    return result.returncode == 0
+
+
+def desktop_unavailable() -> bool:
+    """Detect a Mac between desktop sessions without opening a display connection."""
+    if sys.platform != "darwin":
+        return False
+    try:
+        # After WindowServer restarted mid-game the console belonged to
+        # _windowserver. The lock flag was clear, but there was no display.
+        return Path("/dev/console").owner() == "_windowserver"
+    except (OSError, KeyError):
+        # An unknown owner alone is no reason to block a working desktop.
+        return False
+
+
+def launch_blocker() -> str | None:
+    """A missing desktop takes precedence so the ladder won't try to wake Steam."""
+    if desktop_unavailable():
+        return "macOS has no active desktop at the console"
+    if not steam_running():
+        return "the Steam client is not running"
+    return None
+
+
+def _require_ready() -> None:
+    reason = launch_blocker()
+    if reason:
+        raise SystemExit(f"{reason}; the game cannot initialise")
 
 
 def stop(timeout_s: float = 45.0) -> bool:
@@ -154,8 +185,7 @@ def launch(args: list[str] | None = None, stdout: Path | None = None) -> subproc
     binary = game_binary()
     if not binary.is_file():
         raise SystemExit(f"game binary not found: {binary}")
-    if not steam_running():
-        raise SystemExit("the Steam client is not running; the game cannot initialise")
+    _require_ready()
     environ = dict(os.environ, SteamAppId=STEAM_APP_ID, SteamGameId=STEAM_APP_ID)
     sink = open(stdout, "w") if stdout else subprocess.DEVNULL
     return subprocess.Popen(
@@ -347,6 +377,7 @@ def stop_owned_failed_startup(process: subprocess.Popen, timeout_s: float = 45.0
 def restart(args: list[str] | None = None, stdout: Path | None = None,
             timeout_s: float = 420.0) -> bool:
     """Stop, clear this run's logs, start with arguments, wait for the menu."""
+    _require_ready()
     if not stop():
         raise SystemExit("could not stop the running game")
     clear_run_logs()
@@ -365,6 +396,8 @@ if __name__ == "__main__":
     ap.add_argument("arg", nargs="*", help="arguments passed to the game binary")
     parsed = ap.parse_args()
 
+    if parsed.start or parsed.restart:
+        _require_ready()
     if parsed.stop or parsed.restart:
         print("stopped" if stop() else "could not stop", file=sys.stderr)
     if parsed.start or parsed.restart:
