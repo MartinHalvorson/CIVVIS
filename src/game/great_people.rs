@@ -2239,6 +2239,14 @@ impl Game {
         if let Some(amount) = spec.effects.get("modern_atomic_tech_boosts") {
             self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 6]);
         }
+        if let Some(amount) = spec.effects.get("great_person_points") {
+            // Alfred Nobel, `GREATPERSON_GREAT_PERSON_FREE_POINTS`: toward
+            // every class, and `ScaleByGameSpeed`.
+            let points = self.one_time_yield(*amount);
+            for kind in GP_KIND_NAMES {
+                *self.players[pid].gpp.entry(kind.to_string()).or_insert(0.0) += points;
+            }
+        }
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
             self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
         }

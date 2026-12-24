@@ -16747,10 +16747,7 @@ impl Game {
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
                     let strength = self.passive_pressure_base(c, r)
-                        * (1.0
-                            + self
-                                .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
-                                / 100.0)
+                        * (1.0 + self.belief_pressure_pct(r) / 100.0)
                         * (1.0
                             + (self.governor_effect(
                                 c.owner,

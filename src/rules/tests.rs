@@ -487,9 +487,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     // 2026-12-24: India's note says its cities have every religion's follower
     // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: Scripture presses 25% harder again once its founder has
+    // Printing, and Alfred Nobel pays 100 points toward every Great Person.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:934a580cd16ed15a"
+        "fnv1a64:945466d5685b47c5"
     );
 }
 
