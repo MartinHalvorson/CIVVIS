@@ -285,6 +285,7 @@ impl Game {
     }
 
     fn remove_unit_recording_lifetime(&mut self, uid: u32, record_lifetime: bool) {
+        self.note_barbarian_loss(uid);
         self.barb_scout_homes.remove(&uid);
         self.barb_raider_homes.remove(&uid);
         self.barb_scout_targets.remove(&uid);

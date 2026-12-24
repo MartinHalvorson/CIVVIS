@@ -350,6 +350,20 @@ class ARedRun(Fixture):
         self.assertEqual(len(warned), 1)
         self.assertIn("page_test.py failed beside the other test scripts and passed by itself", warned[0])
 
+    def test_a_slow_script_that_does_not_start_first_is_named(self):
+        """`lean_page_test.py` took 100 s from the day a test was added to it, started
+        in the middle of the run, and nothing said so."""
+        long = runner.SLOW_SECONDS
+        slow, known, quick = result("new_page_test.py"), result(runner.START_FIRST[0]), result("quick_test.py")
+        slow.seconds, known.seconds, quick.seconds = long, 3 * long, long - 1
+        said = []
+        with mock.patch.dict(os.environ, {"GITHUB_ACTIONS": "true"}):
+            self.assertTrue(runner.report([slow, known, quick], [], wall=1.0, jobs=2, say=said.append))
+        warned = [line for line in said if line.startswith("::warning::")]
+        self.assertEqual(len(warned), 1, said)
+        self.assertIn("new_page_test.py took 60 s", warned[0])
+        self.assertEqual(said[-1], "OK")
+
     def test_a_passing_script_is_never_run_twice(self):
         calls = []
         def run(name):

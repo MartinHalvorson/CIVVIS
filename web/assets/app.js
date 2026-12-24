@@ -7977,7 +7977,11 @@ function adoptTiles(st) {
     if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
-    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
+    Object.defineProperties(tiles, { _prevTiles: {value: prev, writable: true}, _changedIndices: {value: changed}, _before: {value: before, writable: true}, _added: {value: added} });
+    // A list is compared with the one before it and no other. Each held on to its
+    // own in turn, and so every list of a game stayed until the game was over.
+    const older = prev._prevTiles;
+    if (older?._prevTiles) older._prevTiles = older._before = undefined;
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {
@@ -8134,7 +8138,7 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // turn's complete picture: the turn is acknowledged, and the next asked for,
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
-// processor. The other pages that watch a world draw on what `render` leaves.
+// processor. Three Fronts adds its own panel to the complete picture (`finishTurnPicture`).
 // A turn too heavy for two pictures takes three: what stands beside the map (its
 // minimap, the side panel, the victory tracker) has one of its own, and the
 // standings and all else are the complete one.
@@ -8143,7 +8147,7 @@ const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refr
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
-    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts");
 }
 function completeTurn() {
   const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;

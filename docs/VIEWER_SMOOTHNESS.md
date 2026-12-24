@@ -3214,7 +3214,8 @@ The machine was busy and its load moves these by a fifth from run to run. Compar
 - **One picture does** when the last turn took 10 ms or less, and when a moving picture
   costs more than a third of a turn. The second is a page without a graphics processor:
   split, it drew a quarter fewer turns. A new world, a change of view, a finished game,
-  a seat in play and the other pages that watch a world are also drawn whole.
+  a seat in play and the other pages that watch a world are also drawn whole (Three
+  Fronts was too, until 2026-12-24: below).
 - **The refresh after a whole turn was thrown away.** The globe's clock restarted when
   the turn's painting ended, so the next refresh always came too soon for it. It starts
   at the picture's start now, as `animTick` reads it. This is most of the gain at full speed.
@@ -3255,6 +3256,23 @@ Only the third is acknowledged. `TURN_FITS_TWO_MS` holds the limit.
   clock that counts seconds differed.
 - **A press is answered as soon as before**: 42 presses a page, 72 ms in the middle for
   both, 74 and 78 (± 3) on average.
+
+### Three Fronts as well (2026-12-24)
+
+Three Fronts drew each turn whole, because it added its own panel when `render` came
+back. At a tenth of full speed the globe then moved only as often as a turn was drawn.
+Its panel is part of `finishTurnPicture` now, so its turns are drawn in two or three
+pictures too, and the panel is in the last, the one that is acknowledged.
+
+| Three Fronts, lean, 1366×768, medians of 3 by turns | map moves, a second | 19 in 20 waits under | turns a second |
+|---|---|---|---|
+| a tenth of full speed | 5.7 → 19.4 | 253 → 101 ms | 5.7 → 6.4 |
+| quarter speed | 30.8 → 49.5 | 88 → 45 ms | 12.1 → 14.3 |
+| half speed | 57.5 → 58.6 | 38 → 32 ms | 11.0 → 11.2 |
+
+- **The panel tells the same news.** It says what changed since the last frame, so a turn
+  it did not read would be lost. One world was played to turn 140 both ways at quarter
+  speed: the same 60 lines, and at none of the 138 acknowledged turns was the panel behind.
 
 `beta/turn_in_two_pictures_test.py` drives the page's own frame loop a refresh at a time.
 
@@ -3626,6 +3644,40 @@ Tried and left out: holding the autosave back until the player pauses. At 30 ms 
 too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
+
+## A page held on to every turn's list of tiles (2026-12-24)
+
+A turn's list of tiles is made from the one before it and the tiles that
+changed, and keeps a link to that one, so that a part of the page can ask what
+changed since it last drew (`tilesBefore`). Each list held the one before it in
+turn, so all of them, and every tile they had replaced, stayed in memory until
+the game was over: 158 lists on turn 155 of the front page's game. A list now
+lets go of all but the two before it (`adoptTiles`, app.js). Only the one before
+is ever asked for.
+
+| Front page, lean, 1366x768, memory in use after a collection | before | after |
+| --- | --- | --- |
+| turn 41 | 19.4 MB | 18.9 MB |
+| turn 155 | 28.4 MB | 22.4 MB |
+
+A world of Doctor Strange's also described its whole deck (the seats, what can
+be read of them, the notes) each time its hidden bar was drawn, some 39 times a
+turn, and sent it to nobody: only a locked half of a split sends it. It is made
+where it is sent. At a quarter of the speed the hidden bars took 6.6 ms a turn
+and take 3.2.
+
+**Tried and dropped: sending the debugger only the tiles that changed.** Every
+step of the debugger and every turn of each world of Doctor Strange is answered
+with the whole map, where the front page and a played order get a patch. With
+patches there too, a turn of Doctor Strange sent 473 KB instead of 1,207, and
+every state was the same over 297 operations on three worlds. It was not faster:
+240 ms of the page's thread a turn against 245 at a quarter of the speed, 343 ms
+of processor time against 349 over the page and its engines (means of three runs
+each; a fourth pair, on a busier computer, went the other way), and a click in
+the debugger took as long as before (step 248 ms against 250 on turn 125). It
+took changes to ten Rust files. The engine's own answer to a step back or forward
+did fall in Doctor Strange's world, from about 7 ms to 4, which is what a later
+attempt could build on; the code is commit `feffc5de` on pull request #9291.
 
 ## A silent sound device ran for the whole visit (2026-12-24)
 

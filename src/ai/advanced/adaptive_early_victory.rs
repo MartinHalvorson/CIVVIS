@@ -43,6 +43,9 @@
 //! Science at turn 120: at the same tables that won 14 of 47 games with three
 //! a side and this 34 of 46, and 10 of 81 against 62 of 95 with two a side.
 //!
+//! A lobby can require **several victories**. A seat that has banked the one it
+//! plays for goes on to the next ([`AdvancedAi::play_for_the_next_victory`]).
+//!
 //! Once assigned, leave other changes to the existing handovers.
 
 use super::*;
@@ -68,7 +71,9 @@ impl AdvancedAi {
             return;
         }
         if self.victory_target.is_some() {
-            self.leave_a_contested_religion(g, pid);
+            if !self.play_for_the_next_victory(g, pid) {
+                self.leave_a_contested_religion(g, pid);
+            }
             return;
         }
         if g.is_arena() {
@@ -251,6 +256,42 @@ impl AdvancedAi {
     /// The same once no Prophet is left, when any race will do.
     fn race_after_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
         Self::race_beside_a_crusade(g, majors).or_else(|| Self::religion_handover_lane(g))
+    }
+
+    /// A lobby can ask for several kinds of victory. Once ours is banked it
+    /// counts no further, so play for the next one still open: Diplomacy,
+    /// then Culture, Science and Score. True when the seat changed plans.
+    fn play_for_the_next_victory(&mut self, g: &Game, pid: usize) -> bool {
+        if g.is_finished() || g.effective_required_victories() < 2 {
+            return false;
+        }
+        let team = g.team_members(pid);
+        let banked = |lane: VictoryTarget| {
+            team.iter().any(|member| {
+                g.victories_won
+                    .get(member)
+                    .is_some_and(|won| won.contains(lane.as_str()))
+            })
+        };
+        let Some(done) = self.victory_target.filter(|&lane| banked(lane)) else {
+            return false;
+        };
+        let open = &g.victory_conditions;
+        let Some(next) = [
+            (VictoryTarget::Diplomacy, open.diplomatic),
+            (VictoryTarget::Culture, open.culture),
+            (VictoryTarget::Science, open.science),
+            (VictoryTarget::Score, open.score),
+        ]
+        .into_iter()
+        .find_map(|(lane, open)| (open && !banked(lane)).then_some(lane)) else {
+            return false;
+        };
+        think!(self.journal(), Strategy, Strategy,
+            "Playing for {} next", next.as_str();
+            "adaptive-early-victory: {} is banked and this game takes {} victories", done.as_str(), g.effective_required_victories());
+        self.retarget(next);
+        true
     }
 
     /// A seat that chose Religion for itself leaves it when no religion of its
