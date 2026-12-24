@@ -807,7 +807,7 @@
       "world-religion-condemns-the-faith-2",
       "wounded-taker-finishes-the-breach"
     ],
-    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +69/-79; over the newest 21 reports (203,351 games) this publication turns on only flips with window win z >= 2 (1 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (4 off). On: religion-seat-enhances-before-the-inquisition (z +2.13). Off: campus-before-the-army-2 (z -3.20), granary-claims-the-bound-queue (z -2.19), saved-envoys-work-the-takeover (z -2.67), science-expansion-phase (z -2.27). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (100 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
+    "retained_selection_note": "Evidence-floor reselection (operator 2026-11-13: include beneficial genes, exclude harmful ones, no drastic changes): the recorded +3 latest-three reselection proposed +70/-79; over the newest 21 reports (203,351 games) this publication turns on only flips with window win z >= 2 (2 on; z read from win and score share together), and turns off only flips with z <= -2 or a family swap to a sibling at z >= 2 (4 off). On: religion-seat-enhances-before-the-inquisition (z +2.13), settle-sooner (z +7.84). Off: campus-before-the-army-2 (z -3.20), granary-claims-the-bound-queue (z -2.19), saved-envoys-work-the-takeover (z -2.67), science-expansion-phase (z -2.27). Compute charge (operator 2026-11-22): a gene whose window compute cost is resolved at z >= 2 is charged 0.25 pp of win per 1% of compute per seat before those tests (100 genes charged), and an incumbent costing at least 1% per seat whose charged z is <= -2 is ripped out, at most 2 a publication (0 this time). North-star guard (operator 2026-12-11, the live Lv 8 kind: diplomatic+religious closed): 0 ON held for reading harmful there (z <= -2), 0 incumbent kept for reading helpful there (z >= 2), 0 incumbent turned off for reading harmful there beyond doubt (z <= -3) while not helpful over every mask (at most 2 a publication). No drastic change: over 90% of the genome that shipped before stays on.",
     "batch_columns": {
       "acropolis-before-the-deterrent": [
         -1,
@@ -5827,7 +5827,6 @@
       "recovery-keeps-a-winning-war",
       "recovery-needs-the-deficit",
       "research-alliance-first",
-      "settle-sooner",
       "settler-before-the-navy",
       "settler-walk-deadline",
       "siege-is-progress-3",
@@ -6206,6 +6205,7 @@
       "scout-first-opening",
       "sea-scout-claims-the-queue-2",
       "second-city-closes-the-book",
+      "settle-sooner",
       "settler-backlog-brake",
       "settler-brake-counts-the-wanderer-2",
       "settler-card-needs-a-settler",
@@ -7050,7 +7050,7 @@
     "helps": 14,
     "hurts": 0,
     "unresolved": 36,
-    "default_on": 463
+    "default_on": 464
   },
   "genes": [
     {
@@ -8766,7 +8766,7 @@
     {
       "tag": "settle-sooner",
       "verdict": "unresolved",
-      "default_on": false,
+      "default_on": true,
       "wins_last_10k": 19,
       "wins_prior_10k": 28,
       "wins_third_10k": 41,

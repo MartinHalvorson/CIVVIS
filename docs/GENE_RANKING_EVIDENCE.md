@@ -28,7 +28,7 @@ Of 50 priced genes the interval clears zero for **16 upward** and **0 downward**
 | `raid-pillage-prizes` | +54 [+25, +83] | 100.0% | 3 | off | **on** |
 | `recon-replacement` | +51 [+30, +72] | 100.0% | 5 | off | **on** |
 | `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | off | **on** |
-| `settle-sooner` | +35 [+14, +55] | 100.0% | 3 | off | **on** |
+| `settle-sooner` | +35 [+14, +55] | 100.0% | 3 | on | **on** |
 | `wide-map-capacity` | +61 [+28, +93] | 100.0% | 5 | on | **on** |
 
 ## The two shapes, apart
