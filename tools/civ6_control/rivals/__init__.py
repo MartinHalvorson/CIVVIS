@@ -145,6 +145,8 @@ def files() -> dict[str, str]:
 #: game events, saved properties, `ExposedMembers` keys and file names. The two
 #: setup values stay shared, so one lineup setting reaches both builds.
 _TRIAL_NAMES = ((re.compile(r"\bCIVVIS_(?!LINEUP\b|OPEN_BOOK\b)"), "CIVTRY_"),
+                # A trial has no engine seats and must not read the subscribed item's list.
+                (re.compile(r"\bCivvisSoloSeats\b"), "CivvisTrialEngineSeats"),
                 (re.compile(r"\bCivvisAiFix(?=Only\b|Build\b)"), "CivvisAiFixTrial"),
                 (re.compile(r"\bCivvis(?=Rivals|Report|Priorities|Votes)"), "CivvisTrial"))
 

@@ -38,7 +38,7 @@ local function civvisSeat(id)
     if lineup ~= "split" then return true end
     -- The Single Player app marks a computer as human during its turn.
     -- Count it in the original order, even if the first query came before
-    -- CivvisSoloMark.lua supplied the list. The eligibility check below
+    -- the app supplied its seat list. The eligibility check below
     -- still leaves that turn to the app.
     if split and split.assisted then return split[id] == true end
     local solo = ExposedMembers and ExposedMembers.CivvisSoloSeats
