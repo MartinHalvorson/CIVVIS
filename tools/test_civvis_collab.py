@@ -5125,10 +5125,10 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
         self.assertEqual(off, {"memory guard", "ladder service"})
 
     def test_launchd_not_answering_switches_nothing_off(self):
-        refused = subprocess.CompletedProcess((), 1, stdout=self.DISABLED, stderr="")
+        # An empty PATH is a real missing `launchctl`, which `run` raises for.
         with mock.patch.object(collab.sys, "platform", "darwin"), \
                 mock.patch.object(collab.os, "getuid", return_value=501, create=True), \
-                mock.patch.object(collab, "run", return_value=refused):
+                mock.patch.dict(os.environ, {"PATH": ""}):
             self.assertEqual(collab.disabled_services(), frozenset())
         with mock.patch.object(collab.sys, "platform", "linux"):
             self.assertEqual(collab.disabled_services(), frozenset())

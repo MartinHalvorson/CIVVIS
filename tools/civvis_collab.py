@@ -7109,8 +7109,9 @@ def disabled_services() -> FrozenSet[str]:
     Empty off macOS, and when launchd does not answer."""
     if sys.platform != "darwin":
         return frozenset()
-    answer = run(("launchctl", "print-disabled", f"gui/{os.getuid()}"), check=False)
-    if answer.returncode:
+    try:
+        answer = run(("launchctl", "print-disabled", f"gui/{os.getuid()}"))
+    except CommandError:
         return frozenset()
     return frozenset(re.findall(r'^\s*"([^"\n]+)" => (?:disabled|true)\s*$', answer.stdout or "", re.M))
 
