@@ -471,10 +471,7 @@ impl Game {
         conqueror: usize,
         razed: bool,
     ) {
-        if !self.players[defeated].is_minor
-            || self.players[defeated].is_barbarian
-            || self.players[defeated].alive
-        {
+        if !self.players[defeated].is_city_state() || self.players[defeated].alive {
             return;
         }
         for observer in 0..self.players.len() {
@@ -662,6 +659,7 @@ impl Game {
             .and_modify(|count| *count += 1)
             .or_insert(1);
         self.add_historic_moment(pid, "MOMENT_CITY_TRANSFERRED_TO_ORIGINAL_OWNER");
+        self.leader_freed_a_city(pid);
         if self.players[original_owner].is_minor {
             // Shipped `Eras_XP1.LiberatedEnvoys`, which is 2 in the Ancient
             // era rather than 3 and then climbs 3/3/6/6/9 through the rest.

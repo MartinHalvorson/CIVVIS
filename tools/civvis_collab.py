@@ -241,8 +241,8 @@ FOLDED_CHECKS = {
 #: merged eleven minutes after its own run said so), and none for nothing.
 #:
 #: The way out is what makes it safe to hold: the job's verdict on the commit
-#: of `main` the pull request was tested with is read from that commit's own
-#: run (`tools/ci_gate.py`, `conclusion_on_main`), so a day `main` is red
+#: of `main` the pull request was tested with is read from the run that tested
+#: that commit (`tools/ci_gate.py`, `job_on_main`), so a day `main` is red
 #: stops nobody, as the README did before #7382. Every pull request is held,
 #: a change to tooling too, though the job takes three minutes where the
 #: tooling lane took one: the site's tests import helpers from `tools/` and
@@ -932,7 +932,7 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
 #: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
 #: of the ranges two pull requests are compared on. Anything else in the file,
 #: and any re-pin that also rewrites an older entry, is compared as before.
-RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_FILE = "crates/civvis-rules/src/rules/tests.rs"
 RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
 RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
 
@@ -1918,6 +1918,20 @@ def gh_json(args: Sequence[str], *, cwd: Optional[Path] = None) -> Any:
     raise CommandError(f"{' '.join(command)} failed ({result.returncode}): {detail}")
 
 
+#: Rows to ask `gh ... list` for. It stops at 30 or 50 unless it is told a
+#: number, and says nothing of the rest: with 70 workflows registered, `audit`
+#: reported that `tests.yml` was not active.
+LIST_LIMIT = "1000"
+
+
+def open_prs(fields: str, *, cwd: Path) -> List[Dict[str, Any]]:
+    """Every open pull request, with these comma-separated fields."""
+    return list(gh_json(
+        ("pr", "list", "--repo", REPOSITORY, "--state", "open",
+         "--limit", LIST_LIMIT, "--json", fields), cwd=cwd,
+    ))
+
+
 def gh_pr_file_ranges(
     number: int, *, cwd: Optional[Path] = None
 ) -> Dict[str, Optional[List[Tuple[int, int]]]]:
@@ -2653,10 +2667,7 @@ def registry_turn_blocker(
     if not own_heads[head]:
         return None
     if time.monotonic() >= cache.get("expires", 0.0):
-        rows = gh_json(
-            ("pr", "list", "--repo", REPOSITORY, "--state", "open", "--limit", "100",
-             "--json", "number,state,isDraft,updatedAt,headRefOid"), cwd=repo
-        )
+        rows = open_prs("number,state,isDraft,updatedAt,headRefOid", cwd=repo)
         candidates = []
         registry_heads = cache.setdefault("registry_heads", {})
         now = dt.datetime.now(dt.timezone.utc)
@@ -3155,6 +3166,52 @@ def gate_tested_main(
     return named[0]
 
 
+#: How long before a run began `main_before_run` reads `main`. The merge a run
+#: tests is made as the run is: of 33 runs of 2026-12-24, 32 had tested the
+#: newest `main` there was at that second and one the commit before it, which
+#: was a second old.
+RUN_MERGE_MARGIN = dt.timedelta(minutes=2)
+
+
+def main_before_run(
+    repo: Path, rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
+    """A `main` no newer than the one a waiting gate run will test, or ``None``.
+
+    ★ A LONG QUEUE MADE ITSELF LONGER. A run names the `main` it tests in its
+    first job, and that job waits for a runner like any other: a median five
+    minutes on the afternoon of 2026-12-24. Until it had run, `ship` took the
+    run for one that cannot say, merged `main` and pushed, which cancelled the
+    run and put a whole new one at the end of the queue. In the eight hours to
+    18:35Z that day a merge of `main` cancelled 41 gate runs, 32 of them before
+    that job was done; 24 of the 41 had no file in common with what `main` had
+    taken since, 1 to 8 commits.
+
+    So for a run whose first job is not done, the clock answers: `main` as it
+    stood `RUN_MERGE_MARGIN` before the run began. An older `main` than the one
+    tested can only make `keepable_gate` count more commits and more files, so
+    it errs towards a new run. A run whose job is done and did not say is still
+    one that cannot say.
+    """
+    run_id = check_run_id(gate)
+    if not run_id:
+        return None
+    first = [row for row in rollup if str(row.get("name") or "") == TESTED_MAIN_JOB
+             and check_run_id(row) == run_id]
+    if not first or any(str(row.get("status") or "").upper() in {"", "COMPLETED"} for row in first):
+        return None
+    result = run(("gh", "api", f"repos/{REPOSITORY}/actions/runs/{run_id}", "--jq", ".created_at"),
+                 check=False)
+    try:
+        began = dt.datetime.fromisoformat((result.stdout or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if result.returncode or began.tzinfo is None:
+        return None
+    return git(repo, "rev-list", "-1", "--first-parent",
+               f"--before={(began - RUN_MERGE_MARGIN).isoformat()}", "origin/main", check=False) or None
+
+
 def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[str]:
     """Why `ship` may keep the gate run this head already has, or ``None``.
 
@@ -3182,9 +3239,9 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     - everything local is pushed, and GitHub sees no conflict;
     - the head's newest gate run is green or still running, and no other
       required check has failed on this head or is missing from it;
-    - the run says which `main` it tested (`gate_tested_main`), that commit
-      is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
-      since;
+    - the run says which `main` it tested (`gate_tested_main`), or is still
+      waiting to (`main_before_run`), that commit is on `main`, and `main` has
+      taken at most `GATE_KEEP_LIMIT` commits since;
     - none of those commits touches a file this task changes. The gate has
       no such rule; it is here because two changes to one file are where a
       combination nobody tested is likeliest to matter.
@@ -3248,7 +3305,8 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
     if not runs:
         return None
-    tested = gate_tested_main(rollup, max(runs, key=started))
+    newest = max(runs, key=started)
+    tested = gate_tested_main(rollup, newest) or main_before_run(repo, rollup, newest)
     if not tested or not ref_contains(repo, tested, "origin/main"):
         return None
     try:
@@ -3660,6 +3718,405 @@ def merge_pr_or_observe_auto_merge(
     raise CommandError("GitHub refused the green squash merge: " + message)
 
 
+class Landed(Exception):
+    """The pull request `ship` watches is merged, by `ship` or by GitHub."""
+
+    def __init__(self, number: int, merged_sha: str) -> None:
+        super().__init__(f"PR #{number} is merged as {merged_sha[:7]}")
+        self.number = number
+        self.merged_sha = merged_sha
+
+
+class Shipment:
+    """One finished pull request on its way to `main`.
+
+    `carry` is the whole of it. It goes round two steps until the pull request
+    is merged, or a `CommandError` says why it will not be:
+
+    * `offer_head` sees that GitHub has a head to test, with `main` merged in
+      unless the head it already has is worth keeping;
+    * `watch` looks at that head until its checks have passed and it is merged,
+      or until `main` has to be merged here once more.
+
+    Auto-merge may be armed, so GitHub can merge the pull request between any
+    two requests. `see` is therefore the one way in for what GitHub says of it.
+    """
+
+    def __init__(self, root: Path, branch: str, args: argparse.Namespace) -> None:
+        self.root = root
+        self.branch = branch
+        self.poll_seconds: float = args.poll_seconds
+        self.merge_main = bool(getattr(args, "merge_main", False))
+        self.pr: Dict[str, Any] = {}
+        self.local_head = ""
+        # `--timeout-seconds` is spent only while no check is at work
+        # (`checks_at_work`), and never past the second of these.
+        self.budget = max(1.0, args.timeout_seconds)
+        self.deadline = time.monotonic() + self.budget
+        self.last_deadline = time.monotonic() + max(self.budget, SHIP_WATCH_LIMIT_SECONDS)
+        # The earliest start a check's run may have to count for this head.
+        self.ready_thresholds: Dict[str, str] = {}
+        self.auto_merge_armed = False
+        self.registry_turns: Dict[str, Any] = {}
+        # Checks without a verdict: since when, and how often run again.
+        self.retryable_since: Dict[Tuple[str, str], float] = {}
+        self.rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
+        self.waiting_on: List[str] = []
+        self.waiting_since = time.monotonic()
+
+    # --- What GitHub says -------------------------------------------------
+
+    def ask(self) -> Dict[str, Any]:
+        """The pull request now, or once GitHub answers requests again."""
+        while True:
+            try:
+                return current_pr(self.root)
+            except CommandError as error:
+                if (not LIMIT_REACHED.search(str(error))
+                        or time.monotonic() + LIMIT_WAIT_SECONDS >= self.last_deadline):
+                    raise
+            print("GitHub's hourly limit of requests is used up; asking again in "
+                  f"{LIMIT_WAIT_SECONDS / 60:.0f} minutes", flush=True)
+            time.sleep(LIMIT_WAIT_SECONDS)
+            # Time in which nothing could be seen is not time the checks took.
+            self.deadline = min(self.last_deadline, self.deadline + LIMIT_WAIT_SECONDS)
+
+    def see(self, pr: Dict[str, Any]) -> None:
+        """Go by `pr` from here on, or end here if it says it is merged."""
+        self.pr = pr
+        merged_sha = pr_merge_sha(pr)
+        if merged_sha:
+            raise Landed(int(pr["number"]), merged_sha)
+
+    def look(self) -> None:
+        self.see(self.ask())
+
+    def look_at_own_head(self) -> None:
+        """Look, and stop unless the head there is the one this task pushed."""
+        self.look()
+        if str(self.pr.get("state") or "").upper() != "OPEN":
+            raise CommandError("the PR closed before ship completed")
+        if str(self.pr.get("headRefOid") or "") != self.local_head:
+            raise CommandError("the PR head changed outside this task's one-writer worktree")
+
+    def check_state(self) -> Tuple[str, List[str]]:
+        return required_check_state(
+            self.pr.get("statusCheckRollup") or [], minimum_started=self.ready_thresholds)
+
+    def rest(self, names: List[str]) -> None:
+        """Leave the checks being waited for alone until the next look."""
+        if names != self.waiting_on:
+            self.waiting_on, self.waiting_since = names, time.monotonic()
+        # Never so long that the budget runs out between two looks.
+        time.sleep(min(next_look(self.poll_seconds, time.monotonic() - self.waiting_since),
+                       max(0.1, self.poll_seconds, self.budget / 2)))
+
+    # --- From the worktree to a merge -------------------------------------
+
+    def carry(self) -> Landed:
+        """Bring the pull request to `main`, and say what it became there."""
+        first = True
+        try:
+            while True:
+                self.offer_head(first)
+                self.watch()
+                first = False
+                self.ready_thresholds.clear()
+        except Landed as landed:
+            return landed
+
+    def offer_head(self, first: bool) -> None:
+        """See that GitHub tests this worktree's head, and may merge it."""
+        if time.monotonic() >= self.deadline:
+            raise CommandError("timed out waiting for the task to reach main")
+        # Auto-merge may have fired after the preceding poll. Detect that
+        # before comparing commit ancestry: a squash commit deliberately does
+        # not contain the task branch's commits, so ancestry cannot identify
+        # this successful terminal state.
+        self.look()
+        self.local_head = git(self.root, "rev-parse", "HEAD")
+        # The exception for a head worth keeping is made once: real conflicts
+        # and excessive staleness still return from `watch` to be merged here.
+        if not (first and not self.merge_main and self.keeps_head()):
+            merged_main = merge_current_main(self.root)
+            if merged_main and git(self.root, "status", "--porcelain"):
+                raise CommandError("main integration left unexpected worktree changes")
+            git(self.root, "diff", "--check", "origin/main...")
+            git(self.root, "push", "origin", f"HEAD:{self.branch}")
+            self.local_head = git(self.root, "rev-parse", "HEAD")
+        self.see(wait_for_pr_head(
+            self.root,
+            self.branch,
+            self.local_head,
+            deadline=self.deadline,
+            poll_seconds=self.poll_seconds,
+        ))
+        errors = ship_errors(self.root, self.pr, self.branch)
+        if errors:
+            raise CommandError("; ".join(errors))
+        if self.pr.get("isDraft"):
+            self.mark_ready()
+
+    def keeps_head(self) -> bool:
+        """Whether the head GitHub has is to be tested as it stands.
+
+        A fresh invocation after a network failure must rejoin the ready
+        head's gate, just as `watch` stays with it when main advances: merging
+        here cancels that head's CI and starts its full gate again. The same,
+        and for the same reason, for a head (a draft's, usually) whose gate
+        run is still worth having: see `keepable_gate`.
+        """
+        number = self.pr["number"]
+        if (self.pr.get("isDraft") is False
+                and str(self.pr.get("headRefOid") or "") == self.local_head):
+            if not failed_on_older_main(self.root, self.pr):
+                print(f"resuming ready PR #{number} on its existing head")
+                return True
+            print(f"a required check failed on PR #{number}'s head and main has "
+                  "moved since: taking main in for a new run")
+        kept = keepable_gate(self.root, self.pr, self.local_head)
+        if kept:
+            print(f"keeping the gate run PR #{number}'s head already has: {kept}")
+        return bool(kept)
+
+    def mark_ready(self) -> None:
+        # Permit a small clock skew while still excluding earlier draft
+        # policy runs from the ready-for-review gate.
+        threshold = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=5)
+        self.ready_thresholds["collaboration-policy"] = threshold.isoformat().replace(
+            "+00:00", "Z"
+        )
+        run(
+            ("gh", "pr", "ready", str(self.pr["number"]), "--repo", REPOSITORY),
+            cwd=self.root,
+        )
+        print(f"PR #{self.pr['number']} is ready; waiting for required checks")
+
+    def watch(self) -> None:
+        """Look at the head until it is merged (`Landed`). Returns when only a
+        merge of `main` in this worktree can take it further."""
+        while True:
+            if time.monotonic() >= self.deadline:
+                self.stop_watching()
+            self.look_at_own_head()
+            fetch_main(self.root)
+            # Auto-merge can fire during the fetch itself. Re-read the PR
+            # before trying to update a branch GitHub may just have deleted.
+            self.look_at_own_head()
+            registry_blocker = self.older_registry_turn()
+            if not registry_blocker and not ref_contains(self.root, "origin/main"):
+                # `main` advancing while the gate runs is the NORMAL state of a
+                # busy trunk, not a problem this loop must fix. Refreshing the
+                # head here — server-side or locally — pushes a new commit,
+                # which trips `cancel-in-progress` and restarts the ~7-minute
+                # gate from zero; while `main` takes a merge every few minutes
+                # the PR can then never converge. On 2026-08-06, 58 of 133
+                # cargo-test runs (44%) were cancelled exactly this way.
+                # Doing nothing is safe by design: branch protection runs with
+                # `strict: false` (see `base_staleness`), armed auto-merge
+                # lands a green run even when the head trails the trunk, and
+                # the gate on `main` tests the actual squash result. Only two
+                # cases still need a fresh head:
+                if str(self.pr.get("mergeStateStatus") or "").upper() == "DIRTY":
+                    # A textual conflict. GitHub can neither auto-merge nor
+                    # update-branch this; only a real merge in the worktree
+                    # resolves it, which is what `offer_head` does.
+                    print("main advanced into a conflict; merging locally")
+                    return
+                behind = int(
+                    git(self.root, "rev-list", "--count", "HEAD..origin/main") or "0"
+                )
+                if behind >= STALE_BASE_LIMIT:
+                    if not self.updated_by_github(behind):
+                        return
+                    time.sleep(self.poll_seconds)
+                    continue
+            self.act_on_checks(registry_blocker)
+
+    def stop_watching(self) -> None:
+        """Say what the checks have come to now that the time is up.
+
+        An observation timeout is not evidence that a replacement run is
+        absent. Re-read the verdict, but do not dispatch a retry merely
+        because this observer's budget expired.
+        """
+        self.look()
+        state, names = self.check_state()
+        if state == "retryable":
+            raise CommandError(
+                "timed out while "
+                + ", ".join(names)
+                + " awaited a replacement or retry; resume watching "
+                f"PR #{self.pr['number']} on this head"
+            )
+        if state == "failed":
+            self.refuse(names)
+        raise CommandError(
+            "timed out waiting for required checks ("
+            + (", ".join(names) or "none outstanding")
+            + ")"
+            + (
+                "; auto-merge is armed and merges this PR when they pass"
+                if self.auto_merge_armed
+                else "; auto-merge is NOT armed, so this PR needs a look"
+            )
+        )
+
+    def older_registry_turn(self) -> Optional[int]:
+        """The registry pull request this one has to wait for, if there is one."""
+        blocker = registry_turn_blocker(self.root, self.pr, self.registry_turns)
+        if blocker and self.pr.get("autoMergeRequest"):
+            # Disable only the merge request, never the head or its CI.
+            # Otherwise a previously armed request could bypass this turn.
+            disabled = run(
+                ("gh", "pr", "merge", str(self.pr["number"]), "--repo", REPOSITORY,
+                 "--disable-auto"), cwd=self.root, check=False
+            )
+            if disabled.returncode:
+                self.see(current_pr(self.root))
+                raise CommandError("could not suspend auto-merge for the older registry turn")
+            self.auto_merge_armed = False
+        return blocker
+
+    def updated_by_github(self, behind: int) -> bool:
+        """Have GitHub merge `main` into a head too far behind it.
+
+        Past the same limit that makes `base_staleness` a refusal: a merge
+        from here would be a tree no CI run has even approximated. Refresh
+        through GitHub so the reset gate runs on the exact merge result.
+        """
+        print(
+            f"branch is {behind} commits behind main; "
+            "updating the PR branch through GitHub"
+        )
+        updated = gh_api_write(
+            "PUT",
+            f"repos/{REPOSITORY}/pulls/{self.pr['number']}/update-branch",
+            {},
+            check=False,
+        )
+        if updated is None:
+            print("GitHub could not update the branch; merging locally")
+            return False
+        git(self.root, "fetch", "origin", self.branch)
+        git(self.root, "merge", "--ff-only", f"origin/{self.branch}")
+        self.local_head = git(self.root, "rev-parse", "HEAD")
+        self.ready_thresholds.clear()
+        return True
+
+    # --- What the checks have come to ---------------------------------------
+
+    def act_on_checks(self, registry_blocker: Optional[int]) -> None:
+        """Merge, run a check again, stop, or wait, as the checks stand."""
+        rollup = self.pr.get("statusCheckRollup") or []
+        state, names = self.check_state()
+        if state == "failed":
+            self.refuse(names)
+        # A job the gate reads has failed while the gate is still at
+        # work: the verdict is in, eleven minutes before it is announced.
+        doomed = doomed_checks(rollup)
+        if doomed:
+            self.refuse(doomed)
+        if state == "retryable":
+            self.recover(names)
+            self.rest(names)
+            return
+        self.retryable_since.clear()
+        if state == "success":
+            if registry_blocker:
+                print(f"waiting for older ready registry PR #{registry_blocker}")
+            else:
+                self.merge()
+            time.sleep(max(0.1, self.poll_seconds))
+            return
+        if checks_at_work(rollup):
+            self.deadline = min(self.last_deadline, time.monotonic() + self.budget)
+        print("waiting on: " + ", ".join(names))
+        self.rest(names)
+
+    def refuse(self, names: List[str]) -> None:
+        explain_failed_checks(self.pr.get("statusCheckRollup") or [])
+        raise CommandError("required checks failed: " + ", ".join(names))
+
+    def recover(self, names: List[str]) -> None:
+        """Get a verdict out of checks that ended without one."""
+        rollup = self.pr.get("statusCheckRollup") or []
+        now = time.monotonic()
+        self.retryable_since = {
+            key: since for key, since in self.retryable_since.items()
+            if key[0] == self.local_head and key[1] in names
+        }
+        stuck: List[str] = []
+        for name in names:
+            key = (self.local_head, name)
+            since = self.retryable_since.setdefault(key, now)
+            if run_at_work(rollup, name):
+                self.retryable_since[key] = now
+                self.deadline = min(self.last_deadline, now + self.budget)
+                print(f"required check {name} was cancelled; its run has jobs "
+                      "still at work, and it is re-run when they end")
+            elif now - since < CHECK_REPLACEMENT_GRACE_SECONDS:
+                print(f"waiting for a replacement of required check {name}")
+            elif self.rerun_attempts[name] >= CHECK_RERUN_LIMIT:
+                stuck.append(f"{name} (re-run {self.rerun_attempts[name]}x already)")
+            elif rerun_required_check(rollup, name):
+                self.rerun_attempts[name] += 1
+                self.retryable_since[key] = now
+                print(
+                    f"required check {name} has no visible replacement "
+                    f"after the grace period; re-running "
+                    f"({self.rerun_attempts[name]}/{CHECK_RERUN_LIMIT})"
+                )
+            else:
+                stuck.append(f"{name} (re-dispatch unavailable)")
+        if stuck:
+            raise CommandError(
+                "required checks cannot reach a verdict: "
+                + ", ".join(stuck)
+                + " — automatic recovery could not produce a verdict"
+            )
+
+    def merge(self) -> None:
+        """Merge the green head. Returns when GitHub has yet to say it is."""
+        if not self.auto_merge_armed:
+            self.arm_auto_merge()
+        number = int(self.pr["number"])
+        merged_sha = merge_pr_or_observe_auto_merge(
+            self.root, number=number, local_head=self.local_head,
+            message=squash_message(self.pr),
+        )
+        if merged_sha:
+            raise Landed(number, merged_sha)
+        print("GitHub is still publishing the auto-merge result; rechecking")
+
+    def arm_auto_merge(self) -> None:
+        # The squash commit is authored with the account's
+        # noreply address, not its primary one (`merge_author_email`).
+        arm = ["gh", "pr", "merge", str(self.pr["number"]),
+               "--repo", REPOSITORY, "--squash", "--auto", "--delete-branch"]
+        # The message auto-merge will write, if it wins the race
+        # (`squash_message`): its default names the commit authors.
+        worded = squash_message(self.pr)
+        if worded and worded[1]:
+            arm += ["--subject", worded[0], "--body", worded[1]]
+        author_email = merge_author_email()
+        armed = run(
+            arm + (["--author-email", author_email] if author_email else []),
+            cwd=self.root,
+            check=False,
+        )
+        if armed.returncode and author_email:
+            # An account that will not take the address is still
+            # allowed to merge; say so once, where it is read.
+            print("note: GitHub would not author the merge with the noreply "
+                  "address; arming without it (turn on 'Keep my email "
+                  "addresses private' in the account's email settings)")
+            armed = run(arm, cwd=self.root, check=False)
+        if armed.returncode == 0:
+            self.auto_merge_armed = True
+            print(f"auto-merge armed on PR #{self.pr['number']}")
+
+
 def ship_task(args: argparse.Namespace) -> int:
     """Push a finished task, wait for green CI, squash-merge, and verify live."""
     root = repo_root()
@@ -3681,370 +4138,25 @@ def ship_task(args: argparse.Namespace) -> int:
     ).returncode == 0:
         raise CommandError("the task has no file changes relative to main")
 
-    budget = max(1.0, args.timeout_seconds)
-    deadline = time.monotonic() + budget
-    last_deadline = time.monotonic() + max(budget, SHIP_WATCH_LIMIT_SECONDS)
-    ready_thresholds: Dict[str, str] = {}
-    auto_merge_armed = False
-    rerun_attempts: Dict[str, int] = {name: 0 for name in REQUIRED_CHECKS}
-    resume_ready_head = True
-    retryable_since: Dict[Tuple[str, str], float] = {}
-    registry_turn_cache: Dict[str, Any] = {}
-    waiting_on: List[str] = []
-    waiting_since = time.monotonic()
-
-    def look() -> Dict[str, Any]:
-        """The pull request now, or once GitHub answers requests again."""
-        nonlocal deadline
-        while True:
-            try:
-                return current_pr(root)
-            except CommandError as error:
-                if (not LIMIT_REACHED.search(str(error))
-                        or time.monotonic() + LIMIT_WAIT_SECONDS >= last_deadline):
-                    raise
-            print("GitHub's hourly limit of requests is used up; asking again in "
-                  f"{LIMIT_WAIT_SECONDS / 60:.0f} minutes", flush=True)
-            time.sleep(LIMIT_WAIT_SECONDS)
-            # Time in which nothing could be seen is not time the checks took.
-            deadline = min(last_deadline, deadline + LIMIT_WAIT_SECONDS)
-
-    pr = look()
+    shipment = Shipment(root, branch, args)
+    pr = shipment.ask()
     errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
     if errors:
         raise CommandError("; ".join(errors))
-
-    def rest(names: List[str]) -> None:
-        """Leave the checks being waited for alone until the next look."""
-        nonlocal waiting_on, waiting_since
-        if names != waiting_on:
-            waiting_on, waiting_since = names, time.monotonic()
-        # Never so long that the budget runs out between two looks.
-        time.sleep(min(next_look(args.poll_seconds, time.monotonic() - waiting_since),
-                       max(0.1, args.poll_seconds, budget / 2)))
-
-    def finish_merged(pr: Dict[str, Any]) -> Optional[int]:
-        merged_sha = pr_merge_sha(pr)
-        if not merged_sha:
-            return None
-        return finish_ship(
-            root,
-            number=int(pr["number"]),
-            branch=branch,
-            merged_sha=merged_sha,
-            live_url=args.live_url,
-            live_timeout_seconds=args.live_timeout_seconds,
-            poll_seconds=args.poll_seconds,
-        )
-
-    while True:
-        if time.monotonic() >= deadline:
-            raise CommandError("timed out waiting for the task to reach main")
-
-        # Auto-merge may have fired after the preceding poll. Detect that
-        # before comparing commit ancestry: a squash commit deliberately does
-        # not contain the task branch's commits, so ancestry cannot identify
-        # this successful terminal state.
-        pr = look()
-        if (finished := finish_merged(pr)) is not None:
-            return finished
-
-        local_head = git(root, "rev-parse", "HEAD")
-        first_pass = resume_ready_head
-        resume = (resume_ready_head and pr.get("isDraft") is False
-                  and str(pr.get("headRefOid") or "") == local_head
-                  and not getattr(args, "merge_main", False))
-        if resume and failed_on_older_main(root, pr):
-            resume = False
-            print(f"a required check failed on PR #{pr['number']}'s head and main has "
-                  "moved since: taking main in for a new run")
-        # A fresh invocation after a network failure must rejoin the ready
-        # head's gate, just as the inner loop does when main advances. Merging
-        # here cancels that head's CI and starts its full gate again. Consume
-        # this exception once: real conflicts and excessive staleness still
-        # return from the inner loop to the normal integration path below.
-        resume_ready_head = False
-        # The same once, and for the same reason, for a head (a draft's,
-        # usually) whose gate run is still worth having: see `keepable_gate`.
-        kept = (keepable_gate(root, pr, local_head)
-                if first_pass and not resume
-                and not getattr(args, "merge_main", False) else None)
-        if resume:
-            print(f"resuming ready PR #{pr['number']} on its existing head")
-        elif kept:
-            print(f"keeping the gate run PR #{pr['number']}'s head already has: {kept}")
-        else:
-            merged_main = merge_current_main(root)
-            if merged_main and git(root, "status", "--porcelain"):
-                raise CommandError("main integration left unexpected worktree changes")
-            git(root, "diff", "--check", "origin/main...")
-            git(root, "push", "origin", f"HEAD:{branch}")
-            local_head = git(root, "rev-parse", "HEAD")
-
-        pr = wait_for_pr_head(
-            root,
-            branch,
-            local_head,
-            deadline=deadline,
-            poll_seconds=args.poll_seconds,
-        )
-        if (finished := finish_merged(pr)) is not None:
-            return finished
-        errors = ship_errors(root, pr, branch)
-        if errors:
-            raise CommandError("; ".join(errors))
-        if pr.get("isDraft"):
-            # Permit a small clock skew while still excluding earlier draft
-            # policy runs from the ready-for-review gate.
-            threshold = dt.datetime.now(dt.timezone.utc) - dt.timedelta(seconds=5)
-            ready_thresholds["collaboration-policy"] = threshold.isoformat().replace(
-                "+00:00", "Z"
-            )
-            run(
-                ("gh", "pr", "ready", str(pr["number"]), "--repo", REPOSITORY),
-                cwd=root,
-            )
-            print(f"PR #{pr['number']} is ready; waiting for required checks")
-
-        while True:
-            if time.monotonic() >= deadline:
-                # An observation timeout is not evidence that a replacement
-                # run is absent. Re-read the verdict, but do not dispatch a
-                # retry merely because this observer's budget expired.
-                pr = look()
-                if (finished := finish_merged(pr)) is not None:
-                    return finished
-                rollup = pr.get("statusCheckRollup") or []
-                state, names = required_check_state(
-                    rollup, minimum_started=ready_thresholds
-                )
-                if state == "retryable":
-                    raise CommandError(
-                        "timed out while "
-                        + ", ".join(names)
-                        + " awaited a replacement or retry; resume watching "
-                        f"PR #{pr['number']} on this head"
-                    )
-                if state == "failed":
-                    explain_failed_checks(rollup)
-                    raise CommandError("required checks failed: " + ", ".join(names))
-                raise CommandError(
-                    "timed out waiting for required checks ("
-                    + (", ".join(names) or "none outstanding")
-                    + ")"
-                    + (
-                        "; auto-merge is armed and merges this PR when they pass"
-                        if auto_merge_armed
-                        else "; auto-merge is NOT armed, so this PR needs a look"
-                    )
-                )
-            pr = look()
-            if (finished := finish_merged(pr)) is not None:
-                return finished
-            if str(pr.get("state") or "").upper() != "OPEN":
-                raise CommandError("the PR closed before ship completed")
-            if str(pr.get("headRefOid") or "") != local_head:
-                raise CommandError(
-                    "the PR head changed outside this task's one-writer worktree"
-                )
-
-            fetch_main(root)
-            # Auto-merge can fire during the fetch itself. Re-read the PR
-            # before trying to update a branch GitHub may just have deleted.
-            pr = look()
-            if (finished := finish_merged(pr)) is not None:
-                return finished
-            if str(pr.get("state") or "").upper() != "OPEN":
-                raise CommandError("the PR closed before ship completed")
-            if str(pr.get("headRefOid") or "") != local_head:
-                raise CommandError("the PR head changed outside this task's one-writer worktree")
-            registry_blocker = registry_turn_blocker(root, pr, registry_turn_cache)
-            if registry_blocker and pr.get("autoMergeRequest"):
-                # Disable only the merge request, never the head or its CI.
-                # Otherwise a previously armed request could bypass this turn.
-                disabled = run(
-                    ("gh", "pr", "merge", str(pr["number"]), "--repo", REPOSITORY,
-                     "--disable-auto"), cwd=root, check=False
-                )
-                if disabled.returncode:
-                    if (finished := finish_merged(current_pr(root))) is not None:
-                        return finished
-                    raise CommandError("could not suspend auto-merge for the older registry turn")
-                auto_merge_armed = False
-            if not registry_blocker and not ref_contains(root, "origin/main"):
-                # `main` advancing while the gate runs is the NORMAL state of a
-                # busy trunk, not a problem this loop must fix. Refreshing the
-                # head here — server-side or locally — pushes a new commit,
-                # which trips `cancel-in-progress` and restarts the ~7-minute
-                # gate from zero; while `main` takes a merge every few minutes
-                # the PR can then never converge. On 2026-08-06, 58 of 133
-                # cargo-test runs (44%) were cancelled exactly this way.
-                # Doing nothing is safe by design: branch protection runs with
-                # `strict: false` (see `base_staleness`), armed auto-merge
-                # lands a green run even when the head trails the trunk, and
-                # the push to `main` reruns the full gate on the actual squash
-                # result. Only two cases still need a fresh head:
-                merge_state = str(pr.get("mergeStateStatus") or "").upper()
-                if merge_state == "DIRTY":
-                    # A textual conflict. GitHub can neither auto-merge nor
-                    # update-branch this; only a real merge in the worktree
-                    # resolves it, which is what the outer loop does.
-                    print("main advanced into a conflict; merging locally")
-                    ready_thresholds.clear()
-                    break
-                behind = int(
-                    git(root, "rev-list", "--count", "HEAD..origin/main") or "0"
-                )
-                if behind >= STALE_BASE_LIMIT:
-                    # Past the same limit that makes `base_staleness` a
-                    # refusal: a merge from here would be a tree no CI run has
-                    # even approximated. Refresh through GitHub so the reset
-                    # gate runs on the exact merge result.
-                    print(
-                        f"branch is {behind} commits behind main; "
-                        "updating the PR branch through GitHub"
-                    )
-                    updated = gh_api_write(
-                        "PUT",
-                        f"repos/{REPOSITORY}/pulls/{pr['number']}/update-branch",
-                        {},
-                        check=False,
-                    )
-                    if updated is None:
-                        print("GitHub could not update the branch; merging locally")
-                        ready_thresholds.clear()
-                        break
-                    git(root, "fetch", "origin", branch)
-                    git(root, "merge", "--ff-only", f"origin/{branch}")
-                    local_head = git(root, "rev-parse", "HEAD")
-                    ready_thresholds.clear()
-                    time.sleep(args.poll_seconds)
-                    continue
-
-            rollup = pr.get("statusCheckRollup") or []
-            state, names = required_check_state(
-                rollup, minimum_started=ready_thresholds
-            )
-            if state == "failed":
-                explain_failed_checks(rollup)
-                raise CommandError("required checks failed: " + ", ".join(names))
-            # A job the gate reads has failed while the gate is still at
-            # work: the verdict is in, eleven minutes before it is announced.
-            doomed = doomed_checks(rollup)
-            if doomed:
-                explain_failed_checks(rollup)
-                raise CommandError("required checks failed: " + ", ".join(doomed))
-            retryable_since = {
-                key: since for key, since in retryable_since.items()
-                if state == "retryable" and key[0] == local_head and key[1] in names
-            }
-            if state == "retryable":
-                now = time.monotonic()
-                stuck: List[str] = []
-                for name in names:
-                    key = (local_head, name)
-                    since = retryable_since.setdefault(key, now)
-                    if run_at_work(rollup, name):
-                        retryable_since[key] = now
-                        deadline = min(last_deadline, now + budget)
-                        print(f"required check {name} was cancelled; its run has jobs "
-                              "still at work, and it is re-run when they end")
-                        continue
-                    if now - since < CHECK_REPLACEMENT_GRACE_SECONDS:
-                        print(f"waiting for a replacement of required check {name}")
-                        continue
-                    if rerun_attempts[name] >= CHECK_RERUN_LIMIT:
-                        stuck.append(f"{name} (re-run {rerun_attempts[name]}x already)")
-                    elif rerun_required_check(rollup, name):
-                        rerun_attempts[name] += 1
-                        retryable_since[key] = now
-                        print(
-                            f"required check {name} has no visible replacement "
-                            f"after the grace period; re-running "
-                            f"({rerun_attempts[name]}/{CHECK_RERUN_LIMIT})"
-                        )
-                    else:
-                        stuck.append(f"{name} (re-dispatch unavailable)")
-                if stuck:
-                    raise CommandError(
-                        "required checks cannot reach a verdict: "
-                        + ", ".join(stuck)
-                        + " — automatic recovery could not produce a verdict"
-                    )
-                rest(names)
-                continue
-            if state == "success":
-                if registry_blocker:
-                    print(f"waiting for older ready registry PR #{registry_blocker}")
-                    time.sleep(max(0.1, args.poll_seconds))
-                    continue
-                if not auto_merge_armed:
-                    # The squash commit is authored with the account's
-                    # noreply address, not its primary one (`merge_author_email`).
-                    arm = ["gh", "pr", "merge", str(pr["number"]),
-                           "--repo", REPOSITORY, "--squash", "--auto", "--delete-branch"]
-                    # The message auto-merge will write, if it wins the race
-                    # (`squash_message`): its default names the commit authors.
-                    worded = squash_message(pr)
-                    if worded and worded[1]:
-                        arm += ["--subject", worded[0], "--body", worded[1]]
-                    author_email = merge_author_email()
-                    armed = run(
-                        arm + (["--author-email", author_email] if author_email else []),
-                        cwd=root,
-                        check=False,
-                    )
-                    if armed.returncode and author_email:
-                        # An account that will not take the address is still
-                        # allowed to merge; say so once, where it is read.
-                        print("note: GitHub would not author the merge with the noreply "
-                              "address; arming without it (turn on 'Keep my email "
-                              "addresses private' in the account's email settings)")
-                        armed = run(arm, cwd=root, check=False)
-                    if armed.returncode == 0:
-                        auto_merge_armed = True
-                        print(f"auto-merge armed on PR #{pr['number']}")
-                merged_sha = merge_pr_or_observe_auto_merge(
-                    root, number=int(pr["number"]), local_head=local_head,
-                    message=squash_message(pr),
-                )
-                if not merged_sha:
-                    print("GitHub is still publishing the auto-merge result; rechecking")
-                    time.sleep(max(0.1, args.poll_seconds))
-                    continue
-                return finish_ship(
-                    root,
-                    number=int(pr["number"]),
-                    branch=branch,
-                    merged_sha=merged_sha,
-                    live_url=args.live_url,
-                    live_timeout_seconds=args.live_timeout_seconds,
-                    poll_seconds=args.poll_seconds,
-                )
-
-            if checks_at_work(rollup):
-                deadline = min(last_deadline, time.monotonic() + budget)
-            print("waiting on: " + ", ".join(names))
-            rest(names)
+    landed = shipment.carry()
+    return finish_ship(
+        root,
+        number=landed.number,
+        branch=branch,
+        merged_sha=landed.merged_sha,
+        live_url=args.live_url,
+        live_timeout_seconds=args.live_timeout_seconds,
+        poll_seconds=args.poll_seconds,
+    )
 
 
 def existing_pr_claims(repo: Path) -> List[Dict[str, Any]]:
-    rows = gh_json(
-        (
-            "pr",
-            "list",
-            "--repo",
-            REPOSITORY,
-            "--state",
-            "open",
-            "--limit",
-            "100",
-            "--json",
-            "number,body,headRefName,title",
-        ),
-        cwd=repo,
-    )
-    return list(rows)
+    return open_prs("number,body,headRefName,title", cwd=repo)
 
 
 def parse_remote_heads(raw: str) -> Dict[str, str]:
@@ -4145,7 +4257,7 @@ def merged_pr_gate_errors(number: int, base_sha: str = "") -> List[str]:
             # violation: `strict: false` admits it, `ship` deliberately stops
             # refreshing the head while the gate runs (every refresh cancelled
             # the in-flight run — 44% of all runs on 2026-08-06), and the push
-            # to `main` reruns the full gate on the actual squash result. The
+            # to `main` has the gate test the actual squash result. The
             # hard line is the same one `base_staleness` draws pre-merge: past
             # STALE_BASE_LIMIT the merged tree is a combination no CI run has
             # even approximated.
@@ -4837,10 +4949,9 @@ def populate_worktree(root: Path, worktree: Path) -> Optional[str]:
 MAIN_WORKFLOWS = ("tests.yml",)
 
 
-#: The step of the Rust gate that is skipped on a push which changed nothing
-#: Rust reads, and how many of `main`'s newest runs are read past such pushes.
-RUST_TESTED_BY = ("rust-warnings", "The crate compiles without warnings")
-RUST_RUNS_READ = 8
+#: How many of `main`'s finished runs are read past those that a later merge's
+#: took the place of, which are finished too and say nothing.
+MAIN_RUNS_READ = 50
 
 
 def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
@@ -4850,43 +4961,9 @@ def run_jobs_or_none(run_id: Any) -> Optional[List[Dict[str, Any]]]:
     return jobs or None
 
 
-def tested_rust(jobs: List[Dict[str, Any]]) -> bool:
-    """Whether this run of the gate built the crate at all."""
-    job_name, step_name = RUST_TESTED_BY
-    return not any(
-        step.get("name") == step_name and step.get("conclusion") == "skipped"
-        for job in jobs if job.get("name") == job_name
-        for step in job.get("steps") or []
-    )
-
-
-def rust_red_on_main(runs: List[Dict[str, Any]]) -> Tuple[Optional[Dict[str, Any]], List[Dict[str, Any]]]:
-    """The run that last tested Rust on `main` and the Rust jobs that failed
-    in it, or `(None, [])` when they passed or cannot be read.
-
-    ★ A GREEN RUN MAY HAVE TESTED NO RUST. A merge that changes nothing Rust
-    reads does not run the suite again (`.github/actions/rust-gate-scope`), so
-    its run is green on a `main` whose tests a merge before it broke. `runs`
-    is newest first, and the first one that built the crate has the answer.
-    """
-    for run_ in runs:
-        if run_.get("conclusion") not in ("success", "failure"):
-            continue
-        jobs = run_jobs_or_none(run_.get("id"))
-        if jobs is None:
-            return None, []
-        if not tested_rust(jobs):
-            continue
-        rust = {name for name, gate in FOLDED_CHECKS.items() if gate == "cargo-test" and name.startswith("rust-")}
-        failed = [job for job in jobs
-                  if job.get("conclusion") == "failure" and job.get("name") in {*rust, "cargo-test"}]
-        return (run_, failed) if failed else (None, [])
-    return None, []
-
-
 def red_on_main() -> List[str]:
-    """One line for each of `main`'s own runs that failed: the newest run,
-    and for the Rust suite the newest that ran it (`rust_red_on_main`).
+    """One line for each of `main`'s workflows whose newest verdict is a
+    failure, with the merges it is about.
 
     ★ A FAULT THAT ONLY `main` HAS NEEDS SOMEBODY TO BE TOLD. The README is
     edited on `main` directly, and the checks that read it hold a pull request
@@ -4897,38 +4974,45 @@ def red_on_main() -> List[str]:
     and was also the only way anybody learned of it. Now `main`'s own run
     goes red and pull requests pass, so the start of a task says so instead.
 
+    ★ THE NEWEST VERDICT IS THE WHOLE ANSWER. `main` runs its gate once at a
+    time, so most of its runs are cancelled before they start: a later merge
+    took their place, and they are passed over here. A green run vouches for
+    all of `main`, though it may have left the Rust suite out: it does that
+    only when Rust has the tree of the last green run
+    (`tools/ci_last_green_main.py`). And a red run is about every merge since
+    that one, so the line names both ends.
+
     Empty when all is well and empty when GitHub could not be asked: this is
     a word at the start of a task, never a reason to refuse one.
     """
     lines: List[str] = []
     for workflow in MAIN_WORKFLOWS:
-        rust = workflow == "tests.yml"
         status, listed = gh_api_optional(
             f"repos/{REPOSITORY}/actions/workflows/{workflow}/runs"
-            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={RUST_RUNS_READ if rust else 1}"
+            f"?branch={DEFAULT_BRANCH}&event=push&status=completed&per_page={MAIN_RUNS_READ}"
         )
-        runs = [] if status else (listed or {}).get("workflow_runs") or []
-        if not runs:
+        said = [] if status else [
+            run_ for run_ in (listed or {}).get("workflow_runs") or []
+            if run_.get("conclusion") in ("success", "failure")]
+        if not said or said[0]["conclusion"] == "success":
             continue
-        newest = runs[0]
-        if newest.get("conclusion") == "failure":
-            jobs = [job for job in run_jobs_or_none(newest.get("id")) or [] if job.get("conclusion") == "failure"]
-        elif rust and newest.get("conclusion") == "success":
-            newest, jobs = rust_red_on_main(runs)
-            if newest is None:
-                continue
-        else:
-            continue
+        newest = said[0]
         failed = []
-        for job in jobs:
+        for job in run_jobs_or_none(newest.get("id")) or []:
+            if job.get("conclusion") != "failure":
+                continue
             steps = [step.get("name") for step in job.get("steps") or []
                      if step.get("conclusion") == "failure"]
             failed.append(f"{job.get('name')} at \"{steps[0]}\"" if steps else str(job.get("name")))
+        head = str(newest.get("head_sha") or "")[:9]
+        green = next((str(run_.get("head_sha") or "")[:9] for run_ in said if run_["conclusion"] == "success"), "")
         lines.append(
             f"note: {DEFAULT_BRANCH} is red: "
             + (", ".join(failed) or workflow)
-            + f" failed on {str(newest.get('head_sha') or '')[:9]} ({newest.get('html_url')}). "
-            f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
+            + f" failed on {head} ({newest.get('html_url')}). "
+            + (f"The last commit that passed is {green}: `git log --oneline {green}..{head}` lists the merges it can be. "
+               if green else "")
+            + f"`python3 tools/civvis_collab.py why --run {newest.get('id')}` says what failed. "
             "If no open pull request repairs it, that repair is worth a task of its own."
         )
     return lines
@@ -5828,7 +5912,8 @@ def exclude_ledger_from_default_fetch(root: Path) -> None:
 PACK_GRACE_SECONDS = 3600
 SYNC_RESERVE_BYTES = 2 * 1024 ** 3
 #: Foreground Git maintenance thresholds. CIVVIS runs git with `gc.auto=0` to
-#: avoid background auto-gc fork crashes on macOS, so packs and loose objects
+#: avoid background auto-gc fork crashes on macOS, and every refresh sets it in
+#: the clone (`switch_off_automatic_maintenance`), so packs and loose objects
 #: accumulate unless compacted explicitly in the foreground under FreshnessLock.
 MAINTAIN_PACK_THRESHOLD = 500
 MAINTAIN_LOOSE_THRESHOLD = 20_000
@@ -5840,6 +5925,33 @@ MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
 #: New packs that make a scheduled refresh rewrite the combined index.
 INDEX_AFTER_NEW_PACKS = 50
 INDEX_LOCK_GRACE_SECONDS = 3600
+
+
+#: What keeps git from compacting a clone by itself, after any fetch or commit.
+NO_AUTOMATIC_MAINTENANCE = (("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def switch_off_automatic_maintenance(common: Path) -> List[str]:
+    """Leave compaction to `maintain`, which one process does at a time and
+    only with room for it. Returns the settings this call made.
+
+    Git's own has neither guard, and every worktree shares the clone it works
+    on. On 2026-12-24 one Mac had three `git repack` start within two seconds,
+    each writing its own copy of a 1.5 GB store. The disk was full from 13:43
+    to 14:14 and again at 14:19, and each run that failed left its pack behind.
+    A value somebody already chose for the clone stays.
+    """
+    made: List[str] = []
+    for key, value in NO_AUTOMATIC_MAINTENANCE:
+        config = ("git", "--git-dir", str(common), "config", "--local")
+        try:
+            if run((*config, "--get", key), check=False).stdout.strip():
+                continue
+            run((*config, key, value))
+        except CommandError:
+            continue  # a full disk or another writer: the next refresh asks again
+        made.append(key)
+    return made
 
 
 def index_packs(common: Path) -> Dict[str, Any]:
@@ -6181,6 +6293,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
     # asking for a new file, and even when the server is unreachable.
     common = common_git_dir(root)
     reclaimed = clean_stale_packs(common)
+    switch_off_automatic_maintenance(common)
     if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}
@@ -7572,92 +7685,156 @@ def enforce_github_command(args: argparse.Namespace) -> int:
     return audit_command(argparse.Namespace(json=False))
 
 
-def audit_repo(root: Path) -> Dict[str, List[str]]:
-    findings: Dict[str, List[str]] = {"errors": [], "warnings": [], "ok": []}
-    errors, warnings, ok = findings["errors"], findings["warnings"], findings["ok"]
-    remote_main = ""
+class Audit:
+    """The repository held to its own rules, and this computer with it.
 
-    if shutil.which("gh"):
-        repo = gh_json(("api", f"repos/{REPOSITORY}"), cwd=root)
-        heads = remote_heads(root)
-        main_sha = heads.get(DEFAULT_BRANCH, "")
-        remote_main = main_sha
-        if repo.get("allow_merge_commit") or repo.get("allow_rebase_merge"):
-            errors.append("repository permits non-squash merge methods")
-        else:
-            ok.append("squash is the only enabled merge method")
-        if not repo.get("delete_branch_on_merge"):
-            errors.append("merged branches are not deleted automatically")
-        else:
-            ok.append("merged branches are deleted automatically")
+    GitHub's settings, the open pull requests and their branches, then the
+    worktrees, the push guard and the synchronization service here. Each check
+    adds what it found to `errors`, `warnings` or `ok`, and none stops the ones
+    after it."""
 
+    REQUIRED_CHECKS = {"cargo-test", "collaboration-policy"}
+    REQUIRED_WORKFLOWS = {
+        ".github/workflows/tests.yml",
+        ".github/workflows/collaboration-policy.yml",
+    }
+
+    def __init__(self, root: Path):
+        self.root = root
+        self.errors: List[str] = []
+        self.warnings: List[str] = []
+        self.ok: List[str] = []
+        #: GitHub's `main`, or "" when it could not be asked.
+        self.main_sha = ""
+
+    def run(self) -> Dict[str, List[str]]:
+        if shutil.which("gh"):
+            self.check_github()
+        else:
+            self.errors.append(
+                "GitHub CLI is unavailable; remote enforcement cannot be audited"
+            )
+        self.check_worktrees()
+        self.settle(
+            push_guard_error(self.root),
+            "shared local pre-push guard is installed and current",
+        )
+        self.settle(
+            freshness_service_error(self.root),
+            "automatic Git main synchronization service is installed and enabled",
+        )
+        if self.settle(
+            freshness_state_error(self.root, self.main_sha),
+            "this computer synchronized its management checkout to GitHub main recently",
+        ):
+            self.check_worktrees_are_current()
+        self.check_old_autosync()
+        return {"errors": self.errors, "warnings": self.warnings, "ok": self.ok}
+
+    def settle(self, error: Optional[str], ok: str) -> bool:
+        """Note the error if there is one, else that all is well."""
+        if error:
+            self.errors.append(error)
+        else:
+            self.ok.append(ok)
+        return not error
+
+    # ------------------------------------------------------------- GitHub
+    def check_github(self) -> None:
+        repo = gh_json(("api", f"repos/{REPOSITORY}"), cwd=self.root)
+        heads = remote_heads(self.root)
+        self.main_sha = heads.get(DEFAULT_BRANCH, "")
+        self.settle(
+            "repository permits non-squash merge methods"
+            if repo.get("allow_merge_commit") or repo.get("allow_rebase_merge")
+            else None,
+            "squash is the only enabled merge method",
+        )
+        self.settle(
+            None
+            if repo.get("delete_branch_on_merge")
+            else "merged branches are not deleted automatically",
+            "merged branches are deleted automatically",
+        )
+        self.check_protection(
+            is_admin=bool((repo.get("permissions") or {}).get("admin"))
+        )
+        self.check_workflows()
+        prs = existing_pr_claims(self.root)
+        self.check_pull_requests([int(pr["number"]) for pr in prs])
+        self.check_branches(
+            heads, claimed={str(pr.get("headRefName") or "") for pr in prs}
+        )
+
+    def check_protection(self, *, is_admin: bool) -> None:
         _, rulesets = gh_api_optional(f"repos/{REPOSITORY}/rulesets")
         active = [row for row in (rulesets or []) if row.get("enforcement") == "active"]
-        protection_code, protection = gh_api_optional(
+        refused, protection = gh_api_optional(
             f"repos/{REPOSITORY}/branches/{DEFAULT_BRANCH}/protection"
         )
-        is_admin = bool((repo.get("permissions") or {}).get("admin"))
-        if not active and protection_code and is_admin:
-            errors.append("no active GitHub ruleset or branch protection protects main")
-        elif not active and protection_code:
-            warnings.append(
+        if not active and refused and not is_admin:
+            self.warnings.append(
                 "non-admin GitHub account cannot inspect main branch protection; "
                 "rerun the audit with owner credentials for authoritative verification"
             )
         else:
-            ok.append("GitHub protects main")
+            self.settle(
+                "no active GitHub ruleset or branch protection protects main"
+                if not active and refused
+                else None,
+                "GitHub protects main",
+            )
         if protection:
-            checks = set((protection.get("required_status_checks") or {}).get("contexts") or [])
-            required = {"cargo-test", "collaboration-policy"}
-            if not required.issubset(checks):
-                errors.append("main does not require both cargo-test and collaboration-policy")
-            else:
-                ok.append("main requires cargo-test and collaboration-policy checks")
-            # `strict` and `enforce_admins` are deliberately off; see
-            # personal_repository_protection_payload(). Requiring up-to-date heads
-            # serialises the queue behind one merge per CI round, and holding
-            # admins to the checks left main unmergeable for hours on 2026-07-25
-            # when Actions could not start a single job. Flag the old settings as
-            # warnings so the audit agrees with what enforce-github writes.
-            if (protection.get("required_status_checks") or {}).get("strict"):
-                warnings.append(
-                    "main requires up-to-date PR heads; this serialises the merge queue"
-                )
-            if (protection.get("enforce_admins") or {}).get("enabled"):
-                warnings.append(
-                    "main holds admins to the required checks; a CI outage can hard-block main"
-                )
-            if not (protection.get("required_conversation_resolution") or {}).get("enabled"):
-                errors.append("main does not require conversation resolution")
-            if (protection.get("allow_force_pushes") or {}).get("enabled"):
-                errors.append("main permits force pushes")
-            if (protection.get("allow_deletions") or {}).get("enabled"):
-                errors.append("main permits deletion")
+            self.check_protection_rules(protection)
 
-        workflows = gh_json(
-            ("workflow", "list", "--repo", REPOSITORY, "--json", "name,path,state"),
-            cwd=root,
+    def check_protection_rules(self, protection: Dict[str, Any]) -> None:
+        def enabled(rule: str) -> bool:
+            return bool((protection.get(rule) or {}).get("enabled"))
+
+        status_checks = protection.get("required_status_checks") or {}
+        self.settle(
+            None
+            if self.REQUIRED_CHECKS <= set(status_checks.get("contexts") or [])
+            else "main does not require both cargo-test and collaboration-policy",
+            "main requires cargo-test and collaboration-policy checks",
         )
-        active_paths = {
-            row["path"] for row in (workflows or []) if row.get("state") == "active"
-        }
-        required_workflows = {
-            ".github/workflows/tests.yml",
-            ".github/workflows/collaboration-policy.yml",
-        }
-        missing = sorted(required_workflows - active_paths)
-        if missing:
-            errors.append("required workflows are not active: " + ", ".join(missing))
-        else:
-            ok.append("test and collaboration-policy workflows are active")
+        # `strict` and `enforce_admins` are deliberately off; see
+        # personal_repository_protection_payload(). Requiring up-to-date heads
+        # serialises the queue behind one merge per CI round, and holding
+        # admins to the checks left main unmergeable for hours on 2026-07-25
+        # when Actions could not start a single job. Flag the old settings as
+        # warnings so the audit agrees with what enforce-github writes.
+        if status_checks.get("strict"):
+            self.warnings.append(
+                "main requires up-to-date PR heads; this serialises the merge queue"
+            )
+        if enabled("enforce_admins"):
+            self.warnings.append(
+                "main holds admins to the required checks; a CI outage can hard-block main"
+            )
+        if not enabled("required_conversation_resolution"):
+            self.errors.append("main does not require conversation resolution")
+        if enabled("allow_force_pushes"):
+            self.errors.append("main permits force pushes")
+        if enabled("allow_deletions"):
+            self.errors.append("main permits deletion")
 
-        prs = existing_pr_claims(root)
-        open_heads = {str(pr.get("headRefName") or "") for pr in prs}
-        pr_views: Dict[int, Dict[str, Any]] = {}
-        pr_changed: Dict[int, Set[str]] = {}
-        for pr in prs:
-            number = int(pr["number"])
-            view = gh_json(
+    def check_workflows(self) -> None:
+        rows = gh_json(
+            ("workflow", "list", "--repo", REPOSITORY,
+             "--limit", LIST_LIMIT, "--json", "name,path,state"),
+            cwd=self.root,
+        )
+        active = {row["path"] for row in (rows or []) if row.get("state") == "active"}
+        missing = sorted(self.REQUIRED_WORKFLOWS - active)
+        self.settle(
+            "required workflows are not active: " + ", ".join(missing) if missing else None,
+            "test and collaboration-policy workflows are active",
+        )
+
+    def check_pull_requests(self, numbers: Sequence[int]) -> None:
+        views = {
+            number: gh_json(
                 (
                     "pr",
                     "view",
@@ -7667,153 +7844,142 @@ def audit_repo(root: Path) -> Dict[str, List[str]]:
                     "--json",
                     "files,commits,isDraft,body,headRefName,headRefOid,number",
                 ),
-                cwd=root,
+                cwd=self.root,
             )
-            pr_views[number] = view
-            pr_changed[number] = {row["path"] for row in view.get("files", [])}
+            for number in numbers
+        }
         # `gh pr view` reports paths without patches, which would force the
         # whole-file fallback and report collisions CI does not. Fetch the same
         # hunk ranges check-pr uses so the audit and the gate always agree.
-        pr_ranges: Dict[int, Dict[str, Optional[List[Tuple[int, int]]]]] = {
-            number: gh_pr_file_ranges(number, cwd=root) for number in pr_views
+        ranges = {number: gh_pr_file_ranges(number, cwd=self.root) for number in views}
+        coordination = {
+            number: split_coordination(
+                parse_claims(str(view.get("body") or "")).get("coordinated", "")
+            )
+            for number, view in views.items()
         }
-        for number, view in pr_views.items():
-            files = sorted(pr_changed[number])
-            subjects = [row["messageHeadline"] for row in view.get("commits", [])]
+        faults = 0
+        for number, view in views.items():
             others = {
-                key: value
-                for key, value in pr_ranges.items()
-                if key != number and set(value) & set(pr_ranges[number])
-            }
-            other_coordination = {
-                key: split_coordination(
-                    parse_claims(str(pr_views[key].get("body") or "")).get(
-                        "coordinated", ""
-                    )
-                )
-                for key in others
+                other: paths
+                for other, paths in ranges.items()
+                if other != number and set(paths) & set(ranges[number])
             }
             violations = validate_pr(
                 view,
-                files=files,
-                commit_subjects=subjects,
-                ranges=pr_ranges[number],
+                files=sorted({row["path"] for row in view.get("files", [])}),
+                commit_subjects=[row["messageHeadline"] for row in view.get("commits", [])],
+                ranges=ranges[number],
                 other_ranges=others,
-                other_coordination=other_coordination,
+                other_coordination={other: coordination[other] for other in others},
             )
-            for violation in violations:
-                errors.append(f"PR #{number}: {violation}")
-            if not view.get("isDraft") and main_sha:
-                head_sha = str(view.get("headRefOid") or "")
-                if head_sha:
-                    comparison, unmeasured = comparison_or_reason(
-                        lambda: gh_json(
-                            (
-                                "api",
-                                f"repos/{REPOSITORY}/compare/"
-                                f"{main_sha}...{head_sha}",
-                            ),
-                            cwd=root,
-                        )
-                    )
-                    if comparison is None:
-                        # ⚠ THIS IS THE CALL THAT KILLED THE WHOLE AUDIT. One
-                        # PR GitHub would not compare raised out of the loop
-                        # and `audit` printed no findings at all — not the
-                        # other PRs' violations, not the branch checks below,
-                        # nothing. A report that reports nothing when one row
-                        # is awkward is worse than the row.
-                        warnings.append(
-                            f"PR #{number}: could not compare against main "
-                            f"({unmeasured}); freshness unverified"
-                        )
-                    elif not compare_status_is_current(
-                        str(comparison.get("status") or "")
-                    ):
-                        # Transient, and enforced by GitHub at merge time. See
-                        # the note in check_pr_action.
-                        warnings.append(
-                            f"PR #{number}: behind current main; GitHub will "
-                            "require an update before it can merge"
-                        )
-        if prs and not any(item.startswith("PR #") for item in errors):
-            ok.append(f"all {len(prs)} open PR claim(s) satisfy policy")
+            faults += len(violations)
+            self.errors.extend(f"PR #{number}: {violation}" for violation in violations)
+            if not view.get("isDraft"):
+                self.check_freshness(number, str(view.get("headRefOid") or ""))
+        if views and not faults:
+            self.ok.append(f"all {len(numbers)} open PR claim(s) satisfy policy")
 
+    def check_freshness(self, number: int, head_sha: str) -> None:
+        """Warn of a ready PR that trails main, or that cannot be measured."""
+        if not self.main_sha or not head_sha:
+            return
+        comparison, unmeasured = comparison_or_reason(
+            lambda: gh_json(
+                ("api", f"repos/{REPOSITORY}/compare/{self.main_sha}...{head_sha}"),
+                cwd=self.root,
+            )
+        )
+        if comparison is None:
+            # ⚠ THIS IS THE CALL THAT KILLED THE WHOLE AUDIT. One PR GitHub
+            # would not compare raised out of the loop and `audit` printed no
+            # findings at all — not the other PRs' violations, not the branch
+            # checks after them, nothing. A report that reports nothing when
+            # one row is awkward is worse than the row.
+            self.warnings.append(
+                f"PR #{number}: could not compare against main "
+                f"({unmeasured}); freshness unverified"
+            )
+        elif not compare_status_is_current(str(comparison.get("status") or "")):
+            # Transient, and enforced by GitHub at merge time. See the note in
+            # check_pr_action.
+            self.warnings.append(
+                f"PR #{number}: behind current main; GitHub will "
+                "require an update before it can merge"
+            )
+
+    def check_branches(self, heads: Iterable[str], *, claimed: Set[str]) -> None:
         for branch in sorted(heads):
             if branch == DEFAULT_BRANCH or branch in DATA_BRANCHES:
                 continue
             if not BRANCH_RE.fullmatch(branch):
-                errors.append(f"nonconforming remote development branch: {branch}")
-            elif branch not in open_heads:
-                errors.append(f"remote task branch has no open PR claim: {branch}")
-    else:
-        errors.append("GitHub CLI is unavailable; remote enforcement cannot be audited")
+                self.errors.append(f"nonconforming remote development branch: {branch}")
+            elif branch not in claimed:
+                self.errors.append(f"remote task branch has no open PR claim: {branch}")
 
-    worktrees = parse_worktrees(git(root, "worktree", "list", "--porcelain"))
-    for row in worktrees:
-        path_text = row.get("worktree", "")
-        branch = row.get("branch", "").removeprefix("refs/heads/")
-        if "prunable" in row:
-            warnings.append(f"prunable worktree registration: {path_text}")
-            continue
-        path = Path(path_text)
-        status = git(path, "status", "--porcelain", check=False) if path.exists() else ""
-        if branch == DEFAULT_BRANCH and status:
-            errors.append(f"main worktree is dirty: {path}")
-        elif branch and branch != DEFAULT_BRANCH and not BRANCH_RE.fullmatch(branch):
-            label = "dirty" if status else "clean"
-            warnings.append(f"legacy/nonconforming {label} worktree branch {branch}: {path}")
-    ok.append(f"inspected {len(worktrees)} local worktree registration(s)")
-
-    hook_error = push_guard_error(root)
-    if hook_error:
-        errors.append(hook_error)
-    else:
-        ok.append("shared local pre-push guard is installed and current")
-
-    service_error = freshness_service_error(root)
-    if service_error:
-        errors.append(service_error)
-    else:
-        ok.append("automatic Git main synchronization service is installed and enabled")
-    state_error = freshness_state_error(root, remote_main)
-    if state_error:
-        errors.append(state_error)
-    else:
-        ok.append("this computer synchronized its management checkout to GitHub main recently")
-        state = read_freshness_state(root) or {}
-        for row in state.get("worktrees", []):
-            behind = int(row.get("behind", 0))
-            if behind:
-                message = (
-                    f"local worktree {row.get('branch', 'detached')} is "
-                    f"{behind} commit(s) behind main: {row.get('path', '')}"
+    # ------------------------------------------------------- this computer
+    def check_worktrees(self) -> None:
+        rows = parse_worktrees(git(self.root, "worktree", "list", "--porcelain"))
+        for row in rows:
+            path = Path(row.get("worktree", ""))
+            branch = row.get("branch", "").removeprefix("refs/heads/")
+            if "prunable" in row:
+                self.warnings.append(
+                    f"prunable worktree registration: {row.get('worktree', '')}"
                 )
-                if row.get("branch") == DEFAULT_BRANCH:
-                    errors.append(message)
-                else:
-                    warnings.append(message)
+                continue
+            status = git(path, "status", "--porcelain", check=False) if path.exists() else ""
+            if branch == DEFAULT_BRANCH and status:
+                self.errors.append(f"main worktree is dirty: {path}")
+            elif branch and branch != DEFAULT_BRANCH and not BRANCH_RE.fullmatch(branch):
+                label = "dirty" if status else "clean"
+                self.warnings.append(
+                    f"legacy/nonconforming {label} worktree branch {branch}: {path}"
+                )
+        self.ok.append(f"inspected {len(rows)} local worktree registration(s)")
 
-    if sys.platform == "darwin":
-        agents = Path.home() / "Library" / "LaunchAgents"
-        active = sorted(agents.glob("*civvis*autosync*.plist")) if agents.exists() else []
-        if active:
-            errors.append(
+    def check_worktrees_are_current(self) -> None:
+        """What the last synchronization said of each worktree's distance."""
+        for row in (read_freshness_state(self.root) or {}).get("worktrees", []):
+            behind = int(row.get("behind", 0))
+            if not behind:
+                continue
+            found = self.errors if row.get("branch") == DEFAULT_BRANCH else self.warnings
+            found.append(
+                f"local worktree {row.get('branch', 'detached')} is "
+                f"{behind} commit(s) behind main: {row.get('path', '')}"
+            )
+
+    def check_old_autosync(self) -> None:
+        """The jobs that rewrote checkouts before the managed service did."""
+        if sys.platform == "darwin":
+            agents = Path.home() / "Library" / "LaunchAgents"
+            active = sorted(agents.glob("*civvis*autosync*.plist")) if agents.exists() else []
+            self.settle(
                 "unmanaged mutating CIVVIS launch agents remain installed: "
                 + ", ".join(map(str, active))
+                if active
+                else None,
+                "no unmanaged mutating CIVVIS launch agent is installed",
             )
-        else:
-            ok.append("no unmanaged mutating CIVVIS launch agent is installed")
-    elif os.name == "nt" and shutil.which("schtasks"):
-        result = run(("schtasks", "/Query", "/TN", "CIVVIS Git Autosync"), check=False)
-        if result.returncode == 0:
-            errors.append("unmanaged mutating CIVVIS scheduled task remains installed")
-    elif shutil.which("systemctl"):
-        result = run(("systemctl", "--user", "is-enabled", "civvis-autosync.timer"), check=False)
-        if result.returncode == 0:
-            errors.append("unmanaged mutating CIVVIS systemd timer remains enabled")
+        elif os.name == "nt" and shutil.which("schtasks"):
+            result = run(("schtasks", "/Query", "/TN", "CIVVIS Git Autosync"), check=False)
+            if result.returncode == 0:
+                self.errors.append(
+                    "unmanaged mutating CIVVIS scheduled task remains installed"
+                )
+        elif shutil.which("systemctl"):
+            result = run(
+                ("systemctl", "--user", "is-enabled", "civvis-autosync.timer"), check=False
+            )
+            if result.returncode == 0:
+                self.errors.append(
+                    "unmanaged mutating CIVVIS systemd timer remains enabled"
+                )
 
-    return findings
+
+def audit_repo(root: Path) -> Dict[str, List[str]]:
+    return Audit(root).run()
 
 
 def print_findings(findings: Dict[str, List[str]], *, as_json: bool = False) -> None:

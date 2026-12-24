@@ -222,7 +222,7 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders)"
+    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -2659,6 +2659,8 @@ HANDICAP_MODIFIERS = {
     "LOW_DIFFICULTY_COMBAT_SCALING": "human_combat_strength",
     "LOW_DIFFICULTY_UNIT_XP_SCALING": "human_xp_pct",
     "BARBARIAN_CAMP_GOLD_SCALING": "human_camp_gold",
+    "LOW_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
+    "HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW": "human_garrison_loyalty",
 }
 HANDICAP_YIELDS = ("science", "culture", "production", "gold", "faith")
 
@@ -2787,15 +2789,18 @@ def project_difficulties(database: Database) -> dict[str, dict]:
             continue
         if modifier_id not in attached:
             for entry in projected.values():
-                entry[field] = 0
+                entry.setdefault(field, 0)
             continue
         owner = modifiers.get(modifier_id, {})
         requirement_set = owner.get("OwnerRequirementSetId") or owner.get("SubjectRequirementSetId")
         for rung in ladder:
             applies = rung_satisfies(database, requirement_set, ladder, rung)
-            projected[slug(rung, "DIFFICULTY_")][field] = (
-                projected_handicap_amount(modifier_id, amount, ladder, rung) if applies else 0
-            )
+            entry = projected[slug(rung, "DIFFICULTY_")]
+            # Two modifiers may share a field, each for its own rungs: the one
+            # that does not apply here leaves the other's amount alone.
+            entry.setdefault(field, 0)
+            if applies:
+                entry[field] = projected_handicap_amount(modifier_id, amount, ladder, rung)
     # The AI's extra start units: `Quantity` at `MinDifficulty`, plus
     # `DifficultyDelta` per rung above it, floored (Emperor's 1.5 Builders is
     # one Builder). Only the Ancient rows are a rung's grant; the later eras
@@ -2854,6 +2859,7 @@ def ours_difficulties() -> dict[str, dict]:
         for field in (
             "ai_combat_strength", "ai_xp_pct",
             "human_combat_strength", "human_xp_pct", "human_camp_gold",
+            "human_garrison_loyalty",
         ):
             entry[field] = spec.get(field, 0)
         entry["ai_era_tech_boosts"] = entry["ai_era_civic_boosts"] = spec.get("ai_era_boosts", 0)
@@ -3330,6 +3336,15 @@ def compare(table: str, ours: dict[str, dict], theirs: dict[str, dict]) -> dict:
     }
 
 
+def tables_that_compared_nothing(results: list[dict]) -> list[str]:
+    """Tables CIVVIS has rows for, none of which met a shipped one."""
+    return [
+        result["table"]
+        for result in results
+        if result["only_ours"] and not result["compared"]
+    ]
+
+
 def report(results: list[dict], install: Path) -> str:
     lines = ["# Rules-data fidelity audit", ""]
     # Verified rather than asserted: `refuse_a_reference_from_another_ruleset`
@@ -3512,6 +3527,11 @@ def main() -> int:
         Path(args.json).write_text(json.dumps(results, indent=2, default=list), encoding="utf-8")
 
     print(f"\n{total} divergent fields across {len(results)} tables", file=sys.stderr)
+    # A table that compared nothing reports no divergences either. RandomEvents
+    # did so for as long as its file was missing from FILE_PATTERN.
+    if empty := tables_that_compared_nothing(results):
+        print(f"FAIL: no row in common for: {', '.join(empty)}", file=sys.stderr)
+        return 1
     if args.max_divergences is not None and total > args.max_divergences:
         print(
             f"FAIL: {total} divergences exceeds the ratchet of {args.max_divergences}",

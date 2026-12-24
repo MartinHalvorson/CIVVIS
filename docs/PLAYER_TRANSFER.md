@@ -10,7 +10,9 @@ Frozen historical controller anchors are explicitly outside this contract.
 Every standard tournament chair still draws its own genome and contributes a
 row. Victory objectives are sampled independently per chair, from
 `ai::player::TRAINING_TARGETS`. `gene_screen --target-mix` accepts a weighted
-list (repeat a name to give it additional weight); `civvis` means adaptive.
+list (repeat a name to give it additional weight); `civvis` means adaptive and
+`production` ProdMaxxer's plan, industry first and the victory named late
+(`docs/PRODUCTION_FIRST.md`), in the standard mix since 2026-12-24.
 No Firaxis-style chair is reserved or removed from the six-seat sample.
 The new standard enables native scored competitions so diplomatic objectives
 have their recurring point sources. `--no-native-competitions` is a nonstandard
@@ -151,3 +153,6 @@ prior, not fresh validation of the new information boundary.
 Pooled gene estimates also use the newest explicit player epoch that priced
 each gene; old source references remain recorded, but cannot supply posterior
 precision or misleading prior-batch trends for a different observation contract.
+A longer mix is one epoch with the mix before it only where it was shown to move
+no gene's reading; `tools/evidence_floor.py` (`SAME_EPOCH_MIXES`) names each case
+and what was measured.

@@ -6,6 +6,10 @@ saves carry over. Civ VI runs the strategy scripts, evaluates the priorities
 and executes the moves. The subscription contains everything those opponents
 need. The desktop Hot Seat controller is separate.
 
+From version 9 the item also carries the seats of the
+[full CIVVIS engine](#the-full-engine-in-single-player). They sleep unless the
+CIVVIS app runs beside the game.
+
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
@@ -257,6 +261,11 @@ Steam updates the mod in the middle of a campaign. Add `--after BUILD` with the
 published build's `content` folder to save each of those games with that build
 and continue it with OUT. Step 3 below names the revision that builds it: check that
 out in a worktree of its own and run `workshop.py build BUILD` there.
+
+`verify OUT --same BUILD` is for an edit that should change nothing, such as a cleanup or a
+merge. It plays every one of those games with both builds and stops at the first order they
+do not share: which technology, civic, government, cards, war, city focus or production, and
+on which tile. It reads the scripts only. `not_compared` names the other files that differ.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.
@@ -570,6 +579,38 @@ the five computers used only culture, science and military openings. Both
 disabled paths appeared as **Disabled** in the report. These short checks
 establish installation and activation. They do not measure win rates.
 
+## The full engine in Single Player
+
+With the CIVVIS app open beside the game (**Single Player** in its window, or
+`python3 tools/civ6_solo.py --person` from a checkout), the Rust engine that plays our
+own games plays the computer rivals **Choose AI** gives to CIVVIS. They stay computer
+players: they keep the bonuses of the chosen difficulty and get no others, the engine
+sees what that rival can see, and saves are ordinary Single Player saves.
+
+1. As a game loads, `CivvisSoloMark.lua` looks for a living program in the settings
+   database (`tools/civ6_control/solo.py`, `SETTINGS`). Without one nothing here does
+   anything, and the item's own AI plays as it always has. If the program stops, the
+   same happens from the next turn.
+2. Just before a rival's turn its seat is marked as a person's, so Civ VI opens the turn
+   and gives no orders of its own. The mark stays until the next player's turn has begun:
+   taken off sooner, Civ VI's own AI played the rival a second time, from its government
+   and policy cards to its units and Governors.
+3. The rival's agent (`CivvisSoloBody.lua`, the same agent as in our own games) writes
+   what it sees to the game's log, and its engine answers with orders.
+4. The turn is ended for it, with the next rival's seat marked first.
+
+Release the app first and the item second: the Workshop page sends players to a download
+that must already have **Single Player** in it.
+
+Rivals played by the engine trade and make peace with each other through a mailbox: Civ
+VI answers no offer in their place, and a deal is made only after both engines agreed.
+What a rival offers you, and its friendships and denouncements, come up on the usual
+leader screen at the start of your next turn, one at a time.
+
+`python3 tools/civ6_solo.py --seats 1,3,5` sets up and plays a whole game by itself,
+with the engine in those seats and Civ VI's own AI in the others at the same
+difficulty. Such games measure the rivals and are never filed as results of ours.
+
 ## Desktop Hot Seat companion
 
 The [desktop game](CIV6_HOTSEAT_RELEASE.md) sends individual orders from
@@ -582,7 +623,8 @@ publishes per-seat settings to its shared SQLite file. The loader reads the
 settings at load. With no live controller it stays quiet. The helper commands
 `publish`, `where`, `sideload` and `unsideload` concern the companion alone.
 `sideload` writes the DLC directory and needs the game's install permissions.
-AI fix never needs these operations.
+AI fix never needs these operations; the full engine in Single Player has a database of
+its own.
 
 The companion ID is `97b8710f-3812-446d-b95c-c4dbb8543746`. Its scripts
 cover seats 0–5 and use `workshop_loader.lua` to load each seat's rows

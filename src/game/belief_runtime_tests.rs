@@ -2433,7 +2433,7 @@ fn papal_primacy_adds_religious_pressure_when_an_envoy_is_sent() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     let minor_city = game.player_city_ids(minor)[0];
@@ -2937,8 +2937,12 @@ fn the_plot_pantheons_pay_the_features_and_appeal_the_install_names() {
         if appeal > 0 {
             // Appeal is derived, never stored, so the band is built rather
             // than asserted about whatever the map dealt: a flat plot with no
-            // river reads 0, and each mountain in the ring is +1.
-            game.map.tiles.get_mut(&position).unwrap().river_edges = [false; 6];
+            // river reads 0, and each mountain in the ring is +1. The plot is
+            // land, because water has no Appeal whatever stands beside it.
+            let plot = game.map.tiles.get_mut(&position).unwrap();
+            plot.river_edges = [false; 6];
+            plot.terrain = crate::name!("grassland");
+            plot.hills = false;
             let ring: Vec<Pos> = game.nbrs(position).to_vec();
             assert!(
                 ring.len() >= appeal as usize,

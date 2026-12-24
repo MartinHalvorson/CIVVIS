@@ -82,4 +82,19 @@ for _, timeline in ipairs({offer(nil), offer(-1), {{Individual=1}}}) do
     check({1,4}, -285171584, timeline)
     check({1,2,3,4,5}, 0, timeline)
 end
+-- The full engine leaves some seats to this AI. A test's own list still counts.
+do
+    local row = match("mixed")
+    row.env.ExposedMembers.CivvisAiFixRest = ",2,4,"
+    for id = 1, 5 do row:start(id) end
+    for id = 1, 5 do
+        assert((row.players[id].properties.CivvisRivalsMemory1 ~= nil) == (id == 2 or id == 4), "seat " .. id)
+    end
+    row = match("mixed")
+    row.env.ExposedMembers.CivvisAiFixRest, row.env.ExposedMembers.CivvisAiFixOnly = ",2,4,", ",4,5,"
+    for id = 1, 5 do row:start(id) end
+    for id = 1, 5 do
+        assert((row.players[id].properties.CivvisRivalsMemory1 ~= nil) == (id == 4), "both lists, seat " .. id)
+    end
+end
 print("CIVVIS AI fix: Prophet offers, actual claims and fresh Single Player openings passed.")

@@ -522,11 +522,12 @@ fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut F
     let cities: Vec<_> = g.cities.values().collect();
     for (at, city) in cities.iter().enumerate() {
         for other in &cities[at + 1..] {
-            let apart = g.wdist(city.pos, other.pos);
-            if apart < 4 {
+            // Three tiles are enough with water between the two shores.
+            if g.founding_conflict(city.pos, other.pos) {
+                let apart = g.wdist(city.pos, other.pos);
                 reported.violation(
                     found,
-                    "two cities closer than four tiles",
+                    "two cities closer than they may be founded",
                     format!("{} {}", city.id, other.id),
                     format!("t{turn} {} and {}: {apart}", city.name, other.name),
                 );

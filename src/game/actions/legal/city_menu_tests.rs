@@ -52,15 +52,11 @@ impl Game {
                         if self.purchase_is_blocked(cid, item) {
                             continue;
                         }
-                        let modelled = self
-                            .game_speed
-                            .scale(self.district_cost_for_placement(pid, district, true))
-                            * 4.0;
                         // The host's purchase menu prices a district too, when present.
                         let priced =
                             |currency: &str| match self.host_purchase_price(cid, item, currency) {
                                 Some(host) => host,
-                                None => Some(modelled),
+                                None => Some(self.district_purchase_cost(pid, district, currency)),
                             };
                         if faith_districts
                             && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
@@ -291,7 +287,7 @@ fn patronage(game: &mut Game, pid: usize) {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     for player in game.players.iter_mut() {

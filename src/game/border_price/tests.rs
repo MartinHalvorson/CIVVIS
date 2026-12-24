@@ -36,7 +36,7 @@ fn only_a_tile_the_culture_took_raises_the_price_of_the_next() {
     .unwrap();
     assert_eq!(game.map.tiles[&bought].owner_city, Some(city));
     assert_eq!(grown(&game), 0, "Gold took that one");
-    game.culture_bomb(city, bought);
+    game.culture_bomb(city, bought, true);
     assert_eq!(grown(&game), 0, "and a culture bomb those");
 
     game.cities.get_mut(&city).unwrap().border_culture = 10.0;

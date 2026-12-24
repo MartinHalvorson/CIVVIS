@@ -1969,10 +1969,7 @@ impl Game {
         let mut clients_overflow: Vec<usize> = Vec::new();
         if can_cs && (!owner_player.envoys.is_empty() || !owner_player.governor_roster.is_empty()) {
             for player in self.players.iter() {
-                if player.is_minor
-                    && !player.is_barbarian
-                    && self.suzerain_of(player.id) == Some(pid)
-                {
+                if player.is_city_state() && self.suzerain_of(player.id) == Some(pid) {
                     if clients_overflow.is_empty() && clients_len < clients_stack.len() {
                         clients_stack[clients_len] = player.id;
                         clients_len += 1;
@@ -2972,9 +2969,15 @@ impl Game {
                             fallback_nbrs.as_slice()
                         }
                     };
-                    nbrs.iter()
+                    let around = nbrs
+                        .iter()
                         .filter(|&&nb| tiles[nb as usize].terrain == names.lake)
-                        .count()
+                        .count();
+                    // Huey Teocalli's own Lake counts with those around it.
+                    // In five live games its city had exactly one Amenity
+                    // more than the Lakes beside it, on 135 of 135
+                    // city-turns (2026-12-24).
+                    around + usize::from(tiles[widx].terrain == names.lake)
                 } else {
                     self.nbrs(*position)
                         .iter()
@@ -3598,7 +3601,7 @@ impl Game {
         let has_alliances = !player.alliances.is_empty();
         let mut cs_candidate_mask = 0u8;
         for p in &self.players {
-            if p.is_minor && !p.is_barbarian {
+            if p.is_city_state() {
                 let suz = self.suzerain_of(p.id);
                 let suz_u = suz.unwrap_or(usize::MAX) as u64;
                 other_sig = (other_sig
@@ -3919,8 +3922,7 @@ impl Game {
                         let owners_mask = if self.players.len() <= 64 {
                             let mut m = 1u64 << pid;
                             for op in &self.players {
-                                if op.is_minor
-                                    && !op.is_barbarian
+                                if op.is_city_state()
                                     && (self.suzerain_of(op.id) == Some(pid)
                                         || (has_roster && op.alive))
                                 {
@@ -3951,8 +3953,7 @@ impl Game {
                                         return false;
                                     }
                                     let op = &self.players[owner];
-                                    if op.is_minor
-                                        && !op.is_barbarian
+                                    if op.is_city_state()
                                         && (self.suzerain_of(owner) == Some(pid)
                                             || (has_roster && op.alive))
                                     {
