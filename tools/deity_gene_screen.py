@@ -723,9 +723,9 @@ def field_check(profile: Profile, records: Sequence[GameRecord]) -> list[dict[st
 
     A rule can only be judged on a field that treats the seat as live rivals
     do, and a change to how the chairs play moves the field without touching
-    the profile: #9017 gave them Scouts on 2026-12-23, so they found our seat
-    20 to 40 turns sooner, and at a war rate fitted to the late meetings 88% of
-    seats were at war by turn 45 against 42% live."""
+    the profile: between the builds of 2026-12-23 and 12-24, which gave them
+    Scouts among other changes, seats at war by turn 45 went from 64% to 89% on
+    the same maps, against 42% live."""
     out = []
     for key, live in (profile.live_reference or {}).items():
         values = [record.field[key] for record in records if key in record.field]
