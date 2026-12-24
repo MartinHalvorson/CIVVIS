@@ -223,9 +223,9 @@ fn a_district_costs_half_as_much_faith_as_gold() {
     );
     game.sync_governor_cities(0);
     let production = game.district_cost_for_placement(0, "campus", true);
-    let faith = game.district_purchase_cost(0, "campus", "faith");
+    let faith = game.district_purchase_cost(0, city, "campus", "faith");
     assert_eq!(faith, (production * 2.0 / 5.0).floor() * 5.0);
-    let gold = game.district_purchase_cost(0, "campus", "gold");
+    let gold = game.district_purchase_cost(0, city, "campus", "gold");
     assert_eq!(gold, (production * 4.0 / 5.0).floor() * 5.0);
     let offer = |game: &Game| {
         game.legal_actions(0).into_iter().find(

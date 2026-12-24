@@ -811,6 +811,9 @@ mod one_time_yields_tests;
 mod religion_belief_count_tests;
 
 #[cfg(test)]
+mod belief_row_rules_tests;
+
+#[cfg(test)]
 mod governor_runtime_tests;
 
 #[cfg(test)]
@@ -9875,13 +9878,14 @@ pub struct Player {
     pub levy_contract: Option<(usize, u32)>,
     #[serde(default)]
     pub boosted_techs: BTreeSet<Name>,
-    /// Science already awarded on technologies still waiting to be
-    /// selected. Old saves only recorded the set of Eurekas above.
+    /// Science waiting on technologies that are not under study: a Eureka's,
+    /// and what was worked before the player turned to another. Old saves only
+    /// recorded the set of Eurekas above.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
     pub banked_eurekas: CowMap<Name, f64>,
     #[serde(default)]
     pub boosted_civics: BTreeSet<Name>,
-    /// Culture already credited on inspired civics awaiting selection.
+    /// Culture waiting on civics that are not under study, the same way.
     /// Older saves carry only the boost flag.
     #[serde(default, skip_serializing_if = "CowMap::is_empty")]
     pub banked_inspirations: CowMap<Name, f64>,
@@ -16697,8 +16701,15 @@ impl Game {
         let converted = previous_religion.as_deref() != Some(religion.as_str())
             && self.city_religion(&self.cities[&cid]) == Some(religion.as_str());
         if converted {
-            self.players[pid].gold +=
-                self.promotion_effect(&u, crate::name!("gold_per_conversion"));
+            // Indulgence Vendor: 100 Gold when the unit "converts a city to
+            // your Religion for the first time".
+            let indulgence = self.promotion_effect(&u, crate::name!("gold_per_conversion"));
+            if indulgence > 0.0 {
+                let key = format!("indulgence_first_conversion:{cid}");
+                if self.players[pid].counters.insert(key, 1).is_none() {
+                    self.players[pid].gold += indulgence;
+                }
+            }
             self.break_promises_on_conversion(pid, target_owner);
             if self.grants_city_state_unique_bonus(pid, "Fez")
                 && self.players[pid].religion.as_deref() == Some(religion.as_str())
@@ -16721,6 +16732,11 @@ impl Game {
         Ok(())
     }
 
+    /// Nobody condemns a unit that "adheres to the Religion that you founded".
+    pub(crate) fn founded_the_faith_of(&self, pid: usize, unit: &Unit) -> bool {
+        unit.religion.is_some() && unit.religion == self.players[pid].religion
+    }
+
     fn do_condemn_heretic(&mut self, pid: usize, uid: u32, target_id: u32) -> Result<(), String> {
         let unit = self.own_unit(pid, uid)?;
         let target = self
@@ -16736,6 +16752,7 @@ impl Game {
             || self.is_embarked(&unit)
             || self.rules.units[target.kind].class != "religious"
             || (!self.is_at_war(pid, target.owner) && !congress_condemnation)
+            || self.founded_the_faith_of(pid, &target)
             || unit.pos != target.pos
             || unit.moves_left <= 0.0
         {
@@ -16816,6 +16833,7 @@ impl Game {
         if apostle.kind != "apostle"
             || apostle.moves_left <= 0.0
             || apostle.religion != self.players[pid].religion
+            || apostle.charges < self.inquisition_launch_charges(pid)
             || self.players[pid]
                 .counters
                 .get("inquisition")
@@ -16836,7 +16854,16 @@ impl Game {
         if self.wdist(apostle.pos, holy_pos) > 1 {
             return Err("Apostle must be at its Holy Site".into());
         }
-        self.remove_unit(uid);
+        // "These uses consume the Apostle", except under the Dark Age card,
+        // where the launch is one charge and the Apostle stays, spent for the
+        // turn.
+        let launcher = self.units.get_mut(&uid).unwrap();
+        launcher.charges -= 1;
+        launcher.moves_left = 0.0;
+        launcher.acted = true;
+        if launcher.charges <= 0 || !self.inquisition_costs_one_charge(pid) {
+            self.remove_unit(uid);
+        }
         bump(&mut self.players[pid], "inquisition");
         self.first_historic_moment(
             pid,
@@ -17713,7 +17740,7 @@ impl Game {
                         let tile = &self.map.tiles.values().as_slice()[idx];
                         if sums[1] != 0.0
                             && (self.city_by_pos.get_index(idx).is_some()
-                                || (tile.district.is_some() && !tile.pillaged))
+                                || self.gives_garrison_cover(tile))
                         {
                             s += sums[1];
                         }
@@ -18811,6 +18838,17 @@ impl Game {
         self.governor_effect(pid, cid, crate::name!("settler_no_population")) <= 0.0
     }
 
+    /// `Units.PrereqPopulation`, which is 2 for the Settler and the Janissary
+    /// and unset for the rest: a city of one Citizen trains neither.
+    pub(crate) fn unit_needs_two_citizens(&self, unit: Name) -> bool {
+        unit == crate::name!("settler")
+            || self.rules.units.get_interned(unit).is_some_and(|spec| {
+                spec.effects
+                    .get_name(crate::name!("needs_two_citizens"))
+                    .is_some_and(|needs| needs > 0.0)
+            })
+    }
+
     fn sync_governor_cities(&mut self, pid: usize) {
         let mut cities: Vec<u32> = self.players[pid]
             .governor_roster
@@ -19164,7 +19202,7 @@ impl Game {
                     .get(member)
                     .is_some_and(|points| *points > 0)
             }) {
-                self.players[*member].diplomatic_favor += 100.0;
+                self.players[*member].diplomatic_favor += self.emergency_favor(*member, 100.0);
                 let key = if emergency.kind == "city_state" {
                     "emergency_gold_per_envoy".to_string()
                 } else {
@@ -19382,6 +19420,14 @@ impl Game {
             .unwrap_or(0);
         if era >= INDUSTRIAL_ERA {
             self.dedication_trigger(pid, "industrial_building", 1);
+        }
+        // Sky and Stars: "+1 Era Score for each Aerodrome building
+        // constructed". The Aerodrome itself is no building.
+        if spec
+            .district
+            .is_some_and(|district| self.district_is_family(district, crate::name!("aerodrome")))
+        {
+            self.dedication_trigger(pid, "aerodrome_building", 1);
         }
         let _ = building;
     }
@@ -20149,6 +20195,9 @@ mod visibility_tests;
 
 #[cfg(test)]
 mod combat_scenarios;
+
+#[cfg(test)]
+mod combat_row_rules_tests;
 
 #[cfg(test)]
 mod gdr_armor_tests;

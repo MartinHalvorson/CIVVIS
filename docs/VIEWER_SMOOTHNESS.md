@@ -1272,6 +1272,77 @@ telephone's width:
 One load each. The ten pages shifted by 0.0002 at most over 30 such pairs, at
 50 and 200 KB a second and at a desktop's width.
 
+**Showing a ready page styled it all again (2026-12-24).** A trace of
+Tournaments opening on the laptop (the live page, `39986e5`) had a style pass
+of 8,066 elements, 175 to 244 ms, after the last script, asked for by none of
+them: the hold being let go. `visibility` is inherited, so every element under
+a part changes with it, and a class taken off the root whose rule ends in `*`
+has the browser look at all of them whatever the rule says. The parts are held
+by `opacity: 0` now, which is each part's own, and let go by a class on the
+introduction and on `<main>`, which only the parts beside them hang on.
+
+One loaded page, everything under the introduction taken out, put back held
+and then shown, again and again with the ways in turn (Edge, 1366 x 720, a game
+running in another browser; medians of 6 to 28 rounds, ms of the page's thread
+to show the parts):
+
+| | elements | `visibility`, root | `opacity`, root | `opacity`, beside |
+|---|---|---|---|---|
+| Tournaments | 8,541 | 223 | 133 | 63 |
+| Unreviewed Gen AI Charts | 11,969 | 136 | 76 | 26 |
+| Civ AI Interpretability | 2,944 | 83 | 74 | 18 |
+| Civ Analytics | 4,936 | 83 | 61 | 24 |
+| CIVVIS Performance | 3,621 | 44 | 27 | 13 |
+| Home | 604 | 32 | 19 | 21 |
+| Win Analytics | 1,318 | 26 | 30 | 12 |
+| Project Chronology | 984 | 25 | 16 | 10 |
+
+The picture before it, all of the page styled and laid out and not seen, costs
+the same in each. What is saved is work, not always time: with the game in the
+other browser the pages were seen no sooner by a measure this could settle,
+since the first picture was then waiting for the graphics process, 200 to 300
+ms after the page was done. For the length of the hold a link nobody can see
+yet can be pressed, which `visibility` did not allow.
+
+**And the scroll bar pushed the header.** Checking the change turned up a jump
+that was there before it: Home shifted by 0.0053 in 3 loads of 45, header and
+introduction 7 px to the left. A first paint of those two alone is of a page
+shorter than the window, and the scroll bar that comes with the rest takes 15
+px where scroll bars take room, as on Windows. Home sent as far as its
+introduction, painted, and then sent whole moved in 8 loads of 8, with the old
+hold as with the new one. `scrollbar-gutter: stable` on the root of the ten
+pages keeps the room from the start: 0 of 8. `beta/page_jump_test.py` sends
+every page in those pieces now.
+
+**Half of Tournaments was rows nobody could see (2026-12-24).** The self-play
+section lists 246 tournaments in a box 560 px tall that shows some twenty, a
+screen and a half down the page, and built all of them before the page was
+shown: 4,700 of its 8,500 elements. It opens on the first 40 now; the others
+are built while the page is idle, 40 at a time, and put in together. A filter,
+a search or the box scrolled has them there and then, and the counts on the
+buttons are of all of them from the start. The page as published, with the
+two scripts, in turns, the same laptop with a game running in another browser,
+14 loads each, medians:
+
+| | before | now |
+|---|---|---|
+| long tasks until the page is seen | 388 ms | 238 ms |
+| the longest | 205 ms | 95 ms |
+| the page is seen | 873 ms | 689 ms |
+
+None of it came back as a long task later. Putting the rest in 40 at a time as
+well was worse than before: the table is laid out anew for each lot (layout
+363 ms against 191). The columns settle by up to 22 px when the rest arrive,
+inside the box; nothing else moves. A find in the page in the first second or
+so does not see the later rows.
+
+*Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
+out until they are shown: the scripts measure the parts they fill, so
+Tournaments was laid out more often and not less (277 ms against 179). And
+`content-visibility: auto` on Tournaments' sections once shown: painting fell
+from 137 to 26 ms, and a section not yet reached is as tall as a guess, so the
+scroll bar and a link into the page are wrong until it is.
+
 **Tried first, and worse.** Keeping the parts undisplayed under a class on
 the root until a last script took it off stopped the jump on Tournaments
 and ELO Rankings (0.005 at most) and made Home's worse: the footer was painted
@@ -2713,6 +2784,46 @@ of 5 rounds, before / after:
 In Doctor Strange it is within the noise, or a picture a second. Three of its worlds drawn both ways in
 Chromium were the same to the last byte; in WebKit 70 and 79 of 489,000 bytes differed, by up to 22, at
 the corners of ice.
+
+## A flat map seen from afar inked every landmark by hand (2026-12-24)
+
+With a whole world in view a tile is 3 to 13 pixels wide. Its hill, mine, badge or district was still
+inked as it is on a tile that fills the screen: some sixty canvas calls each, for 600 to 1,800 tiles, on
+every turn. In a world of Doctor Strange that was a third of a drawing.
+
+Most of those tiles are alike. The 600 to 940 marked tiles of a large world there are of 170 to 250
+kinds, and the 64 commonest kinds cover about four tiles of five (on a watched flat world 94 of a
+hundred). So a kind is painted once on a sheet, at 1.75 times the size it is shown, and stamped wherever it stands
+(`flatMarkStamper`, `web/assets/app_setup.js`). What makes a kind is the key of the globe's own marks. A
+kind seen for the first time is inked on the page and painted on the sheet after that drawing, 24 at most,
+the commonest first. A map nearer than half a pixel a unit, or a turned one, is inked as before.
+
+A watched flat world with full effects, 1366x768, turns 30 to 100, both arms at the same moment, medians
+of 5 rounds, before / after:
+
+| | 1/4 speed | full speed |
+| --- | --- | --- |
+| pictures a second | 7.5 / 8.4 (more in 5 of 5) | 54.3 / 58.4 (5 of 5) |
+| turns a second | 7.3 / 8.1 (5 of 5) | 21.0 / 20.3 (0 of 5) |
+| page's thread, a turn | 137 / 124 ms | 34.0 / 31.1 ms |
+| graphics process, a turn | 21.4 / 17.4 ms | 20.9 / 16.6 ms |
+
+At full speed more pictures are shown between two turns, and the turns come 3% slower. In WebKit one
+drawing of such a world, late in a game, went from 32 to 18 ms. In Doctor Strange the ground of a drawing
+is 21 to 25% cheaper (four pairs, at 1/2 and 1/4 speed). At 1/2 speed that is 0.5 to 3.4 more pictures
+a second in the busiest twelve seconds (more in all eight windows compared), and at 1/4 speed it does not
+show: its worlds change so fast that some eight kinds are new in every drawing.
+
+- The picture is the same one, smoothed differently: 0.6 to 3.6% of the pixels of a world differ by more
+  than 16 of 255. Enlarged side by side, what shows is that the edge of a wonder is no longer speckled.
+- Pictures made at 1.5 to 2 times the size they are shown differ least from the inked map; at once and at
+  three times that size from a quarter more to twice as many pixels differ.
+- A square is wider than its hex, because the glow round a wonder on a hill fades out 59 units up. The
+  first squares ended 45 units from the middle and cut it off; reading the edge of every square in a
+  played world showed it.
+- The sheet is 0.9 to 4.5 MB at one pixel a point, 16 at most, and goes when a globe takes the map's place.
+- What is left in a drawing of Doctor Strange is spread thin: settlements 1.0 ms of 5.9, the fog .8, the
+  stamps .8, the names of cities .6.
 
 ## The flat map's ground was painted again on every frame (2026-12-22)
 

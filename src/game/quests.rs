@@ -64,16 +64,16 @@ pub const QUEST_KINDS: [&str; 8] = [
 const CAMP_SEARCH_RADIUS: i32 = 5;
 
 impl Game {
-    /// Has `pid` met `minor`? The same test the `met_city_states` Inspiration
-    /// uses: one of the city-state's cities has been seen.
+    /// Has `pid` met `minor`? The same contact ledger the `met_city_states`
+    /// Inspiration reads: a unit met in the field counts like a city seen.
     pub(crate) fn has_met_city_state(&self, pid: usize, minor: usize) -> bool {
+        self.is_living_city_state(minor) && self.has_met(pid, minor)
+    }
+
+    pub(super) fn is_living_city_state(&self, pid: usize) -> bool {
         self.players
-            .get(minor)
-            .is_some_and(|state| state.alive && state.is_minor && !state.is_barbarian)
-            && self
-                .cities
-                .values()
-                .any(|city| city.owner == minor && self.players[pid].explored.contains(&city.pos))
+            .get(pid)
+            .is_some_and(|state| state.alive && state.is_city_state())
     }
 
     /// The quest `minor` is currently asking `pid` for, if any.
@@ -556,8 +556,9 @@ mod tests {
     }
 
     fn meet(game: &mut Game, pid: usize, city: u32) {
-        let pos = game.cities[&city].pos;
+        let (pos, owner) = (game.cities[&city].pos, game.cities[&city].owner);
         game.players[pid].explored.insert(pos);
+        game.record_contact(pid, owner);
     }
 
     #[test]

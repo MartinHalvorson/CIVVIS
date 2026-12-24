@@ -128,6 +128,7 @@ import ai_mods
 import culture_race
 import carried_over
 import elo_page
+import fill_cache
 import game_progress
 import getting_stronger
 import home_rankings as ranks
@@ -207,34 +208,42 @@ def held_marks(snapshot: dict) -> dict[str, dict]:
     return out
 
 
-def summary_marks(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
-    """Each game's cities and faith off its runs' summaries on the ledger
-    branch, for a game whose every run's summary carries `founding_marks`
-    (a run from 2026-11-24 on). A game that began before has none."""
-    tags = sorted({tag for _, game_tags, _, _ in games for tag in game_tags})
-    read = research_page.summaries(source, tags, lambda summary: ("founding_marks" in summary, summary.get("founding_marks")))
+def off_summaries(source: pathlib.Path, games: list[tuple], said, merged) -> dict[str, dict]:
+    """What the runs' summaries on the ledger branch say of each game, under
+    its key: `said` gives whether a summary says it and what, and `merged`
+    makes one of a game's runs. Only a game whose every run says it is in."""
+    read = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), said)
     out = {}
-    for key, game_tags, _, _ in games:
-        if all(read.get(tag, (False, None))[0] for tag in game_tags):
-            found = merged([read[tag][1] for tag in game_tags])
+    for key, tags, *_ in games:
+        if all(read.get(tag, (False, None))[0] for tag in tags):
+            found = merged([read[tag][1] for tag in tags])
             if found:
                 out[key] = found
     return out
 
 
-def read_marks(source: pathlib.Path, tags: list[str]) -> dict | None:
-    """A game's cities and faith off its runs' event logs (`founding_reading`)."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-    import civ6_ladder
-
+def off_logs(source: pathlib.Path, tags: list[str], lines: tuple[str, ...], reading) -> list:
+    """What `reading` makes of each run's event log, given its `lines`."""
     readings = []
     for tag in tags:
-        events = research_page.run_events(source, tag, MARKS_READ)
+        events = research_page.run_events(source, tag, lines)
         try:
-            readings.append(civ6_ladder.founding_reading(events))
+            readings.append(reading(events))
         finally:
             events.close()
-    return merged(readings)
+    return readings
+
+
+def summary_marks(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
+    """Each game's cities and faith off its runs' summaries on the ledger
+    branch, for a game whose every run's summary carries `founding_marks`
+    (a run from 2026-11-24 on). A game that began before has none."""
+    return off_summaries(source, games, lambda summary: ("founding_marks" in summary, summary.get("founding_marks")), merged)
+
+
+def read_marks(source: pathlib.Path, tags: list[str]) -> dict | None:
+    """A game's cities and faith off its runs' event logs (`founding_reading`)."""
+    return merged(off_logs(source, tags, MARKS_READ, research_page.ladder().founding_reading))
 
 
 def finished_games(rows: list[dict]) -> list[tuple]:
@@ -280,13 +289,6 @@ def marks_snapshot(source: pathlib.Path, snapshot: dict | None = None) -> dict:
         "taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
         "games": [held[key] for key in sorted(held)],
     }
-
-
-def written_marks(data: dict) -> str:
-    """The snapshot as its file holds it: a line per game."""
-    head = {key: value for key, value in data.items() if key != "games"}
-    lines = [json.dumps(game, separators=(",", ":")) for game in data["games"]]
-    return json.dumps(head, indent=1)[:-2] + ',\n "games": [\n' + ",\n".join(lines) + "\n ]\n}\n"
 
 
 #: The victories a seat can be set to aim for (a run summary's
@@ -491,15 +493,7 @@ def summary_invasions(source: pathlib.Path, games: list[tuple]) -> dict[str, int
     branch, 0 for a game no civ invaded, for a game whose every run's summary
     carries `first_invasion` (a run from 2026-11-24 on; an invasion, from
     `INVASION_READING_SINCE` on)."""
-    tags = sorted({tag for game in games for tag in game[1]})
-    read = research_page.summaries(source, tags, invasion_summary)
-    out = {}
-    for key, game_tags, *_ in games:
-        if all(read.get(tag, (False, None))[0] for tag in game_tags):
-            found = merged_invasion([read[tag][1] for tag in game_tags])
-            if found:
-                out[key] = found["turn"] or 0
-    return out
+    return {key: found["turn"] or 0 for key, found in off_summaries(source, games, invasion_summary, merged_invasion).items()}
 
 
 #: The lines of a run's log `invasion_reading` reads: the seat, the land
@@ -509,17 +503,7 @@ INVASION_READ = ('"kind": "seat"', '"kind": "tiles"', '"kind": "state"', '"kind"
 
 def read_invasion(source: pathlib.Path, tags: list[str]) -> dict | None:
     """A game's first invasion off its runs' event logs."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-    import civ6_ladder
-
-    readings = []
-    for tag in tags:
-        events = research_page.run_events(source, tag, INVASION_READ)
-        try:
-            readings.append(civ6_ladder.invasion_reading(events))
-        finally:
-            events.close()
-    return merged_invasion(readings)
+    return merged_invasion(off_logs(source, tags, INVASION_READ, research_page.ladder().invasion_reading))
 
 
 def invasions_snapshot(source: pathlib.Path, snapshot: dict | None = None) -> dict:
@@ -696,30 +680,12 @@ def summary_policy_tech(source: pathlib.Path, games: list[tuple]) -> dict[str, d
     """Each game's cards and techs off its runs' summaries on the ledger
     branch, for a game whose every run's summary carries
     `policy_tech_marks` (a run from 2026-12-03 on)."""
-    tags = sorted({tag for _, game_tags, *_ in games for tag in game_tags})
-    read = research_page.summaries(source, tags, lambda summary: ("policy_tech_marks" in summary, summary.get("policy_tech_marks")))
-    out = {}
-    for key, game_tags, *_ in games:
-        if all(read.get(tag, (False, None))[0] for tag in game_tags):
-            found = merged_policy_tech([read[tag][1] for tag in game_tags])
-            if found:
-                out[key] = found
-    return out
+    return off_summaries(source, games, lambda summary: ("policy_tech_marks" in summary, summary.get("policy_tech_marks")), merged_policy_tech)
 
 
 def read_policy_tech(source: pathlib.Path, tags: list[str]) -> dict | None:
     """A game's cards and techs off its runs' event logs."""
-    sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
-    import civ6_ladder
-
-    readings = []
-    for tag in tags:
-        events = research_page.run_events(source, tag, POLICY_TECH_READ)
-        try:
-            readings.append(civ6_ladder.policy_tech_reading(events))
-        finally:
-            events.close()
-    return merged_policy_tech(readings)
+    return merged_policy_tech(off_logs(source, tags, POLICY_TECH_READ, research_page.ladder().policy_tech_reading))
 
 
 def _read_policy_tech_job(job: tuple[str, list[str]]) -> dict | None:
@@ -810,13 +776,6 @@ def policy_tech_refresh(source: pathlib.Path, snapshot: dict | None = None) -> d
     carried = {key for key, game in summary_policy_tech(source, games).items() if not unoffered(game)}
     games = [game for game in games if game[0] not in carried]
     return policy_tech_snapshot(read_policy_techs(source, games), snapshot)
-
-
-def written_policy_tech(data: dict) -> str:
-    """The snapshot as its file holds it: a line per game."""
-    head = {key: value for key, value in data.items() if key != "games"}
-    lines = [json.dumps(game, separators=(",", ":")) for game in data["games"]]
-    return json.dumps(head, indent=1, ensure_ascii=False)[:-2] + ',\n "games": [\n' + ",\n".join(lines) + "\n ]\n}\n"
 
 
 #: The span of turns a column of the chart of cards counts, and how many:
@@ -1632,13 +1591,6 @@ def hour_batches(hours: list[dict], after: str | None, by_day: bool = False) -> 
     return out
 
 
-def written_self_play(data: dict) -> str:
-    """The snapshot as its file holds it: a line per batch."""
-    head = {key: value for key, value in data.items() if key != "batches"}
-    lines = [json.dumps(batch, separators=(",", ":")) for batch in data["batches"]]
-    return json.dumps(head, indent=1)[:-2] + ',\n "batches": [\n' + ",\n".join(lines) + "\n ]\n}\n"
-
-
 #: How far back the self-play civs are ranked, in days of the record, and the
 #: seats the ranking reaches further back for when those days hold fewer: a
 #: thousand a civ, 2.3 points either side of par.
@@ -2214,139 +2166,109 @@ def set_apart(data: dict | None, page: str) -> tuple[dict | None, dict | None]:
 fill = functools.partial(page_slot.fill, SLOT)
 
 
-def main(argv: list[str]) -> int:
-    if len(argv) == 4 and argv[1] == "--marks":
-        out = pathlib.Path(argv[3])
-        try:
-            before = json.loads(out.read_text(encoding="utf-8"))
-        except OSError:
-            before = None
-        data = marks_snapshot(pathlib.Path(argv[2]), before)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_marks(data), encoding="utf-8")
-        added = len(data["games"]) - len((before or {}).get("games") or [])
-        print(f"civs_page: {len(data['games'])} games' cities and faith in {out}, {added} of them new", file=sys.stderr)
-        return 0
-    if len(argv) == 4 and argv[1] == "--invasions":
-        out = pathlib.Path(argv[3])
-        try:
-            before = json.loads(out.read_text(encoding="utf-8"))
-        except OSError:
-            before = None
-        data = invasions_snapshot(pathlib.Path(argv[2]), before)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_marks(data), encoding="utf-8")
-        added = len(data["games"]) - len((before or {}).get("games") or [])
-        print(f"civs_page: {len(data['games'])} games' first invasions in {out}, {added} of them new", file=sys.stderr)
-        return 0
-    if len(argv) == 4 and argv[1] in LATE_KINDS:
-        out = pathlib.Path(argv[3])
-        try:
-            before = json.loads(out.read_text(encoding="utf-8"))
-        except OSError:
-            before = None
-        data = late_snapshot(pathlib.Path(argv[2]), before, argv[1])
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_marks(data), encoding="utf-8")
-        added = len(data["games"]) - len((before or {}).get("games") or [])
-        print(f"civs_page: {len(data['games'])} games' late figures in {out}, {added} of them new", file=sys.stderr)
-        return 0
-    if len(argv) == 4 and argv[1] == "--rival-turns":
-        out = pathlib.Path(argv[3])
-        try:
-            before = json.loads(out.read_text(encoding="utf-8"))
-        except OSError:
-            before = None
-        data = rival_snapshot(pathlib.Path(argv[2]), before)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_marks(data), encoding="utf-8")
-        added = len(data["games"]) - len((before or {}).get("games") or [])
-        print(f"civs_page: {len(data['games'])} games' rivals in {out}, {added} of them new", file=sys.stderr)
-        return 0
-    if len(argv) == 4 and argv[1] == "--policy-tech":
-        out = pathlib.Path(argv[3])
-        try:
-            before = json.loads(out.read_text(encoding="utf-8"))
-        except OSError:
-            before = None
-        data = policy_tech_refresh(pathlib.Path(argv[2]), before)
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_policy_tech(data), encoding="utf-8")
-        added = len(data["games"]) - len((before or {}).get("games") or [])
-        print(f"civs_page: {len(data['games'])} games' policy cards and techs in {out}, {added} of them new", file=sys.stderr)
-        return 0
-    if len(argv) == 4 and argv[1] == "--self-play":
-        data = self_play_snapshot(pathlib.Path(argv[2]))
-        out = pathlib.Path(argv[3])
-        out.parent.mkdir(parents=True, exist_ok=True)
-        out.write_text(written_self_play(data), encoding="utf-8")
-        seats = sum(b["seats"] for b in data["batches"])
-        print(f"civs_page: {seats} self-play seats in {len(data['batches'])} batches into {out}", file=sys.stderr)
-        return 0
-    if len(argv) not in (2, 3):
-        print(__doc__, file=sys.stderr)
-        return 2
-    if len(argv) == 2:
-        data = record(pathlib.Path(argv[1]))
-        json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
-        print()
-        return 0
-    page = pathlib.Path(argv[2])
+# --- The commands ----------------------------------------------------------
+
+
+#: The commands that bring a snapshot up to the ledger: what makes the new one
+#: of the source and the old one, and what it holds.
+SNAPSHOTS = {
+    "--marks": (marks_snapshot, "games' cities and faith"),
+    "--invasions": (invasions_snapshot, "games' first invasions"),
+    **{command: (functools.partial(late_snapshot, command=command), "games' late figures") for command in LATE_KINDS},
+    "--rival-turns": (rival_snapshot, "games' rivals"),
+    "--policy-tech": (policy_tech_refresh, "games' policy cards and techs"),
+}
+
+
+def written(snapshot: dict, rows: str = "games") -> str:
+    """A snapshot as its file holds it: a line for each of its `rows`."""
+    head = {key: value for key, value in snapshot.items() if key != rows}
+    lines = [json.dumps(row, separators=(",", ":")) for row in snapshot[rows]]
+    return json.dumps(head, indent=1, ensure_ascii=False)[:-2] + f',\n "{rows}": [\n' + ",\n".join(lines) + "\n ]\n}\n"
+
+
+def refresh(command: str, source: pathlib.Path, out: pathlib.Path) -> None:
+    """Bring the snapshot in the file `out` up to the ledger (`SNAPSHOTS`)."""
+    taken, holds = SNAPSHOTS[command]
+    try:
+        before = json.loads(out.read_text(encoding="utf-8"))
+    except OSError:
+        before = None
+    data = taken(source, before)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(written(data), encoding="utf-8")
+    added = len(data["games"]) - len((before or {}).get("games") or [])
+    print(f"civs_page: {len(data['games'])} {holds} in {out}, {added} of them new", file=sys.stderr)
+
+
+def refresh_self_play(batches: pathlib.Path, out: pathlib.Path) -> None:
+    """Make the self-play snapshot anew, in the file `out`."""
+    data = self_play_snapshot(batches)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    out.write_text(written(data, "batches"), encoding="utf-8")
+    seats = sum(b["seats"] for b in data["batches"])
+    print(f"civs_page: {seats} self-play seats in {len(data['batches'])} batches into {out}", file=sys.stderr)
+
+
+def told(data: dict, whole: dict) -> str:
+    """What a page was given of the `whole` record, in words."""
+    said = []
+    if data.get("build_orders"):
+        said.append(f"{data['build_orders'].get('games')} build orders")
+    if data.get("games"):
+        said.append(f"{len(whole['games']['rows'])} games' cities and faith")  # one string once packed
+    if data.get("policy_tech"):
+        said.append(f"{sum(data['policy_tech']['finished'].values())} games' policy cards and techs")
+    if data.get("self_play"):
+        said.append(f"{sum(b['seats'] for b in data['self_play']['batches'])} self-play seats")
+    if data.get("civs"):
+        said.append(f"{data['civs'].get('games')} games' civ records")
+    if data.get("worth_adding"):
+        said.append(f"what {len(data['worth_adding']['measures'])} things are worth adding")
+    return ", ".join(said)
+
+
+def fill_page(source: pathlib.Path, page: pathlib.Path) -> None:
+    """Write the record into the page's slot, and beside the page what it asks
+    for later."""
     text = page.read_text(encoding="utf-8")
     if not SLOT.search(text):
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
-        return 0
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+        return
     want_cards = CARDS_AND_TECHS in text
-    raw_data = None
-    if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "civs_page.json"
-        if cache_path.is_file():
-            try:
-                loaded = json.loads(cache_path.read_text(encoding="utf-8"))
-                if not want_cards or (isinstance(loaded, dict) and loaded.get("policy_tech") is not None):
-                    raw_data = loaded
-            except (OSError, ValueError):
-                pass
-        if raw_data is None:
-            raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(raw_data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        raw_data = record(pathlib.Path(argv[1]), cards_and_techs=want_cards)
-    kept, modded = set_apart(for_page(raw_data, text), text)
+    whole = fill_cache.kept(
+        fill_cache.place("civs_page"), lambda: record(source, cards_and_techs=want_cards),
+        # A page without the charts of cards and techs may have built it first.
+        usable=lambda held: isinstance(held, dict) and (not want_cards or held.get("policy_tech") is not None))
+    kept, modded = set_apart(for_page(whole, text), text)
     data, rest = split(packed(kept, text), text)
     filled = fill(text, data)
     if filled is None:
         print(f"civs_page: {page} has no civ slot; left as it is", file=sys.stderr)
-        return 0
-    if rest is not None:
-        (page.parent / REST).write_text(json.dumps(rest, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    if modded is not None:
-        (page.parent / MODS_FILE).write_text(json.dumps(modded, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+        return
+    for name, beside in ((REST, rest), (MODS_FILE, modded)):
+        if beside is not None:
+            (page.parent / name).write_text(json.dumps(beside, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
     page.write_text(filled, encoding="utf-8")
     if data is None:
         print(f"civs_page: no figures to write into {page}", file=sys.stderr)
     else:
-        said = []
-        if data.get("build_orders"):
-            said.append(f"{data['build_orders'].get('games')} build orders")
-        if data.get("games"):
-            said.append(f"{len(raw_data['games']['rows'])} games' cities and faith")  # one string once packed
-        if data.get("policy_tech"):
-            said.append(f"{sum(data['policy_tech']['finished'].values())} games' policy cards and techs")
-        if data.get("self_play"):
-            said.append(f"{sum(b['seats'] for b in data['self_play']['batches'])} self-play seats")
-        if data.get("civs"):
-            said.append(f"{data['civs'].get('games')} games' civ records")
-        if data.get("worth_adding"):
-            said.append(f"what {len(data['worth_adding']['measures'])} things are worth adding")
-        print(f"civs_page: wrote {', '.join(said)} into {page}", file=sys.stderr)
+        print(f"civs_page: wrote {told(data, whole)} into {page}", file=sys.stderr)
+
+
+def main(argv: list[str]) -> int:
+    if len(argv) == 4 and argv[1] in SNAPSHOTS:
+        refresh(argv[1], pathlib.Path(argv[2]), pathlib.Path(argv[3]))
+    elif len(argv) == 4 and argv[1] == "--self-play":
+        refresh_self_play(pathlib.Path(argv[2]), pathlib.Path(argv[3]))
+    elif len(argv) == 3:
+        fill_page(pathlib.Path(argv[1]), pathlib.Path(argv[2]))
+    elif len(argv) == 2:
+        json.dump(record(pathlib.Path(argv[1])), sys.stdout, ensure_ascii=False, indent=2)
+        print()
+    else:
+        print(__doc__, file=sys.stderr)
+        return 2
     return 0
 
 

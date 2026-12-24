@@ -1279,7 +1279,6 @@ struct ProductionNames {
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
-    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -1327,7 +1326,6 @@ impl ProductionNames {
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
-            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -2119,6 +2117,9 @@ impl Game {
             }
         }
         let names = ProductionNames::get();
+        if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+            return false;
+        }
         if unit == names.settler
             && (player.is_minor
                 || city.pop < 2
@@ -2455,6 +2456,9 @@ impl Game {
                 {
                     return false;
                 }
+            }
+            if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+                return false;
             }
             // A city-state is permanently one city. This is an engine rule rather
             // than an AI preference so captured, granted, and externally commanded
