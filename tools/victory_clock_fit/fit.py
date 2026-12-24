@@ -1046,7 +1046,8 @@ def conquest(corpus, record, log, jobs=1):
     to the speeds and difficulties whose games then read closer (`carried`: enough games,
     the soonest clock closer and the winner's own no further). The kinds it is not fitted
     for are read by the fit of all the games it is, which saw none of them, to say what
-    carrying it there would do.
+    carrying it there would do. The games with another road open are also read with no
+    conquest clock at all (`another_road_open`): what the forecaster's is worth there.
 
     Every other road is as the standings show it, by the fit of the engine's own games;
     clocks are scored as the standings show them (`score.held`) and games dated as the
@@ -1131,6 +1132,29 @@ def conquest(corpus, record, log, jobs=1):
                                      and scores["after"]["winner"] <= scores["before"]["winner"]
                                      and scores["after"]["soonest"] < scores["before"]["soonest"])
             show(f"{axis} {value}" + (": carried" if scores["carried"] else ""), scores)
+    # With another road open nobody conquers: what the forecaster's conquest clock is worth
+    # there, the clocks as shown against the same with no conquest clock at all.
+    elsewhere = np.zeros(len(corpus.games), bool)
+    for name, games in games_of.items():
+        if not kinds[name]["only_conquest"]:
+            elsewhere |= games
+    rows = elsewhere[game_of]
+    bare = shown.copy()
+    bare[:, road] = np.inf
+    without = score.held(corpus, bare)
+    out["another_road_open"] = {
+        "games": int(elsewhere.sum()), "won": int((elsewhere & won).sum()),
+        "priced": float(np.isfinite(shown[rows, road]).mean()),
+        "before": brief(score.measure(on_time, before, rows)),
+        "without": brief(score.measure(on_time, without, rows)),
+        "interval": score.intervals(on_time, before, without, rows)}
+    told_open = out["another_road_open"]
+    log(f"  another road open ({told_open['games']} games, {told_open['won']} by conquest): the forecaster's "
+        f"conquest clock on {told_open['priced']:.1%} of seat readings; with none at all the winner's clock "
+        f"{told_open['before']['winner']:.2f} to {told_open['without']['winner']:.2f}, soonest "
+        f"{told_open['before']['soonest']:.2f} to {told_open['without']['soonest']:.2f} (95% taken off "
+        f"{told_open['interval']['soonest_mean']['gain'][0]:+.3f} to "
+        f"{told_open['interval']['soonest_mean']['gain'][1]:+.3f})")
     limits = {game["speed"]: int(game["pace"]) for game in corpus.games}
     rule = out["tables"]
     rule["seats"] = sorted({entry["seats"] for entry in out["kinds"].values() if entry["fitted"]})
