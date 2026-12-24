@@ -519,9 +519,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // removes them.
     // 2026-12-24: six village rewards say they need a unit there (the shipped
     // `RequiresUnit`), for villages that borders take.
+    // 2026-12-24: Scripture presses 25% harder again once its founder has
+    // Printing, and Alfred Nobel pays 100 points toward every Great Person.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:438ac33335baf51c"
+        "fnv1a64:3527b9d2761b65a1"
     );
 }
 

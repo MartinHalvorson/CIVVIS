@@ -40,4 +40,19 @@ impl Game {
         };
         PER_TURN * multiplier * 100.0 / f64::from(self.game_speed.cost_percent())
     }
+
+    /// What a religion's beliefs add to that, in percent. Scripture
+    /// (`SCRIPTURE_SPEAD_STRENGTH`) adds 25, and 25 more once the religion's
+    /// founder has Printing.
+    pub(super) fn belief_pressure_pct(&self, religion: &str) -> f64 {
+        let printing = crate::name!("printing");
+        let later =
+            self.religion_belief_effect(religion, crate::name!("pressure_strength_printing_pct"));
+        let founder_prints = later > 0.0
+            && self
+                .religion_founder(religion)
+                .is_some_and(|founder| self.players[founder].techs.contains(&printing));
+        self.religion_belief_effect(religion, crate::name!("pressure_strength_pct"))
+            + if founder_prints { later } else { 0.0 }
+    }
 }

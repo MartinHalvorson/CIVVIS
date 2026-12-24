@@ -553,18 +553,18 @@ invents a summary, checks validation boxes, resolves conflicts, or accepts a
 failed gate.
 
 Before any of that, `ship` asks of the PR what `collaboration-policy` will ask
-of it once it is ready, with the same function, and refuses in a second what
+of it once it is ready, with the same function, and refuses in a few seconds what
 the check would refuse a minute and a half later: an unticked box or an
 unwritten summary, a changed path that `Claimed paths:` does not cover, an
 ownership field left unfilled or not the branch's, and a title or description
 that names a person, a personal computer, a mailbox, a home directory or the
 repository's address (write `#123`, a run's number, or a `civvis.ai/github/…`
-link). It asks `main`'s copy of the overwrite guard too, which answers in a
+link), and lines that another open PR rewrites too (agree on it in the older
+PR, then name it under `Coordinated with:`). It asks `main`'s copy of the overwrite guard too, which answers in a
 tenth of a second: a branch that deletes 25 lines another PR merged in the last
 week is refused until the body says `Supersedes: #N`. Fix the body with
-`gh pr edit` and run `ship` again. What only the checks can know is left to
-them: the overlap with other open PRs, and who GitHub would credit for the
-commits.
+`gh pr edit` and run `ship` again. Who GitHub would credit for the commits is
+left to the check.
 
 **Never fetch with `--depth` in a clone you work in.** One
 `git fetch --depth=1 origin <commit>` of a commit that is already on `main`
