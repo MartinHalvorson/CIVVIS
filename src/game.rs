@@ -14820,6 +14820,36 @@ impl Game {
         {
             self.print_work_watch(pid);
         }
+        if self.is_handicap_exempt(pid) && seat_gift().is_some() && self.turn <= 51 {
+            let lines: Vec<String> = self
+                .player_city_ids(pid)
+                .into_iter()
+                .map(|cid| {
+                    let city = &self.cities[&cid];
+                    let made = self.city_yields(cid).production;
+                    let (kind, cost) = match city.queue.first() {
+                        Some(item) => {
+                            let kind = match item {
+                                Item::Unit { unit } | Item::Formation { unit, .. } => {
+                                    unit.to_string()
+                                }
+                                Item::Building { building } => building.to_string(),
+                                Item::District { district, .. } => format!("d_{district}"),
+                                _ => "other".to_string(),
+                            };
+                            (kind, self.item_cost_for_city(pid, cid, item))
+                        }
+                        None => ("none".to_string(), 0.0),
+                    };
+                    format!("{cid}:{kind}:{:.1}:{cost:.1}:{made:.1}", city.production)
+                })
+                .collect();
+            eprintln!(
+                "QUEUEWATCH {{\"t\":{},\"q\":\"{}\"}}",
+                self.turn,
+                lines.join(" ")
+            );
+        }
         if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
             if gift.ships > 0 && self.turn == gift.ships {
                 for tech in [
