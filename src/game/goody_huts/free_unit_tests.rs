@@ -28,7 +28,7 @@ fn a_village_unit_never_shares_the_finders_layer() {
         game.relocate(finder, pos);
         let before = game.player_unit_ids(0);
         let reward = BTreeMap::from([(format!("unit:{kind}"), 1.0)]);
-        game.grant_goody_reward(0, finder, pos, &reward);
+        game.grant_goody_reward(0, Some(finder), pos, &reward);
         let arrived: Vec<u32> = game
             .player_unit_ids(0)
             .into_iter()

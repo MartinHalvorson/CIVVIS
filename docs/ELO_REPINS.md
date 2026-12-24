@@ -3082,15 +3082,46 @@ The engine before this change measures **16,271 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v85 (2026-12-24) — Barbarian camps are as sparse as in live games
+## v85 (2026-12-24) — ages and Great People ask what live games ask
+
+Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
+others), three fewer in the Ancient era and one more for every city; a Golden
+Age asks 11 more than that (14 at the others). The engine opened every game at
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the
+world era costs `(1 + 0.3n)^n` times its base for `n` eras ahead, down to a
+multiple of 5, and nothing extra while the world is Ancient
+(`src/game/great_people.rs`: `great_person_market_cost`). Every seat plays by
+them, the anchor's included.
+
+The engine before this change measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v86 (2026-12-24) — borders and fire take what stood on the tile
+
+A rules correction (`src/game/swallowed_sites.rs`). A Tribal Village or a
+Barbarian Outpost goes when a city's borders reach it, and pays the owner. A
+Lumber Mill, a village or an Outpost goes with the woods it stood on when they
+burn or are buried. The anchor's cities grow over the same map and lose mills to
+the same fires.
+
+The engine before this change measures **16,329 decisions /
+`0x03f0_3ee0_669d_e95d`**. The corrected engine measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v87 (2026-12-24) — Barbarian camps are as sparse as in live games
 
 A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
 plots and gives up when neither can hold one, one Scout's report raises one
 party, and a camp that lost its Scout raises another. The counts behind it are
 in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
 
-The engine before this change measures **16,328 decisions /
-`0xb18c_3726_bb76_5732`**. The corrected engine measures **16,296 decisions /
-`0xefe8_6929_2de5_8dba`**. The legacy planning configuration and the five anchor
+The engine before this change measures **16,202 decisions /
+`0xfcb8_34af_12ca_5309`**. The corrected engine measures **@DEC@ decisions /
+`@FNV@`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
