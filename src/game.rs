@@ -14609,6 +14609,9 @@ impl Game {
 
     /// Temporary: what stands near our cities each turn, and what we make.
     fn print_barbarian_watch(&self, pid: usize) {
+        if self.turn > 80 {
+            return;
+        }
         let homes: Vec<Pos> = self
             .player_city_ids(pid)
             .iter()
