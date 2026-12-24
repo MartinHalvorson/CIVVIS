@@ -8111,7 +8111,9 @@ function specFetch() {
   specFetching = true;
   fetchJSON("/state" + paintedQuery(), {signal:controller.signal})
     .then(st => {
-      if (generation === specFetchGeneration && !worldTransitionPending()) specPending = st;
+      if (generation !== specFetchGeneration || worldTransitionPending()) return;
+      specPending = st;
+      if (typeof workerGroundBakeAhead === "function") workerGroundBakeAhead();
     })
     .catch(() => {
       // The caller abort is the deliberate restart suspension. A timeout from
