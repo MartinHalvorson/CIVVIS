@@ -1226,6 +1226,8 @@ impl Game {
                         .unwrap()
                         .wonders
                         .remove(&Name::new(&wonder));
+                    // The card in the place the Wonder gave goes with it.
+                    self.trim_policies_to_slots(self.cities[&city_id].owner);
                 }
                 self.drop_drowned_work(city_id, position, foundation);
             }

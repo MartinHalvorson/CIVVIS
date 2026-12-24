@@ -3181,16 +3181,35 @@ The engine before this change measures **16,707 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v92 (2026-12-24) — floods enrich their floodplains
+## v92 (2026-12-24) — units move as in Civ VI
 
-A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
-leaves permanent Food and Production on its floodplains at the odds the game
-gives each of the three kinds, half of them behind a Dam or the Great Bath. From
-the fourth sea-level rise floods and storms leave none. The live gains are in
-`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+Rules corrections found by comparing each unit's Movement with live games
+(`src/game/movement.rs`, `src/game/turn.rs`). The Logistics card counts the land
+of a city-state the seat leads. Heavy Chariots, Tanks and their like start fast
+from any city and not from Marsh. Vietnam's land units, the Longship, the
+Berserker and Phoenicia's Settlers have their bonuses, and a Supply Convoy no
+longer speeds up ships. A Barbarian camp does not raise a Scout on top of
+another player's unit, and a policy card goes with the slot that a drowned
+Wonder, a given-up city or a World Ideology lent. The anchor holds the card and builds the units.
 
 The engine before this change measures **15,861 decisions /
-`0x845f_24ba_b553_2490`**. The corrected engine measures **16,071 decisions /
-`0xe37d_a7c7_dbfe_d2fd`**. The legacy planning configuration and the five anchor
+`0x845f_24ba_b553_2490`**. The corrected engine measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v93 (2026-12-24) — a Governor governs once established
+
+Rules corrections found by comparing each city's yields with live games on the
+same turn. Theocracy's Faith and Communism's Production for each Citizen, the
+Audience Chamber and the Casa de Contratación wait for an established Governor,
+and Civil Prestige for one with two titles. James Watt's 2 Production stay in
+the Factory's own city, Johannesburg leaves out the resource under the City
+Center, and Hildegard of Bingen's Holy Site pays Science for its Faith
+adjacency. The anchor appoints Governors and takes the governments.
+
+The engine before this change measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The corrected engine measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

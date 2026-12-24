@@ -404,6 +404,7 @@ impl PacedSeat {
             let offer = Action::ProposeDeal {
                 player: target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,
@@ -960,6 +961,7 @@ mod tests {
             &Action::ProposeDeal {
                 player: to,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: true,

@@ -182,6 +182,9 @@ impl Game {
                     .count() as i64;
                 return reached + if sends { 1_000 } else { 0 };
             }
+            if keeps.holy_site_science != 0 {
+                return self.holy_site_faith_adjacency(city).round() as i64;
+            }
             if keeps.loyalty != 0 {
                 return -(city.loyalty.round() as i64);
             }

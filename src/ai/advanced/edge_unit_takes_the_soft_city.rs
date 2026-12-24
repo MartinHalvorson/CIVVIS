@@ -3225,6 +3225,7 @@ impl AdvancedAi {
                                 &Action::ProposeDeal {
                                     player: rival,
                                     give_gold: 0.0,
+                                    give_gpt: 0.0,
                                     request_gold: 0.0,
                                     open_borders: false,
                                     friendship: false,
@@ -3659,6 +3660,7 @@ impl AdvancedAi {
                 &Action::ProposeDeal {
                     player: rival,
                     give_gold: 0.0,
+                    give_gpt: 0.0,
                     request_gold: 0.0,
                     open_borders: false,
                     friendship: false,

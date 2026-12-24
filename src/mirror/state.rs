@@ -217,6 +217,10 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// `GetCO2FootprintModifier`: the percentage by which lost Woods,
+    /// Rainforest and Marsh lift the world's total, and nobody's own.
+    #[serde(default)]
+    pub co2_surcharge_pct: Option<f64>,
     /// What the rest of the world emitted a turn since the turn before. Not
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
