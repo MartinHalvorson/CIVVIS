@@ -1350,7 +1350,21 @@ read closer for the seat that wins (4.0 to 2.0) and further on the soonest
 clock (40.9 to 41.7): the game's own rival does not conquer as the
 engine's agents do, and a mirror keeps the forecaster on the road.
 
-**A build against its record.** PENDING
+**A build against its record.** A build of this change played 43 games.
+In 22 duels only conquest can win, at eight tables (Online speed at Settler,
+Prince, Immortal and Deity, Quick, Standard at King, Epic and Marathon, with
+and without Score), every conquest clock it shows is the record's fitted one
+on the build's own readings, to 0.005 of a turn: 635 of them, and 1,916
+readings of a seat the forecaster read no conquest for left without one.
+In the 15 games the fit of conquests does not speak for (five duels with
+another road open, two games at three majors and two at six, two under the
+Mercy Rule, two with a turn limit of its own, two with a later start) the
+road shows the forecaster's clock or none, and every other road what it
+showed before; so do six games at six majors with every road open (two as
+dealt, two with a turn limit three tenths short, two with two victory types
+needed). No clock wrong in the 43. The 433 recorded games of Civilization VI
+that replay show what they showed before the change: 38,107 fitted clocks
+and 3,171 of the forecaster's, none wrong.
 
 ### The stock table's age
 
