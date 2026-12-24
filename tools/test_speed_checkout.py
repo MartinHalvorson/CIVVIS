@@ -97,8 +97,11 @@ class SpeedCheckoutTests(unittest.TestCase):
                 (repository / "tools" / name).write_bytes((TOOL.parent / name).read_bytes())
                 excluded.write(f"/tools/{name}\n")
         self.output.write_text("")
+        # The tool leaves no bytecode here: `commit` would take it, and written
+        # again a second later it is a change `git checkout` will not lose.
         decided = subprocess.run(["bash", "-e", "-c", script_of("Is there anything to measure?")], cwd=repository,
-                                 env=dict(os.environ, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output), **environment),
+                                 env=dict(os.environ, BASELINE=self.merged_with, GITHUB_OUTPUT=str(self.output),
+                                          PYTHONDONTWRITEBYTECODE="1", **environment),
                                  text=True, capture_output=True)
         self.assertEqual(decided.returncode, 0, decided.stderr)
         return dict(line.split("=", 1) for line in self.output.read_text().splitlines())
