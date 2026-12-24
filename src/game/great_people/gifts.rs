@@ -209,6 +209,18 @@ impl Game {
             .max_by_key(|&city| (need(city), self.cities[&city].pop, Reverse(city)))
     }
 
+    /// The luxuries Great Merchants left in this player's cities, city by city.
+    pub(in crate::game) fn merchant_luxuries(&self, pid: usize) -> Vec<(Name, i32)> {
+        self.cities.with_ids_for_owner(pid, |cities| {
+            cities
+                .iter()
+                .map(|city| &self.cities[city].keepsakes)
+                .filter(|kept| !kept.is_empty())
+                .flat_map(CityKeepsakes::luxuries)
+                .collect()
+        })
+    }
+
     /// Give a live seat's cities what the people used in them left there. Set,
     /// not added: a board is told about everybody again on every turn.
     pub(crate) fn set_city_keepsakes(&mut self, pid: usize, used: &[(String, Pos)]) {

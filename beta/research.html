@@ -1064,6 +1064,7 @@
               The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
+              The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
@@ -1554,8 +1555,10 @@
       const tally = box.querySelector("[data-count]");
       const medText = s && s.med != null ? " · med t" + s.med : "";
       tally.textContent = !s ? ""
-        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + days(s.w) + noneSince(s.w) + medText
-        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game · " : " games · ") + pct(s.games / s.w.games) + medText
+        : !onlyVictory && chart.side === "all" ? fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (chart.kind === "ai" ? " ended in a victory · " : " · ") + days(s.w) + noneSince(s.w) + medText
+        // The side's own part is a share of the victories, not the win rate
+        // over the charts: a percentage only of the one victory picked.
+        : fmt(s.games) + " of " + fmt(s.w.games) + (s.w.games === 1 ? " game" : " games") + (onlyVictory ? " · " + pct(s.games / s.w.games) : "") + medText
           + (scaleOf(chart) === chart.kind ? "" : " · on its own scale");
       // Self-play's count of games stands out in big white type, its days
       // after it as before (operator 2026-11-24: "hightlight the civvis self
@@ -1777,20 +1780,19 @@
       // Every heading and key that names the games against the AI names the
       // level chosen.
       for (const node of document.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);
-      // Under the AI's side's name, the win rate: CIVVIS's wins as a share
-      // of the games counted, which is what the chart of CIVVIS's wins adds
-      // up to. How many games are counted, and from which days, stands on
-      // each side's chart of every victory.
+      // Under the AI's side's name, the win rate, over every finished game as
+      // everywhere on the site: a game lost by elimination or conceded early
+      // has no victory for the charts to show, and is a loss. Until
+      // 2026-12-24 it was left out, and "Every game" at Lv 5 King read 50%
+      // where CIVVIS had won 28%.
       const rate = document.getElementById("res-counted-ai"), w = win("ai");
       rate.replaceChildren();
       if (!w || !w.games) rate.textContent = "No games yet";
       else {
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
         const extra = Number(w.other_losses) || 0;
-        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")"),
-          worded(", {rung} AI won ") + fmt(w.games - won) + " (" + pct((w.games - won) / w.games) + ") · victory endings only"
-          + (extra > 0 ? "; " + fmt(extra) + (extra === 1 ? " more was" : " more were") + " lost by elimination or conceded" : ""));
-        rate.title = "Victory-ending games only (eliminations and early concessions have no victory turn and are counted in the benchmark tables above, not these histograms).";
+        rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(w.games + extra) + " games (" + pct(won / (w.games + extra)) + ")"),
+          worded(" · {rung} AI won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
       }
     };
 

@@ -2618,6 +2618,8 @@ impl Game {
         let founded = city.name.clone();
         self.cities.insert(cid, city);
         self.claim_mother_russia_tiles(cid);
+        let opening = self.cities[&cid].owned_tiles.clone();
+        self.take_sites_inside(cid, &opening);
         if is_capital {
             if let Some(continent) = self.map.tiles[&pos].continent {
                 self.players[pid]
@@ -5926,6 +5928,7 @@ impl Game {
         if !city.owned_tiles.contains(&pos) {
             city.owned_tiles.push(pos);
         }
+        self.take_sites_inside(cid, &[pos]);
         Ok(())
     }
 
@@ -6565,7 +6568,7 @@ impl Game {
         let defender_dead = self.units[&defender_id].hp <= 0;
         self.record_emergency_combat(pid, defender.owner, defender_dead);
         if !defender_dead {
-            self.award_xp(defender_id, 2.0);
+            self.award_district_fire_xp(defender_id);
         } else {
             self.record_kill(pid, None, &defender);
             let owner = self.units[&defender_id].owner;

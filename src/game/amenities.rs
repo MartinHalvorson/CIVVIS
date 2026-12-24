@@ -1008,6 +1008,7 @@ struct AmenityNames {
     regional_faith_range: Name,
     cinnamon: Name,
     cloves: Name,
+    perfume: Name,
     lake: Name,
     camp: Name,
     pasture: Name,
@@ -1055,12 +1056,19 @@ impl AmenityNames {
             regional_faith_range: Name::new("regional_faith_range"),
             cinnamon: crate::name!("cinnamon"),
             cloves: crate::name!("cloves"),
+            perfume: crate::name!("perfume"),
             lake: Name::new("lake"),
             camp: Name::new("camp"),
             pasture: Name::new("pasture"),
             plantation: Name::new("plantation"),
             encampment: Name::new("encampment"),
         })
+    }
+
+    /// `Resources.Happiness` is 6 on these three rows and 4 on every other
+    /// luxury.
+    fn serves_six_cities(&self, luxury: Name) -> bool {
+        luxury == self.cinnamon || luxury == self.cloves || luxury == self.perfume
     }
 }
 
@@ -1912,7 +1920,15 @@ impl Game {
     }
 
     fn empire_luxury_names_arc(&self, pid: usize) -> Arc<BTreeSet<Name>> {
-        let on_board = self.empire_luxury_names_on_board(pid);
+        let mut on_board = self.empire_luxury_names_on_board(pid);
+        // Outside the kept answer, whose key is the tiles and the deals.
+        for (luxury, copies) in self.merchant_luxuries(pid) {
+            if !on_board.contains(&luxury)
+                && copies + self.resource_trade_balance(pid, luxury.as_str()) > 0
+            {
+                Arc::make_mut(&mut on_board).insert(luxury);
+            }
+        }
         match &self.client_luxuries {
             Some((seat, names)) if *seat == pid && !names.is_subset(&on_board) => {
                 Arc::new(on_board.union(names).copied().collect())
@@ -3690,17 +3706,10 @@ impl Game {
             for ruin in &c.ruined {
                 oc = (oc ^ (1u64 << 63) ^ u64::from(ruin.id())).key_mix();
             }
-            // Amenities a Great Person left here for good, and the reach and
-            // Amenities one gave this city's entertainment buildings.
-            let kept = &c.keepsakes;
-            if !kept.is_empty() {
-                for part in [
-                    kept.amenities,
-                    kept.entertainment_amenities,
-                    kept.entertainment_reach,
-                ] {
-                    oc = (oc ^ (part as u64)).key_mix();
-                }
+            // What Great People left here for good: Amenities, luxuries, and
+            // the reach of this city's entertainment buildings.
+            if !c.keepsakes.is_empty() {
+                oc = (oc ^ c.keepsakes.stamp()).key_mix();
             }
             if any_amenity_religion && !c.pressure.is_empty() {
                 if let Some(rel) = self.city_religion(c) {
@@ -4053,8 +4062,6 @@ impl Game {
         let mut reaches_len = 0usize;
         let mut reaches_overflow: Vec<usize> = Vec::new();
         let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-        let cinnamon = names.cinnamon;
-        let cloves = names.cloves;
         self.with_empire_luxury_names(pid, |luxuries| {
             for &luxury in luxuries {
                 if has_congress && self.congress_effect_active("luxury_policy", "B", &luxury) {
@@ -4066,10 +4073,10 @@ impl Game {
                     } else {
                         1_usize
                     };
-                // Cinnamon and Cloves each provide six Amenities. The Aztec
+                // Cinnamon, Cloves and Perfume each provide six Amenities. The Aztec
                 // ability independently raises every ordinary Luxury to the same
                 // six-city reach.
-                let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                let reach = if names.serves_six_cities(luxury) || tlatoani {
                     6
                 } else {
                     4
@@ -4482,13 +4489,11 @@ impl Game {
             self.with_empire_luxury_names(pid, |set| set.len() as i64)
         } else {
             let tlatoani = self.has_ability(pid, "gifts_for_the_tlatoani");
-            let cinnamon = names.cinnamon;
-            let cloves = names.cloves;
             let mut reaches = Vec::new();
             self.with_empire_luxury_names(pid, |luxuries| {
                 reaches.reserve(luxuries.len());
                 for &luxury in luxuries {
-                    let reach = if luxury == cinnamon || luxury == cloves || tlatoani {
+                    let reach = if names.serves_six_cities(luxury) || tlatoani {
                         6
                     } else {
                         4
@@ -4724,8 +4729,12 @@ impl Game {
             self.amani_city_state_for_effect(pid, "luxury_resources")
                 .map(|(_, minor)| minor)
         };
+        let mut own = self.connected_resource_census(pid);
+        for (luxury, copies) in self.merchant_luxuries(pid) {
+            *own.entry(luxury).or_insert(0) += copies;
+        }
         LuxuryHoldings {
-            own: self.connected_resource_census(pid),
+            own,
             clients: clients
                 .iter()
                 .map(|minor| self.connected_resource_census(*minor))
@@ -4760,7 +4769,14 @@ impl Game {
                 .floor()
                 .max(0.0) as i32,
             _ => {
+                let merchants: i32 = self
+                    .merchant_luxuries(pid)
+                    .into_iter()
+                    .filter(|(luxury, _)| luxury.as_str() == res)
+                    .map(|(_, copies)| copies)
+                    .sum();
                 let ordinary = self.controlled_resource_count(pid, res)
+                    + merchants
                     + self.resource_trade_balance(pid, res);
                 let amani = self
                     .amani_city_state_for_effect(pid, "luxury_resources")

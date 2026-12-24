@@ -1,0 +1,213 @@
+use super::*;
+
+/// An open plain with nothing on it: two seats, Rome's rules, no government.
+fn plain() -> (Game, Pos, Vec<Pos>) {
+    let mut game = Game::new_full(2, 20, 14, 88_120, 40, 0, false);
+    for uid in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(uid);
+    }
+    for player in game.players.iter_mut() {
+        player.civ = "Rome".to_string();
+        player.government = None;
+        player.policies.clear();
+    }
+    game.map.clear_rivers();
+    for tile in game.map.tiles.values_mut() {
+        tile.terrain = crate::name!("plains");
+        tile.feature = None;
+        tile.resource = None;
+        tile.improvement = None;
+        tile.owner_city = None;
+        tile.hills = false;
+    }
+    let center = (10, 7);
+    let ring = game.nbrs(center).into_iter().collect();
+    (game, center, ring)
+}
+
+/// What `kind` earns from one fight with `other`.
+fn earned(
+    game: &mut Game,
+    at: (Pos, Pos),
+    kind: &str,
+    other: &str,
+    (ranged, attacking, killed): (bool, bool, bool),
+) -> i64 {
+    let uid = game.spawn_unit(kind, 0, at.0);
+    let foe = game.spawn_unit(other, 1, at.1);
+    let opponent = game.units[&foe].clone();
+    game.award_unit_combat_xp(uid, &opponent, ranged, attacking, killed);
+    let xp = game.units[&uid].xp;
+    game.remove_unit(uid);
+    game.remove_unit(foe);
+    xp
+}
+
+/// The commonest award of each pairing in the live logs, with how many of the
+/// fights paid it.
+#[test]
+fn a_fight_pays_what_the_live_games_pay() {
+    let (mut game, center, ring) = plain();
+    let at = (center, ring[0]);
+    let shot = (true, true, false);
+    let shot_dead = (true, true, true);
+    let struck = (false, true, false);
+    let struck_dead = (false, true, true);
+    let under_fire = (true, false, false);
+    let held = (false, false, false);
+    for (kind, other, how, xp, live) in [
+        ("archer", "warrior", shot, 3, "65 of 102"),
+        ("archer", "warrior", shot_dead, 4, "30 of 50"),
+        ("archer", "spearman", shot, 3, "13 of 25"),
+        ("slinger", "spearman", shot, 4, "43 of 44"),
+        ("slinger", "warrior", shot, 4, "37 of 41"),
+        ("slinger", "scout", shot, 3, "68 of 70"),
+        ("warrior", "scout", struck, 4, "50 of 53"),
+        ("warrior", "warrior", struck, 4, "38 of 43"),
+        ("warrior", "warrior", struck_dead, 5, "18 of 23"),
+        ("warrior", "archer", under_fire, 3, "27 of 30"),
+        ("scout", "archer", under_fire, 4, "25 of 27"),
+        ("scout", "warrior", held, 4, "15 of 15"),
+        ("warrior", "warrior", held, 3, "44 of 47"),
+        ("slinger", "spearman", held, 7, "32 of 39"),
+        ("slinger", "warrior", held, 6, "18 of 29"),
+    ] {
+        assert_eq!(
+            earned(&mut game, at, kind, other, how),
+            xp,
+            "{kind} against {other} {how:?}, live {live}"
+        );
+    }
+}
+
+#[test]
+fn a_kill_pays_double_to_the_attacker_only() {
+    let (mut game, center, ring) = plain();
+    let at = (center, ring[0]);
+    let survived = earned(&mut game, at, "warrior", "warrior", (false, false, false));
+    let killed_it = earned(&mut game, at, "warrior", "warrior", (false, false, true));
+    assert_eq!((survived, killed_it), (3, 3));
+}
+
+#[test]
+fn bonuses_round_the_base_up_and_then_the_product() {
+    let (mut game, center, ring) = plain();
+    let ship = game.spawn_unit("warrior", 0, center);
+    game.units.get_mut(&ship).unwrap().xp_bonus_pct = 25.0;
+    // One Lighthouse, live: 2 pays 3, 3 pays 4, 4 pays 5 and 5 pays 7.
+    let paid: Vec<i64> = [2.0, 3.0, 4.0, 5.0]
+        .into_iter()
+        .map(|base| game.modified_xp(ship, base))
+        .collect();
+    assert_eq!(paid, [3, 4, 5, 7]);
+    game.remove_unit(ship);
+
+    // Under Oligarchy 35 / 20 + 3 is 5 before the bonus, and pays 6.
+    game.players[0].government = Some("oligarchy".to_string());
+    let at = (center, ring[0]);
+    assert_eq!(
+        earned(&mut game, at, "warrior", "swordsman", (false, true, false)),
+        6
+    );
+}
+
+#[test]
+fn an_upgraded_unit_rounds_a_whole_award_up_too() {
+    let (mut game, center, _) = plain();
+    let archer = game.spawn_unit("archer", 0, center);
+    let plain_pay = |game: &Game| -> Vec<i64> {
+        [3.0, 4.0, 5.0, 6.0]
+            .into_iter()
+            .map(|base| game.modified_xp(archer, base))
+            .collect()
+    };
+    assert_eq!(plain_pay(&game), [3, 4, 5, 6]);
+    for _ in 0..2 {
+        // The second upgrade changes nothing more.
+        game.units.get_mut(&archer).unwrap().xp_bonus_pct += UPGRADE_REMAINDER_PCT;
+        assert_eq!(plain_pay(&game), [4, 5, 6, 7]);
+    }
+    game.players[0].government = Some("oligarchy".to_string());
+    assert_eq!(plain_pay(&game), [4, 5, 7, 8]);
+}
+
+#[test]
+fn buying_an_upgrade_leaves_the_remainder_on_the_unit() {
+    let (mut game, center, _) = plain();
+    let city = game.found_city_for(0, center, None);
+    let slinger = game.spawn_unit("slinger", 0, game.cities[&city].pos);
+    game.players[0].techs.insert(crate::name!("archery"));
+    game.players[0].gold = 1_000.0;
+    game.units.get_mut(&slinger).unwrap().moves_left = 2.0;
+    assert_eq!(game.modified_xp(slinger, 3.0), 3);
+    game.apply(0, &Action::UpgradeUnit { unit: slinger })
+        .unwrap();
+    assert_eq!(game.units[&slinger].kind, "archer");
+    assert_eq!(game.modified_xp(slinger, 3.0), 4);
+}
+
+#[test]
+fn experience_stops_where_the_promotion_is_earned() {
+    let (mut game, center, _) = plain();
+    let warrior = game.spawn_unit("warrior", 0, center);
+    game.gain_xp(warrior, 13);
+    assert_eq!(game.units[&warrior].xp, 13);
+    game.gain_xp(warrior, 8);
+    assert_eq!(game.units[&warrior].xp, 15, "the other 6 are lost");
+    assert!(game.promotion_pending(warrior));
+    game.gain_xp(warrior, 8);
+    assert_eq!(game.units[&warrior].xp, 15);
+}
+
+#[test]
+fn living_through_a_citys_shot_pays_two_whatever_the_bonus() {
+    let (mut game, center, _) = plain();
+    game.players[0].government = Some("oligarchy".to_string());
+    let warrior = game.spawn_unit("warrior", 0, center);
+    game.units.get_mut(&warrior).unwrap().xp_bonus_pct = 50.0;
+    game.award_district_fire_xp(warrior);
+    assert_eq!(game.units[&warrior].xp, 2);
+}
+
+#[test]
+fn only_a_scout_learns_from_a_tribal_village() {
+    let (mut game, center, ring) = plain();
+    game.players[0].government = Some("oligarchy".to_string());
+    let scout = game.spawn_unit("scout", 0, center);
+    let warrior = game.spawn_unit("warrior", 0, ring[0]);
+    game.award_village_xp(scout);
+    game.award_village_xp(warrior);
+    assert_eq!((game.units[&scout].xp, game.units[&warrior].xp), (5, 0));
+}
+
+#[test]
+fn a_scout_that_finds_a_natural_wonder_earns_ten_once() {
+    let (mut game, center, ring) = plain();
+    let far = game
+        .wdisk(center, 5)
+        .into_iter()
+        .find(|at| game.wdist(center, *at) == 5)
+        .unwrap();
+    let wonder = game
+        .rules
+        .features
+        .iter()
+        .find(|(_, spec)| spec.natural_wonder)
+        .map(|(name, _)| *name)
+        .unwrap();
+    for player in game.players.iter_mut() {
+        player.discovered_natural_wonders.clear();
+    }
+    let beside = game.nbrs(far)[0];
+    let scout = game.spawn_unit("scout", 0, beside);
+    let idle = game.spawn_unit("scout", 0, center);
+    let warrior = game.spawn_unit("warrior", 0, ring[0]);
+    game.map.tiles.get_mut(&far).unwrap().feature = Some(wonder);
+    game.players[0].explored.remove(&far);
+    game.reveal(0, far, 0);
+    game.players[0].explored.remove(&far);
+    game.reveal(0, far, 0);
+    let xp = |game: &Game, uid: u32| game.units[&uid].xp;
+    assert_eq!(xp(&game, scout), 10);
+    assert_eq!((xp(&game, idle), xp(&game, warrior)), (0, 0));
+}

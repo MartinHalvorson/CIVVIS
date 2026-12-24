@@ -652,6 +652,7 @@ fn district_merchants_require_a_site_and_follow_the_owners_completed_districts()
 fn both_district_merchants_follow_lauder_and_stack_on_their_own_tiles() {
     let (mut game, city, campus) = scientist_game(95_004);
     let zone = install_test_district(&mut game, city, "industrial_zone");
+    install_test_district(&mut game, city, "commercial_hub");
     skip_to_great_person(&mut game, "estee_lauder");
     assert_eq!(recruit_current_merchant(&mut game), "estee_lauder");
     let before = game.tourism_per_turn_model(0);
@@ -1183,6 +1184,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "free_university",
         "gold",
         "governor_titles",
+        "great_person_points",
         "great_work_art",
         "great_work_music",
         "great_work_writing",
@@ -1332,7 +1334,13 @@ fn added_scientists_and_engineers_grant_eurekas_and_wonder_production() {
 
     skip_to_great_person(&mut game, "alfred_nobel");
     let before_nobel = game.players[0].boosted_techs.clone();
+    let points = |game: &Game, kind: &str| game.players[0].gpp.get(kind).copied().unwrap_or(0.0);
+    let (writer, prophet) = (points(&game, "writer"), points(&game, "prophet"));
     assert_eq!(recruit_current_scientist(&mut game), "alfred_nobel");
+    let paid = game.one_time_yield(100.0);
+    assert!(paid > 0.0);
+    assert_eq!(points(&game, "writer"), writer + paid);
+    assert_eq!(points(&game, "prophet"), prophet + paid);
     let nobel: Vec<&Name> = game.players[0]
         .boosted_techs
         .difference(&before_nobel)

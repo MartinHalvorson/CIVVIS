@@ -54,7 +54,8 @@ impl Game {
                     .counters
                     .entry("goody_huts_claimed".to_string())
                     .or_insert(0) += 1;
-                self.roll_goody_reward(owner, uid, pos);
+                self.award_village_xp(uid);
+                self.roll_goody_reward(owner, Some(uid), pos);
                 self.add_historic_moment(owner, "MOMENT_GOODY_HUT_TRIGGERED");
             }
             Some("meteor_goody") => {
@@ -65,13 +66,15 @@ impl Game {
                     .counters
                     .entry("meteor_goodies_claimed".to_string())
                     .or_insert(0) += 1;
-                self.roll_category_reward(owner, uid, pos, "meteor_goodies");
+                self.roll_category_reward(owner, Some(uid), pos, "meteor_goodies");
             }
             _ => {}
         }
     }
 
-    pub(super) fn roll_goody_reward(&mut self, owner: usize, uid: u32, pos: Pos) {
+    /// `finder` is the unit that walked in, or `None` when borders took the
+    /// village (see `swallowed_sites`).
+    pub(super) fn roll_goody_reward(&mut self, owner: usize, finder: Option<u32>, pos: Pos) {
         // The village spins over the tribal categories only; the meteor's
         // table is a separate goody type popped by its own site.
         let categories: Vec<Name> = self
@@ -85,7 +88,7 @@ impl Game {
         let first = self.rng.below(order.len());
         order.rotate_left(first);
         for index in order {
-            if self.roll_category_reward(owner, uid, pos, &categories[index]) {
+            if self.roll_category_reward(owner, finder, pos, &categories[index]) {
                 return;
             }
         }
@@ -94,7 +97,13 @@ impl Game {
     /// One weighted roll inside a single goody category; false when
     /// nothing is currently eligible (a city-gated category before the
     /// first city).
-    fn roll_category_reward(&mut self, owner: usize, uid: u32, pos: Pos, category: &str) -> bool {
+    fn roll_category_reward(
+        &mut self,
+        owner: usize,
+        finder: Option<u32>,
+        pos: Pos,
+        category: &str,
+    ) -> bool {
         let has_city = self.cities.values().any(|c| c.owner == owner);
         // The shipped `Turn` is for Standard speed and shrinks with the cost
         // of everything else: over 600 live Online games, 52 of these rewards
@@ -107,7 +116,10 @@ impl Game {
         let eligible: Vec<(String, i64)> = rewards
             .iter()
             .filter(|(_, reward)| {
-                reward.weight > 0 && opened(reward.min_turn) && (!reward.requires_city || has_city)
+                reward.weight > 0
+                    && opened(reward.min_turn)
+                    && (!reward.requires_city || has_city)
+                    && (!reward.requires_unit || finder.is_some())
             })
             .map(|(name, reward)| (name.clone(), reward.weight))
             .collect();
@@ -120,7 +132,7 @@ impl Game {
             roll -= weight;
             if roll < 0 {
                 let reward = self.rules.goody_huts[category][&name].reward.clone();
-                self.grant_goody_reward(owner, uid, pos, &reward);
+                self.grant_goody_reward(owner, finder, pos, &reward);
                 return true;
             }
         }
@@ -171,7 +183,7 @@ impl Game {
     pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
-        uid: u32,
+        finder: Option<u32>,
         pos: Pos,
         reward: &BTreeMap<String, f64>,
     ) {
@@ -190,9 +202,13 @@ impl Game {
                         self.grant_great_work(owner, "relic", era, "tribal_village");
                     }
                 }
-                "experience" => self.award_xp(uid, *amount),
+                "experience" => {
+                    if let Some(finder) = finder {
+                        self.gain_xp(finder, *amount as i64);
+                    }
+                }
                 "heal" => {
-                    if let Some(unit) = self.units.get_mut(&uid) {
+                    if let Some(unit) = finder.and_then(|finder| self.units.get_mut(&finder)) {
                         unit.hp = (unit.hp + *amount as i32).min(100);
                     }
                 }
