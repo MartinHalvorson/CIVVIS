@@ -3263,6 +3263,8 @@ profile and fights around borders and forts.
 The engine before this change measures **17,041 decisions /
 `0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
 `0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
 
 ## v97 (2026-12-24) — city rules that name their own plot or city
 
