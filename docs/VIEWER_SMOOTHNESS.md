@@ -1272,6 +1272,55 @@ telephone's width:
 One load each. The ten pages shifted by 0.0002 at most over 30 such pairs, at
 50 and 200 KB a second and at a desktop's width.
 
+**Showing a ready page styled it all again (2026-12-24).** A trace of
+Tournaments opening on the laptop (the live page, `39986e5`) had a style pass
+of 8,066 elements, 175 to 244 ms, after the last script, asked for by none of
+them: the hold being let go. `visibility` is inherited, so every element under
+a part changes with it, and a class taken off the root whose rule ends in `*`
+has the browser look at all of them whatever the rule says. The parts are held
+by `opacity: 0` now, which is each part's own, and let go by a class on the
+introduction and on `<main>`, which only the parts beside them hang on.
+
+One loaded page, everything under the introduction taken out, put back held
+and then shown, again and again with the ways in turn (Edge, 1366 x 720, a game
+running in another browser; medians of 6 to 28 rounds, ms of the page's thread
+to show the parts):
+
+| | elements | `visibility`, root | `opacity`, root | `opacity`, beside |
+|---|---|---|---|---|
+| Tournaments | 8,541 | 223 | 133 | 63 |
+| Unreviewed Gen AI Charts | 11,969 | 136 | 76 | 26 |
+| Civ AI Interpretability | 2,944 | 83 | 74 | 18 |
+| Civ Analytics | 4,936 | 83 | 61 | 24 |
+| CIVVIS Performance | 3,621 | 44 | 27 | 13 |
+| Home | 604 | 32 | 19 | 21 |
+| Win Analytics | 1,318 | 26 | 30 | 12 |
+| Project Chronology | 984 | 25 | 16 | 10 |
+
+The picture before it, all of the page styled and laid out and not seen, costs
+the same in each. What is saved is work, not always time: with the game in the
+other browser the pages were seen no sooner by a measure this could settle,
+since the first picture was then waiting for the graphics process, 200 to 300
+ms after the page was done. For the length of the hold a link nobody can see
+yet can be pressed, which `visibility` did not allow.
+
+**And the scroll bar pushed the header.** Checking the change turned up a jump
+that was there before it: Home shifted by 0.0053 in 3 loads of 45, header and
+introduction 7 px to the left. A first paint of those two alone is of a page
+shorter than the window, and the scroll bar that comes with the rest takes 15
+px where scroll bars take room, as on Windows. Home sent as far as its
+introduction, painted, and then sent whole moved in 8 loads of 8, with the old
+hold as with the new one. `scrollbar-gutter: stable` on the root of the ten
+pages keeps the room from the start: 0 of 8. `beta/page_jump_test.py` sends
+every page in those pieces now.
+
+*Tried and left:* `content-visibility: hidden` on the parts, which lays nothing
+out until they are shown: the scripts measure the parts they fill, so
+Tournaments was laid out more often and not less (277 ms against 179). And
+`content-visibility: auto` on Tournaments' sections once shown: painting fell
+from 137 to 26 ms, and a section not yet reached is as tall as a guess, so the
+scroll bar and a link into the page are wrong until it is.
+
 **Tried first, and worse.** Keeping the parts undisplayed under a class on
 the root until a last script took it off stopped the jump on Tournaments
 and ELO Rankings (0.005 at most) and made Home's worse: the footer was painted
