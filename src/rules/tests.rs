@@ -465,9 +465,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:53aedcfaae4981fa"
+        "fnv1a64:bdf6e0d90e3f51b7"
     );
 }
 

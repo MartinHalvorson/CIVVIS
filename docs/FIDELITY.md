@@ -5018,6 +5018,22 @@ and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whe
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
 
+## Gaul's Mines and Ambiorix's fighters (2026-12-24)
+
+`GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
+Mine, `CaptureOwnedTerritory` 0) is Gaul's only Culture Bomb. The engine claimed
+land around every Gallic specialty district and none around a Mine; it is now
+the other way round, with Poland's Fort, the Māori's Fishing Boats and
+Australia's Pasture in `Game::leader_claims_land_around`.
+
+`TRAIT_GRANT_CULTURE_UNIT_TRAINED` (`Byzantium_Gaul_Leaders.xml`; Culture, 20)
+pays Ambiorix a fifth of the cost of each unit he trains that is not a civilian,
+and was missing. The Basilikoi Paides has the same effect with Science, 25 and
+one city. Both now take their share of the cost at this game's speed, which is
+what the city paid; the Basilikoi Paides took it of the Standard cost except for
+Corps and Armies. No logged Macedon built one and the export carries no civic
+progress, so the choice of price is not confirmed by a host reading.
+
 ## Four civilizations' land (2026-12-23)
 
 Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
