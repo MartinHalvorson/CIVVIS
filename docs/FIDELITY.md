@@ -1729,6 +1729,16 @@ biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
 than the centre alone, and `assign_starts_by_bias` permutes the major sites
 before any seat is handed one. Generation itself is untouched.
 
+**2026-12-23: twenty more.** The table above predates most of the roster, and
+twenty civilizations with shipped rows still had none here: every coast bias
+(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
+Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
+(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
+Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
+Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
+rows of a kind are left out: Canada's Snow and the cold mountains of America and
+the Inca, all Tier 5.
+
 Measured over ten seeds and the five biased civilizations, asking whether each
 civilization's own site beats the average of the other seven *for its bias*:
 
@@ -2285,6 +2295,24 @@ Read against the shipped rows on 2026-11-09.
 | Levy price | `LEVY_MILITARY_PERCENT_OF_UNIT_PURCHASE_COST` 25 of a purchase price that follows the game's speed | Standard-speed cost at every speed |
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
+
+## Closed: what a spread and a theological kill do to a city
+
+Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
+turn before against the turn after, less its normal pressure for the turn.
+
+| Event | Host | Cases | CIVVIS had |
+|---|---|---|---|
+| A theological kill, each city within 6 tiles | +250 winner, -250 loser | 105 | the same, to 10 tiles |
+| ... and from 7 tiles | nothing | | +250 and -250 to 10 |
+| Missionary's spread | +200, other religions keep 90% | 254 | the same |
+| Apostle's spread | +220, others keep 75% | 181 | the same |
+| ... with Translator, abroad | +660 | 38 | the same |
+| ... with Proselytizer | +220, others keep 25% | 41 | others kept 50% |
+
+Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
+adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
+are not reduced by any of them.
 
 ## Resolved: resource placement follows the shipped weights
 
@@ -4944,6 +4972,118 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## Kongo's and Poland's own traits (2026-12-23)
+
+`src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,
+`TRAIT_LEADER_LITHUANIAN_UNION` and `TRAIT_CIVILIZATION_GOLDEN_LIBERTY` that the
+engine left out. What the 60 logged games of 2026-12-22 show of them:
+
+| Rule | Readings | Host agrees |
+|---|---|---|
+| Poland: one Military policy slot is a Wildcard slot (Chiefdom, Monarchy, Theocracy) | 11 | 11 |
+| Kongo: 1.5 Great Merchant points for each working Commercial Hub and Market | 1.5, 3, 4.5 and 6 as they were built, then 4.5, 3 and 0 as they were pillaged and lost | all |
+
+The slots come from the deck the host reads back with each card. The same
+comparison over all 37 civilizations agreed on 1,226 other decks. The rest are a
+World Ideology resolution naming that government, the Forbidden City, Kublai Khan's
+own slot, or the turn of a change of government.
+
+No logged Kongo or Poland held a Great Work, so what a Relic, an Artifact and a
+Sculpture pay them, and the Palace's four further slots, follow the shipped rows
+alone. So do the Artist and Musician points and Poland's claims around an Encampment
+and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whether the 50% adds to a government's percentage or multiplies it is
+not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
+converts its city.
+
+## Four civilizations' land (2026-12-23)
+
+Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
+Nubia, the Khmer and the Maya played, read every third turn, against what the
+engine paid for the same plot:
+
+| Rule | Tile-turns it covers | Host pays it |
+|---|---|---|
+| Nubia: a Mine on a bonus or luxury resource, 2 Gold | 67 | 67 |
+| Nubia: a Mine on a strategic resource, 1 Production | 124 | 124, 32 of them 1 more |
+| Nubian Pyramid: 1 Science for a Campus beside it | 42 | 41 |
+| Nubian Pyramid: 1 Production for an Industrial Zone | 41 | 41 |
+| Nubian Pyramid: 1 Culture for a Theater Square | 13 | 13 |
+| Nubian Pyramid: 1 Gold for a Commercial Hub or Harbor | 6 | 6 |
+| Khmer: a Farm beside a Holy Site, 1 Faith | 170 | 170 |
+| Khmer: a Farm beside an Aqueduct, 2 Food | 127 | 124, 4 of them 2 more |
+| Maya: a Farm, 1 Gold | 23 | 23 |
+| Maya: a Farm beside an Observatory, 1 Production | 8 | 8 |
+
+Every higher reading is on a plot that a flood or a forest fire had enriched: it
+paid the same extra before it was improved. The Pyramid's Food from a City Center is
+seen on two plots, both enriched before it was built. Each build added 3 Food, 2 of
+the Pyramid's own and 1 for the City Center. No Pyramid stood beside a Holy Site.
+Three Khmer Farms read 1 or 2 Food short on one turn each, which is unexplained.
+
+Korea's Farms and Mines beside a Seowon follow the shipped rows. No Korean game was
+among these; `korea-mines-beside-the-seowon` records that the live host pays them.
+
+Builders price the same rows, except Korea's, which that gene already prices.
+
+## A unique improvement is priced at what its tile will pay (2026-12-23)
+
+A plot with a unique improvement has always been paid in full here. A Builder
+choosing the job saw only the printed yields: 1 Food for a Terrace Farm that
+pays 4 Food and 1 Production beside three Mountains and a river, nothing at all
+for an Ice Hockey Rink. `Game::unique_improvement_clauses` asks the rules that
+pay the plot, so the price and the pay cannot drift apart, and a test compares
+the two for every unique improvement in the ruleset.
+
+The live games of 2026-12-22 show the cost. Leaders who own one built few or
+none:
+
+| Leader | Turns | Built |
+|---|---|---|
+| Pachacuti (three games) | 372 | 1 Terrace Farm |
+| Laurier (two games) | 323 | 0 Ice Hockey Rinks |
+| Menelik | 213 | 0 Rock-Hewn Churches |
+| Gitarja | 106 | 1 Kampung |
+
+Of 240 logged boards of 16 such leaders, 16 give another order, to Moai, Ice Hockey
+Rinks and Mekewaps in place of Mines and Farms. The Inca's do not change there:
+they owned one or two bare hills beside Mountains a game.
+
+Six such leaders on 480 matched simulated maps, with the live gene list (Inca,
+Netherlands, Cree, Indonesia, Canada, Egypt):
+
+- together they earn 0.7 to 1.7% more Culture from turn 80 on, and no yield falls;
+- the Inca earn 3 to 5% more Food and Population;
+- Indonesia won 96 of the 480 maps before and 80 after, and 52 and 36 of an earlier
+  240. With the new price for Indonesia alone, on 695 of those maps, it won 144
+  before and 132 after (z -1.1) with a slightly larger economy. The rest of the loss,
+  to 112, comes only when its rivals have the price too.
+
+Pricing every improvement this way, not only the unique ones, was tried and dropped:
+Science fell 1% at turns 120 to 140 and nothing rose.
+
+The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
+Culture is the city's and not the plot's. The frozen rating anchor, and the
+`oldguard` rival built on it, keep the printed price.
+
+## The Inca's Mountains (2026-12-23)
+
+`TRAIT_CIVILIZATION_GREAT_MOUNTAINS` lets the Inca work Mountains. Each pays 2
+Production, 3 once the world is in the Industrial era, and 1 Food for every
+Terrace Farm beside it. The engine offered a city its Mountains and paid nothing
+for them, so no simulated Inca citizen worked one.
+
+Worked Mountains in Pachacuti's three live games of 2026-12-22, counted once per
+plot and turn:
+
+| World era | 2 Production | 3 Production |
+|---|---|---|
+| Classical to Renaissance (1 to 3) | 52 | 0 |
+| Industrial on (4 to 7) | 0 | 296 |
+
+None of those had a Terrace Farm beside it, so the Food is from the shipped rows
+alone. The live board already took each worked Mountain's pay from the host. What
+changes there is a plan that looks ahead, across an era or a new Terrace Farm.
 
 ## Canada's Tundra (2026-12-23)
 

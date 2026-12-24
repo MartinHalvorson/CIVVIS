@@ -563,6 +563,9 @@ pub use great_commanders::{GreatCommander, Leads};
 mod leader_combat;
 /// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
 mod leader_comforts;
+/// Kongo's and Poland's traits on Great Works, Great People, policy slots and
+/// borders. See `game/leader_great_works.rs`.
+mod leader_great_works;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
@@ -10579,6 +10582,11 @@ pub struct GameOptions {
     /// answers to Aid Requests stay as they are. `None` — the default, and
     /// every live game — is never.
     pub ai_statue_opens: Option<u32>,
+    /// ⭐ Those seats contest a leader of the Diplomatic race, as the live CIVVIS
+    /// opponents do since 2026-12-23 (`gene_screen --rival-contests-diplomacy`):
+    /// [`Game::contests_the_leader`]. `false`, the default and every live game,
+    /// changes nothing.
+    pub ai_contests_diplomacy: bool,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10731,6 +10739,7 @@ impl GameOptions {
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
+            ai_contests_diplomacy: false,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11802,6 +11811,58 @@ impl std::ops::DerefMut for Game {
     }
 }
 
+/// A unique unit that belongs to some of its civilization's leaders only.
+pub(crate) struct LeaderUnit {
+    pub(crate) civ: &'static str,
+    pub(crate) unit: &'static str,
+    pub(crate) replaces: &'static str,
+    /// The leaders with the unit's `TRAIT_LEADER_UNIT_*` in the shipped data.
+    leaders: &'static [&'static str],
+}
+
+/// ⚠ The other leaders train the ORDINARY unit. While our rules gave Harald
+/// (Varangian) the Longship, Suleiman (Muhteşem) the Janissary, Elizabeth, Eleanor
+/// and Victoria (Age of Steam) the Redcoat and Lincoln the Rough Rider, those seats
+/// could train neither unit: 46 live games offered the unique one 0 times and the
+/// ordinary one on 17,726 city turns, and it was never once built.
+pub(crate) const LEADER_UNITS: [LeaderUnit; 5] = [
+    LeaderUnit {
+        civ: "America",
+        unit: "rough_rider",
+        replaces: "cuirassier",
+        leaders: &["LEADER_T_ROOSEVELT", "LEADER_T_ROOSEVELT_ROUGHRIDER"],
+    },
+    LeaderUnit {
+        civ: "Byzantium",
+        unit: "tagma",
+        replaces: "knight",
+        leaders: &["LEADER_BASIL"],
+    },
+    LeaderUnit {
+        civ: "England",
+        unit: "redcoat",
+        replaces: "line_infantry",
+        leaders: &["LEADER_VICTORIA"],
+    },
+    LeaderUnit {
+        civ: "Norway",
+        unit: "viking_longship",
+        replaces: "galley",
+        leaders: &["LEADER_HARDRADA"],
+    },
+    LeaderUnit {
+        civ: "Ottomans",
+        unit: "janissary",
+        replaces: "musketman",
+        leaders: &["LEADER_SULEIMAN"],
+    },
+];
+
+/// Whether `unit` is one [`LEADER_UNITS`] can hand back to the ordinary unit.
+pub(crate) fn is_leader_unit(unit: Name) -> bool {
+    LEADER_UNITS.iter().any(|row| unit.as_str() == row.unit)
+}
+
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(from = "GameSer", into = "GameSer")]
 pub struct Game {
@@ -11888,6 +11949,20 @@ pub struct Game {
     /// board. See `player_view/concert_halls.rs`.
     #[serde(skip)]
     concert_halls: BTreeMap<Pos, f64>,
+    /// On a seat's decision view, the seat and the Luxuries it enjoys that
+    /// the view's own tiles do not show: its client city-states'. `None` on
+    /// the committed board. See `player_view/client_luxuries.rs`.
+    #[serde(skip)]
+    client_luxuries: Option<(usize, Arc<BTreeSet<Name>>)>,
+    /// What every met rival would pay the observing seat for its goods and
+    /// ask for its own, on a trade turn's planning view. `None` elsewhere.
+    /// See `player_view/deal_quotes.rs`.
+    #[serde(skip)]
+    deal_quotes: Option<(usize, Vec<QuickDeal>)>,
+    /// The treaties each met rival could sign with the observing seat, on its
+    /// planning view. `None` elsewhere. See `player_view/treaty_terms.rs`.
+    #[serde(skip)]
+    treaty_terms: Option<(usize, BTreeMap<usize, player_view::TreatyTerms>)>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -11957,6 +12032,9 @@ pub struct Game {
     /// `GameOptions::ai_statue_opens`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_statue_opens: Option<u32>,
+    /// `GameOptions::ai_contests_diplomacy`. `false` in older saves.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub ai_contests_diplomacy: bool,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12355,6 +12433,8 @@ struct GameSer {
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_statue_opens: Option<u32>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    ai_contests_diplomacy: bool,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12643,6 +12723,9 @@ impl From<GameSer> for Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
+            deal_quotes: None,
+            treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -12660,6 +12743,7 @@ impl From<GameSer> for Game {
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
+            ai_contests_diplomacy: s.ai_contests_diplomacy,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12971,6 +13055,7 @@ impl From<Game> for GameSer {
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
+            ai_contests_diplomacy: g.ai_contests_diplomacy,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13350,6 +13435,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             teams,
             disaster_intensity,
             game_modes,
@@ -13504,6 +13590,9 @@ impl Game {
             planning_role: PlanningRole::Off,
             observed_by: None,
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
+            deal_quotes: None,
+            treaty_terms: None,
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
@@ -13521,6 +13610,7 @@ impl Game {
             ai_space_tech_floor,
             ai_leaves_the_statue,
             ai_statue_opens,
+            ai_contests_diplomacy,
             base_ruleset,
             start_era,
             future_era,
@@ -14293,9 +14383,35 @@ impl Game {
     /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
-            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
+            && !self.rivals_may_build_the_statue(pid)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
+    }
+
+    /// Whether a calibrated rival seat may build the Statue of Liberty now:
+    /// from the turn [`GameOptions::ai_statue_opens`] names, or to contest a
+    /// leader with eight points or more.
+    pub fn rivals_may_build_the_statue(&self, pid: usize) -> bool {
+        self.ai_statue_opens.is_some_and(|opens| self.turn >= opens)
+            || self.contests_the_leader(pid, 8)
+    }
+
+    /// Whether `pid` is a calibrated rival seat that contests the leader of the
+    /// Diplomatic race ([`GameOptions::ai_contests_diplomacy`]): another major
+    /// holds `points` or more, and more than `pid` does.
+    pub fn contests_the_leader(&self, pid: usize, points: i64) -> bool {
+        self.ai_contests_diplomacy
+            && self.calibrated_rival_seat(pid)
+            && self.players.iter().any(|other| {
+                other.id != pid
+                    && other.alive
+                    && !other.is_minor
+                    && !other.is_barbarian
+                    && !other.is_free_city
+                    && !self.same_team(pid, other.id)
+                    && other.dvp >= points
+                    && other.dvp > self.players[pid].dvp
+            })
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.
@@ -15642,6 +15758,30 @@ impl Game {
                 .is_none_or(|leader| leader == "LEADER_BASIL")
     }
 
+    /// The unique unit this seat's civilization has but its leader does not, after
+    /// the unit it would replace: `(knight, tagma)` for Theodora.
+    ///
+    /// `None` for every seat whose host leader is unknown, as in a simulated game,
+    /// except the Byzantine ones [`Self::byzantium_uses_basil_kit`] speaks for.
+    pub(crate) fn withheld_leader_unit(&self, pid: usize) -> Option<(Name, Name)> {
+        let player = self.players.get(pid)?;
+        if self.observed_leader_types.is_empty() && player.civ != "Byzantium" {
+            return None;
+        }
+        let row = LEADER_UNITS.iter().find(|row| player.civ == row.civ)?;
+        if !self.uses_civ6_content(pid) {
+            return None;
+        }
+        let fields_it = if row.civ == "Byzantium" {
+            self.byzantium_uses_basil_kit(pid)
+        } else {
+            self.observed_leader_types
+                .get(&pid)
+                .is_none_or(|leader| row.leaders.contains(&leader.as_str()))
+        };
+        (!fields_it).then(|| (Name::new(row.replaces), Name::new(row.unit)))
+    }
+
     fn compute_tech_civic_bits_and_era(&self, player: &Player) -> (usize, u128, u128) {
         with_tech_civic_era_table(&self.rules, |eras| {
             let mut era = 0usize;
@@ -16404,7 +16544,13 @@ impl Game {
             &mut self.players[pid],
             &format!("condemned:{}", target.kind),
         );
-        self.religious_combat_pressure(None, &religion, target.pos, 6, 125.0);
+        self.religious_combat_pressure(
+            None,
+            &religion,
+            target.pos,
+            religion::RELIGIOUS_COMBAT_RADIUS,
+            125.0,
+        );
         if self.congress_effect_active("world_religion", "B", &religion) {
             self.players[pid].diplomatic_favor += 25.0;
         }

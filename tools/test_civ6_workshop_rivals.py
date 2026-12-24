@@ -114,6 +114,9 @@ class RivalsBuild(unittest.TestCase):
     def test_choose_ai_is_a_basic_game_option_separate_from_difficulty(self):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
+        directions = mod.findtext("Properties/Description")
+        self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
+        self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript("""

@@ -435,6 +435,13 @@ class TheGenePool(unittest.TestCase):
                 with contextlib.redirect_stderr(io.StringIO()):
                     genes = interpretability_page.interpretability(source)["genes"]
                 self.assertEqual((genes["apart"]["bar"], [row[0] for row in genes["rows"] if len(row) > 7]), (bar, kept))
+                # Every rule priced under each set is sent once: in its row, or
+                # at the row's place in `each`, so the page can rank them all.
+                sent = {row[0]: row[7] if len(row) > 7 else held for row, held in zip(genes["rows"], genes["apart"]["each"])}
+                self.assertEqual(len(genes["apart"]["each"]), len(genes["rows"]))
+                self.assertEqual({tag for tag, held in sent.items() if held}, {"settler-never-idles", "muster-walks-the-road"})
+                self.assertEqual(sent["settler-never-idles"][:4], [between, 1.0, 0.0, 1.0])
+                self.assertTrue(all(held is None for row, held in zip(genes["rows"], genes["apart"]["each"]) if len(row) > 7))
 
     def test_no_ranking_is_no_genes(self):
         with tempfile.TemporaryDirectory() as tmp, contextlib.redirect_stderr(io.StringIO()) as said:
@@ -1067,6 +1074,50 @@ class Drawn(unittest.TestCase):
         self.assertRegex(check["left"], r"^\d+(\.\d+)?px$")
         self.assertRegex(check["top"], r"^\d+(\.\d+)?px$")
 
+    def test_the_rules_are_ranked_by_the_games_of_the_victories_picked(self):
+        # Operator 2026-12-24, asked how the rules should be ranked: "Let the
+        # reader pick". Averaged over the sets, the first rule cost wins with
+        # every victory allowed.
+        named = [["turns", 1, 3.0, 100.0, "It turns.", 0.1, 0], ["steady", 1, 1.0, 100.0, "", 0.1, 0], ["quiet", 0, 0.0, 50.0, "", 0.1, 1], ["unpriced", 0, 0.3, 99.9, "", 0.1, 1]]
+        held = {"turns": [-0.8, 0.1, 6.0, 0.1, 4.0, 0.1], "steady": [1.0, 0.1, 1.0, 0.1, 1.0, 0.1], "quiet": [0.1, 0.1, 0.0, 0.1, -0.1, 0.1]}
+        rows, priced = interpretability_page.depending(named, held, 4.0)
+        self.assertEqual([row[0] for row in rows if len(row) > 7], ["turns"])
+        split = {"from": "2026-12-17", "to": "2026-12-23", "masks": ["none", "diplomatic", "diplomatic+religious"], "games": [1000, 2000, 3000],
+                 "priced": priced, "bar": 4.0, "each": [None if len(row) > 7 else held.get(row[0]) for row in rows]}
+        page = self.stage / "sets.html"
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {**self.record["genes"], "games": 5000, "bar": 4.0, "apart": split, "rows": rows}}), encoding="utf-8")
+        look = """JSON.stringify([document.getElementById("int-genes-games").textContent, document.querySelector("#int-genes-say b").textContent,
+            [...document.querySelectorAll("#int-genes-best tbody tr")].map((r) => [r.querySelector("code").textContent, r.cells[1].textContent, r.cells[2].textContent]),
+            document.querySelectorAll("#int-genes-plot svg").length, [...document.querySelectorAll("#int-genes-control button")].map((b) => b.getAttribute("aria-pressed")).indexOf("true"),
+            document.querySelectorAll(".int-apart").length, document.documentElement.scrollWidth - document.documentElement.clientWidth])"""
+        pick = "document.querySelectorAll('#int-genes-control button')[%d].click()"
+        for width in (1440, 390):
+            self.opened(width, page.as_uri())
+            self.assertEqual(json.loads(self.read("JSON.stringify([...document.querySelectorAll('#int-genes-control button')].map((b) => b.textContent))")),
+                             ["All games", "Every victory", "Diplomatic off", "Diplomatic and Religious off"])
+            opened = json.loads(self.read(look))
+            self.assertEqual(opened[:2], ["The newest 5,000 games, which decide the best genome.", "2 rules clearly add wins and 0 clearly cost them."])
+            self.assertEqual([name for name, *_ in opened[2]], ["turns", "steady", "unpriced", "quiet"])
+            self.assertEqual(opened[3:], [1, 0, 1, 0])
+            # A rule no batch priced under the sets is in none of them.
+            self.read(pick % 1)
+            games, said, best, *rest = json.loads(self.read(look))
+            self.assertEqual(games, "The 1,000 games with every victory allowed, 2026-12-17 to 2026-12-23.")
+            self.assertEqual(said, "1 rule clearly adds wins and 1 clearly costs them.")
+            self.assertEqual(best, [["steady", "+1.00\u00b10.20", ">99.9%"], ["quiet", "+0.10\u00b10.20", "84.1%"], ["turns", "\u22120.80\u00b10.20", "<0.1%"]])
+            self.assertEqual(rest, [1, 1, 1, 0], width)
+            self.read(pick % 2)
+            self.assertEqual(json.loads(self.read(look))[2][0], ["turns", "+6.00\u00b10.20", ">99.9%"])
+            # The one that helps under one set and costs under another says so,
+            # wherever it is listed, and only that one.
+            self.assertEqual(json.loads(self.read("JSON.stringify([...new Set([...document.querySelectorAll('.int-turned')].map((n) => n.closest('tr').querySelector('code').textContent + ': ' + n.textContent))])")),
+                             ["turns: Changes sign: \u22120.80 with every victory \u00b7 +6.00 Diplomatic off \u00b7 +4.00 both off"])
+            self.read(pick % 0)
+            self.assertEqual(json.loads(self.read(look)), opened)
+        # A record that does not say which sets its games were dealt offers no pick.
+        self.opened(1440)
+        self.assertTrue(self.read("document.getElementById('int-genes-control').hidden"))
+
     def test_picking_a_subject_leaves_its_rules(self):
         self.opened(1440)
         look = """JSON.stringify([document.getElementById("int-genes-matches").hidden, [...document.querySelectorAll("#int-genes-filtered tbody code")].map((c) => c.textContent),
@@ -1293,6 +1344,22 @@ class Drawn(unittest.TestCase):
             # Where the Diplomatic victory is off there is nothing to explain.
             self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
             self.assertNotIn("World Congress", self.read("document.getElementById('int-aims-say').textContent"))
+
+    def test_the_page_says_why_seats_with_no_victory_to_play_for_win_by_culture(self):
+        # The bar of a Diplomatic seat turned to Culture, unexplained.
+        page = self.stage / "culture.html"
+        say = "document.getElementById('int-aims-say').textContent"
+        off = "document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()"
+        for culture, told in ((3, True), (0, False)):
+            plans = json.loads(json.dumps({**self.plans, "culture_since": "2026-12-23"}))
+            for aim in ("civvis", "diplomatic"):
+                kind = plans["rules"]["diplomatic"]["targets"][aim]
+                kind["won_by"] = {"science": kind["wins"] - kind["wins"] * culture // 4, "culture": kind["wins"] * culture // 4}
+            page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+            self.opened(1440, page.as_uri())
+            self.assertNotIn("opens on Culture", self.read(say))
+            self.read(off)
+            self.assertEqual("Since 2026-12-23 a seat with no victory to play for opens on Culture, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
 
     def test_each_set_of_victories_is_drawn_and_compared_by_itself(self):
         # Over all the sets a Diplomatic seat fell from 33.8% to 19.1% when

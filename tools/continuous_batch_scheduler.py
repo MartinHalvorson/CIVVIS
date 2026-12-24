@@ -229,7 +229,7 @@ PREBUILD_NICENESS = 10
 # before 2026-12-11T16:00Z, 42 of 61 merges to main touched a build input,
 # and a random 25-minute window held none of them about 3 times in 4.
 BUILD_INPUT_FILES = ("Cargo.toml", "Cargo.lock", "build.rs")
-BUILD_INPUT_PREFIXES = ("src/", "data/", ".cargo/", "rust-toolchain")
+BUILD_INPUT_PREFIXES = ("src/", "crates/", "data/", ".cargo/", "rust-toolchain")
 _INCLUDE_ANY = re.compile(r"include_(?:str|bytes)!\s*\(")
 _INCLUDE_RELATIVE = re.compile(r'include_(?:str|bytes)!\s*\(\s*"([^"]+)"\s*\)')
 _INCLUDE_FROM_MANIFEST = re.compile(
@@ -343,6 +343,17 @@ GOVERNOR_PEAK_SECONDS = 0.0
 # and the next game booted into a one-minute load of 40 on eighteen cores
 # (its rival turns have hung at 16).
 DEFAULT_BESIDE_LINGER_SECONDS = 300.0
+#: Reserved self-play benchmark hour hold file shared with `tools/self_play_hour.py`
+#: and `tools/ops/civvis-game-supervisor.sh`. While an active, unexpired hold
+#: owned by a live PID is present (and Civilization VI is no longer running),
+#: the governor raises its CPU ceiling to `DEFAULT_RESERVED_CPU_CEILING_PERCENT`
+#: (or `--reserved-cpu-ceiling`) and lifts its base load ceiling so the reserved
+#: benchmark hour captures full tournament throughput, then drops cleanly back
+#: to the normal background ceiling as soon as the hold expires or clears.
+RESERVED_HOLD_SCHEMA = "civvis_self_play_reserved/v1"
+RESERVED_HOLD_FILE_ENV = "CIVVIS_SELF_PLAY_RESERVED_FILE"
+DEFAULT_RESERVED_CPU_CEILING_PERCENT = 95.0
+RESERVED_CIV6_PROCESSES = ("Civ6_Exe_Child", "Civ6_Exe")
 # macOS darwin-background: where `taskpolicy -b` (and a host guard that parks
 # batch work that way) puts a process. A worker there is barely scheduled.
 BACKGROUND_PRIORITY = 4
@@ -638,6 +649,68 @@ def scripts_running(lines: Iterable[str], scripts: Iterable[str]) -> set[str]:
     return found
 
 
+def reserved_hold_path(override: str | Path | None = None) -> Path:
+    """Path to the atomic reserved self-play hour hold file."""
+    if override is not None and str(override).strip():
+        return Path(override).expanduser()
+    configured = os.environ.get(RESERVED_HOLD_FILE_ENV, "").strip()
+    if configured:
+        return Path(configured).expanduser()
+    return Path.home() / ".civvis-self-play-reserved.json"
+
+
+def _pid_is_alive(pid: int) -> bool:
+    if isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+    return True
+
+
+def active_reserved_self_play_hold(
+    path: Path | None = None,
+    *,
+    now: float | None = None,
+    alive=_pid_is_alive,
+) -> dict[str, Any] | None:
+    """Return the active reserved-hour hold iff its schema, TTL, and PID are valid.
+
+    Fails open (returns `None`) when absent, unreadable, malformed, expired, or
+    owned by a dead PID so a crashed benchmark run can never keep an elevated
+    ceiling latched.
+    """
+    target = reserved_hold_path(path)
+    if not target.exists():
+        return None
+    try:
+        data = json.loads(target.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    schema = data.get("schema")
+    if schema is not None and schema != RESERVED_HOLD_SCHEMA:
+        return None
+    pid = data.get("pid")
+    expires = data.get("expires_epoch")
+    if (isinstance(pid, bool) or not isinstance(pid, int) or pid <= 0
+            or isinstance(expires, bool) or not isinstance(expires, (int, float))
+            or not math.isfinite(expires)):
+        return None
+    moment = time.time() if now is None else now
+    if moment >= float(expires):
+        return None
+    if not alive(int(pid)):
+        return None
+    return data
+
+
 def lift_from_background(pid: int) -> None:
     """Take one of our own workers out of darwin-background (macOS only)."""
     if sys.platform != "darwin":
@@ -869,15 +942,38 @@ class CpuGovernor:
                  load_ceiling: float | None = None,
                  beside_loads: dict[str, float] | None = None,
                  beside_script_loads: dict[str, float] | None = None,
-                 loadavg=None) -> None:
+                 loadavg=None,
+                 reserved_hold_file: Path | None = None,
+                 reserved_ceiling_percent: float | None = None,
+                 reserved_load_ceiling: float | None = None,
+                 reserved_hold_probe=None) -> None:
         if not 0 < ceiling_percent <= 100:
             raise SchedulerError("--machine-cpu-ceiling must be a percentage in (0, 100]")
         self.ceiling = ceiling_percent / 100.0
         if load_ceiling is not None and load_ceiling <= 0:
             raise SchedulerError("--machine-load-ceiling must be positive")
+        if reserved_ceiling_percent is not None and not 0 < reserved_ceiling_percent <= 100:
+            raise SchedulerError("--reserved-cpu-ceiling must be a percentage in (0, 100]")
+        if reserved_load_ceiling is not None and reserved_load_ceiling <= 0:
+            raise SchedulerError("--reserved-load-ceiling must be positive")
         # One-minute load averages the whole-worker plan holds the host under:
         # always, and while named work or a named script is up.
         self.load_ceiling = load_ceiling
+        self.reserved_hold_file = (
+            Path(reserved_hold_file).expanduser() if reserved_hold_file is not None else None)
+        self.reserved_hold_probe = reserved_hold_probe
+        if self.reserved_hold_file is not None or self.reserved_hold_probe is not None:
+            elevated = (reserved_ceiling_percent if reserved_ceiling_percent is not None
+                        else DEFAULT_RESERVED_CPU_CEILING_PERCENT)
+            self.reserved_ceiling: float | None = max(self.ceiling, elevated / 100.0)
+        else:
+            self.reserved_ceiling = None
+        self.reserved_load_ceiling: float | None = (
+            max(self.load_ceiling, reserved_load_ceiling)
+            if reserved_load_ceiling is not None and self.load_ceiling is not None
+            else reserved_load_ceiling)
+        self.reserved_active = False
+        self._reserved_logged = False
         self.beside_loads = dict(beside_loads or {})
         self.beside_script_loads = dict(beside_script_loads or {})
         self.loadavg = loadavg or os.getloadavg
@@ -992,9 +1088,38 @@ class CpuGovernor:
             self.held.clear()
             self._signal(group, signal.SIGCONT)
 
+    def _check_reserved_hold(self) -> dict[str, Any] | None:
+        """Read the active reserved self-play hold if reserved boost is enabled."""
+        if self.reserved_ceiling is None:
+            return None
+        if self.reserved_hold_probe is not None:
+            return self.reserved_hold_probe()
+        if self.reserved_hold_file is None:
+            return None
+        return active_reserved_self_play_hold(self.reserved_hold_file)
+
     def _probe(self, group: int) -> tuple[tuple[int, ...] | None, float | None,
                                           list[ProcessRow], str | None]:
         """Host ticks, the group's CPU seconds, its workers, foreground work that is up."""
+        reserved_hold = self._check_reserved_hold()
+        reserved_now = reserved_hold is not None
+        if reserved_now != self._reserved_logged:
+            self._reserved_logged = reserved_now
+            if reserved_now and self.reserved_ceiling is not None:
+                load_note = (f", load under {self.reserved_load_ceiling:g}"
+                             if self.reserved_load_ceiling is not None
+                             else (", load cap lifted" if self.load_ceiling is not None else ""))
+                print(f"{utc_now()} cpu governor: reserved self-play hour active "
+                      f"(pid {reserved_hold.get('pid')}); raising ceiling "
+                      f"{self.ceiling * 100:g}% -> {self.reserved_ceiling * 100:g}%{load_note}",
+                      flush=True)
+            else:
+                load_note = (f", load under {self.load_ceiling:g}"
+                             if self.load_ceiling is not None else "")
+                print(f"{utc_now()} cpu governor: reserved self-play hour ended; "
+                      f"restoring ceiling {self.ceiling * 100:g}%{load_note}",
+                      flush=True)
+        self.reserved_active = reserved_now
         table = self.processes() if self.processes is not None else None
         workers: list[ProcessRow] = []
         foreground = None
@@ -1013,16 +1138,24 @@ class CpuGovernor:
             else:
                 self.group_cpu_by_pid = None
             now = time.monotonic()
-            for name in {row.name for row in table} & set(self.beside):
+            active_beside = {row.name for row in table} & set(self.beside)
+            for name in active_beside:
                 self.last_seen[name] = (now, self.beside[name], self.beside_loads.get(name))
             if self.beside_scripts:
                 for path in scripts_running(self.commands() or (), self.beside_scripts):
                     self.last_seen[path.rsplit("/", 1)[-1]] = (
                         now, self.beside_scripts[path], self.beside_script_loads.get(path))
             # Work seen a moment ago still holds its ceilings: see
-            # DEFAULT_BESIDE_LINGER_SECONDS.
-            self.last_seen = {name: seen for name, seen in self.last_seen.items()
-                              if now - seen[0] <= self.linger}
+            # DEFAULT_BESIDE_LINGER_SECONDS. During a reserved self-play hour,
+            # the verification supervisor holds new Civ VI launches, so once
+            # Civ VI has exited we drop its stale linger immediately instead of
+            # idling for five minutes before the reserved ceiling takes effect.
+            self.last_seen = {
+                name: seen for name, seen in self.last_seen.items()
+                if now - seen[0] <= self.linger
+                and not (reserved_now and name in RESERVED_CIV6_PROCESSES
+                         and name not in active_beside)
+            }
             up = {name: ceiling for name, (_seen, ceiling, _load) in self.last_seen.items()}
             # The lowest ceiling that applies; the name breaks a tie the same way each time.
             foreground = min(up, key=lambda name: (up[name], name), default=None)
@@ -1142,9 +1275,14 @@ class CpuGovernor:
             running = 0.0
             duty = self.duty
             # The ceilings that applied at the probe that opened this window.
+            reserved_now = self.reserved_active
+            base_ceiling = (self.reserved_ceiling
+                            if reserved_now and self.reserved_ceiling is not None
+                            else self.ceiling)
+            base_load_ceiling = (self.reserved_load_ceiling if reserved_now else self.load_ceiling)
             ceilings_now = dict(self.standing_back)
             load_ceiling = min(
-                (limit for limit in (self.load_ceiling, self.standing_load) if limit is not None),
+                (limit for limit in (base_load_ceiling, self.standing_load) if limit is not None),
                 default=None)
             self._read_power(started)
             if self.on_battery:
@@ -1226,7 +1364,7 @@ class CpuGovernor:
                 rest_seen.popleft()
             rest_peak = max(rest for _at, rest in rest_seen)
             # The ceiling in force while foreground work was up during the window.
-            ceiling = ceilings_now.get(foreground_now, self.ceiling)
+            ceiling = ceilings_now.get(foreground_now, base_ceiling)
             reading: dict[str, Any] = {
                 "observed_at": utc_now(),
                 "ceiling_percent": round(ceiling * 100, 1),
@@ -1235,6 +1373,8 @@ class CpuGovernor:
                 "background_cores": round(background, 2),
                 "on_battery": self.on_battery,
             }
+            if reserved_now:
+                reading["reserved_self_play"] = True
             if foreground_now is not None:
                 reading["foreground"] = foreground_now
             if whole:
@@ -1369,6 +1509,8 @@ class ProgressLog:
                 parts.append(f"workers={governor['workers_running']}/{governor['workers']}")
             if governor.get("foreground"):
                 parts.append(f"ceiling={governor['ceiling_percent']}%({governor['foreground']})")
+            elif governor.get("reserved_self_play"):
+                parts.append(f"ceiling={governor['ceiling_percent']}%(reserved)")
             if governor.get("load_ceiling") is not None:
                 parts.append(f"load={governor['load']}/{governor['load_ceiling']:g}")
             if governor.get("on_battery"):
@@ -4790,8 +4932,9 @@ def print_status(state_root: Path, state: dict[str, Any], *, as_json: bool = Fal
                  if governor.get("workers") is not None
                  else f"at duty {governor.get('applied_duty')}")
         beside = f" beside {governor['foreground']}" if governor.get("foreground") else ""
+        reserved_tag = " [reserved self-play]" if governor.get("reserved_self_play") else ""
         print(f"  cpu governor: host {governor.get('host_busy_percent')}% of ceiling "
-              f"{governor.get('ceiling_percent')}%{beside}; games {governor.get('games_cores')} "
+              f"{governor.get('ceiling_percent')}%{beside}{reserved_tag}; games {governor.get('games_cores')} "
               f"cores, {share} ({governor.get('observed_at')})")
     for position, item in enumerate(report["publications"]):
         if "error" in item:
@@ -4899,6 +5042,22 @@ def main(argv: list[str] | None = None) -> int:
                         help=("how long a --beside or --beside-script ceiling holds after the "
                               "work was last seen (default: 300), for work that stops and "
                               "starts again, like a game between two matches"))
+    parser.add_argument("--reserved-cpu-ceiling", type=float,
+                        default=DEFAULT_RESERVED_CPU_CEILING_PERCENT, metavar="PERCENT",
+                        help=("CPU ceiling applied while an active, unexpired "
+                              "~/.civvis-self-play-reserved.json hold with a live PID is present "
+                              f"(default: {DEFAULT_RESERVED_CPU_CEILING_PERCENT:g}; never lowers "
+                              "--machine-cpu-ceiling)"))
+    parser.add_argument("--reserved-load-ceiling", type=float, default=None, metavar="LOAD",
+                        help=("optional one-minute load ceiling during a reserved self-play "
+                              "window (default: base --machine-load-ceiling is lifted while "
+                              "reserved); needs --machine-cpu-ceiling"))
+    parser.add_argument("--reserved-hold-file", type=Path, default=None, metavar="PATH",
+                        help=("path to the reserved self-play hold file "
+                              "(default: $CIVVIS_SELF_PLAY_RESERVED_FILE or "
+                              "~/.civvis-self-play-reserved.json)"))
+    parser.add_argument("--no-reserved-boost", action="store_true",
+                        help="do not raise the CPU/load ceiling during a reserved self-play hour")
     parser.add_argument("--pause-on-battery", action="store_true",
                         help=("pause the owned games while the host runs on battery or "
                               "discharges on an adapter that cannot keep up (macOS pmset); "
@@ -5013,10 +5172,14 @@ def main(argv: list[str] | None = None) -> int:
             raise SchedulerError("--jobs and --cpu-share are alternatives; pass one")
         jobs = (positive_int(args.jobs, name="--jobs") if args.jobs is not None
                 else workers_for_cores(logical_cores(), args.cpu_share or DEFAULT_WORKER_PERCENT))
-        if ((args.beside or args.beside_script or args.machine_load_ceiling is not None)
+        if ((args.beside or args.beside_script or args.machine_load_ceiling is not None
+                or args.reserved_load_ceiling is not None)
                 and args.machine_cpu_ceiling is None):
             raise SchedulerError(
-                "--beside, --beside-script and --machine-load-ceiling need --machine-cpu-ceiling")
+                "--beside, --beside-script, --machine-load-ceiling and "
+                "--reserved-load-ceiling need --machine-cpu-ceiling")
+        reserved_boost = (not args.no_reserved_boost
+                          and args.machine_cpu_ceiling is not None)
         governor = (CpuGovernor(
             args.machine_cpu_ceiling if args.machine_cpu_ceiling is not None else 100.0,
             cores=logical_cores(), workers=jobs, pause_on_battery=args.pause_on_battery,
@@ -5025,7 +5188,11 @@ def main(argv: list[str] | None = None) -> int:
             linger_seconds=args.beside_linger,
             load_ceiling=args.machine_load_ceiling,
             beside_loads=parse_beside_loads(args.beside),
-            beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"))
+            beside_script_loads=parse_beside_loads(args.beside_script, option="--beside-script"),
+            reserved_hold_file=(reserved_hold_path(args.reserved_hold_file)
+                                if reserved_boost else None),
+            reserved_ceiling_percent=(args.reserved_cpu_ceiling if reserved_boost else None),
+            reserved_load_ceiling=(args.reserved_load_ceiling if reserved_boost else None))
             if args.machine_cpu_ceiling is not None or args.pause_on_battery else None)
         progress = ProgressLog(args.progress_minutes)
         if args.poll_seconds <= 0:
@@ -5075,6 +5242,10 @@ def main(argv: list[str] | None = None) -> int:
                       f"{governor.cores} logical cores; {jobs} game workers"
                       + (f"; load under {governor.load_ceiling:g}"
                          if governor.load_ceiling is not None else "")
+                      + (f"; reserved {governor.reserved_ceiling * 100:g}%"
+                         + (f" (load under {governor.reserved_load_ceiling:g})"
+                            if governor.reserved_load_ceiling is not None else "")
+                         if governor.reserved_ceiling is not None else "")
                       + "".join(
                           f"; {ceiling * 100:g}% beside {name}"
                           + (f" (load under {loads[name]:g})" if name in loads else "")

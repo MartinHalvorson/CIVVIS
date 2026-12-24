@@ -76,8 +76,10 @@
 //!   Granary, Monument, deterrent, Trader, backlog Builder, capped Aqueduct
 //!   and a queued wall breaker. It displaces only a head that can wait: a
 //!   civilian unit (a Settler only under a quarter paid), a building other
-//!   than walls or a wonder, or a district under half paid. A soldier keeps
-//!   its queue, so the campaign's army is not slowed.
+//!   than walls, a wonder, or a Campus / Industrial Zone building, or a
+//!   non-Spaceport district under half paid. A soldier, Campus/Industrial
+//!   Zone building, or Spaceport/space-race build keeps its queue, so the
+//!   campaign's army and late science/production engine are not slowed.
 //! - **The scorer.** The same bargain opens on the wonder arm of the
 //!   routine production scorer (`production_arms.rs`), with or without
 //!   `cheapest-wonder-first`, so a routine choice agrees with the claim and
@@ -246,10 +248,36 @@ impl AdvancedAi {
             })
     }
 
+    /// Whether `head` is core science/production infrastructure or a space-race
+    /// build that a bargain wonder must never displace: any Campus building
+    /// (Library, University, Research Lab, and unique replacements), any
+    /// Industrial Zone building (Workshop, Factory, Electronics Factory, and
+    /// Coal / Oil / Nuclear Power Plants), or a Spaceport / space-race project.
+    fn duel_bargain_protected_build(g: &Game, head: &Item) -> bool {
+        if Self::space_race_item(g, head) {
+            return true;
+        }
+        match head {
+            Item::Building { building } => g.rules.buildings.get(building).is_some_and(|spec| {
+                spec.district.is_some_and(|district| {
+                    matches!(
+                        g.district_family(district).as_str(),
+                        "campus" | "industrial_zone"
+                    )
+                })
+            }),
+            _ => false,
+        }
+    }
+
     /// Whether a bargain wonder may take the place of `head`: a civilian unit
-    /// (a Settler only under a quarter paid), a building other than walls or
-    /// a wonder, or a district under half paid, none of them done this turn.
+    /// (a Settler only under a quarter paid), a building other than walls, a
+    /// wonder, or a Campus / Industrial Zone building, or a non-Spaceport
+    /// district under half paid, none of them done this turn.
     pub(super) fn duel_bargain_may_displace(g: &Game, pid: usize, cid: u32, head: &Item) -> bool {
+        if Self::duel_bargain_protected_build(g, head) {
+            return false;
+        }
         let cost = g.item_cost_for_city(pid, cid, head);
         let invested = g.item_invested_production(cid, head);
         if cost - invested <= g.city_yields(cid).production {

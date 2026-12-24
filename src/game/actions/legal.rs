@@ -58,8 +58,6 @@ struct PurchaseNames {
     religious_unit_faith_discount_pct: Name,
     guru_purchase_discount_pct: Name,
     no_settling: Name,
-    tagma: Name,
-    knight: Name,
 }
 
 impl PurchaseNames {
@@ -107,14 +105,14 @@ impl PurchaseNames {
             religious_unit_faith_discount_pct: crate::name!("religious_unit_faith_discount_pct"),
             guru_purchase_discount_pct: crate::name!("guru_purchase_discount_pct"),
             no_settling: crate::name!("no_settling"),
-            tagma: crate::name!("tagma"),
-            knight: crate::name!("knight"),
         })
     }
 }
 
 #[cfg(test)]
 mod building_quote_tests;
+#[cfg(test)]
+mod city_menu_tests;
 
 const PU_RELIGIOUS: u16 = 1 << 0;
 const PU_WARRIOR_MONK: u16 = 1 << 1;
@@ -218,7 +216,6 @@ impl PurchaseRuleTables {
 
     fn build(rules: &Rules) -> Self {
         let names = PurchaseNames::get();
-        let tagma = crate::name!("tagma");
         let mut gold_buildings = Vec::with_capacity(rules.buildings.len());
         let mut faith_buildings = Vec::with_capacity(16);
         let mut valletta_faith_buildings = Vec::with_capacity(rules.buildings.len());
@@ -315,7 +312,7 @@ impl PurchaseRuleTables {
             if unit == names.settler {
                 flags |= PU_SETTLER;
             }
-            if unit == tagma || rules.unit_replacements.get_interned(unit).is_some() {
+            if is_leader_unit(unit) || rules.unit_replacements.get_interned(unit).is_some() {
                 flags |= PU_HAS_REPLACEMENT_OR_TAGMA;
             }
             if is_sea {
@@ -1040,7 +1037,7 @@ impl Game {
         cid: u32,
     ) -> (Vec<Action>, Vec<Action>) {
         let prefilter = self.purchase_prefilter(pid);
-        self.legal_purchase_actions_for_city_with_price_memo(pid, cid, true, &prefilter)
+        self.legal_purchase_actions_for_city_with_price_memo(pid, cid, true, true, &prefilter)
     }
 
     fn purchase_prefilter(&self, pid: usize) -> PurchasePrefilter<'_> {
@@ -1181,14 +1178,12 @@ impl Game {
         let mut unit_repl_overflow: Vec<(Name, Name)> = Vec::new();
         let borrowed_unit_repl: &[(Name, Name)] =
             if fast_unit_production_gate && !minor_or_barb && uses_civ6 {
-                let non_basil_byz = p.civ == "Byzantium" && !self.byzantium_uses_basil_kit(pid);
+                let withheld = self.withheld_leader_unit(pid);
                 let raw = rt
                     .civ_unit_replacements
                     .get(p.civ.as_str())
                     .map_or(&[][..], |slice| slice.as_ref());
-                if !non_basil_byz {
-                    raw
-                } else {
+                if let Some((kept, unique)) = withheld {
                     let mut push_pair = |from: Name, to: Name| {
                         if !unit_repl_overflow.is_empty() {
                             unit_repl_overflow.push((from, to));
@@ -1200,9 +1195,9 @@ impl Game {
                             unit_repl_overflow.push((from, to));
                         }
                     };
-                    push_pair(names.tagma, names.knight);
+                    push_pair(unique, kept);
                     for &(base, cand) in raw {
-                        if base != names.knight {
+                        if base != kept {
                             push_pair(base, cand);
                         }
                     }
@@ -1211,6 +1206,8 @@ impl Game {
                     } else {
                         unit_repl_overflow.as_slice()
                     }
+                } else {
+                    raw
                 }
             } else {
                 &[]
@@ -1362,7 +1359,10 @@ impl Game {
                                 };
                                 if target_unlocked
                                     && row.upgrade_target_resource.is_none_or(|resource| {
-                                        self.strategic_stockpile(pid, resource) > 0.0
+                                        self.stock_pays_full_price(
+                                            self.strategic_stockpile(pid, resource),
+                                            target,
+                                        )
                                     })
                                 {
                                     continue;
@@ -1377,7 +1377,10 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.strategic_stockpile(pid, resource) > 0.0
+                                    self.stock_pays_full_price(
+                                        self.strategic_stockpile(pid, resource),
+                                        target,
+                                    )
                                 })
                             {
                                 continue;
@@ -1734,6 +1737,7 @@ impl Game {
         pid: usize,
         cid: u32,
         cache_unit_prices: bool,
+        with_empire_block: bool,
         prefilter: &PurchasePrefilter<'_>,
     ) -> (Vec<Action>, Vec<Action>) {
         let names = PurchaseNames::get();
@@ -2178,7 +2182,7 @@ impl Game {
         }
 
         let mut empire = Vec::new();
-        if !p.is_minor {
+        if with_empire_block && !p.is_minor {
             if host_menu || has_city_religion {
                 let ctx = unit_purchase_ctx
                     .as_ref()
@@ -2520,6 +2524,7 @@ impl Game {
                 pid,
                 cid,
                 cache_unit_prices,
+                true,
                 &prefilter,
             );
             actions.append(&mut purchases);
@@ -2683,17 +2688,12 @@ impl Game {
             }
         }
         let want_purchases = families.has(ActionFamilies::PURCHASES);
-        let purchasable_units: Vec<Name> = if want_purchases {
-            self.rules.units.keys().cloned().collect()
-        } else {
-            Vec::new()
-        };
         let purchase_city_ids = if want_purchases {
             self.player_city_ids(pid)
         } else {
             Vec::new()
         };
-        self.push_city_purchase_actions(pid, p, purchase_city_ids, purchasable_units, &mut acts);
+        self.push_city_purchase_actions(pid, purchase_city_ids, &mut acts);
         if want_core {
             self.push_core_actions(pid, p, &current_visibility, &visibility_viewers, &mut acts);
         }
@@ -2998,14 +2998,19 @@ impl Game {
         }
     }
 
-    /// What each of `pid`'s cities could buy: plots, producible items, the
-    /// districts a governor opens to Gold or Faith, and units.
+    /// What each of `pid`'s cities could build and buy: plots, producible
+    /// items with the buildings Gold buys beside them, the districts a governor
+    /// opens to Gold or Faith, and units.
+    ///
+    /// The purchases are the purchase menu's, in its order. They were priced
+    /// here one unit, size and currency at a time, each asking again what the
+    /// menu works out once for the empire and once for the city; a player's
+    /// every order is answered with this list, and that was a fifth of it
+    /// (docs/SIMULATOR_PERFORMANCE.md, 2026-12-23).
     fn push_city_purchase_actions(
         &self,
         pid: usize,
-        p: &Player,
         purchase_city_ids: Vec<u32>,
-        purchasable_units: Vec<Name>,
         acts: &mut Vec<Action>,
     ) {
         if purchase_city_ids.is_empty() {
@@ -3013,101 +3018,32 @@ impl Game {
         }
         let prefilter = self.purchase_prefilter(pid);
         for cid in purchase_city_ids {
-            self.push_legal_plot_purchases_with(pid, cid, &prefilter, acts);
-            let producible = self.producible_items(pid, cid);
-            for item in &producible {
-                acts.push(Action::Produce {
-                    city: cid,
-                    item: item.clone(),
+            // One enumeration asks each price once, so there is nothing to
+            // remember, and `push_empire_actions` lists the EMPIRE block.
+            let (menu, _) = self.legal_purchase_actions_for_city_with_price_memo(
+                pid, cid, false, false, &prefilter,
+            );
+            let mut menu = menu.into_iter().peekable();
+            while let Some(plot) = menu.next_if(|act| matches!(act, Action::BuyPlot { .. })) {
+                acts.push(plot);
+            }
+            let mut for_gold = Vec::new();
+            while let Some(act) = menu.next_if(|act| matches!(act, Action::BuyBuilding { .. })) {
+                for_gold.push(act);
+            }
+            for item in self.producible_items(pid, cid) {
+                let bought = for_gold.iter().position(|act| match (act, &item) {
+                    (Action::BuyBuilding { building, .. }, Item::Building { building: made }) => {
+                        building == made
+                    }
+                    _ => false,
                 });
-                if let Item::Building { building } = item {
-                    if self
-                        .building_gold_purchase_cost(pid, cid, building)
-                        .is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-                        && !self.purchase_is_blocked(cid, item)
-                    {
-                        acts.push(Action::BuyBuilding {
-                            city: cid,
-                            building: *building,
-                            currency: "gold".to_string(),
-                        });
-                    }
+                acts.push(Action::Produce { city: cid, item });
+                if let Some(at) = bought {
+                    acts.push(for_gold.swap_remove(at));
                 }
             }
-            let faith_districts =
-                self.governor_effect(pid, cid, crate::name!("faith_purchase_districts")) > 0.0;
-            let gold_districts =
-                self.governor_effect(pid, cid, crate::name!("gold_purchase_districts")) > 0.0;
-            if faith_districts || gold_districts {
-                for item in &producible {
-                    if let Item::District { district, pos } = item {
-                        if self.map.tiles[pos].district_foundation.is_some() {
-                            continue;
-                        }
-                        if self.purchase_is_blocked(cid, item) {
-                            continue;
-                        }
-                        let modelled = self
-                            .game_speed
-                            .scale(self.district_cost_for_placement(pid, district, true))
-                            * 4.0;
-                        // The host's purchase menu prices a district too, when present.
-                        let priced =
-                            |currency: &str| match self.host_purchase_price(cid, item, currency) {
-                                Some(host) => host,
-                                None => Some(modelled),
-                            };
-                        if faith_districts
-                            && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
-                        {
-                            acts.push(Action::BuyDistrict {
-                                city: cid,
-                                district: *district,
-                                pos: *pos,
-                                currency: "faith".to_string(),
-                            });
-                        }
-                        if gold_districts
-                            && priced("gold").is_some_and(|cost| p.gold + f64::EPSILON >= cost)
-                        {
-                            acts.push(Action::BuyDistrict {
-                                city: cid,
-                                district: *district,
-                                pos: *pos,
-                                currency: "gold".to_string(),
-                            });
-                        }
-                    }
-                }
-            }
-            for unit in &purchasable_units {
-                for formation in 0..=2 {
-                    let item = if formation == 0 {
-                        Item::Unit { unit: *unit }
-                    } else {
-                        Item::Formation {
-                            unit: *unit,
-                            formation,
-                        }
-                    };
-                    if self.purchase_is_blocked(cid, &item) {
-                        continue;
-                    }
-                    for (currency, bank) in [("gold", p.gold), ("faith", p.faith)] {
-                        if self
-                            .unit_purchase_cost_for_formation(pid, cid, unit, formation, currency)
-                            .is_some_and(|cost| bank + f64::EPSILON >= cost)
-                        {
-                            acts.push(Action::Buy {
-                                city: cid,
-                                unit: *unit,
-                                formation,
-                                currency: currency.to_string(),
-                            });
-                        }
-                    }
-                }
-            }
+            acts.extend(menu);
         }
     }
 
@@ -3732,15 +3668,9 @@ impl Game {
                             alliance: None,
                         });
                     }
-                    if p.civics.contains(&crate::name!("civil_service"))
-                        && o.civics.contains(&crate::name!("civil_service"))
-                        && !self.are_allied(pid, o.id)
-                    {
+                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research"
-                                && (self.tree_effect(pid, "research_agreements") <= 0.0
-                                    || self.tree_effect(o.id, "research_agreements") <= 0.0)
-                            {
+                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
                                 continue;
                             }
                             acts.push(Action::ProposeDeal {
@@ -3935,6 +3865,9 @@ impl Game {
     pub fn quick_deals(&self, viewer: usize) -> Vec<QuickDeal> {
         if viewer >= self.players.len() || !self.players[viewer].alive {
             return Vec::new();
+        }
+        if let Some(quotes) = self.standing_deal_quotes(viewer) {
+            return quotes;
         }
         let partners: Vec<usize> = self
             .players

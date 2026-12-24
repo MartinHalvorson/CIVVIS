@@ -248,7 +248,7 @@ enum RaiderReach {
     /// Exact reach list (`threat_reach_arc` or fallback projection). Always
     /// sorted and deduplicated when longer than 16 entries.
     Exact(Arc<[Pos]>),
-    /// Geometric disk on a non-sphere, non-Mobius map with canonical origin:
+    /// Geometric disk on a non-sphere map with canonical origin:
     /// exact equivalent of `g.wdisk(pos, radius)` filtered by `is_water == sea`.
     Projected { radius: i32 },
 }
@@ -259,7 +259,7 @@ struct Raider {
     sea: bool,
     newly_hidden: bool,
     reach: RaiderReach,
-    /// Optional geometric land-only capture floor on a non-sphere, non-Mobius
+    /// Optional geometric land-only capture floor on a non-sphere
     /// map with canonical origin: exact equivalent of unioning
     /// `g.wdisk(pos, radius)` filtered by `!is_water`.
     land_floor_radius: Option<i32>,

@@ -53,6 +53,13 @@ played with that and without it (`gene_screen --no-host-join`) say how much is
 its doing. `--votes` counts the two logs into `data/interpretability/
 congress_votes.json`; play them again when the Congress changes.
 
+Why games with Diplomatic off turned from Science to Culture: since
+`CULTURE_SINCE` (#8827) a seat with no victory to play for, none assigned or
+its own switched off, opens on Culture at a table of five or more with no
+difficulty bonus, as self-play's is. The seats say so themselves: Culture went
+from none of their wins to seven in ten between two batches, they won as many
+games as before, and the seats with a victory of their own went on as they were.
+
 How a seat's trace becomes turns: a trace holds a point whenever the plan
 changes and at least every 17 turns, so a seat is in a point's posture from
 that turn until its next point. A seat is counted from its first point to the
@@ -97,6 +104,9 @@ PLANS = pathlib.Path("data/interpretability/self_play_plans.json")
 VOTES = pathlib.Path("data/interpretability/congress_votes.json")
 #: The day every self-play seat's votes began to move onto the winning side.
 VOTES_SINCE = "2026-12-15"
+#: When the first batch began whose free seats open on Culture with Diplomatic
+#: off, UTC (#8827).
+CULTURE_SINCE = "2026-12-23 20:23"
 #: The published reports of the batches, which split a batch's wins by the
 #: victories its games allowed.
 REPORTS = pathlib.Path("docs/gene_screens")
@@ -772,6 +782,8 @@ def plans(source: pathlib.Path) -> dict | None:
         why = votes(source, taken["began"])
         if why:
             out["votes"] = why
+        if str(taken["batch"]) >= re.sub("[-:]", "", CULTURE_SINCE).replace(" ", "T"):
+            out["culture_since"] = CULTURE_SINCE[:10]
         before = compared(taken.get("history"), taken["began"])
         if before:
             out["before"] = {**{key: before[key] for key in ("batch", "began", "commit", "games")},
@@ -797,8 +809,13 @@ def interpretability(source: pathlib.Path) -> dict | None:
             # were told to depend on them on 2026-12-23, four of them at odds
             # chance would beat among so many.
             bar = clear_of_chance(len(out["genes"]["rows"]) * math.comb(len(split["masks"]), 2))
-            out["genes"]["rows"], priced = depending(out["genes"]["rows"], split.pop("rules"), bar)
-            out["genes"]["apart"] = {**split, "priced": priced, "bar": bar}
+            rules = split.pop("rules")
+            out["genes"]["rows"], priced = depending(out["genes"]["rows"], rules, bar)
+            # The worths of the rest, a place a row (`None` where the row holds
+            # its own or was not priced), so the page can rank every rule by
+            # the games of one set of victories alone.
+            each = [None if len(row) > 7 else rules.get(row[0]) for row in out["genes"]["rows"]]
+            out["genes"]["apart"] = {**split, "priced": priced, "bar": bar, "each": each}
     return out if any(out.values()) else None
 
 

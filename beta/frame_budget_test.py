@@ -1950,7 +1950,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const planetMiniCellIndex = () => idx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
             "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
-            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {}, drawMiniFallout = () => {};\n"
             "const PLANET = {cells: new Map()}, anim = {blasts: []};\n"
             "let state = {view_player: null, cities: []}, TMAP = new Map([['0,0', {pos:[0,0], c:'#5e9440', owner:null}]]);\n"
             "let PLANET_MINI_BG = null;\n"
@@ -2556,7 +2556,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "console.log(JSON.stringify({cellsReused, allocs1, allocs2, keysFrame2, poolsDistinct, leanAt100ms, leanAt260ms, fullAt50ms, clearedOnLeave}));\n"
         )
         self.assertTrue(mobius_out["cellsReused"])
-        self.assertEqual(mobius_out["allocs1"], 3)
+        # One for each place on the band, seen ground or blank.
+        self.assertEqual(mobius_out["allocs1"], 60)
         self.assertEqual(mobius_out["allocs2"], 0)
         self.assertEqual(mobius_out["keysFrame2"], 0)
         self.assertTrue(mobius_out["poolsDistinct"])
@@ -2925,8 +2926,6 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "  get(k) { tmapGets++; return rawMap.get(k); },\n"
             "  has(k) { tmapHas++; return rawMap.has(k); } };\n"
             "const nbrTile = (p, d) => { nbrCalls++; return rawMap.get((p[0]+d[0]) + ',' + (p[1]+d[1])); };\n"
-            "let MOBIUS_H = 0, fallbackCalls = 0;\n"
-            "const mobiusSheetTiles = t => { fallbackCalls++; return t; };\n"
             "let state = { map: { width: W, height: H, tiles } };\n"
             "let fillColors = [], appends = 0;\n"
             "const appendHexPath = () => { appends++; };\n"
@@ -2960,20 +2959,19 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             + function("app.js", "hiddenMapViewport") + "\n}\n"
             "const hvFull = hiddenMapViewport(halfW, topY, botY);\n"
             "const fullSkipOk = hvFull.cells.length === 0 && hvFull.monsterCells.length === 0 && cellAtCalls === 0;\n"
-            "console.log(JSON.stringify({exactMatch, count: sKeys.length, probes, fallbackCalls,\n"
+            "console.log(JSON.stringify({exactMatch, count: sKeys.length, probes,\n"
             "  terrainFills, specFogFills, specNbrs, partialFogColors, partialFogFills, fullSkipOk}));\n"
         )
         self.assertTrue(out["exactMatch"])
         self.assertGreater(out["count"], 20)
         self.assertLess(out["probes"], 450)  # << 960 total tiles even rotated & tilted!
-        self.assertEqual(out["fallbackCalls"], 0)
         self.assertLessEqual(out["terrainFills"], 6)
         self.assertEqual((out["specFogFills"], out["specNbrs"]), (0, 0))
         self.assertEqual(out["partialFogColors"], ["rgba(6,9,15,0.26)", "rgba(6,9,15,0.45)"])
         self.assertLessEqual(out["partialFogFills"], 4)
         self.assertTrue(out["fullSkipOk"])
         ground = function("app.js", "drawFlatGround")
-        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY,", ground)
+        self.assertIn("collectFlatOnscreenTiles(halfW, topY, botY)", ground)
         self.assertIn("drawFlatTerrainBatch(onscreen)", ground)
         self.assertIn("drawFlatFogBatch(onscreen, visSet)", function("app_setup.js", "drawFlatVeil"))
 
@@ -2993,7 +2991,7 @@ const sheet = name => {
 const document = {createElement: () => sheet("sheet" + ++made)};
 const cv = sheet("page"); cv.width = 900; cv.height = 400; let cx = cv.getContext("2d");
 let MAPW = 900, MAPH = 400, mapLens = "", drawCost = 80, gpuNeedsSettledPaint = false, globe = false;
-let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}};
+let state = {turn: 1, map: {tiles: [{fallout_until: 9}]}}, falloutHeld = new Set();
 const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, COSR = 1, SINR = 0;
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
@@ -3264,7 +3262,7 @@ console.log(JSON.stringify(out));
 class TheTileOverAnEdge(unittest.TestCase):
     def test_the_grid_finds_the_tile_the_key_finds_in_every_kind_of_world(self):
         said = node("""
-let MOBIUS_H = 0, MOBIUS_W = 0, state = null, TMAP = new Map(), indexedTiles = null, planet = false;
+let state = null, TMAP = new Map(), indexedTiles = null, planet = false;
 let FLAT_MAP_WRAP_X = true, FLAT_MAP_WRAP_Y = false;
 const planetMap = () => planet, key = p => p[0] + "," + p[1];
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
