@@ -1520,6 +1520,60 @@ class AWatchedResultReadsTwoLinesThenTheFinalStandings(unittest.TestCase):
         self.assertNotIn("Played by", self.app)
         self.assertNotIn("winner-player", self.app)
 
+    def test_always_on_stands_right_of_one_more_turn_and_starts_off(self):
+        """Operator, 2026-12-24: "lets add a "Always on" checkbox to the right
+        of one more turn", "default off but can be turned on"."""
+        self.assertIn("One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`\n", self.app)
+        standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        block = standings[standings.index("const ALWAYS_PLAY_ON_KEY = "):standings.index("// The figures of the standings the table carries")]
+        script = r"""
+const kept = new Map(), sent = [];
+const localStorage = {getItem: key => kept.get(key) ?? null, setItem: (key, value) => kept.set(key, value), removeItem: key => kept.delete(key)};
+let box = null, painted = 0, answer = async () => ({});
+const document = {getElementById: id => id === "always-one-more-turn" ? box : null};
+const paintExhibitionCountdown = () => { painted++; };
+const fetchJSON = (path, options) => { sent.push([path, JSON.parse(options.body)]); return answer(); };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const page = () => new Function("localStorage", "document", "paintExhibitionCountdown", "fetchJSON",
+  __BLOCK__ + "; return {playsOnByItself, alwaysPlayOnMarkup, chooseAlwaysPlayOn, syncAlwaysPlayOn, on: () => alwaysPlayOn};")(
+  localStorage, document, paintExhibitionCountdown, fetchJSON);
+const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({always_play_on: on, server_instance: server});
+(async () => {
+  let p = page();
+  check(!p.on() && !p.playsOnByItself(won), "it starts off");
+  check(p.alwaysPlayOnMarkup().includes(">Always on</label>") && !p.alwaysPlayOnMarkup().includes(" checked"), "and its box is empty");
+  p.syncAlwaysPlayOn(says(false));
+  check(sent.length === 0, "a visitor who never ticked it says nothing");
+  // Ticked: kept in this browser, told to the server, and the count's words change at once.
+  let told; answer = () => new Promise(done => { told = done; });
+  const telling = p.chooseAlwaysPlayOn(true);
+  check(p.playsOnByItself(won) && painted === 1 && kept.get("civvis-always-one-more-turn") === "1", "ticked");
+  check(JSON.stringify(sent) === '[["/pace",{"always_play_on":true}]]', JSON.stringify(sent));
+  p.syncAlwaysPlayOn(says(false));
+  check(p.on(), "an answer that left before the server heard does not untick it");
+  told({}); await telling; answer = async () => ({});
+  check(!p.playsOnByItself({winner: null, last_civ_standing: null}), "a world still in play is not a result");
+  check(!p.playsOnByItself({winner: 1, last_civ_standing: 1}), "the last civilization has no further turn");
+  // The next visit opens with it on, and tells a server that has not heard, once.
+  p = page(); sent.length = 0;
+  check(p.on() && p.alwaysPlayOnMarkup().includes(" checked"), "it is kept");
+  p.syncAlwaysPlayOn(says(false)); await null; await null;
+  check(sent.length === 1 && p.on(), "a fresh server is told");
+  // After that the server is what is shown: somebody else watching it turned it off.
+  box = {checked: true}; await new Promise(done => setTimeout(done));
+  p.syncAlwaysPlayOn(says(false));
+  check(!p.on() && box.checked === false && sent.length === 1, "the server's setting is the one shown");
+  p.syncAlwaysPlayOn({server_instance: 1});
+  check(!p.on(), "a state that does not say changes nothing");
+  await p.chooseAlwaysPlayOn(false);
+  check(!kept.has("civvis-always-one-more-turn") && !page().on(), "unticked, it is off for the next visit too");
+})().catch(error => { console.error(error); process.exit(1); });
+""".replace("__BLOCK__", json.dumps(block))
+        run = subprocess.run(["node", "-e", script], capture_output=True, text=True, timeout=30)
+        self.assertEqual(run.returncode, 0, run.stderr)
+        # The count says what it ends in.
+        self.assertIn('words = playsOn ? "One more turn in" : "Next game in";', self.app)
+
     def test_the_line_and_the_band(self):
         # The turn and the time are a line of their own over the winner.
         self.assertIn("  .winner-title .winner-turn { display: block;", self.page)
@@ -3320,6 +3374,7 @@ class MaxSpeedReadsInTurnsOrSeconds(unittest.TestCase):
         opening = (cut(shim, "  const WATCH_PACE_KEY", "\n")
                    + cut(shim, "  const WATCH_PACES_MS", "\n") + cut(shim, "  const PUBLISHED_SITE_PACE_MS", "\n")
                    + cut(shim, "  const FINALE_KEY", "\n") + cut(shim, "  const DEFAULT_FINALE_MS", "\n")
+                   + cut(shim, "  const ALWAYS_PLAY_ON_KEY", "\n")
                    + cut(shim, "  function openingSettings() {", "\n  }\n"))
         script = r"""
 const offered = JSON.parse(process.argv[1]);
