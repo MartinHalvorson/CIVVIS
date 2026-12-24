@@ -463,9 +463,7 @@ fn commitment_census() {
         });
         game.set_fog_memory(false);
         game.set_war_ledger(false);
-        let major = |game: &Game, pid: usize| {
-            !game.players[pid].is_minor && !game.players[pid].is_barbarian
-        };
+        let major = |game: &Game, pid: usize| game.players[pid].is_major();
         let mut ais: Vec<AdvancedAi> = (0..game.players.len())
             .map(|pid| {
                 let mut ai = AdvancedAi::new();

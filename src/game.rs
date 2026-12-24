@@ -2215,6 +2215,8 @@ struct RegionalSlot {
     /// What Great People added to it, on top of the ruleset's own amounts.
     production: f64,
     amenity: f64,
+    /// James Watt's 2 on a Factory. Only the city that has it is paid them.
+    at_home: f64,
 }
 
 /// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`
@@ -7959,12 +7961,22 @@ pub struct DiplomaticIncident {
     pub requestable_at: u32,
 }
 
+fn is_zero_f64(value: &f64) -> bool {
+    *value == 0.0
+}
+
 #[derive(Clone, Serialize, Deserialize, PartialEq, Debug)]
 pub struct DiplomaticDeal {
     pub id: u32,
     pub from: usize,
     pub to: usize,
     pub give_gold: f64,
+    /// Recurring Gold per turn paid by `from` to `to` for the shipped
+    /// 30-turn deal duration (`Base/Assets/UI/DiplomacyDealView.lua:84,940-944`,
+    /// `DLC/Expansion2/UI/Replacements/DiplomacyDealView.lua:65,936-940`),
+    /// scaled by game speed (`STANDARD_DEAL_TURNS`).
+    #[serde(default, skip_serializing_if = "is_zero_f64")]
+    pub give_gpt: f64,
     pub request_gold: f64,
     pub open_borders: bool,
     pub friendship: bool,
@@ -10176,6 +10188,8 @@ pub enum Action {
         player: usize,
         #[serde(default)]
         give_gold: f64,
+        #[serde(default, skip_serializing_if = "is_zero_f64")]
+        give_gpt: f64,
         #[serde(default)]
         request_gold: f64,
         #[serde(default)]
@@ -12814,7 +12828,7 @@ impl From<GameSer> for Game {
         let seated_identities: Vec<String> = s
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.civ.clone())
             .collect();
         let mut rules = Rules::for_game(s.seed, s.future_tree_layout.as_ref(), s.future_era);
@@ -14556,9 +14570,7 @@ impl Game {
             && self.players.iter().any(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && !self.same_team(pid, other.id)
                     && other.dvp >= points
                     && other.dvp > self.players[pid].dvp
@@ -14604,7 +14616,7 @@ impl Game {
     fn calibrated_rival_seat(&self, pid: usize) -> bool {
         self.players
             .get(pid)
-            .is_some_and(|player| !player.is_minor && !player.is_barbarian && !player.is_free_city)
+            .is_some_and(|player| player.is_major())
             && !self.is_handicap_exempt(pid)
             && !self.is_human_seat(pid)
     }
@@ -14836,7 +14848,7 @@ impl Game {
     /// The historical agenda this civilization's leader follows, if any.
     pub fn agenda_of(&self, pid: usize) -> Option<&AgendaSpec> {
         let player = self.players.get(pid)?;
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         let civ = self.rules.civs.get(player.civ.as_str())?;
@@ -14884,7 +14896,7 @@ impl Game {
         if self
             .players
             .get(subject)
-            .is_none_or(|player| player.is_minor || player.is_barbarian || !player.alive)
+            .is_none_or(|player| !player.is_major() || !player.alive)
         {
             return 0.0;
         }
@@ -14905,12 +14917,7 @@ impl Game {
                 let peers: Vec<f64> = self
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                            && player.id != subject
-                    })
+                    .filter(|player| player.alive && player.is_major() && player.id != subject)
                     .map(|player| read(player.id, other))
                     .collect();
                 if peers.is_empty() {
@@ -15014,7 +15021,7 @@ impl Game {
         let majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         // Comparative agendas read the same empire metric for every
@@ -15124,7 +15131,7 @@ impl Game {
         if self
             .players
             .get(pid)
-            .is_none_or(|player| player.is_minor || player.is_barbarian)
+            .is_none_or(|player| !player.is_major())
         {
             return;
         }
@@ -15524,7 +15531,7 @@ impl Game {
         };
         self.players
             .iter()
-            .filter(|member| !member.is_minor && !member.is_barbarian && member.team == Some(team))
+            .filter(|member| member.is_major() && member.team == Some(team))
             .map(|member| member.id)
             .collect()
     }
@@ -15981,9 +15988,7 @@ impl Game {
     fn build_player_fast_entry(&self, pid: usize, epoch: u64) -> PlayerFastEntry {
         let player = &self.players[pid];
         let civ_idx = self.rules.civs.position_str(player.civ.as_str());
-        let uses_civ6 = !player.is_minor
-            && !player.is_barbarian
-            && leader_roster::uses_civ6_mechanics(&player.civ);
+        let uses_civ6 = player.is_major() && leader_roster::uses_civ6_mechanics(&player.civ);
         let pantheon_idx = player
             .pantheon
             .as_deref()
@@ -16026,9 +16031,7 @@ impl Game {
             entry.is_minor = player.is_minor;
             entry.is_barbarian = player.is_barbarian;
             entry.civ_idx = self.rules.civs.position_str(player.civ.as_str());
-            entry.uses_civ6 = !player.is_minor
-                && !player.is_barbarian
-                && leader_roster::uses_civ6_mechanics(&player.civ);
+            entry.uses_civ6 = player.is_major() && leader_roster::uses_civ6_mechanics(&player.civ);
         }
         if entry.pantheon != player.pantheon {
             entry.pantheon.clone_from(&player.pantheon);
@@ -16597,8 +16600,7 @@ impl Game {
 
     fn do_choose_secret_society(&mut self, pid: usize, society: &str) -> Result<(), String> {
         if !self.game_mode("secret_societies")
-            || self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+            || !self.players[pid].is_major()
             || self.players[pid].secret_society.is_some()
             || !self.players[pid]
                 .civics
@@ -16959,8 +16961,7 @@ impl Game {
                     .iter()
                     .filter(|other| {
                         other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
+                            && other.is_major()
                             && other.id != p
                             && !self.same_team(p, other.id)
                     })
@@ -16996,7 +16997,7 @@ impl Game {
             let rivals: Vec<usize> = self
                 .players
                 .iter()
-                .filter(|o| o.alive && !o.is_minor && !o.is_barbarian && o.id != p)
+                .filter(|o| o.alive && o.is_major() && o.id != p)
                 .map(|o| o.id)
                 .collect();
             // Nobody left to convert is a conquest, not a conversion: an empty
@@ -17643,8 +17644,8 @@ impl Game {
             // opponent (Expansion2_UnitPromotions.xml). Ground melee,
             // ranged and city shots use this defensive value; air strikes
             // against GDRs use their dedicated Anti-Air Strength instead.
-            if u.kind == dnames.gdr {
-                s += self.tree_effect(u.owner, dnames.gdr_armor);
+            if u.kind == dnames.gdr && self.unit_modifier_grants_promotion(u, "gdr_armor_upgrade") {
+                s += self.tree_effect(u.owner, dnames.gdr_armor).max(10.0);
             }
             s += self.ground_strength(u, u.pos);
             // `ADJUST_PER_LUXURY_ATTACK_MODIFIER`: Montezuma's is for attacks.
@@ -18978,15 +18979,15 @@ impl Game {
         while self.congress.is_none() && !self.pending_emergencies.is_empty() {
             let mut proposal = self.pending_emergencies[0].clone();
             proposal.eligible.retain(|player| {
-                self.players.get(*player).is_some_and(|candidate| {
-                    candidate.alive && !candidate.is_minor && !candidate.is_barbarian
-                })
+                self.players
+                    .get(*player)
+                    .is_some_and(|candidate| candidate.alive && candidate.is_major())
             });
             let valid = !proposal.eligible.is_empty()
                 && self
                     .players
                     .get(proposal.target)
-                    .is_some_and(|target| target.alive && !target.is_minor && !target.is_barbarian)
+                    .is_some_and(|target| target.alive && target.is_major())
                 && self
                     .cities
                     .get(&proposal.city)
@@ -19018,8 +19019,7 @@ impl Game {
     fn request_city_capture_emergency(&mut self, target: usize, city: u32, defeated: usize) {
         if self.is_arena()
             || self.world_era < 2
-            || self.players[target].is_minor
-            || self.players[target].is_barbarian
+            || !self.players[target].is_major()
             || self
                 .pending_emergencies
                 .iter()
@@ -19037,7 +19037,7 @@ impl Game {
             let leading_score = self
                 .players
                 .iter()
-                .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .filter(|player| player.alive && player.is_major())
                 .map(|player| self.score(player.id))
                 .max();
             if leading_score != Some(self.score(target)) {
@@ -19051,8 +19051,7 @@ impl Game {
             .filter(|player| {
                 player.id != target
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && !self.are_friends(player.id, target)
                     && !self.are_allied(player.id, target)
             })
@@ -19191,7 +19190,7 @@ impl Game {
     /// `_FIRST_IN_WORLD` variant. The four thresholds are the ones the shipped
     /// moment descriptions name.
     fn note_city_size_moment(&mut self, pid: usize, pop: i64) {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let Some(size) = [
@@ -19251,7 +19250,7 @@ impl Game {
     /// Philosophy opens tier 1, Divine Right / Exploration / Reformed Church
     /// tier 2, the Modern trio tier 3, and the Information trio tier 4.
     fn note_government_tier_moment(&mut self, pid: usize, government: &str) {
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let tier = match government {
@@ -19298,7 +19297,7 @@ impl Game {
         // Only a major banks Era Score, and only a major may hold the
         // first-in-world claim — otherwise a city-state researching ahead
         // silently downgrades every major's moment from +2 to +1.
-        if self.players[pid].is_minor || self.players[pid].is_barbarian {
+        if !self.players[pid].is_major() {
             return;
         }
         let era = if technology {
@@ -19713,8 +19712,7 @@ impl Game {
                 target.id != pid
                     && !self.same_team(pid, target.id)
                     && target.alive
-                    && !target.is_minor
-                    && !target.is_barbarian
+                    && target.is_major()
                     && self.has_met(pid, target.id)
             })
             .map(|target| {
@@ -19844,7 +19842,7 @@ impl Game {
                     let mut best_pid = 0;
                     let mut seen_teams = BTreeSet::new();
                     for pl in &self.players {
-                        if pl.alive && !pl.is_minor && !pl.is_barbarian {
+                        if pl.alive && pl.is_major() {
                             if pl.team.is_some_and(|team| !seen_teams.insert(team)) {
                                 continue;
                             }
@@ -19887,7 +19885,7 @@ impl Game {
                         let most_banked = self
                             .players
                             .iter()
-                            .filter(|pl| pl.alive && !pl.is_minor && !pl.is_barbarian)
+                            .filter(|pl| pl.alive && pl.is_major())
                             .max_by_key(|pl| {
                                 (
                                     self.victories_won.get(&pl.id).map_or(0, BTreeSet::len),
@@ -19985,7 +19983,7 @@ impl Game {
             if self.players[pid].is_barbarian && !self.players[pid].is_free_city {
                 bump(&mut self.players[victim.owner], "lost_to_barbarians");
             }
-        } else if !self.players[pid].is_barbarian && !self.players[pid].is_minor {
+        } else if self.players[pid].is_major() {
             // Speculative search branches (`visibility_suppressed == true`) skip
             // pure telemetry counters so hypothetical kills do not trigger
             // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
@@ -20035,8 +20033,7 @@ impl Game {
         if self.players[victim.owner].is_barbarian {
             let need_barbs = !self.visibility_suppressed || {
                 let t = crate::name!("bronze_working");
-                !self.players[pid].is_barbarian
-                    && !self.players[pid].is_minor
+                self.players[pid].is_major()
                     && !self.players[pid].techs.contains(&t)
                     && !self.players[pid].boosted_techs.contains(&t)
             };

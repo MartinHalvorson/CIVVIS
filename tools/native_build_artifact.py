@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
 import json
 import os
 from pathlib import Path
@@ -12,6 +11,8 @@ import re
 import shutil
 import struct
 import subprocess
+
+from _common import sha256_file
 
 FAST_PROFILE = {"CARGO_PROFILE_RELEASE_CODEGEN_UNITS": "16",
                 "CARGO_PROFILE_RELEASE_LTO": "false", "CARGO_INCREMENTAL": "1"}
@@ -24,14 +25,6 @@ def arm64_executable(path: Path) -> bool:
     return len(header) == 8 and struct.unpack("<II", header) == (0xfeedfacf, 0x0100000c)
 
 
-def digest(path: Path) -> str:
-    with path.open("rb") as stream:
-        value = hashlib.sha256()
-        for block in iter(lambda: stream.read(1024 * 1024), b""):
-            value.update(block)
-    return value.hexdigest()
-
-
 def source_manifest(repo: Path, expected: str) -> dict:
     if re.fullmatch(r"[0-9a-f]{40}", expected) is None:
         raise ValueError("source SHA must be exactly forty lowercase hexadecimal characters")
@@ -42,7 +35,7 @@ def source_manifest(repo: Path, expected: str) -> dict:
     if dirty:
         raise ValueError("source checkout is dirty")
     paths = subprocess.check_output(["git", "-C", str(repo), "ls-files", "-z"]).decode().split("\0")
-    return {"sha": head, "files": {p: digest(repo / p) for p in paths if p}}
+    return {"sha": head, "files": {p: sha256_file(repo / p) for p in paths if p}}
 
 
 def selection(text: str) -> list[tuple[str, str]]:
@@ -76,7 +69,7 @@ def verify(repo: Path, artifact: Path, expected: str, tests: str = "", toolchain
     if set(binaries) != {"civvis", "civvis_orders"}:
         raise ValueError("receipt must cover both native executables")
     for name, sha in binaries.items():
-        if digest(artifact / name) != sha:
+        if sha256_file(artifact / name) != sha:
             raise ValueError(f"binary checksum differs: {name}")
         if not arm64_executable(artifact / name):
             raise ValueError(f"binary is not an arm64 Mach-O executable: {name}")
@@ -162,7 +155,7 @@ def build(repo: Path, out: Path, expected: str, tests: str, toolchain: str = "")
             if arch != "arm64":
                 raise ValueError(f"unexpected executable architecture: {name}: {arch}")
             shutil.copy2(binary, out / name)
-            receipt["binaries"][name] = digest(out / name)
+            receipt["binaries"][name] = sha256_file(out / name)
         run([str(out / "civvis"), "simulate", "--players", "4", "--width", "24",
              "--height", "16", "--turns", "20", "--seed", "1"], "smoke")
         smoke_orders(out / "civvis_orders", repo, out, env)

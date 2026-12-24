@@ -620,12 +620,7 @@ impl AdvancedAi {
             return Some("the turn limit is here");
         }
         let arriving = g.players.iter().any(|rival| {
-            if rival.id == pid
-                || !rival.alive
-                || rival.is_minor
-                || rival.is_barbarian
-                || g.same_team(pid, rival.id)
-            {
+            if rival.id == pid || !rival.alive || !rival.is_major() || g.same_team(pid, rival.id) {
                 return false;
             }
             let speed = g.exoplanet_speed(rival.id);

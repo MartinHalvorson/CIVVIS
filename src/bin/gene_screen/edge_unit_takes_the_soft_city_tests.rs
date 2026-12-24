@@ -241,9 +241,7 @@ fn progress(line: &str) {
 }
 
 fn is_major(g: &Game, pid: usize) -> bool {
-    g.players
-        .get(pid)
-        .is_some_and(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
+    g.players.get(pid).is_some_and(|p| p.is_major())
 }
 
 /// A visible Iron source inside the seat's borders or on unowned ground
@@ -309,7 +307,7 @@ fn look(g: &Game, w: &mut Watch) {
     let Some(seat) = w.seat.or_else(|| {
         g.players
             .iter()
-            .find(|p| p.civ == SEAT_CIV && !p.is_minor && !p.is_barbarian)
+            .find(|p| p.civ == SEAT_CIV && p.is_major())
             .map(|p| p.id)
     }) else {
         return;

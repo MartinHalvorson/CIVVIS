@@ -89,9 +89,7 @@ impl AdvancedAi {
             .filter(|other| {
                 other.id != pid
                     && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
+                    && other.is_major()
                     && g.has_met(pid, other.id)
                     && !g.is_at_war(pid, other.id)
                     // `deterrence-trusts-a-friend`: see
@@ -293,9 +291,7 @@ impl AdvancedAi {
                 && (g.is_at_war(pid, unit.owner)
                     || g.players.get(unit.owner).is_some_and(|other| {
                         other.alive
-                            && !other.is_minor
-                            && !other.is_barbarian
-                            && !other.is_free_city
+                            && other.is_major()
                             && g.has_met(pid, other.id)
                             && !g.are_friends(pid, other.id)
                     }))

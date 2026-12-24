@@ -928,9 +928,9 @@ impl AdvancedAi {
         let staged_conquest = objective == GrandStrategy::Conquest
             && self.plan.as_ref().is_some_and(|plan| {
                 plan.target_player.is_some_and(|target| {
-                    g.players.get(target).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    g.players
+                        .get(target)
+                        .is_some_and(|player| player.alive && player.is_major())
                 })
             });
         // Explicit domination already shares the production recovery guard.

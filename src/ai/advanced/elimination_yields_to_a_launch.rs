@@ -41,8 +41,7 @@ impl AdvancedAi {
             rival.id != pid
                 && rival.id != contender
                 && rival.alive
-                && !rival.is_minor
-                && !rival.is_barbarian
+                && rival.is_major()
                 && g.is_at_war(pid, rival.id)
                 && (rival.science_projects.contains("launch_mars_colony")
                     || rival.science_projects.contains("exoplanet_expedition")
