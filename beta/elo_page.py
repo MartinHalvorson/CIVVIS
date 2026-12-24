@@ -238,6 +238,7 @@ import json
 import math
 import os
 import pathlib
+import re
 import statistics
 import subprocess
 import sys
@@ -574,6 +575,33 @@ def online_turn(turn: object, speed: object = None) -> int | None:
     if turn < 0 or not percent:
         return None
     return max(1, int(turn * SPEED_COST_PERCENT[ONLINE] / percent + 0.5)) if turn else 0
+
+
+def level_name(level: int) -> str:
+    """Civilization VI's level as a player's name says it, `Lv 8 (Deity)`, and
+    the two steps past Deity as `Lv 9 (Deity+1)`: `strategies::level_name`."""
+    top = len(ranks.CIV6_RUNGS)
+    rung = ranks.CIV6_RUNGS[level - 1].title() if 1 <= level <= top else f"{ranks.CIV6_RUNGS[-1].title()}+{level - top}"
+    return f"Lv {level} ({rung})"
+
+
+def player_name(level: int, who: str, version: str | None = None) -> str:
+    """How every player is named (operator 2026-12-24: "lets standardize the
+    player naming format to "Lv 8 (Deity) CIVVIS HolyRoller" or "Lv 4 (Prince)
+    RHAI v5.222 Beta" or "Lv 6 (Emperor) Firaxis". like that for all players.
+    so it is easily apparent what cheat level each player gets, who made the
+    AI, and anything else relevant"): the level whose AI bonuses it gets
+    (Prince's for none), who made it and which AI it is, and its version."""
+    return " ".join(part for part in (level_name(level), who, version) if part)
+
+
+def version(at: object) -> str | None:
+    """A day as CIVVIS's version, `26-12-24`, and January 5, 2027 as `27-1-5`
+    (operator 2026-12-24: "maybe we should version civvis too ... We can just
+    use the date format. Jan can be simply 1 rather than 01"): a time, or a
+    text that begins with one. `strategies::version_date` in the viewer."""
+    day = re.match(r"(\d{4})-(\d\d)-(\d\d)", at.isoformat() if hasattr(at, "isoformat") else str(at or ""))
+    return f"{int(day[1]) % 100}-{int(day[2])}-{int(day[3])}" if day else None
 
 
 def centaur_name(person: str, turn: int | None, agent: str) -> str:
@@ -1384,9 +1412,23 @@ def verified(games: list[dict], names: dict[str, dict[str, str]] | None = None) 
         fitted = fit_verified(mine, cross_people=other_people) or {
             "levels": [], "agents": [], "boosted": [], "mods": [], "people": [], "centaurs": [], "tables": 0,
         }
+        # The newest game behind each rating: the version of CIVVIS it was
+        # last rated on, which the scoreboard names it by. A person's games
+        # place the person and move no agent, so they date none.
+        last: dict[tuple, datetime.datetime] = {}
+        for g in mine:
+            seated = [player for player, _ in table_of(g)[0]]
+            peopled = any(player[0] in ("person", "centaur") for player in seated)
+            for player in seated:
+                if player[0] == "centaur" or not peopled:
+                    last[player] = max(last.get(player, g["at"]), g["at"])
         for agent in [*fitted["agents"], *fitted["boosted"], *fitted["centaurs"]]:
             shown = (names or {}).get(agent["id"], {"name": agent["id"], "tilt": ""})
             agent["name"], agent["tilt"] = shown["name"], shown["tilt"]
+            sat = (("centaur", agent["person"], agent.get("turn"), agent["id"]) if "person" in agent
+                   else ("agent", agent["id"], int(agent.get("cheat") or 0)))
+            if sat in last:
+                agent["last"] = last[sat].strftime("%Y-%m-%d")
         for mod in fitted["mods"]:
             mod["name"] = MODS.get(mod["id"], mod["id"])
         # A standing's later choices are the same game (`official_games`).
@@ -1722,6 +1764,12 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     our agent with that level's handicap, Prince's the scale's anchor at
     1000. Mods, people and centaurs play no self-play, and keep dashes there.
 
+    A row is named in full by `player` (`player_name`), and by `version`,
+    the version of CIVVIS its figures were last rated on: under `elo` the day
+    of the newest game behind them (`last`), under `self` the day of the
+    newest self-play run. A player no figure of a play dates has none there.
+    `name` is the AI's or the person's alone, for a sentence.
+
     `None` without the reading of the verification games (no run ledger):
     Home then shows no leaderboard, rather than self-play alone."""
     if fits is None:
@@ -1729,13 +1777,24 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
     rows: dict[tuple, dict] = {}
 
     def row(key: tuple, **shown) -> dict:
-        return rows.setdefault(key, {**shown, "elo": dict.fromkeys(SCOREBOARD), "self": dict.fromkeys(SCOREBOARD)})
+        return rows.setdefault(key, {**shown, "player": whole(shown), "version": {},
+                                     "elo": dict.fromkeys(SCOREBOARD), "self": dict.fromkeys(SCOREBOARD)})
+
+    def whole(shown: dict) -> str:
+        """The row's player in full, its version aside (`player_name`)."""
+        maker = {"agent": "CIVVIS ", "person": "Human ", "centaur": "Centaur "}.get(shown["kind"], "")
+        return player_name(shown.get("level") or BASELINE_LEVEL + shown["cheat"], maker + shown["name"])
+
+    def dated(entry: dict, play: str, day: object) -> dict:
+        """The row, at the newest version of CIVVIS any of its figures in
+        `play` was rated on."""
+        known = entry["version"].get(play)
+        if version(day) and (not known or str(day)[:10] > known["at"]):
+            entry["version"][play] = {"at": str(day)[:10], "says": version(day)}
+        return entry
 
     def named(agent: str) -> dict[str, str]:
         return (names or {}).get(agent, {"name": agent, "tilt": ""})
-
-    def level_name(level: int) -> str:
-        return f"Lv {level} {ranks.CIV6_RUNGS[level - 1].title()}"
 
     def figure(rated: dict) -> dict:
         return {name: rated[name] for name in ("elo", "margin", "bound", "games", "wins")}
@@ -1744,14 +1803,14 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
         note = mod_cheat_note(mod_id, level)
         extra = {"cheat_note": note} if note else {}
         return row(("mod", mod_id, level), kind="mod", id=mod_id, level=level,
-                   name=name or MODS.get(mod_id, mod_id), note=level_name(level),
+                   name=name or MODS.get(mod_id, mod_id), note="",
                    cheat=mod_cheat(mod_id, level), **extra)
 
     for agent in names or {}:
         if agent in TESTABLE:
             row(("agent", agent, 0), kind="agent", id=agent, name=named(agent)["name"], note=named(agent)["tilt"], cheat=0)
     for level in LEVELS:
-        row(("level", level), kind="level", level=level, name="Firaxis AI", note=level_name(level),
+        row(("level", level), kind="level", level=level, name="Firaxis", note="",
             cheat=level - BASELINE_LEVEL)
     for mod in MODS_LISTED:
         for level in LEVELS:
@@ -1769,22 +1828,22 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                                  "turns": tables.get("turns")} if near else None})
         for agent in tables.get("rows") or []:
             if agent.get("kind") == "agent" and agent.get("id") in TESTABLE:
-                row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
-                    note=named(agent["id"])["tilt"], cheat=0)["self"][key] = figure(agent)
+                dated(row(("agent", agent["id"], 0), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                          note=named(agent["id"])["tilt"], cheat=0), "self", tables.get("latest_run"))["self"][key] = figure(agent)
         for stand in played.get("simulator") or []:
-            row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis AI",
-                note=level_name(stand["level"]), cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
+            row(("level", stand["level"]), kind="level", level=stand["level"], name="Firaxis",
+                note="", cheat=stand["level"] - BASELINE_LEVEL)["self"][key] = {
                     "elo": stand["elo"], "margin": stand["margin"], "bound": stand.get("bound") or "",
                     "games": None, "wins": None, "stand": stand["name"],
                     **({"baseline": True} if stand["level"] == BASELINE_LEVEL else {})}
         for level in fit.get("levels") or []:
-            row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis AI",
-                note=level_name(level["level"]), cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
+            row(("level", level["level"]), kind="level", level=level["level"], name="Firaxis",
+                note="", cheat=level["level"] - BASELINE_LEVEL)["elo"][key] = {
                     **figure(level), **({"baseline": True} if level.get("baseline") else {})}
         for agent in [*(fit.get("agents") or []), *(fit.get("boosted") or [])]:
             cheat = int(agent.get("cheat") or 0)
-            row(("agent", agent["id"], cheat), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
-                note=named(agent["id"])["tilt"], cheat=cheat)["elo"][key] = figure(agent)
+            dated(row(("agent", agent["id"], cheat), kind="agent", id=agent["id"], name=named(agent["id"])["name"],
+                      note=named(agent["id"])["tilt"], cheat=cheat), "elo", agent.get("last"))["elo"][key] = figure(agent)
         for mod in fit.get("mods") or []:
             mod_row(mod["id"], mod["level"])["elo"][key] = figure(mod)
         for person in fit.get("people") or []:
@@ -1792,11 +1851,13 @@ def scoreboard(fits: dict | None, names: dict[str, dict[str, str]] | None = None
                 note="", cheat=0)["elo"][key] = {**figure(person), **({"cross": True} if person.get("cross") else {})}
         for centaur in fit.get("centaurs") or []:
             closer = named(centaur["id"])
-            row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
+            dated(row(("centaur", centaur["person"], centaur.get("turn"), centaur["id"]), kind="centaur",
                 id=centaur_name(centaur["person"], centaur.get("turn"), centaur["id"]),
                 name=centaur_name(centaur["person"], centaur.get("turn"), closer["name"]), note=closer["tilt"],
                 person=shown_person(centaur["person"]), turn=centaur.get("turn"), closer=closer["name"],
-                cheat=0)["elo"][key] = figure(centaur)
+                cheat=0), "elo", centaur.get("last"))["elo"][key] = figure(centaur)
+    for entry in rows.values():
+        entry["version"] = {play: known["says"] for play, known in entry["version"].items()}
     return {"columns": columns, "baseline": BASELINE_LEVEL, "days": VERIFIED_DAYS, "rows": list(rows.values())}
 
 
@@ -1807,13 +1868,16 @@ def agents(source: pathlib.Path, points: list[dict]) -> list[dict]:
         return []
     names = ranks.roster(source)
     newest = points[-1].get("ratings") or {}
+    # The version of CIVVIS the newest fit rated: its last run's day.
+    build = version((points[-1].get("runs") or [None])[-1]) or version(points[-1].get("at"))
     ids = [key for key in newest if key in TESTABLE]
     ids.sort(key=lambda key: -newest[key][0])
     out = []
     for key in ids[:TOP_AGENTS]:
         shown = names.get(key, {"name": key, "tilt": ""})
         series = [[p["at"], *p["ratings"][key]] for p in points if key in (p.get("ratings") or {}) and p.get("at")]
-        out.append({"id": key, "name": shown["name"], "tilt": shown["tilt"], "series": series})
+        out.append({"id": key, "name": shown["name"], "tilt": shown["tilt"], "series": series,
+                    "player": player_name(BASELINE_LEVEL, "CIVVIS " + shown["name"]), "version": build})
     return out
 
 
