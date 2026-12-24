@@ -13,6 +13,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import ci_scope
+import test_ci_checkouts
 
 REPO = Path(__file__).resolve().parent.parent
 
@@ -100,6 +101,9 @@ class CiScopeTests(unittest.TestCase):
         """`READ_BY_RUST` against the tree: every Rust source, read for the
         fast-lane files it names."""
         found = read_by_rust(REPO, tracked_files(REPO))
+        # Printed by name and never opened, so nothing Rust does depends on it.
+        for path in test_ci_checkouts.CITED:
+            found.pop(path, None)
         new = sorted(set(found) - ci_scope.READ_BY_RUST)
         gone = sorted(ci_scope.READ_BY_RUST - set(found))
         said = []

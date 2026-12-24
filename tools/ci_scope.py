@@ -90,7 +90,6 @@ READ_BY_RUST = frozenset((
     "docs/SPECTATOR_DEPLOY.md",
     "docs/civ6_ladder.json",
     "docs/core_state_classes.json",
-    "docs/eval/2026-08-18-we-screen-against-a-religion-game-and-lose-a-diplomacy-game.md",
     "docs/eval/2026-11-05-same-turn-wall-handoff.native.json",
     "docs/gene_ledger.json",
     "tools/civ6_control/mod/CivvisControlAgent.lua",
