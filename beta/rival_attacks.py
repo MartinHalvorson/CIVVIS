@@ -7,11 +7,13 @@ how the rival stood with us, how near it was and how our army compared.
 
 ⭐ WHY (2026-12-24). A Deity game invaded by turn 75 is won a quarter as often
 as one never invaded, and the page only said that a bigger army had not come
-with fewer invasions. Over 1,971 Deity games a declared friend attacked in
-0.3% of 4,055 spans, an unfriendly rival in 10% and one that had denounced us
-in 26%; at the same turn and distance, 0.2% against 9.4%, and of the rivals of
-one game on one turn 0.2% against 7.3%. At turn 40, 7% of the neighbours were
-declared friends.
+with fewer invasions. Over 1,958 Deity games a declared friend attacked in
+0.3% of 4,007 readings, an unfriendly rival in 10% and one that had denounced
+us in 26%. Friends attacked in 0.2% and the rest in 9.4% at the same turn and
+distance, and in 0.2% and 7.3% (a gap of 7.1, give or take 0.9) of the
+readings of one game on one turn: the game gives a declared friend no war to
+declare on us (`DiplomaticStateActions`). At turn 40, 8% of the neighbours were
+friends.
 """
 
 from __future__ import annotations

@@ -2123,12 +2123,12 @@ def rival_turns(events_path: Path) -> dict | None:
 
     ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
     as often as one never invaded, and nothing said which rivals attack. Over
-    204 six-player Deity games, read every ten turns, a declared friend
-    attacked within twenty turns 0.8% of the time and any other rival at the
-    same turn and distance 12.7%; of two rivals in one game on one turn, 0.4%
-    and 8.9%. A neighbour attacked half as often where our army was half of
-    its or more, and as often behind two sets of walls as behind none. At turn
-    50 one neighbour in ten was a declared friend."""
+    1,958 six-player Deity games a declared friend or an ally attacked within
+    twenty turns 0.3% of the time, an unfriendly rival 10% and one that had
+    denounced us 26%: the game gives a declared friend no war to declare on us.
+    Of the neighbours of one game on one turn that were no friends, those
+    weaker than us attacked 4.9% of the time and the rest 16.5%. At turn 40, 8%
+    of the neighbours were friends."""
     return rival_turns_reading(events_of(events_path))
 
 

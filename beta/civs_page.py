@@ -18,6 +18,9 @@ down, the faith chosen, and how CIVVIS does as each civ.
                                             `LATE_FIELDS`
     civs_page.py --production <source_tree> <out.json>
                                             the same for `SPENT_FIELDS`
+    civs_page.py --rival-turns <source_tree> <out.json>
+                                            the same for what each rival
+                                            was to us (`RIVAL_TURNS`)
     civs_page.py --policy-tech <source_tree> <out.json>
                                             add the games played since to
                                             the snapshot of policy cards
