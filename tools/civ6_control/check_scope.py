@@ -72,7 +72,7 @@ KNOWN_GLOBALS = {
     "GameClimate", "GlobalParameters", "MilitaryFormationTypes", "Options",
     "OperationResultsTypes", "PopupPriority", "PromiseTypes", "TerrainManager", "UIManager",
     "UnitCommandResults", "UnitOperationMoveModifiers", "UnitOperationResults",
-    "UserConfiguration", "WarTypes",
+    "UserConfiguration", "WarTypes", "DiplomacyActionTypes",
 }
 
 # Globals of the shipped screens `CivvisControlAutoClose.lua` is loaded into.

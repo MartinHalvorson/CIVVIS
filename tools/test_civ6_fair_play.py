@@ -113,8 +113,19 @@ class FairPlay(unittest.TestCase):
         # alone; what a rival wants from the person is PROPOSED, for them to answer.
         mark = code(MOD / "CivvisSoloMark.lua")
         self.assertEqual(re.findall(r"DealProposalAction\.(\w+), ([\w.]+)", mark),
-                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "ask.seat")])
+                         [("REJECTED", "seat"), ("ACCEPTED", "deal.seat"), ("PROPOSED", "open.seat")])
         self.assertIn("local ask = nextAsk(open, false);", mark, "never one meant for the person")
+
+    def test_a_rival_does_to_another_only_what_the_game_allows(self):
+        # `SendAction` carries out what it is given, so the shipped screen's own question
+        # comes first, and a friendship is made only with an engine that asked for it too.
+        seat = code(MOD / "CivvisSoloSeat.lua")
+        self.assertEqual(seat.count("SendAction("), 1)
+        self.assertLess(seat.index("IsDiplomaticActionValid(choice, to, true) ~= true then return false"),
+                        seat.index("SendAction("))
+        self.assertEqual(re.findall(r'CivvisSolo\.act\((?:to|\w+), (?:kind|"\w+"), "(\w+)"\)', seat),
+                         ["DIPLOACTION_DECLARE_FRIENDSHIP", "DIPLOACTION_DENOUNCE"])
+        self.assertIn("if theirs ~= nil and math.abs(turn - theirs) <= 10 then", seat)
 
     def test_a_game_that_asks_for_no_bonus_installs_nothing_that_gives_one(self):
         tables = {

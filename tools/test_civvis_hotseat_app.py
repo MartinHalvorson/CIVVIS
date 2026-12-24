@@ -376,6 +376,7 @@ class DoctorTest(unittest.TestCase):
                         mock.patch.object(civ6_env, "windows_processes",
                                           return_value=[(4, "System"), (pid, exe)]), \
                         mock.patch.object(hotseat, "RUN_ROOT", runs_apostrophe), \
+                        mock.patch.object(hotseat, "read_current", return_value=None), \
                         mock.patch.object(app, "_dir_writable", return_value=False), \
                         mock.patch.dict(os.environ, {
                             "CIV6_INSTALL": str(install_dir), "CIV6_DIR": "",
