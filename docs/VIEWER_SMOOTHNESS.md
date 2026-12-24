@@ -3665,6 +3665,38 @@ one after another.
 `travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
 to the walk the page used to ask for.
 
+## A new window size was painted four times (2026-12-24)
+
+One step of dragging the window's edge painted the map and its chart four
+times, all but the last unseen: in the `resize` listener, in the refresh a
+second listener asked for in the same picture, as the live controls were placed
+beside the panels, and in one more refresh that the deck's new width asked for
+through its size observer. Now one listener does the whole of it inside
+`paintMapOnceAfter` and paints once **before the event is over**: a split's
+halves are told their size from inside a picture and are shown in that same
+picture, so nothing here may be left to a later frame. The deck's observer asks
+for a refresh only when the deck is not the size the page was last laid out
+around.
+
+A still world with the debugger bar, 59 window sizes, processor slowed four
+times, two rounds by turns:
+
+| a window size | before | after |
+|---|---|---|
+| map drawn | 4 | 1 |
+| scripts | 43-45 ms | 27 ms |
+| the page's thread | 140-143 ms | 117-121 ms |
+
+The spare drawings had been hiding two faults:
+
+- The chart kept its remembered size until its own observer spoke, a picture
+  too late, and only a later drawing put it right. `resize` forgets the size.
+- The live controls were placed before the panels had moved, and at five of
+  eight sizes were left over the chart until the next poll. They are placed last.
+
+`resize` runs twice in a size on purpose. Without the first the place in view is
+read under the old size, and the map drifts a little with every size.
+
 ## The minimap cost more than the map (2026-12-23)
 
 The minimap's ground was painted as shapes: the outline of every patch of a colour, some
@@ -3677,18 +3709,20 @@ The commands the page sends for it, written down over 24 frames of a dragged glo
 player's world at turn 101, 163 pixels a side at 1.25 pixels a point), were given again to
 real canvases on the 4 GB laptop's Adreno, on a page with nothing else on it:
 
-| one minimap a frame, two runs | before | after |
+| one minimap a frame, by run | before | after |
 |---|---|---|
-| lean page, the graphics process | +13.2, +13.5 ms | +3.4, +2.1 ms |
+| lean page, the graphics process | +11.3, +13.2, +13.5 ms | +4.8, +3.4, +2.1 ms |
 | every effect, the graphics process | +21.7, +19.3 ms | +7.2 ms (one run) |
-| lean page, pictures a second | 31 to 60 | 60, 61 |
+| lean page, pictures a second | 31 to 60 | 48 to 61 |
 | every effect, pictures a second | 28 to 52 | 60 |
-| lean page, the page's script | 3.3 to 3.7 ms and more | 5.0 to 5.8 ms |
+| lean page, the page's script | 3.3 to 4.0 ms and more | 5.0 to 8.2 ms |
 
 ("And more": the old script's figure is for sending the commands, without working the
-shapes out, some 2 ms more in Node. The new one's is all of it.) The page paints the minimap once or twice for an order and once a turn, up to
-thirty times a second under a hand on the camera, and ten times a second as the globe
-turns by itself where the page is not lean.
+shapes out, some 2 ms more in Node. The new one's is all of it.) The wonders' rings were
+left out of "after" by mistake; the next section's figures have them. The page paints the
+minimap once or twice for an order and once a turn, up to thirty times a second under a
+hand on the camera, and ten times a second as the globe turns by itself where the page is
+not lean.
 
 The ground is a picture now, worked out by the page (`planetMiniLooked`, app_setup.js),
 and the graphics process is handed 204 by 204 pixels. Each pixel is a direction, and a
@@ -3713,6 +3747,39 @@ Not measured: a real game in a browser, or another graphics processor.
 
 `beta/minimap_look_test.py` holds the map of directions to a search of every cell and each
 pixel to the directions worked out afresh, on an uneven world.
+
+### The minimap is painted in memory (2026-12-23)
+
+What stands on the minimap was still painted by the graphics process: the cities, shape by
+shape where the page is not lean, the camera's outline with its shadow, and the wonders'
+rings. The canvas is small, so it is kept in the page's memory now (`willReadFrequently`):
+the page paints it, and the graphics process is handed the finished picture. The same
+recording as above, every effect on, 19 cities in sight, two runs:
+
+| one minimap a frame | on the graphics processor | in memory |
+|---|---|---|
+| the ground alone, the graphics process | +1.5, +1.6 ms | -0.5 ms (one run) |
+| all of it, the graphics process | +6.1, +3.3 ms | +1.8, -0.3 ms |
+| all of it, the page's script | 6.7, 6.2 ms | 7.3, 7.8 ms |
+
+The script's time in memory includes the painting, which a browser leaves until the page
+has finished its frame: the bench read a pixel back to have it done at once. (The first
+run was without the wonders' rings.) Side by side at three times the size the two cannot
+be told apart; 93 of 41,616 pixels differ by more than 32 levels.
+
+- **Everything laid on it is in memory too**, or each laying would wait for the graphics
+  processor to hand a picture back: the ground that is kept between redraws, on the globe
+  and on the flat map, and a lean page's city badges, which have a sheet of their own
+  (`cityMiniBadgeSheet`).
+- **A ground that is still painted costs the page more**: 10.5 ms of script where it was
+  4.2, and nothing of the graphics process where it was 8.3. That is a world of more than
+  20,000 cells, and any world until its map of directions is there.
+
+Not measured: a lean page (the laptop had no memory to spare for it), a real game in a
+browser, or another graphics processor.
+
+`beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
+that is laid on it, to be in memory.
 
 ## Stage 1: Opt-in OffscreenCanvas worker ground-patch bake (`?worker-bake=1`, 2026-12-24)
 
