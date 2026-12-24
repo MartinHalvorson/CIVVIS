@@ -98,6 +98,9 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertNotIn("targeted(", PAGE)
         card = PAGE[PAGE.index('id="civ-step-victory"'):PAGE.index("</details>", PAGE.index('id="civ-step-victory"'))]
         self.assertIn('<p class="rank-sub"><a href="../unreviewed-gen-ai-charts/#civ-victories">Its chart is on Unreviewed Gen AI Charts.</a></p>', card)
+        # A victory is only worth the race if it can come in time.
+        self.assertIn('is in reach. <a href="../unreviewed-gen-ai-charts/#civ-clock">How soon must CIVVIS win?</a></p>', card)
+        self.assertIn('id="civ-clock"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<h2 class="res-side-title" id="res-title-builds">Early build order: win rate against Lv 8 Deity AI</h2>', PAGE)
         self.assertIn('<h2 class="res-side-title" id="civ-civs-title">Winningest civs</h2>', PAGE)
         # Two tables of civs: against Deity, and the self-play seats.
@@ -112,6 +115,9 @@ class TheOrderOfThePage(unittest.TestCase):
         # Two rankings that disagree, and the chart of how far one tells of the other.
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
+        # And the same civs as rivals.
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-beat">Which civs beat us?</a>', why)
+        self.assertIn('id="civ-beat"', (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
         self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
         # The top lever is cities, a lead; the chart of what adding them does.

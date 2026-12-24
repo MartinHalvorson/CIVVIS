@@ -4184,8 +4184,10 @@ def fetch_main(repo: Path) -> None:
     raise last_error
 
 
-#: The longest the walk of `main`'s whole history may take before the mending
-#: gives up for this time. It takes a quarter of a second on 7,600 commits.
+#: The longest one walk of `main`'s history may take before the mending gives
+#: up for this time. On 9,102 commits (2026-12-24) the commits alone take 0.2
+#: seconds in any clone. Every tree and file takes 0.7 in a whole clone, and
+#: this limit in one that fetches files when it needs them (`blob:none`).
 MEND_SECONDS = 120.0
 
 
@@ -4208,6 +4210,9 @@ def mend_cut_history(repo: Path) -> int:
 
     Mended only when it costs nothing and cannot be wrong:
 
+    - an entry of the `shallow` file is one of `main`'s own commits, asked of
+      the commits alone. The fetch of the `ledger` branch leaves an entry in
+      a clone that reads it, so most calls end here;
     - the walk of `origin/main` with the `shallow` file ignored
       (`GIT_SHALLOW_FILE` names an empty one) finds every commit, tree and
       file on disk. A clone that is shallow because somebody made it so has
@@ -4235,23 +4240,24 @@ def mend_cut_history(repo: Path) -> int:
     with tempfile.TemporaryDirectory(prefix="civvis-mend-") as raw:
         nothing = Path(raw) / "shallow"
         nothing.write_text("", encoding="utf-8")
-        try:
-            walk = subprocess.run(
-                ["git", "-C", str(repo), "rev-list", "--objects", "--missing=print", main],
-                env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
-                capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
-            )
-        except (OSError, subprocess.TimeoutExpired):
+
+        def walk(*options: str) -> Optional[List[str]]:
+            try:
+                done = subprocess.run(
+                    ["git", "-C", str(repo), "rev-list", *options, main],
+                    env={**os.environ, "GIT_SHALLOW_FILE": str(nothing)},
+                    capture_output=True, text=True, check=False, timeout=MEND_SECONDS,
+                )
+            except (OSError, subprocess.TimeoutExpired):
+                return None
+            return None if done.returncode else done.stdout.split("\n")
+
+        on_main = {commit for commit in walk() or () if commit}
+        if not on_main.intersection(cuts):
             return 0
-    if walk.returncode:
-        return 0
-    seen = walk.stdout.split("\n")
-    if any(line.startswith("?") for line in seen):
+        seen = walk("--objects", "--missing=print")
+    if seen is None or any(line.startswith("?") for line in seen):
         return 0  # Shallow on purpose: the history is not here to show.
-    on_main = {line for line in seen if len(line) == 40}  # Commits have no path after them.
-    mine = [cut for cut in cuts if cut in on_main]
-    if not mine:
-        return 0
     lock = shallow.with_name("shallow.lock")
     try:
         held = os.open(lock, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o644)

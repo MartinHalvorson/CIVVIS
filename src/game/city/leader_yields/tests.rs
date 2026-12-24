@@ -371,3 +371,24 @@ fn the_age_of_steam_pays_a_tenth_for_each_step_of_industry() {
         assert_eq!((paid.production, paid.total()), (expected, expected));
     }
 }
+
+#[test]
+fn saladin_is_paid_a_tenth_more_in_a_city_with_his_worship_building() {
+    let (mut g, capital, second) = two_cities("Arabia", 6);
+    let row = LeaderYields::of_civ("Arabia").unwrap();
+    assert_eq!(g.leader_yields(0, row), Some(LeaderYields::Saladin));
+    g.players[0].religion = Some("Islam".to_string());
+    g.players[0]
+        .religion_beliefs
+        .push(crate::name!("cathedral"));
+    build(&mut g, capital, "holy_site", 0);
+    assert_eq!(percent(&g, row, capital), all_six(0.0));
+    let city = g.cities.get_mut(&capital).unwrap();
+    city.buildings.push(crate::name!("cathedral"));
+    let paid = percent(&g, row, capital);
+    assert_eq!((paid.science, paid.culture, paid.faith), (10.0, 10.0, 10.0));
+    assert_eq!((paid.food, paid.production, paid.gold), (0.0, 0.0, 0.0));
+    assert_eq!(percent(&g, row, second), all_six(0.0));
+    led_by(&mut g, "LEADER_SALADIN_ALT");
+    assert_eq!(g.leader_yields(0, row), None);
+}
