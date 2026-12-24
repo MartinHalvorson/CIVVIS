@@ -72,8 +72,10 @@ const LIVE_PROPHETS: [(f64, f64); 6] = [
     (1.0, 125.0),
 ];
 
-/// Turns from a chair entering the race to its religion.
-const RACE_LEAD: f64 = 20.0;
+/// Turns a chair enters the race before its Prophet is due. Measured on 119
+/// maps a level: 14, 20 and 26 put the fourth religion at t73, t42 and t39 at
+/// Deity (live t48) and at t56, t52 and t50 at King (live t65).
+const RACE_LEAD: f64 = 17.0;
 
 /// Salt for [`race_draw`]'s hash, so it shares no stream with the lanes.
 const RACE_DRAW_SALT: u64 = 0x5EED_9A0F_4E71_0C33;
@@ -117,11 +119,7 @@ impl AdvancedAi {
 
     /// Whether this chair's own race has begun.
     pub(super) fn rival_race_has_opened(&self, g: &Game) -> bool {
-        let lead = std::env::var("CIVVIS_RACE_LEAD")
-            .ok()
-            .and_then(|lead| lead.parse().ok())
-            .unwrap_or(RACE_LEAD);
-        f64::from(g.turn) + lead >= prophet_turn(&g.difficulty, self.rival_race_draw)
+        f64::from(g.turn) + RACE_LEAD >= prophet_turn(&g.difficulty, self.rival_race_draw)
     }
 }
 
