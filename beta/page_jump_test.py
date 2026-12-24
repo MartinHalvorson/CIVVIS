@@ -21,8 +21,8 @@ Analytics showed nothing at all for 3.4 s and Unreviewed Gen AI Charts for
 2.8, and a browser that is not Chromium did not know the link and jumped.
 
 So the first paint waits for the introduction alone, and what is under it is
-laid out and not seen (`visibility: hidden`) until the parser is done with
-the last script. Nothing seen can be moved, in any browser, and the header
+laid out and not seen (`opacity: 0`) until the parser is done with the last
+script. Nothing seen can be moved, in any browser, and the header
 and the introduction are there in 0.2 to 0.5 s on all ten (2026-12-22, the
 processor held to a quarter, 30 loads at 50 and 200 KB a second: no shift over
 0.0002, and the whole page no later than before).
@@ -31,6 +31,18 @@ Laid out, because the charts take their width from the page. Leaving the parts
 out of the layout under a class was tried on 2026-12-06 and was worse on
 Home: the footer was painted under the introduction and then thrown off the
 screen (0.73 in 3 of 5 loads). The footer is hidden with them here.
+
+They were hidden with `visibility` under a class on the root element until
+2026-12-24. What is inherited, and what hangs on the root, restyles all of
+the page when it is let go: 8,066 elements a second time on Tournaments, 223
+ms of the laptop's page to show a page that was ready. `opacity` is each
+part's own, and the class that lets it go is on the introduction and on
+`<main>`, beside the parts: the parts alone are restyled, and it is 63 ms.
+
+And one thing seen still moved. A first paint of the header and introduction
+alone is of a page shorter than the window; when the rest came a scroll bar
+came with it, where scroll bars take room, and both were pushed 7 px to the
+left. The bar's room is kept from the start (`scrollbar-gutter`).
 """
 
 from __future__ import annotations
@@ -66,8 +78,9 @@ PAGES = {
 LINK = '<link rel="expect" href="#intro-read" blocking="render">'
 MARK = '<span id="intro-read" hidden></span>'
 HOLD = ('<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", '
-        '() => document.documentElement.classList.remove("reading"));</script>')
-RULE = ".reading .intro ~ *, .reading main ~ * { visibility: hidden; }"
+        '() => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>')
+GUTTER = "  html { background: var(--bg); scrollbar-gutter: stable; }\n"
+RULE = ".reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }"
 
 
 def page(file: str) -> str:
@@ -83,7 +96,7 @@ class TheIntroductionIsPaintedFirst(unittest.TestCase):
         for name, file in PAGES.items():
             html = without_comments(page(file))
             head = html[html.index("<head>"):html.index("</head>")]
-            self.assertEqual((html.count(LINK + "\n" + HOLD + "\n"), head.count(RULE)), (1, 1), name)
+            self.assertEqual((html.count(LINK + "\n" + HOLD + "\n"), head.count(RULE), head.count(GUTTER)), (1, 1, 1), name)
             self.assertIn(LINK, head, name)
             # A `<base>` before it would make `#intro-read` another document's, and the link would wait for nothing.
             self.assertNotIn("<base", head[:head.index(LINK)], name)
@@ -99,8 +112,6 @@ class TheIntroductionIsPaintedFirst(unittest.TestCase):
             self.assertEqual(html.count('id="intro-read"'), 1, name)
             self.assertRegex(html, r'(?s)<main class="shell">\s*<p class="intro">((?!</p>).)*</p>\s*' + re.escape(MARK), name)
             self.assertNotIn("slots-read", html, name)
-            # A part that says it is seen would be, whatever the rule over it says.
-            self.assertNotRegex(html, r"visibility:\s*visible", name)
 
     def test_every_script_is_in_the_page(self):
         # One loaded from a file could show its part after the page is seen.
@@ -118,9 +129,9 @@ class TheIntroductionIsPaintedFirst(unittest.TestCase):
 
 
 class Half(http.server.BaseHTTPRequestHandler):
-    """A page whose second half is sent when the test says so."""
+    """A page sent as far as its introduction, then to the end of `<main>`, then whole, each when the test says so."""
 
-    page, more = b"", threading.Event()
+    page, more, rest = b"", threading.Event(), threading.Event()
 
     def do_GET(self):
         if self.path.startswith("/favicon"):
@@ -130,11 +141,14 @@ class Half(http.server.BaseHTTPRequestHandler):
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(self.page)))
         self.end_headers()
-        cut = self.page.index(b"</main>")
+        read, cut = self.page.index(MARK.encode()) + len(MARK), self.page.index(b"</main>") + len(b"</main>")
         with contextlib.suppress(OSError):
-            self.wfile.write(self.page[:cut])
+            self.wfile.write(self.page[:read])
             self.wfile.flush()
             self.more.wait(30)
+            self.wfile.write(self.page[read:cut])
+            self.wfile.flush()
+            self.rest.wait(30)
             self.wfile.write(self.page[cut:])
 
     def log_message(self, *_):
@@ -170,18 +184,26 @@ class InABrowser(unittest.TestCase):
         for name, file in PAGES.items():
             with self.subTest(name):
                 Half.more.clear()
-                Half.page = page(file).encode("utf-8")
+                Half.rest.clear()
+                Half.page = page(file).replace("</main>", '<i id="main-read" hidden></i></main>', 1).encode("utf-8")
                 address = f"http://127.0.0.1:{site.server_address[1]}/{file}"
                 dev.call("Page.navigate", {"url": address})
                 here = f"location.href === {json.dumps(address)} && "
-                until(here + "performance.getEntriesByName('first-contentful-paint').length === 1", "nothing painted of half a page")
-                self.assertEqual(dev.evaluate("document.readyState"), "loading")
-                looks = ("JSON.stringify([getComputedStyle(document.querySelector('.intro')).visibility,"
-                         " [...new Set([...document.querySelectorAll('.intro ~ *, .intro ~ * *')].map((n) => getComputedStyle(n).visibility))]])")
-                self.assertEqual(json.loads(dev.evaluate(looks)), ["visible", ["hidden"]])
+                until(here + "performance.getEntriesByName('first-contentful-paint').length === 1", "nothing painted of an introduction")
+                self.assertEqual(json.loads(dev.evaluate("JSON.stringify([document.readyState, document.querySelectorAll('.intro ~ *').length])")), ["loading", 1])
                 Half.more.set()
+                until("document.getElementById('main-read') !== null", "the parts never came")
+                # Each part by itself: one with an opacity or a fade of its own would be seen early, or come in slowly.
+                looks = ("JSON.stringify([getComputedStyle(document.querySelector('.intro')).opacity,"
+                         " [...new Set([...document.querySelectorAll('.intro ~ *, main ~ *')].map((n) => getComputedStyle(n).opacity))]])")
+                self.assertEqual(json.loads(dev.evaluate(looks)), ["1", ["0"]])
+                Half.rest.set()
                 until(here + "document.readyState === 'complete'", "the rest of the page never came")
-                self.assertEqual(json.loads(dev.evaluate(looks)), ["visible", ["visible"]])
+                self.assertEqual(json.loads(dev.evaluate(looks)), ["1", ["1"]])
+                fades = ("JSON.stringify([...document.querySelectorAll('.intro ~ *, main ~ *')].filter((n) => { const s = getComputedStyle(n);"
+                         " return s.animationName !== 'none' || (/all|opacity/.test(s.transitionProperty) && /[1-9]/.test(s.transitionDuration));"
+                         " }).map((n) => n.className))")
+                self.assertEqual(json.loads(dev.evaluate(fades)), [])
                 time.sleep(0.1)
                 self.assertLess(dev.evaluate("window.moved"), 0.001)
 

@@ -102,9 +102,11 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 		person = pid;
 		-- And now is when the rivals can say something to them.
 		pcall(X.CivvisSoloSpeak, pid);
-	elseif not mine then
-		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS rival
-		-- the mark waits for the end of that turn (CivvisSoloMark.lua).
+	elseif not Players[pid]:IsHuman() then
+		-- One of Firaxis' own plays its whole turn in this step, and so does a seat of ours
+		-- that went unmarked: the ones after it have their engine all the same (seats 4 and
+		-- 5 lost theirs behind seat 3, single-20261224T222026Z t136). After a CIVVIS rival's
+		-- own turn the mark waits for the end of it (CivvisSoloMark.lua).
 		local nextSeat = following(pid);
 		if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
 	end

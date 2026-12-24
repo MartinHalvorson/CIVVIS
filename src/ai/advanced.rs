@@ -10387,6 +10387,9 @@ mod band_stall_bars_no_host;
 /// `bands-draw-from-the-bar`: a Rock Band's concert is weighted by how much
 /// of the Culture race it closes. See `advanced/bands_draw_from_the_bar.rs`.
 mod bands_draw_from_the_bar;
+/// Where a Rock Band plays while its owner is at war; see
+/// `advanced/bands_in_wartime.rs`.
+mod bands_in_wartime;
 /// `bands-wait-at-the-door`: a Rock Band with nothing it can play waits at
 /// the border of the closed land it most wants. See
 /// `advanced/bands_wait_at_the_door.rs`.

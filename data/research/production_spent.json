@@ -1,5 +1,5 @@
 {
- "about": "Finished games against Lv 4 to Lv 8 AI on the run ledger that were played before the run summaries carried these figures: a game is its key, then `fields` in order, -1 where the game has none. Read off the game's event logs by the readers of `tools/civ6_ladder.py`; what each field says is in `beta/civs_page.py`, `progress`. Filled by `beta/civs_page.py --production`; read by Civ Analytics and Unreviewed Gen AI Charts.",
+ "about": "Finished games against Lv 4 to Lv 8 AI on the run ledger that were played before the run summaries carried these figures: a game is its key, then `fields` in order, -1 where the game has none. Read off the game's event logs by the readers of `tools/civ6_ladder.py`; what each field says is in `beta/game_progress.py`. Filled by `beta/civs_page.py --production`; read by Civ Analytics and Unreviewed Gen AI Charts.",
  "taken": "2026-12-24",
  "fields": [
   "production100",

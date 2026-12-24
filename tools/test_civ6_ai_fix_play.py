@@ -193,7 +193,7 @@ class WholeGames(unittest.TestCase):
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
                     ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
-                    ("    return split[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                    ("    return assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
                     self.assertEqual(text.count(right), 1)
