@@ -92,7 +92,9 @@ pub(super) fn escape(levels: i64, roll: i64) -> Escape {
     }
 }
 
-/// The odds that a detected Spy escapes.
+/// The odds that a detected Spy escapes. The rules roll [`escape`]; the tests
+/// read the odds behind it.
+#[cfg(test)]
 pub(super) fn escape_chance(levels: i64) -> f64 {
     f64::from(at_least(escape_roll(levels))) / 216.0
 }

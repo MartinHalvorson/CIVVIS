@@ -553,6 +553,7 @@ impl Game {
     }
 
     /// The odds a detected Spy gets out of the city it was caught in.
+    #[cfg(test)]
     pub(crate) fn spy_escape_chance(&self, spy: &Spy) -> f64 {
         operation_odds::escape_chance(self.spy_escape_levels(spy))
     }
