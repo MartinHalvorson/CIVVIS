@@ -19,12 +19,12 @@ ones, and those win less often.
 
 ⭐ ONLY GAMES LIKE TODAY'S (2026-12-24). Until #9112 every seat of a game with
 every victory on moved its World Congress votes to the winning side: 90% of
-them ended in a Diplomatic victory on one of three set turns, whatever anybody
-had built, and a third do now. What a rule was worth then says little of what
-it is worth now (its points correlate at 0.41, the noise taken out). With the
-Diplomatic victory off nothing of the kind happened, and they correlate at
-0.95 even across December 23, when Culture went from 14% of the endings to
-40%. So a set's wins are read off the batches with about today's share of
+them ended in a Diplomatic victory, mostly on one of three set turns, and a
+third do now. What a rule was worth then says less of what it is worth now:
+its points correlate at 0.41 (0.25 to 0.80), the noise taken out, where two
+batches from before do at 0.94 to 1.00 with the rest. With the Diplomatic
+victory off they do at 0.94 even across December 23, when Culture went from
+14% of the endings to 40%. So a set's wins are read off the batches with about today's share of
 Diplomatic victories, and a set with few such games is not told yet.
 """
 
