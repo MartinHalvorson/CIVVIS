@@ -38,7 +38,8 @@
 //! home.
 //!
 //! A seat leaves the Religion it opened on once a rival it has met holds to a
-//! faith of its own ([`AdvancedAi::leave_a_contested_religion`]).
+//! faith of its own ([`AdvancedAi::leave_a_contested_religion`]). So does a
+//! seat assigned Religion, for Culture, on level terms and among five or more.
 //!
 //! In a team one member founds a religion and stays with it; the others play
 //! for Science in a team of three or more and for Culture in a pair
@@ -358,16 +359,20 @@ impl AdvancedAi {
         true
     }
 
-    /// A seat that chose Religion for itself leaves it when no religion of its
-    /// own can be founded any more, or when a rival it has met holds to a
-    /// faith of its own while nobody has taken ours. Read from a fifth of the
-    /// speed's clock (turn 50 Online), when a rival set on the same race has
-    /// founded, to two fifths, after which there is no time to change plans.
+    /// A seat that chose Religion for itself, or an assigned one whose table
+    /// allows it ([`Self::assigned_crusade_may_end`]), leaves it when no
+    /// religion of its own can be founded any more, or when a rival it has met
+    /// holds to a faith of its own while nobody has taken ours. Read from a
+    /// fifth of the speed's clock (turn 50 Online), when a rival set on the
+    /// same race has founded, to two fifths, after which there is no time to
+    /// change plans.
     ///
     /// In 4-player games with Diplomacy closed a Religion seat that met no
     /// such rival by turn 60 went on to win 18 of 29, one that did 1 of 13.
     fn leave_a_contested_religion(&mut self, g: &Game, pid: usize) {
-        if !self.chose_its_lane || self.victory_target != Some(VictoryTarget::Religion) {
+        if self.victory_target != Some(VictoryTarget::Religion)
+            || !(self.chose_its_lane || Self::assigned_crusade_may_end(g, pid))
+        {
             return;
         }
         let normal = g.game_speed.turn_limit();
@@ -404,6 +409,19 @@ impl AdvancedAi {
             "Leaving the Religion race for {}", lane.as_str();
             "adaptive-early-victory: {} of {} religions founded, and a rival holds to its own", g.religions_founded(), g.max_religions());
         self.retarget(lane);
+    }
+
+    /// Whether a seat assigned Religion may leave a lost or contested race as
+    /// one that chose it does: for Culture, on level terms, without teams, and
+    /// among more than [`CRUSADE_MAJORS`]. At Prince where Religion was open,
+    /// 54 of 376 six-player seats won with this and 13 of 348 without. With
+    /// four players it made no difference: 50 of 195 against 56 of 210. A live
+    /// Civilization VI seat keeps its assignment.
+    fn assigned_crusade_may_end(g: &Game, pid: usize) -> bool {
+        g.victory_conditions.culture
+            && Self::on_level_terms(g)
+            && Self::rivals_without_teams(g, pid).is_some_and(|rivals| rivals >= CRUSADE_MAJORS)
+            && !super::battle_planner::mirrored_board(g, pid)
     }
 
     /// Whether a rival major follows the religion it founded while no rival

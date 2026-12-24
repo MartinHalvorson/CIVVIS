@@ -326,15 +326,40 @@ fn a_contested_duel_is_left_for_culture_at_any_difficulty() {
 }
 
 #[test]
-fn an_assigned_crusade_is_never_left() {
-    let mut g = opening(4);
-    founds(&mut g, 0, "ours");
-    founds(&mut g, 2, "theirs");
-    g.turn = 60;
-    let mut ai = adaptive();
-    ai.retarget(VictoryTarget::Religion);
-    ai.choose_early_victory(&g, 0);
-    assert_eq!(ai.victory_target(), Some(VictoryTarget::Religion));
+fn an_assigned_crusade_is_left_for_culture_at_a_large_level_table_only() {
+    let table = |players: usize, difficulty: &str| {
+        let mut g = opening(players);
+        g.difficulty = difficulty.to_string();
+        founds(&mut g, 0, "ours");
+        founds(&mut g, 1, "theirs");
+        g.turn = 60;
+        g
+    };
+    let after = |g: &Game| {
+        let mut ai = adaptive();
+        ai.retarget(VictoryTarget::Religion);
+        ai.choose_early_victory(g, 0);
+        ai.victory_target().unwrap()
+    };
+    for players in [5, 6, 8] {
+        let mut g = table(players, "prince");
+        assert_eq!(after(&g), VictoryTarget::Culture, "{players} players");
+        g.turn = 49;
+        assert_eq!(after(&g), VictoryTarget::Religion, "too early");
+        for rung in ["king", "deity"] {
+            assert_eq!(after(&table(players, rung)), VictoryTarget::Religion);
+        }
+        // Never a second seat in the race for Diplomatic points.
+        let mut g = table(players, "prince");
+        g.victory_conditions.culture = false;
+        assert_eq!(after(&g), VictoryTarget::Religion, "Culture is closed");
+        let mut g = table(players, "prince");
+        g.host_observed = Arc::new([(0, 0)].into());
+        assert_eq!(after(&g), VictoryTarget::Religion, "a live board");
+    }
+    for players in [2, 3, 4] {
+        assert_eq!(after(&table(players, "prince")), VictoryTarget::Religion);
+    }
 }
 
 #[test]
