@@ -249,7 +249,7 @@ fn earth_footprint(
         tile.resource.is_none()
             && tile
                 .feature
-                .and_then(|feature| rules.features.get(&feature))
+                .and_then(|feature| rules.features.get(feature))
                 .is_none_or(|feature| !feature.natural_wonder)
     };
     let is_open = |tile: &Tile| {
