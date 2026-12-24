@@ -545,6 +545,11 @@ assert(#g.acts == 0 and (g.localPlayer or 0) == 0, "it waits for End Turn")
 g.agent.UI.RequestAction("end"); frames(g, 6)
 assert(#g.talks == 0 and g.X.CivvisSoloAsks == nil and table.concat(g.acts, ",") == "1>4 denounces", "never one the game forbids")
 assert(table.concat(g.log):find("CIVVIS_SOLO no DENOUNCE seat=1 to=5 turn=7: too soon", 1, true), "and says why")
+-- Said once, also when Civ VI refuses the first End Turns.
+g = game(2, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.DiplomacyManager.RequestSession(1, 4, "DENOUNCE"); g.agent.UI.RequestAction("end")
+for _ = 1, 8 do g.frame(0.5) end
+assert(#g.sent >= 3 and table.concat(g.acts, ",") == "1>4 denounces")
 -- A friendship takes both of them, and neither old wishes nor a rival Civ VI plays.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01); two = g.other(2)
 g.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND"); assert(#g.acts == 0)
