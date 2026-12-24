@@ -12,6 +12,10 @@ down, the faith chosen, and how CIVVIS does as each civ.
     civs_page.py --invasions <source_tree> <out.json>
                                             add the games played since to
                                             the snapshot of first invasions
+    civs_page.py --late-marks <source_tree> <out.json>
+                                            read the logs of games played
+                                            before the summaries carried
+                                            `LATE_FIELDS`
     civs_page.py --policy-tech <source_tree> <out.json>
                                             add the games played since to
                                             the snapshot of policy cards
@@ -322,7 +326,20 @@ def _count(value) -> int:
     return round(value)
 
 
-def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
+def _progress_told(summary: dict) -> tuple:
+    """What `progress` asks of a run's summary."""
+    opening = summary.get("build_order_reading") == research_page.ladder().BUILD_ORDER_READING
+    return (
+        summary.get("economy_marks"), summary.get("victory_target"),
+        summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
+        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
+        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
+        research_page.builds_named(summary.get("build_order")) if opening else None,
+        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts"),
+        summary.get("reach_marks"), summary.get("raid_marks"))
+
+
+def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | None = None) -> dict[str, dict]:
     """How each game stood at two marks, and what it aimed for, off its
     runs' summaries on the ledger branch (`civ6_ladder.economy_marks`, read
     on the first board of the mark's turn, and `victory_target`):
@@ -470,17 +487,10 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
     A game's first run leads: a mark comes from the first of its runs whose
     summary holds it (a run reloaded from a save holds only the marks it
     played through). A figure no summary holds is -1, a target 0; a game
-    with no summary at all is not in the answer."""
-    tags = sorted({tag for game in games for tag in game[1]})
-    reading = research_page.ladder().BUILD_ORDER_READING
-    read = research_page.summaries(source, tags, lambda summary: (
-        summary.get("economy_marks"), summary.get("victory_target"),
-        summary.get("diplo_wonder_marks"), summary.get("clock_margin"),
-        summary.get("religion_marks"), summary.get("screen_gene"), summary.get("screen_arm"),
-        summary.get("launch_marks"), summary.get("outcome"), summary.get("rival_mods"),
-        research_page.builds_named(summary.get("build_order")) if summary.get("build_order_reading") == reading else None,
-        summary.get("space_person_marks"), summary.get("tech_marks"), summary.get("boosts"),
-        summary.get("reach_marks"), summary.get("raid_marks")))
+    with no summary at all is not in the answer. `read` is what the runs say
+    (`_progress_told`) when it is not their summaries' word (`late_figures`)."""
+    if read is None:
+        read = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), _progress_told)
     out: dict[str, dict] = {}
     for key, game_tags, *_ in games:
         if not any(tag in read for tag in game_tags):
@@ -640,6 +650,89 @@ def progress(source: pathlib.Path, games: list[tuple]) -> dict[str, dict]:
             **({"rival_mods": True} if modded else {}),
         }
     return out
+
+
+#: The figures of `progress` whose readers were written after most of the
+#: games were played (2026-12-07 to 12-09, `reach_marks` 11-28). On
+#: 2026-12-24 the summaries held each for 75 to 312 of 1,785 finished Deity
+#: games, and the event logs for nearly all. `--late-marks` reads the logs
+#: once into this snapshot.
+LATE_FIELDS = ("capped100", "short100", "statue_offered", "statue_started", "statue_built", "dvp_short",
+               "faith50", "faith100", "rel_progress", "mahabodhi_offered", "mahabodhi_built",
+               "offworld", "flight", "rival_flight", "army50", "army100", "dvp150", "rival_dvp150", "favor150",
+               "space_offered", "space_ours", "space_share", "met50", "seen100", "public100",
+               "raid_wars", "raid_pillages", "edge_turns", "soft_seen")
+LATE_MARKS = pathlib.Path("data/research/late_marks.json")
+
+
+def held_late(snapshot: dict) -> dict[str, dict[str, int]]:
+    """The snapshot's games, each under its key with its `LATE_FIELDS`."""
+    fields = snapshot.get("fields") or []
+    return {str(key): dict(zip(fields, figures)) for key, *figures in snapshot.get("games") or []}
+
+
+def _log_copied(source: pathlib.Path, tag: str, to: pathlib.Path) -> bool:
+    """A run's event log written to `to`, as the ledger branch holds it."""
+    with to.open("wb") as log:
+        return subprocess.run(["git", "-C", str(source), "cat-file", "blob", research_page.EVENTS_REF.format(tag=tag)],
+                              stdout=log, stderr=subprocess.DEVNULL, check=False).returncode == 0
+
+
+def late_reading(source: pathlib.Path, tag: str) -> dict | None:
+    """What today's readers say of a run's log, under its summary's keys."""
+    import tempfile
+
+    ladder = research_page.ladder()
+    with tempfile.TemporaryDirectory() as scratch:
+        log = pathlib.Path(scratch) / "events.jsonl.gz"
+        if not _log_copied(source, tag, log):
+            return None
+        marks = ladder.progress_marks(log)
+        for key, read in (("launch_marks", ladder.launch_marks), ("space_person_marks", ladder.space_person_marks)):
+            found = read(log)
+            if found:
+                marks[key] = found
+    return marks or None
+
+
+def late_figures(source: pathlib.Path, game: tuple) -> list | None:
+    """A game's key and `LATE_FIELDS`, off its runs' logs; `None` when a
+    run's log cannot be read, so the game is asked again next time."""
+    key, tags = game[0], game[1]
+    marks = {tag: late_reading(source, tag) for tag in tags}
+    if not all(marks.values()):
+        return None
+    said = research_page.summaries(source, list(tags), dict)
+    figures = progress(source, [game], {tag: _progress_told({**said.get(tag, {}), **marks[tag]}) for tag in tags})[key]
+    return [key, *(figures[field] for field in LATE_FIELDS)]
+
+
+def late_snapshot(source: pathlib.Path, snapshot: dict | None = None) -> dict:
+    """The snapshot of `LATE_FIELDS` brought up to the ledger: the games it
+    held, and every finished game at Lv 4 to Lv 8 no summary of which was
+    written with every reader in place."""
+    from concurrent.futures import ProcessPoolExecutor
+
+    snapshot = snapshot or {}
+    held = {str(game[0]): game for game in snapshot.get("games") or [] if snapshot.get("fields") == list(LATE_FIELDS)}
+    games = [game[:4] for game in finished_games(ranks.results(source) or []) if game[0] not in held]
+    tags = sorted({tag for game in games for tag in game[1]})
+    complete = research_page.summaries(source, tags, lambda summary: "raid_marks" in summary and "space_person_marks" in summary)
+    games = [game for game in games if not all(complete.get(tag) for tag in game[1])]
+    with ProcessPoolExecutor(8) as readers:
+        for found in readers.map(late_figures, [source] * len(games), games):
+            if found:
+                held[found[0]] = found
+    return {
+        "about": "Finished games against Lv 4 to Lv 8 AI on the run ledger that were played before the run "
+        "summaries carried these figures: a game is its key, then `fields` in order, -1 where the game has none. "
+        "Read off the game's event logs by the readers of `tools/civ6_ladder.py`; what each field says is in "
+        "`beta/civs_page.py`, `progress`. Filled by `beta/civs_page.py --late-marks`; read by Civ Analytics and "
+        "Unreviewed Gen AI Charts.",
+        "taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+        "fields": list(LATE_FIELDS),
+        "games": [held[key] for key in sorted(held)],
+    }
 
 
 def _earliest(held: dict[str, int] | None, seen, steps: tuple[str, ...]) -> dict[str, int]:
@@ -1388,7 +1481,8 @@ def turn_pars(settled: dict[tuple[int, object], list[int]]) -> dict[int, dict]:
 
 
 def game_rows(
-    source: pathlib.Path, rows: list[dict], held: dict[str, dict], invaded: dict[str, int] | None = None
+    source: pathlib.Path, rows: list[dict], held: dict[str, dict], invaded: dict[str, int] | None = None,
+    late: dict[str, dict[str, int]] | None = None,
 ) -> dict | None:
     """The games the charts of cities and faith count, a row each (`FIELDS`),
     or `None` when none has a reading. `diplo` is 1 for a game played with
@@ -1428,6 +1522,9 @@ def game_rows(
     invaded = invaded or {}
     invaded = {**summary_invasions(source, [game for game in games if game[0] not in invaded]), **invaded}
     marks = progress(source, games)
+    for key, figures in (late or {}).items():
+        if key in marks:
+            marks[key].update(figures)
     opened = _held_openings(source)
     ended = endings(rows)
     every_tag = sorted({tag for game in games for tag in game[1]})
@@ -1981,7 +2078,12 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
             except OSError as error:
                 print(f"civs_page: no snapshot of the cities and faith ({error})", file=sys.stderr)
                 held = {}
-            out["games"] = game_rows(source, rows, held, invaded)
+            late: dict[str, dict[str, int]] = {}
+            try:
+                late = held_late(json.loads((source / LATE_MARKS).read_text(encoding="utf-8")))
+            except (OSError, ValueError, TypeError, AttributeError) as error:
+                print(f"civs_page: no snapshot of late figures ({error})", file=sys.stderr)
+            out["games"] = game_rows(source, rows, held, invaded, late)
     except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
         print(f"civs_page: no games' cities and faith ({error})", file=sys.stderr)
     try:
@@ -2074,15 +2176,17 @@ UNPACKS = "const unpackRows = "
 
 def packed(data: dict | None, page: str) -> dict | None:
     """The record with its game rows written as one string, for a page that
-    unpacks them (`UNPACKS`): a game to each ";", a field to each ",", and
-    nothing for -1, the figure a game's summaries did not hold.
+    unpacks them (`UNPACKS`): a field to each ";", its figure in each game to
+    each ",", and nothing for -1, the figure a game's summaries did not hold.
 
     ⭐ WHY (2026-12-09). The test lane stood at 26,120,469 bytes of its
     26,214,400 budget after #6866, with the rows growing by about a hundred
     games a day. 57% of the charts page's 221,240 cells were -1, three bytes
     each as JSON: packed, its rows took 345,479 bytes in place of 607,049.
     The page turns the string back into the same rows before it reads one.
-    Left as they are when any cell is not a whole number.
+    Left as they are when any cell is not a whole number. Field by field
+    since 2026-12-24, where it was game by game: like figures side by side
+    compress better, 82 KB of gzip in place of 102 on the charts page.
     """
     games = (data or {}).get("games")
     if (UNPACKS not in page or not isinstance(games, dict) or not games.get("fields")
@@ -2091,7 +2195,7 @@ def packed(data: dict | None, page: str) -> dict | None:
     rows = games["rows"]
     if not all(isinstance(cell, int) and not isinstance(cell, bool) for row in rows for cell in row):
         return data
-    text = ";".join(",".join("" if cell == -1 else str(cell) for cell in row) for row in rows)
+    text = ";".join(",".join("" if cell == -1 else str(cell) for cell in figures) for figures in zip(*rows))
     return {**data, "games": {**games, "rows": text}}
 
 
@@ -2154,6 +2258,18 @@ def main(argv: list[str]) -> int:
         out.write_text(written_marks(data), encoding="utf-8")
         added = len(data["games"]) - len((before or {}).get("games") or [])
         print(f"civs_page: {len(data['games'])} games' first invasions in {out}, {added} of them new", file=sys.stderr)
+        return 0
+    if len(argv) == 4 and argv[1] == "--late-marks":
+        out = pathlib.Path(argv[3])
+        try:
+            before = json.loads(out.read_text(encoding="utf-8"))
+        except OSError:
+            before = None
+        data = late_snapshot(pathlib.Path(argv[2]), before)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(written_marks(data), encoding="utf-8")
+        added = len(data["games"]) - len((before or {}).get("games") or [])
+        print(f"civs_page: {len(data['games'])} games' late figures in {out}, {added} of them new", file=sys.stderr)
         return 0
     if len(argv) == 4 and argv[1] == "--policy-tech":
         out = pathlib.Path(argv[3])
