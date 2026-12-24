@@ -5371,7 +5371,7 @@ pub struct Unit {
     /// trained formations use their 1.5x/2x price and combined formations add
     /// their constituents, so the lifetime ledger measures the investment
     /// that produced the combat output rather than today's upgrade target.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub production_cost: f64,
     pub moves_left: f64,
     pub charges: i32,
@@ -5379,7 +5379,7 @@ pub struct Unit {
     pub xp: i64,
     /// Cumulative album sales from successful Rock Band concerts. This is
     /// added to the next concert's Tourism multiplier.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub album_sales: i64,
     #[serde(default = "lvl1")]
     pub level: i32,
@@ -5387,11 +5387,11 @@ pub struct Unit {
     #[serde(default)]
     pub promotions: BTreeSet<Name>,
     /// Patron Saint grants a second choice after this unit's first promotion.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
     /// Exempt from strategic-resource maintenance (the meteor goody's
     /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
     #[serde(default)]
@@ -5402,50 +5402,53 @@ pub struct Unit {
     /// Religious units retain the majority religion of their purchase city.
     #[serde(default)]
     pub religion: Option<String>,
-    #[serde(default = "one_attack")]
+    #[serde(
+        default = "one_attack",
+        skip_serializing_if = "crate::obs::no_page_reads"
+    )]
     pub attacks_left: i32,
     #[serde(default)]
     pub moved: bool,
     #[serde(default)]
     pub fortified: bool,
     /// Consecutive inactive/fortified turns, capped at two for +3/+6 CS.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub fortify_turns: i32,
     /// Whether the unit moved or acted since its last turn began. Healing and
     /// siege setup both depend on this rather than on remaining movement.
     #[serde(default)]
     pub acted: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub zoc_stopped: bool,
     /// The host's own `Unit:IsEmbarked` reading, pinned to the position it was
     /// observed on. While the unit stands there it wins over the "its tile is
     /// water" derivation; a unit the board has moved, and an older export that
     /// carries no flag, derive from the tile. See `unit_is_embarked_at`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub host_embarked: Option<(Pos, bool)>,
     /// Snapshot taken when this unit's turn begins. A unit may leave a ZOC
     /// as its first action, but attacking before leaving forfeits that move.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub started_turn_in_zoc: bool,
     /// Fighters on patrol can intercept hostile air missions adjacent to the
     /// selected deployment hex. Their base remains in `pos`.
     #[serde(default)]
     pub air_patrol: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub air_patrol_pos: Option<Pos>,
     /// Permanent movement granted when the unit is trained (for example by
     /// the Royal Navy Dockyard).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub xp_bonus_pct: f64,
     /// Original city-state owner and expiry for a military levy. These fields
     /// are save-compatible and remain empty for ordinary units.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_from: Option<usize>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
 }
 
