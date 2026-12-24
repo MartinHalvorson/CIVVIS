@@ -114,7 +114,7 @@ impl AdvancedAi {
             return;
         }
         let archer = crate::name!("archer");
-        let Some(strength) = g.rules.units.get(&archer).map(|spec| spec.ranged_strength) else {
+        let Some(strength) = g.rules.units.get(archer).map(|spec| spec.ranged_strength) else {
             return;
         };
         let held = g
