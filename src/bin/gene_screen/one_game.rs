@@ -577,3 +577,50 @@ fn write_final_board(row: &mut Row, world: &Game, seat: usize) {
             .any(|city| city.is_capital && city.original_owner == seat && city.owner == seat),
     );
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    /// `fair_deal` allows for no land at all when a row comes without it, and
+    /// says nothing: two turns of a small game show that each row has its own.
+    #[test]
+    fn every_row_carries_the_land_its_seat_started_on() {
+        let play = || {
+            let profile = Profile {
+                players: 4,
+                width: 44,
+                height: 26,
+                city_states: 2,
+                turns: 2,
+                ..Profile::screen()
+            };
+            let genes = gene_table();
+            let genome: Vec<bool> = genes.iter().map(|gene| gene.default_on).collect();
+            let genomes = vec![genome; profile.players];
+            let opening: Rc<RefCell<Vec<Vec<f64>>>> = Rc::default();
+            let seen = Rc::clone(&opening);
+            GAME_SETUP.with(|setup| {
+                *setup.borrow_mut() = Some(Box::new(move |game: &mut Game| {
+                    *seen.borrow_mut() = starting_land::of(game);
+                }));
+            });
+            let rows = play_game(&profile, &genes, 0, 26_122_400, &genomes);
+            GAME_SETUP.with(|setup| *setup.borrow_mut() = None);
+            assert_eq!(rows.len(), profile.players);
+            for row in &rows {
+                assert_eq!(row.starting_land.len(), starting_land::FACTS);
+                assert_eq!(row.starting_land, opening.borrow()[row.seat]);
+            }
+        };
+        // A game needs more stack than a test's thread has.
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(play)
+            .expect("a thread")
+            .join()
+            .expect("the game");
+    }
+}
