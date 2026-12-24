@@ -108,7 +108,11 @@ local function game(refuse, set, X0)
 				if b == 0 then g.unheard = a end
 			end,
 			GetKeyName = function(key) return "key " .. key end,
-			SendAction = function(a, b, kind) g.acts[#g.acts + 1] = a .. ">" .. b .. " " .. kind end,
+			-- Without effect unless the local player is one of the two.
+			SendAction = function(a, b, kind)
+				local me = g.localPlayer or 0
+				if me == a or me == b then g.acts[#g.acts + 1] = a .. ">" .. b .. " " .. kind end
+			end,
 		},
 		DealManager = { SendWorkingDeal = function(action, a, b)
 			local on = {}
@@ -536,6 +540,9 @@ ask(1, 4, "DECLARE_WAR_OF_RETRIBUTION"); assert(g.war == "1>4 retribution true")
 ask(1, 4, "DECLARE_GOLDEN_AGE_WAR"); assert(g.war == "1>4 golden true")
 ask(1, 5, "DECLARE_SURPRISE_WAR"); assert(g.war == "1>4 golden true", "not on a friend")
 ask(1, 4, "DENOUNCE"); ask(1, 5, "DENOUNCE"); frames(g, 10)
+-- To be the local player in the middle of its turn would end that turn (t78, seat 5).
+assert(#g.acts == 0 and (g.localPlayer or 0) == 0, "it waits for End Turn")
+g.agent.UI.RequestAction("end"); frames(g, 6)
 assert(#g.talks == 0 and g.X.CivvisSoloAsks == nil and table.concat(g.acts, ",") == "1>4 denounces", "never one the game forbids")
 assert(table.concat(g.log):find("CIVVIS_SOLO no DENOUNCE seat=1 to=5 turn=7: too soon", 1, true), "and says why")
 -- A friendship takes both of them, and neither old wishes nor a rival Civ VI plays.
@@ -544,7 +551,8 @@ g.agent.DiplomacyManager.RequestSession(1, 2, "DECLARE_FRIEND"); assert(#g.acts 
 g.agent.DiplomacyManager.RequestSession(1, 3, "DECLARE_FRIEND"); assert(#g.acts == 0)
 g.agent.UI.RequestAction("end"); frames(g, 6); g.close(1); g.open(2); g.frame(0.01); g.turn = 18
 two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0, "eleven turns ago")
-g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND")
+g.turn = 17; two.DiplomacyManager.RequestSession(2, 1, "DECLARE_FRIEND"); assert(#g.acts == 0)
+two.UI.RequestAction("end"); frames(g, 6)
 assert(table.concat(g.acts, ",") == "2>1 befriends" and #g.talks == 0)
 -- With nobody in the seat its screen closes by itself.
 g = game(); g.toFirst(); g.frame(0.01); g.sessions["1>0"] = 40

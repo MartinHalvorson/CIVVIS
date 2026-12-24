@@ -150,7 +150,20 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 			end);
 			return false;
 		end
-		CivvisSolo.shipped.DiplomacyManager.SendAction(CivvisSolo.seat, to, DiplomacyActionTypes[kind], {});
+		local function send()
+			CivvisSolo.shipped.DiplomacyManager.SendAction(CivvisSolo.seat, to, DiplomacyActionTypes[kind], {});
+		end
+		-- Civ VI carries it out only when the local player is one of the two: none of 24
+		-- denouncements between rivals took effect (single-20261224T140811Z). To be that
+		-- player for a moment in its turn ends the turn there and then, so it goes out
+		-- with End Turn, when the seat is the local player anyway (`CivvisSoloPress`).
+		local open = ExposedMembers.CivvisSoloOpen;
+		if to == CivvisSolo.person() or type(open) ~= "table" then
+			send();
+		else
+			open.words = open.words or {};
+			open.words[#open.words + 1] = send;
+		end
 		return true;
 	end
 	-- Asked for by this engine, and by the other within ten turns: an engine asks again

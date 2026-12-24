@@ -150,6 +150,10 @@ X.CivvisSoloPress = function()
 	end
 	local ok, err = pcall(function()
 		PlayerManager.SetLocalPlayerAndObserver(open.seat);
+		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
+		local words = open.words or {};
+		open.words = nil;
+		for _, send in ipairs(words) do pcall(send); end
 		X.CivvisSoloEndTurn();
 	end);
 	PlayerManager.SetLocalPlayerAndObserver(person or 0);
