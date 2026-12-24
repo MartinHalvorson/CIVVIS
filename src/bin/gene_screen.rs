@@ -973,8 +973,10 @@ const HANDICAP_RIVALS: &str = "rivals";
 /// (`GameOptions::handicap_exempt`) so only the rival chairs play with it,
 /// and `--rival-chairs N` seats up to `players - 1` of them, so a six-player
 /// game can be one measured seat against five handicapped rivals — the live
-/// shape. Both are provenance in the header; `tools/genes.py` records them
-/// on the source and `--analyze` refuses to merge files that disagree.
+/// shape. A two-player batch is the live Domination duel: one measured seat
+/// against one handicapped rival chair. Both are provenance in the header;
+/// `tools/genes.py` records them on the source and `--analyze` refuses to
+/// merge files that disagree.
 ///
 /// ⚠ A win column from such a source is a statement about the seat against
 /// handicapped rivals, not comparable to the self-play columns; see
@@ -8976,8 +8978,13 @@ fn main() {
         eprintln!("--rivals cannot be combined with a contested field: the field already pins rival seats");
         std::process::exit(2);
     }
-    if rivals && players < 3 {
-        eprintln!("--rivals seats one fixed opponent per game and measures the rest; needs --players 3 or more");
+    // A duel (`--players 2`) seats the one rival chair and measures the other
+    // seat: the live Domination duel's shape, one seat against one AI
+    // playing the rung's bonuses (`--handicap rivals`). Each game then gives
+    // one measured seat, so a duel batch needs about twice the games of a
+    // three-player one for the same seats.
+    if rivals && players < 2 {
+        eprintln!("--rivals seats one fixed opponent per game and measures the rest; needs --players 2 or more");
         std::process::exit(2);
     }
     // ⭐ THE HANDICAPPED RIVALS: who plays the rung's bonuses, and how many
