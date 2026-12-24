@@ -1087,17 +1087,21 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
         assert_eq!((person.era, person.cost), (era, cost));
     }
 
-    // Classical non-art people are one era ahead of an Ancient world.
-    assert_eq!(game.gp_cost(0, "scientist"), 78.0);
-    // Imhotep is two eras ahead: floor(120 * 1.6^2) = 307.
-    assert_eq!(game.gp_cost(0, "engineer"), 307.0);
-    // Art people and Prophets never receive the ahead-of-era multiplier.
+    // Nobody ahead of an Ancient world costs more for it.
+    assert_eq!(game.gp_cost(0, "scientist"), 60.0);
+    assert_eq!(game.gp_cost(0, "engineer"), 120.0);
     assert_eq!(game.gp_cost(0, "writer"), 60.0);
     assert_eq!(game.gp_cost(0, "artist"), 240.0);
     assert_eq!(game.gp_cost(0, "musician"), 420.0);
     assert_eq!(game.gp_cost(0, "prophet"), 60.0);
 
+    // Imhotep entering a Classical world is one era ahead of it: 120 x 1.3 is
+    // 156, down to 155. An offer keeps its price as the eras turn.
+    game.great_person_offer_costs.remove("imhotep");
+    game.world_era = 1;
+    game.refresh_great_person_offers();
     let locked_engineer_cost = game.gp_cost(0, "engineer");
+    assert_eq!(locked_engineer_cost, 155.0);
     game.world_era = 2;
     assert_eq!(game.gp_cost(0, "engineer"), locked_engineer_cost);
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
@@ -1130,17 +1134,17 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     let (mut patronage, _, _) = scientist_game(95_008);
     assert_eq!(
         patronage.great_person_patronage_price(0, "scientist", "gold"),
-        Some(1_370.0)
+        Some(1_100.0)
     );
     assert_eq!(
         patronage.great_person_patronage_price(0, "scientist", "faith"),
-        Some(930.0)
+        Some(750.0)
     );
-    patronage.players[0].gold = 1_369.0;
+    patronage.players[0].gold = 1_099.0;
     assert!(patronage
         .claim_great_person(0, "scientist", Some("gold"))
         .is_err());
-    patronage.players[0].gold = 1_370.0;
+    patronage.players[0].gold = 1_100.0;
     patronage
         .claim_great_person(0, "scientist", Some("gold"))
         .unwrap();
