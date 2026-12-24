@@ -150,8 +150,9 @@ impl AdvancedAi {
         })
     }
 
-    /// Whether `cid`'s current queue head may give way to the floor's Settler.
-    pub(super) fn early_settler_may_displace(g: &Game, pid: usize, cid: u32) -> bool {
+    /// Whether `cid`'s current queue head may give way to a claim that cannot
+    /// wait: the floor's Settler, held land's Settler or the deterrent's soldier.
+    pub(super) fn queue_head_may_give_way(g: &Game, pid: usize, cid: u32) -> bool {
         let Some(item) = g.cities[&cid].queue.first() else {
             return true;
         };
@@ -285,13 +286,7 @@ impl AdvancedAi {
         if plan.threatened_city.is_some() && wide.is_none() {
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         if at_major_war && self.counts(g, pid).military < n_cities {
             return;
         }
@@ -343,7 +338,7 @@ impl AdvancedAi {
                 // `advanced/nearly_built_keeps_its_queue.rs`.
                 || self.nearly_built_holds(g, pid, cid)
                 || Self::score_expands_on_the_frontier(g, &frontier, city.pos)
-                || !Self::early_settler_may_displace(g, pid, cid)
+                || !Self::queue_head_may_give_way(g, pid, cid)
                 || !g.can_produce(pid, cid, &item)
             {
                 continue;

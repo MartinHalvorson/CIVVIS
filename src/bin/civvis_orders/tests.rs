@@ -10364,11 +10364,13 @@ fn policy_deck_waits_for_cards_unlocked_by_the_authoritative_civic() {
         vec!["POLICY_NEW_DEAL".to_string()]
     );
 
-    // Once the host export reports Suffrage, the same speculative deck is
-    // legal and should cross on the next decision instead of being lost.
+    // Once the host export reports Suffrage and Democracy, the same
+    // speculative deck is legal and should cross on the next decision instead
+    // of being lost.
     authoritative.players[0]
         .civics
         .insert(civvis::name!("suffrage"));
+    authoritative.players[0].government = Some("democracy".to_string());
     assert!(policy_deck_cards_not_currently_legal(&planned, &authoritative, 0).is_empty());
 
     // Existing cards remain legal even when the mirror has not learned the

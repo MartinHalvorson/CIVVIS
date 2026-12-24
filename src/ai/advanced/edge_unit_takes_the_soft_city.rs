@@ -1983,13 +1983,7 @@ impl AdvancedAi {
         let Some(home) = Self::conquest_capital(g, pid).map(|cid| g.cities[&cid].pos) else {
             return;
         };
-        let at_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if at_war || self.threatened_city(g, pid).is_some() {
             return;
         }

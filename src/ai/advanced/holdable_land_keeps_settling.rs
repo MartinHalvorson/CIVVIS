@@ -181,7 +181,7 @@ impl AdvancedAi {
     /// 173 times on boards where no Settler was queued; Builders and soldiers
     /// still keep their queues.
     pub(super) fn holdable_land_may_displace(g: &Game, pid: usize, cid: u32) -> bool {
-        if Self::early_settler_may_displace(g, pid, cid) {
+        if Self::queue_head_may_give_way(g, pid, cid) {
             return true;
         }
         let Some(item @ Item::District { district, .. }) = g.cities[&cid].queue.first() else {
@@ -210,16 +210,6 @@ impl AdvancedAi {
             && invested <= HOLDABLE_LAND_DISTRICT_DISPLACE_SHARE * cost
             && (cost - invested) / per_turn
                 > super::paused_district_finish::PAUSED_DISTRICT_FINISH_TURNS
-    }
-
-    /// The land soldier test shared by both soldier filters: a unit that can
-    /// fight on land and is not recon.
-    pub(super) fn holdable_land_soldier(g: &Game, unit: &crate::game::Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
     }
 
     /// What the seat can see that makes land unholdable: charted cities of
@@ -261,7 +251,7 @@ impl AdvancedAi {
         let visible = g.player_vision_frame(pid);
         for unit in g.units.values() {
             if unit.owner == pid
-                || !Self::holdable_land_soldier(g, unit)
+                || !g.rules.units[unit.kind].is_land_soldier()
                 || !g.sees(&visible, unit.pos)
                 || !g.unit_visible_to(unit.id, pid)
             {
@@ -554,13 +544,7 @@ impl AdvancedAi {
             self.note_holdable_land_queue_wait(g, false);
             return;
         }
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         // `no-city-limit`: a war or a Recovery stops the Settlers only while
         // the army is short of a soldier for every city.
         let fighting = at_major_war || plan.strategy == GrandStrategy::Recovery;

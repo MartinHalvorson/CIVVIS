@@ -92,7 +92,7 @@ impl AdvancedAi {
             || self.active_victory_target(g) == Some(VictoryTarget::Science);
         if !is_science
             || g.cs_type(&g.players[minor].civ) != "scientific"
-            || Self::at_war_with_a_major(g, pid)
+            || g.at_war_with_a_major(pid)
         {
             return 0;
         }
@@ -132,7 +132,7 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> f64 {
         let mut bonus = 0.0;
-        let is_geneva = g.players[minor].civ == "Geneva" && !Self::at_war_with_a_major(g, pid);
+        let is_geneva = g.players[minor].civ == "Geneva" && !g.at_war_with_a_major(pid);
         let has_kilwa = g.cities.player_has_any_wonder(pid)
             && g.player_city_ids(pid)
                 .into_iter()
