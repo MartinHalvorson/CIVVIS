@@ -19,6 +19,9 @@ FIELDS = {
     "stock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:85,culture:5,own-choice:10"],
     # The same economy, but no rival can launch: how fast does OUR seat finish?
     "clock": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "200", "--rival-lanes", "science:100"],
+    "stock-noculture": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:90,own-choice:10"],
+    "stock-science": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:100"],
+    "stock-nochoice": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-live-yields", "--rival-space-floor", "57", "--rival-victory-pace", "700", "--rival-lanes", "science:95,culture:5"],
     "stock-old": ["--rival-war-pace", "100", "--rival-rung", "-2", "--rival-late-science", "75", "--rival-space-floor", "62", "--rival-victory-pace", "175"],
     "rhai": ["--rival-war-pace", "1200", "--rival-mod", "rhai-5-live"],
     # Live RHAI v5: a rival built the Statue in 16 of 31 games, at a median
@@ -82,7 +85,7 @@ def play(job):
             say("CHAIN", json.dumps({"cell": cell, "arm": arm, "seed": g.get("seed"), "civ": g.get("civ"), "win": g.get("win"), "turn": g.get("turn"), "p": g["project_turns"]}, separators=(",", ":")))
         if g.get("kind") == "rival" and (arm == "base" or X.get("rivals_every_arm")) and g.get("trace"):
             say("RIVAL", json.dumps({"cell": cell, "arm": arm, "seed": g.get("seed"), "civ": g.get("civ"), "target": g.get("rival_target") or g.get("target"), "win": g.get("win"), "victory": g.get("victory"), "marks": [
-                [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts", "tourism", "foreign", "domestic")] for x in g["trace"] if x["turn"] <= X.get("rival_until", 100)]}, separators=(",", ":")))
+                [x.get(k) for k in ("turn", "cities", "population", "production", "food", "science", "culture", "gold", "techs", "civics", "wonders", "districts", "tourism", "foreign", "domestic")] for x in g["trace"] if x["turn"] <= X.get("rival_until", 100) and x["turn"] % X.get("rival_every", 1) == 0]}, separators=(",", ":")))
         if g.get("religion_marks") and "seed" in g:
             say("RACE", json.dumps({"cell": cell, "arm": arm, "seed": g["seed"], "kind": g.get("kind"), "civ": g.get("civ"), "lane": g.get("player_target") or g.get("rival_target") or g.get("target"), "m": g["religion_marks"], "end": g.get("turn")}, separators=(",", ":")))
         if g.get("kind") == "rival" or "seed" not in g or "trace" not in g:
@@ -124,7 +127,9 @@ for arm, rev in X.get("revs", {}).items():
     BINS[arm] = f"/tmp/gene_screen-{arm}"
     subprocess.run(["cp", "/tmp/rev-target/ci/gene_screen", BINS[arm]], check=True)
     say("REV", arm, rev, f"built after {time.time() - T0:.0f} s")
+os.environ["RUSTFLAGS"] = "--cap-lints allow"  # as the workflow's own build, so its library is used again
 if "EXPERIMENT_BIN" not in os.environ and not X.get("revs"):
+    subprocess.run(["git", "checkout", "HEAD", "--", "Cargo.toml", "src/lib.rs", "src/main.rs"], check=True)
     subprocess.run(["cargo", "build", "--profile", "ci", "--locked", "--features", "developer-tools", "--bin", "gene_screen"], check=True)
 say(f"built after {time.time() - T0:.0f} s")
 for tag in X.get("fires", []):
