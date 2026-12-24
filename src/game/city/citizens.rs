@@ -1076,7 +1076,7 @@ impl Game {
         // custom ruleset may reorder civilizations without changing behavior.
         // The roster boundary matters here too: historical identities keep a
         // neutral plan even where a legacy rules row shares their name.
-        if !player.is_minor && !player.is_barbarian {
+        if player.is_major() {
             if let Some((true, Some(civ_idx))) =
                 self.with_player_fast(city.owner, |entry| (entry.uses_civ6, entry.civ_idx))
             {
@@ -2118,7 +2118,7 @@ impl Game {
             // important for granary/harbor cities: food infrastructure should let
             // their population work production or specialty yields.
             let mut food = center.food;
-            if !seat.is_minor && !seat.is_barbarian {
+            if seat.is_major() {
                 food += self.desert_center_yields(city.owner, city.pos).food;
             }
             if let Some((district_food, building_food)) = precomputed_food {

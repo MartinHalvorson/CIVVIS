@@ -31,6 +31,11 @@ fn previous_menu(g: &Game, pid: usize) -> Vec<Name> {
                 && !g.blocked_policies.contains(*name)
                 && menu.is_none_or(|choices| choices.contains(*name))
                 && s.legacy_of.is_none_or(legacy)
+                && s.only_under
+                    .is_none_or(|own| match p.government.as_deref() {
+                        Some(held) => held == own.as_str(),
+                        None => menu.is_some(),
+                    })
                 && s.offered(&p.age, g.world_era)
                 && s.civic.is_none_or(|c| p.civics.contains(&c))
                 && (menu.is_some()
@@ -81,9 +86,19 @@ fn each_card_matches_the_menu_through_unlocks_retirements_and_host_limits() {
             compare(&g);
         }
     }
-    g.host_policy_choices
-        .insert(0, cards.iter().step_by(2).copied().collect());
-    compare(&g);
+    let half: BTreeSet<Name> = cards.iter().step_by(2).copied().collect();
+    let host_menus = [None, Some(half)];
+    for menu in host_menus {
+        if let Some(menu) = menu {
+            g.host_policy_choices.insert(0, menu);
+        }
+        for government in ["democracy", "fascism", "communism"] {
+            g.players[0].government = Some(government.into());
+            compare(&g);
+        }
+        g.players[0].government = None;
+        compare(&g);
+    }
     g.players[0].government = Some("classical_republic".into());
     compare(&g);
     g.host_policy_choices.insert(0, BTreeSet::new());

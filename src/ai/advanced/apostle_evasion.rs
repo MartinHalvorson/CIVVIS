@@ -495,9 +495,7 @@ impl AdvancedAi {
             || unit.religion.as_deref() != Some(faith)
             || owner == pid
             || !g.players[owner].alive
-            || g.players[owner].is_minor
-            || g.players[owner].is_barbarian
-            || g.players[owner].is_free_city
+            || !g.players[owner].is_major()
             || g.same_team(pid, owner)
             || g.is_at_war(pid, owner)
             || g.city_religion(&g.cities[&city]) == Some(faith)

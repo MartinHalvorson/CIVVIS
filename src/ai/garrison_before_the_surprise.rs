@@ -52,12 +52,7 @@ pub(crate) const FOUR_FACES_CIVILIZATION: &str = "Canada";
 impl BasicAi {
     /// A land soldier that can fight and is not recon.
     fn garrison_call_soldier(g: &Game, unit: &Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-            && !g.is_embarked(unit)
+        g.rules.units[unit.kind].is_land_soldier() && !g.is_embarked(unit)
     }
 
     /// `four-faces-bars-the-surprise`: whether `rival` cannot open a war on
@@ -71,9 +66,9 @@ impl BasicAi {
             g.uses_civ6_content(seat) && g.players[seat].civ == FOUR_FACES_CIVILIZATION
         };
         let major = |seat: usize| {
-            g.players.get(seat).is_some_and(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            g.players
+                .get(seat)
+                .is_some_and(|player| player.alive && player.is_major())
         };
         let denounces = |from: usize, to: usize| {
             g.players[from]
@@ -105,9 +100,7 @@ impl BasicAi {
             .filter(|p| {
                 p.id != pid
                     && p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
-                    && !p.is_free_city
+                    && p.is_major()
                     && g.has_met(pid, p.id)
                     && !g.is_at_war(pid, p.id)
                     && !g.are_friends(pid, p.id)

@@ -218,15 +218,7 @@ impl AdvancedAi {
     /// requesting another generation. Do not require stockpiled resources here:
     /// the missing prerequisite may be the technology that reveals them.
     pub(super) fn wartime_modernization_tech(&self, g: &Game, pid: usize) -> Option<Name> {
-        if !self.victory_planning
-            || !g.players.iter().any(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
-            })
-        {
+        if !self.victory_planning || !g.at_war_with_a_major(pid) {
             return None;
         }
         self.standing_army_upgrade_tech(g, pid)
@@ -286,12 +278,7 @@ impl AdvancedAi {
             .players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && !other.is_free_city
-                    && g.is_at_war(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
             })
             .map(|other| other.id)
             .collect();

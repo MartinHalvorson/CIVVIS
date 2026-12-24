@@ -284,7 +284,6 @@ fn the_world_types_follow_the_requested_menu_order() {
             MapScript::MirrorContinents,
             MapScript::Tetrahedron,
             MapScript::MobiusStrip,
-            MapScript::Portals,
             MapScript::Battlefield,
             MapScript::TacticsPlanet,
             MapScript::TacticsOcean,
@@ -816,7 +815,7 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
     // lattice of its own; each shape is the shape of its own solid.
     assert!(MapTopology::Tetrahedron.is_globe());
     for spec in MAP_TOPOLOGIES {
-        if spec.topology == MapTopology::Mobius {
+        if matches!(spec.topology, MapTopology::Mobius | MapTopology::Portals) {
             continue;
         }
         assert_eq!(MapTopology::of_solid(spec.topology.solid()), spec.topology);
@@ -831,6 +830,26 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         Some(MapTopology::Mobius)
     );
     assert!(MapScript::MobiusStrip.scatters_climate());
+    // Portals is a shape any rolled map is laid out on. A world with a shape
+    // of its own keeps it, and so does the one Earth of the homelands.
+    for spec in CIV6_MAP_SCRIPTS {
+        let built = spec.script.shape_built(MapTopology::Portals);
+        let expected = match spec.script {
+            MapScript::Battlefield | MapScript::Trafalgar => MapTopology::Flat,
+            MapScript::TacticsPlanet | MapScript::TacticsOcean | MapScript::TrueStartEarth => {
+                MapTopology::Planet
+            }
+            script => script.fixed_topology().unwrap_or(MapTopology::Portals),
+        };
+        assert_eq!(built, expected, "{}", spec.id);
+        assert_ne!(spec.id, "portals", "Portals is a shape, not a map");
+    }
+    // It was a map type for a day: saves and links from then still open.
+    assert_eq!(MapScript::from_id("portals"), Some(MapScript::Lakes));
+    assert_eq!(
+        serde_json::from_str::<MapScript>("\"portals\"").unwrap(),
+        MapScript::Lakes
+    );
     for size in CIV6_MAP_SIZES {
         let (width, height) = size.dimensions(MapTopology::Mobius);
         assert_eq!((width, height), size.strip_dimensions());
@@ -1207,10 +1226,7 @@ fn assert_generated_profile(players: usize, seed: u64) {
     assert_eq!(game.map.tiles.len(), (size.width * size.height) as usize);
     assert_eq!(game.players.iter().filter(|p| !p.is_minor).count(), players);
     assert_eq!(
-        game.players
-            .iter()
-            .filter(|p| p.is_minor && !p.is_barbarian)
-            .count(),
+        game.players.iter().filter(|p| p.is_city_state()).count(),
         size.default_city_states
     );
     let wonders: BTreeSet<&str> = game

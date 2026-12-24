@@ -27,10 +27,7 @@ fn after_poland_fell() -> Game {
 }
 
 fn living(g: &Game) -> usize {
-    g.players
-        .iter()
-        .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
-        .count()
+    g.players.iter().filter(|p| p.alive && p.is_major()).count()
 }
 
 /// The empty seat beyond the host's count retires; the gene off, it stays,

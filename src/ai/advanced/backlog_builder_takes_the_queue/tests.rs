@@ -88,6 +88,112 @@ fn builders_at_head(game: &Game) -> usize {
         .count()
 }
 
+/// A Granary nothing is paid into waits for the Builder while the charges
+/// cover a third of the backlog or less, and the Granary's own claim leaves
+/// that Builder in the queue. A Granary with work in it keeps its place, and so
+/// does one the charges in hand allow.
+#[test]
+fn an_unpaid_granary_waits_for_the_backlog_builder() {
+    let (mut game, capital, second) = backlogged_empire();
+    game.players[0].techs.insert(crate::name!("pottery"));
+    let granary = building("granary");
+    for cid in [capital, second] {
+        assert!(game.can_produce(0, cid, &granary), "fixture: a Granary");
+        game.cities.get_mut(&cid).unwrap().queue = vec![granary.clone()];
+    }
+    let backlog = BasicAi::unimproved_worked_tiles(&game, 0) as i32;
+    assert!(backlog >= 6, "fixture backlog {backlog}");
+    let mut ai = armed();
+    ai.enable_granary_claims_the_bound_queue();
+    let plan = ai.assess(&game, 0);
+
+    let mut claimed = game.clone();
+    ai.claim_backlog_builder(&mut claimed, 0, &plan);
+    assert_eq!(builders_at_head(&claimed), 1, "one Granary waits");
+    // Both cities at their housing: the Granary's claim wants every queue.
+    for cid in [capital, second] {
+        let housing = claimed.city_housing(&claimed.cities[&cid]);
+        claimed.cities.get_mut(&cid).unwrap().pop = (housing.ceil() as i32).max(4);
+    }
+    let before = heads(&claimed);
+    ai.claim_bound_granaries(&mut claimed, 0, &plan);
+    assert_eq!(
+        heads(&claimed),
+        before,
+        "the Builder keeps the queue it took"
+    );
+
+    let mut paid = game.clone();
+    for cid in [capital, second] {
+        paid.cities.get_mut(&cid).unwrap().production = 1.0;
+    }
+    ai.claim_backlog_builder(&mut paid, 0, &plan);
+    assert_eq!(
+        builders_at_head(&paid),
+        0,
+        "a Granary under way is finished"
+    );
+
+    let mut covered = game.clone();
+    let center = covered.cities[&capital].pos;
+    let uid = covered.spawn_unit("builder", 0, center);
+    covered.units.get_mut(&uid).unwrap().charges = backlog / 3 + 1;
+    assert!(f64::from(backlog / 3 + 1) < f64::from(backlog) * 0.6);
+    ai.claim_backlog_builder(&mut covered, 0, &plan);
+    assert_eq!(builders_at_head(&covered), 0, "charges enough to wait for");
+}
+
+/// A city that wants a defender against barbarians and builds a Monument lets
+/// the backlog's Builder in while the raider is three tiles off, and not with
+/// one at the walls, a soldier in training or an idle queue.
+#[test]
+fn a_raider_down_the_road_does_not_keep_the_builder_out() {
+    let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, true);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("the player opens with a settler");
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let raiders = game.barb_pid.expect("fixture: a barbarian seat");
+    for pid in [0, raiders] {
+        for uid in game.player_unit_ids(pid) {
+            game.remove_unit(uid);
+        }
+    }
+    let city = game.player_city_ids(0)[0];
+    let home = game.cities[&city].pos;
+    let land_at = |game: &Game, tiles: i32| {
+        game.map
+            .tiles
+            .iter()
+            .filter(|(pos, tile)| {
+                game.wdist(**pos, home) == tiles
+                    && !game.rules.is_water(tile)
+                    && game.rules.is_passable(tile)
+            })
+            .map(|(pos, _)| *pos)
+            .min()
+            .expect("fixture: land at that distance")
+    };
+    let (far, near) = (land_at(&game, 3), land_at(&game, 2));
+    let raider = game.spawn_unit("warrior", raiders, far);
+    let ai = armed();
+    let wants_defender = |game: &Game| ai.base.barbarian_defense_item(game, 0, city).is_some();
+    let keeps = |game: &Game, head: Option<Item>| {
+        let mut game = game.clone();
+        game.cities.get_mut(&city).unwrap().queue = head.into_iter().collect();
+        BasicAi::barbarians_keep_the_queue(&game, city)
+    };
+    assert!(wants_defender(&game), "fixture: the alarm is up");
+    assert!(!keeps(&game, Some(building("monument"))));
+    assert!(keeps(&game, Some(unit("archer"))), "a defender in training");
+    assert!(keeps(&game, None), "the defender takes the idle queue");
+    game.remove_unit(raider);
+    game.spawn_unit("warrior", raiders, near);
+    assert!(keeps(&game, Some(building("monument"))), "at the walls");
+}
+
 /// The blocked case: both cities train a routine Warrior at peace while the
 /// worked backlog has no charge against it. Off (and with only the backlog
 /// gate's idle-queue claim armed), nothing moves; on, one city puts a Builder
