@@ -74,6 +74,9 @@ on:
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
       - tools/hotseat_options.py
+      - tools/civ6_solo.py
+      - tools/engine_item.py
+      - tools/engine_item/**
       - tools/civ6_control/install.py
       - tools/civ6_control/watch.py
       - .github/workflows/hotseat-bundle.yml
@@ -322,6 +325,21 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: ./${{ matrix.program }} selfcheck
+      # The same program as a mod that starts it (docs/CIV6_ENGINE_ITEM.md), with a
+      # stand-in for the game: Civ VI for Windows is an x86-64 program everywhere.
+      - name: The CIVVIS Engine item, built and rehearsed (Windows)
+        if: matrix.name == 'windows-x86_64'
+        shell: bash
+        run: |
+          python tools/engine_item.py --bundle "$RUNNER_TEMP/player/civvis-hotseat" \
+            --out target/engine-item --rehearse --archive
+      - uses: actions/upload-artifact@v4
+        if: matrix.name == 'windows-x86_64'
+        with:
+          name: civvis-engine-windows
+          path: target/engine-item/civvis-engine-windows.zip
+          if-no-files-found: error
+          retention-days: 14
       # The window itself, from the frozen program: every screen drawn once in
       # a real Tk window (the runner has a desktop session), then closed. The
       # report file is how a windowed program, which has no terminal, says so.
