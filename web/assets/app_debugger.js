@@ -10179,6 +10179,12 @@ if (STRANGE_PANE) {
   // The size the page was last laid out at (`strangePaneHuds`).
   strangePaneSize = strangePaneSizeNow();
   window.addEventListener("resize", () => { strangePaneSize = strangePaneSizeNow(); });
+  // The chime says a turn is the player's to take. No turn is here, and eleven
+  // worlds rang it together at every turn, each through a device of its own.
+  if (typeof playSound === "function") {
+    const sound = playSound;
+    playSound = name => { if (name !== "newTurn") sound(name); };
+  }
   // Whether this world is headless: it has no box, and draws and frames
   // nothing until it has one again (`strangeHeadless`).
   const headless = () => { try { return window.parent.strangeHeadlessFor(window) === true; } catch (_) { return false; } };
