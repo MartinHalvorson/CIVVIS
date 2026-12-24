@@ -2462,7 +2462,7 @@ fn saturated_wartime_economy_values_core_infrastructure_and_caps_units() {
     );
 }
 
-fn found_nearby_test_city(game: &mut Game, owner: usize, anchor: Pos) -> u32 {
+pub(super) fn found_nearby_test_city(game: &mut Game, owner: usize, anchor: Pos) -> u32 {
     let position = game
         .map
         .tiles

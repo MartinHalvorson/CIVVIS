@@ -1376,6 +1376,7 @@ pub(super) fn revise_policy_deck(
         net_maintenance,
         player_income,
         force_review,
+        false,
         &|_| None,
     );
 }
@@ -1385,6 +1386,9 @@ pub(super) fn revise_policy_deck(
 /// it before the slots are assigned. `retainers-prices-the-coming-garrisons`
 /// is its one caller that names a card; every other review passes `None`, and
 /// a review that names none is the plain review.
+///
+/// With `skip_dark`, a Dark Age card that is not already held is no candidate.
+/// See `BasicAi::dark_cards_are_the_plans`.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn revise_policy_deck_with_bonus(
     g: &mut Game,
@@ -1394,6 +1398,7 @@ pub(super) fn revise_policy_deck_with_bonus(
     net_maintenance: bool,
     player_income: bool,
     force_review: bool,
+    skip_dark: bool,
     card_bonus: &dyn Fn(&Game) -> Option<(Name, f64)>,
 ) {
     if g.host_policy_change_blocked(pid) {
@@ -1430,6 +1435,9 @@ pub(super) fn revise_policy_deck_with_bonus(
     let held: Vec<Name> = g.players[pid].policies.iter().cloned().collect();
 
     let mut candidates = g.available_policies(pid);
+    if skip_dark {
+        candidates.retain(|card| !g.rules.policies[*card].dark_age);
+    }
     candidates.extend(held.iter().cloned());
     candidates.sort();
     candidates.dedup();

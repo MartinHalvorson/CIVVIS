@@ -173,3 +173,52 @@ fn six_player_wartime_limes_slots_for_active_walls_and_spares_solvency_cards() {
     g.at_war.clear();
     assert_eq!(ai.wartime_limes_window(&g, 0, false), None);
 }
+
+/// A Dark Age seat with a domestic route, for which Isolationism is the best
+/// card on the menu and Survey the only other one.
+fn dark_age_seat() -> Game {
+    let mut g = Game::new_full(2, 24, 16, 132_010, 200, 0, false);
+    let settler = g
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| g.units[unit].kind == "settler")
+        .unwrap();
+    g.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let home = g.player_city_ids(0)[0];
+    let site = g.cities[&home].pos;
+    let second = crate::ai::advanced::tests::found_nearby_test_city(&mut g, 0, site);
+    g.routes.push(crate::game::TradeRoute {
+        origin: home,
+        dest: second,
+        owner: 0,
+        ends: 90,
+    });
+    g.world_era = 1;
+    g.players[0].civics.insert(crate::name!("code_of_laws"));
+    g.players[0].age = "dark".into();
+    g.players[0].government = Some("classical_republic".into());
+    std::sync::Arc::make_mut(&mut g.host)
+        .host_policy_choices
+        .insert(
+            0,
+            BTreeSet::from([crate::name!("isolationism"), crate::name!("survey")]),
+        );
+    g.board_written();
+    g
+}
+
+#[test]
+fn the_review_leaves_dark_age_cards_to_the_plan() {
+    let deck = |left_to_the_plan: bool| {
+        let mut g = dark_age_seat();
+        let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+        ai.base.dark_cards_are_the_plans = left_to_the_plan;
+        ai.base
+            .research_without_government_with_pool(&mut g, 0, None);
+        ai.strategic_policies(&mut g, 0, GrandStrategy::Science);
+        g.players[0].policies.iter().copied().collect::<Vec<_>>()
+    };
+    // Slotted by the review and taken out by the plan: the slot stands empty.
+    assert!(deck(false).is_empty());
+    assert_eq!(deck(true), [crate::name!("survey")]);
+}

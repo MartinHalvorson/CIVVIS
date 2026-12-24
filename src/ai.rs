@@ -1594,6 +1594,12 @@ pub struct BasicAi {
     /// through the baseline buyer's call, and clears it after. `false`
     /// everywhere else. See `advanced/besieged_capital_holds_the_chest.rs`.
     pub(crate) civil_purchases_held: bool,
+    /// While set, the deck review slots no Dark Age card it does not already
+    /// hold. The plan's own policy pass follows it and takes out every Dark
+    /// Age card the plan did not ask for, which left the slot empty. The
+    /// deployed controller sets it for its call of the review. `false`
+    /// everywhere else.
+    pub(crate) dark_cards_are_the_plans: bool,
     /// Preserve pre-repair defender buying only in the frozen advanced_v1 control.
     legacy_defender_purchases: bool,
     /// `gold-unit-buys-read-the-host-quote`: `buy_gold_unit` (the Builder,
@@ -4104,6 +4110,7 @@ impl BasicAi {
             weather_damage_is_not_a_siege: false,
             reserve_floor: 0.0,
             civil_purchases_held: false,
+            dark_cards_are_the_plans: false,
             legacy_defender_purchases: false,
             gold_unit_buys_read_the_host_quote: false,
             district_coverage: false,

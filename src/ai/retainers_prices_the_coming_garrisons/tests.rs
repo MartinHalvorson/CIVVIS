@@ -148,6 +148,7 @@ fn the_review_slots_retainers_for_the_coming_garrison() {
         false,
         false,
         true,
+        false,
         &|board| ai.retainers_coming_garrison_bonus(board, 0, &weights, false, false),
     );
     assert!(

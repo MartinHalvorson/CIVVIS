@@ -306,6 +306,7 @@ impl BasicAi {
             price_upkeep,
             self.deck_reads_player_income,
             queue_changed,
+            self.dark_cards_are_the_plans,
             &|board: &Game| {
                 self.retainers_coming_garrison_bonus(
                     board,

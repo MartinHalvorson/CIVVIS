@@ -24173,8 +24173,12 @@ impl AdvancedAi {
         // unspent stays unspent: the ancillary fallback must not place it.
         let banked_by_base = self.base.bank_envoys;
         self.base.bank_envoys |= self.envoy_order_budget.is_some();
+        // `strategic_policies` below takes out the Dark Age cards the plan did
+        // not ask for, so the review must not spend a slot on one.
+        self.base.dark_cards_are_the_plans = true;
         self.base
             .research_without_government_with_pool(g, pid, self.work_pool.as_deref());
+        self.base.dark_cards_are_the_plans = false;
         self.base.bank_envoys = banked_by_base;
         self.strategic_government(g, pid, plan.strategy);
         self.base.corporations(g, pid);
