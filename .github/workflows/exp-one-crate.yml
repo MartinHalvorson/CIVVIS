@@ -1,0 +1,74 @@
+name: exp-one-crate
+# An experiment, not for merge: `paired-cost` builds the whole program twice to
+# play five games. What does it cost to build only what `simulate` reaches?
+on:
+  pull_request:
+    paths: [.github/workflows/exp-one-crate.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build both and play the same games
+        run: |
+          cat > "$RUNNER_TEMP/one_crate.py" <<'PY'
+          """Rewrite the tree so that `civvis` is one crate whose only command is `simulate`."""
+          import re, sys
+          from pathlib import Path
+          def once(text, old, new):
+              assert text.count(old) == 1, (text.count(old), old)
+              return text.replace(old, new)
+          cargo = Path("Cargo.toml"); t = cargo.read_text()
+          head, *tables = re.split(r"(?m)^(?=\[)", t)
+          kept = [x for x in tables if not re.match(r"\[lib\]|\[\[(bin|example|test|bench)\]\]", x)]
+          kept = [once(x, "autobins = false\n", "autobins = false\nautolib = false\nautotests = false\nautoexamples = false\nautobenches = false\n") if x.startswith("[package]") else x for x in kept]
+          kept.append('\n[[bin]]\nname = "civvis"\npath = "src/lib.rs"\n')
+          cargo.write_text(head + "".join(kept))
+          lib = Path("src/lib.rs"); lib.write_text(lib.read_text() + '\nextern crate self as civvis;\n#[path = "main.rs"]\nmod program;\nfn main() {\n    program::only_simulate()\n}\n')
+          main = Path("src/main.rs"); main.write_text(main.read_text() + '\npub(crate) fn only_simulate() {\n    let args: Vec<String> = std::env::args().skip(1).collect();\n    assert_eq!(args.first().map(String::as_str), Some("simulate"), "this build only simulates");\n    simulate_command(args)\n}\n')
+          PY
+          nproc; grep -m1 "model name" /proc/cpuinfo
+          cargo fetch --locked
+          build() {
+            rm -rf target
+            start=$(date +%s)
+            status=0
+            /usr/bin/time -v "${@:2}" > "$RUNNER_TEMP/$1.log" 2>&1 || status=$?
+            took=$(( $(date +%s) - start ))
+            grep -E "^error|Finished" -A9 "$RUNNER_TEMP/$1.log" | grep -v "^\s*[A-Z].*:" | head -60
+            peak=$(awk '/Maximum resident/ {printf "%.1f", $NF / 1048576}' "$RUNNER_TEMP/$1.log")
+            echo "BUILD $1: exit $status, $took s, largest process $peak GB"
+            if [ -f target/ci/civvis ]; then cp target/ci/civvis "/tmp/civvis-$1"; ls -l "/tmp/civvis-$1"; fi
+          }
+          python3 "$RUNNER_TEMP/one_crate.py"
+          export RUSTFLAGS="--cap-lints allow"
+          build one-crate cargo build --profile ci --bin civvis --locked
+          CARGO_PROFILE_CI_LTO=off build one-crate-no-lto cargo build --profile ci --bin civvis --locked
+          git checkout -q -- Cargo.toml src/lib.rs src/main.rs
+          build whole cargo build --profile ci --bin civvis --locked
+          play() { "/tmp/civvis-$1" simulate --seed "$2" --jobs 1 --players 6 --width 74 --height 46 --city-states 9 --turns 120 --speed online --map continents --shape flat; }
+          for one in one-crate one-crate-no-lto whole; do play $one 900001 > "/tmp/$one.txt" 2>&1 || echo "$one failed"; done
+          head -5 /tmp/whole.txt; wc /tmp/whole.txt
+          diff /tmp/whole.txt /tmp/one-crate.txt > /tmp/d && echo "the same words" || head -8 /tmp/d
+          for round in 1 2 3; do
+            for seed in 900001 900003; do
+              for one in whole one-crate one-crate-no-lto; do
+                /usr/bin/time -f "PLAY $one seed $seed: %U s of CPU" "/tmp/civvis-$one" simulate --seed $seed --jobs 1 --players 6 --width 74 --height 46 --city-states 9 --turns 120 --speed online --map continents --shape flat > /dev/null 2> "/tmp/t"
+                grep PLAY /tmp/t
+              done
+            done
+          done
