@@ -438,7 +438,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
     def test_every_caller_passes_both_commits_of_the_event(self):
         for workflow, action in ((TESTS, "rust-gate-scope"),
                                  (SPEED, "paired-cost-scope")):
-            asking = 4 if workflow == TESTS else 2
+            asking = 5 if workflow == TESTS else 2
             text = workflow.read_text(encoding="utf-8")
             calls = text.split(f"uses: ./.github/actions/{action}\n")[1:]
             self.assertEqual(len(calls), asking, workflow.name)

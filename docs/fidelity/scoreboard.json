@@ -2,6 +2,1923 @@
  "generated_by": "tools/live_divergence.py",
  "runs": [
   {
+   "comparable_turns": 132,
+   "compared_turns": 132,
+   "events": "/private/tmp/claude-501/s/423435117320/scratchpad/runs/civvis-t11-20261222T211604Z/events.jsonl",
+   "first_turn": 1,
+   "frames": 321,
+   "last_turn": 133,
+   "mode": "projection",
+   "processed_at": "2026-12-24T09:21:05Z",
+   "run": "civvis-t11-20261222T211604Z",
+   "skipped": [
+    "18 deal/peace events recorded, not priced"
+   ],
+   "source_commit": "08d8bb2664fe9c4b3cacd989ae7bb5fbf5bed524",
+   "subsystems": {
+    "city_culture": {
+     "coverage": 1.0,
+     "mae": 0.2073503234265733,
+     "median": 0.0023440000000000127,
+     "n": 572,
+     "name": "city_culture",
+     "note": "per-city culture at t+1",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 12.824399999999997,
+       "key": "Patna",
+       "live": 37.8906,
+       "sim": 50.714999999999996,
+       "turn": 133
+      },
+      {
+       "abs": 7.279199999999999,
+       "key": "Chennai",
+       "live": 15.1992,
+       "sim": 7.920000000000001,
+       "turn": 94
+      },
+      {
+       "abs": 4.996099999999998,
+       "key": "Patna",
+       "live": 39.4961,
+       "sim": 34.5,
+       "turn": 90
+      },
+      {
+       "abs": 4.543900000000001,
+       "key": "Patna",
+       "live": 39.8711,
+       "sim": 44.415,
+       "turn": 96
+      },
+      {
+       "abs": 3.75,
+       "key": "Patna",
+       "live": 43.125,
+       "sim": 46.875,
+       "turn": 116
+      }
+     ]
+    },
+    "city_faith": {
+     "coverage": 1.0,
+     "mae": 0.2326047552447552,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_faith",
+     "note": "per-city faith at t+1",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 4.5,
+       "key": "Patna",
+       "live": 5.5,
+       "sim": 1.0,
+       "turn": 94
+      },
+      {
+       "abs": 4.4,
+       "key": "Patna",
+       "live": 5.5,
+       "sim": 1.1,
+       "turn": 95
+      },
+      {
+       "abs": 4.0,
+       "key": "Patna",
+       "live": 5.0,
+       "sim": 1.0,
+       "turn": 93
+      },
+      {
+       "abs": 4.0,
+       "key": "Patna",
+       "live": 7.0,
+       "sim": 3.0,
+       "turn": 109
+      },
+      {
+       "abs": 4.0,
+       "key": "Patna",
+       "live": 7.0,
+       "sim": 3.0,
+       "turn": 110
+      }
+     ]
+    },
+    "city_food": {
+     "coverage": 1.0,
+     "mae": 0.28146853146853146,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_food",
+     "note": "per-city food at t+1",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 4.0,
+       "key": "Chennai",
+       "live": 23.0,
+       "sim": 19.0,
+       "turn": 121
+      },
+      {
+       "abs": 3.0,
+       "key": "Chennai",
+       "live": 12.0,
+       "sim": 9.0,
+       "turn": 90
+      },
+      {
+       "abs": 3.0,
+       "key": "Chennai",
+       "live": 11.0,
+       "sim": 14.0,
+       "turn": 94
+      },
+      {
+       "abs": 3.0,
+       "key": "Patna",
+       "live": 39.0,
+       "sim": 42.0,
+       "turn": 98
+      },
+      {
+       "abs": 3.0,
+       "key": "Chennai",
+       "live": 14.0,
+       "sim": 11.0,
+       "turn": 103
+      }
+     ]
+    },
+    "city_gold": {
+     "coverage": 1.0,
+     "mae": 0.9173828846153851,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_gold",
+     "note": "per-city gold at t+1",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 56.64410000000001,
+       "key": "Patna",
+       "live": 118.934,
+       "sim": 175.5781,
+       "turn": 133
+      },
+      {
+       "abs": 48.0,
+       "key": "Patna",
+       "live": 127.625,
+       "sim": 175.625,
+       "turn": 112
+      },
+      {
+       "abs": 43.45079999999999,
+       "key": "Patna",
+       "live": 73.6992,
+       "sim": 117.14999999999999,
+       "turn": 96
+      },
+      {
+       "abs": 17.125,
+       "key": "Patna",
+       "live": 103.0,
+       "sim": 120.125,
+       "turn": 114
+      },
+      {
+       "abs": 15.762500000000017,
+       "key": "Patna",
+       "live": 157.625,
+       "sim": 173.38750000000002,
+       "turn": 108
+      }
+     ]
+    },
+    "city_loyalty": {
+     "coverage": 1.0,
+     "mae": 0.06993006993006994,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_loyalty",
+     "note": "per-city loyalty at t+1",
+     "turns": 132,
+     "unit": "loyalty",
+     "worst": [
+      {
+       "abs": 40.0,
+       "key": "Patna",
+       "live": 60.0,
+       "sim": 100.0,
+       "turn": 133
+      },
+      {
+       "abs": 0.0,
+       "key": "Patna",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 2
+      },
+      {
+       "abs": 0.0,
+       "key": "Patna",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 3
+      },
+      {
+       "abs": 0.0,
+       "key": "Patna",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 4
+      },
+      {
+       "abs": 0.0,
+       "key": "Patna",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 5
+      }
+     ]
+    },
+    "city_production": {
+     "coverage": 1.0,
+     "mae": 0.5498849300699302,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_production",
+     "note": "per-city production at t+1",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 19.25,
+       "key": "Patna",
+       "live": 51.75,
+       "sim": 71.0,
+       "turn": 133
+      },
+      {
+       "abs": 6.0,
+       "key": "Madurai",
+       "live": 39.0,
+       "sim": 45.0,
+       "turn": 123
+      },
+      {
+       "abs": 6.0,
+       "key": "Mumbai",
+       "live": 49.0,
+       "sim": 55.0,
+       "turn": 126
+      },
+      {
+       "abs": 6.0,
+       "key": "Chennai",
+       "live": 32.0,
+       "sim": 38.0,
+       "turn": 129
+      },
+      {
+       "abs": 6.0,
+       "key": "Mumbai",
+       "live": 49.0,
+       "sim": 55.0,
+       "turn": 131
+      }
+     ]
+    },
+    "city_religion": {
+     "coverage": 0.6136363636363636,
+     "mae": 0.09693877551020408,
+     "median": 0.0,
+     "n": 392,
+     "name": "city_religion",
+     "note": "majority religion at t+1; MAE is the disagreement rate",
+     "turns": 81,
+     "unit": "agreement",
+     "worst": [
+      {
+       "abs": 1.0,
+       "key": "Mumbai live=taoism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 53
+      },
+      {
+       "abs": 1.0,
+       "key": "Patna live=taoism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 60
+      },
+      {
+       "abs": 1.0,
+       "key": "Patna live=- sim=taoism",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 69
+      },
+      {
+       "abs": 1.0,
+       "key": "Patna live=judaism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 71
+      },
+      {
+       "abs": 1.0,
+       "key": "Patna live=- sim=judaism",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 73
+      }
+     ]
+    },
+    "city_science": {
+     "coverage": 1.0,
+     "mae": 0.19879342657342663,
+     "median": 0.0,
+     "n": 572,
+     "name": "city_science",
+     "note": "per-city science at t+1, live export vs engine model",
+     "turns": 132,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 13.801599999999993,
+       "key": "Patna",
+       "live": 38.5234,
+       "sim": 52.324999999999996,
+       "turn": 132
+      },
+      {
+       "abs": 8.624199999999998,
+       "key": "Patna",
+       "live": 31.0508,
+       "sim": 39.675,
+       "turn": 133
+      },
+      {
+       "abs": 4.600000000000001,
+       "key": "Patna",
+       "live": 40.625,
+       "sim": 45.225,
+       "turn": 96
+      },
+      {
+       "abs": 4.25,
+       "key": "Patna",
+       "live": 48.875,
+       "sim": 53.125,
+       "turn": 116
+      },
+      {
+       "abs": 4.25,
+       "key": "Patna",
+       "live": 48.875,
+       "sim": 53.125,
+       "turn": 117
+      }
+     ]
+    },
+    "combat_damage": {
+     "coverage": 0.21212121212121213,
+     "mae": 3.4664529415472187,
+     "median": 1.7011090288293396,
+     "n": 37,
+     "name": "combat_damage",
+     "note": "ledger `combat` defender damage vs `expected_damage` of the engine's own pair (`melee_exchange_strengths`, or `ranged_strike_strengths` for a shot) on the t board; needs the tactical ledger",
+     "turns": 28,
+     "unit": "hp",
+     "worst": [
+      {
+       "abs": 38.0,
+       "key": "UNIT_RANGER -> UNIT_SKIRMISHER",
+       "live": 62.0,
+       "sim": 100.0,
+       "turn": 122
+      },
+      {
+       "abs": 11.745885382298319,
+       "key": "UNIT_APOSTLE -> UNIT_APOSTLE",
+       "live": 25.0,
+       "sim": 36.74588538229832,
+       "turn": 126
+      },
+      {
+       "abs": 7.745648563608501,
+       "key": "UNIT_WARRIOR -> UNIT_ARCHER",
+       "live": 36.0,
+       "sim": 28.2543514363915,
+       "turn": 20
+      },
+      {
+       "abs": 7.454897202439064,
+       "key": "UNIT_WARRIOR -> UNIT_SLINGER",
+       "live": 56.0,
+       "sim": 48.545102797560936,
+       "turn": 24
+      },
+      {
+       "abs": 6.601057560533349,
+       "key": "UNIT_APOSTLE -> UNIT_APOSTLE",
+       "live": 52.0,
+       "sim": 58.60105756053335,
+       "turn": 103
+      }
+     ]
+    },
+    "deal_outcome": {
+     "coverage": 0.0,
+     "mae": null,
+     "median": null,
+     "n": 0,
+     "name": "deal_outcome",
+     "note": "`deal_closed`/`peace_response` events are counted below; the engine's valuation of a live deal is not yet paired",
+     "turns": 0,
+     "unit": "agreement",
+     "worst": []
+    },
+    "empire_faith_delta": {
+     "coverage": 1.0,
+     "mae": 0.24587530303030325,
+     "median": 0.0,
+     "n": 132,
+     "name": "empire_faith_delta",
+     "note": "faith change t -> t+1; the live delta includes faith purchases, read the median",
+     "turns": 132,
+     "unit": "faith",
+     "worst": [
+      {
+       "abs": 14.0,
+       "key": "faith",
+       "live": 0.0,
+       "sim": 14.0,
+       "turn": 133
+      },
+      {
+       "abs": 3.9023399999999953,
+       "key": "faith",
+       "live": 5.0,
+       "sim": 1.0976600000000047,
+       "turn": 92
+      },
+      {
+       "abs": 1.5999999999999943,
+       "key": "faith",
+       "live": 4.0,
+       "sim": 5.599999999999994,
+       "turn": 96
+      },
+      {
+       "abs": 1.0,
+       "key": "faith",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 7
+      },
+      {
+       "abs": 1.0,
+       "key": "faith",
+       "live": 0.0,
+       "sim": 1.0,
+       "turn": 54
+      }
+     ]
+    },
+    "empire_favor_delta": {
+     "coverage": 1.0,
+     "mae": 5.924242424242424,
+     "median": 0.0,
+     "n": 132,
+     "name": "empire_favor_delta",
+     "note": "diplomatic favor change t -> t+1; needs `favor` in both frames",
+     "turns": 132,
+     "unit": "favor",
+     "worst": [
+      {
+       "abs": 480.0,
+       "key": "favor",
+       "live": -466.0,
+       "sim": 14.0,
+       "turn": 133
+      },
+      {
+       "abs": 100.0,
+       "key": "favor",
+       "live": 107.0,
+       "sim": 7.0,
+       "turn": 103
+      },
+      {
+       "abs": 100.0,
+       "key": "favor",
+       "live": 114.0,
+       "sim": 14.0,
+       "turn": 132
+      },
+      {
+       "abs": 88.0,
+       "key": "favor",
+       "live": -80.0,
+       "sim": 8.0,
+       "turn": 113
+      },
+      {
+       "abs": 4.0,
+       "key": "favor",
+       "live": -1.0,
+       "sim": 3.0,
+       "turn": 73
+      }
+     ]
+    },
+    "empire_gold_delta": {
+     "coverage": 1.0,
+     "mae": 32.15036795454546,
+     "median": 12.069150000000008,
+     "n": 132,
+     "name": "empire_gold_delta",
+     "note": "treasury change t -> t+1, live vs engine's passive turn; the live delta includes purchases and deal income no passive projection can see, so the MEDIAN is the income reading and the worst turns are the seat's spending",
+     "turns": 132,
+     "unit": "gold",
+     "worst": [
+      {
+       "abs": 249.57799999999997,
+       "key": "gold",
+       "live": 0.0,
+       "sim": 249.57799999999997,
+       "turn": 133
+      },
+      {
+       "abs": 236.92499999999995,
+       "key": "gold",
+       "live": 19.0,
+       "sim": 255.92499999999995,
+       "turn": 112
+      },
+      {
+       "abs": 219.87896,
+       "key": "gold",
+       "live": -166.0,
+       "sim": 53.878960000000006,
+       "turn": 79
+      },
+      {
+       "abs": 216.625,
+       "key": "gold",
+       "live": -17.0,
+       "sim": 199.625,
+       "turn": 114
+      },
+      {
+       "abs": 190.58749999999998,
+       "key": "gold",
+       "live": 29.0,
+       "sim": 219.58749999999998,
+       "turn": 101
+      }
+     ]
+    },
+    "tourism": {
+     "coverage": 1.0,
+     "mae": 0.0,
+     "median": 0.0,
+     "n": 132,
+     "name": "tourism",
+     "note": "the seat's tourism per turn (`tourism_per_turn`, exported since 2026-08-27) vs the engine's model after the passive turn; older exports form no pair",
+     "turns": 132,
+     "unit": "tourism/turn",
+     "worst": [
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 2
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 3
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 4
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 5
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 6
+      }
+     ]
+    }
+   }
+  },
+  {
+   "comparable_turns": 179,
+   "compared_turns": 179,
+   "events": "/private/tmp/claude-501/s/423435117320/scratchpad/runs/civvis-t11-20261222T205532Z/events.jsonl",
+   "first_turn": 1,
+   "frames": 471,
+   "last_turn": 180,
+   "mode": "projection",
+   "processed_at": "2026-12-24T09:21:04Z",
+   "run": "civvis-t11-20261222T205532Z",
+   "skipped": [
+    "27 deal/peace events recorded, not priced"
+   ],
+   "source_commit": "08d8bb2664fe9c4b3cacd989ae7bb5fbf5bed524",
+   "subsystems": {
+    "city_culture": {
+     "coverage": 1.0,
+     "mae": 0.1619340293132326,
+     "median": 0.0023399999999993426,
+     "n": 1194,
+     "name": "city_culture",
+     "note": "per-city culture at t+1",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 6.576900000000002,
+       "key": "Mero\u00eb",
+       "live": 38.7969,
+       "sim": 32.22,
+       "turn": 171
+      },
+      {
+       "abs": 5.203099999999999,
+       "key": "Qasr Ibrim",
+       "live": 10.7969,
+       "sim": 16.0,
+       "turn": 175
+      },
+      {
+       "abs": 4.780499999999996,
+       "key": "Mero\u00eb",
+       "live": 34.0195,
+       "sim": 38.8,
+       "turn": 172
+      },
+      {
+       "abs": 4.0,
+       "key": "Mero\u00eb",
+       "live": 22.5,
+       "sim": 18.5,
+       "turn": 144
+      },
+      {
+       "abs": 3.9769000000000005,
+       "key": "Mero\u00eb",
+       "live": 39.7969,
+       "sim": 35.82,
+       "turn": 177
+      }
+     ]
+    },
+    "city_faith": {
+     "coverage": 1.0,
+     "mae": 0.03980379229480737,
+     "median": 0.0,
+     "n": 1194,
+     "name": "city_faith",
+     "note": "per-city faith at t+1",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 4.0,
+       "key": "Nuri",
+       "live": 4.0,
+       "sim": 0.0,
+       "turn": 170
+      },
+      {
+       "abs": 2.0,
+       "key": "Mero\u00eb",
+       "live": 2.0,
+       "sim": 4.0,
+       "turn": 64
+      },
+      {
+       "abs": 2.0,
+       "key": "Mero\u00eb",
+       "live": 0.0,
+       "sim": 2.0,
+       "turn": 74
+      },
+      {
+       "abs": 2.0,
+       "key": "Mero\u00eb",
+       "live": 2.0,
+       "sim": 0.0,
+       "turn": 76
+      },
+      {
+       "abs": 2.0,
+       "key": "Mero\u00eb",
+       "live": 2.0,
+       "sim": 4.0,
+       "turn": 132
+      }
+     ]
+    },
+    "city_food": {
+     "coverage": 1.0,
+     "mae": 0.3316582914572864,
+     "median": 0.0,
+     "n": 1194,
+     "name": "city_food",
+     "note": "per-city food at t+1",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 10.0,
+       "key": "Kerma",
+       "live": 29.0,
+       "sim": 39.0,
+       "turn": 151
+      },
+      {
+       "abs": 10.0,
+       "key": "Nuri",
+       "live": 25.0,
+       "sim": 15.0,
+       "turn": 170
+      },
+      {
+       "abs": 9.0,
+       "key": "Qasr Ibrim",
+       "live": 14.0,
+       "sim": 23.0,
+       "turn": 179
+      },
+      {
+       "abs": 8.0,
+       "key": "Iken",
+       "live": 37.0,
+       "sim": 29.0,
+       "turn": 169
+      },
+      {
+       "abs": 7.0,
+       "key": "Mero\u00eb",
+       "live": 41.0,
+       "sim": 48.0,
+       "turn": 171
+      }
+     ]
+    },
+    "city_gold": {
+     "coverage": 1.0,
+     "mae": 0.6759255561139028,
+     "median": 0.0,
+     "n": 1194,
+     "name": "city_gold",
+     "note": "per-city gold at t+1",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 32.0,
+       "key": "Iken",
+       "live": 19.0,
+       "sim": 51.0,
+       "turn": 164
+      },
+      {
+       "abs": 16.783600000000035,
+       "key": "Mero\u00eb",
+       "live": 167.836,
+       "sim": 151.05239999999998,
+       "turn": 177
+      },
+      {
+       "abs": 15.019839999999988,
+       "key": "Mero\u00eb",
+       "live": 100.613,
+       "sim": 115.63283999999999,
+       "turn": 172
+      },
+      {
+       "abs": 13.0,
+       "key": "Sedeinga",
+       "live": 5.0,
+       "sim": 18.0,
+       "turn": 107
+      },
+      {
+       "abs": 11.163443999999998,
+       "key": "Mero\u00eb",
+       "live": 111.633,
+       "sim": 100.469556,
+       "turn": 171
+      }
+     ]
+    },
+    "city_loyalty": {
+     "coverage": 1.0,
+     "mae": 0.0,
+     "median": 0.0,
+     "n": 1194,
+     "name": "city_loyalty",
+     "note": "per-city loyalty at t+1",
+     "turns": 179,
+     "unit": "loyalty",
+     "worst": [
+      {
+       "abs": 0.0,
+       "key": "Mero\u00eb",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 2
+      },
+      {
+       "abs": 0.0,
+       "key": "Mero\u00eb",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 3
+      },
+      {
+       "abs": 0.0,
+       "key": "Mero\u00eb",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 4
+      },
+      {
+       "abs": 0.0,
+       "key": "Mero\u00eb",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 5
+      },
+      {
+       "abs": 0.0,
+       "key": "Mero\u00eb",
+       "live": 100.0,
+       "sim": 100.0,
+       "turn": 6
+      }
+     ]
+    },
+    "city_production": {
+     "coverage": 1.0,
+     "mae": 0.7351656448911222,
+     "median": 0.0,
+     "n": 1194,
+     "name": "city_production",
+     "note": "per-city production at t+1",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 24.0,
+       "key": "Qasr Ibrim",
+       "live": 39.0,
+       "sim": 63.0,
+       "turn": 175
+      },
+      {
+       "abs": 24.0,
+       "key": "Qasr Ibrim",
+       "live": 25.0,
+       "sim": 49.0,
+       "turn": 179
+      },
+      {
+       "abs": 20.0,
+       "key": "Qasr Ibrim",
+       "live": 9.0,
+       "sim": 29.0,
+       "turn": 118
+      },
+      {
+       "abs": 17.0,
+       "key": "Qasr Ibrim",
+       "live": 56.0,
+       "sim": 39.0,
+       "turn": 167
+      },
+      {
+       "abs": 12.0,
+       "key": "Qasr Ibrim",
+       "live": 38.0,
+       "sim": 26.0,
+       "turn": 143
+      }
+     ]
+    },
+    "city_religion": {
+     "coverage": 0.6759776536312849,
+     "mae": 0.009940357852882704,
+     "median": 0.0,
+     "n": 1006,
+     "name": "city_religion",
+     "note": "majority religion at t+1; MAE is the disagreement rate",
+     "turns": 121,
+     "unit": "agreement",
+     "worst": [
+      {
+       "abs": 1.0,
+       "key": "Mero\u00eb live=orthodoxy sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 60
+      },
+      {
+       "abs": 1.0,
+       "key": "Kerma live=orthodoxy sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 61
+      },
+      {
+       "abs": 1.0,
+       "key": "El-Kurru live=orthodoxy sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 64
+      },
+      {
+       "abs": 1.0,
+       "key": "Sedeinga live=orthodoxy sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 67
+      },
+      {
+       "abs": 1.0,
+       "key": "Qasr Ibrim live=orthodoxy sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 73
+      }
+     ]
+    },
+    "city_science": {
+     "coverage": 1.0,
+     "mae": 0.7563459254606363,
+     "median": 0.0008000000000016882,
+     "n": 1194,
+     "name": "city_science",
+     "note": "per-city science at t+1, live export vs engine model",
+     "turns": 179,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 28.051559999999995,
+       "key": "Qasr Ibrim",
+       "live": 9.89844,
+       "sim": 37.949999999999996,
+       "turn": 175
+      },
+      {
+       "abs": 26.25,
+       "key": "Qasr Ibrim",
+       "live": 39.375,
+       "sim": 13.125,
+       "turn": 167
+      },
+      {
+       "abs": 21.847700000000003,
+       "key": "Qasr Ibrim",
+       "live": 36.2227,
+       "sim": 14.374999999999998,
+       "turn": 168
+      },
+      {
+       "abs": 15.0,
+       "key": "Mero\u00eb",
+       "live": 13.5,
+       "sim": 28.5,
+       "turn": 146
+      },
+      {
+       "abs": 14.399999999999999,
+       "key": "Iken",
+       "live": 27.0,
+       "sim": 41.4,
+       "turn": 169
+      }
+     ]
+    },
+    "combat_damage": {
+     "coverage": 0.09497206703910614,
+     "mae": 3.4085702017094426,
+     "median": 3.3238388593242583,
+     "n": 20,
+     "name": "combat_damage",
+     "note": "ledger `combat` defender damage vs `expected_damage` of the engine's own pair (`melee_exchange_strengths`, or `ranged_strike_strengths` for a shot) on the t board; needs the tactical ledger",
+     "turns": 17,
+     "unit": "hp",
+     "worst": [
+      {
+       "abs": 10.092799999999997,
+       "key": "UNIT_WARRIOR -> UNIT_WARRIOR",
+       "live": 42.0,
+       "sim": 31.907200000000003,
+       "turn": 57
+      },
+      {
+       "abs": 9.880331534343526,
+       "key": "UNIT_HEAVY_CHARIOT -> UNIT_NUBIAN_PITATI",
+       "live": 59.0,
+       "sim": 49.119668465656474,
+       "turn": 59
+      },
+      {
+       "abs": 7.108739379199996,
+       "key": "UNIT_SPEARMAN -> UNIT_SKIRMISHER",
+       "live": 43.0,
+       "sim": 35.891260620800004,
+       "turn": 136
+      },
+      {
+       "abs": 5.125694443185729,
+       "key": "UNIT_WARRIOR -> UNIT_SLINGER",
+       "live": 34.0,
+       "sim": 39.12569444318573,
+       "turn": 19
+      },
+      {
+       "abs": 4.837362518883598,
+       "key": "UNIT_BARBARIAN_HORSEMAN -> UNIT_NUBIAN_PITATI",
+       "live": 24.0,
+       "sim": 19.162637481116402,
+       "turn": 24
+      }
+     ]
+    },
+    "deal_outcome": {
+     "coverage": 0.0,
+     "mae": null,
+     "median": null,
+     "n": 0,
+     "name": "deal_outcome",
+     "note": "`deal_closed`/`peace_response` events are counted below; the engine's valuation of a live deal is not yet paired",
+     "turns": 0,
+     "unit": "agreement",
+     "worst": []
+    },
+    "empire_faith_delta": {
+     "coverage": 1.0,
+     "mae": 1.1585066815642455,
+     "median": 0.0,
+     "n": 179,
+     "name": "empire_faith_delta",
+     "note": "faith change t -> t+1; the live delta includes faith purchases, read the median",
+     "turns": 179,
+     "unit": "faith",
+     "worst": [
+      {
+       "abs": 60.0,
+       "key": "faith",
+       "live": 183.0,
+       "sim": 123.0,
+       "turn": 177
+      },
+      {
+       "abs": 38.0,
+       "key": "faith",
+       "live": 117.0,
+       "sim": 79.0,
+       "turn": 175
+      },
+      {
+       "abs": 36.0,
+       "key": "faith",
+       "live": 54.0,
+       "sim": 18.0,
+       "turn": 163
+      },
+      {
+       "abs": 13.593759999999975,
+       "key": "faith",
+       "live": 67.0,
+       "sim": 53.406240000000025,
+       "turn": 168
+      },
+      {
+       "abs": 11.199219999999968,
+       "key": "faith",
+       "live": 135.0,
+       "sim": 123.80078000000003,
+       "turn": 178
+      }
+     ]
+    },
+    "empire_favor_delta": {
+     "coverage": 1.0,
+     "mae": 1.5195530726256983,
+     "median": 0.0,
+     "n": 179,
+     "name": "empire_favor_delta",
+     "note": "diplomatic favor change t -> t+1; needs `favor` in both frames",
+     "turns": 179,
+     "unit": "favor",
+     "worst": [
+      {
+       "abs": 113.0,
+       "key": "favor",
+       "live": -105.0,
+       "sim": 8.0,
+       "turn": 132
+      },
+      {
+       "abs": 60.0,
+       "key": "favor",
+       "live": -53.0,
+       "sim": 7.0,
+       "turn": 172
+      },
+      {
+       "abs": 50.0,
+       "key": "favor",
+       "live": 57.0,
+       "sim": 7.0,
+       "turn": 171
+      },
+      {
+       "abs": 12.0,
+       "key": "favor",
+       "live": -10.0,
+       "sim": 2.0,
+       "turn": 72
+      },
+      {
+       "abs": 10.0,
+       "key": "favor",
+       "live": -3.0,
+       "sim": 7.0,
+       "turn": 173
+      }
+     ]
+    },
+    "empire_gold_delta": {
+     "coverage": 1.0,
+     "mae": 26.82044500558659,
+     "median": 8.0,
+     "n": 179,
+     "name": "empire_gold_delta",
+     "note": "treasury change t -> t+1, live vs engine's passive turn; the live delta includes purchases and deal income no passive projection can see, so the MEDIAN is the income reading and the worst turns are the seat's spending",
+     "turns": 179,
+     "unit": "gold",
+     "worst": [
+      {
+       "abs": 808.789,
+       "key": "gold",
+       "live": -554.0,
+       "sim": 254.789,
+       "turn": 174
+      },
+      {
+       "abs": 509.47686,
+       "key": "gold",
+       "live": -280.0,
+       "sim": 229.47686,
+       "turn": 171
+      },
+      {
+       "abs": 199.57809999999995,
+       "key": "gold",
+       "live": 44.0,
+       "sim": 243.57809999999995,
+       "turn": 153
+      },
+      {
+       "abs": 163.2,
+       "key": "gold",
+       "live": -75.0,
+       "sim": 88.19999999999999,
+       "turn": 119
+      },
+      {
+       "abs": 100.0,
+       "key": "gold",
+       "live": -91.0,
+       "sim": 9.0,
+       "turn": 21
+      }
+     ]
+    },
+    "tourism": {
+     "coverage": 1.0,
+     "mae": 0.0,
+     "median": 0.0,
+     "n": 179,
+     "name": "tourism",
+     "note": "the seat's tourism per turn (`tourism_per_turn`, exported since 2026-08-27) vs the engine's model after the passive turn; older exports form no pair",
+     "turns": 179,
+     "unit": "tourism/turn",
+     "worst": [
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 2
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 3
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 4
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 5
+      },
+      {
+       "abs": 0.0,
+       "key": "tourism",
+       "live": 0.0,
+       "sim": 0.0,
+       "turn": 6
+      }
+     ]
+    }
+   }
+  },
+  {
+   "comparable_turns": 156,
+   "compared_turns": 156,
+   "events": "/private/tmp/claude-501/s/423435117320/scratchpad/runs/civvis-t11-20261222T204318Z/events.jsonl",
+   "first_turn": 1,
+   "frames": 380,
+   "last_turn": 157,
+   "mode": "projection",
+   "processed_at": "2026-12-24T09:21:02Z",
+   "run": "civvis-t11-20261222T204318Z",
+   "skipped": [
+    "17 deal/peace events recorded, not priced"
+   ],
+   "source_commit": "08d8bb2664fe9c4b3cacd989ae7bb5fbf5bed524",
+   "subsystems": {
+    "city_culture": {
+     "coverage": 1.0,
+     "mae": 0.07201039108910881,
+     "median": 0.00156000000000045,
+     "n": 808,
+     "name": "city_culture",
+     "note": "per-city culture at t+1",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 2.993299999999998,
+       "key": "Alexandria",
+       "live": 21.3867,
+       "sim": 24.38,
+       "turn": 138
+      },
+      {
+       "abs": 2.906699999999997,
+       "key": "Alexandria",
+       "live": 21.3867,
+       "sim": 18.480000000000004,
+       "turn": 139
+      },
+      {
+       "abs": 1.4939000000000036,
+       "key": "Alexandria",
+       "live": 24.3789,
+       "sim": 22.884999999999998,
+       "turn": 137
+      },
+      {
+       "abs": 1.31922,
+       "key": "Aigai",
+       "live": 4.19922,
+       "sim": 2.8800000000000003,
+       "turn": 149
+      },
+      {
+       "abs": 1.31719,
+       "key": "Aigai",
+       "live": 2.88281,
+       "sim": 4.2,
+       "turn": 142
+      }
+     ]
+    },
+    "city_faith": {
+     "coverage": 1.0,
+     "mae": 0.03065437623762376,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_faith",
+     "note": "per-city faith at t+1",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 4.0,
+       "key": "Pella",
+       "live": 5.0,
+       "sim": 1.0,
+       "turn": 28
+      },
+      {
+       "abs": 2.0,
+       "key": "Alexandria in Aria",
+       "live": 2.0,
+       "sim": 0.0,
+       "turn": 102
+      },
+      {
+       "abs": 1.0,
+       "key": "Pella",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 5
+      },
+      {
+       "abs": 1.0,
+       "key": "Pella",
+       "live": 1.0,
+       "sim": 2.0,
+       "turn": 24
+      },
+      {
+       "abs": 1.0,
+       "key": "Pella",
+       "live": 6.0,
+       "sim": 5.0,
+       "turn": 42
+      }
+     ]
+    },
+    "city_food": {
+     "coverage": 1.0,
+     "mae": 0.24876237623762376,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_food",
+     "note": "per-city food at t+1",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 5.0,
+       "key": "Alexandria",
+       "live": 32.0,
+       "sim": 37.0,
+       "turn": 123
+      },
+      {
+       "abs": 5.0,
+       "key": "Alexandria",
+       "live": 32.0,
+       "sim": 37.0,
+       "turn": 138
+      },
+      {
+       "abs": 5.0,
+       "key": "Alexandria",
+       "live": 37.0,
+       "sim": 32.0,
+       "turn": 141
+      },
+      {
+       "abs": 4.0,
+       "key": "Pella",
+       "live": 15.0,
+       "sim": 11.0,
+       "turn": 65
+      },
+      {
+       "abs": 4.0,
+       "key": "Alexandria in Aria",
+       "live": 18.0,
+       "sim": 14.0,
+       "turn": 111
+      }
+     ]
+    },
+    "city_gold": {
+     "coverage": 1.0,
+     "mae": 0.32277985396039605,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_gold",
+     "note": "per-city gold at t+1",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 19.000009999999996,
+       "key": "Alexandria Troas",
+       "live": 59.3672,
+       "sim": 40.36719,
+       "turn": 157
+      },
+      {
+       "abs": 9.0,
+       "key": "Aigai",
+       "live": 6.0,
+       "sim": 15.0,
+       "turn": 137
+      },
+      {
+       "abs": 8.65625,
+       "key": "Alexandria Troas",
+       "live": 15.0,
+       "sim": 23.65625,
+       "turn": 155
+      },
+      {
+       "abs": 7.9,
+       "key": "Alexandria",
+       "live": 16.0,
+       "sim": 8.1,
+       "turn": 139
+      },
+      {
+       "abs": 6.0,
+       "key": "Amphipolis",
+       "live": 3.0,
+       "sim": 9.0,
+       "turn": 142
+      }
+     ]
+    },
+    "city_loyalty": {
+     "coverage": 1.0,
+     "mae": 0.5425923223480047,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_loyalty",
+     "note": "per-city loyalty at t+1",
+     "turns": 156,
+     "unit": "loyalty",
+     "worst": [
+      {
+       "abs": 11.768726035502965,
+       "key": "Aigai",
+       "live": 72.9375,
+       "sim": 84.70622603550297,
+       "turn": 85
+      },
+      {
+       "abs": 7.843800000000002,
+       "key": "Alexandria in Aria",
+       "live": 92.1562,
+       "sim": 100.0,
+       "turn": 74
+      },
+      {
+       "abs": 7.29032258064516,
+       "key": "Alexandria in Aria",
+       "live": 59.3281,
+       "sim": 66.61842258064516,
+       "turn": 133
+      },
+      {
+       "abs": 7.139058620689653,
+       "key": "Alexandretta",
+       "live": 64.6562,
+       "sim": 71.79525862068965,
+       "turn": 142
+      },
+      {
+       "abs": 6.760355029585796,
+       "key": "Aigai",
+       "live": 73.7188,
+       "sim": 80.4791550295858,
+       "turn": 101
+      }
+     ]
+    },
+    "city_production": {
+     "coverage": 1.0,
+     "mae": 0.4353069801980198,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_production",
+     "note": "per-city production at t+1",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 6.0,
+       "key": "Alexandria Troas",
+       "live": 39.0,
+       "sim": 45.0,
+       "turn": 156
+      },
+      {
+       "abs": 5.0,
+       "key": "Alexandria Troas",
+       "live": 13.0,
+       "sim": 18.0,
+       "turn": 127
+      },
+      {
+       "abs": 5.0,
+       "key": "Alexandria Troas",
+       "live": 25.0,
+       "sim": 30.0,
+       "turn": 139
+      },
+      {
+       "abs": 4.75,
+       "key": "Aigai",
+       "live": 8.25,
+       "sim": 13.0,
+       "turn": 85
+      },
+      {
+       "abs": 4.25,
+       "key": "Alexandria in Aria",
+       "live": 8.5,
+       "sim": 12.75,
+       "turn": 134
+      }
+     ]
+    },
+    "city_religion": {
+     "coverage": 0.5705128205128205,
+     "mae": 0.03414634146341464,
+     "median": 0.0,
+     "n": 410,
+     "name": "city_religion",
+     "note": "majority religion at t+1; MAE is the disagreement rate",
+     "turns": 89,
+     "unit": "agreement",
+     "worst": [
+      {
+       "abs": 1.0,
+       "key": "Alexandria in Aria live=zoroastrianism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 69
+      },
+      {
+       "abs": 1.0,
+       "key": "Alexandria live=zoroastrianism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 95
+      },
+      {
+       "abs": 1.0,
+       "key": "Aigai live=zoroastrianism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 99
+      },
+      {
+       "abs": 1.0,
+       "key": "Dion live=zoroastrianism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 101
+      },
+      {
+       "abs": 1.0,
+       "key": "Amphipolis live=zoroastrianism sim=-",
+       "live": 1.0,
+       "sim": 0.0,
+       "turn": 102
+      }
+     ]
+    },
+    "city_science": {
+     "coverage": 1.0,
+     "mae": 0.18363289232673258,
+     "median": 0.0,
+     "n": 808,
+     "name": "city_science",
+     "note": "per-city science at t+1, live export vs engine model",
+     "turns": 156,
+     "unit": "yield/turn",
+     "worst": [
+      {
+       "abs": 9.2031,
+       "key": "Alexandria",
+       "live": 25.2969,
+       "sim": 34.5,
+       "turn": 138
+      },
+      {
+       "abs": 5.3469000000000015,
+       "key": "Alexandria",
+       "live": 25.2969,
+       "sim": 19.95,
+       "turn": 139
+      },
+      {
+       "abs": 4.0,
+       "key": "Alexandria Troas",
+       "live": 8.0,
+       "sim": 12.0,
+       "turn": 132
+      },
+      {
+       "abs": 4.0,
+       "key": "Alexandria Troas",
+       "live": 13.5,
+       "sim": 9.5,
+       "turn": 135
+      },
+      {
+       "abs": 3.450000000000003,
+       "key": "Alexandria",
+       "live": 34.5,
+       "sim": 31.049999999999997,
+       "turn": 154
+      }
+     ]
+    },
+    "combat_damage": {
+     "coverage": 0.34615384615384615,
+     "mae": 4.2454054282293345,
+     "median": 2.44782510964934,
+     "n": 90,
+     "name": "combat_damage",
+     "note": "ledger `combat` defender damage vs `expected_damage` of the engine's own pair (`melee_exchange_strengths`, or `ranged_strike_strengths` for a shot) on the t board; needs the tactical ledger",
+     "turns": 54,
+     "unit": "hp",
+     "worst": [
+      {
+       "abs": 22.51475987240734,
+       "key": "UNIT_TREBUCHET -> UNIT_ARCHER",
+       "live": 58.0,
+       "sim": 80.51475987240734,
+       "turn": 78
+      },
+      {
+       "abs": 17.0,
+       "key": "UNIT_PIKE_AND_SHOT -> UNIT_WARRIOR",
+       "live": 83.0,
+       "sim": 100.0,
+       "turn": 82
+      },
+      {
+       "abs": 16.437325237484373,
+       "key": "UNIT_BOMBARD -> UNIT_SPEARMAN",
+       "live": 50.0,
+       "sim": 66.43732523748437,
+       "turn": 84
+      },
+      {
+       "abs": 15.827674267077725,
+       "key": "UNIT_SPEARMAN -> UNIT_ARCHER",
+       "live": 57.0,
+       "sim": 41.172325732922275,
+       "turn": 44
+      },
+      {
+       "abs": 14.610825776695869,
+       "key": "UNIT_SPEARMAN -> UNIT_ARCHER",
+       "live": 21.0,
+       "sim": 35.61082577669587,
+       "turn": 46
+      }
+     ]
+    },
+    "deal_outcome": {
+     "coverage": 0.0,
+     "mae": null,
+     "median": null,
+     "n": 0,
+     "name": "deal_outcome",
+     "note": "`deal_closed`/`peace_response` events are counted below; the engine's valuation of a live deal is not yet paired",
+     "turns": 0,
+     "unit": "agreement",
+     "worst": []
+    },
+    "empire_faith_delta": {
+     "coverage": 1.0,
+     "mae": 0.2709838205128206,
+     "median": 0.0,
+     "n": 156,
+     "name": "empire_faith_delta",
+     "note": "faith change t -> t+1; the live delta includes faith purchases, read the median",
+     "turns": 156,
+     "unit": "faith",
+     "worst": [
+      {
+       "abs": 17.19921999999997,
+       "key": "faith",
+       "live": 23.0,
+       "sim": 5.800780000000032,
+       "turn": 149
+      },
+      {
+       "abs": 6.0,
+       "key": "faith",
+       "live": 0.0,
+       "sim": 6.0,
+       "turn": 74
+      },
+      {
+       "abs": 4.0,
+       "key": "faith",
+       "live": 5.0,
+       "sim": 1.0,
+       "turn": 28
+      },
+      {
+       "abs": 2.0,
+       "key": "faith",
+       "live": 8.0,
+       "sim": 6.0,
+       "turn": 137
+      },
+      {
+       "abs": 2.0,
+       "key": "faith",
+       "live": 27.0,
+       "sim": 29.0,
+       "turn": 155
+      }
+     ]
+    },
+    "empire_favor_delta": {
+     "coverage": 1.0,
+     "mae": 0.8205128205128205,
+     "median": 0.0,
+     "n": 156,
+     "name": "empire_favor_delta",
+     "note": "diplomatic favor change t -> t+1; needs `favor` in both frames",
+     "turns": 156,
+     "unit": "favor",
+     "worst": [
+      {
+       "abs": 60.0,
+       "key": "favor",
+       "live": -54.0,
+       "sim": 6.0,
+       "turn": 134
+      },
+      {
+       "abs": 50.0,
+       "key": "favor",
+       "live": 57.0,
+       "sim": 7.0,
+       "turn": 153
+      },
+      {
+       "abs": 7.0,
+       "key": "favor",
+       "live": 7.0,
+       "sim": 0.0,
+       "turn": 157
+      },
+      {
+       "abs": 4.0,
+       "key": "favor",
+       "live": 0.0,
+       "sim": 4.0,
+       "turn": 114
+      },
+      {
+       "abs": 4.0,
+       "key": "favor",
+       "live": 3.0,
+       "sim": 7.0,
+       "turn": 154
+      }
+     ]
+    },
+    "empire_gold_delta": {
+     "coverage": 1.0,
+     "mae": 13.53459623076923,
+     "median": 3.5,
+     "n": 156,
+     "name": "empire_gold_delta",
+     "note": "treasury change t -> t+1, live vs engine's passive turn; the live delta includes purchases and deal income no passive projection can see, so the MEDIAN is the income reading and the worst turns are the seat's spending",
+     "turns": 156,
+     "unit": "gold",
+     "worst": [
+      {
+       "abs": 99.60156,
+       "key": "gold",
+       "live": -93.0,
+       "sim": 6.601560000000006,
+       "turn": 29
+      },
+      {
+       "abs": 87.10082,
+       "key": "gold",
+       "live": 134.0,
+       "sim": 46.89918,
+       "turn": 153
+      },
+      {
+       "abs": 83.00392,
+       "key": "gold",
+       "live": 153.0,
+       "sim": 69.99608,
+       "turn": 154
+      },
+      {
+       "abs": 82.13666,
+       "key": "gold",
+       "live": 175.0,
+       "sim": 92.86334,
+       "turn": 156
+      },
+      {
+       "abs": 77.20312000000001,
+       "key": "gold",
+       "live": 94.0,
+       "sim": 16.796879999999987,
+       "turn": 150
+      }
+     ]
+    },
+    "tourism": {
+     "coverage": 1.0,
+     "mae": 0.48717948717948717,
+     "median": 0.0,
+     "n": 156,
+     "name": "tourism",
+     "note": "the seat's tourism per turn (`tourism_per_turn`, exported since 2026-08-27) vs the engine's model after the passive turn; older exports form no pair",
+     "turns": 156,
+     "unit": "tourism/turn",
+     "worst": [
+      {
+       "abs": 12.0,
+       "key": "tourism",
+       "live": 12.0,
+       "sim": 0.0,
+       "turn": 153
+      },
+      {
+       "abs": 12.0,
+       "key": "tourism",
+       "live": 12.0,
+       "sim": 0.0,
+       "turn": 154
+      },
+      {
+       "abs": 12.0,
+       "key": "tourism",
+       "live": 12.0,
+       "sim": 0.0,
+       "turn": 155
+      },
+      {
+       "abs": 12.0,
+       "key": "tourism",
+       "live": 15.0,
+       "sim": 3.0,
+       "turn": 156
+      },
+      {
+       "abs": 12.0,
+       "key": "tourism",
+       "live": 15.0,
+       "sim": 3.0,
+       "turn": 157
+      }
+     ]
+    }
+   }
+  },
+  {
    "comparable_turns": 148,
    "compared_turns": 148,
    "events": "/private/tmp/claude-501/-Users-civvis/1fed1a61-675f-4925-8b9f-261a33340ce9/scratchpad/runs/civvis-20260826T184456Z/events.jsonl",

@@ -36,7 +36,7 @@
 //! When the opening closes the seat turns to Science
 //! ([`AdvancedAi::production_first_names_its_victory`]), the victory that
 //! Production buys most directly, unless a lane was assigned to it or it opened
-//! on Religion or Culture (`adaptive-early-victory`). Its queues
+//! on Religion, Culture or Diplomacy (`adaptive-early-victory`). Its queues
 //! still go by payback, with Science and Culture counted double; Builders,
 //! citizens and research go back to the shared controller.
 //!
@@ -94,7 +94,8 @@ impl AdvancedAi {
     /// Liberty's points, and the opening brought the Statue's Harbor at a
     /// median of turn 123 where it had been turn 97 (Deity, Online, 432 paired
     /// games of 2026-12-23). A seat that chose Diplomacy for itself keeps the
-    /// opening: it was not measured there.
+    /// opening: it won 66 of 199 games with it and 60 of 181 without (Prince
+    /// to Deity, 2026-12-24).
     fn production_first_stands_aside(&self) -> bool {
         self.victory_target == Some(VictoryTarget::Diplomacy) && !self.chose_its_lane
     }
@@ -151,10 +152,12 @@ impl AdvancedAi {
             .find(|tech| !techs.contains(tech))
     }
 
-    /// The opening is over: a seat that chose its own lane turns to Science.
-    /// An assigned lane and a counter-campaign are left alone, and so is an
-    /// opening on Religion or Culture: with six players and Diplomacy closed,
-    /// seats that kept theirs won 33 of 118 games and seats that turned 9 of 60.
+    /// The opening is over: a seat with no lane yet turns to Science. An
+    /// assigned lane and a counter-campaign are left alone, and so is the lane
+    /// a seat opened on: with six players at Prince and Diplomacy closed,
+    /// seats that kept Religion or Culture won 33 of 118 games and seats that
+    /// turned 9 of 60; with every victory open, seats that kept Diplomacy won
+    /// 47 of 244 and seats that turned 18 of 253.
     pub(super) fn production_first_names_its_victory(&mut self, g: &Game) {
         if !self.production_first
             || self.production_first_open(g)
@@ -163,7 +166,7 @@ impl AdvancedAi {
             || (self.victory_target.is_some() && !self.chose_its_lane)
             || matches!(
                 self.victory_target,
-                Some(VictoryTarget::Religion | VictoryTarget::Culture)
+                Some(VictoryTarget::Religion | VictoryTarget::Culture | VictoryTarget::Diplomacy)
             )
             || self.forced_target_player.is_some()
             || !g.victory_conditions.science
