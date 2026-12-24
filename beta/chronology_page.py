@@ -200,7 +200,8 @@ def problems(data) -> list[str]:
 def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
     """Our win rate against five Deity AIs as Home has it
     (`home_rankings.benchmark`): the thirty days to the newest such game,
-    with every victory allowed."""
+    with every victory allowed, plus the Diplomatic-off rate beside it when
+    enough games exist."""
     # Read here and not at the top of the file: only a publish needs it.
     import home_rankings
 
@@ -209,8 +210,13 @@ def deity(source_tree: pathlib.Path) -> tuple[str, str] | None:
     month = next(window for window in level["windows"] if window["days"] == 30)
     if month["games"] < 30:
         return None
-    return (f"{100 * month['wins'] / month['games']:.0f}%",
-            f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}")
+    span = f"{month['wins']} of {month['games']} in the 30 days to {rates['to'][5:10]}"
+    off_table = (rates.get("tables") or {}).get("off") or {}
+    off_lv = next((row for row in off_table.get("levels") or [] if row.get("level") == 8), None)
+    off_m = next((w for w in (off_lv or {}).get("windows") or [] if w.get("days") == 30), None)
+    if off_m and off_m.get("games", 0) >= 30:
+        span += f" ({100 * off_m['wins'] / off_m['games']:.0f}% Diplo off)"
+    return (f"{100 * month['wins'] / month['games']:.0f}%", span)
 
 
 def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
@@ -219,7 +225,10 @@ def self_play(source_tree: pathlib.Path) -> tuple[str, str] | None:
     import performance_page
 
     hour = performance_page.newest_hour(source_tree)
-    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}") if hour else None
+    if not hour:
+        return None
+    workers = f", {hour['workers']} workers" if hour.get("workers") else ""
+    return (f"{hour['p'][1]:.1f} s", f"an hour's {hour['games']:,} on {hour['taken'][5:]}{workers}")
 
 
 #: What a progress figure may be read from: its reading now, and the days of

@@ -498,6 +498,9 @@
   .gen-bar.is-on { fill: color-mix(in srgb, var(--c) 70%, #fff); }
   .gen-bar.is-partial { fill-opacity: 0.42; stroke: var(--c); stroke-width: 1.25; stroke-dasharray: 2.5 2; }
   .gen-avg { fill: none; stroke: rgba(255, 255, 255, 0.72); stroke-width: 1.5; stroke-dasharray: 4 3; stroke-linejoin: round; pointer-events: none; }
+  .gen-avg-key { display: inline-flex; align-items: center; gap: 6px; margin: 4px 0 0; color: var(--muted); font-size: 11.5px; }
+  .gen-avg-key[hidden] { display: none; }
+  .gen-avg-swatch { display: inline-block; width: 16px; height: 0; border-top: 1.5px dashed rgba(255, 255, 255, 0.72); }
   .gen-dot { fill: var(--c); stroke: var(--panel); stroke-width: 2; }
   .gen-cross { stroke: var(--border-strong); stroke-width: 1; shape-rendering: crispEdges; }
   .gen-tip {
@@ -662,6 +665,7 @@
         <div class="gen-seg" id="gen-view" role="group" aria-label="What a chart counts at each day">
           <button type="button" data-view="week" aria-pressed="true">7-day total</button>
           <button type="button" data-view="day" aria-pressed="false">Each day</button>
+          <button type="button" data-view="total" aria-pressed="false">Cumulative</button>
         </div>
         <div class="gen-seg" id="gen-range" role="group" aria-label="How far back the charts read">
           <button type="button" data-range="30" aria-pressed="false">30 days</button>
@@ -746,7 +750,7 @@
             <tbody></tbody>
           </table>
         </div>
-        <p class="gen-note">Finished games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, on the day each ended. Their series are on <a href="../tournaments/">Tournaments</a>.</p>
+        <p class="gen-note">Finished games on the <a href="https://civvis.ai/github/tree/ledger" target="_blank" rel="noreferrer">run ledger</a>, on the day each ended. ELO comes from these and Hot Seat; series are on <a href="../tournaments/">Tournaments</a>.</p>
       </section>
 
       <!-- 3. Firaxis Hotseat Testing: automated Hot Seat games. -->
@@ -906,7 +910,7 @@
     // today, so the charts can be read down a date. `lead` is the days on it
     // before a kind's own first.
     const dated = cards.filter(c => c.daily.length);
-    const origin = Math.min(...dated.map(c => c.first));
+    const origin = dated.length ? Math.min(...dated.map(c => c.first)) : 0;
     for (const c of dated) c.lead = Math.round((c.first - origin) / DAY);
     const reach = Math.max(0, ...dated.map(c => c.lead + c.daily.length));
 
@@ -964,6 +968,8 @@
     const compact = value => (value >= 1e6 ? `${trim(value / 1e6)}M` : value >= 1e3 ? `${trim(value / 1e3)}K` : String(value));
 
     const summed = c => state.view === "week" && !c.few;
+    const isTotal = () => state.view === "total";
+    const isLine = c => isTotal() || summed(c);
     // The days on show, and a chart's own of them: `start` is on the axis
     // every chart shares, `own` the first of a kind's days it reaches.
     const extent = c => {
@@ -973,9 +979,11 @@
     const dailyAvgs = (c, own) => c.rolling.slice(own).map((v, nth) => v / Math.min(span, own + nth + 1));
     const axis = c => {
       const own = extent(c).own;
-      const peak = summed(c)
-        ? Math.max(1, ...c.rolling.slice(own))
-        : Math.max(1, ...c.daily.slice(own), ...(c.few ? [] : dailyAvgs(c, own)));
+      const peak = isTotal()
+        ? Math.max(1, c.cumulative[c.daily.length - 1] + c.undated)
+        : summed(c)
+          ? Math.max(1, ...c.rolling.slice(own))
+          : Math.max(1, ...c.daily.slice(own), ...(c.few ? [] : dailyAvgs(c, own)));
       const { step, top } = scale(peak);
       // An axis that reaches ten thousand is written short (10K), every
       // tick of it; one that does not is written in full.
@@ -985,9 +993,11 @@
     };
     const draw = (c, left, width) => {
       const height = c.few ? 118 : width < 480 ? 210 : 250;
-      const days = c.daily.length, { shown, start, own } = extent(c), from = c.lead + own - start, week = summed(c);
+      const days = c.daily.length, { shown, start, own } = extent(c), from = c.lead + own - start, totalView = isTotal(), line = isLine(c);
       // A value a day of the kind's own, the first at `from` on the plot.
-      const values = (week ? c.rolling : c.daily).slice(own);
+      const values = totalView
+        ? c.cumulative.slice(own).map(v => v + c.undated)
+        : (line ? c.rolling : c.daily).slice(own);
       const { top, ticks, label } = axis(c);
       const right = 12, above = 10, below = 24;
       const plotW = width - left - right, plotH = height - above - below, slot = plotW / shown;
@@ -1032,7 +1042,8 @@
 
       c.bars = [];
       c.activeBar = null;
-      if (week) {
+      let drewAvg = false;
+      if (line) {
         const points = values.map((value, at) => `${x(from + at).toFixed(1)},${y(value).toFixed(1)}`).join("L");
         c.svg.append(
           svg("path", { class: "gen-area", d: `M${points}L${x(shown - 1).toFixed(1)},${y(0)}L${x(from).toFixed(1)},${y(0)}Z` }),
@@ -1058,8 +1069,17 @@
           bars.append(bar);
         });
         c.svg.append(bars);
-        if (avgPts.length > 1 && !c.few) c.svg.append(svg("path", { class: "gen-avg", d: `M${avgPts.join("L")}` }));
+        if (avgPts.length > 1 && !c.few) {
+          c.svg.append(svg("path", { class: "gen-avg", d: `M${avgPts.join("L")}` }));
+          drewAvg = true;
+        }
       }
+      if (!c.avgKey) {
+        c.avgKey = el("p", "gen-avg-key");
+        c.avgKey.append(el("span", "gen-avg-swatch"), `Dashed line: ${span}-day daily average`);
+        c.plot.after(c.avgKey);
+      }
+      c.avgKey.hidden = !drewAvg;
       // What is pointed at: a rule down the plot at its day, and on the
       // line a dot. The whole plot takes the pointer, so a day is found by
       // where the pointer is along it and never by landing on a mark.
@@ -1079,39 +1099,57 @@
       }
     };
 
+    // Pin the crosshair/dot/bar on one card at shared timeline index `at`
+    // without moving or displaying its tooltip (used for cross-card sync).
+    const pinMark = (c, at) => {
+      const g = c.geometry;
+      if (!g || at < g.from || at > g.shown - 1) { hideMark(c); return; }
+      const day = g.own + at - g.from, px = g.x(at), line = isLine(c);
+      for (const end of ["x1", "x2"]) c.cross.setAttribute(end, px);
+      c.cross.setAttribute("visibility", "visible");
+      c.mark.setAttribute("visibility", line ? "visible" : "hidden");
+      if (line) {
+        const val = isTotal() ? c.cumulative[day] + c.undated : c.rolling[day];
+        c.mark.setAttribute("cx", px);
+        c.mark.setAttribute("cy", g.y(val));
+      }
+      if (c.activeBar && c.activeBar !== c.bars[at]) c.activeBar.classList.remove("is-on");
+      c.activeBar = c.bars[at] || null;
+      if (c.activeBar) c.activeBar.classList.add("is-on");
+    };
+    const hideMark = c => {
+      c.at = null;
+      if (c.cross) c.cross.setAttribute("visibility", "hidden");
+      if (c.mark) c.mark.setAttribute("visibility", "hidden");
+      if (c.activeBar) { c.activeBar.classList.remove("is-on"); c.activeBar = null; }
+    };
     // The tip at a day: the day, then the figure the chart draws, large,
-    // and the other one under it.
+    // and the other one under it; sync crosshairs across every dated card.
     const show = (c, at) => {
       const g = c.geometry;
       at = Math.max(g.from, Math.min(g.shown - 1, at));
       if (at === c.at && !c.tip.hidden) return;
       c.at = at;
-      const day = g.own + at - g.from, last = day === c.daily.length - 1, px = g.x(at), week = summed(c);
-      for (const end of ["x1", "x2"]) c.cross.setAttribute(end, px);
-      c.cross.setAttribute("visibility", "visible");
-      c.mark.setAttribute("visibility", week ? "visible" : "hidden");
-      if (week) { c.mark.setAttribute("cx", px); c.mark.setAttribute("cy", g.y(c.rolling[day])); }
-      if (c.activeBar && c.activeBar !== c.bars[at]) c.activeBar.classList.remove("is-on");
-      c.activeBar = c.bars[at] || null;
-      if (c.activeBar) c.activeBar.classList.add("is-on");
+      pinMark(c, at);
+      for (const other of dated) if (other !== c) pinMark(other, at);
+      const day = g.own + at - g.from, last = day === c.daily.length - 1, px = g.x(at), week = summed(c), totalView = isTotal();
       const row = (lead, games, words) => {
         const line = el("p", `gen-tip-row${lead ? " is-lead" : ""}`);
         line.append(el("span", `gen-key${lead ? "" : " is-none"}`), el("b", "", fmt(games)), ` ${words}`);
         return line;
       };
+      const cum = row(totalView, c.cumulative[day] + c.undated, `cumulative to ${last ? "now" : "it"}`);
       const through = row(week, c.rolling[day], `in the ${span} days to ${last ? "now" : "it"}`);
-      const that = row(!week, c.daily[day], last ? "so far that day" : "that day");
-      c.tip.replaceChildren(el("p", "gen-tip-day", long(c.first + day * DAY)), ...(week ? [through, that] : [that, through]));
+      const that = row(!week && !totalView, c.daily[day], last ? "so far that day" : "that day");
+      const rows = totalView ? [cum, that, through] : week ? [through, that] : [that, through];
+      c.tip.replaceChildren(el("p", "gen-tip-day", long(c.first + day * DAY)), ...rows);
       c.tip.hidden = false;
       const wide = c.tip.offsetWidth;
       c.tip.style.left = `${Math.max(0, px + 12 + wide > g.width ? px - 12 - wide : px + 12)}px`;
     };
     const hide = c => {
-      c.at = null;
       c.tip.hidden = true;
-      if (c.cross) c.cross.setAttribute("visibility", "hidden");
-      if (c.mark) c.mark.setAttribute("visibility", "hidden");
-      if (c.activeBar) { c.activeBar.classList.remove("is-on"); c.activeBar = null; }
+      for (const other of dated) hideMark(other);
     };
 
     for (const c of cards) {
@@ -1151,6 +1189,7 @@
     // day stands at one place down the page. Batch all clientWidth reads
     // before mutating SVGs so rendering all six cards triggers one layout pass.
     const render = () => {
+      if (!dated.length) return;
       const left = Math.max(...dated.map(c => axis(c).wide));
       const widths = dated.map(c => Math.max(260, Math.floor(c.plot.clientWidth)));
       for (let i = 0; i < dated.length; i++) draw(dated[i], left, widths[i]);
