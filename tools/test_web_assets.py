@@ -3928,7 +3928,7 @@ const value = () => {
   let hundredths = "00", words = "0";
   Object.defineProperty(dataset, "hundredths", {
     get: () => hundredths, set: next => { hundredths = next; writes.hundredths++; }});
-  return {isConnected: true, dataset,
+  return {isConnected: true, dataset, nextElementSibling: {firstElementChild: {dataset}},
     get textContent() { return words; },
     set textContent(next) { words = next; writes.words++; }};
 };
@@ -4153,10 +4153,15 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
         self.assertIn(
             "responsiveTypeMutationObserver.observe(root, {subtree:true, childList:true, characterData:true});",
             self.source)
-        self.assertIn('`<b data-live-time data-hundredths="${liveTime.hundredths}">${liveTimeText}</b></div>`',
+        self.assertIn('`<b><span data-live-time>${liveTimeText}</span>` +\n'
+                      '        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`',
                       self.source)
-        self.assertIn('.turn-live b[data-hundredths]::after { content: "." attr(data-hundredths); font-size: .78em; }',
-                      self.page)
+        self.assertIn('.live-fraction > span::after { content: "." attr(data-hundredths); }', self.page)
+        # It changes with every painted frame, and printed text that changes is
+        # laid out from the document down unless its box is sealed: placed, with
+        # a size and contents that are nothing to the page outside.
+        self.assertIn(".live-fraction > span { position: absolute; inset: 0; contain: layout size style; }", self.page)
+        self.assertIn('.live-fraction::before { content: ".00"; visibility: hidden; }', self.page)
         # What a screen reader is told stays in whole seconds, with the unit a
         # bare number under a minute does not carry.
         self.assertIn("(liveTime ? `live time ${liveTime.spoken}; ` : ``) +", self.source)

@@ -6303,21 +6303,21 @@ function updatePerformanceStatsDisplay(now = performance.now(), force = false) {
     // Frames per second and milliseconds per frame are the same reading twice,
     // and the pair cost this row the line it has to fit on. The frame time the
     // rate does not imply — the slow tail — is the row below.
-    renderValue.textContent = `${Math.round(fps)} FPS${paint}`;
+    setTextIfChanged(renderValue, `${Math.round(fps)} FPS${paint}`);
     const slowShare = frameValues.filter(value => value > 33.3).length / frameValues.length;
-    slowValue.textContent = `p95 ${performanceMs(frameP95)} · ${Math.round(slowShare * 100)}% >33 ms`;
-    recommendation.textContent = performanceRecommendation(
-      frameAverage, frameP95, renderP95 ?? 0, frameValues.length);
+    setTextIfChanged(slowValue, `p95 ${performanceMs(frameP95)} · ${Math.round(slowShare * 100)}% >33 ms`);
+    setTextIfChanged(recommendation, performanceRecommendation(
+      frameAverage, frameP95, renderP95 ?? 0, frameValues.length));
   } else {
-    renderValue.textContent = "Sampling…";
-    slowValue.textContent = "Sampling…";
-    recommendation.textContent = "Measuring viewer performance…";
+    setTextIfChanged(renderValue, "Sampling…");
+    setTextIfChanged(slowValue, "Sampling…");
+    setTextIfChanged(recommendation, "Measuring viewer performance…");
   }
-  canvasValue.textContent = performanceCanvasText();
+  setTextIfChanged(canvasValue, performanceCanvasText());
   const workload = viewerPerformance.workload;
-  workloadValue.textContent = workload
+  setTextIfChanged(workloadValue, workload
     ? `${performanceInteger(workload.tiles)} tiles · ${performanceInteger(workload.units)} units · ${performanceInteger(workload.cities)} cities`
-    : "Waiting for a map…";
+    : "Waiting for a map…");
   updateSimulationStatsDisplay(now);
 }
 // What one game turn costs in wall time. The host reports this when it measures
@@ -7183,8 +7183,11 @@ function syncViewPlayer() {
     select.innerHTML = `<option value="spectator">Spectator - Full Map Visibility</option>` +
       majors.map(p => `<option value="${p.id}">Player ${p.id + 1} - ${p.civ} (${p.leader || "Unknown leader"})</option>`).join("");
   }
-  select.value = state.view_player === null || state.view_player === undefined
+  // Written only when it changes: a script that sets a picker, to what it held
+  // or not, has Chrome's form tracker read every control on the page.
+  const view = state.view_player === null || state.view_player === undefined
     ? "spectator" : String(state.view_player);
+  if (select.value !== view) select.value = view;
   select.disabled = viewChanging;
 }
 // A boot that cannot finish leaves the static shell painted over a black
@@ -17272,7 +17275,7 @@ function syncMapProjectionSwapControl() {
   if (!button) return;
   button.closest(".minimap-frame")?.classList.toggle("minimap-tetra-net", tetrahedronMap());
   if (tetraNetSyncSwapControl(button)) return;
-  button.textContent = "Swap maps";
+  if (button.textContent !== "Swap maps") button.textContent = "Swap maps";
   if (mobiusSyncSwapControl(button)) return;
   const available = mapProjectionsCanSwap();
   const swapped = available && mapProjectionsSwapped();
@@ -28474,7 +28477,8 @@ function hudTurnPlate() {
     (liveTimeText !== null
       ? `<div class="turn-live" title="How long this world has been playing. Pauses stop the clock; a restart starts it over.">` +
         `<span class="turn-label">Live time</span>` +
-        `<b data-live-time data-hundredths="${liveTime.hundredths}">${liveTimeText}</b></div>`
+        `<b><span data-live-time>${liveTimeText}</span>` +
+        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`
       : ``) +
     `<div class="turn-setting turn-pace-line"><span>Max Speed:</span>${watchPaceValue}</div>` +
     `<div class="turn-setting turn-setup-line" title="${escapeAttr(setupTitle)}"><b>${escapeAttr(setupLine)}</b></div>` +
@@ -30551,7 +30555,7 @@ let civTopHtml = "";
 function drawCivTop() {
   const bar = document.getElementById("civtop");
   if (!bar) return;
-  if (!civ6Frame()) { bar.innerHTML = ""; civTopHtml = ""; return; }
+  if (!civ6Frame()) { if (bar.firstChild) bar.innerHTML = ""; civTopHtml = ""; return; }
   // The strip reads one empire, and a spectator above the world has none. Its
   // left half is empty there — which is exactly what `TopPanel.xml` shows with
   // no local player — while the turn and the era stay on the right, where that
@@ -35632,7 +35636,7 @@ function syncMapSearchCivilizations(st = state) {
   const disabled = civilizations.length === 0;
   const disabledChanged = select.disabled !== disabled;
   mapSearchCivId = nextCivId;
-  select.value = nextCivId;
+  if (select.value !== nextCivId) select.value = nextCivId;
   select.disabled = disabled;
   if (optionsChanged || selectionChanged) mapSearchCache.state = null;
   return optionsChanged || selectionChanged || disabledChanged;
@@ -36229,7 +36233,7 @@ function modeline() {
   if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
-  el.textContent = m.join("   ");
+  setTextIfChanged(el, m.join("   "));
   el.style.display = m.length ? "block" : "none";
 }
 syncMapLensControls();
@@ -39398,8 +39402,7 @@ function syncAutoplayLabel() {
     : "▶▶ Auto-play all turns";
 }
 function setAutoplayNote(text) {
-  const note = document.getElementById("autoplaynote");
-  if (note) note.textContent = text || "";
+  setTextIfChanged(document.getElementById("autoplaynote"), text || "");
 }
 function retryableAutoplayFetch(error) {
   return error && (error.name === "AbortError" || error instanceof TypeError);

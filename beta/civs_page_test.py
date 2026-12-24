@@ -111,6 +111,8 @@ class TheOrderOfThePage(unittest.TestCase):
         # Two rankings that disagree, and the chart of how far one tells of the other.
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
+        self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23

@@ -2297,6 +2297,7 @@ impl AdvancedAi {
                 "builder" => self.advanced_builder_step(g, pid, uid, plan.strategy),
                 "military_engineer" => self
                     .clean_the_city_center_step(g, pid, uid)
+                    .or_else(|| self.final_war_engineer_step(g, pid, uid))
                     .or_else(|| self.forward_airfield_engineer_step(g, pid, uid, plan))
                     .unwrap_or_else(|| self.base.military_engineer_step(g, pid, uid)),
                 "naturalist" => self.base.naturalist_step(g, pid, uid),
@@ -2799,6 +2800,18 @@ impl AdvancedAi {
         air_assault_units.extend(held_aircraft);
         air_assault_units.extend(battery_garrison);
         air_assault_units.extend(anti_air_posts);
+        // A final war walks into every city standing open. Nothing outside
+        // one. See `last_civ_standing/takers.rs`.
+        if last_civ_standing::fights_the_final_war(g, pid) {
+            let walking_in = self.owned_pass(g, OrderStep::FallingCity, |ai, g| {
+                ai.final_war_walk_in(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(walking_in);
+            let marching = self.owned_pass(g, OrderStep::Reinforcement, |ai, g| {
+                ai.final_war_march(g, pid, &air_assault_units)
+            });
+            air_assault_units.extend(marching);
+        }
         // `falling-city-calls-the-takers`: a falling city is taken, or its
         // nearest fit bodies close in. Nothing with the gene off. See
         // `advanced/falling_city_takers.rs`.

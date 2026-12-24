@@ -258,6 +258,49 @@ fn gitarjas_city_centers_beside_the_coast_pay_two_faith() {
     assert_eq!(g.city_yields(capital).faith, before + 2.0);
 }
 
+/// civvis-t12-20261222T141223Z: Munich's Temple of Artemis and Great Bath each
+/// stood beside the City Center and paid 2, and its Stonehenge beside nothing.
+#[test]
+fn ludwigs_wonders_pay_two_culture_for_each_district_beside_them() {
+    let (mut g, capital, _) = two_cities("Germany", 6);
+    let home = g.cities[&capital].pos;
+    let row = LeaderYields::SwanKing;
+    let culture = |g: &Game| flat(g, row, capital).culture;
+    assert_eq!(g.leader_yields(0, row), None, "Frederick plays by default");
+    led_by(&mut g, "LEADER_LUDWIG");
+    assert_eq!(g.leader_yields(0, row), Some(row));
+
+    let beside = g.nbrs(home)[0];
+    let away = g
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .find(|&at| g.wdist(home, at) == 3 && g.wdist(beside, at) == 3)
+        .unwrap();
+    let without = g.city_yields(capital).culture;
+    for (name, at, paid) in [("great_bath", beside, 2.0), ("stonehenge", away, 2.0)] {
+        let wonders = &mut g.cities.get_mut(&capital).unwrap().wonders;
+        wonders.insert(Name::new(name), at);
+        assert_eq!(culture(&g), paid, "{name}");
+    }
+    assert!(g.city_yields(capital).culture >= without + 2.0);
+
+    // A district beside the Wonder counts as the City Center does, and a
+    // pillaged one does not.
+    let site = g
+        .nbrs(beside)
+        .into_iter()
+        .find(|&at| at != home && at != away)
+        .unwrap();
+    let tile = g.map.tiles.get_mut(&site).unwrap();
+    tile.district = Some(crate::name!("campus"));
+    tile.owner_city = Some(capital);
+    assert_eq!(culture(&g), 4.0);
+    g.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(culture(&g), 2.0);
+}
+
 #[test]
 fn yongle_pays_by_the_citizen_from_ten() {
     let (mut g, capital, _) = two_cities("China", 6);

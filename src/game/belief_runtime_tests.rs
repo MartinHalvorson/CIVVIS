@@ -814,6 +814,69 @@ fn wmd_strikes_launch_from_range_consume_devices_and_leave_fallout() {
 
 /// An SSBN is the reason a device has a range at all rather than a launch
 /// site: the boat carries the range to the target.
+/// Shipped Civilopedia (`NUKES_2`): "units occupying the affected tiles are
+/// destroyed", over the whole radius; `GDR_WMD_RESISTANCE`: `Blast` 50,
+/// `Fallout` 100. The City Center is ruined, as 80 of ours were in live games.
+#[test]
+fn a_blast_kills_its_whole_radius_but_the_robot_and_empties_the_city() {
+    let (mut game, cities) = game_with_capitals(91_802);
+    let (launch, struck) = (cities[0], cities[1]);
+    let target = game.cities[&struck].pos;
+    for position in game.wdisk(target, 2) {
+        game.players[0].explored.insert(position);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+    }
+    let edge: Vec<_> = game
+        .wdisk(target, 2)
+        .into_iter()
+        .filter(|position| game.wdist(*position, target) == 2)
+        .collect();
+    let tank = game.spawn_test_unit("modern_armor", 1, edge[0]);
+    let robot = game.spawn_test_unit("giant_death_robot", 1, edge[1]);
+    game.cities.get_mut(&struck).unwrap().wall_hp = 100;
+    game.install_test_silo(launch);
+    game.players[0]
+        .counters
+        .insert("project_effect:thermonuclear_devices".to_string(), 1);
+    game.at_war.insert(pair(0, 1));
+    game.apply(
+        0,
+        &Action::WmdStrike {
+            city: launch,
+            target,
+            thermonuclear: true,
+        },
+    )
+    .unwrap();
+    assert!(
+        !game.units.contains_key(&tank),
+        "the outer ring destroys a full-health unit too"
+    );
+    assert_eq!(game.units[&robot].hp, 50, "the robot takes half the blast");
+    let robot_unit = game.units[&robot].clone();
+    assert_eq!(game.fallout_damage(&robot_unit), 0);
+    let warrior = game.spawn_test_unit("warrior", 0, edge[2]);
+    assert_eq!(
+        game.fallout_damage(&game.units[&warrior]),
+        Game::FALLOUT_UNIT_DAMAGE
+    );
+    assert_eq!(
+        (game.cities[&struck].hp, game.cities[&struck].wall_hp),
+        (0, 0),
+        "whoever walks in next takes it"
+    );
+    // Seat 1's own turn processing would heal it, and does not here.
+    for _ in 0..4 {
+        let seat = game.current;
+        let _ = game.apply(seat, &Action::EndTurn);
+    }
+    assert!(game.cities[&struck].center_pillaged);
+    assert_eq!(game.cities[&struck].hp, 0, "a ruined city heals nothing");
+}
+
 #[test]
 fn a_nuclear_submarine_carries_a_device_past_its_launch_city_reach() {
     let (mut game, cities) = game_with_capitals(91_803);
@@ -1866,6 +1929,20 @@ fn follower_beliefs_execute_building_adjacency_amenity_and_route_effects() {
             .abs()
             < 1e-9
     );
+    // The Khmer Prasat makes 6 Faith and still earns the Temple's 4 Culture
+    // (civvis-t12-20261222T152134Z, Angkor Wat from turn 142). Its half
+    // Culture a citizen is its own.
+    let mut khmer = game.clone();
+    let city = khmer.cities.get_mut(&cities[0]).unwrap();
+    let citizens = city.pop as f64;
+    for building in city.buildings.iter_mut() {
+        if *building == crate::name!("temple") {
+            *building = crate::name!("prasat");
+        }
+    }
+    assert!(khmer.rules.buildings["prasat"].yields.faith > 4.0);
+    let prasat = khmer.city_yields(cities[0]).culture - game.city_yields(cities[0]).culture;
+    assert!((prasat - 0.5 * citizens).abs() < 1e-9, "{prasat}");
 
     game.players[0].religion_beliefs = vec!["work_ethic".into()];
     let holy_site_adjacency = game

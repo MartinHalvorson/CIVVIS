@@ -449,6 +449,37 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## Writes that said nothing new woke the browser (2026-12-24)
+
+A trace names the tasks a browser runs for itself, and one of them was the
+dearest thing in a turn that nobody had written: `FormControlDidChange` in
+Chrome's form tracker, 11 ms at a quarter speed on most turns. It answers a
+script that sets a `<select>`, to a new choice or to the one it held, by reading
+every control on the page, and this page has 465. Two pickers were set on every
+turn to what they already said: "Watch as" and the map search. Three writers
+now look first (`syncViewPlayer`, `syncMapSearchCivilizations` and, for the
+debugger, `debugOfferAgents`), and the task is gone.
+
+Two layouts a turn went with it, each of the whole page:
+
+- `button.textContent = "Swap maps"` over the same words is a new text node.
+  `setTextIfChanged` was there for this; five more writers use it now.
+- The live clock's hundredths change with every painted frame, and printed text
+  that changes is laid out from the document down. They have a sealed box of
+  their own (`.live-fraction > span`: placed, `contain: layout size style`) over
+  an unseen ".00" that keeps their width: 0.54 ms a time became 0.14.
+
+Quarter speed, both pages at once, 6 pairs each, all one way: light effects
+86.4 → 79.2 ms of page work a turn and 42.6 → 49.8 pictures a second; full
+effects 72.2 → 66.0 ms and 46.0 → 53.0, with 7% more turns a second.
+
+Tried and left: rows of the victory tracker that stay put while their contents
+change places (−0.5 ms of 78).
+
+To find the next one: count writes that change nothing (wrap the setters of
+`textContent`, `innerHTML` and `HTMLSelectElement.value`, compare, note the
+stack), and list a trace's `ThreadControllerImpl::RunTask` by `src_func`.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
