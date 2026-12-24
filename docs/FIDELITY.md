@@ -6590,6 +6590,21 @@ here), who chooses the Holy City, an Artifact's era and origin, theological
 combat, the World Religion resolution's +10 for Warrior Monks, and the Dark Age
 cards Twilight Valor and Letters of Marque.
 
+## A blow passes over a peaceful civilian (2026-12-24)
+
+A blow is aimed at a plot. We refused any plot a unit we were at peace with
+stood on, for fear the host would pick that unit and start a war. In the live
+games of August 24 to October 15, 2026 our blows fell some 200 times on a plot
+that a Trader, Builder, Settler or religious unit at peace with us shared with
+an enemy soldier. The soldier took every one. No bystander lost a hit point,
+and each war that followed was one we or a rival declared for its own reasons.
+
+- A peaceful civilian or religious unit no longer spares an enemy soldier on
+  its plot; it still spares the plot when no enemy soldier is there.
+- A peaceful soldier on the plot still spares it. We have three such blows on
+  record, too few to say whom the host hits.
+- A melee winner does not move onto a tile a unit at peace still holds.
+
 ## Four leaders' missing rows (2026-12-24)
 
 `game/leader_grants.rs`, and where the last column says.

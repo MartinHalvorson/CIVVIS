@@ -215,39 +215,34 @@ impl Game {
             && !self.are_allied(pid, city.original_owner)
     }
 
-    /// Whether a unit belonging to a player we are NOT at war with stands on
-    /// `pos`. Barbarians and Free Cities read as at war through
-    /// [`Game::is_at_war`], so only a real peace — or a teammate — vetoes.
+    /// Whether a unit we are at peace with spares this plot from a blow.
     ///
-    /// ★★★★★ A STRIKE IS ADDRESSED TO A PLOT, NOT TO A UNIT, AND THE HOST
-    /// PICKS THE DEFENDER.
-    ///
-    /// `civvis_orders` emits `Attack` and `RANGE_ATTACK` as coordinates, so
-    /// every plot-addressed strike is a bet that the defender Civ 6 chooses
-    /// is the one we aimed at. The gates below were all existential
-    /// (`.any()`): ONE at-war military unit standing there made the whole
-    /// plot legal, and a unit we are at peace with beside it never got a
-    /// vote. When the host then resolves the blow against THAT unit, the
-    /// engine starts a war nobody declared and books 150 grievances.
-    ///
-    /// Measured 2026-08-29 over 95 live runs: of 3,832 deduped
-    /// plot-addressed strikes, 24 were aimed at a plot whose own state frame
-    /// showed a foreign unit we were at peace with — 19 a major's, 5 a
-    /// minor's, and every one of them a civilian (TRADER, MISSIONARY,
-    /// APOSTLE, BUILDER) stacked with or replacing a barbarian.
-    /// `civvis-20260827T183146Z` t53 shot (56,35), a Brazilian MISSIONARY on
-    /// a barbarian WARRIOR; `civvis-20260827T191140Z` t57 shot (56,30), a
-    /// Maya TRADER with a barbarian SCOUT; `civvis-20260828T142735Z` t58
-    /// shot (70,23), a Mongolian TRADER with a barbarian WARRIOR.
-    ///
-    /// There is no way to aim a plot order past the bystander, so the cure
-    /// is to not send it. This is the veto every plot-addressed strike gate
-    /// asks first.
+    /// The host resolves a blow at the soldier we are at war with, whoever
+    /// else stands there: in the live games of August 24 to October 15, 2026
+    /// ours fell some 200 times on a plot that a peaceful Trader, Builder or
+    /// religious unit shared with one, and no bystander lost a hit point or
+    /// brought its owner into a war. So
+    /// such a unit spares a plot only where no enemy soldier stands. A
+    /// peaceful soldier always does: which of the two the host would pick is
+    /// not known.
     pub(crate) fn peaceful_foreign_unit_at(&self, pid: usize, pos: Pos) -> bool {
-        self.unit_ids_at(pos).iter().any(|oid| {
+        let (mut bystander, mut enemy_soldier) = (false, false);
+        for oid in self.unit_ids_at(pos) {
             let unit = &self.units[oid];
-            unit.owner != pid && !self.is_at_war(pid, unit.owner)
-        })
+            if unit.owner == pid {
+                continue;
+            }
+            let spec = &self.rules.units[unit.kind];
+            let soldier = spec.class == "military" && spec.domain.as_deref() != Some("air");
+            if self.is_at_war(pid, unit.owner) {
+                enemy_soldier |= soldier;
+            } else if soldier {
+                return true;
+            } else {
+                bystander = true;
+            }
+        }
+        bystander && !enemy_soldier
     }
 
     pub(super) fn enemy_combat_target_at(&self, pid: usize, pos: Pos) -> bool {
