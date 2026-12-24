@@ -11,6 +11,7 @@
 -- Shipped Civ VI API & data lines:
 --   Base/Assets/UI/Choosers/ResearchChooser.lua:71,335 (`CanResearch`, `GetResearchingTech`)
 --   Base/Assets/UI/Screens/TechTree.lua:1078,1107,1248,1423 (`GetResearchingTech`, `CanResearch`, `IsTechRevealed`)
+--   Base/Assets/UI/Screens/TechTree.lua:1100 (`GetTurnsToResearch`)
 --   Base/Assets/Gameplay/Data/Schema/01_GameplaySchema.sql:2688 (`TechnologyPrereqs`)
 --   Base/Assets/Gameplay/Data/Technologies.xml:81,93,99-101,110,112,116,118-119,125,127,129-130,133,138,147,557,561
 --   DLC/Expansion2/Data/Expansion2_Technologies.xml:273-287,358 (`TECH_SEASTEADS_DIPLOVP`)
@@ -192,8 +193,8 @@ local function pastSeasteads(id, techs)
     return future
 end
 
--- The first technologies are cheap and feed growth. They stay the AI's own choice,
--- except Astrology while a Religious rival is still racing for a Great Prophet.
+-- Leave cheap opening technologies to the game except for a Prophet race or
+-- an early Campus for a cultural or diplomatic rival.
 local expensiveTech = 120
 local activeLane, activeFounding
 
@@ -215,15 +216,27 @@ local function nextGoal(id, techs)
     return {}, expensiveTech
 end
 
-local function researchOrder(id, techs, lastPoint)
+local function researchOrder(id, techs, choice, mode)
     local now = techs:GetResearchingTech()
-    local point = lastPoint and GameInfo.Technologies.TECH_SEASTEADS
+    local point = choice and choice.lastPoint and GameInfo.Technologies.TECH_SEASTEADS
     if point and not techs:HasTech(point.Index) then
         if now == point.Index then return nil end
         if techs:CanResearch(point.Index) then return point.Index end
     end
-    local needed, floor = nextGoal(id, techs)
     local current = now and now >= 0 and GameInfo.Technologies[now]
+    -- On five Deity starts the first Campus came at turn 35 for diplomacy
+    -- and 24 for culture (medians). Both could already research Writing.
+    -- Only postpone Astrology or the Wheel. Keep the last turn of work
+    -- when the game reports it, and leave defense and Prophet races alone.
+    if (mode == "mixed" or mode == "split") and activeLane == "moonshot"
+        and choice and (choice.lane == "tourist" or choice.lane == "swing")
+        and choice.support ~= "GUARD" and choice.support ~= "SCREEN"
+        and (not current or current.TechnologyType == "TECH_ASTROLOGY" or current.TechnologyType == "TECH_THE_WHEEL") then
+        local writing = GameInfo.Technologies.TECH_WRITING
+        if writing and not techs:HasTech(writing.Index) and techs:CanResearch(writing.Index)
+            and (not current or read(techs, "GetTurnsToResearch", nil, now) ~= 1) then return writing.Index end
+    end
+    local needed, floor = nextGoal(id, techs)
     if current and (needed[now] or current.Cost < floor) then return nil end
     local best
     for index, info in pairs(needed) do
@@ -258,6 +271,6 @@ local function directResearch(player, choice, enabled, mode)
         and techs.SetResearchingTech and GameInfo.Technologies and GameInfo.TechnologyPrereqs) then return end
     if choice and choice.lane == "siege" and enabled and enabled.moonshot and not techGoals[mode] then return end
     activeLane, activeFounding = techLane(choice, enabled, mode, techs), choice and choice.job == "FOUND"
-    local order = researchOrder(player:GetID(), techs, choice and choice.lastPoint)
+    local order = researchOrder(player:GetID(), techs, choice, mode)
     if order then techs:SetResearchingTech(order) end
 end

@@ -213,6 +213,12 @@ local function turnGS(now, has, options)
     end
     function techs:HasTech(i) return self.has[i] == true end
     function techs:GetResearchingTech() return self.now end
+    if options.turnsLeft then
+        function techs:GetTurnsToResearch(i)
+            assert(self.now == i)
+            return options.turnsLeft
+        end
+    end
     function techs:CanResearch(i)
         if options.blocked and options.blocked[i] then return false end
         if specs[i][3] == "ERA_FUTURE" and not extra[i] then return false end
@@ -248,6 +254,13 @@ local function turnGS(now, has, options)
         h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
     end
     h:load()
+    if options.danger then
+        h.env.ExposedMembers.CivvisRivalsObserve = function(id, religion)
+            local s = h.observe(id, religion)
+            s.attacked, s.enemyNear = options.danger == "GUARD", 1
+            return s
+        end
+    end
     h:start(seat)
     return techs, h
 end
@@ -721,6 +734,53 @@ assert(not alone.TELECOMMUNICATIONS, "and the one that lives by war its guns")
 -- The Prophet race comes first for a religious rival.
 local early = mixed(ID.POTTERY, {})
 assert(early.ASTROLOGY == 1 and early.POTTERY == 4, "Astrology for the one that founds a religion")
+
+-- Culture and diplomacy have time for a Campus before they need a Water Mill.
+do
+    local ready = closure({ID.POTTERY, ID.MINING})
+    local function count(now, options, own)
+        return mixed(now, own or ready, options).WRITING or 0
+    end
+    assert(count(ID.THE_WHEEL) == 2, "two rivals can unlock a Campus earlier")
+    assert(count(ID.ASTROLOGY, {turnsLeft = 2}) == 2, "keep Astrology for the founder")
+    assert(count(ID.THE_WHEEL, {mode = "split"}) == 1, "Firaxis seats are unchanged")
+    assert(count(ID.THE_WHEEL, {turnsLeft = 1}) == 0, "finish the last turn")
+    assert(count(ID.THE_WHEEL, {off = "VICTORY_TECHNOLOGY"}) == 0)
+    assert(count(ID.THE_WHEEL, {shuffled = 1}) == 0)
+    assert(count(ID.THE_WHEEL, {blocked = {[ID.WRITING] = true}}) == 0)
+    assert(count(ID.THE_WHEEL, {}, closure({ID.MINING})) == 0, "needs Pottery")
+    assert(count(ID.THE_WHEEL, {}, closure({ID.WRITING, ID.MINING})) == 0)
+    for _, mode in ipairs({"tourist", "swing", "holy", "strong", "jack", "firaxis"}) do
+        assert(count(ID.THE_WHEEL, {mode = mode}) == 0, mode)
+    end
+    for _, id in ipairs({ID.MINING, ID.ARCHERY, ID.MASONRY, ID.BRONZE_WORKING, ID.ANIMAL_HUSBANDRY}) do
+        assert(count(id) == 0, NAME[id])
+    end
+    for _, danger in ipairs({"GUARD", "SCREEN"}) do
+        assert(count(ID.THE_WHEEL, {danger = danger}) == 0, danger)
+    end
+    for seat = 1, 5 do
+        local t, h = turnGS(ID.THE_WHEEL, ready, {mode = "mixed", seat = seat})
+        local saved = h.players[seat]:GetProperty("CivvisRivalsMemory1")
+        local lane = assert(saved:match("^%a+|(%a+)|"))
+        if lane == "tourist" or lane == "swing" then
+            assert(t.now == ID.WRITING and t.orders == 1)
+            local idle = turnGS(-1, ready, {mode = "mixed", seat = seat})
+            assert(idle.now == ID.WRITING and idle.orders == 1)
+            local nearly = turnGS(ID.THE_WHEEL, ready, {mode = "mixed", seat = seat, turnsLeft = 1})
+            assert(nearly.orders == 0)
+            h.turn = h.turn + 1
+            h:start(seat)
+            assert(t.orders == 1, "leave Writing alone while it is in progress")
+            t.has[ID.WRITING], t.now, h.turn = true, ID.THE_WHEEL, h.turn + 1
+            h:start(seat)
+            assert(t.orders == 1 and t.now == ID.THE_WHEEL, "return the opening to the game")
+        else
+            assert(t.now ~= ID.WRITING, lane)
+        end
+    end
+end
+
 -- Past Rocketry a rival that is about to win another way follows its own lane.
 local voter = 0
 for seat = 1, 5 do
