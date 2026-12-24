@@ -113,7 +113,7 @@ fn audit_reach(g: &Game, before: &Before, found: &mut Findings) {
             continue;
         }
         let apart = g.wdist(from, unit.pos);
-        if f64::from(apart) > spec.moves as f64 + MOST_EXTRA_MOVES {
+        if f64::from(apart) > spec.moves + MOST_EXTRA_MOVES {
             found.violation(
                 "a unit went further than it can move",
                 format!(
