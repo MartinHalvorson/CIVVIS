@@ -938,18 +938,18 @@
     <span id="intro-read" hidden></span>
 
     <!-- What to change first (operator 2026-12-23, asked what the page is
-         for: "Add a 'biggest levers' summary"): the four marks below whose
-         lead is largest past its 95% margin, each a link to its chart, with
+         for: "Add a 'biggest levers' summary"): the four marks whose lead is
+         largest past its 95% margin, each a link to its chart, with
          how often CIVVIS gets there now. With no lead that clears it, it
          says so. -->
     <section class="civ-steps civ-levers" id="civ-levers" aria-labelledby="civ-levers-title" hidden>
       <h2 class="civ-steps-title" id="civ-levers-title">Biggest levers</h2>
-      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead, not proof of cause.</span></p>
+      <p class="rank-sub"><b class="civ-says" id="civ-levers-say"></b> <span><span id="civ-levers-level"></span> games. Points over like ones, with 95% ranges. A lead is not proof of cause: <a href="../unreviewed-gen-ai-charts/#civ-wide">does adding cities win more?</a></span></p>
       <div class="civ-lever is-head" aria-hidden="true"><span></span><span class="civ-lever-axis" id="civ-levers-axis"></span><span>Points</span><span>Had it lately</span></div>
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. &#8220;Lately&#8221; is the 30 days to the newest game, set against the games before them with the same aim; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
+        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. Districts are finished ones, City Centers and wonders not counted. A lead at the same number of cities compares only games that held as many at turn 100. &#8220;Lately&#8221; is the 30 days to the newest game, set against the games before them with the same aim; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
       </details>
     </section>
 
@@ -1542,7 +1542,8 @@
       // Where the game stood at turns 50 and 100: -1 is a mark no summary
       // holds. (The victory it aimed for, the row's last field, is counted
       // on Unreviewed Gen AI Charts.)
-      const [CITIES50, RIVAL50, CITIES100, SCIENCE100] = ["cities50", "rival_cities50", "cities100", "science100"].map(F);
+      const [CITIES50, RIVAL50, CITIES100, SCIENCE100, DISTRICTS100, PRODUCTION100] =
+        ["cities50", "rival_cities50", "cities100", "science100", "districts100", "production100"].map(F);
       const RULES = F("victories_on"); // which victories were on: the Religious too
       const AIM = F("victory"); // the one the game was told to aim for
       const levels = GAMES ? [...new Set(GAMES.rows.map((r) => r[LEVEL]))].sort((a, b) => b - a) : [];
@@ -1607,11 +1608,22 @@
       };
       const SEAT = 1 / 6; // a self-play seat's par: one in six wins
 
+      // How many standard errors out one of `n` edges must stand to be clear
+      // with all of them compared at once, a twentieth shared among them
+      // (the normal's quantile, Abramowitz and Stegun 26.2.23).
+      const clearOf = (n) => {
+        const t = Math.sqrt(-2 * Math.log(0.025 / n));
+        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+      };
       // ---- The biggest levers: of the marks the charts below cut in two,
       // the ones whose lead is largest past its 95% margin, at the level the
       // page opens on whatever the filters pick. `has` says whether a game
       // had it, or null where no log says; each cut is its chart's own
-      // (`ENDS`) and not the one that parts these games best.
+      // (`ENDS`) and not the one that parts these games best. Districts and
+      // Production are drawn on Unreviewed Gen AI Charts; the list left them
+      // out until 2026-12-24, and said cities came first where districts did.
+      // More cities bring both, so they, and science, are compared again at
+      // the same number of cities (`even`).
       const LEVERS = [
         { to: "civ-city2", name: "A second city by turn 29", at: CITY2, has: (n) => n > 0 && n < 30 },
         { to: "civ-city3", name: "A third city by turn 41", at: CITY3, has: (n) => n > 0 && n < 42 },
@@ -1619,7 +1631,9 @@
         { to: "civ-cities100", name: "Nine cities by turn 100", them: true, at: CITIES100, has: (n) => n > 8 },
         { to: "civ-step-faith", name: "A religion founded", at: FOUNDER, has: (n, r) => n > 0 || r[FOLLOWER] > 0 },
         { to: "civ-invaded", name: "No invasion by turn 75", at: INVADED, has: (n) => n === 0 || n > 75 },
-        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", at: SCIENCE100, has: (n) => n > 49 },
+        { to: "civ-science100", name: "Half the leader\u2019s science at turn 100", at: SCIENCE100, has: (n) => n > 49, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-districts", name: "Twelve districts by turn 100", them: true, at: DISTRICTS100, has: (n) => n > 11, even: true },
+        { to: "../unreviewed-gen-ai-charts/#civ-spent", name: "100 Production a turn at turn 100", at: PRODUCTION100, has: (n) => n > 99, even: true },
       ];
       // How much more often the games with a mark won than the rest, in
       // points: within each week, victories allowed and aim, those averaged
@@ -1668,10 +1682,11 @@
             before.games += few.games;
             before.had += few.had;
           }
-          return { ...lever, weeks, lead: leadOf(kept, has), now: late.length ? late.filter(has).length / late.length : null,
+          return { ...lever, weeks, lead: leadOf(kept, has), even: lever.even && CITIES100 >= 0 ? leadOf(kept.filter((r) => r[CITIES100] > 0), has, undefined, (r) => alike(r) + "/" + r[CITIES100]) : null, now: late.length ? late.filter(has).length / late.length : null,
             change: leadOf(kept, isLate, has, (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[AIM]) };
         }).filter((row) => row.lead);
-        const top = read.filter(({ lead }) => lead.value > lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
+        const bar = clearOf(LEVERS.length) / 1.96;
+        const top = read.filter(({ lead }) => lead.value > bar * lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
         document.getElementById("civ-levers-level").textContent = levelName(lv);
         document.getElementById("civ-levers-games").textContent = "Civilization VI\u2019s AI at " + levelName(lv) + ", " + fmt(rows.length) + " of them";
         document.getElementById("civ-levers-of").textContent = fmt(LEVERS.length);
@@ -1690,9 +1705,11 @@
           const before = pct(change.sides[1][1] / change.sides[1][0]);
           return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no more than before";
         };
+        // What is left of a lead among games of as many cities.
+        const evenly = ({ even }) => !even ? "" : even.value > even.half ? Math.round(even.value) + " at the same number of cities" : "no clear lead at the same number of cities";
         const [first] = top;
         document.getElementById("civ-levers-say").textContent = "Start with " + first.name.charAt(0).toLowerCase() + first.name.slice(1) + ": games with " + (first.them ? "them" : "it")
-          + " won " + Math.round(first.lead.value) + " points more" + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them" : "it") + moved(first) + ".");
+          + " won " + Math.round(first.lead.value) + " points more" + (first.even ? ", " + evenly(first) : "") + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them" : "it") + moved(first) + ".");
         const axis = document.getElementById("civ-levers-axis");
         for (let v = 0; v <= high; v += high > 45 ? 20 : high > 22 ? 10 : 5) {
           const mark = el("span", "", v ? signed(v) : "0");
@@ -1704,7 +1721,7 @@
         document.getElementById("civ-levers-list").replaceChildren(...top.map((row) => {
           const { to, name, lead, now, weeks } = row;
           const li = el("li"), a = el("a", "civ-lever"), track = el("span", "civ-lever-track"), range = el("u"), dot = el("em");
-          a.href = "#" + to;
+          a.href = to.includes("#") ? to : "#" + to;
           track.style.setProperty("--zero", at(0));
           range.style.setProperty("--from", at(lead.value - lead.half));
           range.style.setProperty("--wide", at(2 * lead.half));
@@ -1719,8 +1736,8 @@
           a.append(el("span", "civ-step-name", name), track, el("span", "civ-lever-points", signed(lead.value)), often);
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
-            + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + "."
-            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had it" + moved(row) + ".")
+            + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + (row.even ? "; " + evenly(row) : "") + "."
+            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
             + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);
           return li;
@@ -1834,7 +1851,7 @@
         };
       };
       const heldWords = (turn) => ({
-        sub: "Win rate by cities held",
+        sub: "Win rate by cities held (games reaching turn " + turn + ")",
         when: ([lo, hi]) => (hi === null ? lo + " or more cities" : hi > lo ? hi + " or fewer cities" : lo + (lo === 1 ? " city" : " cities")) + " at turn " + turn,
         axis: "Cities at turn " + turn,
         name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
@@ -1882,7 +1899,7 @@
         cities50: heldWords(50),
         cities100: heldWords(100),
         science100: {
-          sub: "Win rate by share of the best rival\u2019s science",
+          sub: "Win rate by share of the best rival\u2019s science (games reaching turn 100)",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
           axis: "Science at turn 100, share of the best rival\u2019s",
           name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
@@ -2180,8 +2197,14 @@
       // play in, so the margin is of its games, two wins and two losses added
       // (Agresti and Coull), which keeps a card that never won from reading
       // as certain.
-      const edgeOf = (edge, rate, g) => {
-        const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);
+      const edgeOf = (edge, rate, g, parRate = null, poolG = 0) => {
+        const n = g + 4, p = (rate * g + 2) / n;
+        let variance = (p * (1 - p)) / n;
+        if (poolG > 0 && parRate !== null) {
+          const m = poolG + 4, p0 = (parRate * poolG + 2) / m;
+          variance += (p0 * (1 - p0)) / m;
+        }
+        const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
       const cardsChart = () => {
@@ -2211,13 +2234,17 @@
           // The edge: the card's win rate less its par, span by span, over
           // the spans it was in play in, a span weighing as many games as
           // the card had in it.
-          let lifted = 0, weight = 0, won = 0;
-          for (const [sg, sw, par] of spans) {
+          let lifted = 0, weight = 0, won = 0, parSum = 0, poolSum = 0;
+          spans.forEach(([sg, sw, par], s) => {
             lifted += sw - sg * par;
             weight += sg;
             won += sw;
-          }
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g) };
+            parSum += sg * par;
+            poolSum += sg * base[s][0];
+          });
+          const parAvg = weight ? parSum / weight : null;
+          const poolG = weight ? poolSum / weight : 0;
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g, parAvg, poolG) };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
@@ -2384,13 +2411,6 @@
         const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = (we / ge - pars[0]) - (wl / gl - pars[1]);
         const margin = 1.96 * Math.sqrt((pe * (1 - pe)) / (ge + 2) + (pl * (1 - pl)) / (gl + 2));
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
-      };
-      // How many standard errors out one of `n` edges must stand to be clear
-      // with all of them compared at once, a twentieth shared among them
-      // (the normal's quantile, Abramowitz and Stegun 26.2.23).
-      const clearOf = (n) => {
-        const t = Math.sqrt(-2 * Math.log(0.025 / n));
-        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
       };
       // A chart's answer: of `told`, each a name and its edge, those that
       // clearly went with more wins or with fewer.

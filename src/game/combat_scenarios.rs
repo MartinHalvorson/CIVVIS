@@ -1640,6 +1640,49 @@ fn paths_to_matches_each_individual_path_query() {
     }
 }
 
+/// What a religious unit has left on arriving beside a rival faith's spreader.
+/// Live, over 28 games: a Missionary 0 (428 of 443), an Apostle or Inquisitor
+/// its own remainder (168 of 180).
+#[test]
+fn only_a_religious_unit_that_can_open_a_fight_keeps_its_movement_in_a_rival_zone() {
+    for (seed, kind, keeps) in [
+        (3122, "missionary", false),
+        (3123, "guru", false),
+        (3124, "apostle", true),
+        (3125, "inquisitor", true),
+    ] {
+        let (mut g, rival_pos, ring) = controlled_game(seed);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.spawn_unit("missionary", 1, rival_pos);
+        let entry = ring[0];
+        let start = g
+            .nbrs(entry)
+            .into_iter()
+            .find(|p| g.wdist(*p, rival_pos) == 2)
+            .unwrap();
+        let mover = g.spawn_unit(kind, 0, start);
+        g.apply(
+            0,
+            &Action::Move {
+                unit: mover,
+                to: entry,
+            },
+        )
+        .unwrap();
+        assert!(g.units[&mover].zoc_stopped, "{kind}");
+        assert_eq!(g.units[&mover].moves_left > 0.0, keeps, "{kind}");
+        let strikes = g.legal_actions(0).iter().any(
+            |action| matches!(action, Action::TheologicalAttack { unit, .. } if *unit == mover),
+        );
+        assert_eq!(strikes, keeps, "{kind}");
+        g.apply(0, &Action::EndTurn).unwrap();
+        g.apply(1, &Action::EndTurn).unwrap();
+        assert!(g.units[&mover].moves_left > 0.0, "{kind} starts fresh");
+    }
+}
+
 #[test]
 fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     for (seed, kind) in [(310, "builder"), (311, "battering_ram")] {
@@ -1705,7 +1748,7 @@ fn civilian_support_religious_and_district_zoc_follow_civ6_behavior() {
     )
     .unwrap();
     assert!(g.units[&missionary].zoc_stopped);
-    assert!(g.units[&missionary].moves_left > 0.0);
+    assert_eq!(g.units[&missionary].moves_left, 0.0);
 
     let (mut g, enemy_pos, ring) = controlled_game(3121);
     g.at_war.clear();

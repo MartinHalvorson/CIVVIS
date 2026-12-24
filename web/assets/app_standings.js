@@ -263,6 +263,60 @@ function watchedResultHold() {
     ${finaleCountdownChoiceMarkup()}</span>`;
 }
 
+// Always on, to the right of One more turn (operator, 2026-12-24: "lets add a
+// "Always on" checkbox to the right of one more turn", "default off but can be
+// turned on"). With it on, the count under a result ends in One more turn
+// instead of a new game: the result is still shown for as long as Between
+// games says, so the box can be reached to turn it off again, and then the
+// same world plays on until one civilization remains. That last result, and a
+// draw, have no further turn, so after them the next game starts as ever.
+//
+// Whoever owns the count does it: the site's shim (`withFinale`, beta/shim.js)
+// or the server's own stepper. The page keeps the choice in this browser,
+// tells a server process that has not heard it, and after that shows what the
+// server says, so two people watching one server see one setting.
+const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
+let alwaysPlayOn = false;
+try { alwaysPlayOn = localStorage.getItem(ALWAYS_PLAY_ON_KEY) === "1"; } catch (e) {}
+let alwaysPlayOnHeardBy;
+let alwaysPlayOnTelling = 0;
+function playsOnByItself(st) {
+  return alwaysPlayOn && st.winner !== null && st.winner !== undefined &&
+    (st.last_civ_standing === null || st.last_civ_standing === undefined);
+}
+function alwaysPlayOnMarkup() {
+  return `<label class="winner-always" title="Do this after every game: when the count ends, the same world plays on instead of a new game starting.">` +
+    `<input type="checkbox" id="always-one-more-turn" onchange="chooseAlwaysPlayOn(this.checked)"${alwaysPlayOn ? " checked" : ""}>Always on</label>`;
+}
+function chooseAlwaysPlayOn(on) {
+  alwaysPlayOn = on;
+  try {
+    if (on) localStorage.setItem(ALWAYS_PLAY_ON_KEY, "1");
+    else localStorage.removeItem(ALWAYS_PLAY_ON_KEY);
+  } catch (e) {}
+  paintExhibitionCountdown();
+  return tellAlwaysPlayOn();
+}
+// The answer is a whole state that says nothing new of the world on screen, so
+// it is not drawn; a server that could not be told is believed on its next one.
+async function tellAlwaysPlayOn() {
+  alwaysPlayOnTelling++;
+  try {
+    await fetchJSON("/pace", {method: "POST", headers: {"Content-Type": "application/json"},
+      body: JSON.stringify({always_play_on: alwaysPlayOn})});
+  } catch (e) {} finally { alwaysPlayOnTelling--; }
+}
+function syncAlwaysPlayOn(st) {
+  if (typeof st?.always_play_on !== "boolean" || alwaysPlayOnTelling) return;
+  const server = st.server_instance ?? null, heard = alwaysPlayOnHeardBy === server;
+  alwaysPlayOnHeardBy = server;
+  if (st.always_play_on === alwaysPlayOn) return;
+  if (!heard && alwaysPlayOn) { tellAlwaysPlayOn(); return; }
+  alwaysPlayOn = st.always_play_on;
+  const box = document.getElementById("always-one-more-turn");
+  if (box) box.checked = alwaysPlayOn;
+}
+
 // The figures of the standings the table carries, in its order, each under
 // the head the masthead gives it. They are read from playerHudStats(), so a
 // figure here is the figure the masthead showed on the last turn.
@@ -636,8 +690,9 @@ function heldFinishedWorld(cur, next) {
   const left = Number(next.restart_in_ms ?? next.restart_in * 1000);
   if (!(left > 0) || cur.restart_in === undefined || !document.getElementById("respawn") ||
       next.ai_reasoning?.thoughts?.length || !samePaintedWorld(cur, next)) return 0;
-  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms"]) cur[name] = next[name];
+  for (const name of ["restart_in", "restart_in_ms", "restart_hold", "between_game_countdown_ms", "always_play_on"]) cur[name] = next[name];
   updateBetweenGameCountdownControl(next);
+  syncAlwaysPlayOn(next);
   syncExhibitionCountdown(next);
   return Math.min(FINISHED_POLL_MS, left);
 }

@@ -62,8 +62,6 @@ use crate::name::Name;
 use crate::reasoning::plain;
 use crate::think;
 use crate::Pos;
-use std::cell::RefCell;
-use std::sync::{Arc, Weak};
 
 /// The premium on a Builder job that lays a near road technology's counted
 /// improvement: above any ordinary tile improvement and a luxury connection
@@ -84,14 +82,11 @@ struct ScienceRoadBoostEntry {
 }
 
 struct ScienceRoadBoostCache {
-    rules_ptr: usize,
-    rules_weak: Weak<crate::rules::Rules>,
-    tech_count: usize,
     builder_entries: Box<[ScienceRoadBoostEntry]>,
 }
 
 impl ScienceRoadBoostCache {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut builder_entries = Vec::new();
         for (&tech, spec) in &rules.techs {
             let Some(boost) = spec.boost.as_ref() else {
@@ -109,52 +104,20 @@ impl ScienceRoadBoostCache {
             builder_entries.push(ScienceRoadBoostEntry { tech, trigger });
         }
         Self {
-            rules_ptr: Arc::as_ptr(rules) as usize,
-            rules_weak: Arc::downgrade(rules),
-            tech_count: rules.techs.len(),
             builder_entries: builder_entries.into_boxed_slice(),
         }
     }
-
-    #[inline]
-    fn matches(&self, rules: &Arc<crate::rules::Rules>) -> bool {
-        self.rules_ptr == Arc::as_ptr(rules) as usize
-            && self.rules_weak.strong_count() > 0
-            && self.tech_count == rules.techs.len()
-    }
-}
-
-thread_local! {
-    static SCIENCE_ROAD_BOOST_CACHE: RefCell<[Option<ScienceRoadBoostCache>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
 }
 
 #[inline]
 fn with_science_road_boost_cache<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(Option<&ScienceRoadBoostCache>) -> R,
 ) -> R {
-    if Arc::strong_count(rules) <= 1 {
-        return f(None);
-    }
-    SCIENCE_ROAD_BOOST_CACHE.with(|cell| {
-        let Ok(mut slots) = cell.try_borrow_mut() else {
-            return f(None);
-        };
-        if let Some(idx) = slots
-            .iter()
-            .position(|slot| slot.as_ref().is_some_and(|c| c.matches(rules)))
-        {
-            if idx != 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            return f(slots[0].as_ref());
-        }
-        let built = ScienceRoadBoostCache::build(rules);
-        slots.rotate_right(1);
-        slots[0] = Some(built);
-        f(slots[0].as_ref())
-    })
+    let cache = rules
+        .science_road_boost_cache
+        .get_or_init(|| ScienceRoadBoostCache::build(rules));
+    f(Some(cache))
 }
 
 impl AdvancedAi {

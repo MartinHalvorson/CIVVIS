@@ -4973,6 +4973,28 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Appeal for Australia and Brazil (2026-12-23)
+
+Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
+-1. In the logged Pedro game (`civvis-t12-20261222T201927Z`) every fully seen
+plot beside Rainforest that Brazil owned read 2 more for each such tile, on his
+land and off it, two readings aside. A Rainforest he did not own added
+nothing. So the row follows the owner of the Rainforest, not of the plot judged.
+
+The same game shows the 20% refund on Great People: 24 of 30, 48 of 60 and 96 of
+120 points were taken. A Great Person patronized at 260.3 of 330 left 66.3, so
+the refund is a share of the whole price there too.
+
+Australia's Campus, Commercial Hub, Holy Site and Theater Square earn 1 at Appeal
+2 and 3 at Appeal 4, and a coastal city has 3 more Housing. We have no logged
+Australian game; the amounts are the shipped rows. That an adjacency card doubles
+the Appeal line is read from the game's text, which files it with the adjacency
+lines, and is not confirmed by a host reading.
+
+Not covered: the settlement scan does not count Appeal when it rates a site for
+Australia, and Australia's Production from being attacked or liberating a city is
+still missing.
+
 ## Kongo's and Poland's own traits (2026-12-23)
 
 `src/game/leader_great_works.rs` pays the rows of `TRAIT_CIVILIZATION_NKISI`,

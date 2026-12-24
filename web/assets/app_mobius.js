@@ -388,7 +388,9 @@ function mobiusPaintFallout(context, presence, light, size) {
 // its blast.
 function mobiusDrawBlasts(now) {
   if (!anim.blasts.length) return;
-  const cells = new Map(mobiusStripHits.main.drawn.map(entry => [entry.cell.k, entry]));
+  const mainHits = mobiusStripHits.main;
+  if (!mainHits) return;
+  const cells = mainHits.byKey || (mainHits.byKey = new Map(mainHits.drawn.map(entry => [entry.cell.k, entry])));
   const shown = pos => {
     const entry = pos && cells.get(key(pos));
     return entry && mobiusStripCellAt("main", entry.x, entry.y) === entry.cell ? entry : null;
@@ -449,6 +451,8 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       units: cachedUnits,
       cities: cachedCities,
       camps: new Set((state.camps || []).map(key)),
+      worked: null,
+      buildings: null,
     };
   }
   const units = mapLens === "empire" ? MOBIUS_EMPTY_MAP : mobiusStateCache.units;
@@ -472,10 +476,13 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const thematic = lens && !empire && !sites ? mapLensContext(state.map.tiles) : null;
   const matches = main && mapSearchMatches();
   const pins = main && !empire && tacks.length ? new Set(tacks.map(key)) : null;
-  const worked = main && SHOW_YIELDS ? planetWorkedTileSet(state.cities) : null;
+  const worked = main && SHOW_YIELDS
+    ? (mobiusStateCache.worked || (mobiusStateCache.worked = planetWorkedTileSet(state.cities)))
+    : null;
   const labels = [];
   const detail = main && size >= 12 && !lens ? {
-    cities, camps: mobiusStateCache.camps, buildings:districtBuildingsByTile(),
+    cities, camps: mobiusStateCache.camps,
+    buildings: mobiusStateCache.buildings || (mobiusStateCache.buildings = districtBuildingsByTile()),
   } : null;
   context.save();
   context.lineJoin = "round";
@@ -573,7 +580,30 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
     }
   }
   context.restore();
-  mobiusStripHits[into] = {drawn, width, height};
+  // Spatial screen-space grid bucket so `mobiusStripCellAt` (called 48× per
+  // minimap frame by `mobiusStripFootprint` plus every hover/click) checks
+  // only the few cells overlapping `(sx, sy)` instead of scanning all ~1,125.
+  const cellPx = 16;
+  const cols = Math.max(1, Math.ceil(width / cellPx));
+  const rows = Math.max(1, Math.ceil(height / cellPx));
+  const buckets = new Array(cols * rows);
+  for (let idx = 0; idx < drawn.length; idx++) {
+    const entry = drawn[idx];
+    const c0 = Math.max(0, Math.min(cols - 1, Math.floor(entry.minX / cellPx)));
+    const c1 = Math.max(0, Math.min(cols - 1, Math.floor(entry.maxX / cellPx)));
+    const r0 = Math.max(0, Math.min(rows - 1, Math.floor(entry.minY / cellPx)));
+    const r1 = Math.max(0, Math.min(rows - 1, Math.floor(entry.maxY / cellPx)));
+    for (let r = r0; r <= r1; r++) {
+      const base = r * cols;
+      for (let c = c0; c <= c1; c++) {
+        const bi = base + c;
+        let list = buckets[bi];
+        if (!list) { list = []; buckets[bi] = list; }
+        list.push(entry);
+      }
+    }
+  }
+  mobiusStripHits[into] = {drawn, width, height, cellPx, cols, rows, buckets, byKey: null};
   for (const {city, x, y, radius, depth} of labels) {
     const pos = mobiusStripHit(into, x, y, depth + 1e-6);
     if (pos && key(pos) === key(city.pos)) drawCityNameplate(city, x, y, radius + 11);
@@ -582,13 +612,21 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
 }
 // The cell of the strip under a point of the canvas it was last painted on,
 // nearest the viewer first. `maxDepth` stops scanning once cells lie behind
-// the queried surface (drawn is sorted back-to-front by descending depth).
+// the queried surface (drawn — and each spatial bucket — is sorted
+// back-to-front by descending depth).
 function mobiusStripCellAt(into, sx, sy, maxDepth = Infinity) {
   const hits = mobiusStripHits[into];
   if (!hits) return null;
-  const drawn = hits.drawn;
-  for (let index = drawn.length - 1; index >= 0; index--) {
-    const entry = drawn[index];
+  let candidates = hits.drawn;
+  if (hits.buckets) {
+    if (sx < 0 || sy < 0 || sx >= hits.width || sy >= hits.height) return null;
+    const c = Math.min(hits.cols - 1, Math.floor(sx / hits.cellPx));
+    const r = Math.min(hits.rows - 1, Math.floor(sy / hits.cellPx));
+    candidates = hits.buckets[r * hits.cols + c];
+    if (!candidates) return null;
+  }
+  for (let index = candidates.length - 1; index >= 0; index--) {
+    const entry = candidates[index];
     if (entry.depth > maxDepth) break;
     if (sx < entry.minX || sx > entry.maxX || sy < entry.minY || sy > entry.maxY) continue;
     const points = entry.points;
