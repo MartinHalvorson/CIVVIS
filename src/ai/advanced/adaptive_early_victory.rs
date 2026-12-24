@@ -55,6 +55,12 @@ const CRUSADE_MAJORS: usize = 4;
 const MEDIEVAL: usize = 2;
 const INDUSTRIAL: usize = 4;
 
+/// Probe branch only: which order a free seat plays on a simulated board.
+fn probe() -> &'static str {
+    static ORDER: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    ORDER.get_or_init(|| std::env::var("CIVVIS_PROBE_FREE").unwrap_or_default())
+}
+
 impl AdvancedAi {
     /// Called after releasing any assignment the lobby disabled, before the
     /// first reader of the target. Also serves a controller restarted in the
@@ -88,7 +94,10 @@ impl AdvancedAi {
         }
         let target = match Self::rivals_without_teams(g, pid).map(|rivals| rivals + 1) {
             None => Self::team_opening(g, pid),
-            Some(majors) if majors > 2 && super::battle_planner::mirrored_board(g, pid) => {
+            Some(majors)
+                if majors > 2
+                    && (super::battle_planner::mirrored_board(g, pid) || !probe().is_empty()) =>
+            {
                 Self::opening_among_strangers(g, pid, majors)
             }
             // With Diplomacy closed the plans were level from here on.
@@ -231,7 +240,7 @@ impl AdvancedAi {
         use VictoryTarget::{Culture, Diplomacy, Religion, Science};
         let rules = &g.victory_conditions;
         if Self::strangers_at_a_bonus(g, pid, majors) {
-            if Self::may_found(g, pid, majors) {
+            if probe() != "culture" && Self::may_found(g, pid, majors) {
                 return Some(Religion);
             }
             if rules.culture {
@@ -256,10 +265,13 @@ impl AdvancedAi {
     /// there: ours lands around turn 205 at every difficulty, and theirs comes
     /// sooner the higher it is, at a median turn 188 at Deity. See the module.
     fn strangers_at_a_bonus(g: &Game, pid: usize, majors: usize) -> bool {
+        if probe() == "old" {
+            return false;
+        }
         majors >= CRUSADE_MAJORS
             && !g.victory_conditions.diplomatic
             && !Self::on_level_terms(g)
-            && super::battle_planner::mirrored_board(g, pid)
+            && (super::battle_planner::mirrored_board(g, pid) || !probe().is_empty())
     }
 
     /// Whether this seat can enter the Prophet race.
@@ -388,7 +400,7 @@ impl AdvancedAi {
             let Some(majors) = majors else {
                 return;
             };
-            if Self::strangers_at_a_bonus(g, pid, majors)
+            if (Self::strangers_at_a_bonus(g, pid, majors) && probe() != "leave")
                 || !(normal / 5..=2 * normal / 5).contains(&g.turn)
                 || !Self::religion_is_contested(g, pid)
             {
