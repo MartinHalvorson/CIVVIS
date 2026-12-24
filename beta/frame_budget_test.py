@@ -3268,7 +3268,9 @@ const planetMap = () => planet, key = p => p[0] + "," + p[1];
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 """ + "\n}\n".join([function("app.js", name) for name in (
             "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
-            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + "\n}\nlet tileGrid = null;\n" + "\n}\n".join(function("app.js", name) for name in (
+            "tileCells", "knowsCell", "mapRow", "mapColumn", "nbrTile", "hiddenMapCellAt", "veilDrawsGroundAt",
+            "wrapNear", "wrapX", "wrapY")) + "\n}\n"
             + function("app_palette.js", "tilesByCell") + """
 }
 const world = (width, height, wrap_x, known) => {
@@ -3303,7 +3305,40 @@ const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nb
 // A tile off the sheet has no cell, so that world is asked by key.
 indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
 const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
-console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+// Whether a hex is unknown, and whether this copy of it is the one that is drawn: as the
+// words said it, for every hex in and round a frame, wherever the camera stands.
+const S = 24, SQ3 = Math.sqrt(3), cam = {x: 0, y: 0};
+const WW = () => S * SQ3 * state.map.width, WH = () => S * 1.5 * state.map.height;
+let edge = true, unknown = 0, drawn = 0, looked = 0, astray = 0;
+const chartIsOpen = () => false, mapEdgeVeiled = () => edge;
+const inWords = (q, r) => {
+  const pos = canonPos([q, r]), col = offsetColumn(pos);
+  const off = pos[1] < 0 || pos[1] >= state.map.height || col < 0 || col >= state.map.width;
+  const x = S * SQ3 * (q + r / 2), y = S * 1.5 * r;
+  const here = Math.abs(wrapX(x) - x) <= 1e-6 && Math.abs(wrapY(y) - y) <= 1e-6;
+  return [off ? edge : !TMAP.has(key(pos)), here && !off && TMAP.has(key(pos))];
+};
+const look = () => {
+  for (const veiled of [true, false]) for (const at of [[0, 0], [310, 90], [-900, 260]]) {
+    edge = veiled; [cam.x, cam.y] = at;
+    for (let r = -11; r < state.map.height + 11; r++) for (let q = -20; q < state.map.width + 20; q++) {
+      const [hidden, ground] = inWords(q, r); looked++;
+      if (hidden) unknown++; if (ground) drawn++;
+      if (hiddenMapCellAt(q, r) !== hidden || veilDrawsGroundAt(q, r) !== ground) astray++;
+    }
+  }
+};
+look();   // the tile off the sheet still in it
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, () => false, (col, row) => (col * 7 + row * 5) % 3 > 0]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down;
+    world(11, 8, wraps, known); look();
+  }
+// The veil builds no word for a hex: it asks some thousands of them at every drawing.
+let words = 0; const has = TMAP.has; TMAP.has = function (...given) { words++; return has.apply(this, given); };
+for (let q = -20; q < 30; q++) { hiddenMapCellAt(q, 3); veilDrawsGroundAt(q, 3); }
+const veil = {looked, astray, words, both: unknown > 1000 && drawn > 1000};
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed, veil}));
 """)
         self.assertGreater(said["everyWorld"]["asked"], 20000)
         self.assertTrue(said["everyWorld"]["found"])
@@ -3311,6 +3346,9 @@ console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, s
         self.assertTrue(said["followed"])
         self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
         self.assertTrue(said["strayed"])
+        self.assertGreater(said["veil"]["looked"], 100000)
+        self.assertTrue(said["veil"]["both"])
+        self.assertEqual((said["veil"]["astray"], said["veil"]["words"]), (0, 0))
 
 
 class HandOnTheCamera(unittest.TestCase):
