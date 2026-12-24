@@ -6,9 +6,10 @@
 //! themselves. Three turns after the last blow the city is offered Repair
 //! Outer Defenses, which mends ten points of wall for one of Production: the
 //! whole of Ancient Walls for 10, the Encampment's along with the City
-//! Center's. The offer was left open five turns or more in 131 of 349 cases. Of 262 cities lost, 99 had the offer
-//! in their last 25 turns, and 49 of them were still missing a quarter or more
-//! of the wall when it was last made, 13 of them all of it.
+//! Center's. The offer was left open five turns or more in 131 of 349 cases. Of
+//! 262 cities lost, 99 had the offer in their last 25 turns, and 49 of them were
+//! still missing a quarter or more of the wall when it was last made, 13 of them
+//! all of it.
 //!
 //! The governor does price the repair, but the writers that follow it do not
 //! know about it. In `civvis-t12-20261224T200507Z` (out on turn 63) it was
