@@ -973,6 +973,23 @@ impl Game {
             .collect()
     }
 
+    /// What a Flood Barrier in `city` is charged for, to build and to keep:
+    /// each lowland tile times the sea level. The host counts the tiles the sea
+    /// has already taken and the City Center: 40 a tile a level on Online at
+    /// levels 1, 7 and 8 and no more above 8, on 97 of 101 logged offers (the
+    /// other four are one tile less than the board shows).
+    pub(super) fn flood_barrier_units(&self, city: &City) -> f64 {
+        let tiles = city
+            .owned_tiles
+            .iter()
+            .filter(|position| {
+                let tile = &self.map.tiles[position];
+                tile.coastal_lowland > 0 || tile.submerged
+            })
+            .count();
+        tiles as f64 * f64::from(1 + self.climate_phase)
+    }
+
     /// One point of CO2 as the host's climate screen counts it, in our
     /// `co2_emissions`: a small map's first climate point is 750 there and
     /// 750,000 here.
@@ -1028,7 +1045,13 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| tile.coastal_lowland == band && !tile.submerged)
+            .filter(|(position, tile)| {
+                // The sea leaves a City Center alone: 35 of 35 on lowland stayed
+                // dry past their flood level, 29 of them without a barrier.
+                tile.coastal_lowland == band
+                    && !tile.submerged
+                    && self.city_at(**position).is_none()
+            })
             .map(|(position, _)| *position)
             .collect();
         let mut protected_by_barrier = BTreeSet::new();
@@ -1045,9 +1068,6 @@ impl Game {
             }
             self.map.tiles.get_mut(&position).unwrap().flooded = true;
             self.damage_disaster_tile(position, 20);
-            if let Some(city) = self.city_at(position) {
-                self.cities.get_mut(&city).unwrap().pop = (self.cities[&city].pop - 1).max(1);
-            }
         }
         for owner in protected_by_barrier {
             self.add_historic_moment(owner, "MOMENT_MITIGATED_COASTAL_FLOOD");
@@ -1210,11 +1230,12 @@ impl Game {
             .map
             .tiles
             .iter()
-            .filter(|(_, tile)| {
+            .filter(|(position, tile)| {
                 tile.coastal_lowland > 0
                     && !tile.submerged
                     && !tile.flooded
                     && flooded_bands.contains(&tile.coastal_lowland)
+                    && self.city_at(**position).is_none()
             })
             .map(|(position, _)| *position)
             .collect();

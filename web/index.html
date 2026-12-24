@@ -90,7 +90,7 @@
     {
       let asked = null, measured = 0, lessTransparency = false;
       try { asked = new URLSearchParams(location.search).get("fx"); } catch (_) {}
-      try { measured = Number(localStorage.getItem("civvis-lean-fx")); } catch (_) {}
+      try { measured = Number(localStorage.getItem("civvis-lean-measured")); } catch (_) {}
       try { lessTransparency = matchMedia("(prefers-reduced-transparency: reduce)").matches; } catch (_) {}
       const why = asked === "lean" ? "asked"
         : asked === "full" ? "full"

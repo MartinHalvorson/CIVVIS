@@ -1435,9 +1435,9 @@ its abilities to every combat unit all the same: Menelik's Hills bonus is one.
 Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it
 is for soldiers too.
 
-Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
-the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
-declaring a surprise, territorial or liberation war.
+Not in the simulator: 1 for a ship that has entered the Bermuda Triangle. The 2
+that Cyrus, Chandragupta and Robert the Bruce get after declaring a war of their
+kind are in "The first ten turns of a leader's war".
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -1459,8 +1459,8 @@ attacker's figure is the host's own in 147 of the 158, from 104. No log has
 a preview of an aircraft over a city; its bonuses are the ones the same
 abilities give every other unit.
 
-Still missing from units everywhere, not only at a city: the Spear of Fionn's
-+5. (The Garde Impériale's +10 is in "What unique units fight with".)
+The Spear of Fionn's +5 is in "What Natural Wonders give the units that visit
+them", and the Garde Impériale's +10 in "What unique units fight with".
 
 ## The strength a city strikes with (2026-12-23)
 
@@ -2243,6 +2243,27 @@ city purchase menus read in Theocracy, from 26 games, and not one prices a
 soldier in Faith. No other government's menu does without the Chapel. With it,
 `civvis-20261025T112746Z` (Monarchy) was quoted Knights, Crossbowmen,
 Trebuchets and more in Faith from turn 146, the turn its Chapel stood.
+
+## Closed: ten city rules that name their own plot or city
+
+Each of these had the right amount and the wrong place, buyer or condition. The
+rows were read from the installed files on 2026-12-24.
+
+| Rule | Shipped row | CIVVIS before |
+|---|---|---|
+| Spaceport | `Districts.OnePerCity`, left at its default of 1 | any number to a city |
+| Palgum | `Buildings.RequiresAdjacentRiver` | a lake or an Oasis would do |
+| Navigation School | half a Science for each Coast plot, a quarter off ships | also paid its Harbor's adjacency again, as Science |
+| Mausoleum at Halicarnassus | `TERRAIN_COAST` and `PLOT_IS_LAKE` inverted | paid on lakes too |
+| Amundsen-Scott Research Station | `REQUIREMENT_CITY_HAS_X_TERRAIN_TYPE`, five Snow plots, asked of each city | counted Snow round the station and doubled every city |
+| Colosseum | 2 Loyalty within six plots of the wonder | measured from the City Center |
+| Capital's Citizens | press for 1 more in the Capital, which moves with the Palace | nobody did once the first Capital fell |
+| Vietnam | `TRAIT_PLANT_MEDIEVAL_WOODS`, Medieval Faires | Conservation, like everyone |
+| Ethiopia | `TRAIT_FAITH_ARCHAEOLOGIST`, `TRAIT_FAITH_MUSEUM_ARTIFACT` | neither for sale for Faith |
+| A district bought with Faith | `GOLD_PURCHASE_MULTIPLIER` 2 is Gold's alone | charged Faith at the Gold rate, twice too much, and never rounded down to 5 |
+
+🟡 No recorded game has sold a district for Faith, so that price rests on the
+rule units and buildings follow, which recorded games do show.
 
 ## Closed: Tribal Villages and the wonder buffer
 
@@ -4744,7 +4765,7 @@ is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
-(`cost_per_coastal_lowland × (1 + phase/2)`) and maintenance in `game.rs`,
+(`cost_per_coastal_lowland × (1 + phase)`, since 2026-12-24) and maintenance,
 the power-plant and Carbon Recapture valuations in `AdvancedAi`
 (`climate_phase × clean_value`, `450 + 260 × phase + co2/500`), and
 `tile.flooded` in the workable-tile and improvement-legality checks. Not
@@ -4752,6 +4773,11 @@ reached: `Game::storms` — the host exposes a storm's percent chance, not the
 active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
+
+A submerged tile is ordinary coast from then on ("will become submerged and
+become coastal water tiles", the Civilopedia). In four Single Player games of
+2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
+a district or a Wonder there. Before, it listed the tile and refused the order.
 
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
@@ -5516,6 +5542,32 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Closed: the Appeal of Mountains, Natural Wonders and water (2026-12-24)
+
+CIVVIS added up the six neighbours for every tile. The game does that for
+ordinary land only. The rule is compiled, so this is read from the Appeal the
+bridge exports (`plot:GetAppeal()`), over the 40 latest live games:
+
+| Tile | Appeal | Readings |
+| --- | --- | ---: |
+| Mountain or volcano, unowned | 4 | 1,577 of 1,577 |
+| Natural Wonder, land or water, unowned | 5 | 126 of 126 |
+| Water, whoever owns it | 0 | 59,531 of 59,531 |
+
+An owner's own additions still count on the first two. In
+`civvis-20261223T060358Z` every Mountain we owned went from 4 to 6, and Torres
+del Paine from 5 to 7, on the turn our Eiffel Tower stood (173); three Mountains
+of other cities had gained 1 and then 2 before it. Water stayed at 0. A Ski
+Resort, a River or a neighbour changes nothing.
+
+It matters for a National Park, which pays the Appeal of its four tiles as
+Tourism, and for Preserves. A Mountain between Mountains read 6 here, and one
+beside mines read below zero.
+
+Four readings in rivals' land were 0 instead (three on Mountains, one on
+Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
+not know why.
+
 ## Appeal for Australia and Brazil (2026-12-23)
 
 Brazil's Rainforest reads 1 Appeal to the tiles beside it where another's reads
@@ -5535,12 +5587,13 @@ the Appeal line is read from the game's text, which files it with the adjacency
 lines, and is not confirmed by a host reading.
 
 Not covered: the settlement scan does not count Appeal when it rates a site for
-Australia, and Australia's Production from being attacked or liberating a city is
-still missing.
+Australia. Curtin's Production from being attacked and from liberating a city is
+in "The first ten turns of a leader's war".
 
 ## What Ik-Kil and Paititi give the city beside them (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
+Three Natural Wonders have `GameModifiers` rows besides their yields and what
+they give units ("What Natural Wonders give the units that visit them"). Two are
 now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
 there:
 
@@ -6214,9 +6267,8 @@ press on it harder than any other civilization's, her Great Works not counted.
 A city-state still becomes a Free City first. A kill by a city's or an
 Encampment's strike does not shake the city it fell in.
 
-**Not modelled:** Mvemba's use of the beliefs of his cities' religion, the
-experience a Mapuche Governor gives new units, and Cyrus's Movement after a
-Surprise War.
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion, and the
+experience a Mapuche Governor gives new units.
 
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
@@ -6278,8 +6330,8 @@ brought none.
 Philosophy in both Persian games, Cyrus on t45 and Nader Shah on t37, with no
 Market or Lighthouse.
 
-Not modelled: the experience Mapuche units get from a Governor, Ibrahim, and
-Cyrus's Movement after a surprise war. The AI's own forecast of what a captured
+Not modelled: the experience Mapuche units get from a Governor, and Ibrahim. The
+AI's own forecast of what a captured
 city will weigh still takes a quarter of its Citizens off for the Ottomans.
 
 ## Macedon's conquests and Arabia's Prophet
@@ -6655,3 +6707,99 @@ What is left is in the reading, or known:
   land. Which of several equally needy cities a
   luxury serves is not settled either: no order of ties that we tried matches more than
   73% of cities. The live game's own totals correct both before the AI plans.
+
+## The first ten turns of a leader's war (2026-12-24)
+
+`game/leader_wars.rs`. Four leaders gain something for ten turns after a war of
+theirs begins, at any game speed (`TurnsActive` 10):
+
+| Leader | After | For ten turns |
+|---|---|---|
+| Cyrus | he declares a Surprise War | 2 Movement for every unit |
+| Chandragupta | he declares a War of Territorial Expansion | 2 Movement for every unit, 5 Strength |
+| Robert the Bruce | he declares a War of Liberation | 2 Movement for every unit, twice the Production |
+| John Curtin | somebody declares war on him, or he frees a city | twice the Production |
+
+**What 86 logged games of the four show:**
+
+- **Movement**, from the turn after the declaration through the tenth: all five
+  of Cyrus's Surprise Wars and both of Chandragupta's Territorial ones. It is for
+  Builders, Traders, Spies, Settlers, ships and embarked units too. In the turn
+  of the declaration a unit that has moved keeps the old figure.
+- **Nothing** after Chandragupta's two Surprise Wars, Cyrus's one Territorial War
+  and his two attacks on city-states.
+- **Production** in all of Curtin's cities, over a dozen times, from the turn of
+  the attack through the tenth after it. The host lists it as +100% beside the
+  other percentages, on the same base: 21, less 10% for Amenities, plus 21 is
+  the 39.9 it shows. Three attackers in one turn bring it once
+  (`civvis-20261031T151509Z-cont1`, t163). City-states that join the attacker later do not make it
+  longer, and a war he starts himself brings nothing, unless an ally answers for
+  the one he attacks (once, in `civvis-20261102T065458Z` on t177).
+
+**From the rows alone:** Chandragupta's 5 Strength, everything of Robert's (no
+game logged a War of Liberation), and Curtin's freed city.
+
+**Not explained:** Curtin's cities had the +100% from t196 to t205 of
+`civvis-t12-20261214T043318Z` with no attack on him and no freed city in the log.
+
+A second event while the ten turns run makes them end later and adds nothing on
+top. Both rows of a leader can hold only once in the game's table, and no log has
+a second attack on Curtin inside the ten turns by another major civilization, so the later end
+is our reading.
+
+## What Natural Wonders give the units that visit them (2026-12-24)
+
+`game/wonder_visits.rs`. Seven Natural Wonders have a `GameModifiers` row for
+units, anybody's. Six are in:
+
+| Wonder | A unit | Gets |
+|---|---|---|
+| Dead Sea | land, resting beside it | full health |
+| Fountain of Youth | land combat, on it | 10 more healing a turn, for good |
+| Lysefjord | ship, beside it | the experience for its next promotion, once |
+| Giant's Causeway | land combat, Warrior Monks too, beside it | 5 Strength, for good |
+| Matterhorn | land combat, beside it | 3 Strength on Hills, and Hills cost no extra Movement, for good |
+| Mount Everest | religious, beside it | Hills cost no extra Movement, for good |
+
+"For good" is `Permanent` on the row. Support units and civilians learn nothing:
+the abilities' `TypeTags` name the combat classes, and Everest's the religious
+one.
+
+**What 170 logged games show of our own units:**
+
+- **Fountain of Youth:** those that had been on it gained 20, 25 or 30 on the 11
+  turns they rested, were not hit and did not end at full health. The rates
+  without it are 10, 15 and 20.
+- **Lysefjord:** one Quadrireme came beside it at level 2 with 30 experience and
+  had 45, what level 3 needs. The next turn beside it added nothing. Neither did
+  it for a Scout, Cavalry or civilians.
+- **Dead Sea:** one Apostle rested beside it and went from 60 to 100. A Giant
+  Death Robot beside it at 17 did not heal in three turns; we read that as a unit
+  without fuel, which cannot heal at all.
+
+The Strength and the Hills are from the rows alone: the log does not say what a
+unit has learned.
+
+**Not modelled:** the Bermuda Triangle moves whoever enters it to another part of
+the ocean, and gives a ship 1 Movement for good. None of our units entered it in
+the 14 games that had one, so where it sends a ship is not known. A live board
+knows only the units that stand beside a wonder now, not those that did before.
+
+## What the sea spares, and what a Flood Barrier costs (2026-12-24)
+
+Read from 60 ladder games of 2026-12-22 and four Single Player games of
+2026-12-24 with three CIVVIS computer seats each.
+
+| | Civ VI | the engine before |
+|---|---|---|
+| City Center on lowland, past its flood level | dry, 35 of 35 (29 without a barrier) | flooded, and a Citizen lost |
+| price per lowland tile, Online | 40 × the sea level, 1 to 8 | 40 × (1 + phase / 2) |
+| tiles charged for | all, the sunk ones and the City Center included | those not sunk |
+| upkeep per tile | the sea level: 8 Gold at level 8 and above | 1 + phase / 2 |
+
+The price is read from 101 offers at levels 1 and 7 to 20; levels 2 to 6 are the
+line between them, not measured. The upkeep is the step in the seat's building
+upkeep on the turn each of six barriers was finished: exact on four, 2 and 3 Gold
+more on the other two.
+
+The one City Center seen flooded was founded on ground already under water.

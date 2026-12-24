@@ -452,7 +452,8 @@ fn hostile_units_bound_signature(g: &Game, war_mask: u64, by_owner: &[Vec<u32>])
                 ^ ((u.promotions.len() as u64) << 1)
                 ^ u64::from(u.air_patrol)
                 ^ (u64::from(u.linked_to.unwrap_or(u32::MAX)) << 16)
-                ^ (u64::from(u.levied_until) << 48);
+                ^ (u64::from(u.levied_until) << 48)
+                ^ (u64::from(u.wonder_lore) << 8);
             h = mix(h, w0);
             h = mix(h, w1);
             h = mix(h, w2);

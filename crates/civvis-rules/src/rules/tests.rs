@@ -579,9 +579,13 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // more below Warlord and 3 less from Emperor up.
     // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
     // Service opens every kind (`DiplomaticActions`).
+    // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
+    // Navigation School pays no Harbor adjacency.
+    // 2026-12-24: the notes of Persia, Scotland and Australia say what their
+    // leaders gain in the first ten turns of a war.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:97155f7eb3549d6c"
+        "fnv1a64:5b7318e3ed5facab"
     );
 }
 

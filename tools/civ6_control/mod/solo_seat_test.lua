@@ -649,7 +649,17 @@ for _, age in ipairs({ false, 90 }) do
 end
 local set = { age = 1, lineup = "mixed" }
 g = game(0, set); fire(g.hooks.loaded); set.age, g.now = 60, 100
+local function planless(id)
+	local none = false;
+	for _, f in ipairs(g.hooks.plays) do none = f(id) == true or none; end
+	return none;
+end
+assert(planless(1) and planless(5) and not planless(0), "Civ VI's AI has no plans for a seat of ours")
 g.open(0); g.close(0); assert(g.slot[1] == 1 and g.X.CivvisAiFixRest == nil, "the program stopped")
+assert(not planless(1) and not planless(5), "and has them again when it is to play the seat")
+set.age, g.now = 1, 200
+g.open(0); g.close(0); assert(g.slot[1] == 3 and planless(1), "the program is back")
+g = game(); assert(planless(1) and planless(3) and not planless(2), "our own trial games name their seats")
 
 -- With no seat to play no frame of ours runs: the game loads our context hidden.
 for _, other in ipairs({ { lineup = "mixed" }, { age = 1, lineup = "firaxis" }, { age = 1, lineup = "mixed", online = true } }) do
