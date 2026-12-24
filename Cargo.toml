@@ -7,6 +7,10 @@ description = "CIVVIS, the CIV VI Simulator - Rust performance core (headless Ci
 license = "MIT"
 autobins = false
 
+[workspace]
+resolver = "2"
+members = [".", "crates/civvis-foundation"]
+
 [lib]
 name = "civvis"
 path = "src/lib.rs"
@@ -112,6 +116,7 @@ required-features = ["developer-tools"]
 developer-tools = []
 
 [dependencies]
+civvis-foundation = { path = "crates/civvis-foundation" }
 # Explicit soft-float transcendentals for world geometry. IEEE-754 does not pin
 # `sin`/`cos`/`asin`/`atan2`, and the platform math libraries round them
 # differently, so the same seed generated a different globe on wasm32 than on
