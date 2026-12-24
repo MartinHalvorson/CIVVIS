@@ -60,7 +60,7 @@
     "leader": "Qin Shi Huang",
     "ability": "dynastic_cycle",
     "unique_unit": "crouching_tiger",
-    "note": "Dynastic Cycle: eurekas and inspirations give 50% (vs 40%); First Emperor: builders get +1 charge",
+    "note": "Dynastic Cycle: eurekas and inspirations give 50% (vs 40%), and a finished Wonder brings a random one of each of its era; First Emperor: builders get +1 charge",
     "agenda": "wonder_obsessed",
     "traits": [
       "cultural_major_civ",
@@ -283,7 +283,7 @@
   "Phoenicia": {
     "leader": "Dido",
     "ability": "mediterranean_colonies",
-    "note": "Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza",
+    "note": "Mediterranean Colonies: the Eureka of Writing from the start, and coastal cities it founded on the capital's continent are always loyal. Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza, and a Trade Route for the Plaza and for each building in it",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
     "contextual_modifiers": [
@@ -303,7 +303,7 @@
   "Byzantium": {
     "leader": "Basil II",
     "ability": "taxis",
-    "note": "Taxis: +3 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it",
+    "note": "Taxis: +3 combat and religious strength per Holy City following Byzantium's religion; unit kills spread it; a Great Prophet point from each Holy Site",
     "agenda": "trial_by_combat",
     "unique_unit": "tagma",
     "traits": [
@@ -480,7 +480,7 @@
     "leader": "Kristina",
     "ability": "nobelinstitution",
     "agenda": "queens_bibliotheque",
-    "note": "Nobel Institution: brings the Nobel Prize competitions into the game",
+    "note": "Nobel Prize: brings the Nobel competitions into the game, a Great Scientist point from each University and a Great Engineer point from each Factory, and 50 Diplomatic Favor at Standard speed for a Great Person",
     "traits": [
       "science_major_civ"
     ]
@@ -1307,7 +1307,7 @@
     "leader": "Abraham Lincoln",
     "ability": "founding_fathers",
     "agenda": "manifest_destiny",
-    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn. Lincoln's Industrial Zones give +2 Amenities each.",
+    "note": "Founding Fathers converts all Diplomatic policy slots to Wildcards and grants +1 Diplomatic Favor per Wildcard slot each turn. Lincoln's Industrial Zones give +2 Amenities and +3 Loyalty each, and a melee unit with the district and with each building in it",
     "traits": [
       "expansionist"
     ],
