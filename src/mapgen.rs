@@ -3765,7 +3765,24 @@ mod start_bias_tests {
             ("Egypt", 0, 2, 0),
             ("Korea", 3, 0, 0), // four hills terrains, Tier 3
             ("Greece", 3, 0, 0),
-            ("Scythia", 5, 0, 2), // GRASS/PLAINS Tier 5, HORSES Tier 2
+            ("Scythia", 5, 0, 2),   // GRASS/PLAINS Tier 5, HORSES Tier 2
+            ("Portugal", 1, 0, 0),  // COAST
+            ("Australia", 2, 0, 5), // COAST, three pasture animals Tier 5
+            ("Indonesia", 2, 0, 0),
+            ("Phoenicia", 2, 0, 0),
+            ("England", 3, 0, 5), // COAST, COAL and IRON Tier 5
+            ("Japan", 3, 0, 0),
+            ("Norway", 3, 5, 0), // COAST, FOREST Tier 5
+            ("Netherlands", 4, 0, 0),
+            ("Canada", 1, 0, 0),   // TUNDRA; its SNOW rows are Tier 5
+            ("Ethiopia", 2, 0, 0), // four hills terrains
+            ("Inca", 2, 0, 0),     // MOUNTAIN; the cold ones are Tier 5
+            ("America", 3, 0, 0),
+            ("Mapuche", 3, 0, 0),
+            ("Spain", 0, 3, 0), // GEOTHERMAL_FISSURE
+            ("Hungary", 0, 5, 0),
+            ("Mongolia", 0, 0, 2), // HORSES
+            ("Ottomans", 0, 0, 5), // NITER
         ];
         for &(civ, terrain, feature, resource) in expected {
             let bias = rules.civs[civ].start_bias.as_ref().expect(civ);
@@ -3774,9 +3791,31 @@ mod start_bias_tests {
             assert_eq!(bias.resource_tier, resource, "{civ} resource tier");
         }
 
-        // Mali's is the strongest terrain bias any civilization ships, and
-        // Scythia's the weakest -- a five-fold spread that only means anything
-        // if the tiers themselves are right.
+        // `StartBiasRivers`, whole.
+        let mut rivers: Vec<(&str, i32)> = rules
+            .civs
+            .iter()
+            .filter_map(|(civ, spec)| Some((civ.as_str(), spec.start_bias.as_ref()?.river_tier)))
+            .filter(|&(_, tier)| tier > 0)
+            .collect();
+        rivers.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(right.0)));
+        assert_eq!(
+            rivers,
+            [
+                ("Netherlands", 2),
+                ("Babylon", 3),
+                ("France", 3),
+                ("Hungary", 3),
+                ("Khmer", 3),
+                ("Sumeria", 3),
+                ("Egypt", 5),
+                ("Germany", 5),
+            ]
+        );
+
+        // Mali's is among the strongest terrain biases any civilization ships,
+        // and Scythia's the weakest -- a five-fold spread that only means
+        // anything if the tiers themselves are right.
         assert!(
             StartBias::weight(rules.civs["Mali"].start_bias.as_ref().unwrap().terrain_tier)
                 > StartBias::weight(

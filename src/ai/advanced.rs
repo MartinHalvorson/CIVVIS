@@ -51,7 +51,6 @@ mod builders;
 /// `byzantium-plays-its-lane`: see `advanced/byzantium_plays_its_lane.rs`.
 mod byzantium_plays_its_lane;
 mod capital_crossbow_watch;
-mod corps_covers_new_ground;
 mod counterfaith_condemnation;
 mod counterfaith_source;
 /// `defender-gold-outlasts-the-full-garrison`: see
@@ -4342,6 +4341,8 @@ pub struct AdvancedAi {
     /// nothing and reproduces the pre-`research_economy` ordering exactly, so a
     /// direct unit-test call to `yield_value` is unaffected.
     research_weight: f64,
+    /// Experiment only: this turn's factors on `yield_value`; see `seat_gift`.
+    price_factors: Option<Yields>,
     /// Half the best `campus_building_science_pct` the RULESET offers, and the
     /// printed Science of the whole Campus chain. Both are ruleset constants,
     /// cached once per decision beside `research_weight` rather than rescanned
@@ -11762,15 +11763,25 @@ impl AdvancedAi {
     }
 
     /// `gene_screen`'s rival chairs open with a Scout and replace a lost one,
-    /// as live rivals do: in 543 six-player games of 2026-12-12..23 a Scout of
-    /// theirs was in our sight for 40% (stock AI, Prince and King) to 74%
-    /// (RHAI) of the rivals met by turn 30. The chairs opened with our Slinger
-    /// and trained 0.03 Scouts by turn 20, so a simulated seat knew one rival
-    /// at turn 60 where a live one knew 1.8.
+    /// as live rivals do: in 543 live six-player games of 2026-12-12..23 a
+    /// Scout of theirs was in our sight for 40% (stock AI, Prince and King) to
+    /// 74% (Real Strategy AI v5) of the rivals met by turn 30. The chairs
+    /// opened with our Slinger and held 0.03 Scouts at turn 20, so nobody
+    /// looked for anybody and a simulated seat met its rivals late.
+    ///
+    /// Median turn of first contact by the distance between the two capitals,
+    /// live, then simulated before and after (110 and 48 games a level):
+    ///
+    /// | tiles | live | Deity | King |
+    /// |---|---|---|---|
+    /// | 10 to 13 | 26 | 40, 20 | 50, 30 |
+    /// | 14 to 17 | 36 | 50, 30 | 60, 50 |
+    /// | 18 to 23 | 51 | 90, 70 | 90, 90 |
+    /// | 24 to 29 | 87 | 125, 80 | 125, 150 |
+    /// | 30 and up | 115 | 150, 125 | 150, 150 |
     pub fn set_rival_scouts(&mut self) {
-        self.opening_ranged_support = false;
-        self.base.opening_ranged_support = false;
-        self.base.scout_first_opening = true;
+        self.disable_opening_ranged_support();
+        self.enable_scout_first_opening();
         self.base.recon_replacement = true;
     }
 
@@ -14446,6 +14457,17 @@ impl AdvancedAi {
             culture.max(science)
         } else {
             culture
+        };
+        let (food, prod, gold, science, culture, faith) = match self.price_factors {
+            Some(f) => (
+                food * f.food,
+                prod * f.production,
+                gold * f.gold,
+                science * f.science,
+                culture * f.culture,
+                faith * f.faith,
+            ),
+            None => (food, prod, gold, science, culture, faith),
         };
         yields.food * food
             + yields.production * prod
@@ -22836,6 +22858,10 @@ impl AdvancedAi {
     /// because a device is the one lever a losing empire holds that does not
     /// need a field army to work.
     fn advanced_wmd_strikes(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // See `last_civ_standing/strikes.rs`.
+        if self.final_war_strikes(g, pid) {
+            return;
+        }
         let offensive = plan.strategy == GrandStrategy::Conquest;
         let besieged = plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some();
         if !offensive && !besieged {
@@ -23725,6 +23751,9 @@ impl AdvancedAi {
         // reads this one number, so the horizon cannot drift between the
         // production ordering, the citizen governor, and the search evaluator.
         self.refresh_research_weight(g);
+        self.price_factors = crate::game::seat_gift()
+            .filter(|_| g.is_handicap_exempt(pid))
+            .and_then(|gift| crate::game::gift_factors(&gift.price, g.turn));
         // `denial-spies-count-their-losses`: the base production fallback
         // reads this. See `advanced/denial_spies_count_their_losses.rs`.
         self.base.spy_training_paused = self.spy_losses_pause_training(g);
@@ -24736,6 +24765,8 @@ impl AdvancedAi {
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
+        // See `last_civ_standing`: a final war has the last word on a queue.
+        self.final_war_has_the_last_word(g, pid, &plan);
         let after = standing_production::AfterProduction {
             active_victory_target,
             lane_delegating,

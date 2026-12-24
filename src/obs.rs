@@ -3274,7 +3274,7 @@ pub(crate) fn standing(g: &Game, pid: usize) -> Value {
     })
 }
 
-fn round1(v: f64) -> f64 {
+pub(crate) fn round1(v: f64) -> f64 {
     (v * 10.0).round() / 10.0
 }
 

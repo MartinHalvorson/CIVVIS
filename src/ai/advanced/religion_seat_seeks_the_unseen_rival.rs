@@ -242,12 +242,6 @@ impl AdvancedAi {
                 && g.route_step(uid, position, 0).is_some()
         };
         let kept = self.rival_seekers.borrow().get(&uid).copied();
-        // See `corps_covers_new_ground.rs`.
-        if let Some(goal) =
-            self.corps_new_ground(g, pid, uid, kept.map(|(goal, _)| goal), &threats)
-        {
-            return Some((goal, false));
-        }
         if let Some((goal, lead)) = kept.filter(|(goal, _)| open(*goal)) {
             return Some((goal, lead));
         }
