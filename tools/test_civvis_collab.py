@@ -3977,74 +3977,19 @@ class AProgramThisMachineLacksTests(unittest.TestCase):
 
 
 class LayoutBeforeThePushTests(unittest.TestCase):
-    """`ship` asks `rustfmt` about the lines a task changed, as the gate will.
+    """`ship` passes on what the gate's own tool says about layout."""
 
-    The repository is real and the `rustfmt` a stand-in that would change every
-    line holding `BAD`, so the answer does not hang on a toolchain.
-    """
+    def test_the_tools_advice_is_an_error_and_its_silence_is_none(self):
+        import rust_quality
 
-    RUSTFMT = """#!{python}
-import sys
-if "--version" in sys.argv:
-    sys.exit({probe})
-name = sys.argv[-1]
-bad = [at for at, line in enumerate(open(name), 1) if "BAD" in line]
-for at in bad:
-    print(f"Diff in {{name}}:{{at}}:")
-    print("-BAD")
-    print("+good")
-sys.exit(1 if bad else 0)
-"""
+        for advice, errors in (("run `rustfmt`", ["run `rustfmt`"]), ("", [])):
+            with mock.patch.object(rust_quality, "layout_advice", return_value=advice) as asked:
+                self.assertEqual(collab.layout_errors(Path("/repo")), errors)
+            asked.assert_called_once_with(Path("/repo"))
 
-    def answer(self, before, after, *, probe=0, rustfmt=True, path="src/a.rs"):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory).resolve()
-            repo, tools = root / "repo", root / "bin"
-            (repo / path).parent.mkdir(parents=True)
-            tools.mkdir()
-            if rustfmt:
-                stand_in = tools / "rustfmt"
-                stand_in.write_text(self.RUSTFMT.format(python=sys.executable, probe=probe))
-                stand_in.chmod(0o755)
-
-            def git(*args):
-                subprocess.run(["git", "-C", str(repo), *args], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-            git("init", "-q", "-b", "main")
-            git("config", "user.name", "Fixture")
-            git("config", "user.email", "fixture@example.invalid")
-            (repo / path).write_text(before)
-            git("add", ".")
-            git("commit", "-q", "-m", "main")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-            (repo / path).write_text(after)
-            git("commit", "-q", "--allow-empty", "-am", "the task")
-            found = shutil.which("git")
-            with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(tools), str(Path(found).parent)])}), \
-                    mock.patch.object(collab.shutil, "which",
-                                      side_effect=lambda name: str(tools / name) if (tools / name).exists() else None):
-                return collab.layout_errors(repo)
-
-    def test_a_changed_line_rustfmt_would_change_stops_the_ship(self):
-        said = self.answer("a\nb\n", "a\nBAD\n")
-        self.assertEqual(len(said), 1)
-        self.assertIn("`rustfmt --edition 2021 src/a.rs`", said[0])
-        self.assertIn("Diff in src/a.rs:2:", said[0])
-
-    def test_what_the_task_did_not_write_does_not(self):
-        self.assertEqual(self.answer("BAD\nb\nc\nd\n", "BAD\nb\nc\ne\n"), [])
-        self.assertEqual(self.answer("a\n", "b\n"), [])
-        self.assertEqual(self.answer("a\n", "BAD\n", path="docs/a.md"), [])
-
-    def test_without_a_rustfmt_that_runs_the_gate_is_the_check(self):
-        self.assertEqual(self.answer("a\n", "BAD\n", rustfmt=False), [])
-        # rustup's stand-in for a component that is not installed.
-        self.assertEqual(self.answer("a\n", "BAD\n", probe=1), [])
-
-    def test_without_the_gates_tool_there_is_nothing_to_ask(self):
+    def test_without_the_tool_there_is_nothing_to_ask(self):
         with mock.patch.dict(sys.modules, {"rust_quality": None}):
-            self.assertEqual(self.answer("a\n", "BAD\n"), [])
+            self.assertEqual(collab.layout_errors(Path("/repo")), [])
 
 
 class MergeCurrentMainTests(unittest.TestCase):

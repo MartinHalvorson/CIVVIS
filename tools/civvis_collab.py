@@ -2399,38 +2399,14 @@ def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
 
 
 def layout_errors(repo: Path) -> List[str]:
-    """The Rust lines this task changed that `rustfmt` would lay out otherwise.
-
-    ★ A THIRD OF THE RED `rust-quality` RUNS WERE ONLY THIS. 17 of the 45 in
-    the 24 hours to 2026-12-24 12:40Z were about layout: a whole gate run and
-    a second trip through it each, for an answer `rustfmt` has in 0.2 s for
-    the largest file here and without compiling anything. Asked about those 17
-    commits this says no to every one, in 0.2 to 1.9 s. The question is
-    asked of `tools/rust_quality.py`, which is what the gate runs, so it is
-    the same question: only lines the task changed, in files that exist.
-    (The other half of that check, clippy, compiles the crate, and is left to
-    the gate.) Where there is no `rustfmt` that runs, the gate is the check.
-    """
+    """What the gate would refuse in the layout of this task's Rust, asked of
+    the gate's own tool before anything is sent (`rust_quality.layout_advice`)."""
     try:
         import rust_quality  # a sibling in tools/; see the note below the imports
     except ImportError:
         return []
-    if shutil.which("rustfmt") is None \
-            or run(("rustfmt", "--version"), cwd=repo, check=False).returncode:
-        return []
-    try:
-        base = rust_quality.merge_base(repo, "origin/main", "HEAD")
-        paths = rust_quality.changed_rust_files(repo, base, "HEAD")
-        ranges = rust_quality.changed_line_ranges(repo, base, "HEAD")
-        failures, _ = rust_quality.rustfmt(repo, paths, ranges)
-    except (OSError, RuntimeError):
-        return []
-    if not failures:
-        return []
-    names = " ".join(failure.split(":\n", 1)[0] for failure in failures)
-    shown = "\n".join("\n".join(failures).splitlines()[:40])
-    return [f"rust-quality would refuse the layout of lines this task changed; run "
-            f"`rustfmt --edition 2021 {names}`, commit and ship again:\n{shown}"]
+    advice = rust_quality.layout_advice(repo)
+    return [advice] if advice else []
 
 
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
