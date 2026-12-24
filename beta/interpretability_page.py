@@ -151,11 +151,12 @@ TURNS = 250
 THROUGH = 50
 
 #: The postures (`GrandStrategy::as_str`), the victories a game ends in, and
-#: what a seat can be told to aim for (`civvis` is told nothing and chooses),
+#: what a seat can be told to aim for (`civvis` is told nothing and chooses,
+#: `production` is told ProdMaxxer's plan, dealt since 2026-12-24),
 #: each in the order the page draws them.
 POSTURES = ["expansion", "science", "culture", "religion", "diplomacy", "conquest", "recovery"]
 VICTORIES = ["science", "culture", "religious", "diplomatic", "domination", "score"]
-TARGETS = ["civvis", "science", "culture", "religious", "diplomatic", "domination", "score"]
+TARGETS = ["civvis", "science", "culture", "religious", "diplomatic", "domination", "score", "production"]
 
 #: The measures of an empire the rows carry at every 25th turn.
 MEASURES = ["cities", "science", "culture", "military"]
@@ -715,10 +716,11 @@ def allowed(source: pathlib.Path, batch: str, targets: dict) -> dict | None:
     if mask == "":
         ends = {name: ((endings.get("by_kind") or {}).get(name) or {}).get("games", 0) for name in VICTORIES}
         return {"none": {"ends": ends, "targets": {name: {key: targets[name][key] for key in ("seats", "wins", "won_by") if key in targets[name]}
-                                                   for name in TARGETS}}}
+                                                   for name in TARGETS if name in targets}}}
     sets = {}
     for off, counted in (endings.get("by_mask_target") or {}).items():
-        kinds = {name: {"seats": counted[name]["seats"], "wins": counted[name]["wins"], "won_by": counted[name]["won_by"]} for name in TARGETS}
+        kinds = {name: {"seats": counted[name]["seats"], "wins": counted[name]["wins"], "won_by": counted[name]["won_by"]}
+                 for name in TARGETS if name in counted}
         sets[off] = {"ends": {name: sum(kind["won_by"].get(name, 0) for kind in kinds.values()) for name in VICTORIES}, "targets": kinds}
     return sets or None
 
