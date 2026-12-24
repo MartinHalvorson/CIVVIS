@@ -394,12 +394,7 @@ impl BasicAi {
                     && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
             }) {
                 let alliance = if g.are_friends(pid, partner)
-                    && g.players[pid]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
-                    && g.players[partner]
-                        .civics
-                        .contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, partner)
                     && g.alliance_with(pid, partner).is_none()
                 {
                     let kinds = ["economic", "cultural", "military", "religious", "research"];
@@ -409,15 +404,11 @@ impl BasicAi {
                         .skip(pid % kinds.len())
                         .take(kinds.len())
                         .find(|kind| {
-                            (*kind != "research"
-                                || (g.tree_effect(pid, "research_agreements") > 0.0
-                                    && g.tree_effect(partner, "research_agreements") > 0.0))
+                            (*kind != "research" || g.can_ally_in_research(pid, partner))
                                 && !g.players[pid].alliances.values().any(|alliance| {
                                     alliance.ends > g.turn && alliance.kind == *kind
                                 })
-                                && !g.players[partner].alliances.values().any(|alliance| {
-                                    alliance.ends > g.turn && alliance.kind == *kind
-                                })
+                                && !g.alliance_kind_taken(pid, partner, kind)
                         })
                         .map(str::to_string)
                 } else {
