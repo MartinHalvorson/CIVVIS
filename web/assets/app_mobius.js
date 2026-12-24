@@ -369,6 +369,49 @@ function mobiusDrawMark(entry, radius, detail) {
   else drawStrategicTerrainMark(tile, 0, 0);
   cx.restore();
 }
+// Contaminated land in the colours the flat map gives it (app_launches.js), on
+// the hex just painted: burnt, glowing, and rimmed where it is big enough.
+function mobiusPaintFallout(context, presence, light, size) {
+  context.globalAlpha = .55 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_CHAR, light); context.fill();
+  context.globalAlpha = .62 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_ACID, Math.min(1, light + .25)); context.fill();
+  if (size >= 5) {
+    context.globalAlpha = .8 * presence;
+    context.strokeStyle = FALLOUT_RIM; context.lineWidth = Math.min(2, size * .1); context.stroke();
+  }
+  context.globalAlpha = 1;
+}
+// Strikes on the band: the film the other maps play, at the places that face
+// the viewer with no nearer part of the band in front of them. A missile with
+// one end round the back would have to fly through the band, so it is left to
+// its blast.
+function mobiusDrawBlasts(now) {
+  if (!anim.blasts.length) return;
+  const cells = new Map(mobiusStripHits.main.drawn.map(entry => [entry.cell.k, entry]));
+  const shown = pos => {
+    const entry = pos && cells.get(key(pos));
+    return entry && mobiusStripCellAt("main", entry.x, entry.y) === entry.cell ? entry : null;
+  };
+  for (const b of anim.blasts) {
+    const to = shown(b.pos), e = (now - b.t0) / b.dur;
+    b.screen = null; b.screenReach = null;
+    if (!to) continue;
+    const inradius = Math.max(1, (to.maxX - to.minX + to.maxY - to.minY) / 4.4);
+    cx.save();
+    if (e < 0) {
+      const from = shown(b.from);
+      if (from) drawMissileArc({x: from.x, y: from.y}, {x: to.x, y: to.y}, 1 - (b.t0 - now) / b.flight, b.thermo, 1,
+                               Math.max(.5, Math.min(1.4, inradius / 8)));
+    } else {
+      const reach = 2 * inradius * (b.radius + .5);
+      b.screen = [to.x * DPR, to.y * DPR]; b.screenReach = reach * DPR;
+      drawPlanetStrategicBlast(b, to.x, to.y, reach, e, inradius);
+    }
+    cx.restore();
+  }
+  drawNuclearFlash(now);
+}
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
 function mobiusStripPaint(context, width, height, into, zoom = 1,
@@ -460,6 +503,8 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       context.fill();
       context.globalAlpha = 1;
     }
+    const fallout = tile.fallout_until && !empire ? falloutStrength(tile) : 0;
+    if (fallout) mobiusPaintFallout(context, falloutPresence(fallout), light, size);
     if (main && size >= 5) {
       const style = thematic && lensTileStyle(tile, thematic);
       if (style) {
@@ -683,9 +728,8 @@ function mobiusDrawMain() {
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const now = performance.now();
   retirePlanetEffects(now);
-  for (let i = anim.blasts.length - 1; i >= 0; i--)
-    if (now - anim.blasts[i].t0 >= anim.blasts[i].dur) anim.blasts.splice(i, 1);
   mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom);
+  mobiusDrawBlasts(now);
   cx.globalAlpha = 1;
   return true;
 }
