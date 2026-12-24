@@ -3404,7 +3404,11 @@ impl Game {
                 });
             }
         }
-        if p.is_major() && p.pantheon.is_none() && p.faith >= self.pantheon_faith_cost() {
+        if !p.is_minor
+            && !p.is_barbarian
+            && p.pantheon.is_none()
+            && p.faith >= self.pantheon_faith_cost()
+        {
             for b in self.rules.beliefs.pantheon.keys() {
                 if !self
                     .players

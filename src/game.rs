@@ -1436,7 +1436,7 @@ impl Game {
             let majors = self
                 .players
                 .iter()
-                .filter(|player| player.is_major())
+                .filter(|player| !player.is_minor && !player.is_barbarian)
                 .count();
             MapSize::for_players(majors)
         })
@@ -14764,7 +14764,7 @@ impl Game {
     pub(crate) fn annexes_tiles_with_own_yields(&self, pid: usize) -> bool {
         self.players
             .get(pid)
-            .is_some_and(|player| player.is_major())
+            .is_some_and(|player| !player.is_minor && !player.is_barbarian)
     }
 
     /// Percentage added to each of this seat's city yields. Food is never
@@ -19388,7 +19388,7 @@ impl Game {
         let majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.is_major())
+            .filter(|player| !player.is_minor && !player.is_barbarian)
             .map(|player| player.id)
             .collect();
         let era_name = ERA_NAMES.get(era).copied().unwrap_or("a new");

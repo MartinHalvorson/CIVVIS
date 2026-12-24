@@ -727,7 +727,7 @@ impl Game {
             return false;
         };
         let other = &self.players[city.owner];
-        if city.owner == spy.owner || !other.is_major() {
+        if city.owner == spy.owner || other.is_minor || other.is_barbarian || other.is_free_city {
             return false;
         }
         // On a live board require both standings. A missing domestic count

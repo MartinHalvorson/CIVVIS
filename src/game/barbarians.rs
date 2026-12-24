@@ -446,7 +446,7 @@ impl Game {
                 .values()
                 .filter(|city| {
                     let owner = &self.players[city.owner];
-                    owner.alive && owner.is_major()
+                    owner.alive && !owner.is_minor && !owner.is_barbarian
                 })
                 .min_by_key(|city| (self.wdist(position, city.pos), city.id))
                 .map(|city| city.pos);
