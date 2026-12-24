@@ -158,18 +158,39 @@ fi
 # memory 448 -> 347 MB, the first dozen turns about a quarter faster, the
 # module 2% smaller under brotli, the same speed to turn 120 (+0.1%) and the
 # same world hash.
-inline_scale="${CIVVIS_WASM_INLINE_SCALE:-24}"
+inline_scale="${CIVVIS_WASM_INLINE_SCALE:-12}"
+[[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
+  || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
+
+# What a record of games (below) adds to the build. No record, or another
+# compiler's, is no reason not to publish. It was measured with the inline
+# costs scaled and is only used with them.
+guide_args=()
+if [ -n "$engine_profile" ] && [ "$inline_scale" != 1 ]; then
+  while IFS= read -r word; do guide_args+=("$word"); done \
+    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
+fi
+
+# LLVM's -O3 values: threshold, hint, cold callee, locally hot call site and
+# cold call site.
+inline_limits=(inline-threshold=250 inlinehint-threshold=325 inlinecold-threshold=45
+  locally-hot-callsite-threshold=525 inline-cold-callsite-threshold=45)
+# With a record the calls worth opening up are known, and the rest only make
+# functions larger, which a browser compiles whole. Measured 2026-12-24
+# together with the splitting in tools/engine_profile.py (GUIDED), and only
+# with a record: docs/VIEWER_SMOOTHNESS.md, "Cold code kept out of hot
+# functions". Twice the scale (24) made the engine 6% slower.
+if [ "${#guide_args[@]}" -gt 0 ]; then
+  inline_limits=(inline-threshold=30 inlinehint-threshold=75 inlinecold-threshold=5
+    locally-hot-callsite-threshold=250 inline-cold-callsite-threshold=5)
+fi
 inline_args=()
 if [ "$inline_scale" != 1 ]; then
-  [[ "$inline_scale" =~ ^[1-9][0-9]?$ ]] \
-    || { echo "CIVVIS_WASM_INLINE_SCALE must be a whole number from 1 to 99" >&2; exit 1; }
-  # LLVM's -O3 values: threshold, hint, cold callee, hot and locally hot call
-  # site, cold call site, cost of an instruction and of a call in the callee.
-  # The hot call site's (3000) is read only with a profile, which has its own
-  # way of weighing a hot call: here it is an ordinary call's.
-  for knob in inline-threshold=30 inlinehint-threshold=75 inlinecold-threshold=5 \
-      hot-callsite-threshold=250 locally-hot-callsite-threshold=250 \
-      inline-cold-callsite-threshold=5 inline-instr-cost=5 inline-call-penalty=25; do
+  # The hot call site's limit (LLVM's is 3000) is read only with a record,
+  # which has its own way of weighing a hot call: here it is an ordinary
+  # call's. The last two are the cost of an instruction and of a call.
+  for knob in "${inline_limits[@]}" hot-callsite-threshold=250 \
+      inline-instr-cost=5 inline-call-penalty=25; do
     inline_args+=(-C "llvm-args=-${knob%%=*}=$(( ${knob#*=} * inline_scale ))")
   done
 fi
@@ -188,14 +209,6 @@ if [ -n "$profile_out" ]; then
   python3 "$repo_root/tools/engine_profile.py" make --tree "$engine_tree" --out "$profile_out" -- "${engine_build[@]}"
   exit
 fi
-# No profile, or another compiler's, is no reason not to publish. It was
-# measured with the inline costs above and is only used with them.
-guide_args=()
-if [ -n "$engine_profile" ] && [ "${#inline_args[@]}" -gt 0 ]; then
-  while IFS= read -r word; do guide_args+=("$word"); done \
-    < <(python3 "$repo_root/tools/engine_profile.py" advice "$engine_profile")
-fi
-
 rm -rf "$out"
 mkdir -p "$out"
 
