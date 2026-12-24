@@ -9870,6 +9870,12 @@ impl Player {
         !self.is_minor && !self.is_barbarian && !self.is_free_city
     }
 
+    /// A city-state. The Barbarians and the Free Cities are minor seats too,
+    /// and the Free Cities seat is also marked barbarian.
+    pub fn is_city_state(&self) -> bool {
+        self.is_minor && !self.is_barbarian
+    }
+
     fn new(id: usize, civ: &str, is_minor: bool) -> Player {
         Player {
             id,
@@ -10669,6 +10675,13 @@ pub struct GameOptions {
     /// the native rival beelines the space branch and launches its first
     /// satellite knowing ~50 techs, the live Firaxis AI knowing ~59.
     pub ai_space_tech_floor: Option<u32>,
+    /// ⭐ How a [`Self::handicap_exempt`] seat gets a luxury from a handicapped
+    /// AI major: it asks only while one of its cities is short of Amenities,
+    /// this percentage of its trade turns finds the rival willing, and no
+    /// rival offers one unasked. `None` — the default, and every live game —
+    /// leaves the market open. A calibration knob for `gene_screen
+    /// --rival-luxury-sales`; see `rival_luxury_sales`.
+    pub ai_luxury_sale_pct: Option<u32>,
     /// ⭐ Every handicapped AI major leaves the Statue of Liberty alone: it is
     /// never a site the seat may build on ([`Game::wonder_left_to_others`]).
     /// `false` — the default, and every live game — changes nothing. A
@@ -10849,6 +10862,7 @@ impl GameOptions {
             ai_late_science_pct: None,
             ai_yield_curve: None,
             ai_space_tech_floor: None,
+            ai_luxury_sale_pct: None,
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
@@ -12141,6 +12155,9 @@ pub struct Game {
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_space_tech_floor: Option<u32>,
+    /// `GameOptions::ai_luxury_sale_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_luxury_sale_pct: Option<u32>,
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
@@ -12555,6 +12572,8 @@ struct GameSer {
     ai_yield_curve: Option<RivalYieldCurve>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_luxury_sale_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -12875,6 +12894,7 @@ impl From<GameSer> for Game {
             ai_late_science_pct: s.ai_late_science_pct,
             ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
+            ai_luxury_sale_pct: s.ai_luxury_sale_pct,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
@@ -13191,6 +13211,7 @@ impl From<Game> for GameSer {
             ai_late_science_pct: g.ai_late_science_pct,
             ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
+            ai_luxury_sale_pct: g.ai_luxury_sale_pct,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
@@ -13575,6 +13596,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -13751,6 +13773,7 @@ impl Game {
             ai_late_science_pct,
             ai_yield_curve,
             ai_space_tech_floor,
+            ai_luxury_sale_pct,
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
@@ -14948,7 +14971,7 @@ impl Game {
         let minors: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian && player.alive)
+            .filter(|player| player.is_city_state() && player.alive)
             .map(|player| player.id)
             .collect();
         let mut contested: f64 = 0.0;
@@ -15599,8 +15622,8 @@ impl Game {
             if self.at_war.contains(&pair(a, b)) {
                 return true;
             }
-            let a_client = pa.is_minor && !pa.is_barbarian;
-            let b_client = pb.is_minor && !pb.is_barbarian;
+            let a_client = pa.is_city_state();
+            let b_client = pb.is_city_state();
             if !a_client && !b_client {
                 return false;
             }
@@ -15626,8 +15649,8 @@ impl Game {
         if self.at_war.contains(&pair(a, b)) {
             return true;
         }
-        let a_client = pa.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
-        let b_client = pb.is_some_and(|seat| seat.is_minor && !seat.is_barbarian);
+        let a_client = pa.is_some_and(|seat| seat.is_city_state());
+        let b_client = pb.is_some_and(|seat| seat.is_city_state());
         if !a_client && !b_client {
             return false;
         }
@@ -15647,7 +15670,7 @@ impl Game {
         let controller = |player: usize| {
             self.players
                 .get(player)
-                .filter(|candidate| candidate.is_minor && !candidate.is_barbarian)
+                .filter(|candidate| candidate.is_city_state())
                 .and_then(|_| self.suzerain_of(player))
                 .unwrap_or(player)
         };
@@ -17264,8 +17287,7 @@ impl Game {
                         / 100.0;
                 }
                 // `MINOR_CIV_PRODUCTION_WALLS`: 200% on all three tiers.
-                if player.is_minor
-                    && !player.is_barbarian
+                if player.is_city_state()
                     && matches!(
                         building.as_str(),
                         "walls" | "medieval_walls" | "renaissance_walls"
@@ -17347,7 +17369,7 @@ impl Game {
                     }
                 };
                 bonus += civ_pct / 100.0;
-                if player.is_minor && !player.is_barbarian {
+                if player.is_city_state() {
                     bonus += self.city_state_district_production_pct(pid, family.as_str()) / 100.0;
                 }
             }
@@ -18158,9 +18180,7 @@ impl Game {
     fn suzerained_minors(&self, pid: usize) -> Vec<usize> {
         self.players
             .iter()
-            .filter(|player| {
-                player.is_minor && !player.is_barbarian && self.suzerain_of(player.id) == Some(pid)
-            })
+            .filter(|player| player.is_city_state() && self.suzerain_of(player.id) == Some(pid))
             .map(|player| player.id)
             .collect()
     }
@@ -18643,9 +18663,7 @@ impl Game {
         // assignment time so old saves with a stale city id cannot reactivate
         // an aura or panic a turn after the city is gone.
         let valid_assignment = city_owner == pid
-            || (governor == crate::name!("amani")
-                && self.players[city_owner].is_minor
-                && !self.players[city_owner].is_barbarian);
+            || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
         valid_assignment.then_some(city_id)
     }
 
@@ -18665,8 +18683,7 @@ impl Game {
     fn amani_city_state_for_effect(&self, pid: usize, effect: &str) -> Option<(u32, usize)> {
         let city_id = self.established_governor_city(pid, crate::name!("amani"))?;
         let city = self.cities.get(&city_id)?;
-        (self.players[city.owner].is_minor
-            && !self.players[city.owner].is_barbarian
+        (self.players[city.owner].is_city_state()
             && self.governor_effect(pid, city_id, effect) > 0.0)
             .then_some((city_id, city.owner))
     }
@@ -18732,9 +18749,7 @@ impl Game {
                 continue;
             };
             let valid_assignment = city_owner == pid
-                || (governor == crate::name!("amani")
-                    && self.players[city_owner].is_minor
-                    && !self.players[city_owner].is_barbarian);
+                || (governor == crate::name!("amani") && self.players[city_owner].is_city_state());
             if !valid_assignment {
                 continue;
             }
@@ -19015,7 +19030,7 @@ impl Game {
             return;
         }
 
-        let city_state = self.players[defeated].is_minor && !self.players[defeated].is_barbarian;
+        let city_state = self.players[defeated].is_city_state();
         if !city_state {
             let leading_score = self
                 .players
@@ -20147,6 +20162,7 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_luxury_sales;
 mod rival_yield_curve;
 pub use rival_yield_curve::RivalYieldCurve;
 

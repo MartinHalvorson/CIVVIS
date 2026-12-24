@@ -993,7 +993,7 @@ fn blitz_frames_follow_major_city_state_barbarian_turn_order() {
             let player = &session.game.players[*pid];
             if player.is_major() {
                 "major"
-            } else if player.is_minor && !player.is_barbarian {
+            } else if player.is_city_state() {
                 "city-state"
             } else {
                 "barbarian"
@@ -14057,7 +14057,7 @@ fn spectator_chronicle_reports_world_milestones_once() {
     let city_state = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     game.players[0].envoys.push((city_state, 3));

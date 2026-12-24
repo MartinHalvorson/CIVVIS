@@ -706,7 +706,7 @@ impl Game {
     pub(super) fn suzerain_input_map(&self) -> BTreeMap<usize, Option<usize>> {
         self.players
             .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_city_state())
             .map(|minor| (minor.id, self.suzerain_of(minor.id)))
             .collect()
     }

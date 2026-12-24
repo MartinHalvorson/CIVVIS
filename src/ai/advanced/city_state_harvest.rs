@@ -219,9 +219,11 @@ impl AdvancedAi {
         // city of ours that rebelled into it is the cheapest city on the
         // board (live Immortal 221554Z: Okayama, population 7, flipped at
         // turn 90 with no defender and was never retaken).
-        for minor in g.players.iter().filter(|p| {
-            p.alive && ((city_states_open && p.is_minor && !p.is_barbarian) || p.is_free_city)
-        }) {
+        for minor in g
+            .players
+            .iter()
+            .filter(|p| p.alive && ((city_states_open && p.is_city_state()) || p.is_free_city))
+        {
             let m = minor.id;
             if !g.has_met(pid, m) {
                 continue;

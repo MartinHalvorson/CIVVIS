@@ -132,12 +132,7 @@ fn healing_targets_match_the_rules_on_complete_and_observed_maps() {
             g.cities.get_mut(&cid).unwrap().wall_hp = 100;
         }
         g.at_war.insert((0, 1));
-        let minor = g
-            .players
-            .iter()
-            .find(|p| p.is_minor && !p.is_barbarian && !p.is_free_city)
-            .unwrap()
-            .id;
+        let minor = g.players.iter().find(|p| p.is_city_state()).unwrap().id;
         g.players[0].envoys = vec![(minor, 6)];
         assert_eq!(g.suzerain_of(minor), Some(0));
         for pid in 0..3 {

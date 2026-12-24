@@ -2151,6 +2151,45 @@ range of the plot. Earth maps place these features by hand, so they keep their
 own density and no seam pass. `CAPABILITY_MEGADISASTERS` doubles the volcano
 budget under Apocalypse, and map generation does not yet see game modes here.
 
+## Nuclear accidents, and an audit that had never run (2026-12-24)
+
+`tools/civ6_fidelity.py` reported no divergence in RandomEvents because it never
+loaded the file: `Expansion2_RandomEvents.xml` was missing from its
+`FILE_PATTERN`, and a table with nothing to compare printed 0 divergences. The
+tool now loads it, compares 16 rows (all agree), and fails when a table CIVVIS
+has rows for meets none of the game's.
+
+The three accidents were not in that table at all, and were invented here. They
+now follow `RandomEvents` and `RandomEvent_Damages`
+(`src/game/disasters/reactors.rs`):
+
+| | Steam Venting | Radiation Leak | Meltdown |
+|---|---|---|---|
+| Reactor age from which it can happen, Standard speed | 10 | 20 | 30 |
+| ... Online speed | 5 | 10 | 15 |
+| ... before | 11 | 30 | 50 |
+| Fallout, turns at every speed | 2 | 10 | 20 |
+| ... before | 10 | 20 | 30 |
+| Improvement pillaged | 10% | 40% | 100% |
+| District pillaged | - | 50% | 100% |
+| Building | 20% pillaged | pillaged | destroyed |
+| Citizen lost | - | - | 80% |
+| Civilian unit killed | - | 50% | 100% |
+| Soldiers, ships, the city's garrison: 20 to 50 HP | - | 50% | 100% |
+
+The ages (`MinTurnAtRisk`) scale as costs do, which is how the game's library
+reads them; no logged game has shown it. The fallout does not scale.
+
+Each is expected once a game (`RandomEvent_Frequencies`), twice at the lowest
+disaster setting. The risk per turn was 0.05% for each turn past the tenth, up to
+5%.
+
+Not in the shipped files: how far an accident reaches (`Hexes` is 0, as for a
+flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
+tiles around the plant. The logs cannot settle it yet: the bridge has exported
+fallout only since 2026-12-23, and the yields it exported before do not change on
+contaminated ground. "Destroyed" is read as the plant's own district.
+
 ## Closed: Tribal Villages and the wonder buffer
 
 Read against the shipped `DLC/Expansion2/Maps` scripts on 2026-11-09.

@@ -3598,7 +3598,7 @@ impl Game {
             }
             return Some(mask);
         }
-        let p_client = p.is_minor && !p.is_barbarian;
+        let p_client = p.is_city_state();
         let mut direct_mask = 0u64;
         let mut ctrl_mask = 0u64;
         let pid_ctrl = if p_client {
@@ -3625,10 +3625,7 @@ impl Game {
                 for (other, op) in self.players.iter().enumerate() {
                     if op.is_free_city {
                         mask |= 1u64 << other;
-                    } else if ctrl_mask != 0
-                        && op.is_minor
-                        && !op.is_barbarian
-                        && (mask & (1u64 << other)) == 0
+                    } else if ctrl_mask != 0 && op.is_city_state() && (mask & (1u64 << other)) == 0
                     {
                         if let Some(other_ctrl) = self.suzerain_of(other) {
                             if other_ctrl != pid
@@ -3670,7 +3667,7 @@ impl Game {
                 || (last_civ && self.major_diplomatic_counterpart(pid, other))
                 || (direct_mask & (1u64 << other)) != 0
                 || (ctrl_mask != 0 && {
-                    let other_client = op.is_minor && !op.is_barbarian;
+                    let other_client = op.is_city_state();
                     if other_client {
                         let other_ctrl = self.suzerain_of(other).unwrap_or(other);
                         pid_ctrl != other_ctrl
