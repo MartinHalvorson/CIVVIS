@@ -3,8 +3,8 @@
 
 Every agent builds in its own worktree, and each build ends in one long compile
 of the same crate, on six threads. On 2026-12-24 a shared 18-core Mac had five
-of those running at once: 30 of its 55 to 69 running threads, at a load of 77 to
-85. No live game may start there above a load of 40 (`host_health.too_busy`).
+of those running at once, on 30 threads, where 69 threads in all wanted a core
+and the load was 77 to 85. No live game may start there above a load of 40 (`host_health.too_busy`).
 
 This is a `rustc-wrapper`: cargo runs it in place of `rustc`, with the compiler
 and its arguments. The long compile waits until fewer than two older ones are
