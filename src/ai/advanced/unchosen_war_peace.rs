@@ -159,9 +159,11 @@ impl AdvancedAi {
         let turn = g.turn;
         self.unchosen_war_declared
             .retain(|_, declared| turn.saturating_sub(*declared) <= UNCHOSEN_WAR_OURS_TURNS);
-        for other in g.players.iter().filter(|other| {
-            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
-        }) {
+        for other in g
+            .players
+            .iter()
+            .filter(|other| other.id != pid && other.alive && other.is_major())
+        {
             let at_war = g.is_at_war(pid, other.id);
             let was_at_war = self.unchosen_war_seen.insert(other.id, at_war);
             if !at_war {
@@ -236,8 +238,7 @@ impl AdvancedAi {
                 if other.id == pid
                     || other.id == rival
                     || !other.alive
-                    || other.is_minor
-                    || other.is_barbarian
+                    || !other.is_major()
                     || !g.players[pid].met.contains(&other.id)
                     || !g.is_at_war(pid, other.id)
                 {

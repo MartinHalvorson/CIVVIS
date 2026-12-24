@@ -75,10 +75,10 @@ class CiScopeTests(unittest.TestCase):
                 self.assertTrue(ci_scope.requires_rust_gate([path]))
 
     def test_an_experiments_workflow_is_never_in_the_tree(self):
-        """Why excusing one is safe: it cannot merge. `collaboration-policy`
-        is required and runs this file, so a pull request that adds an
-        experiment's workflow is red there until it is closed, which is what
-        an experiment is for. A workflow meant to stay takes another name
+        """Why excusing one is safe: it cannot merge. `cargo-test` is
+        required and passes only when `repository-ratchets` does, which runs
+        this file, so a pull request that adds an experiment's workflow is red
+        there until it is closed, which is what an experiment is for. A workflow meant to stay takes another name
         and the whole Rust suite."""
         root = Path(__file__).resolve().parent.parent
         held = sorted(path.name for path in (root / ".github" / "workflows").iterdir()

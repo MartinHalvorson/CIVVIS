@@ -1589,8 +1589,7 @@ impl BasicAi {
         if !any_special && players_fit_mask {
             for (owner, p) in g.players.iter().enumerate() {
                 let own_ok = any_own
-                    && (owner == pid
-                        || (p.is_minor && !p.is_barbarian && g.suzerain_of(owner) == Some(pid)));
+                    && (owner == pid || (p.is_city_state() && g.suzerain_of(owner) == Some(pid)));
                 let foreign_ok = any_foreign
                     && owner != pid
                     && !g.is_at_war(pid, owner)

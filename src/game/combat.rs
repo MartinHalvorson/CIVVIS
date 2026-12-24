@@ -1037,7 +1037,7 @@ impl Game {
                                     i32::from(height_cache.blocker_val[idx])
                                 } else {
                                     let computed =
-                                        self.blocker_height_at(idx, &tiles[idx], see_through_woods);
+                                        self.blocker_height_at(&tiles[idx], see_through_woods);
                                     height_cache.blocker_gen[idx] = height_gen;
                                     height_cache.blocker_val[idx] = computed as i8;
                                     computed
@@ -1079,7 +1079,7 @@ impl Game {
                                 let h = if idx == usize::MAX {
                                     0
                                 } else {
-                                    self.blocker_height_at(idx, &tiles[idx], see_through_woods)
+                                    self.blocker_height_at(&tiles[idx], see_through_woods)
                                 };
                                 ring1_blocker[k] = h;
                                 h

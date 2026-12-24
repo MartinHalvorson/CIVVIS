@@ -411,8 +411,10 @@
       "plains_floodplains",
       "marsh"
     ],
+    "contextual_modifiers": [
+      "mont_st_michel_grant_martyr"
+    ],
     "effects": {
-      "apostles_gain_martyr": 1,
       "defense": 6,
       "grant_fortification": 2
     }

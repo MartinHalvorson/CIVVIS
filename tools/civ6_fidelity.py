@@ -222,7 +222,7 @@ FILE_PATTERN = re.compile(
     r"(Units|Technologies|Civics|Buildings|Districts|Terrains|Features|Resources"
     r"|Improvements|Policies|Governments|Beliefs|UnitPromotions|Projects|GreatWorks"
     r"|GoodyHuts|Eras|GreatPeople(?:_[A-Za-z]+)?|GlobalParameters|WMDs|Maps"
-    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders)"
+    r"|Happinesses|Routes|Alliances|Barbarians|Difficulties|Leaders|RandomEvents)"
     r"(_Major)?\.xml$",
     re.IGNORECASE,
 )
@@ -3330,6 +3330,15 @@ def compare(table: str, ours: dict[str, dict], theirs: dict[str, dict]) -> dict:
     }
 
 
+def tables_that_compared_nothing(results: list[dict]) -> list[str]:
+    """Tables CIVVIS has rows for, none of which met a shipped one."""
+    return [
+        result["table"]
+        for result in results
+        if result["only_ours"] and not result["compared"]
+    ]
+
+
 def report(results: list[dict], install: Path) -> str:
     lines = ["# Rules-data fidelity audit", ""]
     # Verified rather than asserted: `refuse_a_reference_from_another_ruleset`
@@ -3512,6 +3521,11 @@ def main() -> int:
         Path(args.json).write_text(json.dumps(results, indent=2, default=list), encoding="utf-8")
 
     print(f"\n{total} divergent fields across {len(results)} tables", file=sys.stderr)
+    # A table that compared nothing reports no divergences either. RandomEvents
+    # did so for as long as its file was missing from FILE_PATTERN.
+    if empty := tables_that_compared_nothing(results):
+        print(f"FAIL: no row in common for: {', '.join(empty)}", file=sys.stderr)
+        return 1
     if args.max_divergences is not None and total > args.max_divergences:
         print(
             f"FAIL: {total} divergences exceeds the ratchet of {args.max_divergences}",

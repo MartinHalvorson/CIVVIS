@@ -6,7 +6,7 @@ fn batched_agenda_metrics_preserve_every_pairwise_stance() {
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.alive && player.is_major())
         .map(|player| player.id)
         .collect();
     let mut expected = Vec::new();

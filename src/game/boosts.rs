@@ -1053,11 +1053,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),
@@ -1637,11 +1633,7 @@ impl Game {
             ParsedBoostTrigger::NaturalWonder => flag(!p.discovered_natural_wonders.is_empty()),
             ParsedBoostTrigger::MetCiv => flag(self.cities.values().any(|c| {
                 let o = &self.players[c.owner];
-                o.id != pid
-                    && o.alive
-                    && !o.is_barbarian
-                    && !o.is_minor
-                    && p.explored.contains(&c.pos)
+                o.id != pid && o.alive && o.is_major() && p.explored.contains(&c.pos)
             })),
             ParsedBoostTrigger::MetCityStates => (self.boost_met_city_states_count(pid), n),
             ParsedBoostTrigger::DiscoverContinent => flag(self.boost_discovered_continent(pid)),

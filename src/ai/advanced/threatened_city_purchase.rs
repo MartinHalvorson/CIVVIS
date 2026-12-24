@@ -192,14 +192,7 @@ impl AdvancedAi {
         let majors: BTreeSet<usize> = g
             .players
             .iter()
-            .filter(|r| {
-                r.id != pid
-                    && r.alive
-                    && !r.is_minor
-                    && !r.is_barbarian
-                    && !r.is_free_city
-                    && !g.same_team(pid, r.id)
-            })
+            .filter(|r| r.id != pid && r.alive && r.is_major() && !g.same_team(pid, r.id))
             .map(|r| r.id)
             .collect();
         if majors.iter().any(|&rival| g.is_at_war(pid, rival)) {

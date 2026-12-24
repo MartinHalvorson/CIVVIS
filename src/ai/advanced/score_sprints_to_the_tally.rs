@@ -161,9 +161,10 @@ impl AdvancedAi {
         if left > g.standard_duration(TALLY_SPRINT_STANDARD_TURNS) + 1 {
             return None;
         }
-        let rival = g.players.iter().find(|other| {
-            other.id != pid && other.alive && !other.is_minor && !other.is_barbarian
-        })?;
+        let rival = g
+            .players
+            .iter()
+            .find(|other| other.id != pid && other.alive && other.is_major())?;
         let own = *g.observed_score.get(&pid)?;
         let other = *g.observed_score.get(&rival.id)?;
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)

@@ -278,8 +278,7 @@ fn opponents(g: &Game, pid: usize) -> Vec<usize> {
         .filter(|p| {
             p.id != pid
                 && p.alive
-                && !p.is_minor
-                && !p.is_barbarian
+                && p.is_major()
                 && !g.same_team(pid, p.id)
                 && g.has_met(pid, p.id)
         })
@@ -361,8 +360,7 @@ impl AdvancedAi {
         let unknown = g.players.iter().any(|other| {
             other.id != pid
                 && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
+                && other.is_major()
                 && !g.same_team(pid, other.id)
                 && !g.has_met(pid, other.id)
         });
@@ -579,12 +577,7 @@ impl AdvancedAi {
         }
         let tourism = g.tourism_per_turn(pid).max(0.0);
         let religious = g.religious_tourism_per_turn(pid).clamp(0.0, tourism);
-        let starting = g
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
-            .count()
-            .max(1);
+        let starting = g.players.iter().filter(|p| p.is_major()).count().max(1);
         let native_rate = rivals
             .iter()
             .map(|other| {
@@ -746,11 +739,7 @@ impl AdvancedAi {
         let capitals: Vec<_> = g
             .cities
             .values()
-            .filter(|city| {
-                city.is_capital
-                    && !g.players[city.original_owner].is_minor
-                    && !g.players[city.original_owner].is_barbarian
-            })
+            .filter(|city| city.is_capital && g.players[city.original_owner].is_major())
             .collect();
         let held = capitals
             .iter()
@@ -761,11 +750,7 @@ impl AdvancedAi {
             held as f64 / capitals.len().max(1) as f64,
             "capital_access",
         );
-        let required = g
-            .players
-            .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.alive)
-            .count();
+        let required = g.players.iter().filter(|p| p.is_major() && p.alive).count();
         if capitals.len() < required {
             return forecast;
         }
