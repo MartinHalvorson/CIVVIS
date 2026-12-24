@@ -11,7 +11,8 @@ use super::*;
 
 /// One severity's shipped rows.
 struct Accident {
-    /// `MinTurnAtRisk`: the reactor age from which it can happen.
+    /// `MinTurnAtRisk`: the reactor age from which it can happen, at Standard
+    /// speed. It scales with the speed as costs do.
     min_age: u32,
     /// `RADIATION_LEAKED.FalloutDuration`, in turns at every game speed.
     fallout: u32,
@@ -89,7 +90,7 @@ impl Game {
     /// Each severity's chance this turn for a plant of this age: nothing before
     /// its `MinTurnAtRisk`, then its count per game over the game's turns, as
     /// every other disaster is rolled. So the risk goes up a step at 10, 20 and
-    /// 30 turns, as `GetReactorAccidentThreshold` counts them on the shipped
+    /// 30 turns (5, 10 and 15 at Online), as `GetReactorAccidentThreshold` counts them on the shipped
     /// tooltip of the Recommission project.
     fn reactor_accident_chances(&self, age: u32) -> [f64; 3] {
         if self.max_turns == 0 {
@@ -97,7 +98,13 @@ impl Game {
         }
         let each =
             ACCIDENTS_PER_GAME[self.disaster_intensity() as usize] / f64::from(self.max_turns);
-        accidents().map(|accident| if age >= accident.min_age { each } else { 0.0 })
+        accidents().map(|accident| {
+            if age >= self.game_speed.scale(f64::from(accident.min_age)) as u32 {
+                each
+            } else {
+                0.0
+            }
+        })
     }
 
     /// Per-turn accident probability for an active Nuclear Power Plant, of any

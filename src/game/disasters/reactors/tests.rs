@@ -53,22 +53,21 @@ fn fallout_lasts_two_ten_and_twenty_turns() {
 #[test]
 fn each_severity_waits_for_its_reactor_age() {
     let (mut game, city, _) = plant(774_502);
-    let each = 1.0 / 250.0;
-    for (age, open) in [
-        (0, 0),
-        (9, 0),
-        (10, 1),
-        (19, 1),
-        (20, 2),
-        (29, 2),
-        (30, 3),
-        (90, 3),
+    let each = 1.0 / f64::from(game.max_turns);
+    for (speed, ages) in [
+        (GameSpeed::Standard, [10, 20, 30]),
+        (GameSpeed::Online, [5, 10, 15]),
     ] {
-        game.cities.get_mut(&city).unwrap().reactor_age = age;
-        let chances = game.reactor_accident_chances(age);
-        assert_eq!(chances.iter().filter(|chance| **chance > 0.0).count(), open);
-        let expected = 1.0 - (1.0 - each as f64).powi(open as i32);
-        assert!((game.reactor_accident_risk(city) - expected).abs() < 1e-12);
+        game.game_speed = speed;
+        for (open, age) in ages.into_iter().enumerate() {
+            for (age, open) in [(age - 1, open), (age, open + 1)] {
+                game.cities.get_mut(&city).unwrap().reactor_age = age;
+                let chances = game.reactor_accident_chances(age);
+                assert_eq!(chances.iter().filter(|chance| **chance > 0.0).count(), open);
+                let expected = 1.0 - (1.0 - each).powi(open as i32);
+                assert!((game.reactor_accident_risk(city) - expected).abs() < 1e-12);
+            }
+        }
     }
 }
 
@@ -85,7 +84,6 @@ fn only_a_meltdown_destroys_the_plant_and_can_kill_a_citizen() {
             assert_eq!(held.buildings.contains(&plant_name), severity < 3);
             assert!(held.buildings.contains(&crate::name!("monument")));
             match severity {
-                // `BUILDING_PILLAGED` 20: sometimes.
                 1 => assert_eq!(held.pop, 6),
                 2 => {
                     assert_eq!(held.pop, 6);

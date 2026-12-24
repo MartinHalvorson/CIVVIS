@@ -1003,6 +1003,7 @@ struct AmenityNames {
     governor_amenity: Name,
     regional_industry_all: Name,
     industrial_zone: Name,
+    factory: Name,
     water_park: Name,
     regional_faith: Name,
     regional_faith_range: Name,
@@ -1051,6 +1052,7 @@ impl AmenityNames {
             governor_amenity: Name::new("governor_amenity"),
             regional_industry_all: Name::new("regional_industry_all"),
             industrial_zone: Name::new("industrial_zone"),
+            factory: Name::new("factory"),
             water_park: Name::new("water_park"),
             regional_faith: Name::new("regional_faith"),
             regional_faith_range: Name::new("regional_faith_range"),
@@ -1349,6 +1351,11 @@ impl Game {
             .get_or_init(|| AmenityRuleTables::build(&self.rules));
         let names = AmenityNames::get();
         let mut mexico_city_regional_range: Option<bool> = None;
+        // A city with its own Factory takes the better of that one, with
+        // Watt's 2, and the best other in reach, without them. Khmer's
+        // cities in civvis-20261223T060358Z were paid 6 with no Power of
+        // their own, max(3 + 2, 6), and 5 when no powered one was in reach.
+        let watt = self.great_person_bonus(pid, "great_person:factory_production");
         let mut slots = Vec::new();
         self.cities.with_ids_for_owner(pid, |cids| {
             for &cid in cids {
@@ -1410,6 +1417,12 @@ impl Game {
                         range: range + i32::from(reach),
                         production: f64::from(production),
                         amenity: f64::from(amenity),
+                        at_home: if watt != 0.0 && self.building_is_family(*building, names.factory)
+                        {
+                            watt
+                        } else {
+                            0.0
+                        },
                     });
                 }
             }
@@ -1623,6 +1636,9 @@ impl Game {
             if slot.production != 0.0 {
                 source_yields.production += self.regional_gift_reaching(city, slot);
             }
+            if slot.source == city.id {
+                source_yields.production += slot.at_home;
+            }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
                     self.governor_effect(city.owner, city.id, names.regional_industry_all) > 0.0
@@ -1743,6 +1759,9 @@ impl Game {
             let source_amenity = source_amenity + slot.amenity;
             if slot.production != 0.0 {
                 source_yields.production += self.regional_gift_reaching(city, slot);
+            }
+            if slot.source == city.id {
+                source_yields.production += slot.at_home;
             }
             let integrate_this_group = is_iz
                 && *integrate_industry.get_or_insert_with(|| {
@@ -3266,12 +3285,14 @@ impl Game {
                 Some(c) if !c.tracing_policies => c.policy_governor_amenity != 0.0,
                 _ => true,
             };
-        let governor_active = if !need_gov_check || ctx.is_some_and(|c| !c.has_governors) {
-            false
+        // Established, and with two titles for Civil Prestige: see
+        // `city_housing_sources_uncached`.
+        let governor_titles = if !need_gov_check || ctx.is_some_and(|c| !c.has_governors) {
+            0
         } else {
-            self.city_governor_active(pid, city.id)
+            self.city_governor_titles(city)
         };
-        if governor_active && gov_building_amenity != 0.0 {
+        if governor_titles >= 1 && gov_building_amenity != 0.0 {
             supply += gov_building_amenity;
         }
         // Scan owned tiles once, accumulating feature, geothermal, improvement,
@@ -3400,7 +3421,7 @@ impl Game {
                 _ => self.policy_effect(pid, names.amenity_at_3_districts),
             };
         }
-        if governor_active {
+        if governor_titles >= 2 {
             supply += match ctx {
                 Some(c) if !c.tracing_policies => c.policy_governor_amenity,
                 _ => self.policy_effect(pid, names.governor_amenity),
