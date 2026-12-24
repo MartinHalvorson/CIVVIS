@@ -2489,7 +2489,7 @@ function debugDeckNow() {
     turn: state.turn,
     limit: Number.isFinite(state.turn_limit) && state.turn_limit > 0 ? state.turn_limit : null,
     timeline,
-    idle: !debugBusy && !autoplaying && !turnAdvancePending,
+    idle: debugDeckIdle(),
     running: debugRunning, stopping: debugStopAsked, played: debugPlayed, asked: debugAsked, goal: debugGoal,
     strategy: debugStrategy() || "",
     solo: SOLO_UI,
@@ -2512,6 +2512,7 @@ function debugDeckNow() {
     }).sort(),
   };
 }
+function debugDeckIdle() { return !debugBusy && !autoplaying && !turnAdvancePending; }
 function drawDebugBar(measure = true) {
   const bar = debugBar || debugBuildBar();
   // A window held for a move is drawn once, by the move (`debugSwap`).
@@ -2524,7 +2525,6 @@ function drawDebugBar(measure = true) {
   bar.classList.toggle("dbg-pane", DEBUG_PANE !== null);
   document.documentElement.classList.toggle("dbg-split-open", debugSplit !== null);
   document.documentElement.classList.toggle("dbg-covered", debugSplit !== null && debugSplit.shown === true);
-  const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
   // A world of Doctor Strange's shows no bar (`STRANGE_PANE_STYLE`): what it
   // says to the host about its deck and its line is all of it that is used.
   // Drawn, its lanes and deck were six bars a turn in every world (measured
@@ -2532,8 +2532,9 @@ function drawDebugBar(measure = true) {
   if (DEBUG_PANE !== null && !debugSplit && document.documentElement.classList.contains("strange-pane")) {
     // And what its deck asked of its engine: its share of the room
     // (`strangePaneRoom`, from `debugDrawDeck`).
-    if (deck.idle) strangePaneRoom(deck.timeline);
-    debugPaneDeck(deck);
+    if (debugDeckIdle()) strangePaneRoom(timeline);
+    // Only a locked half's deck is sent, and these worlds are not locked.
+    if (debugPaneLocked) debugPaneDeck(debugDeckNow());
     debugPaneMarks(timeline);
     if (debugSightWanted(timeline)) setTimeout(debugForesee, 0);
     return;
@@ -2542,6 +2543,7 @@ function drawDebugBar(measure = true) {
   // that hangs from it (`STRANGE_STYLE`). Its lanes were drawn for each thing
   // a world said, some forty times a second with eleven worlds, unseen.
   if (STRANGE && debugSplit && debugSplit.shown) { debugDrawAsk(bar); debugDrawSearch(bar); return; }
+  const deck = debugSplit ? debugSplitDeck() : debugDeckNow();
   bar.classList.toggle("dbg-merged", debugSplit !== null && deck !== null);
   bar.classList.toggle("dbg-locked", debugSplit !== null && debugSplit.locked);
   if (debugSplit) {
