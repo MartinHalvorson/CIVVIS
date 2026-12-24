@@ -2086,8 +2086,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
 `FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
 unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 Start positions remain CIVVIS's own: the engine's region division is
-compiled.
+🟡 The division of the land into one region for each start is compiled, and so
+is the score that puts a region's plots in order. Both remain CIVVIS's own. What
+a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -2181,6 +2182,53 @@ only one that may change the climate of the ground or shrink a wonder.
 
 Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
 and nothing in the logs shows the ground before the wonder was laid.
+
+## Closed: the tests a start site has to pass
+
+Read against `AssignStartingPlots.lua` on 2026-12-24 and checked against the
+first turn of 665 recorded games, all of them different starts.
+
+`__SetStartMajor` walks a region's plots best first and takes the first that
+passes every test below, in this order. Where none does, it takes the best of
+those that got furthest. CIVVIS took bare Grassland and Plains by its own score
+and asked none of it. The code is `src/mapgen/starts/sites.rs`.
+
+| Test | Major | City-state |
+|---|---|---|
+| A luxury | within 2, unless the map holds more seats than its size is made for | none |
+| Water | a river, a lake, an Oasis beside it, or the sea | none |
+| Poles | not in the top or bottom 15% of rows | not in the southernmost row |
+| Impassable plots beside it | at most 1 | at most 3, or 5 on a water map |
+| Water plots beside it | at most 2 | at most 4 |
+| Water and impassable together | at most 3, not asked on a water map | at most 5, the same |
+| Desert and Snow, its own plot included | at most 2 and 1 | Snow at most 2 |
+| Natural Wonder | none within 2 | none within 3 |
+| Its own resource | none, or a bonus resource, which is removed | the same |
+| Its own feature | anything but an Oasis | the same |
+
+The water maps are Small Continents and Island Plates, and Fjords and Water
+World here, which the game does not have.
+
+| Major starts | Live |  CIVVIS before | CIVVIS now |
+|---|---:|---:|---:|
+@@TABLE@@
+
+**Production is topped up and Food is not.** A major that passed every test, and
+whose six neighbours pay less than 5 Production between them or 2 at best, is
+given one Stone, Deer or Copper beside it. The script means to do the same for
+Food under 7, or 3 at best. It never does: `__AddFood` compares a row's `Index`
+with a `Hash`, so its list of resources is always empty. The recorded starts say
+the same.
+
+| Recorded starts | with such a resource beside them |
+|---|---:|
+| short of Production | 125 of 143 |
+| not short of it | 19 of 158 |
+| short of Food | 89 of 238 |
+| not short of it | 26 of 89 |
+
+🟡 The Secret Societies mode puts a Ley Line within two plots of each major
+(`__AddLeyLine`). CIVVIS does not.
 
 ## Closed: Tribal Villages and the wonder buffer
 
