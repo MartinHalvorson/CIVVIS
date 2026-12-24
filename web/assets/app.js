@@ -25917,13 +25917,14 @@ function drawFlatGround(now0) {
   drawHiddenMapParchment(hiddenMap);
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
-  const onscreen = typeof collectFlatOnscreenTiles === "function"
+  const inView = typeof collectFlatOnscreenTiles === "function"
     ? collectFlatOnscreenTiles(halfW, topY, botY)
     : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
       }, []);
+  const onscreen = typeof uncoveredFlatTiles === "function" ? uncoveredFlatTiles(inView) : inView;
   onscreen.sort((a, b) => a[0] - b[0]);
   const tiles = onscreen.map(v => v[2]);
   const naturalWonderPlacements = buildNaturalWonderPlacements(tiles);
@@ -26338,6 +26339,7 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
+  const cityHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_CITY[0] * S, FLAT_COVER_CITY[1] * S) : null;
   for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
@@ -26347,6 +26349,7 @@ function drawFlatOverGround(ground, now0) {
     // production medallion, faith badge and keyhole all travel with it.
     const y = yy - (ct ? elev(ct) : 0)
               - (ct?.hills ? HILL_SEATED_SYMBOL_LIFT : 0);
+    if (cityHidden?.(x, y)) continue;
     const cityState = ownerIsCityState(c.owner);
     if (cityState) {
       cx.save();
@@ -26484,8 +26487,10 @@ function drawFlatOverGround(ground, now0) {
   const strategicUnitStacks = strategicUnitStackSlots(drawnUnits, now);
   const unitAlpha = mapLens === "settler" ? SETTLER_LENS_UNIT_ALPHA : 1;
   if (mapLens !== "empire") drawUnitMovementTails(unitAlpha);
+  const unitHidden = typeof flatCoverTest === "function" ? flatCoverTest(FLAT_COVER_TILE * S) : null;
   for (const u of sorted) {
     const [tileX, tileY] = worldXY(u.pos);
+    if (unitHidden?.(tileX, tileY) && !anim.moves.has(u.id) && anim.strike?.id !== u.id) continue;
     let x = tileX, y = tileY;
     let moving = false;
     let moveSample = null, trailPoints = null;

@@ -4359,6 +4359,67 @@ function collectFlatOnscreenTiles(halfW, topY, botY) {
   }
   return onscreen;
 }
+// --- Ground that a panel hides ------------------------------------------------
+//
+// In the two large boxes of Doctor Strange's a world's standings and its
+// victory tracker stand over its map (`strangePaneHuds`), and nothing shows
+// through them. On a laptop they cover seven eighths of it, and it was drawn in
+// full behind them, several times a second. What lies under a panel with all of
+// its ink is left out.
+//
+// The panels are measured when the browser says that one has another size: the
+// page is laid out then and not painted yet. Ground that a panel has just left
+// is drawn there and then, so nobody sees that it was missing.
+const FLAT_COVER_TILE = 3.3;          // hex sides: paper fades into a tile from past its neighbour
+const FLAT_COVER_CITY = [5, 2];       // across, for the longest nameplate, and up and down
+const flatCover = {
+  watch: null,
+  panels: [],
+  place: "",
+  cut: null,
+};
+function flatCoverPlace() {
+  return [MAPW, MAPH, mapAreaInsets.left, mapAreaInsets.top].join();
+}
+function measureFlatCover() {
+  const map = cv.getBoundingClientRect(), panels = [];
+  for (const id of ["playerhud", "victoryhud"]) {
+    const box = document.getElementById(id).getBoundingClientRect();
+    if (box.width > 0 && box.height > 0) panels.push([box.left - map.left, box.top - map.top, box.right - map.left, box.bottom - map.top]);
+  }
+  const left = flatCover.cut;
+  flatCover.panels = panels; flatCover.place = flatCoverPlace();
+  const holds = was => panels.some(now => now[0] <= was[0] && now[1] <= was[1] && now[2] >= was[2] && now[3] >= was[3]);
+  if (left && !left.every(holds)) { flatCover.cut = null; repaintMap(); }
+}
+// Whether a panel hides what stands at a point of the view and reaches so far
+// from it: null where none does. A sheet that a glide will move is wider than
+// the map, and is painted whole.
+function flatCoverTest(across, down = across) {
+  if (typeof strangePaneHudsOn === "undefined" || !strangePaneHudsOn || typeof ResizeObserver !== "function") return null;
+  if (!flatCover.watch) {
+    flatCover.watch = new ResizeObserver(measureFlatCover);
+    for (const id of ["map", "playerhud", "victoryhud"]) flatCover.watch.observe(document.getElementById(id));
+  }
+  if (cx.canvas.width !== cv.width || cx.canvas.height !== cv.height || flatCover.place !== flatCoverPlace()) return null;
+  const scaleX = cam.scale, scaleY = cam.scale * cameraTiltProjection(), boxes = [];
+  for (const [left, top, right, bottom] of flatCover.panels) {
+    // No ink is seen past an edge of the map, so a panel that reaches one hides all of that side.
+    const box = [left <= 0 ? -Infinity : (left - MAPW / 2) / scaleX + across, top <= 0 ? -Infinity : (top - MAPH / 2) / scaleY + down,
+                 right >= MAPW ? Infinity : (right - MAPW / 2) / scaleX - across, bottom >= MAPH ? Infinity : (bottom - MAPH / 2) / scaleY - down];
+    if (box[0] < box[2] && box[1] < box[3]) boxes.push(box);
+  }
+  if (!boxes.length) return null;
+  flatCover.cut = flatCover.panels;
+  return (x, y) => boxes.some(box => x > box[0] && x < box[2] && y > box[1] && y < box[3]);
+}
+function uncoveredFlatTiles(onscreen) {
+  flatCover.cut = null;
+  const hidden = flatCoverTest(FLAT_COVER_TILE * S);
+  // A natural wonder is one picture over several tiles.
+  return hidden ? onscreen.filter(([y, x, tile]) => !hidden(x, y) || isNaturalWonder(tile.feature)) : onscreen;
+}
+// --- end of the ground that a panel hides
 function drawFlatTerrainBatch(onscreen) {
   if (!onscreen.length) return;
   const byColor = new Map();
