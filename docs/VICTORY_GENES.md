@@ -1342,8 +1342,35 @@ plays for Science as before. At Prince a free seat still opens on Culture.
 Culture was played on the same maps and is left out on purpose. The simulated
 Culture seat won at Deity with several times the visitors that real seats have at
 the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
-won, so its simulated wins say nothing yet. Against RHAI v5 none of this is
-measured; in real games with it, Religion has no lead.
+won, so its simulated wins say nothing yet. For RHAI v5 see the next section.
+
+### A live seat above Prince opens on Religion with Diplomacy open too, except against RHAI v5 (2026-12-24)
+
+With Diplomacy open the same seat still opened on Diplomacy. That is right only
+where the others leave the World Congress alone. The CIVVIS AI fix mod's rivals
+now vote against a leader in Diplomatic points, and `--rival-contests-diplomacy`
+does the same in the simulator (fitted on one live game, so it may be harsher).
+Our seat assigned each victory, all six open, on the same maps:
+
+| Rivals | Religion | Diplomacy | Won by one only |
+|---|---:|---:|---:|
+| Contest a Diplomatic win, Deity | **48 of 99** | 13 of 99 | 42 and 7 (z 5.0) |
+| Contest a Diplomatic win, Emperor | **82 of 99** | 60 of 99 | 32 and 10 (z 3.4) |
+| Leave it alone, Emperor | 111 of 112 | 111 of 112 | 1 and 1 |
+| Leave it alone, King | 113 of 113 | 113 of 113 | 0 and 0 |
+| RHAI v5, Emperor | 27 of 65 | 29 of 65 | 9 and 11 |
+| RHAI v5, King | 45 of 66 | **55 of 66** | 4 and 14 (z 2.4) |
+
+A Religion seat still collects Diplomatic points: against rivals that leave them
+alone it won more than half its games that way.
+
+RHAI v5 is the exception, and with Diplomacy closed as well. A free seat there
+won 2 of 25 King games when it opened on Religion and 10 when it opened on
+Science (won by one only: 1 and 9), and 0 and 1 of 24 at Emperor. All 10 wins in
+29 real six-player games against it with every victory open were Diplomatic. The
+game reports which AI mods its seats run (`rival_mods` in the seat event), so a
+board whose rivals play RHAI v5 (`Game::rivals_play_rhai_5`) keeps the order from
+before: Diplomacy, or Science with it closed.
 
 ### A Domination seat with no war going leaves conquest (2026-12-24)
 
