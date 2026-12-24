@@ -17,10 +17,6 @@ inputs:
   head-sha:
     description: The pull request's head commit, from the event payload. Empty on a push.
     required: true
-  before-sha:
-    description: On a push, the commit the branch was at before it.
-    required: false
-    default: ""
 
 runs:
   using: composite
@@ -66,24 +62,26 @@ runs:
     # would show there. The played halves made this job 6.6 minutes at the
     # median on a push and 4.0 on a pull request (2026-12-24, 28 and 39
     # runs), and 395 s of one push went on the page that is set aside. A
-    # sample still finds such a dependency, some eight times a day. Without
-    # a commit to compare with there is no list and everything is played.
+    # sample still finds such a dependency, a few times a day. The list is
+    # of what changed since the last commit of `main` whose gate passed (the
+    # push before this one may have had no run). Without such a commit there
+    # is no list and everything is played.
     #
     # Under a name of its own, which only the two played pages read: the
     # other tests that ask what a pull request changes promise that `main`
-    # answers on every push (`beta/changed_paths.py`).
+    # answers in every run (`beta/changed_paths.py`).
     - name: Note what this push changes
       if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')
       env:
-        BEFORE_SHA: ${{ inputs.before-sha }}
+        GH_TOKEN: ${{ github.token }}
       shell: bash
       run: |
-        if ! [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$BEFORE_SHA" =~ ^0+$ ]] \
-          || ! git fetch --no-tags --depth=1 origin "$BEFORE_SHA"; then
+        green="$(python3 tools/ci_last_green_main.py)"
+        if [ -z "$green" ] || ! git fetch --no-tags --depth=1 origin "$green"; then
           echo "no commit to compare with: every page is played"
           exit 0
         fi
-        git diff --no-renames --name-only "$BEFORE_SHA" HEAD > "$RUNNER_TEMP/pushed-paths"
+        git diff --no-renames --name-only "$green" HEAD > "$RUNNER_TEMP/pushed-paths"
         echo "CIVVIS_PUSHED_PATHS=$RUNNER_TEMP/pushed-paths" >> "$GITHUB_ENV"
         echo "$(wc -l < "$RUNNER_TEMP/pushed-paths") changed paths"
     # The publish pipeline's own tests. #1289 moved the viewer's script to

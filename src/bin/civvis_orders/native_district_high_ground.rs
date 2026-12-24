@@ -1,4 +1,4 @@
-//! Honor equally productive dry native district sites before orders go to the host.
+//! Honor dry native district sites about as good before orders go to the host.
 
 use super::*;
 
@@ -23,7 +23,7 @@ pub(super) fn retarget(
             continue;
         }
         let district_types = variants.get_or_insert_with(|| {
-            ["holy_site", "theater_square", "industrial_zone"].map(|family| {
+            civvis::ai::AdvancedAi::HIGH_GROUND_FAMILIES.map(|family| {
                 let district = g.civ_district_variant(0, family);
                 (civ6_district_type(&district), district)
             })
