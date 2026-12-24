@@ -12,6 +12,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS.ai</title>
+<link rel="preconnect" href="https://i.ytimg.com" crossorigin>
 <meta name="description" content="An open source Civilization VI Simulator for fixing the Civ AI (fan project, open source, free).">
 <link rel="canonical" href="https://civvis.ai/home/">
 <!-- What a shared link shows, and a search engine: neither runs a script. -->
@@ -1586,6 +1587,7 @@
         if (seen && !lent) seen.unobserve(tile);
         const player = document.createElement("iframe");
         player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start + "&enablejsapi=1" : "");
+        if (muted && !start && !small) player.src += "&enablejsapi=1";
         if (start) keepStart(player, Number(start));
         player.title = title;
         player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
@@ -1617,6 +1619,32 @@
       });
       if (seen) { starts.set(tile, play); seen.observe(tile); }
     }
+  })();
+  </script>
+  <script>
+  // On desktop, muted autoplay YouTube iframes stay mounted after entering
+  // view, so pause/resume them via postMessage when scrolled off-screen or
+  // when the tab is hidden to avoid background video decoding CPU.
+  (() => {
+    const small = navigator.deviceMemory <= 4 || !!(navigator.connection && navigator.connection.saveData);
+    if (small || !("IntersectionObserver" in window)) return;
+    const PLAYER = "https://www.youtube-nocookie.com";
+    const visible = new WeakMap();
+    const sync = (tile) => {
+      const iframe = tile.querySelector('iframe[src*="mute=1"][src*="enablejsapi=1"]');
+      if (!iframe || !iframe.contentWindow) return;
+      const func = !document.hidden && visible.get(tile) ? "playVideo" : "pauseVideo";
+      iframe.contentWindow.postMessage(JSON.stringify({ event: "command", func, args: [] }), PLAYER);
+    };
+    const tiles = [...document.querySelectorAll(".watch-tile")];
+    const watch = new IntersectionObserver((entries) => {
+      for (const entry of entries) {
+        visible.set(entry.target, entry.isIntersecting);
+        sync(entry.target);
+      }
+    }, { threshold: 0 });
+    for (const tile of tiles) watch.observe(tile);
+    document.addEventListener("visibilitychange", () => { for (const tile of tiles) sync(tile); });
   })();
   </script>
 

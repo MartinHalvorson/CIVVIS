@@ -1796,7 +1796,7 @@ def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
     return pathlib.Path(cache_dir) / f"research_record_{h}.json"
 
 
-def research(source: pathlib.Path) -> dict | None:
+def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
     cache_path = _research_cache_path(source)
     if cache_path and cache_path.is_file():
@@ -1827,10 +1827,11 @@ def research(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
         out["self_play_rules"] = out["culture_turn"] = None
-    # Why nine in ten that allow the Diplomatic victory end by it: the trial
-    # Civ AI Interpretability tells of, once a day drawn is from after it.
-    drawn = [day for _, days in out["self_play_rules"] or [] for day, *_ in days]
-    out["congress_votes"] = interpretability_page.votes(source, max(drawn)) if drawn else None
+    # Why nine in ten that allow the Diplomatic victory ended by it from
+    # 2026-12-15: the trial Civ AI Interpretability tells of, and the first day
+    # drawn whose games no longer do.
+    drawn = dict(out["self_play_rules"] or []).get("none") or []
+    out["congress_votes"] = interpretability_page.votes(source, [(day, dict(zip(VICTORIES, won))) for day, *won in drawn])
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
@@ -1861,12 +1862,13 @@ def research(source: pathlib.Path) -> dict | None:
     # opening from the snapshot, from its run's summary for a game the
     # snapshot does not hold (a game played since the harness began writing
     # it the way the reader reads now), and off its log for the few neither
-    # holds.
+    # holds. Skip when the caller's target page has no build-order tree slot.
     out["build_orders"] = None
-    try:
-        out["build_orders"] = build_orders_record(source, rows)
-    except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
-        print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
+    if include_build_orders or not (out["self_play"] or out["levels"] or out["tournament_rates"]):
+        try:
+            out["build_orders"] = build_orders_record(source, rows)
+        except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
+            print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
         result = None
     else:
@@ -2281,17 +2283,19 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
         return 0
+    needs_builds = BUILD_TREE in text
     cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
     data = None
     if cache_dir:
-        cache_path = pathlib.Path(cache_dir) / "research_page.json"
+        cache_name = "research_page_with_builds.json" if needs_builds else "research_page.json"
+        cache_path = pathlib.Path(cache_dir) / cache_name
         if cache_path.is_file():
             try:
                 data = json.loads(cache_path.read_text(encoding="utf-8"))
             except (OSError, ValueError):
                 pass
         if data is None:
-            data = research(pathlib.Path(argv[1]))
+            data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
             try:
                 cache_path.parent.mkdir(parents=True, exist_ok=True)
                 tmp = cache_path.with_suffix(".tmp")
@@ -2300,7 +2304,7 @@ def main(argv: list[str]) -> int:
             except OSError:
                 pass
     else:
-        data = research(pathlib.Path(argv[1]))
+        data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

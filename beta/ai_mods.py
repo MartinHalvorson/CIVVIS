@@ -33,13 +33,13 @@ OWN_BUILDS = (OWN, "civvis-ai-fix-trial")
 #: Its games against Civilization VI's own AI on one map, build by build,
 #: oldest first: the games, and those an opponent playing the mod won. An
 #: opponent on Firaxis's AI won the rest. No ledger holds these games
-#: (`tools/civ6_ai_fix_bench.py` plays them); the figures are those of
-#: "Mixed opponents against the original AI" and "Version 4 comparison" in
-#: `docs/CIV6_WORKSHOP.md`. Add a build here when its series is written there.
-SIDE_BY_SIDE = {"to": "2026-12-23", "builds": [
+#: (`tools/civ6_ai_fix_bench.py` plays them). The comparisons are recorded
+#: in `docs/CIV6_WORKSHOP.md`. Add a build here when its series is written there.
+SIDE_BY_SIDE = {"to": "2026-12-24", "builds": [
     {"build": "Version 4", "games": 20, "won": 10},
     {"build": "Development build", "games": 20, "won": 16},
     {"build": "Version 6", "games": 6, "won": 6},
+    {"build": "Version 7", "games": 6, "won": 6},
 ]}
 
 #: The fewest games on either side of a measure for a gap to be told.

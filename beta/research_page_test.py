@@ -1375,6 +1375,40 @@ class SelfPlayRules(unittest.TestCase):
                 self.assertEqual(said, "With every victory allowed, 90% now end in a Diplomatic victory; on Dec 1 it was 40%." + told + " With Diplomatic off, 80% end in Science.")
                 self.assertEqual(marks, [[True, True] if told else None, None])
 
+    def test_the_days_the_votes_moved_are_closed_by_a_second_line(self):
+        """Since 2026-12-24 self-play's votes stay where they are cast, and
+        the page would have gone on saying that every seat moves them."""
+        day = lambda date, science, diplomatic: [date, science, 0, diplomatic, 0, 0, 0]
+        held = [day("2026-12-01", 60, 40), day("2026-12-15", 20, 80), day("2026-12-24", 0, 100), day("2026-12-25", 65, 35), day("2026-12-26", 70, 30)]
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {}, "self_play": {"name": "CIVVIS self-play", "windows": {"7": {
+            "games": 100, "from": "2026-12-26", "to": "2026-12-26", "victories": {
+                v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}}}
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            for days, told, count in (
+                    (held, " Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory.", 2),
+                    (held[2:], " Until Dec 25, the dashed line, every seat moved its World Congress votes to the winning side, and 100% ended in a Diplomatic victory.", 1),
+                    (held[3:], "", 0)):
+                page.write_text(research_page.fill(PAGE, {**record, "self_play_rules": [["none", days], ["diplomatic", [day("2026-12-26", 100, 0)]]],
+                                                          "congress_votes": {"since": "2026-12-15", "until": "2026-12-25", "moving": [140, 160], "still": [53, 160]}}), encoding="utf-8")
+                opened(dev, f"{page.as_uri()}?{count}", 1280)
+                says, marks = json.loads(dev.evaluate("""JSON.stringify([document.getElementById("res-say-rules").textContent,
+                    [...document.querySelectorAll("#res-rules > div")].map((box) => box.querySelectorAll(".res-since").length)])"""))
+                self.assertIn(told + " With Diplomatic off, 100% end in Science.", says)
+                self.assertEqual("World Congress" in says, bool(told), says)
+                self.assertEqual(marks, [count, 0])
+                if count == 2:
+                    self.assertTrue(says.startswith("With every victory allowed, 70% now end in a Science victory"), says)
+
+    def test_the_first_day_the_votes_stay_put_is_read_off_the_batches(self):
+        ends = lambda diplomatic: {"none": {"diplomatic": diplomatic, "science": 100 - diplomatic}, "diplomatic": {"science": 100}}
+        found = [self.report(date, dealt=ends(n)) for date, n in (("2026-12-20", 90), ("2026-12-24", 88), ("2026-12-25", 34))]
+        for reports, until in ((found[:2], None), (found, "2026-12-25")):
+            with mock.patch.object(research_page.self_play_page, "reports", return_value=reports):
+                told = research_page.research(BETA.parent)["congress_votes"]
+            self.assertEqual((told["since"], told.get("until")), ("2026-12-15", until))
+
     def test_the_turn_to_culture_is_counted_from_the_batches_of_the_week_before_and_since(self):
         dealt = lambda culture: {"none": {"diplomatic": 9, "culture": 1}, "diplomatic": {"science": 10 - culture, "culture": culture}}
         began = interpretability_page.CULTURE_SINCE

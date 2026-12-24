@@ -65,6 +65,9 @@ const ZOC_U_EXERTS: u8 = 4;
 const ZOC_U_IGNORES: u8 = 8;
 const ZOC_U_PASSENGER: u8 = 16;
 const ZOC_U_ESCORT_MOBILITY: u8 = 32;
+/// Entering a zone of control takes the unit's remaining Movement as well as
+/// its next step. See [`Game::stop_unit_by_zoc`].
+const ZOC_U_SPENT: u8 = 64;
 
 pub(crate) struct ZocTables {
     id: u64,
@@ -110,7 +113,10 @@ impl ZocTables {
                 f |= ZOC_U_IGNORES;
             }
             if matches!(spec.class.as_str(), "civilian" | "support") {
-                f |= ZOC_U_PASSENGER;
+                f |= ZOC_U_PASSENGER | ZOC_U_SPENT;
+            }
+            if spec.class == "religious" && !Game::starts_theological_combat(name) {
+                f |= ZOC_U_SPENT;
             }
             if !spec.effects.is_empty()
                 && spec.effects.get_name(names.escort_mobility).unwrap_or(0.0) > 0.0
@@ -587,6 +593,13 @@ impl Game {
             .is_some_and(|peer| self.in_enemy_zoc_at_with(peer, index, tables, names))
     }
 
+    /// A unit that can open a fight keeps the Movement it has left, so it may
+    /// still strike from where the zone stopped it. A unit that cannot has none
+    /// left: civilians, support units, and the religious units that may not
+    /// start theological combat. In 28 live games a Missionary stepping beside
+    /// a rival faith's spreader read 0 Movement on arrival 428 times of 443,
+    /// where an Apostle or Inquisitor kept its own 168 times of 180, and the
+    /// host then refused the Missionary's Spread for want of Movement.
     pub(super) fn stop_unit_by_zoc(&mut self, uid: u32) {
         let Some(unit) = self.units.get(&uid) else {
             return;
@@ -596,7 +609,7 @@ impl Game {
             .get(unit.kind.id() as usize)
             .copied()
             .unwrap_or(0)
-            & ZOC_U_PASSENGER)
+            & ZOC_U_SPENT)
             != 0;
         self.units.update_in_place(&uid, |unit| {
             unit.zoc_stopped = true;

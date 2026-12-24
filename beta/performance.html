@@ -7,7 +7,7 @@
 <link rel="expect" href="#intro-read" blocking="render">
 <script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
 <title>CIVVIS Performance · CIVVIS.ai</title>
-<meta name="description" content="How fast the CIVVIS simulator plays: how many times faster than a game played by hand, the fastest complete game on video, how long a self-play game takes at the 1st, 10th, 50th, 90th and 99th percentile, and game time batch by batch.">
+<meta name="description" content="How fast the CIVVIS simulator plays: speedup over real Civilization VI, headless latency and every-core throughput, self-play game times across percentiles, and speed improvements over time.">
 <link rel="canonical" href="https://civvis.ai/charts/civvis-performance/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
@@ -1454,7 +1454,7 @@
                 <span class="speed-label">
                   <b class="speed-name">Hyperscale</b>
                   <small class="speed-what">Many machines past our own, playing at once, from where the hardware scale-up ends.</small>
-                  <span class="speed-read"><b>Many OOMs</b></span>
+                  <span class="speed-read"><b title="Many orders of magnitude">Many OOMs</b></span>
                 </span>
               </li>
               <li class="speed-stop speed-finish" data-goal="million">
@@ -1940,7 +1940,7 @@
       for (const [k, v] of Object.entries(attrs || {})) node.setAttribute(k, v);
       return node;
     };
-    const fmt = (n) => Number(n).toLocaleString("en-US");
+    const fmt = (n) => Number.isSafeInteger(n = Number(n)) ? String(n).replace(/\B(?=(?:\d{3})+$)/g, ",") : n.toLocaleString("en-US");
     // A time in seconds, the unit the five percentiles are compared in: a
     // tenth under 100 seconds, whole seconds from there.
     const secs = (x) => (x < 99.95 ? Number(x).toFixed(1) : fmt(Math.round(x))) + " s";
@@ -3291,7 +3291,12 @@
         // And how far one game has come since it was first timed.
         const behind = bare.behind && bare.behind.times ? bare.behind : null, said = document.getElementById("perf-headless-behind");
         const first = bare.first && bare.first.times ? bare.first : null, now = standard.latency.sequential;
-        if (first && now) said.append(el("b", "perf-says", "The median " + text(standard.name) + " game is " + text(first.times) + " as fast as on " + day(first.taken) + (first.a_turn ? ", a turn " + text(first.a_turn) : "") + "."), " It took " + lap(first.median) + " then and " + lap(now.median) + " on " + day(now.taken) + ". ");
+        if (first && now) {
+          const hwNote = first.machine && now.machine && first.machine !== now.machine
+            ? " (" + text(first.machine) + " then, " + text(now.machine) + " now)"
+            : "";
+          said.append(el("b", "perf-says", "The median " + text(standard.name) + " game is " + text(first.times) + " as fast as on " + day(first.taken) + (first.a_turn ? ", a turn " + text(first.a_turn) : "") + "."), " It took " + lap(first.median) + " then and " + lap(now.median) + " on " + day(now.taken) + hwNote + ". ");
+        }
         if (behind) said.append("Last timed " + day(behind.taken) + ". Throughput is up " + text(behind.times) + " since, so a game today should be faster than this.");
         said.hidden = !behind && !(first && now);
         document.getElementById("perf-headless-latency").hidden = false;
@@ -3350,7 +3355,7 @@
       const boxes = (cells) => [...new Set(cells.filter((c) => c && c.machine).map((c) => text(c.machine)))].join(" and one ");
       const alone = boxes(laps.map((l) => l.cell)), crowd = boxes(rates.map((r) => r.run));
       document.getElementById("perf-headless-note").textContent = (alone && crowd && alone !== crowd ? "Latency was timed on one " + alone + ", throughput on one " + crowd + ". " : alone || crowd ? "Run on one " + (alone || crowd) + ". " : "")
-        + "A latency is its game’s newest run and a throughput its game’s record, each with its day and build in the table. The fastest latency is of every run.";
+        + "A latency is its game’s newest run and a throughput its game’s record, each with its day and build in the table. The fastest latency is the quickest of those newest runs.";
       document.getElementById("perf-headless").hidden = false;
     }
 
