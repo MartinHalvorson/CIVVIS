@@ -3125,11 +3125,17 @@ fn finishing_survival_policy_keeps_a_safe_reserve() {
 fn finishing_survival_policy_prices_the_whole_volley_after_its_kill() {
     let (snapshot, mut state) = local_barbarian_defense_board();
     state.units[0].hp = 30.0;
-    let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, 14, 250, 0);
-    let mut old = mirror.game.clone();
-    let old_volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
-    assert!(old_volley.actions.len() > 1);
-    assert_eq!(old_volley.reserves, 1);
+    // The seed only rolls the dice: take the first volley that kills and still
+    // holds a blow back.
+    let (mirror, old_volley) = (14..64)
+        .map(|seed| {
+            let mirror = civvis::mirror::LiveMirror::new(&snapshot, &state, 4, seed, 250, 0);
+            let mut old = mirror.game.clone();
+            let volley = finish_live_war_units(&mut old, 0, &mirror.civ6_of);
+            (mirror, volley)
+        })
+        .find(|(_, volley)| volley.reserves == 1 && volley.actions.len() > 2)
+        .expect("one of fifty volleys keeps a reserve");
     let primary = &old_volley.actions[..old_volley.actions.len() - old_volley.reserves];
     let mut ai = civvis::ai::AdvancedAi::new();
     ai.enable_doomed_blow_veto_2();

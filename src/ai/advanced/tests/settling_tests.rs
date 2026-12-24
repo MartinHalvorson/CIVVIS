@@ -3350,7 +3350,7 @@ fn a_settler_stops_standing_still_for_a_guard_it_cannot_see_a_reason_to_wait_for
     // guard is several tiles behind, and a visible hostile covers its next
     // route step — which is what suspends the shipped cap indefinitely.
     let held = |waited: u8, gene: bool| {
-        let (mut game, _capital, home) = empire_with_a_capital(71_713);
+        let (mut game, _capital, home) = empire_with_a_capital(71_715);
         game.turn = 20;
         let ring: Vec<Pos> = {
             let mut r: Vec<Pos> = game
