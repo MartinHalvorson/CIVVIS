@@ -167,6 +167,29 @@ class TheLeaders(unittest.TestCase):
         self.assertEqual(rival_attacks.leaders(games[:49], self.ROSTER)["rows"], [])
         self.assertIsNone(rival_attacks.leaders([{**game, "rows": [[*row[:6], None] for row in game["rows"]]} for game in games], self.ROSTER))
 
+    def test_a_win_is_the_winner_s_and_a_game_each_rival_s(self):
+        seats = ["LEADER_LAURIER", "LEADER_TRAJAN"]
+        game = lambda winner, ended=1, won=False, seats=seats: {"won": won, "seats": seats, "ended": ended, "winner": winner}  # noqa: E731
+        games = [game("LEADER_LAURIER")] * 24 + [game("LEADER_LAURIER", 6)] * 6 + [game("LEADER_TRAJAN", 2)] * 3 + [game(None, 3, won=True)] * 27
+        # Not counted: no victory ended it, a rival won that nobody named, and
+        # nobody said who sat there.
+        games += [game(None, 0)] * 9 + [game(None)] * 9 + [game(None, 1, True, [])] * 9
+        # Too few games to be told, which the average still counts.
+        games += [game("LEADER_HARDRADA", 5, seats=["LEADER_HARDRADA"])] * 30
+        told = rival_attacks.winners(games, self.ROSTER, 6)
+        self.assertEqual((told["games"], told["met"], told["all"], told["fewest"]), (90, 3, 42.0, 50))
+        self.assertEqual(told["kinds"], [24, 3, 0, 0, 30, 6])
+        self.assertEqual([[row[0], row[2], row[3][0], row[4], row[5]] for row in told["rows"]], [
+            ["Canada", 60, 50.0, [24, 0, 0, 0, 0, 6], 0], ["Rome (Trajan)", 60, 5.0, [0, 3, 0, 0, 0, 0], 1]])
+        self.assertAlmostEqual(told["rows"][1][3][2], 13.7, delta=0.1)
+        self.assertEqual(rival_attacks.winners(games[:40], self.ROSTER, 6)["rows"], [])
+        self.assertIsNone(rival_attacks.winners([game(None, 1, True, [])], self.ROSTER, 6))
+        # Ours alone: nobody else has a win to show.
+        self.assertEqual(rival_attacks.winners([game(None, 3, won=True)] * 60, self.ROSTER, 6)["kinds"], [0] * 6)
+
+    def test_who_sat_there_is_what_any_run_says(self):
+        self.assertEqual(rival_attacks.seated([reading([], p1="GORGO"), None, {}, reading([], p1="KUPE", p4="KUPE")]), {"1": "GORGO", "4": "KUPE"})
+
     def test_every_leader_of_the_snapshot_has_a_name(self):
         source = pathlib.Path(__file__).resolve().parent.parent
         names = json.loads((source / civs_page.RIVAL_TURNS).read_text(encoding="utf-8"))["leaders"]
@@ -181,21 +204,25 @@ class TheLedger(unittest.TestCase):
     def test_a_game_is_read_off_its_summaries_or_the_snapshot(self):
         games = [("both", ("a", "a-cont1"), True, "2026-12-20", 8), ("half", ("b", "b-cont1"), True, "2026-12-19", 8), ("old", ("c",), False, "2026-12-01", 8),
                  ("nowhere", ("d",), False, "2026-12-02", 8), ("easy", ("e",), False, "2026-12-02", 7)]
+        rows = [{"tag": "a-cont1", "game": "both", "outcome": "win", "victory": "VICTORY_CULTURE"}, {"tag": "c", "game": "old", "outcome": "rival_victory", "victory": "VICTORY_SCORE"}]
+        beaten = {"kind": "victory", "won": False, "team": 2}
         said = {"a": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]], p1="KUPE"), "a-cont1": reading([[80, 1, "neutral", 1, 2, 3, 0, 0]]), "b": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]]), "e": reading([])}
         state = rival_attacks.STATES.index
         with tempfile.TemporaryDirectory() as scratch:
             root = pathlib.Path(scratch)
             (root / civs_page.RIVAL_TURNS).parent.mkdir(parents=True)
-            (root / civs_page.RIVAL_TURNS).write_text(json.dumps({"leaders": ["GORGO"], "games": [["half", [[40, 4, 1, 2, 3, 1, 0]]], ["old", [[60, 4, 1, 2, 3, 1, -1]]]]}), encoding="utf-8")
+            (root / civs_page.RIVAL_TURNS).write_text(json.dumps({"leaders": ["GORGO"], "games": [["half", [[40, 4, 1, 2, 3, 1, 0]]], ["old", [[60, 4, 1, 2, 3, 1, -1]], [-1, -1, 0]]]}), encoding="utf-8")
             with mock.patch.object(civs_page, "finished_games", return_value=games), \
-                    mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, ask: {tag: ask({"rival_turns": said.get(tag)}) for tag in tags}):
-                read = civs_page.rival_games(root, [])
+                    mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, ask: {tag: ask({"rival_turns": said.get(tag), "outcome": beaten}) for tag in tags if tag != "d"}):
+                read = civs_page.rival_games(root, rows)
                 with contextlib.redirect_stderr(io.StringIO()) as told:
-                    bare = civs_page.rival_games(root / "none", [])
+                    bare = civs_page.rival_games(root / "none", rows)
         self.assertEqual(read, [
-            {"day": "2026-12-20", "won": True, "rows": [[20, state("neutral"), 1, 2, 3, 0, "KUPE"], [80, state("neutral"), 1, 2, 3, 0, "KUPE"]]},
+            {"day": "2026-12-20", "won": True, "rows": [[20, state("neutral"), 1, 2, 3, 0, "KUPE"], [80, state("neutral"), 1, 2, 3, 0, "KUPE"]], "seats": ["KUPE"], "ended": 2, "winner": None},
             # Its second run's summary does not say: the snapshot is whole.
-            {"day": "2026-12-19", "won": True, "rows": [[40, 4, 1, 2, 3, 1, "GORGO"]]}, {"day": "2026-12-01", "won": False, "rows": [[60, 4, 1, 2, 3, 1, None]]}])
+            {"day": "2026-12-19", "won": True, "rows": [[40, 4, 1, 2, 3, 1, "GORGO"]], "seats": [], "ended": 0, "winner": None},
+            # Lost on Score to the player of the winning team.
+            {"day": "2026-12-01", "won": False, "rows": [[60, 4, 1, 2, 3, 1, None]], "seats": ["GORGO"], "ended": 6, "winner": "GORGO"}])
         self.assertEqual([game["day"] for game in bare], ["2026-12-20"])
         self.assertIn("civs_page: no snapshot of rivals' attacks", told.getvalue())
 
@@ -203,7 +230,7 @@ class TheLedger(unittest.TestCase):
         games = [("held", ("h",), True, "2026-12-01", 8), ("new", ("n", "n-cont1"), True, "2026-12-02", 8), ("lost", ("l",), True, "2026-12-03", 8), ("told", ("t",), True, "2026-12-04", 8), ("nameless", ("m",), True, "2026-12-05", 8)]
         bare = reading([[20, 1, "neutral", 1, 2, 3, 0, 0]])
         del bare["leaders"]
-        logs = {"m": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]], p1="AMBIORIX"), "n": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]], p1="KUPE"), "n-cont1": reading([[20, 1, "neutral", 1, 2, 3, 29, 0]])}
+        logs = {"m": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]], p1="AMBIORIX"), "n": reading([[20, 1, "neutral", 1, 2, 3, 0, 0]], p1="KUPE"), "n-cont1": reading([[20, 1, "neutral", 1, 2, 3, 29, 0]], p3="PERICLES")}
 
         class Here:
             """Reads in this process, where the mocks are."""
@@ -216,13 +243,14 @@ class TheLedger(unittest.TestCase):
                 mock.patch.object(civs_page.research_page, "summaries", side_effect=lambda source, tags, ask: {tag: ask({"rival_turns": reading([]) if tag == "t" else bare if tag == "m" else None}) for tag in tags}), \
                 mock.patch("concurrent.futures.ProcessPoolExecutor", Here):
             asked = []
-            data = civs_page.rival_snapshot(pathlib.Path("."), {"leaders": ["GORGO"], "games": [["held", [[20, 4, 1, 2, 3, 0, 0]]]]}, lambda source, tag: asked.append(tag) or logs.get(tag))
+            data = civs_page.rival_snapshot(pathlib.Path("."), {"leaders": ["GORGO"], "games": [["held", [[20, 4, 1, 2, 3, 0, 0]], [-1, 0]]]}, lambda source, tag: asked.append(tag) or logs.get(tag))
         self.assertEqual(asked, ["l", "m", "n", "n-cont1"])
         neutral = rival_attacks.STATES.index("neutral")
-        self.assertEqual(data["leaders"], ["AMBIORIX", "GORGO", "KUPE"])
-        self.assertEqual(data["games"], [["held", [[20, 4, 1, 2, 3, 0, 1]]], ["nameless", [[20, neutral, 1, 2, 3, 0, 0]]], ["new", [[20, neutral, 1, 2, 3, 1, 2]]]])
+        self.assertEqual(data["leaders"], ["AMBIORIX", "GORGO", "KUPE", "PERICLES"])
+        self.assertEqual(data["games"], [["held", [[20, 4, 1, 2, 3, 0, 1]], [-1, 1]], ["nameless", [[20, neutral, 1, 2, 3, 0, 0]], [-1, 0]], ["new", [[20, neutral, 1, 2, 3, 1, 2]], [-1, 2, -1, 3]]])
         # What it holds is what a page then reads.
         self.assertEqual(civs_page.rival_rows(data)["held"], [[20, 4, 1, 2, 3, 0, "GORGO"]])
+        self.assertEqual(civs_page.rival_seats(data), {"held": {"1": "GORGO"}, "nameless": {"1": "AMBIORIX"}, "new": {"1": "KUPE", "3": "PERICLES"}})
         self.assertEqual(json.loads(civs_page.written_marks(data)), data)
 
     def test_the_publish_keeps_what_the_ladder_writes(self):

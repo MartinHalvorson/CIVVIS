@@ -51,7 +51,7 @@ GROUPS = [
     ("insights", "insights-data", "insights_page", "insights.html", None, "AI Insights",
      ["ins-speed"]),
     ("civs", "civ-data", "civs_page", "civs.html", "civ-analytics", "Civ Analytics",
-     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
+     ["civ-carried", "civ-science", "civ-wide", "civ-attacks", "civ-leaders", "civ-beat", "civ-mods", "civ-fix", "civ-culture", "civ-victories", "civ-marks", "civ-spent", "civ-gap", "civ-statue", "civ-faith", "civ-space", "civ-makeup", "civ-research", "civ-army", "civ-raids", "civ-volume", "civ-ends", "civ-cities", "civ-road", "civ-districts", "civ-screens"]),
     ("research", "research-data", "research_page", "research.html", "win-analytics", "Win Analytics",
      ["res-each", "res-table", "elo-levels"]),
     ("perf", "performance-data", "performance_page", "performance.html", "civvis-performance", "CIVVIS Performance",
@@ -1213,6 +1213,60 @@ class LikeWithLike(InChrome):
         self.assertEqual(drawn({**known, "rows": [[*r[:5], [0, 0]] for r in known["rows"]]})["says"], "No leader is clear of the average yet.")
         few = drawn({**known, "rows": []})
         self.assertEqual((few["shown"], few["says"], few["dots"]), (True, "No leader has been met in 50 games yet.", []))
+        self.assertFalse(drawn(None)["shown"])
+
+    def test_the_leaders_that_win_are_ranked_by_how_often_and_how(self):
+        def drawn(beat, width=1280):
+            page = pathlib.Path(tempfile.mkdtemp(prefix="civvis-beat-")) / "index.html"
+            self.addCleanup(shutil.rmtree, page.parent, ignore_errors=True)
+            text = json.dumps({**self.record(), "rival_winners": beat})
+            page.write_text(re.sub(r'(<script type="application/json" id="civ-data">).*?(</script>)', lambda m: m[1] + text + m[2], PAGE, count=1, flags=re.S), encoding="utf-8")
+            dev = pages_draw_test.browser(self)
+            pages_draw_test.opened(dev, page.as_uri(), width)
+            return dev.evaluate("""(() => { const box = document.getElementById("civ-beat"), at = (n) => n.getBoundingClientRect();
+              return { shown: !box.hidden, says: document.getElementById("civ-beat-says").textContent, key: document.getElementById("civ-beat-key").textContent,
+                lots: [...box.querySelectorAll(".beat-lot")].map((n) => n.textContent), over: document.getElementById("civ-beat-over").textContent,
+                rows: [...box.querySelectorAll(".beat-row")].map((row) => { const track = row.querySelector(".beat-track"), t = at(track), of = (n) => [(at(n).left - t.left) / t.width, at(n).width / t.width];
+                  return { name: row.firstChild.textContent, value: row.querySelector("b").textContent, tip: track.getAttribute("aria-label"),
+                    bars: [...track.querySelectorAll("i:not(.beat-range)")].map((n) => [n.style.getPropertyValue("--ink"), ...of(n)]), range: of(track.querySelector(".beat-range")), all: of(track.querySelector(".beat-all"))[0],
+                    clash: at(row.firstChild).right > at(row.querySelector("b")).left && at(row.firstChild).bottom > at(row.querySelector("b")).top + 1 && at(row.firstChild).top < at(row.querySelector("b")).bottom - 1 }; }),
+                table: (() => { const fold = box.querySelector("details"); fold.open = true; return [...box.querySelectorAll("table tr")].map((tr) => [...tr.children].map((td) => td.textContent)); })(),
+                past: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()""")
+        row = lambda i, rate, how, clear=0: ["Civ " + str(i), "Civ " + str(i) + ", Leader", 100, [rate, max(0, rate - 5), rate + 10], how, clear]  # noqa: E731
+        beat = {"all": 18.0, "fewest": 50, "met": 77, "games": 1505, "kinds": [90, 6, 0, 0, 0, 4], "rows": [
+            row(0, 40.0, [30, 6, 0, 0, 0, 4], 1), *(row(i, 30.0 - i, [30 - i, 0, 0, 0, 0, 0]) for i in range(1, 18)), row(18, 0.0, [0] * 6, 1)]}
+        seen = drawn(beat)
+        self.assertTrue(seen["shown"])
+        self.assertEqual(seen["says"], "Civ 0 won 40% of its games, Civ 18 none. Rivals win mostly by Science.")
+        self.assertEqual(seen["key"], "Science90%Culture6.0%Score4.0%")
+        self.assertEqual(seen["lots"], ["Win most", "Win least"])
+        self.assertEqual([one["name"] for one in seen["rows"]], ["Civ " + str(i) for i in (*range(10), *range(14, 19))])
+        # The bar is the share it won, cut by how, on one scale for them all.
+        first = seen["rows"][0]
+        self.assertEqual([ink for ink, _, _ in first["bars"]], ["var(--v-science)", "var(--v-culture)", "var(--v-score)"])
+        for (_, start, wide), (at, long) in zip(first["bars"], ((0, 30), (30, 6), (36, 4))):
+            self.assertAlmostEqual(start, at / 50, delta=0.004)
+            self.assertAlmostEqual(wide, long / 50, delta=0.004)
+        for one, asked in zip(seen["rows"], [beat["rows"][i] for i in (*range(10), *range(14, 19))]):
+            rate, low, high = asked[3]
+            self.assertAlmostEqual(sum(wide for _, _, wide in one["bars"]), rate / 50, delta=0.006)
+            self.assertAlmostEqual(one["range"][0], low / 50, delta=0.004)
+            self.assertAlmostEqual(one["range"][1], (high - low) / 50, delta=0.004)
+            self.assertAlmostEqual(one["all"], 18 / 50, delta=0.004)
+        self.assertEqual(first["tip"], "Civ 0, Leader: won 40% (35% to 50%) of 100 games: 30 by Science, 6 by Culture, 4 by Score.")
+        self.assertEqual((first["value"], seen["rows"][-1]["value"]), ("40% of 100", "0% of 100"))
+        self.assertEqual(seen["table"][0], ["Leader", "Games", "Won", "95% range", "Science", "Culture", "Score"])
+        self.assertEqual(len(seen["table"]), 20)
+        self.assertEqual(seen["table"][1], ["Civ 0, Leader \u2605", "100", "40%", "35%\u201350%", "30", "6", "4"])
+        self.assertIn("1,505 Deity games that ended in a victory", seen["over"])
+        for width in (390, 320):
+            seen = drawn({**beat, "rows": [["France (Catherine de Medici)", *one[1:]] for one in beat["rows"]]}, width)
+            self.assertLessEqual(seen["past"], 0, width)
+            self.assertFalse(any(one["clash"] for one in seen["rows"]), width)
+        few = drawn({**beat, "rows": beat["rows"][:7]})
+        self.assertEqual((few["lots"], len(few["rows"])), (["Every leader"], 7))
+        none = drawn({**beat, "rows": []})
+        self.assertEqual((none["shown"], none["says"], none["rows"]), (True, "No leader has sat in 50 games yet.", []))
         self.assertFalse(drawn(None)["shown"])
 
     def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):

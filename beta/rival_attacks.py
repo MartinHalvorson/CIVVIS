@@ -5,7 +5,7 @@ CIVVIS had met was to it, and whether it attacked CIVVIS on its own land in
 the twenty turns after (`civ6_ladder.rival_turns`). This counts the attacks by
 how the rival stood with us, how near it was and how our army compared, the
 games won by how many friends we had, and leader by leader the games it
-attacked us in and the games it became a friend.
+attacked us in, the games it became a friend and the games it won.
 
 ⭐ WHY (2026-12-24). A Deity game invaded by turn 75 is won a quarter as often
 as one never invaded, and the page only said that a bigger army had not come
@@ -74,6 +74,12 @@ def merged(readings: list[dict | None]) -> list[list]:
         out.append([turn, STATES.index(state) if state in STATES else -1, round(ours or 0), round(theirs or 0),
                     -1 if tiles is None else tiles, told, leaders.get(str(player))])
     return out
+
+
+def seated(readings: list[dict | None]) -> dict[str, str]:
+    """The leader of each player a game's runs had met by the end, by the
+    player's number."""
+    return {who: leader for reading in reversed(readings) for who, leader in ((reading or {}).get("leaders") or {}).items()}
 
 
 def share(lot: list[tuple[object, int]], fewest: int = FEWEST, z: float = Z) -> list | None:
@@ -192,3 +198,44 @@ def leaders(games: list[dict], roster: dict) -> dict | None:
                      [int(not low <= middle <= high) for (_, _, _, low, high), middle in zip(wide, all_)]])
     rows.sort(key=lambda row: (-row[3][0], row[0]))
     return {"all": all_, "fewest": FEWEST_GAMES, "met": len(lots), "rows": rows}
+
+
+def winners(games: list[dict], roster: dict, endings: int) -> dict | None:
+    """For the page, each leader that sat in `FEWEST_GAMES` games or more:
+    `rows` of its two names (`named`), the games, `[percent, low, high]` of
+    them it won, how many of those by each of the `endings` victories in
+    their order, and whether it is clear of `all`, every leader's percent
+    together, with all those told of compared at once; the most won first.
+    `games` is how many ended in a victory, ours or a rival's, and `kinds` how
+    many of them the rivals won by each. A game CIVVIS was eliminated from
+    went on without a record of who won it, and counts for nobody. `None`
+    where no game says who its rivals were.
+
+    ⭐ WHY (2026-12-24). Rivals won 1,313 of the 1,505 Deity games that ended
+    in a victory, and nothing said which. Kongo's Nzinga Mbande won 48% of
+    69, Babylon 36% of 132 and Kupe of the Māori 1.9% of 158, where one rival
+    in five or six wins by even odds. It is the leader: the 60 met 25 times or
+    more on each side of November 21 won about as often on both (r 0.69)."""
+    lots: dict[str, list] = {}
+    how: dict[str, list[int]] = {}
+    count = 0
+    for place, game in enumerate(games):
+        if not game["ended"] or not game["seats"] or not (game["won"] or game["winner"]):
+            continue
+        count += 1
+        for leader in game["seats"]:
+            lots.setdefault(leader, []).append((place, int(leader == game["winner"])))
+        if game["winner"]:
+            how.setdefault(game["winner"], [0] * endings)[game["ended"] - 1] += 1
+    if not lots:
+        return None
+    told = {leader: lot for leader, lot in lots.items() if len(lot) >= FEWEST_GAMES}
+    all_ = 100 * sum(hit for lot in lots.values() for _, hit in lot) / sum(map(len, lots.values()))
+    bar = statistics.NormalDist().inv_cdf(1 - 0.025 / max(1, len(told)))
+    rows = []
+    for leader, lot in told.items():
+        _, _, _, low, high = share(lot, z=bar)
+        rows.append([*named(leader, roster), len(lot), share(lot)[2:], how.get(leader, [0] * endings), int(not low <= all_ <= high)])
+    rows.sort(key=lambda row: (-row[3][0], row[0]))
+    return {"all": round(all_, 2), "fewest": FEWEST_GAMES, "met": len(lots), "games": count,
+            "kinds": [sum(column) for column in zip(*how.values())] or [0] * endings, "rows": rows}
