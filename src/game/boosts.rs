@@ -861,6 +861,9 @@ impl Game {
         if self.players[pid].dvp >= DIPLOMATIC_VICTORY_POINTS {
             self.set_winner(pid, "diplomatic");
         }
+        if technology && first && node == "pottery" {
+            self.grant_nihithaw_trader(pid);
+        }
     }
 
     pub(super) fn check_boosts(&mut self, pid: usize) {

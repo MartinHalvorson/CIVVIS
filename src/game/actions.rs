@@ -2457,6 +2457,7 @@ impl Game {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
         self.remove_unit(uid);
+        self.grant_nihithaw_trader(pid);
         Ok(())
     }
 
