@@ -4886,8 +4886,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     }
     assert_eq!(
         g.unit_base_max_moves(warrior),
-        7.0,
-        "embarked speed is 2 plus the stock sea and embarked technology bonuses"
+        6.0,
+        "embarked speed is 2 plus the embarked technology bonuses, without Mathematics"
     );
     g.units.get_mut(&warrior).unwrap().moves_left = 7.0;
     assert_eq!(g.unit_step_cost(warrior, coast, land), 3.0);
