@@ -361,7 +361,8 @@ class TheOrderOfThePage(unittest.TestCase):
             margin = 1.96 * (p * (1 - p) / n) ** 0.5
             return margin, (1 if edge > 0 else -1) * max(0.0, abs(edge) - margin)
 
-        self.assertIn("const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);", PAGE)
+        self.assertIn("const n = g + 4, p = (rate * g + 2) / n;", PAGE)
+        self.assertIn("const margin = 1.96 * Math.sqrt(variance);", PAGE)
         self.assertIn("sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin)", PAGE)
         self.assertEqual(edge_of(-0.085, 0.0, 12)[1], 0)
         self.assertLess(edge_of(-0.094, 0.0, 109)[1], 0)
@@ -1903,7 +1904,7 @@ class Drawn(unittest.TestCase):
             self.assertEqual([row[:4] for row in shown], [["#civ-cities100", "Nine cities by turn 100", "+24", "33%"],
                                                          ["#civ-science100", "Half the leader\u2019s science at turn 100", "+37", "\u2014"]])
             self.assertEqual(shown[0][4], "Nine cities by turn 100: won 35% of 80 games; the rest, 6.7% of 120 games."
-                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had it, down from 50%."
+                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had them, down from 50%."
                                           " Week by week: 50%, 33%.")
             # A line where there are weeks to join, and none over one week.
             self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-levers-list path')].map((n) => (n.getAttribute('d').match(/[ML]/g) || []).length)"), [2, 0])

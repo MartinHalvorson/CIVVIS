@@ -1607,6 +1607,13 @@
       };
       const SEAT = 1 / 6; // a self-play seat's par: one in six wins
 
+      // How many standard errors out one of `n` edges must stand to be clear
+      // with all of them compared at once, a twentieth shared among them
+      // (the normal's quantile, Abramowitz and Stegun 26.2.23).
+      const clearOf = (n) => {
+        const t = Math.sqrt(-2 * Math.log(0.025 / n));
+        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
+      };
       // ---- The biggest levers: of the marks the charts below cut in two,
       // the ones whose lead is largest past its 95% margin, at the level the
       // page opens on whatever the filters pick. `has` says whether a game
@@ -1671,7 +1678,8 @@
           return { ...lever, weeks, lead: leadOf(kept, has), now: late.length ? late.filter(has).length / late.length : null,
             change: leadOf(kept, isLate, has, (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[AIM]) };
         }).filter((row) => row.lead);
-        const top = read.filter(({ lead }) => lead.value > lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
+        const bar = clearOf(LEVERS.length) / 1.96;
+        const top = read.filter(({ lead }) => lead.value > bar * lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
         document.getElementById("civ-levers-level").textContent = levelName(lv);
         document.getElementById("civ-levers-games").textContent = "Civilization VI\u2019s AI at " + levelName(lv) + ", " + fmt(rows.length) + " of them";
         document.getElementById("civ-levers-of").textContent = fmt(LEVERS.length);
@@ -1720,7 +1728,7 @@
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
             + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + "."
-            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had it" + moved(row) + ".")
+            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had " + (row.them ? "them" : "it") + moved(row) + ".")
             + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);
           return li;
@@ -1834,7 +1842,7 @@
         };
       };
       const heldWords = (turn) => ({
-        sub: "Win rate by cities held",
+        sub: "Win rate by cities held (games reaching turn " + turn + ")",
         when: ([lo, hi]) => (hi === null ? lo + " or more cities" : hi > lo ? hi + " or fewer cities" : lo + (lo === 1 ? " city" : " cities")) + " at turn " + turn,
         axis: "Cities at turn " + turn,
         name: ([lo, hi]) => (hi === null ? "\u2265" + lo : hi > lo ? "\u2264" + hi : String(lo)),
@@ -1882,7 +1890,7 @@
         cities50: heldWords(50),
         cities100: heldWords(100),
         science100: {
-          sub: "Win rate by share of the best rival\u2019s science",
+          sub: "Win rate by share of the best rival\u2019s science (games reaching turn 100)",
           when: ([lo, hi]) => "Science at turn 100 " + (hi === null ? lo + "% or more" : lo === 0 ? "under " + (hi + 1) + "%" : lo + "\u2013" + hi + "%") + " of the best rival\u2019s",
           axis: "Science at turn 100, share of the best rival\u2019s",
           name: ([lo, hi]) => (hi === null ? "\u2265" + lo + "%" : lo === 0 ? "<" + (hi + 1) + "%" : lo + "\u2013" + hi + "%"),
@@ -2180,8 +2188,14 @@
       // play in, so the margin is of its games, two wins and two losses added
       // (Agresti and Coull), which keeps a card that never won from reading
       // as certain.
-      const edgeOf = (edge, rate, g) => {
-        const n = g + 4, p = (rate * g + 2) / n, margin = 1.96 * Math.sqrt((p * (1 - p)) / n);
+      const edgeOf = (edge, rate, g, parRate = null, poolG = 0) => {
+        const n = g + 4, p = (rate * g + 2) / n;
+        let variance = (p * (1 - p)) / n;
+        if (poolG > 0 && parRate !== null) {
+          const m = poolG + 4, p0 = (parRate * poolG + 2) / m;
+          variance += (p0 * (1 - p0)) / m;
+        }
+        const margin = 1.96 * Math.sqrt(variance);
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
       };
       const cardsChart = () => {
@@ -2211,13 +2225,17 @@
           // The edge: the card's win rate less its par, span by span, over
           // the spans it was in play in, a span weighing as many games as
           // the card had in it.
-          let lifted = 0, weight = 0, won = 0;
-          for (const [sg, sw, par] of spans) {
+          let lifted = 0, weight = 0, won = 0, parSum = 0, poolSum = 0;
+          spans.forEach(([sg, sw, par], s) => {
             lifted += sw - sg * par;
             weight += sg;
             won += sw;
-          }
-          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g) };
+            parSum += sg * par;
+            poolSum += sg * base[s][0];
+          });
+          const parAvg = weight ? parSum / weight : null;
+          const poolG = weight ? poolSum / weight : 0;
+          return { name: String(PT.cards[place] ?? "?"), slot: String((PT.slots || [])[place] || ""), g, w, spans, ...edgeOf(weight ? lifted / weight : 0, weight ? won / weight : 0, g, parAvg, poolG) };
         });
         // Best first by the column picked; a row of few games in it after
         // the rest, and a row of none last.
@@ -2384,13 +2402,6 @@
         const pe = (we + 1) / (ge + 2), pl = (wl + 1) / (gl + 2), edge = (we / ge - pars[0]) - (wl / gl - pars[1]);
         const margin = 1.96 * Math.sqrt((pe * (1 - pe)) / (ge + 2) + (pl * (1 - pl)) / (gl + 2));
         return { edge, margin, sure: Math.sign(edge) * Math.max(0, Math.abs(edge) - margin) };
-      };
-      // How many standard errors out one of `n` edges must stand to be clear
-      // with all of them compared at once, a twentieth shared among them
-      // (the normal's quantile, Abramowitz and Stegun 26.2.23).
-      const clearOf = (n) => {
-        const t = Math.sqrt(-2 * Math.log(0.025 / n));
-        return t - (2.515517 + 0.802853 * t + 0.010328 * t * t) / (1 + 1.432788 * t + 0.189269 * t * t + 0.001308 * t * t * t);
       };
       // A chart's answer: of `told`, each a name and its edge, those that
       // clearly went with more wins or with fewer.
