@@ -163,7 +163,9 @@ class TheLeaders(unittest.TestCase):
         self.assertEqual((told["fewest"], told["met"], told["all"]), (50, 3, [18.75, 31.25]))
         self.assertEqual([[row[0], row[2], row[3][0], row[4][0], row[5]] for row in told["rows"]], [["Rome (Trajan)", 60, 50.0, 0.0, [1, 1]], ["Canada", 60, 0.0, 16.67, [1, 0]]])
         self.assertAlmostEqual(told["rows"][1][3][2], 6.02, delta=0.02)
-        self.assertIsNone(rival_attacks.leaders(games[:49], self.ROSTER))
+        # Too few games of every leader is said; games that name none are not.
+        self.assertEqual(rival_attacks.leaders(games[:49], self.ROSTER)["rows"], [])
+        self.assertIsNone(rival_attacks.leaders([{**game, "rows": [[*row[:6], None] for row in game["rows"]]} for game in games], self.ROSTER))
 
     def test_every_leader_of_the_snapshot_has_a_name(self):
         source = pathlib.Path(__file__).resolve().parent.parent

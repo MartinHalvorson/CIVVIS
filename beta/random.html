@@ -3535,7 +3535,11 @@
     // full name, games, [percent, low, high] attacked, the same befriended,
     // [attacked, befriended] clear of every leader's average]`.
     const known = data.rival_leaders;
-    if (known && known.rows) {
+    if (known && !(known.rows || []).length) {
+      document.getElementById("civ-leaders-says").textContent = "No leader has been met in " + known.fewest + " games yet.";
+      for (const n of document.querySelectorAll("#civ-leaders .who-plot, #civ-leaders details")) n.hidden = true;
+      document.getElementById("civ-leaders").hidden = false;
+    } else if (known) {
       const plot = document.getElementById("civ-leaders-plot"), [foes, pals] = known.all, whole = (v) => Math.round(v) + "%";
       const tens = (v) => 10 * Math.ceil((v + 3) / 10), high = tens(Math.max(...known.rows.map((r) => r[3][0]))), wide = tens(Math.max(...known.rows.map((r) => r[4][0])));
       const x = (v) => 100 * v / wide, y = (v) => 100 * v / high, put = (node, name, v) => { node.style.setProperty(name, v.toFixed(2) + "%"); return node; };

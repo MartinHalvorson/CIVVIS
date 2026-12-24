@@ -1211,6 +1211,8 @@ class LikeWithLike(InChrome):
         alone = drawn({**known, "rows": [r if r[0] == "Canada" else [*r[:5], [0, 0]] for r in known["rows"]]})
         self.assertEqual(alone["says"], "Canada attacked us in none of 128 games.")
         self.assertEqual(drawn({**known, "rows": [[*r[:5], [0, 0]] for r in known["rows"]]})["says"], "No leader is clear of the average yet.")
+        few = drawn({**known, "rows": []})
+        self.assertEqual((few["shown"], few["says"], few["dots"]), (True, "No leader has been met in 50 games yet.", []))
         self.assertFalse(drawn(None)["shown"])
 
     def test_the_ai_mods_are_set_beside_the_game_s_own_ai(self):

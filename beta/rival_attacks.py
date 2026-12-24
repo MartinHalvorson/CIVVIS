@@ -158,7 +158,8 @@ def leaders(games: list[dict], roster: dict) -> dict | None:
     it was a friend at one, the most attacks first; and for each of the two
     whether it is clear of `all`, every leader's percents together, with all
     those told of compared at once. A game counts for a leader where one of
-    its readings says whether it attacked.
+    its readings says whether it attacked. No `rows` where no leader was met so
+    often, and `None` where no game says who its rivals were.
 
     ⭐ WHY (2026-12-24). The chart of which rivals attack said how a rival
     stood and how near it was, and not who it was. Over 1,973 Deity games
@@ -179,11 +180,11 @@ def leaders(games: list[dict], roster: dict) -> dict | None:
                 attacked.append((place, int(any(row[5] == 1 for row in rows))))
                 friend.append((place, int(any(row[1] >= 0 and STATES[row[1]] in FRIENDS for row in rows))))
     told = {leader: both for leader, both in lots.items() if len(both[0]) >= FEWEST_GAMES}
-    if len(told) < 2:
+    if not lots:
         return None
     every = [[pair for both in lots.values() for pair in both[side]] for side in (0, 1)]
     all_ = [round(100 * sum(hit for _, hit in lot) / len(lot), 2) for lot in every]
-    bar = statistics.NormalDist().inv_cdf(1 - 0.025 / (2 * len(told)))
+    bar = statistics.NormalDist().inv_cdf(1 - 0.025 / (2 * max(1, len(told))))
     rows = []
     for leader, both in told.items():
         wide = [share(lot, z=bar) for lot in both]
