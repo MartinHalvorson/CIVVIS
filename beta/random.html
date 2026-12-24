@@ -1679,7 +1679,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>The games.</b> The lines and the weeks are of the games aiming for Science, which take most of our Diplomatic victories. A week of under ten is counted with the week before it; the Victories allowed and Days picks do not apply.</p>
-            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. At Deity it goes up at a median turn 173, so its wins are read only among games that reached turn 150.</p>
+            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. CIVVIS stops it a turn short and finishes it as the winning move, or as a rival is about to win, so built is a mark of the game&#8217;s end: its wins are read by where it stood at turn 150.</p>
             <p class="rank-note"><b>Points short.</b> Twenty less our Diplomatic Victory points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
             <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two. A game that ended sooner is not in it. Its wins are split between the Science seat and every other.</p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
@@ -3954,13 +3954,16 @@
     const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];
     const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
     const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["≥8", 8, Infinity]];
-    // ⭐ How far the Statue got, in the games that reached turn 150 (a game
-    // lost sooner could not have built it: a median turn 173). On the Deity
-    // record to 2026-12-23 the Science seat won 59 of the 92 in which it was
-    // built and 19 of the 262 others; of those that could build it by turn
-    // 150, with the same lead in points, 40 points more (27 to 54).
-    const STATUE_BANDS = [["No site", "the Statue never ours to build", (r) => r[OFFERED] === 0], ["Not begun", "the Statue ours to build and never begun", (r) => r[OFFERED] > 0 && !(r[STARTED] > 0) && !(r[BUILT] > 0)],
-      ["Begun", "the Statue begun and not finished", (r) => r[STARTED] > 0 && !(r[BUILT] > 0)], ["Built", "the Statue built", (r) => r[BUILT] > 0]];
+    // ⭐ Where the Statue stood at turn 150, in the games that reached it. Not
+    // whether it was built: `diplo-seat-statue-is-the-finisher` stops it a
+    // turn short and finishes it as the winning move, or as a rival is about
+    // to win, so 92 of the 98 the Deity Science seat built to 2026-12-22 were
+    // built in the last two turns of the game. Read so it had won 53% with
+    // one built and 6% without, and could not have said otherwise.
+    const AT = 150, by = (r, at) => r[at] > 0 && r[at] <= AT;
+    const begun = (r) => by(r, STARTED) || by(r, BUILT);
+    const STATUE_BANDS = [["Not ours yet", "the Statue not yet ours to build", (r) => !by(r, OFFERED) && !begun(r)],
+      ["Not begun", "the Statue ours to build and not begun", (r) => by(r, OFFERED) && !begun(r)], ["Begun", "the Statue begun", begun]];
     // The funnel is one blue, light to dark: ours to build, started, built.
     const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
     const statue = () => {
@@ -4016,18 +4019,22 @@
       const pointsTop = ceiling(Math.max(top("dvp"), top("rivalDvp")), 5, 20);
       if (ENDED >= 0 && rows.length >= FEW) {
         const byPoints = rows.filter((r) => r[ENDED] === (GAMES.targets || []).indexOf("Diplomatic") + 1), ours = byPoints.filter((r) => r[WON]).length;
-        const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((built) => wonShare(stood.filter((r) => r[BUILT] > 0 === built)));
+        const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((has) => wonShare(stood.filter((r) => begun(r) === has)));
         const pays = withIt && without && Math.min(withIt[1], without[1]) >= FEW && rangeOf(...withIt)[0] > rangeOf(...without)[1];
+        // The seat begins it when its points come near to twenty, so the
+        // games that began it are set against those with as many.
+        const level = pays && apart(stood, (r) => +begun(r), (r) => 100 * r[WON], (r) => kindOf(r) + "/" + r[DVP150]);
         const near = rows.filter((r) => !r[WON] && r[DVP_SHORT] >= 0 && r[DVP_SHORT] <= SESSION).length;
         answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory" + (near ? " and lost " + fmt(near) + " one World Congress session short of it" : "") + ". "
-          + (pays ? "Of games that reached turn 150, it won " + whole(withIt[0]) + " with the Statue of Liberty built and " + whole(without[0]) + " without."
+          + (pays ? "With the Statue of Liberty begun by turn 150 it won " + whole(withIt[0]) + ", without " + whole(without[0])
+            + (!level ? "." : level.value > level.margin ? "; among games with as many Diplomatic points by then, " + Math.round(level.value) + " more in a hundred." : "; among games with as many Diplomatic points by then, no clear difference.")
             : "It built the Statue of Liberty in " + fmt(rows.filter((r) => r[BUILT] > 0).length) + "."));
       }
       grid.replaceChildren(
         shares("The Statue of Liberty by the game’s end", weeks,
           [["Ours to build", OFFER_INK, "offered"], ["Started", START_INK, "started"], ["Built", BUILT_INK, "built"]], whole),
-        ...(statueBands.some((b) => b.rs.length) ? [bars("Won, by how far the Statue got", ["The Science seat", "Every other seat"], statueBands,
-          SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + ", in games that reached turn 150")] : []),
+        ...(statueBands.some((b) => b.rs.length) ? [bars("Won, by where the Statue stood at turn 150", ["The Science seat", "Every other seat"], statueBands,
+          SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150")] : []),
         panel("Our losses: Diplomatic points short of twenty", weeks, [["The median", CIVVIS_INK, "short"]],
           shortTop, [0, shortTop / 2, shortTop], (v) => v.toFixed(1) + " points"),
         ...(weeks.some((w) => w.dvp) ? [
