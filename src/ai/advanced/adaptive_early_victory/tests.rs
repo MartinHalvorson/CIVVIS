@@ -433,12 +433,54 @@ fn a_duel_keeps_a_prophet_that_arrives_after_the_exhaustion_report() {
 }
 
 #[test]
-fn a_team_of_one_and_an_advanced_start_open_as_before() {
+fn a_team_of_one_opens_like_a_seat_without_one() {
     let mut g = opening(4);
     g.players[0].team = Some(5);
     assert_eq!(choice(&g), Some(VictoryTarget::Religion));
-    g.world_era = 2;
-    assert_eq!(choice(&g), None);
+}
+
+#[test]
+fn a_later_start_opens_on_diplomacy_once_its_congress_is_near() {
+    use VictoryTarget::{Culture, Diplomacy, Religion};
+    for (players, first_era, before) in [
+        (2, INDUSTRIAL, Religion),
+        (3, MEDIEVAL, Religion),
+        (4, CLASSICAL, Religion),
+        (6, CLASSICAL, Culture),
+    ] {
+        for rung in ["prince", "deity"] {
+            let mut g = opening(players);
+            g.difficulty = rung.to_string();
+            for era in 0..=7 {
+                g.world_era = era;
+                let expected = if era >= first_era || (players >= 4 && rung == "deity") {
+                    Diplomacy
+                } else {
+                    before
+                };
+                assert_eq!(
+                    choice(&g),
+                    Some(expected),
+                    "{players} players, era {era}, {rung}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn a_later_start_without_diplomacy_keeps_the_ordinary_order_while_it_pays() {
+    let mut duel = opening(2);
+    duel.victory_conditions.diplomatic = false;
+    let mut table = opening(6);
+    table.victory_conditions.diplomatic = false;
+    for era in 0..=7 {
+        duel.world_era = era;
+        table.world_era = era;
+        assert_eq!(choice(&duel), Some(VictoryTarget::Religion), "era {era}");
+        let expected = (era <= MEDIEVAL).then_some(VictoryTarget::Culture);
+        assert_eq!(choice(&table), expected, "era {era}");
+    }
 }
 
 #[test]
@@ -498,6 +540,28 @@ fn one_member_of_a_team_founds_and_the_others_build_for_another_victory() {
         lobby(&mut closed, "science,culture,domination,score");
         assert_eq!(choice_of(&closed, 0), Some(rest));
         assert_eq!(choice_of(&closed, sides), Some(rest));
+    }
+}
+
+#[test]
+fn a_team_in_a_later_start_plays_for_diplomacy_together() {
+    for (players, sides, rest) in [
+        (6, 2, VictoryTarget::Science),
+        (4, 2, VictoryTarget::Culture),
+    ] {
+        let mut g = teams(players, sides);
+        g.world_era = MEDIEVAL;
+        assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+        assert_eq!(choice_of(&g, sides), Some(rest));
+        for era in MEDIEVAL + 1..=7 {
+            g.world_era = era;
+            g.victory_conditions.diplomatic = true;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Diplomacy));
+            assert_eq!(choice_of(&g, sides), Some(VictoryTarget::Diplomacy));
+            g.victory_conditions.diplomatic = false;
+            assert_eq!(choice_of(&g, 0), Some(VictoryTarget::Religion));
+            assert_eq!(choice_of(&g, sides), Some(rest));
+        }
     }
 }
 
