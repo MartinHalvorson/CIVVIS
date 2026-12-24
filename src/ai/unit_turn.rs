@@ -3714,6 +3714,16 @@ impl BasicAi {
             self.come_ashore && g.rules.units[g.units[&uid].kind].domain.as_deref() != Some("sea");
         let mut goal = self.exploration_goal(g, pid, uid, dry_only);
         // PROBE
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            let sight = g.unit_sight(uid);
+            eprintln!(
+                "STEP t{} {} {uid} at {},{} hp {} moves {:.1} goal {:?} away {:?} uncovers {:?} known {}",
+                g.turn, g.units[&uid].kind, upos.0, upos.1, g.units[&uid].hp, g.units[&uid].moves_left, goal,
+                goal.map(|goal| g.wdist(upos, goal)),
+                goal.map(|goal| Self::frontier_reveal_value_with_sight(g, pid, sight, goal)),
+                g.players[pid].explored.iter().count()
+            );
+        }
         if g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
             let since = self.explore_goal.borrow().get(&uid).map(|(_, since)| *since);
             let walk = goal.and_then(|goal| {

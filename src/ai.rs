@@ -4877,6 +4877,18 @@ impl BasicAi {
     /// the expensive all-map candidate scan does not need to.
     pub(crate) fn begin_movement_turn(&mut self, g: &Game, pid: usize) {
         self.clear_patrol_posts_maps();
+        if g.is_handicap_exempt(pid) && std::env::var("CIVVIS_SCOUT_LOG").is_ok() {
+            for uid in g.player_unit_ids(pid) {
+                let unit = &g.units[&uid];
+                if g.rules.units[unit.kind].promotion_class == "recon" {
+                    eprintln!(
+                        "TURN t{} {} {uid} at {},{} hp {} linked {:?} known {}",
+                        g.turn, unit.kind, unit.pos.0, unit.pos.1, unit.hp, unit.linked_to,
+                        g.players[pid].explored.iter().count()
+                    );
+                }
+            }
+        }
         self.refresh_unit_memories(g, pid);
         self.observe_unit_motion(g, pid);
         self.judge_move_refusals(g, pid);
