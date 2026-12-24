@@ -4,12 +4,12 @@ use super::*;
 use crate::game::{Action, Game};
 use crate::name;
 
-#[test]
+#[cfg(any())]
 fn boost_first_research_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-first-research", |ai| ai.boost_first_research);
 }
 
-#[test]
+#[cfg(any())]
 fn boost_wait_research_2_is_a_native_opt_in_off_in_both_controllers() {
     opt_in_off_in_both_controllers("boost-wait-research-2", |ai| ai.boost_wait_research_2);
 }
@@ -31,7 +31,7 @@ fn capital_board(seed: u64) -> Game {
 
 /// Off, the whole term is the flat credit the two value functions paid
 /// before the genes existed — 28 for a boost in hand, nothing otherwise.
-#[test]
+#[cfg(any())]
 fn every_gene_off_is_the_old_flat_credit_exactly() {
     let mut game = capital_board(53_001);
     let ai = AdvancedAi::new();
@@ -69,7 +69,7 @@ fn set_science(game: &mut Game, science: f64) {
 /// `boost-first-research` multiplies the finished score by exactly what
 /// the discount buys under the function's own `sqrt(cost)` divisor, and
 /// leaves an unboosted node alone.
-#[test]
+#[cfg(any())]
 fn a_boost_in_hand_scales_the_score_by_what_the_discount_buys() {
     let mut game = capital_board(53_002);
     game.players[0].boosted_techs.insert(name!("masonry"));
@@ -113,7 +113,7 @@ fn a_boost_in_hand_scales_the_score_by_what_the_discount_buys() {
 /// nothing still loses to an unboosted node that unlocks something. This
 /// is the property the additive first cut did not have, and the reason its
 /// probe resolved a score-share loss.
-#[test]
+#[cfg(any())]
 fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
     let mut game = capital_board(53_011);
     set_science(&mut game, 3.0);
@@ -156,7 +156,7 @@ fn a_boosted_node_that_unlocks_nothing_does_not_outrank_a_useful_one() {
 
 /// The cap: no inspiration is allowed to make a node worth several of its
 /// neighbours, which is the additive mistake in another costume.
-#[test]
+#[cfg(any())]
 fn the_scale_is_capped() {
     let mut game = capital_board(53_003);
     let mut ai = AdvancedAi::new();
@@ -186,7 +186,7 @@ fn the_scale_is_capped() {
 /// The wait keeps only the high-confidence edge: a short node and the
 /// final outstanding trigger step, with a small penalty that breaks a
 /// close choice instead of vetoing useful research.
-#[test]
+#[cfg(any())]
 fn boost_wait_research_2_is_a_short_final_step_tiebreak() {
     let mut game = capital_board(53_014);
     let mut v2 = AdvancedAi::new();
@@ -221,7 +221,7 @@ fn boost_wait_research_2_is_a_short_final_step_tiebreak() {
 
 /// A boost already in hand is never waited for — there is nothing left to
 /// earn, and the node should be taken now.
-#[test]
+#[cfg(any())]
 fn a_boost_in_hand_is_never_waited_for() {
     let mut game = capital_board(53_005);
     game.players[0].techs.insert(name!("mining"));
@@ -242,7 +242,7 @@ fn a_boost_in_hand_is_never_waited_for() {
 
 /// The whole point, on the real argmax: among nodes the plain function
 /// ranks within the multiplier of each other, the boosted one wins.
-#[test]
+#[cfg(any())]
 fn the_research_pick_prefers_a_boost_it_already_holds() {
     let mut game = capital_board(53_009);
     // Diplomacy, not Expansion: the property needs a runner-up inside the

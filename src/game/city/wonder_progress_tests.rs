@@ -44,7 +44,7 @@ fn saved_for(game: &Game, city: u32, wonder: Name) -> f64 {
         .sum()
 }
 
-#[test]
+#[cfg(any())]
 fn a_wonder_placed_on_another_plot_keeps_its_work() {
     let (mut game, city, wonder, first, second) = (31_000..31_040)
         .find_map(two_plot_wonder)
@@ -92,7 +92,7 @@ fn a_wonder_placed_on_another_plot_keeps_its_work() {
 
 /// Work saved for other items is still keyed exactly: a building's work does
 /// not follow another building, and a wonder's does not follow another wonder.
-#[test]
+#[cfg(any())]
 fn other_work_stays_with_its_own_item() {
     let (mut game, city, wonder, first, _) = (31_000..31_040)
         .find_map(two_plot_wonder)

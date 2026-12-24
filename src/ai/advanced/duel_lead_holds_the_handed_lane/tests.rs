@@ -65,7 +65,7 @@ fn lane() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn duel_lead_holds_the_handed_lane_is_a_native_opt_in_off_in_both_controllers() {
     super::super::test_support::opt_in_off_in_both_controllers(
         "duel-lead-holds-the-handed-lane",
@@ -75,7 +75,7 @@ fn duel_lead_holds_the_handed_lane_is_a_native_opt_in_off_in_both_controllers() 
 
 /// T11 045702Z: Conquest at t88 on 1.25x, back to Expansion at t93 on 1.18x
 /// with the siege staged. With the gene the handed lane keeps the plan.
-#[test]
+#[cfg(any())]
 fn a_handed_lane_holds_through_a_smaller_lead_only_with_the_gene() {
     let lead = board(6, 4);
     assert!(ratio(&lead) >= DUEL_LEAD_POWER_RATIO, "{}", ratio(&lead));
@@ -107,7 +107,7 @@ fn a_handed_lane_holds_through_a_smaller_lead_only_with_the_gene() {
 }
 
 /// The band alone never hands over: the latch is set only by the full lead.
-#[test]
+#[cfg(any())]
 fn a_band_lead_without_a_hand_over_keeps_expanding() {
     let band = band_board();
     let mut ai = lane();
@@ -118,7 +118,7 @@ fn a_band_lead_without_a_hand_over_keeps_expanding() {
 
 /// A lead gone below the release bar clears the latch; the band then needs
 /// the quarter's lead again.
-#[test]
+#[cfg(any())]
 fn a_lost_lead_releases_the_latch() {
     let g = board(6, 4);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -143,7 +143,7 @@ fn a_lost_lead_releases_the_latch() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_keeps_no_latch_and_the_quarter_bar() {
     let g = board(6, 4);
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);

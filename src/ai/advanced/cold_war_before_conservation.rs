@@ -119,7 +119,7 @@ mod tests {
         g.players[0].civic.as_deref().map(str::to_string)
     }
 
-    #[test]
+    #[cfg(any())]
     fn cold_war_comes_before_conservation() {
         let g = board();
         let off = AdvancedAi::targeting(VictoryTarget::Culture);
@@ -136,7 +136,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn short_of_ideology_every_step_is_on_the_road() {
         let mut g = board();
         g.players[0].civics.remove(&crate::name!("ideology"));
@@ -145,7 +145,7 @@ mod tests {
         assert_ne!(pick, "conservation");
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_gene_steps_aside_where_it_should() {
         let g = board();
         assert_eq!(

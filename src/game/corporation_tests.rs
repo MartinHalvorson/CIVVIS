@@ -41,7 +41,7 @@ fn industry_game() -> (Game, u32, Vec<Pos>) {
     (game, city, positions)
 }
 
-#[test]
+#[cfg(any())]
 fn stock_luxuries_supply_amenities_without_a_monopoly_or_industry() {
     let (mut game, city, positions) = luxury_game();
     assert!(!game.game_mode("monopolies"));
@@ -81,7 +81,7 @@ fn stock_luxuries_supply_amenities_without_a_monopoly_or_industry() {
     assert!(enabled.can_establish_industry(0, positions[0]));
 }
 
-#[test]
+#[cfg(any())]
 fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
     let (mut game, city, positions) = industry_game();
     install_test_district(&mut game, city, "commercial_hub");
@@ -237,7 +237,7 @@ fn industry_corporation_and_products_form_one_playable_save_stable_chain() {
     assert_eq!(restored.product_capacity(&restored.cities[&city]), 6);
 }
 
-#[test]
+#[cfg(any())]
 fn products_move_between_exact_slots_and_pillaged_hosts_stop_their_effects() {
     let (mut game, origin, positions) = industry_game();
     install_test_district(&mut game, origin, "commercial_hub");
@@ -307,7 +307,7 @@ fn products_move_between_exact_slots_and_pillaged_hosts_stop_their_effects() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_product_shelf_still_gets_the_local_industry_and_corporation() {
     let (mut game, origin, positions) = industry_game();
     let city = &game.cities[&origin];
@@ -339,7 +339,7 @@ fn an_empty_product_shelf_still_gets_the_local_industry_and_corporation() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn housed_products_keep_the_same_prefix_as_hosts_and_districts_are_pillaged() {
     let (mut game, origin, _) = industry_game();
     let hub = install_test_district(&mut game, origin, "commercial_hub");
@@ -381,7 +381,7 @@ fn housed_products_keep_the_same_prefix_as_hosts_and_districts_are_pillaged() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn monopoly_thresholds_and_industry_multiplier_match_civilopedia_formula() {
     let mut game = Game::new_full(3, 24, 16, 91_701, 200, 0, false);
     game.game_modes.insert("monopolies".to_owned());

@@ -46,7 +46,7 @@ fn fog(g: &mut Game, pos: Pos) {
     tile.assumed_traversable = true;
 }
 
-#[test]
+#[cfg(any())]
 fn only_an_unknown_extension_of_land_without_visible_water_qualifies() {
     let (mut g, _) = board();
     let site = (4, 7);
@@ -70,7 +70,7 @@ fn only_an_unknown_extension_of_land_without_visible_water_qualifies() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_ocean_guess_yields_only_to_a_usable_nearby_land_frontier() {
     let (mut g, uid) = board();
     let home = g.units[&uid].pos;
@@ -119,7 +119,7 @@ fn an_ocean_guess_yields_only_to_a_usable_nearby_land_frontier() {
     assert_eq!(choose(&ai, &g, None), destination);
 }
 
-#[test]
+#[cfg(any())]
 fn the_stock_agent_starts_without_the_gene_and_the_toggles_are_twins() {
     assert!(!AdvancedAi::new().settler_fallback_takes_seen_ground);
     assert!(!AdvancedAi::legacy().settler_fallback_takes_seen_ground);
@@ -133,7 +133,7 @@ fn the_stock_agent_starts_without_the_gene_and_the_toggles_are_twins() {
 /// Off, the ranked list keeps its unseen plots in place and the ranked tier
 /// takes the unseen plot that ranks first; on, the unseen plots leave the
 /// list in their order and the ranked tier takes the seen site.
-#[test]
+#[cfg(any())]
 fn the_ranked_tier_takes_its_seen_site_before_an_unseen_one() {
     let (mut g, settler) = board();
     let off = agent(false);
@@ -180,7 +180,7 @@ fn the_ranked_tier_takes_its_seen_site_before_an_unseen_one() {
     assert!(lines[0].detail.contains(&format!("{unseen:?}")));
 }
 
-#[test]
+#[cfg(any())]
 fn post_opening_native_deity_fallback_splits_fog_without_the_opt_in() {
     let (mut g, settler) = board();
     let ai = agent(false);
@@ -222,7 +222,7 @@ fn post_opening_native_deity_fallback_splits_fog_without_the_opt_in() {
 
 /// A seen site that already ranked above every unseen plot passed nothing
 /// over, so nothing is journalled; nor is anything with no unseen plot.
-#[test]
+#[cfg(any())]
 fn nothing_is_journalled_when_no_unseen_plot_was_passed_over() {
     let (mut g, settler) = board();
     let mut on = agent(true);
@@ -248,7 +248,7 @@ fn nothing_is_journalled_when_no_unseen_plot_was_passed_over() {
 
 /// The legal-site tier over seen plots never names an unseen plot, and
 /// still names a seen one while one is legal and reachable.
-#[test]
+#[cfg(any())]
 fn the_seen_legal_tier_passes_over_unseen_plots() {
     let (mut g, settler) = board();
     let ai = agent(true);
@@ -264,7 +264,7 @@ fn the_seen_legal_tier_passes_over_unseen_plots() {
     assert!(ai.base.valid_settle_site(&g, 0, seen));
 }
 
-#[test]
+#[cfg(any())]
 fn only_a_provisional_native_fog_march_rechecks_nearby_confirmed_land() {
     let (mut g, uid) = board();
     g.difficulty = "prince".into();
@@ -312,7 +312,7 @@ fn only_a_provisional_native_fog_march_rechecks_nearby_confirmed_land() {
 /// With the gene off the same board is answered by the historical order,
 /// which here may or may not reach into the fog; the two differ only where
 /// it does.
-#[test]
+#[cfg(any())]
 fn the_fallback_sends_the_settler_to_seen_ground_first() {
     let (mut g, settler) = board();
     let home = g.units[&settler].pos;

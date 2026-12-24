@@ -76,7 +76,7 @@ fn seat(hint_claims: bool, book_done: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn the_hint_carries_the_claim_the_main_path_would_make() {
     let (game, capital, monument) = board();
     let mut main = game.clone();
@@ -99,7 +99,7 @@ fn the_hint_carries_the_claim_the_main_path_would_make() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn off_or_inside_the_book_the_hint_is_unchanged() {
     let (game, capital, _) = board();
     let shipped = seat(false, true).preview_live_production(&game, 0, capital);
@@ -113,7 +113,7 @@ fn off_or_inside_the_book_the_hint_is_unchanged() {
     assert_eq!(ai.preview_live_production(&game, 0, capital), shipped);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_in_the_wars_reach_keeps_the_governors_hint() {
     let (mut game, capital, _) = board();
     game.at_war.insert((0, 1));

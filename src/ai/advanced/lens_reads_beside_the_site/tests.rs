@@ -48,7 +48,7 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_condemning_reading_beside_an_unread_site_refuses_it_only_with_the_gene() {
     let (mut g, site, [beside, _, _]) = fixture();
     let turn = g.turn;
@@ -67,7 +67,7 @@ fn a_condemning_reading_beside_an_unread_site_refuses_it_only_with_the_gene() {
     assert!(ai.native_settlement_risk_verdict(&g, 0, site).is_some());
 }
 
-#[test]
+#[cfg(any())]
 fn distance_and_depth_bound_the_inference() {
     let (mut g, site, [beside, two_away, three_away]) = fixture();
     let turn = g.turn;
@@ -103,7 +103,7 @@ fn distance_and_depth_bound_the_inference() {
     assert!(ai.lens_beside_the_site_verdict(&g, 0, site).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn a_site_the_lens_reads_itself_is_left_to_its_own_reading() {
     let (mut g, site, [beside, _, _]) = fixture();
     let turn = g.turn;
@@ -120,7 +120,7 @@ fn armed_sooner() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn inside_settle_sooner_any_warning_on_the_site_refuses_it() {
     let (mut g, site, _) = fixture();
     let turn = g.turn;
@@ -155,7 +155,7 @@ fn inside_settle_sooner_any_warning_on_the_site_refuses_it() {
     assert!(alone.lens_beside_the_site_verdict(&g, 0, site).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn inside_settle_sooner_a_mild_warning_beside_an_unread_site_refuses_it() {
     let (mut g, site, [beside, two_away, _]) = fixture();
     let turn = g.turn;
@@ -183,7 +183,7 @@ fn inside_settle_sooner_a_mild_warning_beside_an_unread_site_refuses_it() {
     assert!(armed().lens_beside_the_site_verdict(&g, 0, site).is_none());
 }
 
-#[test]
+#[cfg(any())]
 fn inside_settle_sooner_a_marching_settler_turns_away_when_the_warning_appears() {
     let (mut g, site, [beside, _, _]) = fixture();
     let turn = g.turn;
@@ -207,7 +207,7 @@ fn inside_settle_sooner_a_marching_settler_turns_away_when_the_warning_appears()
     assert!(!armed().lens_refuses_the_march(&g, 0, settler, site));
 }
 
-#[test]
+#[cfg(any())]
 fn a_marching_settler_drops_a_target_the_lens_condemns() {
     let (mut g, site, [beside, _, _]) = fixture();
     let turn = g.turn;

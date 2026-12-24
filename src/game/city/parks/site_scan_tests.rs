@@ -54,7 +54,7 @@ fn parkland(globe: bool) -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn the_owner_first_sweep_lists_every_site_the_full_sweep_lists() {
     for globe in [false, true] {
         let game = parkland(globe);

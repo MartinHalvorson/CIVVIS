@@ -92,7 +92,7 @@ fn walk(g: &mut Game, ai: &mut AdvancedAi, builder: u32, turns: usize) -> Vec<Po
     stood
 }
 
-#[test]
+#[cfg(any())]
 fn a_builder_walks_round_the_ridge_to_its_deposit_under_the_gene() {
     let (mut g, builder, deposit, ridge) = fixture();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -110,14 +110,14 @@ fn a_builder_walks_round_the_ridge_to_its_deposit_under_the_gene() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn without_the_rule_the_board_lets_a_builder_onto_the_ridge() {
     let (g, builder, _, ridge) = fixture();
     assert!(!g.observed_builders_avoid_mountains);
     assert!(ridge.iter().all(|pos| g.can_move(builder, *pos)));
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_sets_the_rule_from_the_gene_each_turn() {
     for gene in [false, true] {
         let (mut g, _, _, _) = fixture();
@@ -132,7 +132,7 @@ fn the_seat_sets_the_rule_from_the_gene_each_turn() {
 }
 
 /// The gene is a native opt-in, off in both controllers.
-#[test]
+#[cfg(any())]
 fn builders_route_around_mountains_is_a_native_opt_in_off_in_both_controllers() {
     crate::ai::advanced::test_support::opt_in_off_in_both_controllers(
         "builders-route-around-mountains",

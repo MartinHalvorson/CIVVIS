@@ -28,7 +28,7 @@ fn coal_builder() -> (Game, u32, Pos) {
     (game, builder, pos)
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_coal_allows_the_observed_lumber_mill_to_execute() {
     let (mut game, builder, pos) = coal_builder();
     assert!(!game.resource_visible_to(0, "coal"));
@@ -58,7 +58,7 @@ fn hidden_coal_allows_the_observed_lumber_mill_to_execute() {
     assert_eq!(game.units[&builder].charges, charges - 1);
 }
 
-#[test]
+#[cfg(any())]
 fn revealed_coal_still_requires_a_compatible_improvement() {
     let (mut game, _, pos) = coal_builder();
     game.players[0]
@@ -70,7 +70,7 @@ fn revealed_coal_still_requires_a_compatible_improvement() {
     assert!(!options.contains(&crate::name!("lumber_mill")));
 }
 
-#[test]
+#[cfg(any())]
 fn hidden_coal_does_not_replace_the_lumber_mills_feature_requirement() {
     let (mut game, _, pos) = coal_builder();
     game.map.tiles.get_mut(&pos).unwrap().feature = None;

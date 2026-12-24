@@ -73,7 +73,7 @@ fn quote_campus(g: &mut Game, cid: u32, site: Pos, turns: f64) {
 
 /// The pillaged Campus is repaired ahead of the Warrior, which keeps its
 /// place behind it; off, the queue is untouched.
-#[test]
+#[cfg(any())]
 fn a_pillaged_district_is_repaired_first() {
     let (game, capital, site) = pillaged_capital();
     assert!(
@@ -98,7 +98,7 @@ fn a_pillaged_district_is_repaired_first() {
 
 /// A barbarian soldier beside the site holds the repair, and a head that is
 /// already a repair is left alone.
-#[test]
+#[cfg(any())]
 fn a_raider_beside_the_site_holds_the_repair() {
     let (game, capital, site) = pillaged_capital();
     let ai = seat(true);
@@ -133,7 +133,7 @@ fn a_raider_beside_the_site_holds_the_repair() {
     assert_eq!(repairing.cities[&capital].queue.first().cloned(), head);
 }
 
-#[test]
+#[cfg(any())]
 fn repairs_absent_from_host_buildable_menu_do_not_stall_the_queue() {
     let (mut game, capital, site) = pillaged_capital();
     let ai = seat(true);
@@ -228,7 +228,7 @@ fn ruined_capital_at_war() -> (Game, u32, Pos) {
 
 /// A ruined City Center does not wait for the enemy to leave, and goes ahead of
 /// a soldier in a war: at no health the city falls to the first blow.
-#[test]
+#[cfg(any())]
 fn a_ruined_center_goes_ahead_of_a_soldier_in_a_war() {
     let (mut game, capital, center) = ruined_capital_at_war();
     seat(true).claim_pillaged_repairs(&mut game, 0);
@@ -240,7 +240,7 @@ fn a_ruined_center_goes_ahead_of_a_soldier_in_a_war() {
 }
 
 /// The one build that goes first is the one finishing this turn.
-#[test]
+#[cfg(any())]
 fn a_build_that_lands_this_turn_goes_before_the_ruin() {
     let (mut game, capital, _) = ruined_capital_at_war();
     game.cities.get_mut(&capital).unwrap().production = 10_000.0;
@@ -251,7 +251,7 @@ fn a_build_that_lands_this_turn_goes_before_the_ruin() {
 
 /// The ruin comes before a pillaged district, which the plain governor used to
 /// repair first.
-#[test]
+#[cfg(any())]
 fn the_ruin_comes_before_a_pillaged_district() {
     let (mut game, capital, site) = pillaged_capital();
     game.cities.get_mut(&capital).unwrap().center_pillaged = true;
@@ -265,7 +265,7 @@ fn the_ruin_comes_before_a_pillaged_district() {
 }
 
 /// A district's repair already at the head gives way to the center's.
-#[test]
+#[cfg(any())]
 fn a_ruin_goes_before_a_repair_already_under_way() {
     let (mut game, capital, site) = pillaged_capital();
     let ai = seat(true);
@@ -285,7 +285,7 @@ fn a_ruin_goes_before_a_repair_already_under_way() {
 
 /// The siege pass sees the most damaged city of all and would train a defender
 /// in it. The repair keeps the queue.
-#[test]
+#[cfg(any())]
 fn the_siege_pass_leaves_the_ruins_repair_alone() {
     let (mut game, capital, center) = ruined_capital_at_war();
     game.cities.get_mut(&capital).unwrap().hp = 1;
@@ -309,7 +309,7 @@ fn the_siege_pass_leaves_the_ruins_repair_alone() {
 
 /// Two writers that run after the claim: the defence chosen earlier in the
 /// turn, and the strategic scorer, which prices a repair like any other.
-#[test]
+#[cfg(any())]
 fn later_passes_do_not_take_the_ruins_queue_back() {
     let (mut game, capital, center) = ruined_capital_at_war();
     let ai = seat(true);

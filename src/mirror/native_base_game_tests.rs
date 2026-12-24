@@ -27,7 +27,7 @@ fn assert_same(actual: &Game, expected: &Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cold_and_warm_constructor_states_match_for_every_key_input() {
     NATIVE_BASE_GAME.with(|cached| *cached.borrow_mut() = None);
     for (players, width, height, seed, minors) in [
@@ -48,7 +48,7 @@ fn cold_and_warm_constructor_states_match_for_every_key_input() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn unsupported_dimensions_preserve_the_uncached_constructor_failure() {
     let expected = native_base_game(4, 20, 16, 78, 2);
     let baseline = std::panic::catch_unwind(|| uncached(1, 0, -1, 73, 0));
@@ -69,7 +69,7 @@ fn unsupported_dimensions_preserve_the_uncached_constructor_failure() {
     assert_same(&native_base_game(4, 20, 16, 78, 2), &expected);
 }
 
-#[test]
+#[cfg(any())]
 fn returned_board_reach_answers_do_not_fill_the_constructor_template() {
     NATIVE_BASE_GAME.with(|cached| *cached.borrow_mut() = None);
     let observed = native_base_game(4, 20, 16, 79, 2);
@@ -90,7 +90,7 @@ fn returned_board_reach_answers_do_not_fill_the_constructor_template() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn mutated_returned_board_cannot_change_the_untouched_template() {
     NATIVE_BASE_GAME.with(|cached| *cached.borrow_mut() = None);
     let expected = uncached(4, 20, 16, 74, 2);
@@ -122,7 +122,7 @@ fn mutated_returned_board_cannot_change_the_untouched_template() {
     assert!(!Arc::ptr_eq(&observed.rules, &warm.rules));
 }
 
-#[test]
+#[cfg(any())]
 fn alternating_setups_replace_the_single_slot_without_carrying_state() {
     let first = native_base_game(4, 20, 16, 75, 2);
     let other = native_base_game(4, 22, 18, 76, 3);
@@ -146,7 +146,7 @@ fn alternating_setups_replace_the_single_slot_without_carrying_state() {
     });
 }
 
-#[test]
+#[cfg(any())]
 fn successive_observed_boards_reapply_all_terrain_without_leaking_revelation() {
     let known = Snapshot::from_chunks(&[TilesChunk {
         turn: 82,

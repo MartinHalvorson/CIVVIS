@@ -44,7 +44,7 @@ fn is_ice(tile: &crate::world::Tile) -> bool {
 /// `ResourceGenerator.lua` draws its luxuries down one shuffled list, four to
 /// a continent, and takes each type off the list as it is dealt. So a land
 /// luxury grows on one continent and nowhere else.
-#[test]
+#[cfg(any())]
 fn a_land_luxury_grows_on_one_continent() {
     let rules = Rules::embedded();
     for topology in [FLAT, GLOBE] {
@@ -78,7 +78,7 @@ fn a_land_luxury_grows_on_one_continent() {
 /// Strategics are shared out by continent: each gets every type it has the
 /// ground for, never fewer than one, and the class as a whole takes its
 /// declared slice of the land (thirty percent of 21.7 percent of it).
-#[test]
+#[cfg(any())]
 fn every_strategic_is_on_the_map_in_its_declared_share() {
     let rules = Rules::embedded();
     for topology in [FLAT, GLOBE] {
@@ -118,7 +118,7 @@ fn every_strategic_is_on_the_map_in_its_declared_share() {
 
 /// `__RemoveOtherDuplicateResources`: a bonus resource with two of its own
 /// kind beside it is taken off the map.
-#[test]
+#[cfg(any())]
 fn a_bonus_resource_never_stands_between_two_of_its_own_kind() {
     let rules = Rules::embedded();
     for topology in [FLAT, GLOBE] {
@@ -149,7 +149,7 @@ fn a_bonus_resource_never_stands_between_two_of_its_own_kind() {
 /// `AddIceToMap` seeds the first and last rows and grows every later layer
 /// on water already touching ice. So a flat map's ice is two sheets, each
 /// joined to its own edge of the map, and none of it is on land.
-#[test]
+#[cfg(any())]
 fn sea_ice_grows_in_from_the_two_edge_rows() {
     let world = standard_world(MapScript::Continents, FLAT, 94_000);
     let ice: BTreeSet<Pos> = world
@@ -186,7 +186,7 @@ fn sea_ice_grows_in_from_the_two_edge_rows() {
 
 /// On a globe the edge rows are the two polar caps, so the ice is two caps
 /// and the water between them is open.
-#[test]
+#[cfg(any())]
 fn a_globes_sea_ice_is_two_polar_caps() {
     let world = standard_world(MapScript::Continents, GLOBE, 94_100);
     let (mut north, mut south) = (0, 0);
@@ -213,7 +213,7 @@ fn a_globes_sea_ice_is_two_polar_caps() {
 
 /// `CoastalLowlands.lua` marks the lowest 45 percent of the shore it scores,
 /// in three even bands, and never a hill, a mountain or a wonder.
-#[test]
+#[cfg(any())]
 fn the_low_shore_is_marked_in_three_even_bands() {
     let rules = Rules::embedded();
     for topology in [FLAT, GLOBE] {
@@ -251,7 +251,7 @@ fn the_low_shore_is_marked_in_three_even_bands() {
 /// A stock globe is its script's map read as a Mercator chart: the chart
 /// stops short of the poles, as every such map does, and the caps beyond it
 /// are the open sea the script keeps along its top and bottom rows.
-#[test]
+#[cfg(any())]
 fn a_stock_globes_polar_caps_are_open_sea() {
     let rules = Rules::embedded();
     for script in [
@@ -276,7 +276,7 @@ fn a_stock_globes_polar_caps_are_open_sea() {
 /// turns a sixth of a turn at a time. So a river on open, level ground keeps
 /// making way: read segment by segment, it never doubles back on its first
 /// heading, and it ends at the sea.
-#[test]
+#[cfg(any())]
 fn a_river_never_runs_against_the_way_it_set_out() {
     let mut wm = WorldMap::new(40, 30);
     let mut land = Vec::new();

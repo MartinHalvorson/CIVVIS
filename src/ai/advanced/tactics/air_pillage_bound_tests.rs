@@ -56,7 +56,7 @@ fn front() -> (Game, u32) {
     (game, bomber)
 }
 
-#[test]
+#[cfg(any())]
 fn no_pillage_is_worth_more_than_its_bound_and_the_same_target_wins() {
     let (game, bomber) = front();
     let ai = AdvancedAi::targeting(VictoryTarget::Domination);

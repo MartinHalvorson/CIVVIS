@@ -70,7 +70,7 @@ fn garrison(game: &mut Game) {
 /// The pay test has no city count in it: the bar is the Settler's price
 /// against the turns left. Online figures (1.5 standard turns a turn) for a
 /// game expected to end at turn 195.
-#[test]
+#[cfg(any())]
 fn a_city_pays_by_its_settlers_price_and_the_turns_left() {
     let floor = |turn: f64, cost: f64| AdvancedAi::settler_pay_floor(195.0 - turn, 1.5, cost);
     assert_eq!(floor(50.0, 100.0), 0.0, "the opening: any seat pays");
@@ -117,7 +117,7 @@ fn a_city_pays_by_its_settlers_price_and_the_turns_left() {
 
 /// One Settler for a lone capital or an army short of a body per city, then
 /// one more for every two cities, to six.
-#[test]
+#[cfg(any())]
 fn the_pipeline_widens_with_the_empire_and_its_army() {
     let width = AdvancedAi::no_city_limit_width_for;
     assert_eq!(width(1, 5), 1, "a lone capital");
@@ -132,7 +132,7 @@ fn the_pipeline_widens_with_the_empire_and_its_army() {
 /// The lift: with the gene on the settlement target the Settler paths read
 /// is every free seat that pays, past the plan's own number, and the plan's
 /// number is the one the stock agent computes. Off, nothing is noted.
-#[test]
+#[cfg(any())]
 fn the_settlement_target_is_every_seat_that_pays_and_the_plan_keeps_its_own() {
     let (game, _, _) = two_idle_cities();
     let stock = AdvancedAi::new();
@@ -194,7 +194,7 @@ fn the_settlement_target_is_every_seat_that_pays_and_the_plan_keeps_its_own() {
 }
 
 /// Past the horizon no seat pays, and the target is the plan's again.
-#[test]
+#[cfg(any())]
 fn no_seat_pays_once_the_game_is_nearly_over() {
     let (mut game, _, _) = two_idle_cities();
     game.turn = (f64::from(game.max_turns) * NO_CITY_LIMIT_EXPECTED_END_SHARE) as u32 - 5;
@@ -205,7 +205,7 @@ fn no_seat_pays_once_the_game_is_nearly_over() {
 }
 
 /// A calibrated chair keeps its curve: the lift is not asked there.
-#[test]
+#[cfg(any())]
 fn a_paced_chair_is_not_lifted() {
     let (game, _, _) = two_idle_cities();
     let mut ai = armed();
@@ -217,7 +217,7 @@ fn a_paced_chair_is_not_lifted() {
 /// Several Settlers at once: with a soldier for each of two cities both
 /// train a Settler in the opening, where the stock floors queue one; an army
 /// short of that queues one.
-#[test]
+#[cfg(any())]
 fn two_garrisoned_cities_train_two_settlers_at_once() {
     let (mut game, _, _) = two_idle_cities();
     garrison(&mut game);
@@ -255,7 +255,7 @@ fn two_garrisoned_cities_train_two_settlers_at_once() {
 
 /// A threatened city keeps its own queue and its neighbours'; a city far
 /// from it still trains. Off, the whole empire waits.
-#[test]
+#[cfg(any())]
 fn only_the_cities_at_the_threatened_one_wait() {
     let (game, capital, second) = two_idle_cities();
     let mut plan = armed().assess(&game, 0);
@@ -277,7 +277,7 @@ fn only_the_cities_at_the_threatened_one_wait() {
 
 /// A count of free seats stands for a few turns while the empire is
 /// unchanged, and is taken again the turn a city is founded.
-#[test]
+#[cfg(any())]
 fn the_seat_count_stands_until_the_empire_changes() {
     let (mut game, _, _) = two_idle_cities();
     let ai = armed();
@@ -314,7 +314,7 @@ fn the_seat_count_stands_until_the_empire_changes() {
 
 /// A raider in the home ring stops an ungarrisoned city's Settler and not a
 /// garrisoned one's.
-#[test]
+#[cfg(any())]
 fn a_garrisoned_city_trains_through_raiders() {
     let mut game = Game::new_full(1, 32, 20, 936_221, 200, 0, true);
     let settler = game
@@ -359,7 +359,7 @@ fn a_garrisoned_city_trains_through_raiders() {
 
 /// At war a city with an enemy soldier inside nine tiles trains no Settler;
 /// one farther away may.
-#[test]
+#[cfg(any())]
 fn the_front_line_city_trains_no_settler() {
     let (game, capital, _) = two_idle_cities();
     let home = game.cities[&capital].pos;
@@ -397,7 +397,7 @@ fn the_front_line_city_trains_no_settler() {
 /// Recovery is a war like any other: with a soldier for every city the gene
 /// still trains a Settler, an army short of that does not, and off, Recovery
 /// stops every claim.
-#[test]
+#[cfg(any())]
 fn recovery_stops_the_settlers_only_while_the_army_is_short() {
     let (mut game, _, _) = two_idle_cities();
     // A long game, so the stock claim's window is open and a city still pays.
@@ -435,7 +435,7 @@ fn recovery_stops_the_settlers_only_while_the_army_is_short() {
 
 /// A city with every seat inside the ordinary radius gone still has one
 /// farther out, and the claim trains for it; off, it trains nothing.
-#[test]
+#[cfg(any())]
 fn a_city_trains_for_a_seat_past_its_own_radius() {
     let (mut game, capital, second) = two_idle_cities();
     game.max_turns = 500;

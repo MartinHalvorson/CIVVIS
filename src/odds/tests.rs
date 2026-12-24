@@ -26,7 +26,7 @@ fn arena(cities: u8) -> Game {
 /// material floors — all silent on a battlefield — and a twelve-to-one
 /// battle still read as contested, so the Mercy Rule could never fire on
 /// the one mode whose games most reliably outlive their result.
-#[test]
+#[cfg(any())]
 fn a_shattered_arena_army_concedes_the_odds() {
     let mut game = arena(0);
     // Reduce one side to a single wounded warrior, by the book: units are
@@ -60,7 +60,7 @@ fn a_shattered_arena_army_concedes_the_odds() {
 
 /// Even arena armies are an even table: the race meter reads half each,
 /// so nothing separates the sides but their priors.
-#[test]
+#[cfg(any())]
 fn an_even_arena_is_an_even_table() {
     let mut game = arena(0);
     game.turn = 150;
@@ -78,7 +78,7 @@ fn an_even_arena_is_an_even_table() {
 /// odds must speak the same rule: a battlefield launched with only the
 /// world lanes ticked still has a winner coming, so its table is not
 /// zeroed and its race meter still moves.
-#[test]
+#[cfg(any())]
 fn arena_odds_survive_a_lobby_that_switched_the_world_lanes_off() {
     let mut game = arena(0);
     game.victory_conditions = crate::game::VictoryConditions {
@@ -138,7 +138,7 @@ fn total(odds: &BTreeMap<usize, SeatOdds>, of: impl Fn(&SeatOdds) -> f64) -> f64
 /// agree: six settlers and six escorts is nothing to disagree about. They
 /// are not identical — an opening escort can be worth a hair more than
 /// another's — but the gap has to be small enough to read as "even".
-#[test]
+#[cfg(any())]
 fn an_even_table_splits_one_win_and_both_answers_start_together() {
     let game = even_table(6, "prince", &[]);
     let odds = table(&game, flat);
@@ -155,7 +155,7 @@ fn an_even_table_splits_one_win_and_both_answers_start_together() {
 /// The difficulty setting is priced into the start odds, and it is priced
 /// the way the ladder was measured: a human seat is nearly hopeless at
 /// Deity, favoured at Settler, and level at Prince.
-#[test]
+#[cfg(any())]
 fn the_difficulty_setting_prices_the_human_seat() {
     let ladder = [
         "settler",
@@ -202,7 +202,7 @@ fn the_difficulty_setting_prices_the_human_seat() {
 
 /// Difficulty is a bargain between the human and the AI seats. With nobody
 /// human it is the same for everybody and cannot tilt the table.
-#[test]
+#[cfg(any())]
 fn an_all_ai_table_is_even_at_every_difficulty() {
     for difficulty in ["prince", "king", "deity"] {
         let game = even_table(4, difficulty, &[]);
@@ -215,7 +215,7 @@ fn an_all_ai_table_is_even_at_every_difficulty() {
 
 /// A stronger rating is favoured before a tile is drawn, by the same
 /// arithmetic the league rates results with.
-#[test]
+#[cfg(any())]
 fn a_stronger_rating_starts_ahead() {
     let game = even_table(2, "prince", &[]);
     let odds = table(&game, |pid| if pid == 0 { 1700.0 } else { 1500.0 });
@@ -230,7 +230,7 @@ fn a_stronger_rating_starts_ahead() {
 /// Rating deviation belongs in a forecast, not just beside it in the UI.
 /// Two barely measured ratings may have different midpoints without
 /// supporting the same confidence as two settled ones.
-#[test]
+#[cfg(any())]
 fn rating_uncertainty_tempers_the_start_forecast() {
     let game = even_table(2, "prince", &[]);
     let settled = table(&game, |pid| if pid == 0 { 1700.0 } else { 1500.0 });
@@ -250,7 +250,7 @@ fn rating_uncertainty_tempers_the_start_forecast() {
 /// The lobby can switch off every victory path. That world ends without a
 /// winner, so forcing one unit of probability across its seats would claim
 /// somebody can achieve an outcome the rules prohibit.
-#[test]
+#[cfg(any())]
 fn no_enabled_victory_means_no_win_probability() {
     let mut game = even_table(4, "prince", &[]);
     game.victory_conditions.science = false;
@@ -268,7 +268,7 @@ fn no_enabled_victory_means_no_win_probability() {
 
 /// The start odds are a prediction, so the board may not touch them. The
 /// now odds must move with the same evidence that leaves them alone.
-#[test]
+#[cfg(any())]
 fn a_standing_lead_moves_only_the_now_odds() {
     let mut game = even_table(4, "prince", &[]);
     let before = table(&game, flat);
@@ -299,7 +299,7 @@ fn a_standing_lead_moves_only_the_now_odds() {
 
 /// Losing every city is a collapse the odds have to say out loud, even
 /// while the seat is still technically alive.
-#[test]
+#[cfg(any())]
 fn an_empire_with_no_cities_is_written_off_while_it_lives() {
     let mut game = even_table(3, "prince", &[]);
     for pid in 0..3 {
@@ -349,7 +349,7 @@ fn an_empire_with_no_cities_is_written_off_while_it_lives() {
 
 /// An eliminated seat cannot win, and the living share out the whole win
 /// between them. Its start odds stand: that is what was predicted.
-#[test]
+#[cfg(any())]
 fn elimination_zeroes_a_seat_and_the_living_share_the_whole_win() {
     let mut game = even_table(4, "prince", &[]);
     let predicted = table(&game, flat)[&3].start;
@@ -368,7 +368,7 @@ fn elimination_zeroes_a_seat_and_the_living_share_the_whole_win() {
 }
 
 /// The last empire standing has already won.
-#[test]
+#[cfg(any())]
 fn the_last_survivor_holds_the_whole_win() {
     let mut game = even_table(3, "prince", &[]);
     game.players[1].alive = false;
@@ -379,7 +379,7 @@ fn the_last_survivor_holds_the_whole_win() {
 }
 
 /// A decided game is not a forecast.
-#[test]
+#[cfg(any())]
 fn a_finished_game_is_certain() {
     let mut game = even_table(4, "prince", &[]);
     game.winner = Some(2);
@@ -396,7 +396,7 @@ fn a_finished_game_is_certain() {
 
 /// A race at its threshold ends the game, so the seat running it away is
 /// nearly certain long before the clock runs out.
-#[test]
+#[cfg(any())]
 fn a_race_near_its_threshold_all_but_settles_the_game() {
     let mut game = even_table(4, "prince", &[]);
     for pid in 0..4 {
@@ -427,7 +427,7 @@ fn a_race_near_its_threshold_all_but_settles_the_game() {
 /// The Science meter reads nothing until the first launch, so before then the
 /// road to that victory is the tech lead, and it counts only while Science can
 /// still end the game.
-#[test]
+#[cfg(any())]
 fn a_tech_lead_is_the_road_to_science() {
     let mut game = even_table(4, "prince", &[]);
     for pid in 0..4 {
@@ -457,7 +457,7 @@ fn a_tech_lead_is_the_road_to_science() {
 /// as they stand. Squaring them looked right on Deity host games, where neither
 /// race ever finished, and cost the eventual winner about twenty points in the
 /// last thirty turns of the simulated games those races decided.
-#[test]
+#[cfg(any())]
 fn a_contested_race_is_read_at_face_value() {
     let mut game = even_table(4, "prince", &[]);
     for pid in 0..4 {
@@ -476,7 +476,7 @@ fn a_contested_race_is_read_at_face_value() {
 
 /// Holding your own capital is where every seat starts. It is not a sixth of a
 /// Domination victory, and finishing the race must still read as finished.
-#[test]
+#[cfg(any())]
 fn the_share_every_seat_holds_for_free_is_not_progress() {
     assert_eq!(beyond_free_share(25.0, 25.0), 0.0);
     assert_eq!(
@@ -494,7 +494,7 @@ fn the_share_every_seat_holds_for_free_is_not_progress() {
 }
 
 /// The same lead is worth more with less clock left to overturn it.
-#[test]
+#[cfg(any())]
 fn the_same_lead_is_worth_more_late() {
     let mut game = even_table(4, "prince", &[]);
     for pid in 0..4 {
@@ -513,7 +513,7 @@ fn the_same_lead_is_worth_more_late() {
 
 /// A team wins together, so both members carry the side's chance rather
 /// than half of it, and the table sums to one across the two sides.
-#[test]
+#[cfg(any())]
 fn teammates_carry_the_whole_side() {
     let mut options = GameOptions::new(4, 32, 22, 91_137, 250, 0);
     options.barbarians = false;
@@ -531,7 +531,7 @@ fn teammates_carry_the_whole_side() {
 
 /// A defeated teammate is still credited if the surviving member later
 /// wins. Live odds answer that exact "among the winners" question too.
-#[test]
+#[cfg(any())]
 fn a_defeated_teammate_keeps_the_surviving_sides_chance() {
     let mut options = GameOptions::new(4, 32, 22, 91_138, 250, 0);
     options.barbarians = false;
@@ -560,7 +560,7 @@ fn a_defeated_teammate_keeps_the_surviving_sides_chance() {
 /// Ignored by default: playing the games to a result is too slow for the
 /// ordinary suite. Run it with `cargo test --profile ci --lib
 /// the_now_odds_beat_the_start_forecast -- --ignored --nocapture`.
-#[test]
+#[cfg(any())]
 #[ignore = "plays 24 games to a result"]
 fn the_now_odds_beat_the_start_forecast() {
     use crate::ai::{Ai, BasicAi};

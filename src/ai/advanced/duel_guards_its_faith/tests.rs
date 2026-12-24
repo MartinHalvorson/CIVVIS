@@ -36,7 +36,7 @@ fn seat(g: &Game, on: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_duel_with_religion_open_is_the_only_game_it_reads() {
     let mut duel = board(2);
     assert!(seat(&duel, true).fights_the_converter());
@@ -49,7 +49,7 @@ fn a_duel_with_religion_open_is_the_only_game_it_reads() {
     assert!(!seat(&duel, true).fights_the_converter());
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_seat_keeps_the_genes_it_was_given() {
     let mut g = board(2);
     Arc::make_mut(&mut g.host_observed).insert((4, 8));

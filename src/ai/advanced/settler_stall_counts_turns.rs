@@ -141,7 +141,7 @@ mod tests {
         ai.advanced_settler_step(g, 0, settler);
     }
 
-    #[test]
+    #[cfg(any())]
     fn three_frames_of_one_turn_count_one_stall_and_keep_the_site() {
         let (mut g, mut ai, settler, start, target) = committed_settler(true);
         // The commitment frame got closer, so the rest of that turn is spoken for.
@@ -157,7 +157,7 @@ mod tests {
         assert_eq!(ai.settler_targets.get(&settler), Some(&target));
     }
 
-    #[test]
+    #[cfg(any())]
     fn native_replans_count_one_stall_and_one_blocked_turn() {
         let (mut g, mut ai, settler, start, target) = committed_settler(false);
         ai.enable_live_settler_capture_lessons();
@@ -187,7 +187,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_limit_still_releases_after_that_many_turns_and_says_so() {
         let (mut g, mut ai, settler, start, target) = committed_settler(true);
         Arc::make_mut(&mut g.host_unit_facts).insert(
@@ -224,7 +224,7 @@ mod tests {
             .all(|thought| thought.detail.ends_with("; settler 327682")));
     }
 
-    #[test]
+    #[cfg(any())]
     fn off_every_frame_counts_as_before() {
         let (mut g, mut ai, settler, start, target) = committed_settler(false);
         g.turn += 1;

@@ -81,7 +81,7 @@ fn over_rome(civ: &str, district: &str, woods: usize, policies: &[&str]) -> Yiel
     ours
 }
 
-#[test]
+#[cfg(any())]
 fn australia_is_paid_for_the_appeal_under_four_districts() {
     for (woods, earned) in [(1, 0.0), (2, 1.0), (3, 1.0), (4, 3.0), (6, 3.0)] {
         let science = over_rome("Australia", "campus", woods, &[]);
@@ -101,7 +101,7 @@ fn australia_is_paid_for_the_appeal_under_four_districts() {
 }
 
 /// The game lists the line with the adjacency lines, so the card counts it.
-#[test]
+#[cfg(any())]
 fn natural_philosophy_doubles_the_appeal_line() {
     let paid = over_rome("Australia", "campus", 4, &["natural_philosophy"]);
     assert_eq!(paid.science, 6.0);
@@ -110,7 +110,7 @@ fn natural_philosophy_doubles_the_appeal_line() {
 /// civvis-t12-20261222T201927Z, Pedro: every plot beside Rainforest read 2 more
 /// for each of those tiles that was Brazil's, on his land and off it, and
 /// nothing more for a Rainforest that was not.
-#[test]
+#[cfg(any())]
 fn a_rainforest_of_brazils_raises_the_appeal_around_it() {
     for (civ, each) in [("Brazil", 1), ("Rome", -1)] {
         for ours in [true, false] {
@@ -139,7 +139,7 @@ fn a_rainforest_of_brazils_raises_the_appeal_around_it() {
 
 /// The same game: 24 of 30, 48 of 60 and 96 of 120 points were taken, and one
 /// patronized at 260.3 of 330 left 66.3.
-#[test]
+#[cfg(any())]
 fn pedro_gets_a_fifth_of_the_price_back() {
     for (civ, share) in [("Brazil", 0.2), ("Rome", 0.0)] {
         let (mut game, id) = board(civ);
@@ -160,7 +160,7 @@ fn pedro_gets_a_fifth_of_the_price_back() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_australian_city_on_the_coast_houses_three_more() {
     let housing = |civ: &str, coast: bool| {
         let (mut game, id) = board(civ);

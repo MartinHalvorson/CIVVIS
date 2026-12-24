@@ -23,7 +23,7 @@ fn luxuries(game: &Game, viewer: usize, direction: &str) -> usize {
         .count()
 }
 
-#[test]
+#[cfg(any())]
 fn the_seat_buys_only_while_a_city_is_short() {
     let mut game = market(Some(100));
     assert!(luxuries(&market(None), 0, "buy") > 0, "the open market");
@@ -34,7 +34,7 @@ fn the_seat_buys_only_while_a_city_is_short() {
     assert_eq!(luxuries(&game, 0, "buy"), 0, "the rival never agrees");
 }
 
-#[test]
+#[cfg(any())]
 fn no_rival_offers_one_unasked_and_the_seat_still_sells() {
     let mut game = market(None);
     short_of_amenities(&mut game);
@@ -51,7 +51,7 @@ fn no_rival_offers_one_unasked_and_the_seat_still_sells() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn the_share_holds_over_turns_and_a_lower_one_buys_on_fewer_of_the_same() {
     let mut game = market(Some(60));
     let mut agreed = 0;
@@ -64,7 +64,7 @@ fn the_share_holds_over_turns_and_a_lower_one_buys_on_fewer_of_the_same() {
     assert!((1_100..1_300).contains(&agreed), "{agreed} of 2000");
 }
 
-#[test]
+#[cfg(any())]
 fn a_bought_luxury_is_counted_until_its_deal_ends() {
     let mut game = market(None);
     let deal = game

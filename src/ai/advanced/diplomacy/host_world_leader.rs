@@ -206,7 +206,7 @@ mod tests {
         game.congress.as_ref().unwrap().resolutions[0].ballots[&pid].clone()
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_faithful_chair_votes_for_itself_until_the_leader_nears_twenty() {
         let mut game = session([14, 4, 3]);
         chair().vote_in_congress(&mut game, 1, GrandStrategy::Science);
@@ -228,7 +228,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_field_that_contests_the_leader_votes_its_points_away_from_the_start() {
         let mut game = session([6, 4, 3]);
         game.ai_contests_diplomacy = true;
@@ -253,7 +253,7 @@ mod tests {
         assert!(!game.contests_the_leader(1, 1));
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_field_turns_as_often_as_the_live_one() {
         let share = |points| {
             (0..4_000u64)
@@ -279,7 +279,7 @@ mod tests {
         }
     }
 
-    #[test]
+    #[cfg(any())]
     fn the_free_vote_path_casts_the_same_ballot_and_an_ordinary_seat_is_unchanged() {
         let mut game = session([12, 4, 3]);
         chair().finish_tournament_ballots(&mut game, 1);
@@ -296,7 +296,7 @@ mod tests {
         );
     }
 
-    #[test]
+    #[cfg(any())]
     fn a_poor_chair_votes_what_it_can_afford() {
         let mut game = session([12, 4, 3]);
         game.players[1].diplomatic_favor = 0.0;

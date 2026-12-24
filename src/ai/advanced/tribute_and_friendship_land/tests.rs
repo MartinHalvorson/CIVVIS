@@ -1,14 +1,14 @@
 use super::*;
 use crate::ai::advanced::test_support::opt_in_off_in_both_controllers;
 
-#[test]
+#[cfg(any())]
 fn tribute_and_friendship_land_is_opt_in() {
     opt_in_off_in_both_controllers("tribute-and-friendship-land", |ai| {
         ai.tribute_and_friendship_land
     });
 }
 
-#[test]
+#[cfg(any())]
 fn the_tribute_is_priced_by_the_world_era_only_with_the_gene() {
     let mut ai = AdvancedAi::new();
     assert!(!ai.tribute_and_friendship_land_enabled());

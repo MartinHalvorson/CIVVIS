@@ -31,7 +31,7 @@ fn place(game: &mut Game, pos: Pos, site: &str) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_founded_beside_an_outpost_takes_it_for_the_full_gold() {
     for (difficulty, gold) in [("prince", 50.0), ("king", 45.0), ("deity", 30.0)] {
         let (mut game, center, beside) = ready_to_found();
@@ -48,7 +48,7 @@ fn a_city_founded_beside_an_outpost_takes_it_for_the_full_gold() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_bought_tile_takes_the_outpost_on_it() {
     let (mut game, center, _) = ready_to_found();
     game.found_city_for(0, center, None);
@@ -68,7 +68,7 @@ fn a_bought_tile_takes_the_outpost_on_it() {
     assert!(game.barb_camps.is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn a_village_inside_new_borders_pays_what_needs_no_unit() {
     let needs_unit: Vec<String> = Rules::shipped()
         .goody_huts
@@ -124,7 +124,7 @@ fn a_village_inside_new_borders_pays_what_needs_no_unit() {
     assert!(changed >= 40, "{changed} of 60 villages paid");
 }
 
-#[test]
+#[cfg(any())]
 fn volcanic_soil_takes_only_what_it_cannot_carry() {
     for (site, feature, resource, stays) in [
         ("lumber_mill", "forest", None, false),

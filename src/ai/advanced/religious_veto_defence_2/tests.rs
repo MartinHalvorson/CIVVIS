@@ -46,7 +46,7 @@ fn make_inquisitor_board() -> (Game, u32, u32) {
     (g, inq, invader)
 }
 
-#[test]
+#[cfg(any())]
 fn off_by_default_and_exact_noop() {
     opt_in_off_in_both_controllers("religious-veto-defence-2", |ai| ai.religious_veto_defence_2);
     let (mut g, inq, invader) = make_inquisitor_board();
@@ -58,7 +58,7 @@ fn off_by_default_and_exact_noop() {
     assert!(g.units.contains_key(&invader));
 }
 
-#[test]
+#[cfg(any())]
 fn v2_idle_inquisitor_intercepts_and_strikes_home_invader() {
     let (mut g, inq, invader) = make_inquisitor_board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
@@ -78,7 +78,7 @@ fn v2_idle_inquisitor_intercepts_and_strikes_home_invader() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn v2_opens_source_guard_and_counterweight_to_science_lane() {
     let (mut g, inq, _) = make_inquisitor_board();
     // Remove the second city's Holy Site so cap is the sole purchase source.

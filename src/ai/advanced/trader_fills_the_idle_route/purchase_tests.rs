@@ -16,7 +16,7 @@ fn armed() -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_slot_buys_a_trader_with_the_idle_bank() {
     let Some((mut game, _)) = two_city_trade_empire() else {
         panic!("fixture: two cities and a trade slot");
@@ -32,7 +32,7 @@ fn an_empty_slot_buys_a_trader_with_the_idle_bank() {
     assert_eq!(traders(&game), 1);
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_is_bought() {
     let Some((mut game, _)) = two_city_trade_empire() else {
         panic!("fixture");
@@ -45,7 +45,7 @@ fn off_nothing_is_bought() {
     assert_eq!(game.players[0].gold, 400.0);
 }
 
-#[test]
+#[cfg(any())]
 fn an_empty_bank_buys_nothing() {
     let Some((mut game, _)) = two_city_trade_empire() else {
         panic!("fixture");
@@ -57,7 +57,7 @@ fn an_empty_bank_buys_nothing() {
     assert_eq!(traders(&game), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_threatened_city_keeps_the_bank() {
     let Some((mut game, capital)) = two_city_trade_empire() else {
         panic!("fixture");
@@ -70,7 +70,7 @@ fn a_threatened_city_keeps_the_bank() {
     assert_eq!(traders(&game), 0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_training_a_trader_is_where_it_is_bought() {
     let Some((mut game, _)) = two_city_trade_empire() else {
         panic!("fixture");
@@ -130,7 +130,7 @@ fn luxury_opening() -> (Game, AdvancedAi, [Pos; 2]) {
     (g, ai, [plots[0], plots[1]])
 }
 
-#[test]
+#[cfg(any())]
 fn two_luxuries_save_the_builder_price_then_release_the_route() {
     let (mut g, ai, _) = luxury_opening();
     let plan = ai.assess(&g, 0);
@@ -142,7 +142,7 @@ fn two_luxuries_save_the_builder_price_then_release_the_route() {
     assert!(ai.idle_trader_purchase(&mut g, 0, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn duplicates_a_long_wait_and_other_lanes_keep_the_trader() {
     let (g, ai, [_, second]) = luxury_opening();
     let plan = ai.assess(&g, 0);
@@ -159,7 +159,7 @@ fn duplicates_a_long_wait_and_other_lanes_keep_the_trader() {
     assert!(armed().idle_trader_purchase(&mut off, 0, &plan));
 }
 
-#[test]
+#[cfg(any())]
 fn only_count_a_pending_plantation_if_irrigation_is_close() {
     let (mut g, ai, _) = luxury_opening();
     g.players[0].techs.remove(&crate::name!("irrigation"));

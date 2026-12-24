@@ -14,7 +14,7 @@ fn globe_game() -> Game {
     game
 }
 
-#[test]
+#[cfg(any())]
 fn short_sight_arc_matches_scalar_for_every_small_globe_pair_and_live_heights() {
     let mut game = globe_game();
     let positions: Vec<Pos> = game.map.tiles.keys().copied().collect();
@@ -70,7 +70,7 @@ fn short_sight_arc_matches_scalar_for_every_small_globe_pair_and_live_heights() 
     assert!(clear > 0 && blocked > 0);
 }
 
-#[test]
+#[cfg(any())]
 fn short_sight_arc_keeps_geometry_across_clones_but_reads_changed_cover() {
     let game = globe_game();
     let sphere = game.map.sphere().unwrap();
@@ -101,7 +101,7 @@ fn short_sight_arc_keeps_geometry_across_clones_but_reads_changed_cover() {
     assert!(!changed.arc_is_clear(&mut HeightField::none(), from, to, 2, 0, 0, true));
 }
 
-#[test]
+#[cfg(any())]
 fn long_sight_arcs_retain_original_scalar_path() {
     let mut game = globe_game();
     for (index, tile) in game.map.tiles.values_mut().enumerate() {

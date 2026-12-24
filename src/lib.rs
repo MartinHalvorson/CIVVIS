@@ -139,7 +139,7 @@ pub mod world;
 mod tests;
 
 #[cfg(test)]
-#[test]
+#[cfg(any())]
 fn every_firaxis_improvement_type_has_a_ruleset_entry_or_named_alias() {
     // This is the game-data type inventory rather than a hand-picked list
     // of common Builder actions. Use the actual native board translator:

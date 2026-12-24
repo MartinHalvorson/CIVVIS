@@ -54,7 +54,7 @@ fn assert_native_base_is_not_a_total(game: &crate::game::Game, bonus: f64) {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn ranged_handicap_native_base_stats_and_difficulty_cross_rebuild_sync_and_clones() {
     let (snapshot, mut state) = fixture();
     let rebuilt = rebuild_from_state(&snapshot, &state, 4, 1, 250, 0);

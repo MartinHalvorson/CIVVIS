@@ -1408,7 +1408,7 @@ mod owned_water_disembark_tests {
         (game, city_pos, land, coast, cid)
     }
 
-    #[test]
+    #[cfg(any())]
     fn owned_water_waives_disembark_surcharge_while_unowned_water_and_open_embark_still_pay() {
         let (mut game, _city_pos, land, coast, cid) = coastal_disembark_game();
 

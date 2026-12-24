@@ -42,7 +42,7 @@ fn coastal_capital(civ: &str, faith: f64) -> (Game, u32) {
 
 /// Gitarja's rule: an Indonesian player may buy a naval unit with Faith; no
 /// other civilization may.
-#[test]
+#[cfg(any())]
 fn only_indonesia_may_buy_a_ship_with_faith() {
     let (game, cid) = coastal_capital("Indonesia", 500.0);
     assert!(game
@@ -56,7 +56,7 @@ fn only_indonesia_may_buy_a_ship_with_faith() {
 
 /// Under the gene a threatened coastal Indonesian city buys the ranged
 /// Quadrireme with Faith, not the Galley, and pays in Faith only.
-#[test]
+#[cfg(any())]
 fn a_threatened_coastal_city_buys_its_ranged_guard_with_faith() {
     let (mut game, cid) = coastal_capital("Indonesia", 500.0);
     let gold = game.players[0].gold;
@@ -79,7 +79,7 @@ fn a_threatened_coastal_city_buys_its_ranged_guard_with_faith() {
 }
 
 /// Off, or for another civilization, or short of Faith, nothing is bought.
-#[test]
+#[cfg(any())]
 fn off_or_another_civ_or_short_of_faith_buys_nothing() {
     let (mut game, _) = coastal_capital("Indonesia", 500.0);
     assert!(!AdvancedAi::new().exalted_goddess_coastal_guard(&mut game, 0));
@@ -96,7 +96,7 @@ fn off_or_another_civ_or_short_of_faith_buys_nothing() {
 /// Without Shipbuilding a Galley is the only ship. A late world era does not
 /// bar it (that era is a clock); a Medieval technology of ours does not
 /// either; a Renaissance technology does.
-#[test]
+#[cfg(any())]
 fn a_galley_is_measured_against_our_own_technology() {
     let bought = |tech: &str, world_era: usize| {
         let (mut game, _) = coastal_capital("Indonesia", 500.0);

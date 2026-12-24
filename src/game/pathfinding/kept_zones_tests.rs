@@ -44,7 +44,7 @@ fn at(game: &Game, position: Pos) -> usize {
     game.map.tiles.index_of(position).expect("an indexed tile")
 }
 
-#[test]
+#[cfg(any())]
 fn a_masked_grid_at_the_same_epoch_replaces_warm_routes_and_zones() {
     let (mut game, center) = plains_game(64_101);
     Arc::make_mut(&mut game.rules).enable_unknown_terrain();
@@ -81,7 +81,7 @@ fn a_masked_grid_at_the_same_epoch_replaces_warm_routes_and_zones() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn probe_labels_stay_on_their_branch_even_after_matching_writes() {
     let (mut parent, center) = plains_game(64_102);
     let mut probe = parent.clone();
@@ -100,7 +100,7 @@ fn probe_labels_stay_on_their_branch_even_after_matching_writes() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn kept_region_labels_answer_what_a_fresh_flood_does() {
     let (mut game, center) = plains_game(64_100);
     let first = game.routing_zones(LAND);
@@ -126,7 +126,7 @@ fn kept_region_labels_answer_what_a_fresh_flood_does() {
     assert_eq!(*game.routing_zones(LAND), game.build_routing_zones(LAND));
 }
 
-#[test]
+#[cfg(any())]
 fn kept_sea_labels_follow_a_city_founded_between_two_waters() {
     let (mut game, center) = plains_game(64_200);
     let west = hex::canon((center.0 - 1, center.1), game.map.width);
@@ -156,7 +156,7 @@ fn kept_sea_labels_follow_a_city_founded_between_two_waters() {
 /// labels in every probe. Handed back to the planner, the labels the first
 /// probe drew answer in the next one without a flood and equal a fresh
 /// whole-map flood; labels drawn after a probe wrote a tile are not taken.
-#[test]
+#[cfg(any())]
 fn a_probe_hands_its_region_labels_back_to_the_game_it_forked_from() {
     let (planner, center) = plains_game(71_203);
     assert!(

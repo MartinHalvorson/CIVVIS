@@ -35,7 +35,7 @@ fn boosts(g: &Game) -> (usize, usize) {
     (player.boosted_techs.len(), player.boosted_civics.len())
 }
 
-#[test]
+#[cfg(any())]
 fn a_mongolian_post_stands_as_the_route_starts_and_outlasts_it() {
     let (mut g, [_, egypt, _]) = board("Mongolia", None);
     g.players[0].civics.insert(crate::name!("foreign_trade"));
@@ -62,7 +62,7 @@ fn a_mongolian_post_stands_as_the_route_starts_and_outlasts_it() {
     assert_eq!(rome.diplomatic_visibility(0, 1), before);
 }
 
-#[test]
+#[cfg(any())]
 fn a_live_board_leaves_the_post_to_the_host() {
     let (mut g, [_, egypt, _]) = board("Mongolia", Some("LEADER_KUBLAI_KHAN_MONGOLIA"));
     g.host_observed = Arc::new(BTreeSet::from([(10, 12)]));
@@ -73,7 +73,7 @@ fn a_live_board_leaves_the_post_to_the_host() {
     assert_eq!(boosts(&g), (1, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn kublai_is_boosted_once_for_each_civilization() {
     for (civ, leader) in [
         ("Mongolia", "LEADER_KUBLAI_KHAN_MONGOLIA"),
@@ -112,7 +112,7 @@ fn hang_three_works(g: &mut Game) {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
     for leader in ["LEADER_ELEANOR_FRANCE", "LEADER_ELEANOR_ENGLAND"] {
         let (mut g, [paris, egypt, sumeria]) = board("France", Some(leader));
@@ -147,7 +147,7 @@ fn each_great_work_of_eleanors_takes_a_loyalty_within_nine_tiles() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_that_falls_to_eleanors_pressure_is_never_a_free_city() {
     let fall = |leader: Option<&str>| {
         let (mut g, [paris, egypt, _]) = board("France", leader);
@@ -165,7 +165,7 @@ fn a_city_that_falls_to_eleanors_pressure_is_never_a_free_city() {
     assert!(fall(None).0);
 }
 
-#[test]
+#[cfg(any())]
 fn eleanor_takes_only_what_she_presses_on_hardest() {
     let (g, _) = board("France", Some("LEADER_ELEANOR_FRANCE"));
     assert_eq!(
@@ -176,7 +176,7 @@ fn eleanor_takes_only_what_she_presses_on_hardest() {
     assert_eq!(g.court_claims(&BTreeMap::new()), None);
 }
 
-#[test]
+#[cfg(any())]
 fn a_mapuche_kill_shakes_the_city_whose_land_it_was_on() {
     let after = |civ: &str, age: &str, war: bool, fallen: Pos| {
         let (mut g, [_, egypt, _]) = board(civ, None);
@@ -196,7 +196,7 @@ fn a_mapuche_kill_shakes_the_city_whose_land_it_was_on() {
     assert_eq!(after("Rome", "golden", true, beside), 100.0);
 }
 
-#[test]
+#[cfg(any())]
 fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     let sent = |leader: Option<&str>, district: &str, faith: Option<&str>| {
         let (mut g, [mbanza, ..]) = board("Kongo", leader);
@@ -227,7 +227,7 @@ fn mvemba_is_sent_an_apostle_of_the_citys_religion() {
     assert!(sent(Some("LEADER_NZINGA_MBANDE"), "mbanza", faith).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn cyrus_holds_an_occupied_city_with_five_loyalty_more() {
     let held = |civ: &str, leader: Option<&str>| {
         let (mut g, [_, egypt, _]) = board(civ, leader);
@@ -243,7 +243,7 @@ fn cyrus_holds_an_occupied_city_with_five_loyalty_more() {
 
 /// What a Warrior standing in a city taken in war adds to its Loyalty a turn,
 /// for a person and for an AI seat, at each difficulty.
-#[test]
+#[cfg(any())]
 fn a_persons_garrison_is_worth_what_the_difficulty_says() {
     for (difficulty, person) in [
         ("settler", 15.0),

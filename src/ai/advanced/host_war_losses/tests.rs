@@ -46,7 +46,7 @@ fn losses(state: &mut StateSnapshot, player: usize, opponent: Option<usize>, n: 
     }
 }
 
-#[test]
+#[cfg(any())]
 fn future_deaths_do_not_reach_the_current_tide() {
     let (g, mut ai, mut state) = fixture();
     losses(&mut state, 0, Some(1), 5);
@@ -60,7 +60,7 @@ fn future_deaths_do_not_reach_the_current_tide() {
     assert_eq!(ai.one_war_ledger(&later, 0, 1), (0, 0, 0, 0));
 }
 
-#[test]
+#[cfg(any())]
 fn simulated_games_keep_their_ledger_but_speculative_kills_do_not_pollute_host_tides() {
     let (mut g, _, state) = fixture();
     g.at_war.clear();

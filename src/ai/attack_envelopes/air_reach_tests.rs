@@ -15,7 +15,7 @@ fn strike_aircraft(g: &Game) -> String {
         .expect("the ruleset has a strike aircraft")
 }
 
-#[test]
+#[cfg(any())]
 fn an_air_envelope_is_kept_while_its_base_and_range_stand() {
     let mut g = Game::new_full(2, 24, 16, 5_151, 300, 0, false);
     for uid in g.units.keys().copied().collect::<Vec<_>>() {

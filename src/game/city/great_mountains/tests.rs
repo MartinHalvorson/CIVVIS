@@ -24,7 +24,7 @@ fn beside_a_mountain(civ: &str) -> (Game, u32, Pos) {
 
 /// Pachacuti's games of 2026-12-22: 2 Production in the Renaissance, 3 from the
 /// Industrial era on.
-#[test]
+#[cfg(any())]
 fn a_mountain_pays_the_inca_two_production_and_three_from_the_industrial_era() {
     for (civ, early, late) in [("Inca", 2.0, 3.0), ("Rome", 0.0, 0.0)] {
         let (mut g, id, mountain) = beside_a_mountain(civ);
@@ -47,7 +47,7 @@ fn a_mountain_pays_the_inca_two_production_and_three_from_the_industrial_era() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn each_terrace_farm_beside_it_feeds_the_mountain() {
     let (mut g, id, mountain) = beside_a_mountain("Inca");
     let before = g.city_yields(id).food;

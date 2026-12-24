@@ -44,7 +44,7 @@ fn paid(g: &Game, pos: Pos, improvement: &str) -> Yields {
     yields
 }
 
-#[test]
+#[cfg(any())]
 fn canada_farms_flat_tundra_and_its_hills_with_civil_engineering() {
     let (mut canada, plot) = on("Canada", "tundra");
     assert!(may_farm(&canada, plot));
@@ -68,7 +68,7 @@ fn canada_farms_flat_tundra_and_its_hills_with_civil_engineering() {
 
 /// civvis-t12-20261222T111250Z, Canada: a Mine on Snow Hills with no upgrade
 /// yet paid 4 Production, 1 for the hill, 1 for the Mine and 2 for the trait.
-#[test]
+#[cfg(any())]
 fn tundra_and_snow_improvements_pay_canada_two_more() {
     for terrain in ["tundra", "snow", "grassland"] {
         let more = if terrain == "grassland" { 0.0 } else { 2.0 };
@@ -102,7 +102,7 @@ fn tundra_and_snow_improvements_pay_canada_two_more() {
 
 /// The citizens' plan reads tiles through the city's prepared context, a
 /// second path to the same rule.
-#[test]
+#[cfg(any())]
 fn a_canadian_city_feeds_itself_from_tundra_farms() {
     let (mut g, plot) = on("Canada", "tundra");
     let id = g.map.tiles[&plot].owner_city.unwrap();

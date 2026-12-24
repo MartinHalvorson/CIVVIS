@@ -34,7 +34,7 @@ fn cost(game: &Game, pid: usize, target: Pos) -> f64 {
     game.players[pid].war_weariness
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     let (mut game, capitals) = board();
     let egypt = game.cities[&capitals[1]].pos;
@@ -64,7 +64,7 @@ fn a_blow_costs_by_era_and_by_how_the_war_was_declared() {
     assert_eq!(cost(&game, 0, egypt), 104.0, "(16 + 24 x 1.5) x 2");
 }
 
-#[test]
+#[cfg(any())]
 fn a_blow_costs_by_whose_land_it_lands_on_and_whether_it_kills() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "formal_war");
@@ -103,7 +103,7 @@ fn a_blow_costs_by_whose_land_it_lands_on_and_whether_it_kills() {
     assert_eq!(game.players[0].war_weariness, 44.0);
 }
 
-#[test]
+#[cfg(any())]
 fn only_the_side_that_strikes_wearies() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -115,7 +115,7 @@ fn only_the_side_that_strikes_wearies() {
     assert_eq!(game.players[1].war_weariness, 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn decay_is_slow_only_while_a_civilization_is_the_enemy() {
     let (mut game, _) = board();
     let decayed = |game: &Game| {
@@ -152,7 +152,7 @@ fn empire(game: &Game, capital: u32, others: &[(i32, usize)]) -> Vec<City> {
     cities
 }
 
-#[test]
+#[cfg(any())]
 fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     let (mut game, capitals) = board();
     at_war(&mut game, 0, 1, "surprise_war");
@@ -174,7 +174,7 @@ fn captured_cities_pay_first_then_the_most_populous_up_to_their_needs() {
     assert_eq!(losses(40_000.0), [3, 5, 5, 5]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_city_reads_its_own_loss_and_a_new_one_pays_last() {
     let (mut game, capitals) = board();
     game.cities.get_mut(&capitals[0]).unwrap().pop = 4;

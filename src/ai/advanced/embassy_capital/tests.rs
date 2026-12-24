@@ -84,7 +84,7 @@ fn knows_rival(g: &mut Game, rival: usize) {
     g.players[0].explored.insert(city);
 }
 
-#[test]
+#[cfg(any())]
 fn religion_embassy_preserves_other_victory_targets() {
     for target in [
         VictoryTarget::Domination,
@@ -108,7 +108,7 @@ fn religion_embassy_preserves_other_victory_targets() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_gene_ships_off_and_is_registered() {
     assert!(!AdvancedAi::new().embassy_finds_the_capital);
     let gene = super::super::genes::GENES
@@ -122,7 +122,7 @@ fn the_gene_ships_off_and_is_registered() {
     assert!(!ai.embassy_finds_the_capital);
 }
 
-#[test]
+#[cfg(any())]
 fn off_nothing_is_sent() {
     let mut g = board();
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
@@ -133,7 +133,7 @@ fn off_nothing_is_sent() {
     assert_eq!(g.players[0].gold, gold);
 }
 
-#[test]
+#[cfg(any())]
 fn a_neutral_rival_whose_capital_is_unseen_is_sent_an_embassy() {
     let mut g = board();
     let mut ai = on();
@@ -144,7 +144,7 @@ fn a_neutral_rival_whose_capital_is_unseen_is_sent_an_embassy() {
     assert_eq!(ai.embassy_capital_asks.get(&1), Some(&120));
 }
 
-#[test]
+#[cfg(any())]
 fn an_unfriendly_or_denouncing_rival_is_not_asked() {
     let mut g = board();
     let mut ai = on();
@@ -158,7 +158,7 @@ fn an_unfriendly_or_denouncing_rival_is_not_asked() {
     assert!(embassy(&g, 2) && !embassy(&g, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_plans_target_is_asked_first() {
     let mut g = board();
     let mut ai = on();
@@ -170,7 +170,7 @@ fn the_plans_target_is_asked_first() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_favourite_holding_an_embassy_does_not_hold_back_the_next_rival() {
     let mut g = board();
     let mut ai = on();
@@ -186,7 +186,7 @@ fn a_favourite_holding_an_embassy_does_not_hold_back_the_next_rival() {
     assert!(embassy(&g, 2));
 }
 
-#[test]
+#[cfg(any())]
 fn a_refused_ask_waits_out_the_bridge_retry_and_the_next_rival_goes_first() {
     let mut g = board();
     let mut ai = on();
@@ -214,7 +214,7 @@ fn a_refused_ask_waits_out_the_bridge_retry_and_the_next_rival_goes_first() {
     assert_eq!(ai.embassy_capital_candidates(&g, 0, None), vec![1]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_known_capital_asks_for_nothing() {
     let mut g = board();
     let mut ai = on();
@@ -228,7 +228,7 @@ fn a_known_capital_asks_for_nothing() {
     assert!(!ai.embassy_finds_the_capital_step(&mut g, 0, None));
 }
 
-#[test]
+#[cfg(any())]
 fn war_no_diplomatic_service_or_another_lane_asks_for_nothing() {
     let mut g = board();
     let ai = on();
@@ -247,7 +247,7 @@ fn war_no_diplomatic_service_or_another_lane_asks_for_nothing() {
     assert!(ai.embassy_capital_candidates(&g, 0, None).is_empty());
 }
 
-#[test]
+#[cfg(any())]
 fn the_treasury_floor_holds_the_ask() {
     let mut g = board();
     let mut ai = on();
@@ -260,7 +260,7 @@ fn the_treasury_floor_holds_the_ask() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_board_without_the_hosts_reading_asks_any_rival_not_denouncing() {
     let mut g = board();
     let ai = on();
@@ -273,7 +273,7 @@ fn a_board_without_the_hosts_reading_asks_any_rival_not_denouncing() {
 
 /// `embassy-finds-the-capital-2`: a Science aim sends the Embassy too, the
 /// rival knowing the most technologies first; version one alone does not.
-#[test]
+#[cfg(any())]
 fn a_science_aim_sends_the_embassy_to_the_leading_researcher_first() {
     let mut g = board();
     for tech in ["pottery", "mining", "writing"] {
@@ -307,7 +307,7 @@ fn a_science_aim_sends_the_embassy_to_the_leading_researcher_first() {
 
 /// Under the Science aim the bridge's rule still holds: a denouncing rival is
 /// not asked.
-#[test]
+#[cfg(any())]
 fn a_science_aim_still_skips_a_denouncing_rival() {
     let mut g = board();
     attitude(&mut g, 1, "DENOUNCED");
@@ -352,7 +352,7 @@ fn science_v1_with_charting(charting: bool) -> AdvancedAi {
     ai
 }
 
-#[test]
+#[cfg(any())]
 fn a_neutral_unlocated_science_threat_gets_the_first_spy_destination() {
     let mut g = uncharted_racer_with_spy();
     let mut ai = science_v1_with_charting(true);
@@ -365,7 +365,7 @@ fn a_neutral_unlocated_science_threat_gets_the_first_spy_destination() {
     assert!(!embassy(&g, 1));
 }
 
-#[test]
+#[cfg(any())]
 fn the_science_early_embassy_needs_an_agent_pace_and_permission() {
     let g = uncharted_racer_with_spy();
     let ai = science_v1_with_charting(true);

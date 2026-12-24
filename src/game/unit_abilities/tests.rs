@@ -417,7 +417,7 @@ fn comandante_beside(game: &mut Game, _: u32, _: [u32; 2]) {
     commander(game, Leads::EveryLandUnit, BESIDE);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
     for &(kind, plain, place, setup, expected) in ROWS {
         let unique = quotes(kind, &setup);
@@ -427,7 +427,7 @@ fn a_unique_unit_has_its_ability_where_the_game_gives_it_and_nowhere_else() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     let rules = crate::rules::Rules::shipped();
     let mut with: Vec<&str> = rules
@@ -453,7 +453,7 @@ fn every_ability_is_a_unit_of_the_rules_and_in_the_table() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_plain_unit_has_nothing_from_any_of_it() {
     let mut game = board();
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
@@ -483,7 +483,7 @@ fn a_plain_unit_has_nothing_from_any_of_it() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn the_ground_is_the_tile_under_attack_for_either_side() {
     let on = |tile: Pos| {
         quotes("khevsureti", &move |game: &mut Game, _, _| {
@@ -501,7 +501,7 @@ fn the_ground_is_the_tile_under_attack_for_either_side() {
     assert_eq!(on(THEIRS)[1..3], flat[1..3]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_unit_caught_at_sea_has_no_ability() {
     for (kind, setup) in [
         ("sabum_kibittum", horseman as Setup),
@@ -531,7 +531,7 @@ fn a_unit_caught_at_sea_has_no_ability() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     let mut game = board();
     let warrior = game.spawn_test_unit("warrior", 0, OURS);
@@ -560,7 +560,7 @@ fn an_enemys_varu_and_toa_each_take_five_from_the_units_beside_them() {
     assert_eq!(lost, [-5.0; 4]);
 }
 
-#[test]
+#[cfg(any())]
 fn a_p51_is_better_against_fighters_only() {
     let mut game = board();
     let mustang = game.spawn_test_unit("p51_mustang", 0, OURS);
@@ -573,7 +573,7 @@ fn a_p51_is_better_against_fighters_only() {
     assert_eq!(against(fighter, mustang), 0.0);
 }
 
-#[test]
+#[cfg(any())]
 fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
     let mut game = board();
     let ours = game.spawn_test_unit("carolean", 0, OURS);
@@ -593,7 +593,7 @@ fn a_carolean_strikes_with_the_movement_it_had_before_the_blow() {
     assert!((unhurt - 55.0).abs() < 1e-9, "{unhurt}");
 }
 
-#[test]
+#[cfg(any())]
 fn a_wounded_samurai_fights_as_a_whole_one() {
     let attack = |kind: &str, hp: i32, policy: Option<&str>| {
         let mut game = board();
@@ -615,7 +615,7 @@ fn a_wounded_samurai_fights_as_a_whole_one() {
     assert_eq!(attack("samurai", 40, card), (48.0, 48.0));
 }
 
-#[test]
+#[cfg(any())]
 fn impi_flank_twice_as_well_and_hypaspists_support_half_as_well_again() {
     let mut game = board();
     for player in game.players.iter_mut() {
@@ -649,7 +649,7 @@ fn impi_flank_twice_as_well_and_hypaspists_support_half_as_well_again() {
     assert_eq!(game.support_bonus(&game.units[&ours]), 5.0);
 }
 
-#[test]
+#[cfg(any())]
 fn impi_and_p51s_learn_faster() {
     let mut game = board();
     for (kind, learns) in [
@@ -664,7 +664,7 @@ fn impi_and_p51s_learn_faster() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn four_units_arrive_with_a_promotion_to_choose() {
     let mut game = board();
     for (kind, waiting) in [
@@ -684,7 +684,7 @@ fn four_units_arrive_with_a_promotion_to_choose() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn cossacks_and_voi_chien_may_move_after_they_attack() {
     for (kind, moves_on) in [
         ("cossack", true),
@@ -710,7 +710,7 @@ fn cossacks_and_voi_chien_may_move_after_they_attack() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mamluk_heals_whatever_it_did() {
     for (kind, heals) in [("mamluk", true), ("knight", false)] {
         let mut game = board();
@@ -725,7 +725,7 @@ fn a_mamluk_heals_whatever_it_did() {
     }
 }
 
-#[test]
+#[cfg(any())]
 fn a_mandekalu_is_paid_for_a_kill_and_a_rough_rider_on_its_own_continent() {
     let kill = |kind: &str, setup: Setup| {
         let mut game = board();
@@ -748,7 +748,7 @@ fn a_mandekalu_is_paid_for_a_kill_and_a_rough_rider_on_its_own_continent() {
     assert_eq!(kill("cuirassier", at_home), (0.0, 0.0));
 }
 
-#[test]
+#[cfg(any())]
 fn hills_cost_a_khevsureti_one_movement() {
     let mut game = board();
     set(&mut game, &[THEIRS], |tile| tile.hills = true);

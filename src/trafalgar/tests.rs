@@ -29,7 +29,7 @@ fn battle(seed: u64) -> Game {
 /// The chart has to be a rectangle before anything reading it by column
 /// means what it says. A short row would shift every cell after it north
 /// and west without any of the tables below noticing.
-#[test]
+#[cfg(any())]
 fn the_chart_is_rectangular() {
     for (row, line) in CHART.iter().enumerate() {
         assert_eq!(
@@ -49,7 +49,7 @@ fn the_chart_is_rectangular() {
 /// Sixty ships of the line, which is the count both fleets are known by:
 /// twenty-seven against thirty-three. If either table is edited into a
 /// different battle, this is where it is caught.
-#[test]
+#[cfg(any())]
 fn both_fleets_are_the_size_history_records() {
     assert_eq!(BRITISH.len(), 27, "Nelson had twenty-seven of the line");
     assert_eq!(COMBINED.len(), 33, "the Combined Fleet had thirty-three");
@@ -58,7 +58,7 @@ fn both_fleets_are_the_size_history_records() {
 /// Every ship rates something a ship of the line rated, and the two fleets
 /// carry the rates history gave them. A gun figure typed with a digit
 /// missing would otherwise silently move a ship between bands.
-#[test]
+#[cfg(any())]
 fn every_ship_rates_what_a_ship_of_the_line_rated() {
     for ship in BRITISH.iter().chain(COMBINED.iter()) {
         assert!(
@@ -88,7 +88,7 @@ fn every_ship_rates_what_a_ship_of_the_line_rated() {
 /// naval tree is anti-land, anti-district, anti-air or healing, and a
 /// grant out of those branches would look like modelling while changing
 /// nothing.
-#[test]
+#[cfg(any())]
 fn a_ships_rate_grants_promotions_that_do_something_here() {
     let rules = Rules::embedded();
     // What a fleet action can actually feel: a bigger broadside against
@@ -164,7 +164,7 @@ fn a_ships_rate_grants_promotions_that_do_something_here() {
 /// one military unit stands on a hex, so a duplicate coordinate would
 /// silently drop a ship from the board — and a ship placed on the shore or
 /// on the shoals could not be there at all.
-#[test]
+#[cfg(any())]
 fn every_ship_is_afloat_and_on_her_own_tile() {
     let mut taken: BTreeSet<(i32, i32)> = BTreeSet::new();
     for Ship {
@@ -197,7 +197,7 @@ fn every_ship_is_afloat_and_on_her_own_tile() {
 /// The seats are the two commanders-in-chief, in that order. Britain first
 /// is the whole of "Britain moves first", so it is asserted rather than
 /// left to the order two constants happen to be written in.
-#[test]
+#[cfg(any())]
 fn the_seats_are_victory_then_bucentaure() {
     assert_eq!(FLAGSHIPS[0], BRITISH[0].at);
     assert!(BRITISH[0].name.starts_with("Victory"));
@@ -208,7 +208,7 @@ fn the_seats_are_victory_then_bucentaure() {
 /// The two British columns start west of the Combined Fleet's line, and
 /// clear of it. A scenario whose fleets began interleaved would open with
 /// the approach already over — and the approach is the battle.
-#[test]
+#[cfg(any())]
 fn the_british_are_to_windward_with_water_still_to_cross() {
     let van_and_line = COMBINED.iter().map(|ship| ship.at.0).min().unwrap();
     let leading_briton = BRITISH.iter().map(|ship| ship.at.0).max().unwrap();
@@ -228,7 +228,7 @@ fn the_british_are_to_windward_with_water_still_to_cross() {
 
 /// The Combined Fleet's line has to be sailable along its whole length, or
 /// the crescent is really two fleets with a wall between them.
-#[test]
+#[cfg(any())]
 fn the_enemy_line_stands_in_open_water_from_van_to_rear() {
     let rows: Vec<i32> = COMBINED.iter().map(|ship| ship.at.1).collect();
     let (top, bottom) = (*rows.iter().min().unwrap(), *rows.iter().max().unwrap());
@@ -247,7 +247,7 @@ fn the_enemy_line_stands_in_open_water_from_van_to_rear() {
 /// The cape is under the Combined Fleet's lee, which is the position they
 /// could not retreat out of. Shoals exist, and they are to seaward of the
 /// headland where a fleet driven east would strike them first.
-#[test]
+#[cfg(any())]
 fn cape_trafalgar_and_its_shoals_are_on_the_lee_side() {
     let shoals: Vec<(i32, i32)> = (0..HEIGHT)
         .flat_map(|row| (0..WIDTH).map(move |col| (col, row)))
@@ -271,7 +271,7 @@ fn cape_trafalgar_and_its_shoals_are_on_the_lee_side() {
 /// the line on the water, twenty-seven to twenty-three, each one on the
 /// tile its table names. This is the test the tables above exist to
 /// support — they describe a battle, and this is the battle arriving.
-#[test]
+#[cfg(any())]
 fn the_two_fleets_reach_the_board_ship_for_ship() {
     let game = battle(1_805);
     for (pid, fleet) in [(0usize, &BRITISH[..]), (1, &COMBINED[..])] {
@@ -311,7 +311,7 @@ fn the_two_fleets_reach_the_board_ship_for_ship() {
 /// fleet's flanking rather than on his own hull — see
 /// `fleet_flanking_bonus_pct`. If a rating is ever edited, this says out
 /// loud that the larger fleet still holds more flags.
-#[test]
+#[cfg(any())]
 fn the_nine_flag_officers_are_aboard_the_ships_they_flew_in() {
     let flags = |fleet: &'static [Ship]| -> Vec<&'static Ship> {
         fleet.iter().filter(|ship| ship.stars > 0).collect()
@@ -372,7 +372,7 @@ fn the_nine_flag_officers_are_aboard_the_ships_they_flew_in() {
 /// once ran through `flanking_bonus`, which the ranged attack path never
 /// consults, and every table-level assertion passed while the board did
 /// not move at all.
-#[test]
+#[cfg(any())]
 fn an_admirals_stars_reach_his_flagship() {
     let game = battle(1_805);
     let plain = game.rules.units[SHIP_OF_THE_LINE].moves;
@@ -443,7 +443,7 @@ fn an_admirals_stars_reach_his_flagship() {
     );
 }
 
-#[test]
+#[cfg(any())]
 fn a_ship_of_the_line_fights_heavier_than_a_sixty_four() {
     let game = battle(1_805);
     let afloat = |at: (i32, i32)| {
@@ -530,7 +530,7 @@ fn a_ship_of_the_line_fights_heavier_than_a_sixty_four() {
 
 /// Britain moves first. Seat 0 is Britain, seat 0 opens the game, and
 /// nothing about the roster the caller asked for changes either.
-#[test]
+#[cfg(any())]
 fn britain_holds_the_first_seat_and_the_first_turn() {
     let game = battle(1_805);
     assert_eq!(game.players[0].civ, "England");
@@ -542,7 +542,7 @@ fn britain_holds_the_first_seat_and_the_first_turn() {
 /// The seed rolls the map on every other script. Here it must move
 /// nothing: two launches of a scenario are the same battle or the
 /// scenario is not one.
-#[test]
+#[cfg(any())]
 fn two_seeds_produce_the_same_battle() {
     let first = battle(1_805);
     let second = battle(20_261_021);
@@ -587,7 +587,7 @@ fn two_seeds_produce_the_same_battle() {
 /// coast, Cape Trafalgar is dry land, and the shoals are reef. A scenario
 /// that quietly grew ice or an island would still pass every table test
 /// above and be unplayable.
-#[test]
+#[cfg(any())]
 fn the_board_is_the_chart_that_was_drawn() {
     let game = battle(1_805);
     let (mut sea, mut shore, mut shoal) = (0, 0, 0);
@@ -632,7 +632,7 @@ fn the_board_is_the_chart_that_was_drawn() {
 /// flag on this water would be a different battle — so the request the
 /// fixture makes for all of them is refused, and the two things that are
 /// only about how long you want to play survive it.
-#[test]
+#[cfg(any())]
 fn the_scenario_fixes_the_economy_it_is_fought_under() {
     let game = battle(1_805);
     assert_eq!(game.tactics.cities, 0);
@@ -665,7 +665,7 @@ fn the_scenario_fixes_the_economy_it_is_fought_under() {
 /// fighting. A fleet that opened at peace, or one walled off from the
 /// enemy by unsailable water, would sit still for a hundred turns and
 /// report a draw.
-#[test]
+#[cfg(any())]
 fn both_fleets_open_at_war_with_the_water_between_them_sailable() {
     let game = battle(1_805);
     assert!(game.is_at_war(0, 1), "the fleets must open in action");

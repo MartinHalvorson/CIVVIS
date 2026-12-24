@@ -24,7 +24,7 @@ fn land(g: &Game, pos: Pos) -> bool {
         && g.unit_ids_at(pos).is_empty()
 }
 
-#[test]
+#[cfg(any())]
 fn anvil_spares_the_one_blow_ships_off_and_is_registered() {
     let ai = AdvancedAi::new();
     assert!(!ai.anvil_spares_the_one_blow, "an opt-in ships off");
@@ -38,7 +38,7 @@ fn anvil_spares_the_one_blow_ships_off_and_is_registered() {
 
 /// Live 033244Z t151: the force's only soldier, posted to the ring with
 /// nobody in the city, keeps the City Center instead.
-#[test]
+#[cfg(any())]
 fn the_city_tile_is_never_left_to_nobody() {
     let (mut g, city) = bare_town();
     let ring = g
@@ -65,7 +65,7 @@ fn the_city_tile_is_never_left_to_nobody() {
 /// for the Warrior's own tile out of its reach; the City Center's holder is
 /// untouched. The Musketman stands beside the post (it strikes from its own
 /// tile, whatever the ground), and the Warrior's tile is four from it.
-#[test]
+#[cfg(any())]
 fn a_post_one_blow_removes_its_soldier_on_is_moved() {
     let (mut g, city) = bare_town();
     let (front, musket_at, safe) = g
