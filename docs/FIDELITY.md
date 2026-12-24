@@ -4894,3 +4894,47 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## What burning fuel emits (2026-12-23)
+
+The climate export carries our own lifetime CO2, so two boards give a turn's
+emissions. The engine matched 22 of 846 such turns of the 60 live games of
+2026-12-22, and was 13 points short on average.
+
+**Game speed.** Every lump of fuel emits twice what we charged: 6.56 points for
+coal in a plant, where 4 Power at 820 is 3.28, and 3.92 for oil. All logged
+games are Online, whose costs are half of Standard's, so the engine multiplies
+by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
+speeds follow from that reading and are not measured.
+
+**Units** burn at half the plant's rate, as before. The host counts whole lumps
+over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+
+**A lump of coal is shared where its plant reaches.** We rounded the empire's
+whole draw up once. The host rounds up at a plant, and what the last lump makes
+over goes to any other city that plant reaches. Over 313 pairs of turns with
+coal plants only and an unchanged army and demand:
+
+| Rounding | All pairs | Pairs with a city out of the first plant's reach |
+|---|---|---|
+| each city alone | 60 | 16 of 54 |
+| once for the empire | 253 | 24 of 54 |
+| at each plant, shared in reach | 261 | 39 of 54 |
+
+`civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
+Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
+with a choice draws on is a guess (the one that reaches most cities). Most of
+the other misses are turns on which the stockpile ran dry.
+
+**Rivals emit too.** The Favor charge is against the average civilization, and
+a mirrored rival burns nothing, so the live board now takes the rivals' share
+from what the host's world total grew by between two boards
+(`ObservedClimate::co2_rivals_per_turn`; the board is rebuilt every turn, so
+`mirror/climate_history.rs` reads the earlier one back from the event log). With
+our own emissions read off the
+host, the charge is exact on 57% of 843 turns that way against 18% with clean
+rivals, and within 1 Favor on 74% against 41%. The world's total also holds
+emissions that are no living civilization's, which is most of the rest.
+
+With all three, the forecast of our whole Favor income is exact on 88.2% of
+7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
