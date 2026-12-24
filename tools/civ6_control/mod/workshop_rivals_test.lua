@@ -991,14 +991,13 @@ local function checkRunaway()
     assert(wary and wars==0 and asked==1,"three of six, but the game allows no war on a friend")
     assert(#feared==1,"one opinion lasts")
     allowed="SURPRISE_WAR"
-    row.p.stats.GetMilitaryStrength=constant(49)
-    assert(select(2,follow(1,2,3,4))==0 and asked==1,"not with less than half its strength")
-    row.p.stats.GetMilitaryStrength=constant(60)
     row.p.atWar[5]=true
     assert(select(2,follow(1,2,3,4))==0 and asked==1,"nor beside a war it is losing")
     row.p.atWar[5],row.turn=nil,row.turn+10 -- the alarm of that war runs out
     assert(select(2,follow(1,1,3))==0 and asked==1,"a founder that has lost its own cities is one short")
-    -- Losing its own cities to it counts like anybody else's.
+    -- Losing its own cities to it counts like anybody else's. A weak rival goes too:
+    -- at peace nothing stops the Missionaries.
+    row.p.stats.GetMilitaryStrength=constant(1)
     assert(select(2,follow(1,1,2,3))==1 and declared[1]=="2:7","three of six, its founder counted: war on the founder")
     assert(select(2,follow(1,1,2,3))==1,"one declaration is enough")
     assert(#feared==2,"a win that is near is feared again after ten turns")
@@ -1059,6 +1058,24 @@ local function checkRunaway()
     s.atWar,s.outmatched=nil,nil
     s.strength,s.rivals[3],s.rivals[2]=100,190,80
     assert(not h.plan(s,old).attacks,"all of them together are not strong enough")
+    -- A religion that leads in half of the civilizations: strength no longer counts.
+    s.tourId,s.rivalTour,s.enabled.holy=nil,nil,true
+    s.faithId,s.faithWon,s.majors,s.strength=3,2,6,1
+    assert(h.plan(s,old).fears==3 and not h.plan(s,old).attacks,"a third is a warning")
+    s.faithWon=3
+    assert(h.plan(s,old).attacks==3,"half is war for the weakest")
+    s.cities=2
+    assert(not h.plan(s,old).attacks,"not with two cities")
+    s.cities,s.bankrupt=4,true
+    assert(not h.plan(s,old).attacks,"nor without Gold")
+    s.bankrupt,s.launched=nil,true
+    assert(not h.plan(s,old).attacks,"nor with its own ship on the way")
+    s.launched,s.atWar,s.outmatched=nil,true,true
+    assert(not h.plan(s,old).attacks,"nor beside a war it is losing")
+    s.atWar,s.outmatched,s.launchedId=nil,nil,2
+    assert(not h.plan(s,old).attacks,"against a ship strength still counts")
+    s.launchedId,s.faithWon=3,2
+    assert(h.plan(s,old).urgent and not h.plan(s,old).attacks,"also when a religion follows from far behind")
 end
 checkRunaway()
 
