@@ -3281,7 +3281,21 @@ The engine before this change measures **17,093 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v98 (2026-12-24) — six groups of rules read from the live game
+## v98 (2026-12-24) — floods enrich their floodplains
+
+A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
+leaves permanent Food and Production on its floodplains at the odds the game
+gives each of the three kinds, half of them behind a Dam or the Great Bath. From
+the fourth sea-level rise floods and storms leave none. The live gains are in
+`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+
+The engine before this change measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v99 (2026-12-24) — seven groups of rules read from the live game
 
 Rules corrections, landed as one because each moves the anchor. The rows and the
 counts from live games are in `docs/FIDELITY.md`, under the names given here.
@@ -3296,23 +3310,12 @@ counts from live games are in `docs/FIDELITY.md`, under the names given here.
 - "What a city gets when it is founded and when it builds": a finished Wonder
   moves its border by two tiles, and a Culture Bomb takes owned land.
 - "How far a Trade Route reaches": as far as its Trader can walk.
+- Changing policy cards between civics costs Gold (`src/game/policy_unlock.rs`).
+  A seat with no named host window changes its cards free on a civic's turn or
+  while a slot is empty. The controllers do not pay, so the anchor's seats wait
+  for a free turn.
 
-The engine before this change measures **17,096 decisions /
-`0x590d_9876_9bd5_d718`**. The corrected engine measures **17,360 decisions /
-`0x6ed1_9fe6_19c6_4042`**. The legacy
+The engine before this change measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **MEASURED**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-
-## v99 (2026-12-24) — changing policy cards between civics costs Gold
-
-`docs/FIDELITY.md`, the section of that name (`src/game/policy_unlock.rs`). A seat
-with no named host window changes its cards free on a civic's turn or while a slot
-is empty, and pays at any other time. The controllers do not pay, so the anchor's
-seats wait for a free turn.
-
-The engine before this change measures **17,360 decisions /
-`0x6ed1_9fe6_19c6_4042`**. The corrected engine measures
-**17,191 decisions /
-`0xd0a9_d001_2cdc_2d79`**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.

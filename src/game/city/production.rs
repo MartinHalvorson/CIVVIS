@@ -1595,12 +1595,8 @@ impl Game {
                     .unwrap_or(0.0)
             };
             if per_lowland > 0.0 {
-                let count = self.coastal_lowland_tiles(&self.cities[&cid]).len().max(1);
-                let flood_level = (self.climate_phase / 2) as f64;
-                return self
-                    .game_speed
-                    .scale(per_lowland * count as f64 * (1.0 + flood_level))
-                    .floor();
+                let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
+                return self.game_speed.scale(per_lowland * units).floor();
             }
         }
         let mut cost = match item {
