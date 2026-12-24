@@ -592,6 +592,9 @@ def required(mount: str, pages=None) -> list:
         # Its existence is behaviour: without it, Pages answers unknown paths
         # with the front page instead of a 404.
         "404.html",
+        # Without it every request runs the Worker, build.json's among them,
+        # and the free plan allows 100,000 runs a day.
+        "_routes.json",
     ]
 
 
@@ -1083,6 +1086,23 @@ def check_gate(dist: pathlib.Path) -> list[str]:
             except urllib.error.HTTPError as gone:
                 if gone.code != 404:
                     problems.append(f"{dead} answers HTTP {gone.code} rather than 404")
+
+        # What a page left open and a crawler ask for without end is answered
+        # without the Worker (`_routes.json`), whose runs the free plan counts.
+        # The Worker's own forward to the repository has no Referrer-Policy;
+        # the one Pages makes has the `_headers` one.
+        if (dist / "_redirects").is_file():
+            class Stay(urllib.request.HTTPRedirectHandler):
+                def redirect_request(self, *args):
+                    return None
+
+            try:
+                answer = urllib.request.build_opener(Stay).open(f"{base}/github/issues", timeout=15)
+            except urllib.error.HTTPError as forward:
+                answer = forward
+            if answer.status != 302 or not answer.headers.get("Referrer-Policy"):
+                problems.append(
+                    f"/github/issues answers HTTP {answer.status} from the Worker; is _routes.json in force?")
 
         # Both engines reach their pages as modules, not as HTML apologies.
         modules = ["/civvis.wasm"]

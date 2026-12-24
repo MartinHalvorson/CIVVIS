@@ -737,20 +737,40 @@
   .rnd-civs .sci-row.is-head { align-items: end; padding: 0 0 6px; border-top: 0; }
   .rnd-civs .sci-set { grid-column: span 2; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .sci-set small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
-  .rnd-civs #civ-wide { --more: #7fb8f5; --fewer: #e8906a; --ink: #93a3b5; }
-  .rnd-civs #civ-wide .is-more { --ink: var(--more); }
-  .rnd-civs #civ-wide .is-fewer { --ink: var(--fewer); }
-  .rnd-civs #civ-wide .cul-key { white-space: nowrap; }
+  .rnd-civs #civ-adding { --more: #7fb8f5; --fewer: #e8906a; --ink: #93a3b5; }
+  .rnd-civs #civ-adding .is-more { --ink: var(--more); }
+  .rnd-civs #civ-adding .is-fewer { --ink: var(--fewer); }
+  .rnd-civs #civ-adding .cul-key { white-space: nowrap; }
+  .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(130px, 220px) minmax(0, 1fr) 40px; }
   .rnd-civs .wide-bar { display: flex; grid-column: span 2; gap: 2px; min-width: 0; }
   .rnd-civs .wide-bar span { min-width: 22px; height: 24px; border-radius: 3px; background: var(--ink); color: #0e141d; font-size: 13px; font-weight: 700; line-height: 24px; text-align: center; font-variant-numeric: tabular-nums; }
   .rnd-civs .wide-bar span:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rnd-civs .wide-pick { padding: 18px 0 12px; border-top: 1px solid var(--border); }
   .rnd-civs .wide-top { padding-top: 16px; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .wide-top b { color: var(--text); font-size: 13px; }
   .rnd-civs .wide-top span { grid-column: 2 / -1; }
-  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } }
+  @media (max-width: 520px) { .rnd-civs .wide-top b, .rnd-civs .wide-top span { grid-column: 1 / -1; } .rnd-civs #civ-adding.is-one .sci-row { grid-template-columns: minmax(0, 1fr) 34px; } }
   .rnd-civs .mod-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 290px), 1fr)); gap: 22px 32px; }
   .rnd-civs .mod-name { margin: 0 0 6px; color: var(--text); font-size: 13px; font-weight: 600; line-height: 1.3; }
   .rnd-civs .mod-name small { color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  /* A ruler of the levels of the game's own AI, each mod's five set on it. */
+  .rnd-civs .mod-levels { margin: 0 0 22px; }
+  .rnd-civs .lvl-row { display: grid; grid-template-columns: 170px minmax(0, 1fr) 104px; gap: 0 12px; align-items: center; --ink: #93a3b5; }
+  .rnd-civs .lvl-row.is-worse { --ink: #e8906a; }
+  .rnd-civs .lvl-row.is-better { --ink: #7fb8f5; }
+  .rnd-civs .lvl-track { position: relative; height: 40px; border-radius: 3px; }
+  .rnd-civs .lvl-track:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .rnd-civs .lvl-track i { position: absolute; top: 0; bottom: 0; left: var(--at); width: 1px; background: var(--border-strong); }
+  .rnd-civs .lvl-track b { position: absolute; top: 10px; left: var(--at); width: 20px; height: 20px; margin-left: -10px; border-radius: 50%; background: var(--ink); box-shadow: 0 0 0 2px var(--panel); color: #0e141d; font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+  .rnd-civs .lvl-value { color: var(--text); font-size: 13px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
+  .rnd-civs .lvl-value small { display: block; color: var(--muted); font-size: 11.5px; font-weight: 400; }
+  @media (max-width: 520px) {
+    .rnd-civs .lvl-row { grid-template-columns: minmax(0, 1fr) max-content; }
+    .rnd-civs .lvl-row .scr-name { grid-column: 1; grid-row: 1; margin-top: 6px; }
+    .rnd-civs .lvl-value { grid-column: 2; grid-row: 1; align-self: end; }
+    .rnd-civs .lvl-value small { display: inline; margin-left: 4px; }
+    .rnd-civs .lvl-track { grid-column: 1 / -1; grid-row: 2; }
+  }
   .rnd-civs .car-row.mod-row { grid-template-columns: 116px minmax(0, 1fr) 54px; gap: 4px 8px; padding: 5px 0; }
   .rnd-civs .car-row.mod-row .scr-name { grid-column: auto; font-size: 12px; font-weight: 400; }
   @media (max-width: 360px) { .rnd-civs .car-row.mod-row { grid-template-columns: 84px minmax(0, 1fr) 54px; } }
@@ -1399,38 +1419,23 @@
             </p>
           </details>
         </section>
-        <!-- Whether to work on science. An agent added it on 2026-12-23:
-             half the leader's science at turn 100 is one of the biggest
-             leads a Deity game can hold (Civ Analytics' levers), and a lead
-             a game held is no proof that adding it wins. Here the rules of
-             the AI were dealt on and off at random, so it is
-             (`beta/science_rules.py`). -->
-        <section class="res-section" id="civ-science" aria-labelledby="civ-science-title" hidden>
-          <h3 class="rank-title" id="civ-science-title">Does adding science win more?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-science-says"></b> Self-play rules, by the science a turn they add; the points each adds to the win rate. Bar: 95% range.</p>
-          <div id="civ-science-rows"></div>
+        <!-- What to work on. An agent added it on 2026-12-23 for science and
+             on 2026-12-24 for the rest: twelve districts, 100 Production and
+             nine cities by turn 100 are the leads that go with the most Lv 8
+             Deity wins (Civ Analytics' levers), and a lead a game held is no
+             proof that adding it wins. Here the rules of the AI were dealt on
+             and off at random, so it is (`beta/worth_adding.py`). -->
+        <section class="res-section" id="civ-adding" aria-labelledby="civ-adding-title" hidden>
+          <h3 class="rank-title" id="civ-adding-title">What is worth adding?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-adding-says"></b> Self-play deals every rule on or off at random, so a gap is the rule&#8217;s doing. Rules that <span class="cul-key is-more">win more</span> <span class="cul-key">show no clear change</span> <span class="cul-key is-fewer">win fewer</span></p>
+          <div id="civ-adding-rows"></div>
+          <div class="civ-filter wide-pick" role="group" aria-label="The rules behind one measure"><div class="civ-seg" id="civ-adding-pick"></div></div>
+          <div id="civ-adding-one" aria-live="polite"></div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Each seat of a self-play game is dealt every rule of the AI on or off at random, so the seats with a rule and those without differ by it alone. <span id="civ-science-over"></span>
-              Science is a turn&#8217;s, at the end of the game. A rule&#8217;s science is read off half the batches and its wins off the other half, both ways round, so a lucky seat cannot count as both.
-              A row is the mean of its rules; one near an edge can be in two rows. A rule can win games by more than the science it adds.
-            </p>
-          </details>
-        </section>
-        <!-- Its twin for cities, the lead that goes with the most Lv 8
-             Deity wins. An agent added it on 2026-12-24, when the batches
-             began to count them (`beta/cities_rules.py`): how many of the
-             rules that add cities win more, then the ones that add most. -->
-        <section class="res-section" id="civ-wide" aria-labelledby="civ-wide-title" hidden>
-          <h3 class="rank-title" id="civ-wide-title">Does adding cities win more?</h3>
-          <p class="rank-sub"><b class="civ-gap-says" id="civ-wide-says"></b> Self-play, by cities held at turn 100. The rules that <span class="cul-key is-more">win more</span> <span class="cul-key">show no clear change</span> <span class="cul-key is-fewer">win fewer</span></p>
-          <div id="civ-wide-rows"></div>
-          <details class="fine">
-            <summary>How it is counted</summary>
-            <p class="rank-note">
-              Each seat of a self-play game is dealt every rule of the AI on or off at random. A rule is told when its cities stand three standard errors from no change. <span id="civ-wide-over"></span>
-              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. A rule can win games by more than the cities it adds.
+              A rule adds a thing when its amount stands three standard errors above no change, and adds none under two. Cities, districts and Production are a seat&#8217;s at turn 100, science at the end of its game. <span id="civ-adding-over"></span>
+              Points are of the win rate, where 16.7% is an even share; a rule wins more or fewer when its 95% range is clear of no change. One rule can add several things, and win by more than any of them.
             </p>
           </details>
         </section>
@@ -1516,12 +1521,16 @@
         <section class="res-section" id="civ-mods" aria-labelledby="civ-mods-title" hidden>
           <h3 class="rank-title" id="civ-mods-title">What makes each AI mod hard to beat?</h3>
           <p class="rank-sub"><b class="civ-gap-says" id="civ-mods-says"></b> 0 is Civilization VI&#8217;s own AI. Orange: harder for CIVVIS. Blue: easier. Bar: 95% range.</p>
+          <div class="mod-levels" id="civ-mods-levels" hidden>
+            <h4 class="mod-name">How hard each mod&#8217;s Lv 4 to 8 are, in the levels of Civilization VI&#8217;s own AI <small>levels harder, 95% range</small></h4>
+            <div id="civ-mods-ladder"></div>
+          </div>
           <div class="mod-grid" id="civ-mods-grid"></div>
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
               Mods written by players, and CIVVIS AI fix, our own, in every rival seat at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
-              Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones.
+              Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones. A mod&#8217;s levels are a fit to all of these games: one level costs CIVVIS as much against each mod, and a mod is worth so many.
             </p>
           </details>
         </section>
@@ -2841,10 +2850,34 @@
       const wins = read[0], first = wins.rows[0], last = wins.rows.filter((row) => row.gap).pop() || first, points = (row) => Math.round(Math.abs(row.value)) + " points";
       const why = read.slice(1).map((measure) => ({ says: measure.says, row: measure.rows[0] })).filter(({ says, row }) => says && row.gap && sure(row) && row.side > 0)
         .sort((a, b) => b.row.z - a.row.z).slice(0, 3).map(({ says }, i) => i ? says.replace(/^it /, "") : says);
+      // How many difficulty levels each is worth, where a fit could tell.
+      const worth = modded.mods.filter((mod) => mod.levels), by = (v) => Math.abs(v).toFixed(1) + " " + (Math.abs(v).toFixed(1) === "1.0" ? "level" : "levels");
+      const much = (row, way) => row.mod.levels && Math.sign(row.mod.levels[0]) === row.side ? " plays " + by(row.mod.levels[0]) + " " + (row.side > 0 ? "above" : "below") + " Civilization VI\u2019s own AI" : " is " + way + " to beat, by " + points(row);
       document.getElementById("civ-mods-says").textContent = !first.gap ? "Too few games to say yet." : [
-        sure(first) && first.side > 0 ? first.mod.name + " is harder to beat, by " + points(first) + (why.length ? ": " + listed(why) : "") + "." : "No mod is clearly harder to beat.",
-        sure(last) && last.side < 0 ? last.mod.name + " is easier to beat, by " + points(last) + "." : "",
+        sure(first) && first.side > 0 ? first.mod.name + much(first, "harder") + (why.length ? ": " + listed(why) : "") + "." : "No mod is clearly harder to beat.",
+        sure(last) && last.side < 0 ? last.mod.name + much(last, "easier").replace(sure(first) && first.side > 0 && first.mod.levels ? " Civilization VI\u2019s own AI" : /$^/, " it") + "." : "",
       ].filter(Boolean).join(" ");
+      if (worth.length) {
+        const LEVELS = [4, 5, 6, 7, 8], least = 4 + Math.min(0, ...worth.map((mod) => mod.levels[0])) - 0.5, most = 8 + Math.max(0, ...worth.map((mod) => mod.levels[0])) + 0.5;
+        const at = (v) => (100 * (v - least) / (most - least)).toFixed(2) + "%", put = (node, v) => { node.style.setProperty("--at", at(v)); return node; };
+        const line = (name, above, side, value) => {
+          const row = el("div", "lvl-row" + (side > 0 ? " is-worse" : side < 0 ? " is-better" : "")), track = el("div", "lvl-track");
+          track.append(...LEVELS.map((lv) => put(el("i"), lv)), ...LEVELS.map((lv) => put(el("b", "", lv), lv + above)));
+          row.append(el("div", "scr-name", name), track, value);
+          return row;
+        };
+        const signed = (v) => (v.toFixed(1) === "0.0" || v.toFixed(1) === "-0.0" ? "" : v > 0 ? "+" : "\u2212") + Math.abs(v).toFixed(1);
+        const like = (v) => v > 8 ? "harder than its Lv 8" : v < 4 ? "easier than its Lv 4" : "as hard as its Lv " + v.toFixed(1);
+        document.getElementById("civ-mods-ladder").replaceChildren(line("Civilization VI\u2019s own AI", 0, 0, el("span", "lvl-value")), ...worth.map((mod) => {
+          const [above, margin] = mod.levels, value = el("span", "lvl-value", signed(above)), low = signed(above - margin), high = signed(above + margin);
+          value.append(el("small", "", low + " to " + high));
+          const row = line(mod.name, above, Math.abs(above) > margin ? Math.sign(above) : 0, value);
+          tipped(row.querySelector(".lvl-track"), signed(above) + " levels (" + low + " to " + high + ")",
+            mod.name + ", " + plural(mod.games, "game", "games") + ", beside Civilization VI\u2019s own AI, " + fmt(modded.plain) + ": Lv 4 Prince is " + like(4 + above) + ", and Lv 8 Deity " + like(8 + above) + ".");
+          return row;
+        }));
+        document.getElementById("civ-mods-levels").hidden = false;
+      }
       document.getElementById("civ-mods-over").textContent = "Games begun " + day(modded.since) + " to " + day(modded.to) + ": "
         + modded.mods.map((mod) => mod.name + ", " + fmt(mod.games)).join("; ") + ".";
       document.getElementById("civ-mods-grid").replaceChildren(...read.map((measure) => {
@@ -2874,113 +2907,86 @@
       document.getElementById("civ-mods").hidden = false;
     }
 
-    // ---- The rules by the science they add, and the wins of each lot under
-    // two sets of victories: `sets[set][lot]` is `[rules, points, margin]`,
-    // or null for a lot of too few, and `cuts` where the lots part.
-    const adds = data.science_rules, CUTS = (adds && adds.cuts) || [];
-    if (adds && adds.sets && adds.sets.off && adds.sets.all) {
-      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
-      const lots = adds.sets.off.map((_, i) => i).filter((i) => adds.sets.off[i] || adds.sets.all[i]).reverse();
-      const span = (i) => CUTS[i - 1] + (i < CUTS.length ? " to " + CUTS[i] : " or more");
-      const called = (i) => !i ? "Takes " + -CUTS[0] + " or more" : CUTS[i - 1] < 0 ? "Within " + CUTS[i] + " either way" : "Adds " + span(i);
-      const points = (v) => (Math.abs(v) < 0.05 ? "0" : (v < 0 ? "\u2212" : "+") + Math.abs(v).toFixed(1));
-      const both = lots.flatMap((i) => SETS.map(([set]) => adds.sets[set][i])).filter(Boolean);
-      const low = Math.min(-0.5, ...both.map(([, v, m]) => v - m)) - 0.2, high = Math.max(1, ...both.map(([, v, m]) => v + m)) + 0.2;
-      const at = (v) => (100 * (v - low) / (high - low)) + "%";
-      const clear = (lot) => lot && lot[1] - lot[2] > 0;
-      // The answer is told on the most science that enough rules add.
-      const told = lots.find((i) => CUTS[i - 1] > 0 && adds.sets.off[i] && adds.sets.off[i][0] >= 20 && clear(adds.sets.off[i]) && adds.sets.all[i]);
-      const [off, all] = told ? SETS.map(([set]) => adds.sets[set][told]) : [], more = (lot) => Math.abs(lot[1]).toFixed(1);
-      document.getElementById("civ-science-says").textContent = !told ? "Not shown: no rules that add science clearly win more."
-        : (off[1] - all[1] > Math.hypot(off[2], all[2]) ? "Mostly with the Diplomatic victory off" : "Yes") + ": rules adding " + span(told) + " science a turn win " + more(off) + " points more there, and "
-          + (clear(all) ? more(all) : "no more that is clear") + " with every victory on.";
-      const head = el("div", "sci-row is-head");
-      head.append(el("span"));
-      for (const [set, name] of SETS) {
-        const label = el("span", "sci-set", name);
-        if (set === "all" && adds.diplomatic) label.append(el("small", "", Math.round(100 * adds.diplomatic) + "% end in a Diplomatic win"));
-        head.append(label);
-      }
-      document.getElementById("civ-science-rows").replaceChildren(head, ...lots.map((i) => {
-        const row = el("div", "sci-row"), name = el("div", "scr-name", called(i));
-        name.append(el("small", "", plural((adds.sets.off[i] || adds.sets.all[i])[0], "rule", "rules")));
-        row.append(name);
-        for (const [set, title] of SETS) {
-          const lot = adds.sets[set][i], track = el("div", "scr-track" + (clear(lot) ? " is-better" : lot && lot[1] + lot[2] < 0 ? " is-worse" : "")), none = el("i");
-          none.style.left = at(0);
-          track.append(none);
-          row.append(track, el("span", "car-value", lot ? points(lot[1]) : "\u2013"));
-          if (!lot) continue;
-          const [rules, worth, margin] = lot, range = el("u"), dot = el("em");
-          range.style.setProperty("--from", at(worth - margin));
-          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
-          dot.style.setProperty("--at", at(worth));
-          track.append(range, dot);
-          tipped(track, points(worth) + " points (" + points(worth - margin) + " to " + points(worth + margin) + ")",
-            called(i) + ", " + title.toLowerCase().replace("diplomatic", "Diplomatic") + ": the mean of " + plural(rules, "rule", "rules") + " on the win rate, where 16.7% is an even share.");
-        }
-        return row;
-      }));
-      document.getElementById("civ-science-over").textContent = "Read over " + plural(adds.games, "game", "games") + (adds.from && adds.to ? ", " + day(adds.from) + " to " + day(adds.to) : "") + ".";
-      document.getElementById("civ-science").hidden = false;
-    }
-
-    // ---- The rules by the cities they add: how many win more or fewer
-    // under two sets of victories (`counts[set][side]` is `[rules, more,
-    // fewer]`), then those that add the most, `[tag, words, cities, where,
-    // {set: [points, margin]}]`.
-    const wide = data.cities_rules;
-    if (wide && wide.counts && wide.rules) {
-      const SETS = [["off", "Diplomatic victory off"], ["all", "Every victory on"]];
+    // ---- What is worth adding: of the rules that add each measure, how many
+    // win more or fewer (`[rules, more, fewer]` a set of victories), then one
+    // measure's own rules, those that add the most first.
+    const worth = data.worth_adding;
+    if (worth && worth.measures && worth.measures.length) {
+      const TITLES = { all: "Every victory on", off: "Diplomatic victory off" }, WITH = { all: "every victory on", off: "the Diplomatic victory off" };
+      const SETS = worth.sets.map(([set, games]) => [set, TITLES[set], games]), first = SETS[0][0];
+      const UNITS = { production: ["Production", " Production a turn", 1], districts: ["districts", " districts", 2], science: ["science", " science a turn", 1], cities: ["cities", " cities", 2] };
+      const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
       const signed = (v, places) => { const said = Math.abs(v).toFixed(places); return (Number(said) ? (v < 0 ? "\u2212" : "+") : "") + said; };
       const named = (tag) => (tag[0].toUpperCase() + tag.slice(1)).replace(/-/g, " ").replace(/ \d+$/, "");
       const looks = ([points, margin]) => (points - margin > 0 ? "is-better" : points + margin < 0 ? "is-worse" : "");
-      const [adds, costs] = [wide.counts.off.adds, wide.counts.off.costs], most = wide.rules[0], part = adds[1] / adds[0];
-      document.getElementById("civ-wide-says").textContent = (part >= 0.75 ? "Mostly: " : part >= 0.5 ? "Often: " : "Not by itself: ")
-        + fmt(adds[1]) + " of the " + fmt(adds[0]) + " rules that add cities win more with the Diplomatic victory off" + (costs[0] ? ", and " + fmt(costs[1]) + " of the " + fmt(costs[0]) + " that cost cities" : "") + "."
-        + (looks(most[4].off) === "is-better" ? "" : " The one that adds the most does not.");
-      const head = el("div", "sci-row is-head");
-      head.append(el("span"), ...SETS.map(([, name]) => el("span", "sci-set", name)));
-      const tally = (side, name) => {
+      const share = ([rules, more]) => (rules ? more / rules : 0), thing = (one) => UNITS[one.name][0];
+      const often = (one) => { const part = share(one.adds[first]); return part >= 0.8 ? "nearly always" : part >= 0.6 ? "mostly" : part >= 0.4 ? "often" : "seldom"; };
+      const alone = worth.apart.find((one) => one.has === "cities");
+      const groups = [];
+      worth.measures.forEach((one, i) => {
+        const [rules, more] = one.adds[first], count = i ? fmt(more) + " of " + fmt(rules) : fmt(more) + " of the " + fmt(rules) + " rules that add it win more";
+        const last = groups[groups.length - 1], said = thing(one) + " (" + count + ")";
+        if (last && last[0] === often(one)) last[1].push(said); else groups.push([often(one), [said]]);
+      });
+      document.getElementById("civ-adding-says").textContent = "With " + WITH[first] + ": " + groups.map(([word, said]) => word + " " + (said.length > 1 ? said.slice(0, -1).join(", ") + " and " + said[said.length - 1] : said[0])).join("; ")
+        + (alone && share(alone[first]) < 0.25 ? ", but not cities without Production (" + fmt(alone[first][1]) + " of " + fmt(alone[first][0]) + ")" : "") + ". Of all rules, " + pct(share(worth.any[first])) + " do.";
+      const tally = (name, counts, that) => {
         const row = el("div", "sci-row wide-row"), label = el("div", "scr-name", name);
-        label.append(el("small", "", plural(wide.counts.off[side][0], "rule", "rules")));
+        label.append(el("small", "", plural(counts[first][0], "rule", "rules")));
         row.append(label);
-        for (const [set, title] of SETS) {
-          const [rules, more, fewer] = wide.counts[set][side], bar = el("div", "wide-bar");
+        for (const [set] of SETS) {
+          const [rules, more, fewer] = counts[set], bar = el("div", "wide-bar");
           for (const [count, look, said] of [[more, "is-more", "win more"], [rules - more - fewer, "", "show no clear change"], [fewer, "is-fewer", "win fewer"]]) {
             if (!count) continue;
-            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), "that " + (side === "adds" ? "add" : "cost") + " cities " + said + ", " + title.replace(/^E/, "e") + ".");
-            piece.style.flexGrow = count;
+            const piece = tipped(el("span", look, fmt(count)), fmt(count) + " of " + plural(rules, "rule", "rules"), that + " " + said + ", with " + WITH[set] + ".");
+            piece.style.flex = count + " 1 0px";
             bar.append(piece);
           }
           row.append(bar);
         }
         return row;
       };
-      const both = wide.rules.flatMap((rule) => SETS.map(([set]) => rule[4][set]));
+      const head = () => { const row = el("div", "sci-row is-head"); row.append(el("span"), ...SETS.map(([, name, games]) => { const set = el("span", "sci-set", name); set.append(el("small", "", plural(games, "game", "games"))); return set; })); return row; };
+      document.getElementById("civ-adding").classList.toggle("is-one", SETS.length === 1);
+      document.getElementById("civ-adding-rows").replaceChildren(head(),
+        ...worth.measures.map((one) => tally("Add " + thing(one), one.adds, "that add " + thing(one))),
+        ...worth.apart.map((one) => tally("Add " + UNITS[one.has][0] + ", not " + UNITS[one.lacks][0], one, "that add " + UNITS[one.has][0] + " and no " + UNITS[one.lacks][0])),
+        tally("Any rule", worth.any, "of every kind"));
+      const both = Object.values(worth.rules).flatMap((rule) => SETS.map(([set]) => rule[2][set]));
       const low = Math.min(-0.5, ...both.map(([v, m]) => v - m)) - 0.3, high = Math.max(1, ...both.map(([v, m]) => v + m)) + 0.3;
       const at = (v) => (100 * (v - low) / (high - low)) + "%";
-      const WHERE = { on: "", live: " \u00b7 on only in live games", off: " \u00b7 off" };
-      const top = el("div", "sci-row wide-top");
-      top.append(el("b", "", "The " + fmt(wide.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
-      document.getElementById("civ-wide-rows").replaceChildren(head, tally("adds", "Add cities"), ...(costs[0] ? [tally("costs", "Cost cities")] : []), top, ...wide.rules.map(([tag, words, cities, where, worth]) => {
-        const row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
-        name.append(el("small", "", signed(cities, 2) + " cities" + (WHERE[where] || "")));
-        row.append(name);
-        for (const [set, title] of SETS) {
-          const [points, margin] = worth[set], track = el("div", "scr-track " + looks(worth[set])), none = el("i"), range = el("u"), dot = el("em");
-          none.style.left = at(0);
-          range.style.setProperty("--from", at(points - margin));
-          range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
-          dot.style.setProperty("--at", at(points));
-          track.append(none, range, dot);
-          row.append(tipped(track, signed(points, 1) + " points (" + signed(points - margin, 1) + " to " + signed(points + margin, 1) + ")", title + ". " + (words || named(tag) + ".")), el("span", "car-value", signed(points, 1)));
-        }
-        return row;
+      const open = (one) => {
+        for (const button of document.getElementById("civ-adding-pick").children) button.setAttribute("aria-pressed", String(button.dataset.value === one.name));
+        const top = el("div", "sci-row wide-top"), [, unit, places] = UNITS[one.name];
+        top.append(el("b", "", "The " + fmt(one.rules.length) + " that add the most"), el("span", "", "Points each adds to the win rate; bar: 95% range"));
+        document.getElementById("civ-adding-one").replaceChildren(...(one.costs[first][0] ? [tally("Cost " + thing(one), one.costs, "that cost " + thing(one))] : []), top, ...one.rules.map(([tag, amount]) => {
+          const [words, where, wins] = worth.rules[tag], row = el("div", "sci-row"), name = el("div", "scr-name", named(tag));
+          name.append(el("small", "", signed(amount, places) + unit + (WHERE[where] || "")));
+          row.append(name);
+          for (const [set, title] of SETS) {
+            const [points, margin] = wins[set], track = el("div", "scr-track " + looks(wins[set])), none = el("i"), range = el("u"), dot = el("em");
+            none.style.left = at(0);
+            range.style.setProperty("--from", at(points - margin));
+            range.style.setProperty("--wide", (100 * 2 * margin / (high - low)) + "%");
+            dot.style.setProperty("--at", at(points));
+            track.append(none, range, dot);
+            row.append(tipped(track, signed(points, 1) + " points (" + signed(points - margin, 1) + " to " + signed(points + margin, 1) + ")", title + ". " + (words || named(tag) + ".")), el("span", "car-value", signed(points, 1)));
+          }
+          return row;
+        }));
+      };
+      document.getElementById("civ-adding-pick").replaceChildren(...worth.measures.map((one) => {
+        const button = el("button", "", thing(one)[0].toUpperCase() + thing(one).slice(1));
+        button.type = "button";
+        button.dataset.value = one.name;
+        button.addEventListener("click", () => open(one));
+        return button;
       }));
-      document.getElementById("civ-wide-over").textContent = "Cities are read over " + plural(wide.read, "game", "games") + " and wins over " + fmt(wide.games) + " others"
-        + (wide.days && wide.days.length ? ", " + day(wide.days[0]) + " to " + day(wide.days[1]) : "") + ".";
-      document.getElementById("civ-wide").hidden = false;
+      open(worth.measures[0]);
+      document.getElementById("civ-adding-over").textContent = "Amounts are read over " + plural(worth.read, "game", "games") + ", and wins over others: "
+        + worth.sets.map(([set, games, days]) => fmt(games) + " with " + WITH[set] + (days.length ? ", " + day(days[0]) + " to " + day(days[1]) : "")).join("; ") + "."
+        + Object.entries(worth.waits).map(([set, [games, least]]) => " Those with " + WITH[set] + " are told once " + fmt(least) + " have been played with today\u2019s World Congress votes, which changed what wins them: " + fmt(games) + " so far.").join("");
+      document.getElementById("civ-adding").hidden = false;
     }
 
     // ---- The games the filters pick, counted.
@@ -7347,7 +7353,7 @@
     // "More", so a new chart is never left out.
     const ASKED = [
       ["Progress, week by week", "civ-stronger civ-ends civ-volume civ-screens"],
-      ["What wins?", "civ-wins civ-marks civ-spent civ-science civ-wide civ-cities civ-road civ-districts civ-victories"],
+      ["What wins?", "civ-wins civ-marks civ-spent civ-adding civ-cities civ-road civ-districts civ-victories"],
       ["Against the best rival", "civ-gap civ-research civ-makeup civ-army"],
       ["Each victory’s race", "civ-statue civ-space civ-faith civ-culture res-each res-table"],
       ["Who beats us, and how?", "civ-clock civ-beat civ-attacks civ-leaders civ-raids civ-mods civ-fix"],
