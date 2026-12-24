@@ -1104,7 +1104,9 @@ on our stand-in for Civilization VI's AI, not on that AI.
 - **ELO Rankings** on the site (Charts/, `beta/elo.html`) shows the Elo table
   Home shows (above, "One table on every page") and under it the Elo over time
   of the agents Civilization VI can test and of Lv 4 to Lv 8, with the
-  Diplomatic victory on and with it off.
+  Diplomatic victory on and with it off. The agents and the levels have a
+  scale each: a level is placed by its games at our agents' self-play ratings
+  of the day, so a line of one over a line of the other is no lead.
   A person who has played the agents in Civilization VI stands in the same
   list under their name (`## People on the scale`).
 

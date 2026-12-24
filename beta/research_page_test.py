@@ -20,6 +20,7 @@ from unittest import mock
 
 import civs_page
 import home_rankings
+import interpretability_page
 import research_page
 from pages_draw_test import browser, opened
 
@@ -1374,12 +1375,59 @@ class SelfPlayRules(unittest.TestCase):
                 self.assertEqual(said, "With every victory allowed, 90% now end in a Diplomatic victory; on Dec 1 it was 40%." + told + " With Diplomatic off, 80% end in Science.")
                 self.assertEqual(marks, [[True, True] if told else None, None])
 
+    def test_the_turn_to_culture_is_counted_from_the_batches_of_the_week_before_and_since(self):
+        dealt = lambda culture: {"none": {"diplomatic": 9, "culture": 1}, "diplomatic": {"science": 10 - culture, "culture": culture}}
+        began = interpretability_page.CULTURE_SINCE
+        found = [
+            self.report("2026-12-10", dealt=dealt(9)),  # over a week before it
+            self.report("2026-12-20", dealt=dealt(1)),
+            self.report("2026-12-22", dealt=dealt(2)),
+            self.report("2026-12-24", dealt=dealt(6)),
+            self.report("2026-12-24", dealt=dealt(9), players=4),
+        ]
+        self.assertEqual(research_page.culture_turn(found), {"since": began.replace(" ", "T") + "Z", "sets": {"diplomatic": [[3, 22], [6, 11]]}})
+        # Told once there is something on both sides of it.
+        self.assertIsNone(research_page.culture_turn(found[:3]))
+        self.assertIsNone(research_page.culture_turn(found[3:]))
+
+    def test_the_turn_to_culture_is_marked_where_it_happened_and_named(self):
+        # Science fell from 84% to 46% in a day and the page only said that
+        # most games now ended in Culture.
+        day = lambda science, culture: [["2026-12-20", science, culture, 0, 0, 0, 0], ["2026-12-23", science, culture, 0, 0, 0, 0], ["2026-12-24", 50, 50, 0, 0, 0, 0]]
+        rules = [["none", [["2026-12-20", 5, 5, 90, 0, 0, 0], ["2026-12-24", 5, 5, 90, 0, 0, 0]]], ["diplomatic", day(80, 20)], ["diplomatic+religious", day(85, 15)]]
+        turn = lambda *since: {"since": "2026-12-23T20:23Z", "sets": {"diplomatic": [[20, 100], [since[0], 100]], "diplomatic+religious": [[15, 100], [since[1], 100]]}}
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {}, "self_play_rules": rules,
+                  "self_play": {"name": "CIVVIS self-play", "windows": {"7": {"games": 100, "from": "2026-12-20", "to": "2026-12-24", "victories": {
+                      v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}}}
+        opens = "With every victory allowed, 90% now end in a Diplomatic victory."
+        cause = " A seat with no victory to play for now opens on Culture, not Science."
+        both = " With Diplomatic off, Culture wins 40% since Dec 23, up from 20%; with Religious off too, 55%, up from 15%." + cause
+        # A set where Culture did not move is told as any other, unmarked.
+        one = " With Diplomatic and Religious off, Culture wins 55% since Dec 23, up from 15%." + cause + " With Diplomatic off, 50% end in Science."
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            for name, held, told, marked in (("both", turn(40, 55), both, (False, True, True)), ("one", turn(22, 55), one, (False, False, True))):
+                page.write_text(research_page.fill(PAGE, {**record, "culture_turn": held}), encoding="utf-8")
+                opened(dev, f"{page.as_uri()}?{name}", 1280)
+                said, marks = json.loads(dev.evaluate("""JSON.stringify([document.getElementById("res-say-rules").textContent,
+                    [...document.querySelectorAll("#res-rules > div")].map((box) => { const mark = box.querySelector(".res-since"), bars = [...box.querySelectorAll("g > rect[style]")].map((bar) => bar.getBoundingClientRect());
+                        if (!mark) return null;
+                        const at = mark.getBoundingClientRect().left, last = Math.max(...bars.map((bar) => bar.left));
+                        // Late on Dec 23: past the middle of that day's column, before the next.
+                        const eve = Math.max(...bars.map((bar) => bar.left).filter((left) => left < last));
+                        return at > eve + bars[0].width / 2 && at <= last; })])"""))
+                self.assertEqual(said, opens + told)
+                self.assertEqual(marks, [True if one else None for one in marked])
+
     def test_a_page_with_no_place_for_it_is_not_sent_it(self):
-        record = {"levels": {}, "self_play_rules": [["none", []]], "congress_votes": None}
+        record = {"levels": {}, "self_play_rules": [["none", []]], "congress_votes": None, "culture_turn": None}
         self.assertIn("self_play_rules", research_page.for_page(PAGE, record))
         self.assertNotIn("self_play_rules", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
         self.assertIn("congress_votes", research_page.for_page(PAGE, record))
         self.assertNotIn("congress_votes", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
+        self.assertIn("culture_turn", research_page.for_page(PAGE, record))
+        self.assertNotIn("culture_turn", research_page.for_page((BETA / "random.html").read_text(encoding="utf-8"), record))
 
 
 class Windows(unittest.TestCase):

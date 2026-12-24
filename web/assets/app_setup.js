@@ -3958,7 +3958,7 @@ function planetMarkStamper(cells, visible, spectator) {
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges(), spectator, state.view_player ?? ""].join("|");
   let keys = sheet.keys;
-  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about)
+  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about || keys.held !== falloutHeld)
     keys = sheet.keys = {state, visible, about,
                          ...planetGpuMapMarkKeys({visible, spectator}, keys?.about === about ? keys : null)};
   const detail = about + "|" + planetGpuMapMarkDetail(sheet.light);
@@ -4479,7 +4479,7 @@ function heldFlatGround(now0) {
   if (moving === null && !(walking && served)) return null;
   if (flatGround.cost < FLAT_SHEET_WORTH_MS || (moving && !flatSheetWouldLast())) return null;
   // Fallout breathes, so ground that carries some is painted every time.
-  if (state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
+  if (falloutHeld.size || state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
   Object.assign(flatGround, {state, view: flatSheetView(), x: cam.x, y: cam.y, scale: cam.scale,
                              pad: Math.ceil(FLAT_SHEET_PAD * DPR)});
   const began = performance.now();
@@ -5464,7 +5464,7 @@ function planetGpuMapOwe(map, bake, frame, dirty) {
   for (const index of dirty) if (planetGpuMapFacing(map, index, out) < away) { owed.add(index); dirty.delete(index); }
 }
 function planetGpuMapIsCurrent(bake, frame) {
-  return bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+  return bake.tiles === state.map.tiles && bake.turn === state.turn && bake.held === falloutHeld && (frame.spectator || bake.visible === frame.visible);
 }
 function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
   const dirty = planetGpuMapIsCurrent(bake, frame) ? new Set() : planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
@@ -5478,7 +5478,7 @@ function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
   const k = 2 * size / (Math.PI * bake.radius), small = patches.filter(({rect}) => rect.x1 - rect.x0 < PLANET_GPU_MAP_SQUARE / 2);
   if (small.length) planetGpuMapPaintPatches(gl, map, small, size, k, bakeFrame);
   for (const patch of patches) if (!small.includes(patch)) planetGpuMapPaintPatches(gl, map, [patch], size, k, bakeFrame);
-  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.visible = frame.visible;
+  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.held = falloutHeld; bake.visible = frame.visible;
   return painted;
 }
 function planetGpuMapPainterFrame(bake, frame) {
@@ -5500,7 +5500,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   }
   if (!ahead) {
     ahead = map.ahead = {...want, texture:planetGpuMapTexture(gl, gl.TEXTURE_CUBE_MAP), pending:new Set(planetGpuMapSquares(want.faceSize)),
-                         tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+                         tiles:state.map.tiles, turn:state.turn, held:falloutHeld, visible:frame.visible};
     for (let face = 0; face < 6; face++)
       gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, want.faceSize, want.faceSize, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
@@ -5972,7 +5972,7 @@ function planetGpuCloseMake(gl, map, stage, want, radius) {
   const slots = Math.ceil(count * 1.25) + 5, columns = Math.min(across, Math.ceil(Math.sqrt(slots))), rows = Math.min(across, Math.ceil(slots / columns));
   if (!count || columns * rows < count) return null;
   const close = {...want, side, faceSize:side * PLANET_GPU_CLOSE_PITCH, radius, planet:map.planet, columns, rows,
-    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, held:falloutHeld, visible:frame.visible};
   for (let slot = columns * rows; slot--;) close.free.push(slot);
   close.ink = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.ink);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -6028,7 +6028,7 @@ function planetGpuCloseFill(gl, map, close, list, frame, budget, ahead = false) 
 }
 // What the turns since have changed on the squares there are.
 function planetGpuCloseChanges(gl, map, close, frame) {
-  if (close.tiles === state.map.tiles && close.turn === state.turn && (frame.spectator || close.visible === frame.visible)) return;
+  if (planetGpuMapIsCurrent(close, frame)) return;
   const dirty = planetGpuMapDirtyCells(map, close, frame), boxes = [], k = 2 * close.faceSize / (Math.PI * close.radius), half = close.faceSize / 2, small = [];
   if (dirty.size) for (const square of [...close.places.keys()]) {
     const {face} = square, geometry = planetGpuMapFaceGeometry(map, close, face), pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
@@ -6049,7 +6049,7 @@ function planetGpuCloseChanges(gl, map, close, frame) {
     }
   }
   planetGpuClosePaint(gl, map, close, small, frame);
-  close.tiles = state.map.tiles; close.turn = state.turn; close.visible = frame.visible;
+  close.tiles = state.map.tiles; close.turn = state.turn; close.held = falloutHeld; close.visible = frame.visible;
 }
 // Whether the squares can serve this frame, once what they lack is painted.
 // Squares of another zoom are stretched until the camera stops, or until they
@@ -6144,7 +6144,7 @@ function planetGpuMapPaintFaces(gl, map, bake, frame, painter) {
     gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     painted++;
   }
-  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.visible = frame.visible;
+  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.held = falloutHeld; bake.visible = frame.visible;
   return painted;
 }
 

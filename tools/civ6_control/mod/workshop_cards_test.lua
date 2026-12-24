@@ -68,7 +68,12 @@ local function choose(slots, cities, options)
     local known, asked, clears, asks = {}, nil, nil, 0
     for _, name in ipairs(options.known or {"NATURAL_PHILOSOPHY", "AESTHETICS", "URBAN_PLANNING"}) do known[info.Policies["POLICY_" .. name].Hash] = true end
     local function is(key) return function(_, hash) return options[key] ~= nil and hash == info.Policies["POLICY_" .. options[key]].Hash end end
+    local open = 0
+    for _, slot in ipairs(slots) do if not slot[2] then open = open + 1 end end
     local culture = {GetCostToUnlockPolicies = constant(options.cost or 0), GetNumPolicySlots = constant(#slots),
+        CivicCompletedThisTurn = constant(options.civic ~= false),
+        GetNumPolicySlotsOpen = constant(options.open or open),
+        PolicyChangeMade = constant(options.changed == true),
         GetSlotType = function(_, i) return slots[i+1][1] end,
         GetSlotPolicy = function(_, i) return slots[i+1][2] and info.Policies["POLICY_" .. slots[i+1][2]].Index or -1 end,
         IsPolicyUnlocked = function(_, hash) return known[hash] == true end, IsPolicyObsolete = is("obsolete"), IsPolicyBanned = is("banned"),
@@ -98,7 +103,15 @@ local function choose(slots, cities, options)
         player.GetTechs = constant({GetScienceYield = constant(options.science)})
         culture.GetCultureYield = constant(options.culture)
     end
-    local env = setmetatable({GameInfo = info, PlayerManager = manager, Players = {[1] = player}, Game = {GetCurrentGameTurn = constant(40)},
+    local game = {GetCurrentGameTurn = constant(40), IsAllowStrategicCommands = function(id)
+        assert(id == 1)
+        if options.badPermission then error("no strategic command status") end
+        return options.permission ~= false
+    end}
+    if options.missing then game[options.missing], culture[options.missing] = nil, nil end
+    if options.unknown then culture[options.unknown] = constant(nil) end
+    if options.unreadable then culture.GetSlotPolicy = constant(10000) end
+    local env = setmetatable({GameInfo = info, PlayerManager = manager, Players = {[1] = player}, Game = game,
         GameConfiguration = {GetRuleSet = options.ruleset and constant(options.ruleset)},
         eligible = constant(options.eligible ~= false),
         read = function(object, method, fallback, ...)
@@ -116,6 +129,7 @@ local function choose(slots, cities, options)
     -- The government screen clears every slot and names what goes in each.
     assert(#clears == #slots)
     for i = 1, #slots do assert(clears[i] == i - 1) end
+    for i = 0, #slots - 1 do assert(asked[i], "cannot confirm an incomplete set of cards") end
     local out = {}
     for i = 0, #slots - 1 do out[i+1] = false end
     for i, hash in pairs(asked) do
@@ -142,17 +156,46 @@ assert(not choose(usual, {{HARBOR = 9}, {}, {}}))
 -- Only while a change is free, only for a rival this mod plays, only what the
 -- game lets that rival slot.
 assert(not choose(usual, scholar, {cost = 15}))
+assert(not choose(usual, scholar, {changed = true}))
+assert(not choose(usual, scholar, {permission = false}))
+assert(not choose(usual, scholar, {badPermission = true}))
+assert(not choose(usual, scholar, {civic = false}))
+for _, method in ipairs({"IsAllowStrategicCommands", "GetCostToUnlockPolicies", "PolicyChangeMade",
+    "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots", "CivicCompletedThisTurn"}) do
+    assert(not choose(usual, scholar, {missing = method}), method)
+end
+for _, method in ipairs({"GetCostToUnlockPolicies", "PolicyChangeMade", "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots"}) do
+    assert(not choose(usual, scholar, {unknown = method}), method)
+end
+assert(not choose(usual, scholar, {unreadable = true}))
+local limes = info.Policies.POLICY_LIMES
+local hash = limes.Hash
+limes.Hash = nil
+assert(not choose(usual, scholar))
+limes.Hash = hash
 assert(not choose(usual, scholar, {eligible = false}))
 assert(not choose(usual, scholar, {known = {"AESTHETICS"}}))
 for _, rule in ipairs({"obsolete", "banned", "unfit"}) do assert(not choose(usual, scholar, {[rule] = "NATURAL_PHILOSOPHY"}), rule) end
 -- A district shows the doubled yield while the card is in: six shown are three.
-same(choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}), {"AESTHETICS", false})
-assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 8, THEATER = 4}}))
+local filled = {{ECO, "NATURAL_PHILOSOPHY"}, {MIL, "LIMES"}}
+same(choose(filled, {{CAMPUS = 6, THEATER = 4}}), {"AESTHETICS", "LIMES"})
+assert(not choose(filled, {{CAMPUS = 8, THEATER = 4}}))
 -- What is already in stays in, and nothing is asked again.
 assert(not choose({{MIL, "LIMES"}, {ECO, "NATURAL_PHILOSOPHY"}, {WILD, "DIPLOMATIC_LEAGUE"}}, scholar))
 -- An empty slot is filled first, and the best card gets the first pick.
 same(choose({{ECO, "CIVIL_PRESTIGE"}, {ECO}}, scholar), {"CIVIL_PRESTIGE", "NATURAL_PHILOSOPHY"})
-same(choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}), {"AESTHETICS", false})
+-- An open slot permits editing even between civics. Confirm requires a full set.
+local vacancy = {{MIL, "LIMES"}, {ECO}}
+same(choose(vacancy, scholar, {civic = false}), {"LIMES", "NATURAL_PHILOSOPHY"})
+assert(not choose(vacancy, scholar, {civic = false, open = 0}))
+assert(not choose(vacancy, scholar, {civic = false, missing = "GetNumPolicySlotsOpen"}))
+assert(not choose(vacancy, scholar, {civic = false, changed = true}))
+assert(not choose(vacancy, scholar, {civic = false, cost = 1}))
+assert(not choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}))
+assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}))
+assert(not choose({{MIL}, {ECO}, {WILD}}, scholar))
+same(choose({{ECO, "CIVIL_PRESTIGE"}, {MIL, "LIMES"}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}),
+    {"AESTHETICS", "LIMES"})
 -- With two worth having, the wildcard slot takes the second. Isolationism, which
 -- forbids Settlers, goes before anything else.
 same(choose(usual, {{CAMPUS = 5, THEATER = 9}, {CAMPUS = 3}}), {"LIMES", "NATURAL_PHILOSOPHY", "AESTHETICS"})
@@ -202,6 +245,9 @@ end
 same(choose(league, {}, council()), {"RAJ"})
 same(choose({{WILD, "DIPLOMATIC_LEAGUE"}}, {}, council()), {"RAJ"})
 same(choose({{DIP}, {MIL, "LIMES"}}, {}, council({envoys = 1})), {"RAJ", "LIMES"})
+assert(not choose({{DIP}, {MIL}}, {}, council()))
+assert(not choose(league, {}, council({changed = true})))
+assert(not choose(league, {}, council({permission = false})))
 assert(not choose(league, {}, {known = {"RAJ"}, holders = {1, 1}}))
 for _, block in ipairs({{eligible = false}, {cost = 1}, {known = {}}, {envoys = 1}, {unmet = 12}, {noList = true},
     {holders = {1, -1, 2, 0, false}}, {obsolete = "RAJ"}, {banned = "RAJ"}, {unfit = "RAJ"}}) do

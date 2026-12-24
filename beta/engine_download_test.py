@@ -109,13 +109,14 @@ DELTA = difference()
 
 PAGE = """<!doctype html><meta charset="utf-8"><script>
 window.runs = {};
+window.engines = {};
 const at = (address) => new URL(address, location.href).href;
 // `from`: the engine the browser holds and the difference from it, as the
 // shim says them; `version`: what the engine's address says its bytes are.
 window.run = (name, from, version) => {
   const told = [];
   const result = window.runs[name] = { told, answer: null, began: performance.now() };
-  const worker = new Worker("worker.js");
+  const worker = window.engines[name] = new Worker("worker.js");
   worker.onmessage = (event) => {
     if (event.data.loading) { told.push(event.data.loading); return; }
     result.answer = { ok: event.data.ok, error: event.data.error || null, ms: Math.round(performance.now() - result.began) };
@@ -346,6 +347,22 @@ def main() -> int:
                                    {"attempt": 0, "done": True, "patched": True}], patched
         assert "patched" not in asked, asked["patched"]
         assert len(asked["the difference"]) >= 1, asked
+
+        # Told that the whole engine has arrived, the patched one hands its
+        # compiled code to it for the next visit: from the browser's cache or
+        # not at all, so an engine that is not there after all is not asked for.
+        address = f"civvis.wasm?case=patched&v={ENGINE_VERSION}"
+        held_now = f"window.engines.patched.postMessage({{ engineHeld: at({json.dumps(address)}) }}), true"
+        dev.evaluate(held_now)
+        time.sleep(1)
+        told = json.loads(dev.evaluate("JSON.stringify(window.runs.patched.told)"))
+        assert len(told) == 2 and "patched" not in asked, (told, asked.get("patched"))
+        dev.evaluate(f"window.held = null, window.hold({json.dumps(address)})")
+        wait_for("window.held", "the whole engine's download")
+        dev.evaluate(held_now)
+        wait_for("window.runs.patched.told[2] ?? null", "the compiled code's keeping")
+        told = json.loads(dev.evaluate("JSON.stringify(window.runs.patched.told)"))
+        assert told[2] == {"codeKept": True} and len(asked["patched"]) == 1, (told, asked["patched"])
 
         # Not made: the whole engine, once, and the page hears why.
         for name, why in (("unheld", "the engine held: "), ("nodelta", "the engine's difference: 404"),
