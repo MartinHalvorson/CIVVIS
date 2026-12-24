@@ -505,7 +505,8 @@ impl Game {
                 .and_then(|tile| tile.owner_city)
                 .and_then(|cid| self.cities.get(&cid))
                 .is_some_and(|city| city.owner == victim_owner);
-            let multiplier = self.war_weariness_multiplier(victim_owner, home);
+            let multiplier = self.war_weariness_multiplier(victim_owner, home)
+                * self.leader_enemy_weariness(killer);
             self.add_war_weariness(victim_owner, 3.0 * multiplier);
         }
         let turn = self.turn;
