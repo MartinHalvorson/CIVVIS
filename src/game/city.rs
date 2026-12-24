@@ -2393,7 +2393,7 @@ impl Game {
     /// Prefer the host's own figure, which leaves out Bastions. Otherwise use
     /// the owner history/model, with the base-three fallback when no ranged
     /// unit is known.
-    pub(in crate::game) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
+    pub(crate) fn city_printed_ranged_strength(&self, cid: u32) -> f64 {
         let owner = self.cities[&cid].owner;
         let cards = self.policy_effect(owner, crate::name!("city_ranged"));
         if let Some(strength) = self.observed_city_ranged_strength.get(&cid) {

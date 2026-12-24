@@ -2949,6 +2949,20 @@ fn enacted_congress_rules_change_core_economy_combat_and_diplomacy() {
         g.item_cost_for_city(0, city, &warrior_item),
         normal_cost * 0.5
     );
+    // Online prices from the menus logged while it was in force.
+    let speed = std::mem::replace(&mut g.game_speed, GameSpeed::Online);
+    for (unit, price) in [
+        ("scout", 8.0),
+        ("battering_ram", 16.0),
+        ("siege_tower", 25.0),
+        ("builder", 25.0),
+    ] {
+        let unit = Item::Unit {
+            unit: Name::new(unit),
+        };
+        assert_eq!(g.item_cost_for_city(0, city, &unit), price, "{unit:?}");
+    }
+    g.game_speed = speed;
 
     // Trade Policy A pays the CHOSEN player's destination city, not the
     // sender: the shipped effect is `EFFECT_ADJUST_TRADE_ROUTE_YIELD_FROM_OTHERS`
