@@ -6549,11 +6549,20 @@ fn decide(
     // rest step off. See `civvis_orders/stacked_great_people_step_apart.rs`.
     if ai.stacked_great_people_step_apart_on() {
         let stepped = stacked_great_people_step_apart::step_apart(state, &mut person_orders);
-        note_bits.push_count("stacked_people_stepped_apart", stepped);
+        if stepped > 0 {
+            note_bits.push(format!("stacked_people_stepped_apart={stepped}"));
+        }
         let freed = stacked_great_people_step_apart::free_the_slot(state, &mut person_orders);
-        note_bits.push_count("idle_people_freed_a_slot", freed);
+        if freed > 0 {
+            note_bits.push(format!("idle_people_freed_a_slot={freed}"));
+        }
     }
-    note_bits.push_count("generals_leading", great_person_stall.generals_leading);
+    if great_person_stall.generals_leading > 0 {
+        note_bits.push(format!(
+            "generals_leading={}",
+            great_person_stall.generals_leading
+        ));
+    }
     if !person_orders.is_empty() {
         note_bits.push(format!("great_people_orders={}", person_orders.len()));
         // Retirements go FIRST: the ghost's hex is what other units in this
@@ -6564,10 +6573,12 @@ fn decide(
         orders.splice(0..0, retirements);
         orders.extend(others);
     }
-    note_bits.push_count(
-        "retired_founded_prophets",
-        great_person_stall.retired_prophets,
-    );
+    if great_person_stall.retired_prophets > 0 {
+        note_bits.push(format!(
+            "retired_founded_prophets={}",
+            great_person_stall.retired_prophets
+        ));
+    }
     if great_person_stall.total() > 0 {
         // Kept under the old key so existing log readers still find it, with the
         // split alongside: one of these two numbers is a cooldown frame and the
