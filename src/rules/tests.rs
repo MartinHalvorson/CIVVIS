@@ -539,9 +539,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // flow from data/modifiers.json.
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
     // cities start with a gift say what the engine now does.
+    // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:6f7627c15d0bd114"
+        "fnv1a64:e54df84b99cf47ff"
     );
 }
 
