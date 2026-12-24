@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""EXPERIMENT, never merged: five open changes to CIVVIS AI fix, measured in the same games.
+"""EXPERIMENT, never merged: four open changes to CIVVIS AI fix, measured in the same games.
 
 One change at a time costs a pair of games per start. Here every computer seat holds a
 random half of the changes, and the second game from the same save holds the other half.
 So each seat, with the same leader on the same land, is seen with and without each of
-them, and every pair says something about all five.
+them, and every pair says something about all four.
 
     python3 tools/civ6_ai_fix_changes.py deals --pairs 6    # what to play
     python3 tools/civ6_ai_fix_changes.py report             # read the games on this host
@@ -38,10 +38,10 @@ from civ6_ai_fix_screen import inverse  # noqa: E402
 from civ6_control import rivals  # noqa: E402
 
 CHANGES = {"s": "#9150 Settlers and Traders", "g": "#9176 second government", "c": "#9202 siege units",
-           "w": "#9201 early Writing", "r": "#9207 the conqueror's research"}
+           "r": "#9207 the conqueror's research"}
 #: The openings a change is about. The rest play the same with and without it, so they
 #: say nothing about it. The save decides the openings: both games of a pair have the same.
-OPENINGS = {"c": ("siege",), "w": ("tourist", "swing"), "r": ("siege",)}
+OPENINGS = {"c": ("siege",), "r": ("siege",)}
 SEATS = bench.COMPUTER_SEATS
 MARKS = (50, 75, 100, 125, 150)
 METRICS = ("cities", "science", "culture", "techs", "military", "score")

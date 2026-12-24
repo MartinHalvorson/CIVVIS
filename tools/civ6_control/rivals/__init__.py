@@ -96,11 +96,11 @@ def build_id(payload: dict[str, str]) -> str:
 
 
 #: EXPERIMENT, never merged: the open changes a computer seat may be dealt (`Pace.lua`).
-CHANGES = "sgcwr"
+CHANGES = "sgcr"
 
 
 def dealt(deal: str | None) -> dict[int, str] | None:
-    """`1=sg,2=,3=cwr,4=s,5=g`, from CIVVIS_AI_FIX_DEAL. None when nothing is dealt."""
+    """`1=sg,2=,3=cr,4=s,5=g`, from CIVVIS_AI_FIX_DEAL. None when nothing is dealt."""
     if deal is None:
         return None
     hands = {int(seat): hand for seat, hand in (part.split("=") for part in deal.split(","))}
