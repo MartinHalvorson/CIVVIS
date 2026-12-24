@@ -95,9 +95,8 @@ use crate::reasoning::plain;
 use crate::shared_sort::SharedSort;
 use crate::think;
 use crate::Pos;
-use std::cell::RefCell;
 use std::collections::BTreeSet;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 const RAIDER_U_MILITARY: u8 = 1;
 const RAIDER_U_AIR: u8 = 2;
@@ -111,12 +110,11 @@ struct RaiderUnitEntry {
 }
 
 struct RaiderUnitMetaTable {
-    rules: Weak<crate::rules::Rules>,
     entries: Vec<RaiderUnitEntry>,
 }
 
 impl RaiderUnitMetaTable {
-    fn build(rules: &Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let mut max_id = 0usize;
         for &name in rules.units.keys() {
             max_id = max_id.max(name.id() as usize + 1);
@@ -140,10 +138,7 @@ impl RaiderUnitMetaTable {
                 moves: spec.moves,
             };
         }
-        Self {
-            rules: Arc::downgrade(rules),
-            entries,
-        }
+        Self { entries }
     }
 
     #[inline]
@@ -176,39 +171,15 @@ impl RaiderUnitMetaTable {
     }
 }
 
-thread_local! {
-    static RAIDER_UNIT_META: RefCell<[Option<RaiderUnitMetaTable>; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
 fn with_raider_unit_meta<R>(
-    rules: &Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&RaiderUnitMetaTable) -> R,
 ) -> R {
-    let ptr = Arc::as_ptr(rules);
-    RAIDER_UNIT_META.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(t) = slots[0].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                return f(t);
-            }
-        }
-        if let Some(t) = slots[1].as_ref() {
-            if t.rules.as_ptr() == ptr && t.rules.strong_count() > 0 {
-                slots.swap(0, 1);
-                return f(slots[0].as_ref().expect("raider unit meta swapped"));
-            }
-        }
-        let built = RaiderUnitMetaTable::build(rules);
-        if Arc::strong_count(rules) > 1 {
-            slots[1] = slots[0].take();
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("raider unit meta initialized"))
-        } else {
-            f(&built)
-        }
-    })
+    let table = rules
+        .raider_unit_meta_table
+        .get_or_init(|| RaiderUnitMetaTable::build(rules));
+    f(table)
 }
 
 /// Raiders farther than this many times their movement allowance from a

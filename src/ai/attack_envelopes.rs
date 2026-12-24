@@ -32,27 +32,26 @@ impl SensitiveScratch {
     }
 }
 
-const ENV_U_COMBAT: u8 = 1;
-const ENV_U_AIR: u8 = 2;
-const ENV_U_RAIDER: u8 = 4;
+pub(in crate::ai) const ENV_U_COMBAT: u8 = 1;
+pub(in crate::ai) const ENV_U_AIR: u8 = 2;
+pub(in crate::ai) const ENV_U_RAIDER: u8 = 4;
 const ENV_U_MILITARY: u8 = 8;
-const ENV_U_MELEE: u8 = 16;
-const ENV_U_RANGED: u8 = 32;
-const ENV_U_SIEGE: u8 = 64;
-const ENV_U_SEA: u8 = 128;
+pub(in crate::ai) const ENV_U_MELEE: u8 = 16;
+pub(in crate::ai) const ENV_U_RANGED: u8 = 32;
+pub(in crate::ai) const ENV_U_SIEGE: u8 = 64;
+pub(in crate::ai) const ENV_U_SEA: u8 = 128;
 
-struct EnvelopeUnitFlags {
-    rules: std::sync::Weak<crate::rules::Rules>,
-    flags: Vec<u8>,
+pub(in crate::ai) struct EnvelopeUnitFlags {
+    pub(in crate::ai) flags: Vec<u8>,
     base_range: Vec<i32>,
     promo_camouflage: Vec<bool>,
-    strictly_positive_moves_and_costs: bool,
-    min_non_road_step_cost: f64,
-    min_road_step_cost: f64,
+    pub(in crate::ai) strictly_positive_moves_and_costs: bool,
+    pub(in crate::ai) min_non_road_step_cost: f64,
+    pub(in crate::ai) min_road_step_cost: f64,
 }
 
 impl EnvelopeUnitFlags {
-    fn for_rules(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+    fn for_rules(rules: &crate::rules::Rules) -> Self {
         let mut strictly_positive_moves_and_costs = true;
         let mut min_terrain_cost = f64::INFINITY;
         for spec in rules.terrains.values() {
@@ -186,7 +185,6 @@ impl EnvelopeUnitFlags {
                 (0.0, 0.0)
             };
         Self {
-            rules: std::sync::Arc::downgrade(rules),
             flags,
             base_range,
             promo_camouflage,
@@ -194,12 +192,6 @@ impl EnvelopeUnitFlags {
             min_non_road_step_cost,
             min_road_step_cost,
         }
-    }
-
-    #[inline]
-    fn matches(&self, rules: &std::sync::Arc<crate::rules::Rules>) -> bool {
-        self.rules.strong_count() > 0
-            && std::ptr::eq(self.rules.as_ptr(), std::sync::Arc::as_ptr(rules))
     }
 
     #[inline]
@@ -227,7 +219,11 @@ impl EnvelopeUnitFlags {
     }
 
     #[inline]
-    fn is_stealthy_with_flags(&self, flags: u8, unit: &crate::game::Unit) -> bool {
+    pub(in crate::ai) fn is_stealthy_with_flags(
+        &self,
+        flags: u8,
+        unit: &crate::game::Unit,
+    ) -> bool {
         (flags & ENV_U_RAIDER) != 0 || self.has_camouflage(unit)
     }
 }
@@ -304,8 +300,6 @@ struct HostileBoundsCacheEntry {
 thread_local! {
     static ENVELOPE_SENSITIVE_SCRATCH: RefCell<SensitiveScratch> =
         const { RefCell::new(SensitiveScratch::new()) };
-    static ENVELOPE_UNIT_FLAGS: RefCell<[Option<EnvelopeUnitFlags>; 4]> =
-        const { RefCell::new([None, None, None, None]) };
     static BOARD_MIN_ROAD_COST: RefCell<[Option<BoardMinRoadCostEntry>; 16]> =
         const { RefCell::new([const { None }; 16]) };
     static HOSTILE_ENVELOPE_UNITS_SCRATCH: RefCell<Vec<(u32, u8)>> =
@@ -322,7 +316,7 @@ thread_local! {
 /// `TileGridWeak` in TLS with incremental single-tile write reconciliation so
 /// routine tile writes never rescan the full map.
 #[inline]
-fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
+pub(in crate::ai) fn board_min_road_step_cost(g: &Game, table: &EnvelopeUnitFlags) -> f64 {
     let raw = BOARD_MIN_ROAD_COST.with(|cell| {
         let mut slots = cell.borrow_mut();
         if let Some(idx) = slots
@@ -626,30 +620,18 @@ pub(super) fn empty_attack_envelopes() -> std::sync::Arc<AttackEnvelopes> {
 }
 
 #[inline]
+pub(in crate::ai) fn envelope_unit_flags(rules: &crate::rules::Rules) -> &EnvelopeUnitFlags {
+    rules
+        .envelope_unit_flags
+        .get_or_init(|| EnvelopeUnitFlags::for_rules(rules))
+}
+
+#[inline]
 fn with_envelope_unit_flags<R>(
-    rules: &std::sync::Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&EnvelopeUnitFlags) -> R,
 ) -> R {
-    if std::sync::Arc::strong_count(rules) <= 1 {
-        let fresh = EnvelopeUnitFlags::for_rules(rules);
-        return f(&fresh);
-    }
-    ENVELOPE_UNIT_FLAGS.with(|cell| {
-        let mut slots = cell.borrow_mut();
-        if let Some(idx) = slots
-            .iter()
-            .position(|slot| slot.as_ref().is_some_and(|t| t.matches(rules)))
-        {
-            if idx != 0 {
-                slots[..=idx].rotate_right(1);
-            }
-            return f(slots[0].as_ref().unwrap());
-        }
-        let built = EnvelopeUnitFlags::for_rules(rules);
-        slots.rotate_right(1);
-        slots[0] = Some(built);
-        f(slots[0].as_ref().unwrap())
-    })
+    f(envelope_unit_flags(rules))
 }
 
 impl BasicAi {

@@ -1827,10 +1827,11 @@ def research(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no endings by the victories allowed ({error})", file=sys.stderr)
         out["self_play_rules"] = out["culture_turn"] = None
-    # Why nine in ten that allow the Diplomatic victory end by it: the trial
-    # Civ AI Interpretability tells of, once a day drawn is from after it.
-    drawn = [day for _, days in out["self_play_rules"] or [] for day, *_ in days]
-    out["congress_votes"] = interpretability_page.votes(source, max(drawn)) if drawn else None
+    # Why nine in ten that allow the Diplomatic victory ended by it from
+    # 2026-12-15: the trial Civ AI Interpretability tells of, and the first day
+    # drawn whose games no longer do.
+    drawn = dict(out["self_play_rules"] or []).get("none") or []
+    out["congress_votes"] = interpretability_page.votes(source, [(day, dict(zip(VICTORIES, won))) for day, *won in drawn])
     # The games against the AI, a kind per level under the level's number;
     # the page opens on `level`, or on the highest level played when nobody
     # has played that one.
