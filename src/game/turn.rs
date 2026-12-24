@@ -323,7 +323,8 @@ impl Game {
                                     .effects
                                     .get_name(crate::name!("heal_after_action"))
                                     .unwrap_or(0.0)
-                                    > 0.0)
+                                    > 0.0
+                                || self.rests_on_a_pa(u, pos_tile))
                         {
                             self.unit_heal_rate(uid)
                         } else {

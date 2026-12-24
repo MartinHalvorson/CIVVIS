@@ -325,9 +325,7 @@ pub fn board_numbers(state: &StateSnapshot, mirror: &LiveMirror) -> Vec<BoardNum
         let Some((to, live)) = quote.and_then(|quote| Some((quote.to?, quote.cost?))) else {
             continue;
         };
-        if let Some((gold, _)) =
-            game.unit_upgrade_price_in_formation(0, unit.kind, to, unit.formation)
-        {
+        if let Some((gold, _)) = game.unit_upgrade_bill(unit, to) {
             put(
                 "board_upgrade_gold",
                 format!("{} to {to}", unit.kind),
