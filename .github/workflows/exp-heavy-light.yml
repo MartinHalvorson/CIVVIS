@@ -39,8 +39,8 @@ jobs:
             python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
             start=$(date +%s); cargo test --profile ci --locked --lib --no-run "$@" > "$T/log" 2>&1 || { tail -20 "$T/log"; kill $w; return 0; }
             built=$(( $(date +%s) - start )); start=$(date +%s); code=0
-            bin=$(sed -n 's/.*Executable unittests src.lib.rs (\(.*\))/\1/p' "$T/log")
-            RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR="$PWD" timeout 700 "$bin" -Zunstable-options --report-time > "$T/times/$name.txt" 2>&1 || code=$?
+            bin=$(sed "s/$(printf '\033')\[[0-9;]*m//g" "$T/log" | sed -n 's/.*Executable unittests src.lib.rs (\(.*\))/\1/p'); test -x "$bin" || { echo "no test program found"; tail -5 "$T/log"; exit 1; }
+            RUSTC_BOOTSTRAP=1 CARGO_MANIFEST_DIR="$PWD" timeout 900 "$bin" -Zunstable-options --report-time > "$T/times/$name.txt" 2>&1 || code=$?
             ran=$(( $(date +%s) - start )); kill $w || true
             echo "ARM $name: built in $built s, ran in $ran s, exit $code; $(grep '^test result' "$T/times/$name.txt"); $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
             grep -E "FAILED|overflowed|SIGABRT|SIGSEGV" "$T/times/$name.txt" | head -12 | sed 's/^/ARM    /' || true
@@ -49,7 +49,6 @@ jobs:
           arm opt0-fastdeps-noub 0 noub "${fast[@]}"
           arm opt0-fastdeps-noub-inline 0 inline "${fast[@]}"
           arm opt1-now 1 plain
-          arm opt1-fastdeps-noub 1 noub "${fast[@]}"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
