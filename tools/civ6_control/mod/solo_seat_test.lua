@@ -75,7 +75,6 @@ local function game(refuse, set, X0)
 			return { SetSlotStatus = function(_, s) g.slot[id] = s end, GetSlotStatus = function() return g.slot[id] end,
 				GetCivilizationShortDescription = function() return "Civ " .. id end }
 		end }),
-		ReportingStatusTypes = { DEFAULT = 1 },
 		DiplomacyActionTypes = { DENOUNCE = "denounces", DECLARE_FRIEND = "befriends" },
 		WarTypes = { SURPRISE_WAR = "surprise", GOLDEN_AGE_WAR = "golden", WAR_OF_RETRIBUTION = "retribution" },
 		Network = { BroadcastPlayerInfo = function(id) g.told = id end },
@@ -164,8 +163,9 @@ local function game(refuse, set, X0)
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
 			LocalPlayerTurnEnd = event(hooks.over), LoadGameViewStateDone = event(hooks.loaded), LoadScreenClose = event(hooks.loaded),
 			DiplomacyDealEnacted = event(hooks.enacted), DiplomacySessionClosed = event(hooks.shut),
-			DiplomacyStatement = event(hooks.said),
-			StatusMessage = function(text) g.notice = text; g.notices = (g.notices or 0) + 1 end },
+			DiplomacyStatement = event(hooks.said) },
+		Controls = { NoticeText = { SetText = function(_, text) g.text = text end },
+			Notice = { SetHide = function(_, hide) g.notice = not hide and g.text or nil end } },
 		LuaEvents = { CivvisControlPeek = setmetatable({ Add = function(f) hooks.peek[#hooks.peek + 1] = f end },
 			{ __call = function() fire(hooks.peek) end }), CivvisControlPulse = function() end },
 	}
@@ -279,7 +279,9 @@ assert(g.notice == nil)
 g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 g.agent.UI.RequestAction("end"); while #g.sent < 119 do g.frame(0.1) end
 assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
-assert(g.notices == 1 and g.notice:find("the turn of Civ 1 does not end", 1, true))
+assert(g.notice:find("the turn of Civ 1 does not end", 1, true))
+g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
+assert(g.notice == nil, "and no longer than it is so")
 -- One Civ VI opened for it is closed only once the seat after it is marked, for that
 -- ends the turn (solo-20261224T082256Z t25: three seats opened as computers').
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)

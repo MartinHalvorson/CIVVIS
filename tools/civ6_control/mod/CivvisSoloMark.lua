@@ -265,6 +265,17 @@ local function speak(open)
 	end
 end
 
+-- Nothing we know of ends a turn for certain. After a minute of refusals the person is
+-- told, in a line of this context's own: `Events.StatusMessage` raised from here froze
+-- the game both times it was tried (single-20261224T112551Z t15, single-20261224T112914Z t15).
+local told = nil;
+local function stuck(open)
+	local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
+	Controls.NoticeText:SetText("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.");
+	Controls.Notice:SetHide(false);
+	told = open;
+end
+
 -- The turn is played: the seat after it is marked, and End Turn pressed until the
 -- game takes it. The next seat is marked no sooner, for a deal put to a marked seat
 -- waits for a person who is not there and held the turn of the rival who offered it
@@ -297,14 +308,7 @@ local function finish(open, dt)
 	if (open.presses or 0) > 0 and open.presses % 4 == 0 then closeSessions(open); end
 	X.CivvisSoloPress();
 	open.ending = -0.35;
-	-- Nothing we know of ends a turn for certain, so a person is told, once a minute.
-	if (open.presses or 0) > 0 and open.presses % 120 == 0 then
-		pcall(function()
-			local who = Locale.Lookup(PlayerConfigurations[open.seat]:GetCivilizationShortDescription());
-			Events.StatusMessage("CIVVIS: the turn of " .. who .. " does not end. Load the last autosave to go on.",
-				20, ReportingStatusTypes.DEFAULT);
-		end);
-	end
+	if open.presses == 120 then pcall(stuck, open); end
 end
 
 -- A leader's screen that opens in the middle of a rival's turn (it met the person, or
@@ -339,6 +343,7 @@ ContextPtr:SetUpdate(function(dt)
 		pcall(shut);
 		deal = nil;
 	end
+	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then since, seat = nil, nil; return; end
 	busy = deliver(open, dt) or busy;
 	-- Whatever goes wrong in a talk, the turn is still ended.

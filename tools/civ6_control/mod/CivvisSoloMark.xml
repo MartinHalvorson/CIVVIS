@@ -2,4 +2,8 @@
 <!-- Script-only context: the loader binds the same-named .lua alongside it.
      Written open-and-close for the reason given in CivvisControlSetup.xml. -->
 <Context>
+	<!-- One line for the person, hidden unless a rival's turn will not end (`stuck`). -->
+	<Container ID="Notice" Anchor="C,T" Offset="0,120" Size="600,60" Hidden="1">
+		<Label ID="NoticeText" Anchor="C,T" Style="FontNormal18" FontStyle="Shadow" WrapWidth="580" Align="Center" String=""/>
+	</Container>
 </Context>
