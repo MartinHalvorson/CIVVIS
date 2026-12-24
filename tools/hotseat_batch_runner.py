@@ -548,7 +548,7 @@ def run_batch(
                 "step": int(step.get("step") or (idx + 1)),
                 "column": column,
                 "target_id": str(step.get("target_id") or f"firaxis-lv{level}"),
-                "target_name": str(step.get("target_name") or f"Firaxis AI Lv {level}"),
+                "target_name": str(step.get("target_name") or f"{sched.LEVEL_NOTES.get(level, f'Lv {level}')} Firaxis"),
                 "difficulty_level": level,
                 "cheat_level": cheat_level,
                 "cheat_stars": str(step.get("cheat_stars") or sched.cheat_stars(cheat_level)),

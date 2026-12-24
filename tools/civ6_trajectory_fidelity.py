@@ -230,7 +230,7 @@ def map_sizes() -> dict[tuple[int, int], str]:
     tool without anyone remembering to come here, and a table that stops
     parsing fails loudly below instead of quietly matching nothing.
     """
-    source = (REPO / "src" / "setup.rs").read_text(encoding="utf-8")
+    source = (REPO / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
     sizes: dict[tuple[int, int], str] = {}
     for block in re.finditer(
         r'id:\s*"(\w+)"\s*,\s*name:\s*"[^"]*"\s*,\s*width:\s*(\d+)\s*,\s*height:\s*(\d+)',
@@ -240,7 +240,7 @@ def map_sizes() -> dict[tuple[int, int], str]:
         sizes.setdefault((width, height), name)
     if not sizes:
         raise SystemExit(
-            "src/setup.rs parsed to no map sizes; the table moved and this "
+            "crates/civvis-rules/src/setup.rs parsed to no map sizes; the table moved and this "
             "tool would silently match nothing"
         )
     return sizes
