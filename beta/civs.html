@@ -501,7 +501,8 @@
   .civ-lever-track em { position: absolute; top: 3px; left: var(--at); width: 10px; height: 10px; margin-left: -5px; border-radius: 50%; background: var(--accent); }
   .civ-lever-points { color: #fff; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
   .civ-lever-now { display: grid; grid-template-columns: minmax(0, 1fr) 34px; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
-  .civ-lever-now b { display: block; height: 6px; border-radius: 3px; background: linear-gradient(90deg, var(--muted) var(--share), var(--border) var(--share)); }
+  .civ-lever-now svg { display: block; width: 100%; height: 20px; }
+  .civ-lever-now path { fill: none; stroke: var(--muted); stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
   @media (max-width: 719px) {
     .civ-levers .civ-lever.is-head { display: none; }
     .civ-levers .civ-steps-list .civ-lever { grid-template-columns: minmax(0, 1fr) 66px; gap: 4px 10px; }
@@ -509,7 +510,7 @@
     .civ-lever-track { grid-column: 1; grid-row: 2; }
     .civ-lever-now { grid-column: 2; grid-row: 2; grid-template-columns: minmax(0, 1fr); white-space: nowrap; }
     .civ-lever-now span::after { content: " had it"; }
-    .civ-lever-now b { display: none; }
+    .civ-lever-now svg { display: none; }
   }
   .civ-steps-note { margin: 8px 0 0; padding-top: 8px; border-top: 1px solid var(--border); color: var(--faint); font-size: 11.5px; line-height: 1.5; }
   .civ-steps-note a { color: var(--accent); }
@@ -947,7 +948,7 @@
       <ol class="civ-steps-list" id="civ-levers-list"></ol>
       <details class="fine">
         <summary>How it is counted</summary>
-        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. &#8220;Lately&#8221; is the 30 days to the newest game. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
+        <p class="rank-note">Finished games against <span id="civ-levers-games"></span>. A lead is how much more often the games with it won than the rest, each week&#8217;s games compared among themselves, with the same victories on and the same one aimed for. The four listed have the highest low end of their 95% range, of <span id="civ-levers-of"></span> marks compared. &#8220;Lately&#8221; is the 30 days to the newest game, set against the games before them with the same aim; the line is week by week, one scale for all. Techs, policy cards, beliefs and openings are picked from many at once, and are judged on their own charts below.</p>
       </details>
     </section>
 
@@ -1612,15 +1613,17 @@
       // How much more often the games with a mark won than the rest, in
       // points: within each week, victories allowed and aim, those averaged
       // by the games they can compare, with half its 95% range. Par alone
-      // would understate it: a game is in its own par.
-      const leadOf = (kept, has) => {
+      // would understate it: a game is in its own par. The same sum says how
+      // much more common a mark has become (`did`, of the games of one aim).
+      const leadOf = (kept, has, did = (r) => r[WON], kindOf = alike) => {
         const kinds = {};
         let [with_, won, rest, lost] = [0, 0, 0, 0];
-        for (const [r, had] of kept.map((r) => [r, has(r)])) {
-          const k = kinds[alike(r)] || (kinds[alike(r)] = [0, 0, 0, 0]), side = had ? 0 : 2;
+        for (const r of kept) {
+          const had = has(r), one = Number(did(r)), kind = kindOf(r);
+          const k = kinds[kind] || (kinds[kind] = [0, 0, 0, 0]), side = had ? 0 : 2;
           k[side] += 1;
-          k[side + 1] += r[WON];
-          if (had) { with_ += 1; won += r[WON]; } else { rest += 1; lost += r[WON]; }
+          k[side + 1] += one;
+          if (had) { with_ += 1; won += one; } else { rest += 1; lost += one; }
         }
         let sum = 0, weight = 0, spread = 0;
         for (const [g, w, h, l] of Object.values(kinds)) {
@@ -1638,8 +1641,24 @@
         const rows = GAMES.rows.filter((r) => r[LEVEL] === lv), newest = Math.max(...rows.map((r) => r[DAY]));
         const read = LEVERS.map((lever) => {
           const kept = lever.at < 0 ? [] : rows.filter((r) => r[lever.at] >= 0), has = (r) => lever.has(r[lever.at], r);
-          const late = kept.filter((r) => r[DAY] > newest - 30);
-          return { ...lever, lead: leadOf(kept, has), now: late.length ? late.filter(has).length / late.length : null };
+          const isLate = (r) => r[DAY] > newest - 30, late = kept.filter(isLate);
+          // The weeks it is on record for, one of few games counted with the
+          // week before it: each its Monday, its games and those that had it.
+          const weeks = [];
+          for (const r of kept.slice().sort((a, b) => a[DAY] - b[DAY])) {
+            const week = Math.floor((FIRST + r[DAY] + 3) / 7);
+            if (!weeks.length || (weeks[weeks.length - 1].week !== week && weeks[weeks.length - 1].games >= 30)) weeks.push({ week, games: 0, had: 0 });
+            const at = weeks[weeks.length - 1];
+            at.games += 1;
+            at.had += has(r) ? 1 : 0;
+          }
+          if (weeks.length > 1 && weeks[weeks.length - 1].games < 30) {
+            const few = weeks.pop(), before = weeks[weeks.length - 1];
+            before.games += few.games;
+            before.had += few.had;
+          }
+          return { ...lever, weeks, lead: leadOf(kept, has), now: late.length ? late.filter(has).length / late.length : null,
+            change: leadOf(kept, isLate, has, (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[AIM]) };
         }).filter((row) => row.lead);
         const top = read.filter(({ lead }) => lead.value > lead.half).sort((a, b) => b.lead.value - b.lead.half - a.lead.value + a.lead.half).slice(0, 4);
         document.getElementById("civ-levers-level").textContent = levelName(lv);
@@ -1653,16 +1672,26 @@
         }
         const high = Math.max(...top.map(({ lead }) => lead.value + lead.half)) + 1, at = (v) => (100 * v / high).toFixed(2) + "%";
         const signed = (v) => "+" + Math.round(v);
+        // Whether the last 30 days had it more often than the games before
+        // them, those of the same aim compared.
+        const moved = ({ change }) => {
+          if (!change) return "";
+          const before = pct(change.sides[1][1] / change.sides[1][0]);
+          return change.value > change.half ? ", up from " + before : change.value < -change.half ? ", down from " + before : ", no more than before";
+        };
         const [first] = top;
         document.getElementById("civ-levers-say").textContent = "Start with " + first.name.charAt(0).toLowerCase() + first.name.slice(1) + ": games with " + (first.them ? "them" : "it")
-          + " won " + Math.round(first.lead.value) + " points more" + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them." : "it."));
+          + " won " + Math.round(first.lead.value) + " points more" + (first.now === null ? "." : ", and lately " + pct(first.now) + " had " + (first.them ? "them" : "it") + moved(first) + ".");
         const axis = document.getElementById("civ-levers-axis");
         for (let v = 0; v <= high; v += high > 45 ? 20 : high > 22 ? 10 : 5) {
           const mark = el("span", "", v ? signed(v) : "0");
           mark.style.setProperty("--at", at(v));
           axis.append(mark);
         }
-        document.getElementById("civ-levers-list").replaceChildren(...top.map(({ to, name, lead, now }) => {
+        // One scale for every line, so that a flat one is flat.
+        const most = Math.max(...top.flatMap(({ weeks }) => weeks.map((w) => w.had / w.games)));
+        document.getElementById("civ-levers-list").replaceChildren(...top.map((row) => {
+          const { to, name, lead, now, weeks } = row;
           const li = el("li"), a = el("a", "civ-lever"), track = el("span", "civ-lever-track"), range = el("u"), dot = el("em");
           a.href = "#" + to;
           track.style.setProperty("--zero", at(0));
@@ -1670,14 +1699,18 @@
           range.style.setProperty("--wide", at(2 * lead.half));
           dot.style.setProperty("--at", at(lead.value));
           track.append(el("i"), range, dot);
-          const often = el("span", "civ-lever-now"), bar = el("b");
-          bar.style.setProperty("--share", pct(now || 0));
-          often.append(bar, el("span", "", now === null ? "\u2014" : pct(now)));
+          const often = el("span", "civ-lever-now"), line = document.createElementNS("http://www.w3.org/2000/svg", "svg"), path = document.createElementNS(line.namespaceURI, "path");
+          line.setAttribute("viewBox", "0 0 64 20");
+          line.setAttribute("aria-hidden", "true");
+          path.setAttribute("d", weeks.length > 1 ? "M" + weeks.map((w, i) => (2 + 60 * i / (weeks.length - 1)).toFixed(1) + " " + (18 - 16 * w.had / w.games / (most || 1)).toFixed(1)).join("L") : "");
+          line.append(path);
+          often.append(line, el("span", "", now === null ? "\u2014" : pct(now)));
           a.append(el("span", "civ-step-name", name), track, el("span", "civ-lever-points", signed(lead.value)), often);
           const said = ([g, w]) => pct(w / g) + " of " + plural(g, "game", "games");
           tipped(a, signed(lead.value) + " points", name + ": won " + said(lead.sides[0]) + "; the rest, " + said(lead.sides[1]) + ". Among like games "
             + signed(lead.value) + ", 95% range " + signed(lead.value - lead.half) + " to " + signed(lead.value + lead.half) + "."
-            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had it."));
+            + (now === null ? "" : " In the last 30 days " + pct(now) + " of games had it" + moved(row) + ".")
+            + (weeks.length > 1 ? " Week by week: " + weeks.map((w) => pct(w.had / w.games)).join(", ") + "." : ""));
           li.append(a);
           return li;
         }));
