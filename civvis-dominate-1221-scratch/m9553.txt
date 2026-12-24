@@ -1,0 +1,8 @@
+Lost forest adds to the world's CO2, as in the game
+
+Each turn since the first CO2 scores points for the share of Woods, Rainforest
+and Marsh gone, and their average sets a surcharge of -20% to 50% on the whole
+total. The live bridge no longer takes a jump of it for the rivals' smoke.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

@@ -1,0 +1,7 @@
+The AI rules that price by the score follow it
+
+A wonder is 16 points to them, and a district what Game::district_score says.
+The tally sprint had read the same district values in live games already.
+
+Computer: mbp-m5-max-128
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
