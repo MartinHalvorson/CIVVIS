@@ -69,11 +69,13 @@ impl Game {
         self.led_by_default(pid, "France", "LEADER_CATHERINE_DE_MEDICI")
     }
 
-    /// `UNIQUE_LEADER_ADD_SPY_CAPACITY`, from Castles on.
-    pub(super) fn flying_squadron_spies(&self, pid: usize) -> f64 {
-        let leads = self.has_flying_squadron(pid)
-            && self.players[pid].techs.contains(&crate::name!("castles"));
-        f64::from(leads)
+    /// The Spies a civilization's own modifiers make room for. France's row is
+    /// Catherine's (`UNIQUE_LEADER_ADD_SPY_CAPACITY`), not Eleanor's.
+    pub(super) fn leader_spy_capacity(&self, pid: usize) -> f64 {
+        if self.owns_civ_unique(pid, "France") && !self.has_flying_squadron(pid) {
+            return 0.0;
+        }
+        self.civ_contextual_modifier_effect(pid, "spy_capacity")
     }
 
     /// `UNIQUE_LEADER_ADD_SPY_UNIT`: "Receives a free Spy (and extra spy

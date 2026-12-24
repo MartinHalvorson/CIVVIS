@@ -411,6 +411,9 @@
     "ability": "grand_tour",
     "agenda": "black_queen",
     "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Flying Squadron (Catherine): one level of visibility more with everybody she has met, a Spy and a place for it with Castles, and a promotion for every new Spy. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
+    "contextual_modifiers": [
+      "unique_leader_add_spy_capacity"
+    ],
     "traits": [
       "cultural_major_civ"
     ],
