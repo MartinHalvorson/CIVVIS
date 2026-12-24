@@ -1,0 +1,137 @@
+use super::*;
+
+/// Player 0's capital, a second city of its own six tiles off, and a city of
+/// player 1's six tiles beyond that, on open grass.
+fn three_cities(civ: &str) -> (Game, u32, u32, u32) {
+    let mut g = Game::new_full(2, 44, 24, 86_941, 200, 0, false);
+    for pid in 0..2 {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+    }
+    let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    let home = g.place_city(0, (8, 12), None);
+    let second = g.place_city(0, (14, 12), None);
+    let abroad = g.place_city(1, (20, 12), None);
+    g.players[0].civ = civ.to_string();
+    g.players[1].civ = "Rome".to_string();
+    (g, home, second, abroad)
+}
+
+/// Assigned this turn, so not established yet.
+fn assign(g: &mut Game, cid: u32) {
+    g.turn = 50;
+    g.players[0].governor_roster.insert(
+        "pingala".to_string(),
+        GovernorState {
+            city: Some(cid),
+            assigned_turn: 50,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        },
+    );
+}
+
+/// Toqui's part of a city's Loyalty, asked both ways the game asks.
+fn toqui(g: &Game, cid: u32) -> f64 {
+    let city = &g.cities[&cid];
+    let direct = g.toqui_loyalty(&g.toqui_reaches(city.owner), city.pos);
+    let ctx = g.loyalty_empire_ctx(city.owner);
+    assert_eq!(direct, g.toqui_loyalty(&ctx.toqui, city.pos));
+    let with = g.loyalty_change_for_city_with_ctx(city.owner, cid, None, false, Some(&ctx));
+    let without = g.loyalty_change_for_city_with_ctx(city.owner, cid, None, false, None);
+    assert_eq!(with.delta.to_bits(), without.delta.to_bits());
+    direct
+}
+
+#[test]
+fn a_mapuche_governor_steadies_every_city_within_nine_tiles() {
+    let (mut g, home, second, abroad) = three_cities("Mapuche");
+    assert_eq!(toqui(&g, home), 0.0);
+    assign(&mut g, home);
+    // Its own city and the next one, but not the one twelve tiles off.
+    assert_eq!(toqui(&g, home), 4.0);
+    assert_eq!(toqui(&g, second), 4.0);
+    assert_eq!(toqui(&g, abroad), 0.0);
+
+    // Six tiles from the rival, the Governor draws its Citizens away.
+    assign(&mut g, second);
+    assert_eq!(toqui(&g, abroad), -4.0);
+
+    // A second Governor in reach adds nothing.
+    let pingala = g.players[0].governor_roster["pingala"].clone();
+    g.players[0].governor_roster.insert(
+        "magnus".to_string(),
+        GovernorState {
+            city: Some(home),
+            ..pingala
+        },
+    );
+    assert_eq!(toqui(&g, home), 4.0);
+
+    // Neutralized, neither does anything.
+    for state in g.players[0].governor_roster.values_mut() {
+        state.disabled_until = 60;
+    }
+    assert_eq!(toqui(&g, home), 0.0);
+}
+
+#[test]
+fn only_the_mapuche_have_toqui() {
+    let (mut g, home, second, abroad) = three_cities("Rome");
+    assign(&mut g, second);
+    for cid in [home, second, abroad] {
+        assert_eq!(toqui(&g, cid), 0.0);
+    }
+}
+
+#[test]
+fn toqui_reaches_a_city_still_being_planned() {
+    let (mut g, _, second, _) = three_cities("Mapuche");
+    assign(&mut g, second);
+    for site in [(14, 18), (32, 12)] {
+        let ctx = g.loyalty_empire_ctx(0);
+        let planned = g.speculative_settlement_loyalty_per_turn(0, site, Some(&ctx));
+        let mut founded = g.speculative_clone();
+        let cid = founded.found_city_for(0, site, None);
+        let real = founded.settlement_loyalty_per_turn(&founded.cities[&cid]);
+        assert_eq!(planned.to_bits(), real.to_bits(), "{site:?}");
+    }
+}
+
+#[test]
+fn an_ottoman_conquest_keeps_its_people_and_steadies() {
+    let taken = |civ: &str| {
+        let (mut g, home, _, abroad) = three_cities(civ);
+        g.cities.get_mut(&abroad).unwrap().pop = 8;
+        g.transfer_city(abroad, 0, true);
+        assert_eq!(g.captured_city_loyalty(0, &g.cities[&home]), 0.0);
+        let city = &g.cities[&abroad];
+        (city.pop, g.captured_city_loyalty(0, city))
+    };
+    assert_eq!(taken("Ottomans"), (8, 4.0));
+    assert_eq!(taken("Rome"), (6, 0.0));
+}
+
+#[test]
+fn gunpowder_brings_suleiman_a_governor_title() {
+    let titles = |civ: &str, leader: Option<&str>| {
+        let (mut g, ..) = three_cities(civ);
+        if let Some(leader) = leader {
+            Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+                .insert(0, leader.to_string());
+        }
+        let before = g.governor_titles(0);
+        g.grant_free_technology(0, crate::name!("gunpowder"));
+        g.governor_titles(0) - before
+    };
+    assert_eq!(titles("Ottomans", None), 1);
+    assert_eq!(titles("Ottomans", Some("LEADER_SULEIMAN")), 1);
+    assert_eq!(titles("Ottomans", Some("LEADER_SULEIMAN_ALT")), 0);
+    assert_eq!(titles("Rome", None), 0);
+}

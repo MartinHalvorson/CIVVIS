@@ -118,8 +118,10 @@ impl Game {
         } else {
             0
         };
-        let leader_routes =
-            contacts + self.golden_age_trade_routes(pid) + self.nihithaw_trade_routes(pid);
+        let leader_routes = contacts
+            + self.golden_age_trade_routes(pid)
+            + self.satrapies_trade_routes(pid)
+            + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
             return leader_routes;
@@ -611,12 +613,13 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        match self.player_era(pid) {
+        let level = match self.player_era(pid) {
             era if era >= 5 => 4,
             era if era >= 4 => 3,
             era if era >= 1 => 2,
             _ => 1,
-        }
+        };
+        (level + self.satrapies_road_level(pid)).min(4)
     }
 
     /// Lay a road of the given route level along a greedy shortest walk

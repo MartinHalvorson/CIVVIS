@@ -774,7 +774,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
     "traits": [
       "expansionist"
     ]
@@ -845,7 +845,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
     "traits": [
       "aggressive_military"
     ],
@@ -1404,7 +1404,7 @@
     "leader": "Lautaro",
     "ability": "malon",
     "agenda": "never_conquered",
-    "note": "Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
+    "note": "Toqui: a city with a Governor makes 5% more Production and Culture, 15% if another founded it, and every city within 9 tiles of one gains 4 Loyalty a turn toward the Mapuche. Swift Hawk: +10 combat strength against Free Cities and civilizations in a Golden Age",
     "traits": [
       "aggressive_military"
     ],

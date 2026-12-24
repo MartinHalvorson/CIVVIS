@@ -10,6 +10,8 @@
 //! (2026-11-05). Methods the rest of `game` calls are `pub(super)`; public
 //! methods stay public; the code is otherwise unchanged.
 
+mod captured_and_governed;
+
 use super::*;
 use crate::shared_sort::SharedSort;
 use std::sync::OnceLock;
@@ -92,6 +94,7 @@ pub(crate) struct LoyaltyEmpireCtx {
     no_gov_loyalty: f64,
     victor: Option<(Pos, f64)>,
     amani_sources: Vec<(Pos, f64)>,
+    toqui: Vec<captured_and_governed::ToquiReach>,
     wonder_protectors: Vec<(Pos, i32)>,
     regional_wonders: Vec<(Pos, i32, f64)>,
     preslav: bool,
@@ -453,6 +456,7 @@ impl Game {
                 }
             }
         }
+        let toqui = self.toqui_reaches(pid);
         let mut wonder_protectors = Vec::new();
         let mut regional_wonders = Vec::new();
         if self.cities.player_has_any_wonder(pid) {
@@ -522,6 +526,7 @@ impl Game {
             no_gov_loyalty,
             victor,
             amani_sources,
+            toqui,
             wonder_protectors,
             regional_wonders,
             preslav,
@@ -735,6 +740,11 @@ impl Game {
                 })
                 .sum::<f64>();
         }
+        delta += match ctx {
+            Some(c) => self.toqui_loyalty(&c.toqui, cpos),
+            None => self.toqui_loyalty(&self.toqui_reaches(pid), cpos),
+        };
+        delta += self.captured_city_loyalty(pid, city);
         if !city.districts.is_empty() {
             delta += city
                 .districts
@@ -1220,6 +1230,7 @@ impl Game {
                 .map(|&(_, bonus)| bonus)
                 .sum::<f64>();
         }
+        delta += self.toqui_loyalty(&ctx.toqui, site);
         if has_trajan_monument {
             let monument = crate::name!("monument");
             if let Some(&val) = tf_table
