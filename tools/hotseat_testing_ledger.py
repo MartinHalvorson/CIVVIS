@@ -29,6 +29,12 @@ What is recorded:
   long the game took (`firaxis_self_play_row`). Nothing rates a player from
   this file, so a game that is not ours can be counted here.
 
+For a free-for-all, the record keeps the independent team IDs the seats
+reported. Compare the requested rivals (`rival_mods`), the game reading
+(`rival_mods_active`) and the known AI mods found in the local saves
+(`rival_mods_in_saves`). Count only an explicit `rival_mods_match_saves`
+of true for a match corroborated by saves. Absent evidence stays unknown.
+
 What is NOT recorded:
 - Any game a person sat at (`person` / `person_seat` present), or an
   unattended continuation resumed from a person's game (centaur game —
@@ -42,6 +48,7 @@ from __future__ import annotations
 import argparse
 import base64
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -51,7 +58,9 @@ REPO = HERE.parent
 if str(HERE) not in sys.path:
     sys.path.insert(0, str(HERE))
 
+import civ6_env  # noqa: E402
 import people_elo  # noqa: E402
+from civ6_control import rival_mods  # noqa: E402
 
 #: The branch the record lives on (`civ6_ladder.LEDGER_BRANCH`).
 LEDGER_BRANCH = people_elo.LEDGER_BRANCH
@@ -74,6 +83,43 @@ def earlier_summaries(run_dir: Path) -> list[dict]:
         except (OSError, ValueError):
             continue
     return earlier
+
+
+def confirmed_ffa_teams(runs: list[dict], seats: list[int], players: int) -> list[int] | None:
+    """Confirm independent teams from the seats in the running game.
+
+    Eliminated seats can be missing after a resume. Each session must have
+    a reading and all controlled seats must agree across the saved game.
+    An older record with no evidence stays unclassified.
+    """
+    if len(set(seats)) != len(seats) or any(not 0 <= seat < players for seat in seats):
+        return None
+    agreed = None
+    seen: set[int] = set()
+    for run in runs:
+        if not isinstance(run, dict) or run.get("free_for_all") is not True:
+            return None
+        readings = run.get("seats")
+        if run.get("players") != players or not isinstance(readings, dict):
+            return None
+        found = False
+        for seat in seats:
+            detail = readings.get(str(seat), readings.get(seat))
+            if detail is None:
+                continue
+            if not isinstance(detail, dict) or detail.get("free_for_all") is not True:
+                return None
+            teams = detail.get("teams")
+            if (not isinstance(teams, list) or len(teams) != players
+                    or not all(type(team) is int and team >= 0 for team in teams)
+                    or len(set(teams)) != players or (agreed is not None and agreed != teams)):
+                return None
+            agreed = teams
+            seen.add(seat)
+            found = True
+        if not found:
+            return None
+    return list(agreed) if agreed is not None and seen == set(seats) else None
 
 
 def game_row(summary: dict, *, earlier: list[dict] | None = None) -> dict:
@@ -146,6 +192,19 @@ def game_row(summary: dict, *, earlier: list[dict] | None = None) -> dict:
     }
     if summary.get("rival_mods"):
         row["rival_mods"] = list(summary["rival_mods"])
+    # The requested rival list alone cannot identify the opponents that played.
+    # An empty readback means stock AI, a missing one means unknown.
+    active = summary.get("rival_mods_active")
+    runs = [summary, *(earlier or [])]
+    if (isinstance(active, list) and all(isinstance(mod, str) and mod for mod in active)
+            and all(isinstance(run, dict) and run.get("rival_mods_active") == active for run in runs)):
+        row["rival_mods_active"] = list(active)
+    teams = confirmed_ffa_teams(runs, seats, players)
+    if teams is not None:
+        row["free_for_all"] = True
+        row["free_for_all_teams"] = teams
+    elif all(isinstance(run, dict) and run.get("free_for_all") is False for run in runs):
+        row["free_for_all"] = False
     genome = people_elo.genome_line(summary.get("genome"))
     if genome is not None:
         row["genome"] = genome
@@ -235,12 +294,63 @@ def firaxis_self_play_row(summary: dict) -> dict:
     return row
 
 
+def add_saved_rivals(row: dict, runs: list[Path], saves: Path) -> None:
+    """Check the known AI mods named in the saves of this free-for-all.
+
+    Two six-player games reported RHAI alone while their saves also named
+    CIVVIS Rivals. Keep the readings separate. A disagreement in any save
+    counts, but only a readable save from every leg can establish agreement.
+    """
+    tags = {run.name for run in runs}
+    checked: set[str] = set()
+    found: set[str] = set()
+    active = row.get("rival_mods_active")
+    mismatch = False
+    complete = True
+    count = 0
+    for path in saves.glob("*-T*.Civ6Save"):
+        tag, _, turn = path.stem.rpartition("-T")
+        if tag not in tags or not turn.isdecimal():
+            continue
+        try:
+            if path.is_symlink() or not path.is_file():
+                complete = False
+                continue
+            with path.open("rb") as stream:
+                header = stream.read(65536)
+        except OSError:
+            complete = False
+            continue
+        ids = {uid.decode() for uid in re.findall(
+            rb"([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\x00", header.lower())}
+        # Require a control save (civ6_control/mod/CivvisControl.modinfo).
+        if not header.startswith(b"CIV6") or "4d2c8b16-7e05-49af-a3c1-6b90d5f2e841" not in ids:
+            complete = False
+            continue
+        names = rival_mods.names_for_ids(ids)
+        count += 1
+        checked.add(tag)
+        found.update(names)
+        if active is not None and names != sorted(active):
+            mismatch = True
+    if count:
+        row["rival_mods_in_saves"] = sorted(found)
+        row["rival_saves_checked"] = count
+        if mismatch:
+            row["rival_mods_match_saves"] = False
+        elif active is not None and complete and checked == tags:
+            row["rival_mods_match_saves"] = True
+
+
 def run_row(run_dir: Path) -> dict:
     """The line for the run in `run_dir`, whichever harness played it."""
     summary = json.loads((run_dir / "summary.json").read_text(encoding="utf-8"))
     if is_firaxis_self_play(summary):
         return firaxis_self_play_row(summary)
-    return game_row(summary, earlier=earlier_summaries(run_dir))
+    row = game_row(summary, earlier=earlier_summaries(run_dir))
+    if row.get("free_for_all"):
+        add_saved_rivals(row, people_elo.run_chain(run_dir), civ6_env.saves_dir() / "Hotseat")
+    return row
 
 
 def parse_rows(text: str) -> dict[str, dict]:

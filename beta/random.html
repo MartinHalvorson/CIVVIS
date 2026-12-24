@@ -4731,7 +4731,7 @@
     const [ARMY50, ARMY100, SETTLER_ARMY] = ["army50", "army100", "settler_army"].map(F);
     const ARMY_BANDS = [["Under 25%", 0, 25], ["25–49%", 25, 50], ["50–99%", 50, 100], ["Level or more", 100, Infinity]];
     // ⭐ The Settlers the capital dropped unfinished for a soldier or Walls
-    // (2026-12-08, `civs_page.settlers_for_army`): each drop held the next
+    // (2026-12-08, `game_progress.settlers_for_army`): each drop held the next
     // city up a median six turns. Every game once: none, one, two or more.
     const SETTLER_BANDS = [["None", 0, 1], ["One", 1, 2], ["Two or more", 2, Infinity]];
     // Of `rs`, the games whose opening is on record, and the share of them

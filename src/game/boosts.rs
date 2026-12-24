@@ -799,6 +799,7 @@ impl Game {
             self.players[pid]
                 .banked_inspirations
                 .remove(&Name::new(node));
+            self.players[pid].policy_clock.civic = Some(self.turn);
             self.rules.civics[node].effects.clone()
         };
         *self.players[pid]
