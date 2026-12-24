@@ -1950,15 +1950,15 @@ class Drawn(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"never so: {expression}")
 
-    def opened(self, width: int, page: str = "") -> None:
+    def opened(self, width: int, page: str = "", act: str = "", at: str = "") -> None:
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride",
                       {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
-        address = f"{self.address}{page}?{time.time()}"
+        address = f"{self.address}{page}?{time.time()}&act={act}{at}"
         self.dev.call("Page.navigate", {"url": address})
         deadline = time.time() + 20
-        ready = f"document.readyState === 'complete' && location.href === {json.dumps(address)} && !!document.querySelector('#civ-techs td')"
+        ready = f"document.readyState === 'complete' && location.href === {json.dumps(address)} && !!document.querySelector('#civ-techs td') && !!document.querySelector('#civ-cards [data-chart] *')"
         while time.time() < deadline:
             try:
                 if self.dev.evaluate(ready):
@@ -1967,6 +1967,30 @@ class Drawn(unittest.TestCase):
                 pass
             time.sleep(0.05)
         self.fail(f"the page never drew its techs ({self.dev.console[-5:]})")
+
+    def test_the_page_is_shown_before_its_longest_table_is_drawn(self):
+        # The cards were 2,700 of the page's 4,900 elements, four screens
+        # down, and a slow computer waited for them to see the top.
+        if not self.chrome:
+            self.skipTest("no Chrome on this machine to open the page in")
+        seen = self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """addEventListener("DOMContentLoaded", () => {
+          const cards = document.querySelector("#civ-cards [data-chart]"); if (!cards) return;
+          const rows = () => cards.querySelectorAll("tr").length;
+          const act = new URLSearchParams(location.search).get("act"), before = rows();
+          if (act) (act === "pointerdown" ? document.body : window).dispatchEvent(new Event(act, { bubbles: true }));
+          window.held = [document.querySelectorAll("#civ-techs td").length > 0, before, rows()]; })"""})
+        self.addCleanup(self.dev.call, "Page.removeScriptToEvaluateOnNewDocument", {"identifier": seen["identifier"]})
+        self.opened(1440)
+        every = self.dev.evaluate("document.querySelectorAll('#civ-cards [data-chart] tr').length")
+        self.assertGreater(every, 3)
+        self.assertEqual(self.dev.evaluate("held"), [True, 0, 0])
+        for act in ("pointerdown", "keydown", "scroll"):  # at the reader's first move, there and then
+            with self.subTest(act):
+                self.opened(1440, act=act)
+                self.assertEqual(self.dev.evaluate("held"), [True, 0, every])
+        # An address into the page lands where its part will stay.
+        self.opened(1440, at="#civ-invaded")
+        self.assertEqual(self.dev.evaluate("held"), [True, every, every])
 
     def press(self, chart: str, value: str) -> None:
         self.dev.evaluate(f"document.querySelector('#{chart} [data-value=\"{value}\"]').click()")
