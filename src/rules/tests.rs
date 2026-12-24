@@ -501,9 +501,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:fb20b112f5a8e66f"
+        "fnv1a64:323319fd2edb353f"
     );
 }
 

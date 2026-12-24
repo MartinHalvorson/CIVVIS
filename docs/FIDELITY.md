@@ -895,8 +895,13 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
-from a natural wonder).
+(Loyalty), Levi Strauss and Estee Lauder (products).
+
+Charles Darwin was on that list until 2026-12-24, paid a free University and +2
+Science on every University. He now pays the shipped 500 Science for each
+Natural Wonder tile on or beside the best tile his owner has seen, the reading
+Galileo and Janaki Ammal already use. A live board no longer credits the
+Universities of a seat that has used him.
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -928,7 +933,7 @@ forgotten what they gave. Nubia used Einstein on turn 109 of
 `civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
 each city with a Research Lab, before that city's percentages. Of the 65
 longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
-and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+and Omar Khayyam (Libraries), Newton (Universities), Einstein,
 Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
 and Trade Routes).
 

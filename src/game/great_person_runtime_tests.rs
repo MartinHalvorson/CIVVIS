@@ -350,14 +350,6 @@ fn named_scientists_grant_exact_buildings_science_and_era_boosts() {
         .unwrap()
         .building_eras
         .insert(crate::name!("research_lab"), game.world_era);
-    // Charles Darwin is the Industrial Scientist the roster had no entry for,
-    // and grants what Newton does: the University is already standing, so only
-    // the permanent +2 Science to Universities lands.
-    let before_darwin = game.city_yields(city).science;
-    skip_to_great_person(&mut game, "charles_darwin");
-    assert_eq!(recruit_current_scientist(&mut game), "charles_darwin");
-    assert!((game.city_yields(city).science - before_darwin - 2.0).abs() < 1e-9);
-
     let before_einstein = game.city_yields(city).science;
     let boosts_before_einstein = game.players[0].boosted_techs.clone();
 
@@ -1210,6 +1202,7 @@ fn every_effect_key_in_the_roster_is_read_by_the_engine() {
         "science",
         "science_per_adjacent_mountain",
         "science_per_artifact",
+        "science_per_natural_wonder",
         "science_per_rainforest",
         "space_race_production",
         "space_race_production_pct",
