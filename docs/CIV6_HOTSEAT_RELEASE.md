@@ -43,9 +43,12 @@ copy does not have.
 Its strategy scripts run inside Civ VI and guide regular computer opponents.
 It needs no desktop download. See the Workshop guide for release status.
 
-The desktop version described here plays human Hot Seat slots with the Rust
-engine. Civ VI's mod sandbox cannot start that program
-([control measurements](CIV6_COMPUTER_CONTROL.md)). The download includes the
+The desktop version described here plays with the Rust engine: human Hot Seat
+slots, or, with **Single Player** chosen in its window, the computer rivals of an
+ordinary Single Player game ([how](CIV6_WORKSHOP.md#the-full-engine-in-single-player)).
+A mod on its own cannot start that program: Civ VI's scripts have no way to run one
+([control measurements](CIV6_COMPUTER_CONTROL.md)), so it runs beside the game and the
+two talk through the game's log and a small database. The download includes the
 controller, its mod and the launcher. A separate Workshop companion can
 supply the mod for a manual lobby. The controller still makes each move.
 
