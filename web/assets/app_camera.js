@@ -8,7 +8,6 @@
 // the map itself drew nearest the camera.
 function unitMapPoint(p, nearX = null, nearY = null) {
   const t = TMAP.get(key(p));
-  if (MOBIUS_H) return mobiusUnitMapPoint(p, nearX, nearY, t ? elev(t) : 0);
   const x = wrapX(S * SQ3 * (p[0] + p[1] / 2), nearX);
   const y = wrapY(S * 1.5 * p[1], nearY);
   return {x, y, lift:t ? elev(t) : 0};
@@ -74,8 +73,7 @@ function advanceCameraFollow(now = performance.now()) {
   const unit = state?.units?.find(candidate => candidate.id === cameraFollowUnitId);
   if (!unit) { stopCameraFollow(); return false; }
   const subject = animatedUnitMapPoint(unit, now);
-  mobiusFollowCut(subject);
-  let gx = subject.x, gy = subject.y;
+  const gx = mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x, gy = subject.y;
   const dt = Math.max(1, Math.min(80, now - cameraFollowMotionLast));
   cameraFollowMotionLast = now;
   const ease = 1 - Math.pow(.025, dt / 1000);
@@ -625,7 +623,6 @@ function unwrapObservedPoints(anchors) {
     x:S * SQ3 * (anchor.pos[0] + anchor.pos[1] / 2),
     y:S * 1.5 * anchor.pos[1],
   }));
-  if (MOBIUS_H) return mobiusUnwrapPoints(points);
   points = unwrapPointAxis(points, "x", WW(), mapWrapsX());
   return unwrapPointAxis(points, "y", WH(), mapWrapsY());
 }
