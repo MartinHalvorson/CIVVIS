@@ -481,7 +481,7 @@ impl AdvancedAi {
         Self::early_settler_raider_near(g, city)
             && !g.player_unit_ids(pid).into_iter().any(|uid| {
                 let unit = &g.units[&uid];
-                Self::holdable_land_soldier(g, unit)
+                g.rules.units[unit.kind].is_land_soldier()
                     && g.wdist(unit.pos, city) <= NO_CITY_LIMIT_GARRISON_TILES
             })
     }
@@ -498,7 +498,7 @@ impl AdvancedAi {
                         && !owner.is_minor
                         && !owner.is_barbarian
                         && g.is_at_war(pid, owner.id)
-                }) && Self::holdable_land_soldier(g, unit)
+                }) && g.rules.units[unit.kind].is_land_soldier()
                     && g.sees(&visible, unit.pos)
                     && g.unit_visible_to(unit.id, pid)
             })

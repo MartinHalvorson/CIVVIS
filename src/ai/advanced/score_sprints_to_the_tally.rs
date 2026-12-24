@@ -169,17 +169,6 @@ impl AdvancedAi {
         (own > 0 && other > 0 && own.abs_diff(other) <= CLOSE_NATIVE_SCORE_GAP).then_some(left)
     }
 
-    /// Whether a major is at war with `pid`.
-    fn score_sprint_at_war(g: &Game, pid: usize) -> bool {
-        g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        })
-    }
-
     /// Production a turn in `cid`, never zero.
     fn score_sprint_production(g: &Game, cid: u32) -> f64 {
         g.city_yields(cid).production.max(0.5)
@@ -406,7 +395,7 @@ impl AdvancedAi {
         if left == 0 {
             return;
         }
-        let at_war = Self::score_sprint_at_war(g, pid);
+        let at_war = g.at_war_with_a_major(pid);
         let mut cities = g.player_city_ids(pid);
         let mut reserved_wonders = BTreeSet::new();
         if native.is_some() {

@@ -52,12 +52,7 @@ pub(crate) const FOUR_FACES_CIVILIZATION: &str = "Canada";
 impl BasicAi {
     /// A land soldier that can fight and is not recon.
     fn garrison_call_soldier(g: &Game, unit: &Unit) -> bool {
-        let spec = &g.rules.units[unit.kind];
-        spec.class == "military"
-            && spec.domain.as_deref().is_none_or(|domain| domain == "land")
-            && spec.promotion_class != "recon"
-            && (spec.is_melee_capable() || spec.has_ranged_attack())
-            && !g.is_embarked(unit)
+        g.rules.units[unit.kind].is_land_soldier() && !g.is_embarked(unit)
     }
 
     /// `four-faces-bars-the-surprise`: whether `rival` cannot open a war on

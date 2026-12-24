@@ -34,9 +34,7 @@ impl AdvancedAi {
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || !player.gold.is_finite()
             || !player.gold_per_turn.is_finite()
-            || !g.players.iter().any(|other| {
-                other.alive && !other.is_minor && !other.is_barbarian && g.is_at_war(pid, other.id)
-            })
+            || !g.at_war_with_a_major(pid)
         {
             return None;
         }
