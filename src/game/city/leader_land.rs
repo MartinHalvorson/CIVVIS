@@ -1,5 +1,5 @@
-//! What four civilizations' Farms and Mines pay over everybody else's, and the
-//! Nubian Pyramid's districts.
+//! What five civilizations' land pays over everybody else's, and the Nubian
+//! Pyramid's districts.
 //!
 //! The shipped rows:
 //!
@@ -13,18 +13,25 @@
 //! - `Farm_FoodSeowonAdjacency` and `Mine_ScienceSeowonAdjacency` pay Korea's
 //!   Farm 1 Food and its Mine 1 Science for each Seowon beside it;
 //! - `Pyramid_*Adjacency` pays the Nubian Pyramid 1 of the matching yield for
-//!   each district beside it.
+//!   each district beside it;
+//! - `TRAIT_CIVILIZATION_MAORI_MANA`: Woods and Rainforest with no improvement
+//!   pay the Maori 1 Production, 1 more from Mercantilism and 2 more from
+//!   Conservation, and Fishing Boats pay 1 Food.
 //!
 //! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
 //! games of 2026-12-22 that agree. No Korean game was among them.
 
 use super::*;
 
-/// The civilizations with a row on their Farms or Mines.
+/// The civilizations with a row on their land.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum LeaderLand {
     Khmer,
     Korea,
+    /// The Production a standing wood pays with the civics they have.
+    Maori {
+        woods: u8,
+    },
     Maya,
     Nubia,
 }
@@ -34,6 +41,7 @@ impl LeaderLand {
         Some(match civ {
             "Khmer" => Self::Khmer,
             "Korea" => Self::Korea,
+            "Maori" => Self::Maori { woods: 1 },
             "Maya" => Self::Maya,
             "Nubia" => Self::Nubia,
             _ => return None,
@@ -44,7 +52,37 @@ impl LeaderLand {
 impl Game {
     pub(super) fn leader_land(&self, pid: usize) -> Option<LeaderLand> {
         let civ = self.players.get(pid)?.civ.as_str();
-        LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))
+        let mut land = LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))?;
+        if let LeaderLand::Maori { woods } = &mut land {
+            let civics = &self.players[pid].civics;
+            *woods += u8::from(civics.contains(&crate::name!("mercantilism")));
+            *woods += 2 * u8::from(civics.contains(&crate::name!("conservation")));
+        }
+        Some(land)
+    }
+
+    /// Production `land` pays a wood nobody has improved. A park is no
+    /// improvement to the host.
+    pub(super) fn standing_wood_production(land: LeaderLand, tile: &crate::world::Tile) -> f64 {
+        let LeaderLand::Maori { woods } = land else {
+            return 0.0;
+        };
+        let standing = tile
+            .improvement
+            .is_none_or(|imp| imp == crate::name!("national_park"))
+            && tile.district.is_none()
+            && tile.wonder.is_none();
+        if standing && Self::is_wood(tile) {
+            f64::from(woods)
+        } else {
+            0.0
+        }
+    }
+
+    fn is_wood(tile: &crate::world::Tile) -> bool {
+        tile.feature.is_some_and(|feature| {
+            feature == crate::name!("forest") || feature == crate::name!("jungle")
+        })
     }
 
     /// What `pid`'s own rows add to `improvement` on the plot at `pos`.
@@ -62,8 +100,9 @@ impl Game {
     }
 
     /// [`Game::leader_land_yields`] for a Builder choosing a job: only a
-    /// resource `pid` can see counts, and Korea's rows are left out because
-    /// `korea-mines-beside-the-seowon` prices them.
+    /// resource `pid` can see counts, Korea's rows are left out because
+    /// `korea-mines-beside-the-seowon` prices them, and any job on a Maori wood
+    /// costs what the wood pays while it stands.
     pub(crate) fn leader_land_job_yields(&self, pid: usize, pos: Pos, improvement: Name) -> Yields {
         match self.leader_land(pid) {
             None | Some(LeaderLand::Korea) => Yields::default(),
@@ -73,7 +112,13 @@ impl Game {
                     .get(pos)
                     .and_then(|tile| tile.resource)
                     .filter(|resource| self.resource_visible_to(pid, *resource));
-                self.leader_land_plot(land, pos, resource, improvement)
+                let mut yields = self.leader_land_plot(land, pos, resource, improvement);
+                if let (LeaderLand::Maori { woods }, Some(tile)) = (land, self.map.get(pos)) {
+                    if Self::is_wood(tile) {
+                        yields.production -= f64::from(woods);
+                    }
+                }
+                yields
             }
         }
     }
@@ -88,6 +133,12 @@ impl Game {
         improvement: Name,
     ) -> Yields {
         let mut yields = Yields::default();
+        if let LeaderLand::Maori { .. } = land {
+            if improvement == crate::name!("fishing_boats") {
+                yields.food = 1.0;
+            }
+            return yields;
+        }
         let farm = improvement == crate::name!("farm");
         let mine = improvement == crate::name!("mine");
         if !farm && !mine {

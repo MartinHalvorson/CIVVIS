@@ -451,6 +451,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/great_mountains.rs`.
     // 2026-12-23: Nubia's, Korea's, the Khmer's and the Maya's notes say what
     // their land now pays; the rules are in `game/city/leader_land.rs`.
+    // 2026-12-23: the Maori note says what their standing Woods pay; the rule is
+    // in `game/city/leader_land.rs`.
     // 2026-12-24: expand the imported modifier catalog to 70 bundles across 15
     // effects (Phoenicia embarked settler sight, Portugal Porta do Cerco sight,
     // Rock Band district/improvement level and Tourism Bomb selectors, and
@@ -459,7 +461,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // from tree_effects.json.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1fbd0c37e5ccf87e"
+        "fnv1a64:6750986d4de77c55"
     );
 }
 
