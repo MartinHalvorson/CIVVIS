@@ -3724,7 +3724,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -12044,7 +12044,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -14654,8 +14654,8 @@ fn browser_has_a_city_screen_that_can_spend() {
 /// be built on `move_to`: `path_to` seeds its search with the unit's
 /// remaining movement, so anything further is `"unreachable"`. `/route`
 /// exposes the long-range router the AI already uses, one step at a time,
-/// and the client still sends a normal Move for that step — so the engine
-/// stays the authority on whether the move is legal now.
+/// and `/travel` gives each step as a normal Move — so the engine stays the
+/// authority on whether the move is legal now.
 #[test]
 fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     let session = Session::new(current());
@@ -14697,11 +14697,12 @@ fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     // first draft dropped the order on the first refusal and stranded
     // units one tile short of where they were sent.
     assert!(EMBEDDED_INDEX.contains("const TRAVEL_PATIENCE = 3;"));
-    assert!(EMBEDDED_INDEX.contains("break; // too little movement for that step"));
+    assert!(EMBEDDED_INDEX.contains("return held.stalled >= TRAVEL_PATIENCE;"));
 
     // The browser has the order and re-issues it each turn.
     for piece in [
-        "async function resumeTravel(unitId)",
+        "async function walkTravellers(unitIds)",
+        "orderAnswer(\"/travel\"",
         "async function resumeAllTravel()",
         "async function orderTravel(unitId, to)",
         "fetchJSON(\"/route\"",
@@ -15733,7 +15734,7 @@ fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
         // bar stay off.
         "if (SPEC || debuggerView()) sel = null;",
         // Nor in Edge of Tomorrow, whose seat is moved only by Auto-play.
-        "const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
+        "return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
         "if (!state || SPEC || debuggerView()) { rail.classList.remove(\"on\"); return; }",
         // The keys that play the seat wait for Single player too: a stray
         // Enter must not end a turn that was only being read. Nor in Edge of
@@ -15775,7 +15776,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 

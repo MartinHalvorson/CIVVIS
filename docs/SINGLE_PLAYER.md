@@ -85,8 +85,9 @@ Travel cannot be built on `move_to`: `path_to` seeds its search with the
 unit's *remaining* movement, so anything further is `"unreachable"`. `/route`
 exposes `Game::route_step`, the long-range router the AI has always used —
 it plans across future turns around mountains and choke points and returns the
-first step, and the client sends a normal Move for that step, so the engine
-stays the authority on whether the move is legal now.
+first step. `/travel` walks every unit under such an order in one request, giving
+each step as a normal Move, so the engine stays the authority on whether the move
+is legal now.
 
 A refused step does not end a journey. A unit with one movement point left
 cannot enter a two-cost forest, and next turn it can; giving up on the first
@@ -628,11 +629,17 @@ result screen shows it with **Pause**, which keeps the result up until
 - **One more turn** resumes the same map, seed, and empires with no turn limit
   until only one civilization remains. Every other victory is ignored, every
   civilization left is at war with every other, peace is refused, and every AI
-  plays for conquest as a total war: none falls back to a defensive plan, each
-  aims at the nearest rival city, and every idle city trains soldiers while its
-  income carries them. City-states and Free Cities do not count, and a team
-  left together counts as one. **Restart sim** still ends it early. The button is
-  not offered when one civilization is already left.
+  plays to conquer the world as a total war. None falls back to a defensive
+  plan. Each researches and builds the Manhattan Project, then Nuclear
+  Submarines (or Missile Silos where its ports build none) and a small stock of
+  nuclear and thermonuclear devices, and trains soldiers with every other queue
+  its income carries; space projects, grants and new Builders stop. Strikes go
+  first where a soldier can walk in behind them, and never where they cost more
+  of our own army than they win. The nearest soldiers take every city standing
+  open, and those the war has left behind march to the nearest rival.
+  City-states and Free Cities do not count, and a team left together counts as
+  one. **Restart sim** still ends it early. The button is not offered when one
+  civilization is already left.
 
 Leaving the screen alone starts the next world when the count reaches zero;
 **Restart sim** starts one at once.

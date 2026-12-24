@@ -146,7 +146,14 @@ local function assess(player, turn)
     s.mode, s.enabled, s.goal = config.mode, config.enabled, config.goal
     s.dealt = raceOpen and config.openings[id]
     s.duel, s.seats, s.seat, s.seed = config.duel, config.seats, config.seat[id] or 0, config.seed
-    return plan(s, old)
+    local choice = plan(s, old)
+    -- A Temple lets a founder buy Apostles. World Rankings counts every
+    -- converted civilization, but the rival must have met the founder.
+    choice.needsTheology = s.enabled.holy and s.founded and s.sites > 0 and s.temples == 0
+        and s.faithId ~= nil and 3 * s.faithWon >= s.majors
+        and (s.mode == "holy" or not victories[s.mode]) and not s.rocketry and not s.launched
+        and choice.support ~= "GUARD" and not choice.lastPoint
+    return choice
 end
 
 local function current(id)
