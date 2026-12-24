@@ -29,6 +29,7 @@ mod districts;
 pub(in crate::game) use districts::with_district_adj_cache;
 pub(crate) use districts::CachedDistrictAdj;
 pub(in crate::game) use districts::{LeaderAdjacency, LEADER_ADJACENCY_CIVS};
+mod last_best_west;
 mod mining_civilizations;
 mod mother_russia;
 /// Appeal and national parks. See `game/city/parks.rs`.
@@ -2226,6 +2227,7 @@ pub(super) struct CityTileYieldContext {
     has_any_city_tile_bonus: bool,
     plain_land_has_bonus: bool,
     mother_russia: bool,
+    last_best_west: bool,
     empire_marsh_science: f64,
     empire_marsh_production: f64,
     empire_lake_food: f64,
@@ -3196,8 +3198,10 @@ impl Game {
             }
         }
         ctx.mother_russia = self.has_mother_russia(pid);
+        ctx.last_best_west = self.has_last_best_west(pid);
         ctx.has_any_city_tile_bonus = ctx.reeds_production != 0.0
             || ctx.mother_russia
+            || ctx.last_best_west
             || ctx.pantheon_plots.is_some()
             || ctx.volcanic_geothermal_faith != 0.0
             || ctx.breathtaking_faith.to_bits() != 0
@@ -4105,6 +4109,10 @@ impl Game {
             if ctx.mother_russia {
                 Self::add_mother_russia_plot(city, pos, tile, &mut yields);
             }
+            if let (true, false, Some(imp)) = (ctx.last_best_west, tile.pillaged, tile.improvement)
+            {
+                yields.add(Self::last_best_west_plot(tile.terrain, imp));
+            }
             return yields;
         }
 
@@ -4132,6 +4140,9 @@ impl Game {
         );
         if self.has_mother_russia(pid) {
             Self::add_mother_russia_plot(city, pos, tile, &mut yields);
+        }
+        if let (false, Some(imp)) = (tile.pillaged, tile.improvement) {
+            yields.add(self.last_best_west_yields(pid, tile.terrain, imp));
         }
         yields
     }
@@ -9012,7 +9023,8 @@ impl Game {
                 let sited = unrestricted
                     || spec.terrain.contains(&t.terrain)
                     || feature_route
-                    || resource_route;
+                    || resource_route
+                    || (name == farm_name && self.last_best_west_farmland(pid, t));
                 // Firaxis evaluates a featured plot through Improvement_ValidFeatures
                 // (or a compatible resource), not through the terrain hidden below it.
                 // Treating the underlying Hills as sufficient offered Mines on Woods;

@@ -1217,7 +1217,7 @@
     "leader": "Wilfrid Laurier",
     "ability": "last_best_west",
     "agenda": "honest_broker",
-    "note": "Last Best West: its Tundra bonuses are not modelled yet; the Ice Hockey Rink is",
+    "note": "Last Best West: Farms stand on Tundra, and on Tundra and Snow Farms and Camps make 2 more Food, Mines and Lumber Mills 2 more Production",
     "traits": [
       "pursue_diplomatic_victory"
     ]

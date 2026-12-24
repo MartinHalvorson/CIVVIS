@@ -65,9 +65,11 @@ From the top:
   fought us on our own ground, one of our cities or districts, or one of
   our units where it or its attacker stood on our land
   (`civ6_ladder.invasion_reading`). A barbarian's or a city-state's attack
-  is not another civ's. It is in the runs' summaries (`first_invasion`)
-  from 2026-11-24, and before that in `data/research/first_invasions.json`,
-  which `--invasions` fills the same way.
+  is not another civ's, and one religious unit's on another is not an
+  invasion. It is in the runs' summaries (`first_invasion`) from
+  2026-11-24, and before that in `data/research/first_invasions.json`,
+  which `--invasions` fills the same way; so are the invasions in summaries
+  from before `INVASION_READING_SINCE`.
 - **policy_tech**, decisions 4 and 5 (operator 2026-12-03: "add a graph to
   civ analytics on policy cards (maybe bucketed to every 5-10 turns) by win
   rate descending. i want to see what policy cards help win rate the
@@ -724,12 +726,27 @@ def held_invasions(snapshot: dict) -> dict[str, int]:
     return {str(key): int(turn) for key, turn, _through in snapshot.get("games") or []}
 
 
+#: The day after the reading of a first invasion was put right (#6196,
+#: 2026-12-01): until then an Apostle striking our Missionary was one. A turn
+#: in a summary finished before this day is not taken; the snapshot has it.
+INVASION_READING_SINCE = "2026-12-02"
+
+
+def invasion_summary(summary: dict) -> tuple[bool, dict | None]:
+    """Whether a run's summary says when it was first invaded, and what it says."""
+    said = summary.get("first_invasion")
+    if said and said.get("turn") is not None and (summary.get("finished_utc") or "") < INVASION_READING_SINCE:
+        return False, None
+    return "first_invasion" in summary, said
+
+
 def summary_invasions(source: pathlib.Path, games: list[tuple]) -> dict[str, int]:
     """Each game's first invasion off its runs' summaries on the ledger
     branch, 0 for a game no civ invaded, for a game whose every run's summary
-    carries `first_invasion` (a run from 2026-11-24 on)."""
+    carries `first_invasion` (a run from 2026-11-24 on; an invasion, from
+    `INVASION_READING_SINCE` on)."""
     tags = sorted({tag for game in games for tag in game[1]})
-    read = research_page.summaries(source, tags, lambda summary: ("first_invasion" in summary, summary.get("first_invasion")))
+    read = research_page.summaries(source, tags, invasion_summary)
     out = {}
     for key, game_tags, *_ in games:
         if all(read.get(tag, (False, None))[0] for tag in game_tags):
@@ -781,8 +798,8 @@ def invasions_snapshot(source: pathlib.Path, snapshot: dict | None = None) -> di
         "about": "Each finished game against Lv 4 to Lv 8 AI on the run ledger: its key, the turn another "
         "civilization first invaded CIVVIS (0 when none did), and the last turn its logs cover. An invasion is a "
         "major civ's attack on one of our cities or districts, or on one of our units where it or its attacker "
-        "stood on our land. Read off the game's event logs by `civ6_ladder.invasion_reading`; a game whose run "
-        "summaries carry `first_invasion` is not here. Filled by `beta/civs_page.py --invasions`; read by Civ "
+        "stood on our land; a fight between two religious units is not one. Read off the game's event logs by "
+        "`civ6_ladder.invasion_reading`; a game whose run summaries say it (`summary_invasions`) is not here. Filled by `beta/civs_page.py --invasions`; read by Civ "
         "Analytics.",
         "taken": datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
         "games": [held[key] for key in sorted(held)],

@@ -241,6 +241,10 @@ impl AdvancedAi {
                 Name::new(improvement),
             ));
         }
+        // Canada's 2 more on Tundra and Snow, as the tile will pay it.
+        if let Some(owner) = owner {
+            yields.add(g.last_best_west_yields(owner, tile.terrain, Name::new(improvement)));
+        }
         // `korea-mines-beside-the-seowon`: Three Kingdoms' +1 Science per
         // Mine and +1 Food per Farm beside a Seowon. Zero with the gene off.
         // See `advanced/korea_mines_beside_the_seowon.rs`.
