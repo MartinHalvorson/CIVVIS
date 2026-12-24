@@ -405,7 +405,7 @@ fn dark_age_policy_cards_are_offered_only_inside_a_dark_age() {
 }
 
 #[test]
-fn gathering_storm_retired_dark_age_cards_are_never_available() {
+fn dark_age_cards_the_engine_lacks_are_never_offered() {
     let mut game = two_player_game();
     game.world_era = 2;
     game.players[0].age = "dark".to_string();
@@ -414,11 +414,11 @@ fn gathering_storm_retired_dark_age_cards_are_never_available() {
     for card in ["twilight_valor", "letters_of_marque"] {
         assert!(
             !game.rules.policies.contains_key(card),
-            "{card} is deleted by Byzantium & Gaul's Gathering Storm removal data"
+            "{card} has no rule behind it yet"
         );
         assert!(
             !available.contains(&Name::new(card)),
-            "{card} must not be offered after its source row was removed"
+            "{card} must not be offered without one"
         );
     }
 }
@@ -431,8 +431,8 @@ fn every_dark_age_card_is_a_wildcard_with_a_cost() {
         .iter()
         .filter(|(_, spec)| spec.dark_age)
         .collect();
-    // The eleven Gathering Storm cards that remain after Byzantium & Gaul
-    // removes Twilight Valor and Letters of Marque.
+    // Thirteen ship. Twilight Valor and Letters of Marque are not modelled;
+    // only the Dramatic Ages mode deletes them.
     assert_eq!(dark.len(), 11);
     for (name, spec) in dark {
         assert_eq!(spec.slot, "wildcard", "{name} must take a Wildcard slot");

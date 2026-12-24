@@ -1152,6 +1152,7 @@ impl Game {
                 0.0
             }
             + self.oligarchic_legacy_strength(u)
+            + self.fascist_legacy_strength(u.owner)
             + if u.formation > 0 {
                 self.unit_formation_bonus(u)
             } else {

@@ -479,12 +479,7 @@ impl Game {
                 if spec.district.is_some_and(|district| {
                     self.district_is_family(district, crate::name!("government_plaza"))
                 }) {
-                    if matches!(
-                        building.as_str(),
-                        "ancestral_hall" | "audience_chamber" | "warlords_throne"
-                    ) {
-                        self.players[pid].tier_one_legacy_unlocked = true;
-                    }
+                    self.earn_government_legacy(pid, spec.government_tier);
                     *self.players[pid]
                         .counters
                         .entry("district_governor_titles".to_string())

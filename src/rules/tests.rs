@@ -475,9 +475,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/completion.rs`.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
+    // names, and Finest Hour loses the air Production Gathering Storm deletes;
+    // the rule is in `game/government_legacies.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:dbb5261c12b404fd"
+        "fnv1a64:1f40f64593759008"
     );
 }
 
@@ -1450,9 +1453,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(rules.policies.len(), 138);
     assert_eq!(
         rules
             .policies
@@ -1460,7 +1463,17 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),
-        ["gov_classical_republic"]
+        [
+            "gov_autocracy",
+            "gov_classical_republic",
+            "gov_communism",
+            "gov_democracy",
+            "gov_fascism",
+            "gov_merchant_republic",
+            "gov_monarchy",
+            "gov_oligarchy",
+            "gov_theocracy",
+        ]
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),

@@ -1213,6 +1213,7 @@ impl Game {
             };
             let partnership_bonus = |member: usize| {
                 if self.players[member].government.as_deref() == Some("democracy")
+                    || self.has_policy(member, "gov_democracy")
                     || self.has_policy(member, "wisselbanken")
                 {
                     0.25

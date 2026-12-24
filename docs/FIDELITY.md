@@ -1082,9 +1082,9 @@ it founded or, if it founded none, the one most of its cities follow. All 305
 previews under Philip II's trait or our own Wars of Religion agree; founded alone
 gets 35 wrong and majority alone 31. None had a player with both, and different.
 
-The other legacy cards are not modelled, but for the Classical Republic's. The
-host offered our own seat Monarchy's in 6 of the 60 games, the Merchant
-Republic's in 2, and Oligarchy's and Democracy's in one each.
+The host offered our own seat Monarchy's card in 6 of the 60 games, the Merchant
+Republic's in 2, and Oligarchy's and Democracy's in one each. See "The card a
+government leaves behind".
 
 ## The host's blow (2026-12-23)
 
@@ -1554,11 +1554,11 @@ to discover:
    appearing in both "only in" columns at once, and the two rows then compare
    against nothing at all. Read the two columns together before modelling
    anything: that check is what found the Nau, Toa, Oromo Cavalry and Nihang.
-3. **A pseudo-row the game keeps for its own UI.** The nine `POLICY_GOV_*` rows
-   carry `RequiresGovernmentUnlock="True"` and a `LOC_GOVT_INHERENT_BONUS_*`
-   description. They are how the government screen renders each government's
-   inherent bonus as a card; they are not slottable policies, and CIVVIS models
-   those bonuses in `data/governments.json`. **Policy coverage is complete.**
+3. **A row that looks like the UI's own.** The nine `POLICY_GOV_*` rows carry
+   `RequiresGovernmentUnlock="True"` and a `LOC_GOVT_INHERENT_BONUS_*`
+   description. This list used to call them the government screen's way of
+   drawing a bonus. They are cards, and real games offer them: see "The card a
+   government leaves behind".
 
 ### Units
 
@@ -1626,8 +1626,10 @@ Eight rows, all of them unique-district or unique-civilization projects.
 
 ### Policies
 
-Complete. All nine remaining rows are the `POLICY_GOV_*` pseudo-rows described
-above.
+Two rows remain, the Dark Age cards Twilight Valor and Letters of Marque. The
+file that deletes them loads only in the Dramatic Ages mode
+(`DramaticAges_Expansion2_Mode` in `Byzantium_Gaul.modinfo`), so an ordinary Dark
+Age offers both: 54 and 43 of 241 logged seats had them on the menu.
 
 ## Running the audit without an install
 
@@ -2855,10 +2857,9 @@ matched; only the Dark Age set did not:
   which exists nowhere in the Expansion data). **Isolationism** +2 Food and
   +2 Production on domestic routes that stay on one continent
   (`Intercontinental=0`) — no route capacity, no Gold, which were both
-  invented. **Letters of Marque** initially appeared to supply +100% plunder
-  from every unit and −50% Trade Route yields at both ends, but the later
-  resolved Byzantium & Gaul removal data retires that policy entirely in the
-  target ruleset. **Elite Forces** +2 maintenance (was 1) and
+  invented. **Letters of Marque** supplies +100% plunder from every unit, +100%
+  Production and 2 Movement for naval raiders, and −50% Trade Route yields at
+  both ends; it is not modelled. **Elite Forces** +2 maintenance (was 1) and
   Industrial–Future (was Classical–Renaissance).
 - **Six cards CIVVIS never carried**, now on the roster with the shipped
   amounts: Collectivism (Modern–Atomic: +2 Housing, +1 Food per worked
@@ -3418,8 +3419,9 @@ wonder.** Fixed together with the roster:
 - `RemoveData` files were excluded as cosmetic. They are how the later packs
   retire content: Byzantium & Gaul deletes the Biosphere's `+8 Science` when
   Gathering Storm is active, so the audit reported CIVVIS as missing a yield it
-  is correct not to have. Loading them also retires Twilight Valor and Letters
-  of Marque. CIVVIS now removes both cards and treats any policy that exists
+  is correct not to have. Loading them also retired Twilight Valor and Letters
+  of Marque, which was wrong: that file belongs to the Dramatic Ages mode (see
+  "Policies" above). CIVVIS removed both cards and treats any policy that exists
   only on its side as a fidelity divergence, so that a future retired card
   cannot hide behind the report's informational "Only in CIVVIS" count.
 
@@ -3671,9 +3673,8 @@ Forces (+100% unit experience, +2 Gold per military unit) and Robber Barons
 (+50% Gold with a Stock Exchange, +25% Production with a Factory, -2 Amenities
 everywhere). They are offered only while the civilization is actually in a Dark
 Age and inside the card's own eras, and an age change takes them back out of
-their slot. Twilight Valor and Letters of Marque appear in the older expansion
-rows but are deleted by Byzantium & Gaul's all-content Gathering Storm removal
-data, so CIVVIS neither offers nor executes them.
+their slot. Twilight Valor and Letters of Marque are not modelled yet. An
+ordinary game offers them; only the Dramatic Ages mode deletes them.
 
 ### Next inside phase 1
 
@@ -5361,3 +5362,34 @@ emissions that are no living civilization's, which is most of the rest.
 
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
+
+## The card a government leaves behind (2026-12-24)
+
+`Governments.PolicyToUnlock` names a wildcard card for each government of the
+first three tiers. It keeps the government's own bonus and drops its percentage.
+CIVVIS had the Classical Republic's only, and one section here called the other
+eight the government screen's own rows. In 241 logged seats the host offered:
+
+| Card | Seats | What it keeps |
+|---|---:|---|
+| Classical Republic | 27 | +1 Amenity and Housing with a specialty district |
+| Monarchy | 9 | +1 Housing per level of Walls, +2 Favor per Renaissance Walls |
+| Autocracy | 8 | +1 of every yield for the Palace and each Plaza or Quarter building |
+| Democracy | 3 | +4 Food and Production on routes to allies and our city-states |
+| Merchant Republic | 2 | +10% Gold in cities with a Governor |
+| Oligarchy | 1 | +4 Combat Strength for its four classes |
+| Theocracy, Fascism, Communism | 0 | +0.5 Faith a citizen and +5 Religious Strength; +5 attacking and 20% more weariness; +0.6 Production a citizen |
+
+**Which one.** The Plaza building of a tier (`UnlocksGovernmentPolicy`) earns the
+card of the last government of that tier, one card a tier. A seat that went
+Monarchy, Merchant Republic, then finished its second-tier building was offered
+the Merchant Republic's; one that finished the first-tier building under the
+Classical Republic and then tried Autocracy was offered the Classical
+Republic's only.
+
+`src/game/government_legacies.rs` has the rule and `legacy_effects` in
+`data/policies.json` the numbers, which a test holds to the governments' own.
+
+**Finest Hour** paid 50% Production toward Modern and Atomic air units.
+`Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
+database has only the +5 Combat Strength.

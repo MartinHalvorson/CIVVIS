@@ -479,7 +479,13 @@ impl Game {
             Some("fascism") if !attacking => 0.0,
             _ => bonus,
         };
-        government + self.oligarchic_legacy_strength(u)
+        government
+            + self.oligarchic_legacy_strength(u)
+            + if attacking {
+                self.fascist_legacy_strength(u.owner)
+            } else {
+                0.0
+            }
     }
 
     /// Garrison Commander: +5 for the owner's units in a fight inside the

@@ -172,8 +172,9 @@ causal claim is withdrawn pending a new pre-registered large run.
 
 ### Remaining scope boundaries
 
-- Twilight Valor and Letters of Marque are not scope boundaries: the complete
-  Gathering Storm load order retires them. Other Dark Age cards remain scoped
+- Twilight Valor and Letters of Marque are missing. The file that deletes them
+  loads only in the Dramatic Ages mode, so an ordinary Dark Age offers both.
+  Other Dark Age cards remain scoped
   according to the engine effects they need, rather than as part of this Era
   Score repair.
 
