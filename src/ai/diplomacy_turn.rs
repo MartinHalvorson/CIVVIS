@@ -391,27 +391,26 @@ impl BasicAi {
                     && !g.is_at_war(pid, *other)
                     && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
             }) {
-                let alliance = if g.are_friends(pid, partner)
-                    && g.can_ally(pid, partner)
-                    && g.alliance_with(pid, partner).is_none()
-                {
-                    let kinds = ["economic", "cultural", "military", "religious", "research"];
-                    kinds
-                        .into_iter()
-                        .cycle()
-                        .skip(pid % kinds.len())
-                        .take(kinds.len())
-                        .find(|kind| {
-                            (*kind != "research" || g.can_ally_in_research(pid, partner))
-                                && !g.players[pid].alliances.values().any(|alliance| {
+                let alliance =
+                    if g.are_friends(pid, partner)
+                        && g.can_ally(pid, partner)
+                        && g.alliance_with(pid, partner).is_none()
+                    {
+                        let kinds = ["economic", "cultural", "military", "religious", "research"];
+                        kinds
+                            .into_iter()
+                            .cycle()
+                            .skip(pid % kinds.len())
+                            .take(kinds.len())
+                            .find(|kind| {
+                                !g.players[pid].alliances.values().any(|alliance| {
                                     alliance.ends > g.turn && alliance.kind == *kind
-                                })
-                                && !g.alliance_kind_taken(pid, partner, kind)
-                        })
-                        .map(str::to_string)
-                } else {
-                    None
-                };
+                                }) && !g.alliance_kind_taken(pid, partner, kind)
+                            })
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {

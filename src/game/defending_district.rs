@@ -82,6 +82,44 @@ impl Game {
             }))
     }
 
+    /// The most wall missing from the City Center or from any one of the
+    /// city's defending districts. Repair Outer Defenses mends them side by
+    /// side: with both broken the live menu priced the larger gap (21 offers
+    /// of 21), and with the City Center's wall whole it priced the
+    /// district's (100 of 100, 91 Deity games of 2026-12-18..24).
+    pub(crate) fn broken_wall(&self, city: &City) -> i32 {
+        let whole = self.city_max_wall_hp(city);
+        if whole <= 0 {
+            return 0;
+        }
+        self.defending_districts(city)
+            .map(|fort| whole - fort.wall_hp)
+            .fold(whole - city.wall_hp, i32::max)
+            .max(0)
+    }
+
+    /// The Production Repair Outer Defenses takes in `city` as it stands.
+    pub(crate) fn wall_repair_production(&self, city: &City) -> f64 {
+        f64::from(self.broken_wall(city)) / super::turn::WALL_MENDED_PER_PRODUCTION
+    }
+
+    /// Whether `city` may work on Repair Outer Defenses: a wall is broken,
+    /// nothing that carries one was hit in the last three turns, and no
+    /// defending district is pillaged. The live menu never offered it beside
+    /// a pillaged Encampment (0 of 149 readings); that is repaired first, as a
+    /// district.
+    pub(crate) fn wall_repair_on_offer(&self, city: &City) -> bool {
+        let quiet = |hit: u32| self.turn.saturating_sub(hit) >= 3;
+        self.broken_wall(city) > 0
+            && quiet(city.last_attacked)
+            && self
+                .defending_districts(city)
+                .all(|fort| !fort.pillaged && quiet(fort.last_attacked))
+            // "Production cannot be applied to anything in tiles containing
+            // contamination" (`NUKES_3`).
+            && !self.fallout_at(city.pos)
+    }
+
     pub(crate) fn defending_district_state(&self, cid: u32, pos: Pos) -> Option<DefendingDistrict> {
         let city = self.cities.get(&cid)?;
         if let Some(state) = self

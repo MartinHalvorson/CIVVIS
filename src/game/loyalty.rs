@@ -392,15 +392,9 @@ impl Game {
             0.0
         };
         let mut pressure_per_citizen = self.citizen_age_factor(source.owner) + project_pressure;
-        let is_palace = if !self.observed_city_palaces.is_empty() {
-            self.observed_city_palaces
-                .get(&source.id)
-                .copied()
-                .unwrap_or(source.is_capital && source.original_owner == source.owner)
-        } else {
-            source.is_capital && source.original_owner == source.owner
-        };
-        if is_palace {
+        // The Capital is where the Palace is, and that moves when the first one
+        // falls. A city-state's seat has never been read as one here.
+        if !owner.is_minor && self.city_has_palace(source) {
             pressure_per_citizen += 1.0;
         }
         Some((pressure_per_citizen, side))
@@ -479,7 +473,7 @@ impl Game {
                         }
                         if spec.regional_loyalty > 0.0 && spec.regional_range > 0 {
                             regional_wonders.push((
-                                source.pos,
+                                *position,
                                 spec.regional_range,
                                 spec.regional_loyalty,
                             ));
@@ -697,7 +691,8 @@ impl Game {
         // `IDENTITY_PER_TURN_FROM_OCCUPATION_MULTIPLIER` 25 percent of those
         // Grievances, held between `_MIN` 0 and `_MAX` 10. The penalty is
         // charged whether or not a garrison stands there; what a garrison buys
-        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8, which is why holding a
+        // is `IDENTITY_PER_TURN_FROM_MARTIAL_LAW` +8 (+5 for a person at
+        // Emperor and above, `extra_martial_law`), which is why holding a
         // fresh conquest down with troops raises its Loyalty rather than
         // merely stopping the bleed.
         if let Some(former) = occupier {

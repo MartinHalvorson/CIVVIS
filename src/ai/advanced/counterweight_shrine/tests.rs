@@ -117,6 +117,7 @@ fn finished_counterweight_source_allows_a_solvent_faith_army_purchase() {
         .buildings
         .push(crate::name!("shrine"));
     g.players[0].government = Some("theocracy".into());
+    g.raise_test_chapel(third);
     g.players[0].faith = 2_179.0;
     g.players[0].gold_per_turn = 50.0;
     let plan = StrategicPlan {

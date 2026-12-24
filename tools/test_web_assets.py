@@ -20,7 +20,8 @@ them serves a page that 404s a script and paints half a client:
 1. `<script src="/assets/NAME.js">` in `web/index.html`
 2. `include_str!("../web/assets/NAME.js")` in `src/server.rs`, so the binary
    carries it
-3. a `("GET", "/assets/NAME.js")` route arm, so the binary hands it over
+3. a row for `"/assets/NAME.js"` in the table `FILES` of `src/server/files.rs`,
+   so the binary hands it over
 4. the file itself on disk
 
 These check all four agree, in both directions, so adding a script and
@@ -47,6 +48,7 @@ REPO = Path(__file__).resolve().parent.parent
 INDEX = REPO / "web" / "index.html"
 ASSETS = REPO / "web" / "assets"
 SERVER = REPO / "src" / "server.rs"
+FILES = REPO / "src" / "server" / "files.rs"
 
 # A top-level declaration: `const X`, `let X`, `var X`, `function X`, `class X`
 # written at column zero. Anything indented is inside a scope and cannot collide.
@@ -84,8 +86,8 @@ def embedded_scripts() -> set[str]:
 
 
 def served_scripts() -> set[str]:
-    text = SERVER.read_text(encoding="utf-8")
-    return set(re.findall(r'\("GET", "/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
+    text = FILES.read_text(encoding="utf-8")
+    return set(re.findall(r'^ +\(?"/assets/([A-Za-z0-9_.-]+\.js)",', text, re.M))
 
 
 def declarations(path: Path, pattern: re.Pattern) -> dict[str, int]:
@@ -123,9 +125,9 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertEqual(
             missing,
             [],
-            f"client references {missing} but server.rs has no "
-            f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
-            f"paints without them.",
+            f"client references {missing} but FILES in src/server/files.rs has no "
+            f"row for them, so the browser gets a 404 and the page paints without "
+            f"them.",
         )
 
     def test_the_debugger_bundle_is_lazy_loaded_on_the_front_door(self):

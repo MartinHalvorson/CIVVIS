@@ -1054,42 +1054,42 @@ impl Game {
         let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
         let faith_buys_beyond_belief = (can_cs
             && self.grants_city_state_unique_bonus(pid, "Valletta"))
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality =
             !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
         let rt = purchase_rule_tables(&self.rules);
-        let has_faith_land_combat = p.government.as_deref() == Some("theocracy")
-            || (!rt.faith_land_combat_buildings.is_empty()
-                && self.cities.with_ids_for_owner(pid, |cids| {
-                    let flc = rt.faith_land_combat_buildings.as_ref();
-                    if let &[(target, req_district, req_has_repl, val)] = flc {
-                        val > 0.0
-                            && cids.iter().any(|cid| {
-                                let city = &self.cities[cid];
-                                if city.buildings.is_empty() {
+        // `faith_buys_land_soldiers`, read off the rule tables.
+        let has_faith_land_combat = !rt.faith_land_combat_buildings.is_empty()
+            && self.cities.with_ids_for_owner(pid, |cids| {
+                let flc = rt.faith_land_combat_buildings.as_ref();
+                if let &[(target, req_district, req_has_repl, val)] = flc {
+                    val > 0.0
+                        && cids.iter().any(|cid| {
+                            let city = &self.cities[cid];
+                            if city.buildings.is_empty() {
+                                return false;
+                            }
+                            if let Some(req) = req_district {
+                                if !req_has_repl && !city.districts.0.iter().any(|&(d, _)| d == req)
+                                {
                                     return false;
                                 }
-                                if let Some(req) = req_district {
-                                    if !req_has_repl
-                                        && !city.districts.0.iter().any(|&(d, _)| d == req)
-                                    {
-                                        return false;
-                                    }
-                                }
-                                city.buildings.contains(&target)
-                                    && !city.pillaged_buildings.contains(&target)
-                                    && self.building_district_is_active(city, target)
-                            })
-                    } else {
-                        cids.iter().any(|cid| {
-                            let city = &self.cities[cid];
-                            !city.buildings.is_empty()
-                                && self.city_building_effect(city, names.faith_purchase_land_units)
-                                    > 0.0
+                            }
+                            city.buildings.contains(&target)
+                                && !city.pillaged_buildings.contains(&target)
+                                && self.building_district_is_active(city, target)
                         })
-                    }
-                }));
+                } else {
+                    cids.iter().any(|cid| {
+                        let city = &self.cities[cid];
+                        !city.buildings.is_empty()
+                            && self.city_building_effect(city, names.faith_purchase_land_units)
+                                > 0.0
+                    })
+                }
+            });
         let no_tree = p.techs.is_empty() && p.civics.is_empty();
         let has_corps_std = !no_tree && self.tree_effect(pid, names.corps_fleets) > 0.0;
         let has_armies_std = !no_tree && self.tree_effect(pid, names.armies_armadas) > 0.0;
@@ -1400,7 +1400,8 @@ impl Game {
                 || (has_faith_land_combat
                     && is_land_military
                     && (flags & PU_FAITH_PURCHASABLE) != 0)
-                || (is_indonesia && is_military && is_sea);
+                || (is_indonesia && is_military && is_sea)
+                || Self::aksumite_archaeologist(p, &row.unit);
             if can_gold || can_faith {
                 units.push(UnitPrefilter {
                     unit: row.unit,
@@ -1504,14 +1505,10 @@ impl Game {
             if self.map.tiles[pos].district_foundation.is_some() {
                 continue;
             }
-            let modelled = self
-                .game_speed
-                .scale(self.district_cost_for_placement(pid, district, true))
-                * 4.0;
             // The host's purchase menu prices a district too, when present.
             let priced = |currency: &str| match self.host_purchase_price(cid, item, currency) {
                 Some(host) => host,
-                None => Some(modelled),
+                None => Some(self.district_purchase_cost(pid, district, currency)),
             };
             if faith_districts && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
             {
@@ -2246,7 +2243,8 @@ impl Game {
         let host_menu =
             !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
         let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let city_district_families: Vec<Name> = self
             .cities
             .get(&cid)
@@ -3669,9 +3667,6 @@ impl Game {
                     }
                     if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
-                                continue;
-                            }
                             acts.push(Action::ProposeDeal {
                                 player: o.id,
                                 give_gold: 0.0,

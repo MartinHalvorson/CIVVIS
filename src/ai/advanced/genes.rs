@@ -4170,6 +4170,15 @@ pub const GENES: &[Gene] = &[
     // `advanced/deity_culture_lane_takes_science.rs`.
     Gene { tag: "deity-culture-lane-takes-science", field: "deity_culture_lane_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_deity_culture_lane_takes_science, disable: AdvancedAi::disable_deity_culture_lane_takes_science },
     // ---- append: e-f ------------------------------------------------
+    // Live 6P RHAI v5, 2026-12-20..22 (98 games): a Neutral rival at +1 or
+    // better turned Friendly on 303 of 328 turns, one met by turn 40 at -5 to
+    // 0 on 2 of 24, and an Unfriendly one at +4 to +9 on none of 124 by turn 60.
+    // One Gold gift is worth three points at most; our Open Borders are three
+    // more and free, and we never offered them outside an alliance. Live only:
+    // a native board carries no host reading. Needs `tribute-buys-the-
+    // friendship-2` or `tribute-warms-the-neighbour`, which send the gift.
+    // Opt-in; see `bin/civvis_orders/friend_price.rs`.
+    Gene { tag: "friend-gift-grants-borders", field: "friend_gift_grants_borders", kind: Kind::OptIn, enable: AdvancedAi::enable_friend_gift_grants_borders, disable: AdvancedAi::disable_friend_gift_grants_borders },
     // Live 6P RHAI v5, 2026-12-20..21 (68 games): 266 of 308 first contacts
     // ended their turn Neutral and most read Unfriendly the turn after, for
     // good; a rival that was ever a declared friend went to war with us 22
@@ -4454,6 +4463,12 @@ pub const GENES: &[Gene] = &[
     // `advanced/holdable_land_outwaits_the_queue.rs`.
     Gene { tag: "holdable-land-outwaits-the-queue", field: "holdable_land_outwaits_the_queue", kind: Kind::OptIn, enable: AdvancedAi::enable_holdable_land_outwaits_the_queue, disable: AdvancedAi::disable_holdable_land_outwaits_the_queue },
     // ---- append: l-o ------------------------------------------------
+    // 203 six-player live games of 2026-12-11 to 12-23: a city an Amenity step
+    // short with a peaceful seller on 57 turns a game, 31 of them only waiting
+    // for the one ask turn in six; 3.0% of all yields lost to Amenities. Live
+    // only: the deal is the host's. Opt-in; see
+    // `bin/civvis_orders/luxury_second_round.rs`.
+    Gene { tag: "luxury-asks-twice-a-week", field: "luxury_asks_twice_a_week", kind: Kind::OptIn, enable: AdvancedAi::enable_luxury_asks_twice_a_week, disable: AdvancedAi::disable_luxury_asks_twice_a_week },
     // Native Deity Macedon 100029Z: model-priced horse/iron barter was
     // declined at51/55 and refused as barter_short at61. Ask the host for
     // its cash price for one quoted land upgrade, keeping the upgrade bill.
