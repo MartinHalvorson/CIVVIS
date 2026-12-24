@@ -2315,6 +2315,9 @@ pub struct AdvancedAi {
     /// Host work denials per Builder and exact plot, replaced per Native frame.
     /// A legacy operation with no plot applies to all sites for that Builder.
     refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
+    /// Native capture-risk holds, replaced on each frame. A walk that was
+    /// refused from one origin can be legal from a different position.
+    held_builder_steps: BTreeMap<u32, (Pos, BTreeSet<Pos>)>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -5821,6 +5824,10 @@ pub struct AdvancedAi {
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,
@@ -9551,6 +9558,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
