@@ -604,10 +604,7 @@ fn stalled_settler_context(g: &Game, id: u32) -> String {
             !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && !g.tile_is_natural_wonder(tile)
-                && !g
-                    .cities
-                    .values()
-                    .any(|city| g.wdist(city.pos, **position) < 4)
+                && !g.within_city_range(**position)
                 && tile
                     .owner_city
                     .is_none_or(|city| g.cities[&city].owner == pid)
