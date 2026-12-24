@@ -131,6 +131,14 @@
 //! `enter-the-prophet-race-2`, which is off by default because it earns nothing
 //! in the other lobbies.
 //!
+//! **A Science, Culture or Religious seat on fifteen points or more** also
+//! claims the one- and two-point wonders, when one takes at most
+//! [`LESSER_WONDER_MAX_TURNS`] ([`AdvancedAi::lesser_wonder_counts`]). Five
+//! of 75 lost Emperor, Immortal and Deity games with the Diplomatic victory
+//! on (2026-12-05..24) ended on exactly nineteen points; in one of them,
+//! civvis-20261224T030320Z, the Potala Palace was open for thirty turns. It
+//! never delays the Statue, and a running competition keeps its city.
+//!
 //! Off, or for a seat not assigned Diplomacy, nothing changes.
 
 use super::*;
@@ -154,6 +162,17 @@ pub(super) const DIPLO_WONDER_MIN_CITIES: usize = 3;
 /// The fewest points a wonder pays before a Science seat claims it
 /// (`science-seat-builds-the-statue`): the Statue of Liberty's four.
 pub(super) const SCIENCE_SEAT_WONDER_POINTS: f64 = 4.0;
+
+/// The points from which a Science, Culture or Religious seat's claim takes a
+/// wonder worth less than the Statue ([`AdvancedAi::lesser_wonder_counts`]).
+/// Rivals vote points away from a seat that enters a session on 15 or more
+/// (21 of 21 such sessions, 1 of 76 from 13 or fewer: live Immortal and Deity,
+/// 2026-12-12..22), so from here a wonder's point costs no session.
+pub(super) const LESSER_WONDER_FROM_POINTS: i64 = 15;
+
+/// The slowest such a wonder may be. The rival Science victories that end
+/// these games come at a median t164 on Online.
+pub(super) const LESSER_WONDER_MAX_TURNS: f64 = 15.0;
 
 /// `diplo-seat-statue-is-the-finisher`: the fewest points a wonder pays to be
 /// held as the finishing move: the Statue of Liberty's four.
@@ -296,6 +315,22 @@ impl AdvancedAi {
                 || points >= SCIENCE_SEAT_WONDER_POINTS)
     }
 
+    /// Whether a seat on another lane takes a wonder worth less than the
+    /// Statue of Liberty because it is close to twenty points. Live Deity
+    /// civvis-20261224T030320Z (Religious) lost at t155 on 19 points: a rival
+    /// had the Statue, and from t126 its capital could have built the Potala
+    /// Palace in 7 to 9 turns.
+    pub(super) fn lesser_wonder_counts(&self, g: &Game, pid: usize, points: f64) -> bool {
+        g.victory_conditions.diplomatic
+            && points > 0.0
+            && points < SCIENCE_SEAT_WONDER_POINTS
+            && matches!(
+                self.active_victory_target(g),
+                Some(VictoryTarget::Science | VictoryTarget::Culture | VictoryTarget::Religion)
+            )
+            && g.players[pid].dvp >= LESSER_WONDER_FROM_POINTS
+    }
+
     /// Producible Diplomatic-point wonders for `cid` matching `want_wonder`,
     /// mirroring `Game::producible_items`'s wonder loop without enumerating
     /// every unit, building, non-diplomatic wonder, project, and district.
@@ -377,7 +412,8 @@ impl AdvancedAi {
         let refused = g.blocked_wonders.get(&cid);
         let candidates = Self::diplo_wonder_items(g, pid, cid, |wonder, points| {
             !refused.is_some_and(|blocked| blocked.contains(wonder))
-                && self.diplo_wonder_wanted(g, wonder, points)
+                && (self.diplo_wonder_wanted(g, wonder, points)
+                    || self.lesser_wonder_counts(g, pid, points))
         });
         if candidates.is_empty() {
             return None;
@@ -420,7 +456,12 @@ impl AdvancedAi {
                 let early = (finisher_on && points >= DIPLO_FINISHER_POINTS && turns <= clock)
                     || self.statue_counts_to_twenty(g, pid, points, turns, clock)
                     || self.statue_starts_today(g, points, turns, clock);
-                (early || turns <= DIPLO_WONDER_MAX_TURNS).then_some((item, points, turns))
+                let bar = if self.lesser_wonder_counts(g, pid, points) {
+                    LESSER_WONDER_MAX_TURNS
+                } else {
+                    DIPLO_WONDER_MAX_TURNS
+                };
+                (early || turns <= bar).then_some((item, points, turns))
             })
             .max_by(|a, b| {
                 a.1.total_cmp(&b.1)
@@ -799,12 +840,13 @@ impl AdvancedAi {
             return;
         }
         let city_ids = g.player_city_ids(pid);
-        if city_ids.iter().any(|cid| {
-            g.cities[cid]
-                .queue
-                .first()
-                .is_some_and(|head| diplomatic_points(g, head) > 0.0)
-        }) {
+        let under_way = city_ids
+            .iter()
+            .filter_map(|cid| g.cities[cid].queue.first())
+            .map(|head| diplomatic_points(g, head))
+            .fold(0.0, f64::max);
+        // One at a time, but a lesser wonder never keeps the Statue waiting.
+        if under_way > 0.0 && !self.lesser_wonder_counts(g, pid, under_way) {
             return;
         }
         let at_major_war = g.players.iter().any(|other| {
@@ -816,7 +858,10 @@ impl AdvancedAi {
         });
         let mut best: Option<(f64, f64, f64, u32, Item)> = None;
         for cid in city_ids {
-            let Some((item, points, turns)) = self.diplo_wonder_item(g, pid, cid, plan) else {
+            let Some((item, points, turns)) = self
+                .diplo_wonder_item(g, pid, cid, plan)
+                .filter(|(_, points, _)| *points > under_way)
+            else {
                 continue;
             };
             if let Some(head) = g.cities[&cid].queue.first() {

@@ -2048,9 +2048,10 @@ pub fn generate_with_script_and_leader_starts(
     // world is the same thing on its own solid: one face rolled, and the
     // other three made from it.
     // A Möbius Strip world is the strip, with Small Continents' ground laid
-    // along it and its climates scattered: "small continents / islands type
-    // map where players sail around" (operator, 2026-12-03). A strip has no
-    // poles to band by. Any other world type asked for on a strip is drawn
+    // along both its faces and its climates scattered: "small continents /
+    // islands type map where players sail around" (operator, 2026-12-03). A
+    // strip has no poles to band by: its one edge is north on one face and
+    // south on the other. Any other world type asked for on a strip is drawn
     // by its own generator on the strip's sheet.
     let (script, topology, poles) = if script == MapScript::MobiusStrip {
         (
@@ -2090,7 +2091,7 @@ pub fn generate_with_script_and_leader_starts(
         num_natural_wonders
     };
     let mut wm = if topology == MapTopology::Mobius {
-        // Walled north and south, and closed east to west with a half turn.
+        // Walled north and south, and closed east to west after both faces.
         WorldMap::mobius(width, height)
     } else if let Some(solid) = topology.solid() {
         WorldMap::solid(
@@ -2573,7 +2574,7 @@ fn second_continent_distance(wm: &WorldMap, pos: Pos) -> Option<i32> {
 
 /// Plots a second continent reaches, with the range at which it does.
 fn continent_seams(wm: &WorldMap) -> BTreeMap<Pos, i32> {
-    if !wm.turns_over() && wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
+    if wm.width > 6 && (wm.tiles.is_complete_dense() || wm.sphere().is_some()) {
         if let Some(adj) = wm.cached_neighbor_indices() {
             const NONE: u32 = u32::MAX;
             let tiles = wm.tiles.values().as_slice();

@@ -965,6 +965,47 @@ def without_unseated_row_bonuses(config: dict) -> dict:
 AI_FIX_LINEUPS = ("mixed", "strong", "jack", "holy", "tourist", "moonshot", "swing", "siege")
 
 
+def _bench_database(target: Path, section: str, action_id: str, order: int, sql: str) -> None:
+    """Register one generated SQL file in the matching configuration or gameplay database."""
+    name = action_id + ".sql"
+    manifest = target / "CivvisControl.modinfo"
+    text = manifest.read_text()
+    end = f"</{section}>"
+    if text.count(end) != 1 or text.count("</Files>") != 1:
+        raise ValueError(f"missing CivvisControl {section} or files")
+    action = (f'<UpdateDatabase id="{action_id}">\n'
+              f'\t\t\t<Properties><LoadOrder>{order}</LoadOrder></Properties>\n'
+              f'\t\t\t<File>{name}</File>\n\t\t</UpdateDatabase>\n\t')
+    text = text.replace(end, action + end)
+    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"))
+    (target / name).write_text(sql)
+
+
+def _bench_votes(target: Path, config: dict) -> None:
+    """Keep a subscription's leader-wide vote off original Firaxis opponents."""
+    seats = config.get("AiFixSeats")
+    if not isinstance(seats, str):
+        return  # No controller seat mask. The Workshop mod follows Choose AI.
+
+    # CivvisVotes.sql attaches to TRAIT_LEADER_MAJOR_CIV before the Lua seat
+    # mask can act. Only --rival-mods assigns every opponent to one build.
+    # Even in a five-seat autoplay test the engine still plays seat zero.
+    published, trial = "CIVVIS_LEADER_VOTES", "CIVTRY_LEADER_VOTES"
+    blocked = (published, trial)
+    if seats and not config.get("FiraxisSelfPlay"):
+        testing = config.get("AiFixTrial")
+        opponent = rival_mods.TRIAL_NAME if testing else rival_mods.OWN_NAME
+        if rival_mods.parse_opponents(config.get("RivalMods")) == [opponent]:
+            blocked = (published,) if testing else (trial,)
+
+    # Run after the two possible builds (order 900). Name only our own lists,
+    # children first, whether or not this database enforces cascading deletes.
+    names = ", ".join(f"'{name}'" for name in blocked)
+    sql = "".join(f"DELETE FROM {table} WHERE ListType IN ({names});\n"
+                  for table in ("AiFavoredItems", "AiLists", "AiListTypes"))
+    _bench_database(target, "InGameActions", "CivvisBenchVotes", 1000, sql)
+
+
 def _bench_lineup(target: Path, config: dict) -> None:
     """Set Choose AI for a strength test through the active Create Game database."""
     if not config.get("FiraxisSelfPlay") or not config.get("AiFixSeats"):
@@ -979,18 +1020,8 @@ def _bench_lineup(target: Path, config: dict) -> None:
     # CivvisSetup.sql, without moving the other defaults to a different order.
     # A private trial without a subscription has no picker. Give only that
     # case a hidden one-value parameter with the same configuration key.
-    name = "CivvisBenchLineup.sql"
-    manifest = target / "CivvisControl.modinfo"
-    text = manifest.read_text()
-    if text.count("</FrontEndActions>") != 1 or text.count("</Files>") != 1:
-        raise ValueError("missing CivvisControl front-end actions or files")
-    action = ('<UpdateDatabase id="CivvisBenchLineup">\n'
-              '\t\t\t<Properties><LoadOrder>900</LoadOrder></Properties>\n'
-              f'\t\t\t<File>{name}</File>\n\t\t</UpdateDatabase>\n\t')
-    text = text.replace("</FrontEndActions>", action + "</FrontEndActions>")
-    manifest.write_text(text.replace("</Files>", f"<File>{name}</File>\n\t</Files>"))
     key = "ConfigurationGroup = 'Game' AND ConfigurationId = 'CIVVIS_LINEUP'"
-    (target / name).write_text(f"""
+    _bench_database(target, "FrontEndActions", "CivvisBenchLineup", 900, f"""
 UPDATE Parameters SET DefaultValue = '{mode}' WHERE {key};
 INSERT INTO DomainValues (Domain, Value, Name)
     SELECT 'CivvisBenchModes', '{mode}', '{mode}'
@@ -1130,6 +1161,7 @@ def _write_mod(target: Path, config: dict) -> None:
         modinfo.write_text(text)
     else:
         _bench_lineup(target, config)
+        _bench_votes(target, config)
     # Kept beside the scripts so the active settings are readable in the
     # install without reading a whole script.
     # ⚠⚠ THE RUN TAG IN THIS FILE IS THE GAME LOCK'S IDENTITY. `gamelock.foreign_run`

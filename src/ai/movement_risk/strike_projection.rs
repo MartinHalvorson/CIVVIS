@@ -843,10 +843,7 @@ impl MovementReachCache {
         {
             return Some(cached);
         }
-        if g.map.sphere().is_some()
-            || g.map.topology != crate::world::Topology::Cylinder
-            || g.map.turns_over()
-        {
+        if g.map.sphere().is_some() || g.map.topology != crate::world::Topology::Cylinder {
             return None;
         }
         let width = g.map.width;
