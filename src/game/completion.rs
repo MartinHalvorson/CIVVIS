@@ -646,6 +646,9 @@ impl Game {
                 // The City Center is placed at founding rather than built, so
                 // it never reaches this path.
                 self.dedication_trigger(pid, "district", 1);
+                if spec.specialty {
+                    self.players[pid].districts_finished_now += 1;
+                }
                 self.note_district_completed_moments(pid, district, *pos);
                 self.launch_from_dockyard(pid, district, *pos);
                 if self.district_is_family(district, crate::name!("aerodrome")) {
@@ -706,8 +709,13 @@ impl Game {
                             ) > 0.0
                         })
                         && self.district_is_family(district, crate::name!("holy_site"));
+                // Mimar Sinan, for as long as the game lasts.
+                let sinan_bomb =
+                    self.great_person_bonus(pid, "great_person:industrial_zone_culture_bomb") > 0.0
+                        && self.district_is_family(district, crate::name!("industrial_zone"));
                 if spec.effects.get("culture_bomb").copied().unwrap_or(0.0) > 0.0
                     || warrior_monk_bomb
+                    || sinan_bomb
                     || self.leader_claims_land_around(pid, district)
                 {
                     self.culture_bomb(cid, *pos, true);

@@ -3230,78 +3230,59 @@ The engine before this change measures **15,879 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v95 (2026-12-24) — a step costs what the real game charges
+## v95 (2026-12-24) — what things cost, and what makes a city strong
 
-A rules correction (`src/game/movement.rs`). An Ancient road no longer bridges a
-river, a City Center waives the crossing at its edge and costs 1 on Hills, and
-Ranger, Alpine and Missionary Zeal lift the ground they name but never the river.
-The counts from live games are in `docs/FIDELITY.md`, "What a step costs". The
-anchor's units leave and enter riverside cities sooner.
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
 
 The engine before this change measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The corrected engine measures **16,989 decisions /
-`0x07f7_701f_8bca_001e`**. The legacy planning configuration and the five anchor
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v96 (2026-12-24) — speeds scale as the game scales
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
 
-A rules correction (`src/setup.rs`, `src/game/eras.rs`, `src/game.rs`). A cost
-scales by `GameSpeeds.CostMultiplier` and is cut to a whole number, a duration
-by its own `GameSpeed_Durations` row, and an age's bases by `SCALING_SLIGHT`,
-which leaves the Online ages as they were. A levy and an alliance's levels take
-half as long at Online as at Standard. Every civilization opens with its start
-era's Gold and Faith, and a Spaceport adds no Production at any speed. The rows
-are in `docs/FIDELITY.md`. The anchor plays at Online speed and opens with 5
-more Gold.
+Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
+`0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
+`Civ6Common.lua`) and live games (`src/game/embarkation.rs`,
+`src/game/movement.rs`, `src/game/religion.rs`, `src/game/actions.rs`,
+`src/game/actions/legal.rs`, `src/game/actions/combat.rs`). Disembarking from
+any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
+unowned water and open-land embarks still pay it; religious theological combat
+cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
 
-The engine before this change measures **16,989 decisions /
-`0x07f7_701f_8bca_001e`**. The corrected engine measures **17,121 decisions /
-`0x2cd5_fa0c_02ce_0bb7`**. The legacy planning configuration and the five anchor
-profiles are unchanged. This re-pin records a rules boundary and does not
-establish stronger play.
+The engine before this change measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
 
-## v97 (2026-12-24) — a city-state asks when and what the real one asks
+## v97 (2026-12-24) — six groups of rules read from the live game
 
-A rules correction (`src/game/quests.rs`). A city-state asks for things of the
-player's own era, gives one quest a world era, ends the old one when the era
-turns and asks nothing of a player at war with it. The counts from live games
-are in `docs/FIDELITY.md`, "What a city-state asks, and when". The anchor is
-given fewer quests, and other ones.
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
 
-The engine before this change measures **17,121 decisions /
-`0x2cd5_fa0c_02ce_0bb7`**. The corrected engine measures **17,384 decisions /
-`0x8be3_61c8_73b7_6d2d`**. The legacy planning configuration and the five anchor
-profiles are unchanged. This re-pin records a rules boundary and does not
-establish stronger play.
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
 
-## v98 (2026-12-24) — a city gets what the real one gets when it builds
-
-A rules correction (`src/game/borders.rs`, `src/game/completion.rs`,
-`src/game/leader_grants.rs`, `src/game/great_people.rs`). A finished Wonder moves
-its city's border by two tiles, a Culture Bomb takes land another player owns, a
-Dutch Harbor and a Khmer Holy Site are Culture Bombs, Lady Six Sky, Philip II and
-Rome get what their new cities start with, and the Oracle adds one class of points
-to each district. The rows and the counts are in `docs/FIDELITY.md`, "What a city
-gets when it is founded and when it builds". The anchor's cities own more land.
-
-The engine before this change measures **17,384 decisions /
-`0x8be3_61c8_73b7_6d2d`**. The corrected engine measures **17,256 decisions /
-`0x07f2_83f1_7cd7_3fac`**. The legacy planning configuration and the five anchor
-profiles are unchanged. This re-pin records a rules boundary and does not
-establish stronger play.
-
-## v99 (2026-12-24) — a Trade Route reaches as far as its Trader can walk
-
-A rules correction (`src/game/trade_routes/range.rs`). A Trade Route reaches as
-far as its Trader can walk: 15 hexes of land, 30 of water, further through the
-player's own Trading Posts, where any city within 15 hexes in a straight line
-used to do. Both ends of a finished route get a Trading Post. The counts from
-live games are in `docs/FIDELITY.md`, "How far a Trade Route reaches". The anchor
-sends some Traders further over water and none across ground they cannot cross.
-
-The engine before this change measures **17,256 decisions /
-`0x07f2_83f1_7cd7_3fac`**. The corrected engine measures **17,414 decisions /
-`0xe825_f3a3_6e88_444c`**. The legacy planning configuration and the five anchor
+The engine before this change measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **MEASURED**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.

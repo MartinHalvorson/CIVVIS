@@ -11,14 +11,12 @@ import pathlib
 import re
 import shutil
 import statistics
-import subprocess
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import interpretability_page
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -599,7 +597,7 @@ class ThePlans(unittest.TestCase):
         self.assertEqual(said.getvalue(), "")
         self.assertNotIn("about", plans)
         everyone = plans["targets"]["all"]
-        self.assertEqual(everyone["seats"], sum(plans["targets"][name]["seats"] for name in interpretability_page.TARGETS))
+        self.assertEqual(everyone["seats"], sum(counted["seats"] for name, counted in plans["targets"].items() if name != "all"))
         self.assertEqual(everyone["wins"], plans["games"])
         # Apart for each set of victories the batch was dealt, or as one.
         sets = plans.get("sets") or {"every set": {"games": plans["games"], "targets": plans["targets"]}}
@@ -626,7 +624,7 @@ class ThePlans(unittest.TestCase):
             for part, playing in enumerate(through["playing"]):
                 self.assertAlmostEqual(sum(through["posture"][p][part] for p in interpretability_page.POSTURES), playing, delta=0.5)
         # Its report tells the same seats apart by the victories allowed.
-        for name in interpretability_page.TARGETS:
+        for name in [name for name in interpretability_page.TARGETS if name in plans["targets"]]:
             for key in ("seats", "wins"):
                 self.assertEqual(sum(held["targets"][name][key] for held in plans["rules"].values()), plans["targets"][name][key], (name, key))
         self.assertNotIn("targets", plans["before"])
@@ -696,9 +694,10 @@ class ThePlans(unittest.TestCase):
             for batch_, report in (("20261222T000000Z-aaaa", dealt), ("20261211T000000Z-bbbb", whole), ("20260824T000000Z-cccc", {"profile": {}})):
                 (root / interpretability_page.REPORTS / f"2026-12-23-standard-6-total-seats-{batch_}.json").write_text(json.dumps(report), encoding="utf-8")
             sets = interpretability_page.allowed(root, "20261222T000000Z-aaaa", targets)
+            each = len(interpretability_page.TARGETS)
             self.assertEqual({name: held["ends"] for name, held in sets.items()}, {
-                "none": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "diplomatic": 7},
-                "diplomatic": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "science": 7}})
+                "none": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "diplomatic": each},
+                "diplomatic": {**dict.fromkeys(interpretability_page.VICTORIES, 0), "science": each}})
             self.assertEqual(sets["diplomatic"]["targets"]["score"], {"seats": 3, "wins": 1, "won_by": {"science": 1}})
             # Every victory on: the snapshot's own seats are that one set's.
             one = interpretability_page.allowed(root, "20261211T000000Z-bbbb", targets)
@@ -837,42 +836,18 @@ class Drawn(unittest.TestCase):
         page = cls.stage / "index.html"
         page.write_text(interpretability_page.fill(PAGE, record), encoding="utf-8")
         cls.address = page.as_uri()
-        cls.profile = fresh_profile("civvis-interpretability-profile-")
-        chrome = find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1440,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    target = next((page for page in json.load(answer)
-                                   if page.get("type") == "page" and page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("interpretability", "--disable-gpu", "--window-size=1440,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def opened(self, width: int, page: str | None = None) -> None:
         if not self.chrome:

@@ -124,8 +124,9 @@ SCREEN_AT_LEAST = 20
 VICTORIES = ("science", "culture", "diplomatic", "religious", "domination", "score")
 
 #: The lanes a seat can be dealt (`--target-mix`), in the order the lane
-#: table lists them; `civvis` is the unassigned seat that picks its own.
-LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "civvis")
+#: table lists them; `civvis` is the unassigned seat that picks its own, and
+#: `production` plays ProdMaxxer's plan (dealt since 2026-12-24).
+LANES = ("science", "culture", "religious", "diplomatic", "domination", "score", "production", "civvis")
 
 #: How many of the newest batches the lanes' win rates are counted over.
 LANE_BATCHES = 6

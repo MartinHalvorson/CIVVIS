@@ -56,6 +56,8 @@ class TheCheckerReadsLua(unittest.TestCase):
         text = 'include("Other");\nlocal x = Thing.y;\n'
         self.assertEqual(scope.unexplained_globals(text), {"Thing"})
         self.assertEqual(scope.unexplained_globals(text, {"Other": "Thing = {};\n"}), set())
+        joined = "-- Ships in one file with Other.lua\nlocal x = Thing.y;\n"
+        self.assertEqual(scope.unexplained_globals(joined, {"Other": "Thing = {};\n"}), set())
 
     def test_a_wrapped_function_of_the_games_is_no_slip(self):
         wrap = "local base = OnClose;\nfunction OnClose()\n\tbase();\nend\n"

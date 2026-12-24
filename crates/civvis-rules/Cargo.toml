@@ -1,0 +1,11 @@
+[package]
+name = "civvis-rules"
+version = "0.6.0"
+edition = "2021"
+description = "CIVVIS ruleset catalog, setup enums, mods, validation, Civilopedia, city-state/leader rosters, and historical scenarios"
+license = "MIT"
+
+[dependencies]
+civvis-foundation = { path = "../civvis-foundation" }
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip"] }

@@ -2015,6 +2015,14 @@ impl Game {
         terms
     }
 
+    /// Leif Erikson, `EFFECT_ADJUST_UNIT_VALID_TERRAIN`: his nation's ships,
+    /// and not its embarked units, sail Ocean without the technology.
+    #[inline]
+    pub(crate) fn erikson_opened_the_ocean(&self, pid: usize) -> bool {
+        self.players[pid].counters.has_seafarer_rules()
+            && self.great_person_bonus(pid, "great_person:naval_ocean_access") > 0.0
+    }
+
     /// A unit's traversal class costs a ruleset effect sum over every tech
     /// and civic it owns plus two improvement unlocks, and a route search
     /// asks for it once per tile it examines — hence the memo above.
@@ -2055,7 +2063,8 @@ impl Game {
                 && match (bits, tables.shipbuilding_bit) {
                     (Some((tb, _)), (mask, true)) => (tb & mask) != 0,
                     _ => owner_player.techs.contains(&names.shipbuilding),
-                });
+                })
+            || (sea && self.erikson_opened_the_ocean(unit.owner));
         // The observed host blocks a Builder on bare peaks after either
         // unlock. Foreign Trade opens Qhapaq Nan long before Ski Resorts.
         // A finished passage is checked separately on the tile.
@@ -2453,7 +2462,8 @@ impl Game {
         let (tile, dest_index) = destination;
         let from_fac = *cur_embark_fac.get_or_insert_with(|| {
             (origin.district.is_some()
-                || pos_map::CityIndex::names_a_city(city_slots.get(source_index)))
+                || pos_map::CityIndex::names_a_city(city_slots.get(source_index))
+                || (source.embarked && origin.owner_city.is_some()))
                 && self.embarkation_facility_at(origin.pos)
         });
         if from_fac {
@@ -3438,7 +3448,7 @@ impl Game {
     /// borders; Rock Bands use Music Censorship instead; Terracotta Army gives
     /// the same exception to Archaeologists.
     #[inline]
-    fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
+    pub(super) fn unit_ignores_closed_borders(&self, unit: &Unit) -> bool {
         let names = movement_names();
         unit.kind == names.trader
             || unit.kind == names.rock_band

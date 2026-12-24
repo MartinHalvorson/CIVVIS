@@ -17,6 +17,10 @@
 // scripts, the engine), and each states its commit and its pages in its own
 // build.json.
 //
+// It does not see every request. Each run of this file counts against the free
+// plan's 100,000 a day, and `_routes.json` lists the addresses Pages answers
+// without it: build.json, `/github/...` (`_redirects`), what scanners ask for.
+//
 // This file and 404.html are the exception, and the only one: a deployment
 // has a single request handler, so they are main's for both lanes, and a
 // change here reaches the front page without a promotion. Keep what is in
@@ -54,7 +58,9 @@ const REPOSITORY = "__CIVVIS_REPOSITORY__";
 
 /// `/github`, `/github/<anything>` and `/github.git/<anything>` (a clone's
 /// first request follows a forward), query string kept. A 302: the address
-/// behind it is allowed to move.
+/// behind it is allowed to move. On the site `_redirects` answers these before
+/// a request gets here (`_routes.json`); this is the same answer for a
+/// deployment that lost either file.
 function sourceAnswer(url) {
   const asked = /^\/github(\.git)?(\/.*)?$/.exec(url.pathname);
   if (!asked) return null;

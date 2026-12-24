@@ -1,0 +1,164 @@
+-- Hand each CIVVIS rival its turn in a Single Player game, and close it.
+--
+-- Measured in the game, 2026-12-23 (PR 9061): a computer player's turn opens and
+-- shuts inside one step of the game core, and an interface request for one of
+-- its units is only read after that, when it is refused. A seat marked "human"
+-- in the slot table BEFORE its turn begins is a different matter: Firaxis' AI
+-- leaves it alone and the turn stays open, and every request the shipped
+-- interface can make works for it, attacks included. Marking it once its own
+-- turn has begun is too late, and the mark needs the broadcast to stick.
+--
+-- The mark comes off again when the next player's turn has begun. Any sooner, with the
+-- turn still open, Civ VI's own AI plays the seat a second time (CivvisSoloMark.lua,
+-- `finish`).
+--
+-- Closing it: the end-turn action belongs to the local player, so the seat is
+-- the local player for the length of one call, with the person's seat put back
+-- before the interface has drawn anything.
+local cfg = CivvisControlConfig or {};
+local listed = {};
+for _, seat in ipairs(cfg.SoloSeats or {}) do listed[tonumber(seat)] = true; end
+local X = ExposedMembers;
+-- Whether CIVVIS plays seat `pid`: the seats this install was given, or the ones
+-- CivvisSoloMark.lua found in a game a person set up.
+local function ours(pid)
+	local found = X.CivvisSoloSeats;
+	if type(found) == "table" then return found[pid] == true; end
+	return listed[pid] == true;
+end
+local function say(kind, text)
+	pcall(function()
+		Automation.Log("CIVVIS_SOLO " .. kind .. " " .. text .. "\n");
+		-- The log holds its last record back until the next one is written.
+		Automation.Log("CIVVIS_SOLO .\n");
+	end);
+end
+-- The next CIVVIS seat to move after `pid`: the game goes through the players by id.
+local function following(pid)
+	for id = pid + 1, 62 do
+		local player = Players[id];
+		if player ~= nil and player:IsMajor() and player:IsAlive() then
+			return ours(id) and id or nil;
+		end
+	end
+	return nil;
+end
+-- Civ VI's own AI asks this of every player (CivvisSolo.sql).
+GameEvents.CivvisSoloPlays.Add(function(pid) return ours(pid); end);
+-- The person whose Single Player game this is, for the moment after a close.
+local person = nil;
+X.CivvisSoloAfter = following;
+
+-- `SoloDiag`: what a seat earns while it counts as a person and while it
+-- counts as a computer player, whose difficulty bonuses ask which it is.
+local function yields(pid, when)
+	if cfg.SoloDiag ~= true then return; end
+	pcall(function()
+		local player, made = Players[pid], {};
+		for _, city in player:GetCities():Members() do
+			for i = 0, 5 do made[i] = (made[i] or 0) + city:GetYield(i); end
+		end
+		say("yields", string.format("seat=%d turn=%d when=%s human=%s science=%.2f culture=%.2f "
+			.. "food=%.1f production=%.1f gold=%.1f faith=%.1f", pid, Game.GetCurrentGameTurn(), when,
+			tostring(player:IsHuman()), player:GetTechs():GetScienceYield(),
+			player:GetCulture():GetCultureYield(), made[0] or 0, made[1] or 0, made[2] or 0, made[5] or 0));
+	end);
+end
+
+-- The seat's turn is over, and only now does its mark come off.
+X.CivvisSoloRelease = function()
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" then return; end
+	X.CivvisSoloOpen = nil;
+	X.CivvisSoloMark(open.seat, false);
+	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
+		.. " presses=" .. tostring(open.presses or 0));
+	-- All scripts of the game share one memory, and it is not cleared fast enough for a
+	-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
+	-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared here it
+	-- stays there, for 0.02 to 0.06 s a rival.
+	collectgarbage("collect");
+end
+
+GameEvents.PlayerTurnStarted.Add(function(pid)
+	if ours(pid) then yields(pid, "started"); end
+	X.CivvisSoloRelease();
+	if ours(pid) and Players[pid]:IsHuman() then
+		X.CivvisSoloOpen = { seat = pid, turn = Game.GetCurrentGameTurn() };
+	end
+end);
+GameEvents.PlayerTurnStartComplete.Add(function(pid)
+	local mine = ours(pid);
+	if not mine and Players[pid]:IsHuman() then
+		-- The person's own turn lasts as long as they like. The seat after it is
+		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
+		-- it answers their deals, and is saved, as the computer player it is.
+		person = pid;
+		-- And now is when the rivals can say something to them.
+		pcall(X.CivvisSoloSpeak, pid);
+	elseif not mine then
+		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS rival
+		-- the mark waits for the end of that turn (CivvisSoloMark.lua).
+		local nextSeat = following(pid);
+		if nextSeat ~= nil and X.CivvisSoloMark ~= nil then X.CivvisSoloMark(nextSeat, true); end
+	end
+	if mine then
+		yields(pid, "open");
+		say("open", "seat=" .. pid .. " turn=" .. Game.GetCurrentGameTurn()
+			.. " human=" .. tostring(Players[pid]:IsHuman()));
+	end
+end);
+
+-- PiratesScenario_StartScript.lua:1240 and :1617 hear every fight this way.
+GameEvents.OnCombatOccurred.Add(function(attacker, unit, defender, target)
+	if not ours(attacker) then return; end
+	local fights = X.CivvisSoloFights;
+	if type(fights) ~= "table" then fights = {}; X.CivvisSoloFights = fights; end
+	fights[#fights + 1] = { player = attacker, unit = unit, victim = defender, target = target };
+end);
+
+-- A seat declares war, for the reason its agent gave. The shipped scenarios do it this
+-- way (AlexanderScenario.lua:33); the agent has asked the game whether it may.
+X.CivvisSoloWar = function(pid, target, statement)
+	local war = WarTypes[(string.gsub(statement, "^DECLARE_", ""))];
+	local diplomacy = Players[pid]:GetDiplomacy();
+	if war == nil or not diplomacy:CanDeclareWarOn(target) then return false; end
+	diplomacy:DeclareWarOn(target, war, true);
+	return diplomacy:IsAtWarWith(target) == true;
+end
+
+-- The seat's turn is played (its agent's End Turn, or the watchdog). The game may
+-- refuse the end for now: a unit is still walking, or a deal is open (seat 3
+-- waited behind a 40 Gold gift, solo-20261224T052124Z t12). So the seat stays
+-- open, its agent goes on answering, and the frame clock presses again
+-- (CivvisSoloMark.lua) until the game shows the turn over.
+X.CivvisSoloClose = function(pid, why)
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" or open.seat ~= pid then return false; end
+	open.close = open.close or why;
+	return true;
+end
+-- Press End Turn for the seat: as the local player for the length of one call.
+X.CivvisSoloPress = function()
+	local open = X.CivvisSoloOpen;
+	if type(open) ~= "table" then return; end
+	if not Players[open.seat]:IsTurnActive() then X.CivvisSoloRelease(); return; end
+	open.presses = (open.presses or 0) + 1;
+	for _, unit in Players[open.seat]:GetUnits():Members() do
+		-- A unit left with moves would hold the end of turn.
+		pcall(function() UnitManager.FinishMoves(unit); end);
+	end
+	local ok, err = pcall(function()
+		PlayerManager.SetLocalPlayerAndObserver(open.seat);
+		-- What it has to say to another rival (CivvisSoloSeat.lua, `act`).
+		local words = open.words or {};
+		open.words = nil;
+		for _, send in ipairs(words) do pcall(send); end
+		X.CivvisSoloEndTurn();
+	end);
+	PlayerManager.SetLocalPlayerAndObserver(person or 0);
+	if not ok or open.presses % 20 == 0 then
+		say("held", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " presses=" .. open.presses
+			.. (ok and "" or " error=" .. tostring(err)));
+	end
+end

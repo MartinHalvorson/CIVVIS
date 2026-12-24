@@ -51,7 +51,6 @@ import gzip
 import hashlib
 import http.server
 import json
-import os
 import pathlib
 import shutil
 import socketserver
@@ -63,7 +62,7 @@ import urllib.parse
 import urllib.request
 
 from forks_test import toy_engine
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, free_port
 
 HERE = pathlib.Path(__file__).resolve().parent
 WORKER = (HERE / "worker.js").read_text(encoding="utf-8")
@@ -215,29 +214,9 @@ def main() -> int:
     port = free_port()
     server = Server(("127.0.0.1", port), Breaker)
     threading.Thread(target=server.serve_forever, daemon=True).start()
-    profile = fresh_profile("civvis-engine-download-")
-    debug_port = free_port()
-    chrome = subprocess.Popen(
-        [os.environ.get("CIVVIS_TEST_CHROME") or find_chrome(), "--headless=new",
-         f"--remote-debugging-port={debug_port}", f"--user-data-dir={profile}", "--no-first-run",
-         "--disable-gpu", f"http://127.0.0.1:{port}/"],
-        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    tether(chrome)
+    chrome = Chrome("engine-download", "--disable-gpu", url=f"http://127.0.0.1:{port}/")
     try:
-        target = None
-        deadline = time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{debug_port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")
-                               and page.get("url", "").startswith(f"http://127.0.0.1:{port}/")), None)
-            except OSError:
-                pass
-            if target is None:
-                time.sleep(0.2)
-        assert target, "Chrome never offered the test page"
-        dev = Devtools(target["webSocketDebuggerUrl"])
+        dev = chrome.dev
         dev.call("Runtime.enable")
         deadline = time.time() + 20
         while not dev.evaluate("typeof window.run === 'function'"):
@@ -379,13 +358,8 @@ def main() -> int:
         print("engine download: an engine is made from the one the browser holds, or downloaded whole if it cannot be")
         return 0
     finally:
-        chrome.terminate()
-        try:
-            chrome.wait(timeout=10)
-        except subprocess.TimeoutExpired:
-            chrome.kill()
+        chrome.close()
         server.shutdown()
-        shutil.rmtree(profile, ignore_errors=True)
 
 
 if __name__ == "__main__":
