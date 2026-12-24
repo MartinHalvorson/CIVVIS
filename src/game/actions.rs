@@ -6309,6 +6309,7 @@ impl Game {
         };
         let promotions = ua.promotions.union(&ub.promotions).cloned().collect();
         let xp_bonus_pct = ua.xp_bonus_pct.max(ub.xp_bonus_pct);
+        let wonder_gifts = ua.wonder_gifts | ub.wonder_gifts;
         let damage_dealt = ua.damage_dealt.saturating_add(ub.damage_dealt);
         let production_cost = self.unit_accounting_cost(&ua) + self.unit_accounting_cost(&ub);
         self.remove_combined_unit(consumed);
@@ -6327,6 +6328,7 @@ impl Game {
         unit.hp = hp;
         unit.promotions = promotions;
         unit.xp_bonus_pct = xp_bonus_pct;
+        unit.wonder_gifts |= wonder_gifts;
         unit.moves_left = 0.0;
         unit.attacks_left = 0;
         unit.acted = true;

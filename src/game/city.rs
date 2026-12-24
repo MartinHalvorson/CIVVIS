@@ -35,6 +35,9 @@ mod leader_land;
 mod mining_civilizations;
 mod mother_russia;
 mod natural_wonder_gifts;
+pub(in crate::game) use natural_wonder_gifts::{
+    wonder_gift_heal, wonder_gift_strength, DEAD_SEA_HEAL, WONDER_GIFTS_ON_HILLS, ZHANGYE_POINTS,
+};
 /// Appeal and national parks. See `game/city/parks.rs`.
 mod parks;
 /// The production catalogue: what a city may produce, its costs, and what
@@ -587,6 +590,7 @@ struct FeatureYieldInfo {
     yields: Yields,
     adjacent_yields: Yields,
     natural_wonder: bool,
+    doubles_adjacent_ground: bool,
 }
 
 #[derive(Clone, Copy, Default)]
@@ -1120,7 +1124,7 @@ impl WorkedYieldTables {
                 || adj.science != 0.0
                 || adj.culture != 0.0
                 || adj.faith != 0.0;
-            feature_has_adj[id] = has_adj;
+            feature_has_adj[id] = has_adj || spec.doubles_adjacent_ground;
             let mut flags = 0u8;
             let s = name.as_str();
             if matches!(
@@ -1152,6 +1156,7 @@ impl WorkedYieldTables {
                         yields: spec.yields,
                         adjacent_yields: adj,
                         natural_wonder: spec.natural_wonder,
+                        doubles_adjacent_ground: spec.doubles_adjacent_ground,
                     });
                 }
             }
@@ -2008,6 +2013,25 @@ impl WorkedYieldTables {
     }
 
     #[inline]
+    /// What the bare ground of `t` pays: its terrain and its Hills. A Natural
+    /// Wonder has none of its own under it.
+    fn ground_yields(&self, rules: &crate::rules::Rules, t: &crate::world::Tile) -> Yields {
+        let wonder = t.feature.is_some_and(|feature| {
+            self.feature_info_ref(feature)
+                .is_some_and(|info| info.natural_wonder)
+        });
+        if wonder {
+            return Yields::default();
+        }
+        let mut ground = self
+            .terrain_yield(t.terrain)
+            .unwrap_or_else(|| rules.terrains[t.terrain].yields);
+        if t.hills {
+            ground.production += 1.0;
+        }
+        ground
+    }
+
     fn worked_tile_yields(&self, rules: &crate::rules::Rules, t: &crate::world::Tile) -> Yields {
         let mut ys = if let Some(f) = t.feature {
             match self.feature_info_ref(f) {
@@ -2863,12 +2887,15 @@ impl Game {
         mut visit: impl FnMut(&crate::world::Tile),
     ) -> Yields {
         let mut yields = tables.worked_tile_yields(&self.rules, tile);
+        self.add_age_wonder_yields(tile, &mut yields);
+        let mut ground_doubled = false;
         let mut adjacent = |neighbor: &crate::world::Tile| {
             if let Some(feature) = neighbor.feature {
                 let id = feature.id() as usize;
                 if tables.feature_has_adj.get(id).copied().unwrap_or(false) {
                     if let Some(info) = tables.feature_info_ref(feature) {
                         yields.add(info.adjacent_yields);
+                        ground_doubled |= info.doubles_adjacent_ground;
                     }
                 }
             }
@@ -2899,6 +2926,9 @@ impl Game {
             for neighbor in self.nbrs(pos) {
                 adjacent(&self.map.tiles[&neighbor]);
             }
+        }
+        if ground_doubled {
+            yields.add(tables.ground_yields(&self.rules, tile));
         }
         yields.faith += tile.disaster_faith;
         // What a storm's silt left behind. Gathering Storm's disasters are a
@@ -3316,6 +3346,7 @@ impl Game {
                                     == 0))
                     {
                         let mut yields = tables.worked_tile_yields(&self.rules, tile);
+                        self.add_age_wonder_yields(tile, &mut yields);
                         yields.faith += tile.disaster_faith;
                         yields.food += tile.disaster_food;
                         yields.production += tile.disaster_production;
@@ -5096,10 +5127,10 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                 } else if tile.has_river()
-                    || self.nbrs(pos).iter().any(|neighbor| {
-                        self.rules
-                            .is_fresh_water_source(&self.map.tiles[neighbor])
-                    })
+                    || self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.rules.is_fresh_water_source(&self.map.tiles[neighbor]))
                 {
                     yields.production += effects
                         .get("fresh_water_production")

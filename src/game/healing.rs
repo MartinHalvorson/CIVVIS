@@ -248,6 +248,9 @@ impl Game {
         if self.unit_fuel_starved(unit) {
             return 0;
         }
+        if !matches!(domain, Some("sea" | "air")) && self.beside_the_dead_sea(pos) {
+            return DEAD_SEA_HEAL;
+        }
         // Bound once, below the guards that mean "cannot recover at all" — a
         // barbarian, an arena, fallout, a grounded aircraft — because a
         // healing modifier lifts a rate, it does not create one.
@@ -354,6 +357,7 @@ impl Game {
         } else {
             0
         };
+        let support_heal = support_heal + wonder_gift_heal(unit);
         if naval_or_embarked {
             let friendly = owner_city.is_some_and(|city| {
                 city.owner == owner

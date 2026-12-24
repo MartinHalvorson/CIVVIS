@@ -137,7 +137,7 @@ impl SettlementRulesTable {
             }
             feature_impassable[id] = spec.impassable;
             feature_is_natural_wonder[id] = spec.natural_wonder;
-            let adj = spec.adjacent_yields;
+            let adj = spec.expected_adjacent_yields();
             if adj.food != 0.0
                 || adj.production != 0.0
                 || adj.gold != 0.0

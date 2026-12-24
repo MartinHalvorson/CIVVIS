@@ -100,10 +100,11 @@ impl Game {
     /// without Oligarchy's.
     #[inline]
     pub(super) fn ability_strength(&self, u: &Unit) -> f64 {
-        match self.ability_of(u) {
+        let own = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_own_strength(ability, u),
-        }
+        };
+        own + wonder_gift_strength(u)
     }
 
     #[cold]
@@ -181,10 +182,11 @@ impl Game {
     /// What `u` has from the tile under attack.
     #[inline]
     pub(super) fn ability_ground_strength(&self, u: &Unit, ground: Pos) -> f64 {
-        match self.ability_of(u) {
+        let own = match self.ability_of(u) {
             None => 0.0,
             Some(ability) => self.ability_strength_over(ability, u, ground),
-        }
+        };
+        own + self.wonder_gift_ground_strength(u, ground)
     }
 
     #[cold]

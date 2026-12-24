@@ -5456,19 +5456,47 @@ Not covered: the settlement scan does not count Appeal when it rates a site for
 Australia, and Australia's Production from being attacked or liberating a city is
 still missing.
 
-## What Ik-Kil and Paititi give the city beside them (2026-12-24)
+## What Natural Wonders give besides their yields (2026-12-24)
 
-Three Natural Wonders have `GameModifiers` rows besides their yields. Two are
-now in `src/game/city/natural_wonder_gifts.rs`, for whichever civilization is
-there:
+Twelve Natural Wonders have rows in `GameModifiers`, and Torres del Paine has a
+column of its own. `src/game/city/natural_wonder_gifts.rs` has all but Pamukkale's
+Amenities (`amenities.rs`), for whichever civilization is there. Until now only
+Pamukkale, Ik-Kil and Paititi did anything in CIVVIS.
 
-- `IKKIL_PRODUCTION_DISTRICT` and `IKKIL_PRODUCTION_WONDER`, 50: a district or a
-  Wonder on a tile beside Ik-Kil is built with 50% more Production.
-- `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 Gold: each Trade Route abroad
-  from a city that owns a tile of Paititi.
+To a city, a tile or an owner:
 
-The third, `BERMUDA_TRIANGLE_TELEPORT`, moves a ship that enters the Bermuda
-Triangle to another part of the ocean and is not modelled.
+| Wonder | Shipped row | Effect |
+| --- | --- | --- |
+| Ik-Kil | `IKKIL_PRODUCTION_DISTRICT`, `IKKIL_PRODUCTION_WONDER`, 50 | a district or a Wonder on a tile beside it is built with 50% more Production |
+| Paititi | `PAITITI_GOLD_FROM_INTERNATIONAL_TRADE_ROUTES`, 4 | 4 Gold on each Trade Route abroad from a city that owns a tile of it |
+| Torres del Paine | `Features.DoubleAdjacentTerrainYield` | the ground beside it pays twice: terrain and Hills, not the feature, resource or improvement on it |
+| Eye of the Sahara | `EYESAHARA_PRODUCTION_ATOMIC` 1, `EYESAHARA_SCIENCE_ATOMIC` 3 | its own tiles pay 3 Production and 4 Science from the Atomic Era of the game |
+| Zhangye Danxia | `GREAT_GENERAL_ZHANGYE`, `GREAT_MERCHANT_ZHANGYE`, 2 | 2 Great General and 2 Great Merchant points a turn to an owner of any of its tiles |
+
+Torres del Paine used to pay 1 Food and 1 Production for each of its tiles that
+touched. Live, level Grassland beside it reads 4 Food, Plains 2 Food and
+2 Production, Grassland Hills 4 and 2, and Plains with Rainforest 3 and 2. A tile
+that touches both of its tiles reads no more than one that touches one. The Eye's
+tiles read 2 Production and 1 Science before the Atomic Era and 3 and 4 after.
+
+To the units that visit:
+
+| Wonder | Who | Effect |
+| --- | --- | --- |
+| Giant's Causeway | land soldiers beside it, Warrior Monks too | 5 Combat Strength for good (`ABILITY_SPEAR_OF_FIONN`) |
+| Matterhorn | land soldiers beside it | Hills cost 1 and give 3 Combat Strength, for good (`ABILITY_ALPINE_TRAINING`) |
+| Mount Everest | religious units beside it | Hills cost 1, for good (`ABILITY_ALTITUDE_TRAINING`) |
+| Fountain of Youth | land soldiers on it | 10 more healing a turn in any territory, for good (`ABILITY_WATER_OF_LIFE`) |
+| Dead Sea | land units beside it | heal fully in one turn of healing (`DEAD_SEA_ADJACENT_UNITS_ADJUST_HEAL_PER_TURN`, 100) |
+| Lysefjord | warships beside it | the next promotion, once (`LYSEFJORDEN_GRANT_NAVAL_UNIT_EXPERIENCE`, -1) |
+| Bermuda Triangle | warships on it | 1 Movement for good (`ABILITY_MYSTERIOUS_CURRENTS`) |
+
+The Triangle also moves whoever enters it to another part of the ocean
+(`BERMUDA_TRIANGLE_TELEPORT`). Where to is compiled, and that is still not
+modelled. No live log has shown any of the unit effects: the bridge exports no
+unit abilities, so these are read from the shipped rows alone. The live planner
+does not see them in its own units' history either; it gives them to a unit it
+finds beside the wonder.
 
 ## Kongo's and Poland's own traits (2026-12-23)
 

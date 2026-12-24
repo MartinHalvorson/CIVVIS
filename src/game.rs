@@ -500,6 +500,9 @@ pub mod quests;
 mod actions;
 pub(crate) use actions::{BuildingDistrictLookup, PurchaseRuleTables};
 mod city;
+use city::{
+    wonder_gift_heal, wonder_gift_strength, DEAD_SEA_HEAL, WONDER_GIFTS_ON_HILLS, ZHANGYE_POINTS,
+};
 pub(crate) use city::{
     BuildingYieldTable, CachedDistrictAdj, CitizenRuleTables, ProductionRuleTables,
     WorkedYieldTables, CITY_WORK_RANGE,
@@ -5508,6 +5511,10 @@ pub struct Unit {
     pub levied_from: Option<usize>,
     #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
+    /// What the Natural Wonders it has visited gave it for good, one bit each
+    /// (`game/city/natural_wonder_gifts.rs`).
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
+    pub wonder_gifts: u8,
 }
 
 const OWNER_SIGHT_EPOCH_SLOTS: usize = 32;
