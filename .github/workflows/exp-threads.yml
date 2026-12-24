@@ -1,0 +1,66 @@
+name: exp-threads
+# An experiment, not for merge. The compiler reads, checks and collects the
+# crate on one thread and only then generates code on every core. `-Zthreads=4`
+# spreads the first part too. It is unstable (nightly has it on by default since
+# November 2026), so only the workspace's own crates are given it, by a wrapper.
+# The gate's own commands, each arm twice and in turn, on one runner.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-threads.yml]
+permissions:
+  contents: read
+jobs:
+  measure:
+    if: github.event.pull_request.changed_files > 0
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: --cap-lints allow
+      CARGO_PROFILE_CI_LTO: "off"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: ./.github/actions/rust-gate-toolchain
+      - name: Build each arm
+        run: |
+          rustc -vV; grep -m1 "model name" /proc/cpuinfo
+          T="$RUNNER_TEMP"; cp -r tools "$T/tools"
+          for n in 2 4; do
+            printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=%s\n' "$n" > "$T/threads$n"
+            printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Zthreads=%s -Ztime-passes\n' "$n" > "$T/timed$n"
+          done
+          printf '#!/bin/sh\nexec env RUSTC_BOOTSTRAP=1 "$@" -Ztime-passes\n' > "$T/timed1"
+          chmod +x "$T"/threads* "$T"/timed*
+          cargo fetch --locked
+          arm() {  # name, wrapper or none, then the gate's command
+            name="$1"; wrapper="$2"; shift 2; log="$T/arm.log"; f="$T/peak.json"; rm -rf "$f" target
+            if [ "$wrapper" = none ]; then unset RUSTC_WORKSPACE_WRAPPER; else export RUSTC_WORKSPACE_WRAPPER="$T/$wrapper"; fi
+            python3 "$T/tools/ci_peak_memory.py" watch "$f" & w=$!
+            start=$(date +%s); cpu0=$(awk '/^cpu /{print $2+$3+$4}' /proc/stat)
+            code=0; "$@" > "$log" 2>&1 || code=$?
+            took=$(( $(date +%s) - start )); cpu=$(( ($(awk '/^cpu /{print $2+$3+$4}' /proc/stat) - cpu0) / 100 )); kill $w || true
+            echo "ARM $name: exit $code, $took s, $cpu s of processor; $(python3 "$T/tools/ci_peak_memory.py" report "$f" | tail -1 | cut -c1-140)"
+            grep -E "^ *Finished |^test result: " "$log" | sort | uniq -c | sort -rn | head -4 | sed 's/^/ARM    /'
+            grep -E "^time:.*(type_check_crate|MIR_borrow_checking|MIR_effect_checking|generate_crate_metadata|monomorphization_collector|codegen_to_LLVM_IR|codegen_crate|LLVM_passes|expand_crate|macro_expand_crate|resolve_crate|total)$" "$log" | sort -k2 -rn | head -14 | sed 's/^/ARM    /' || true
+            [ "$code" = 0 ] || tail -30 "$log"
+          }
+          half() { arm "$1" "$2" env CARGO_PROFILE_CI_OPT_LEVEL=1 python3 tools/harness_share.py 1/2 -- cargo test --profile ci --locked --lib --no-fail-fast; }
+          check() { arm "$1" "$2" cargo check --workspace --profile ci --locked --all-targets; }
+          half "half, now" none
+          half "half, 4 threads" threads4
+          check "check, now" none
+          check "check, 4 threads" threads4
+          half "half, now, again" none
+          half "half, 4 threads, again" threads4
+          check "check, now, again" none
+          check "check, 4 threads, again" threads4
+          half "half, 1 thread, timed" timed1
+          half "half, 4 threads, timed" timed4
+          arm "whole at 1, 4 threads" threads4 env CARGO_PROFILE_CI_OPT_LEVEL=1 cargo test --profile ci --locked --lib --no-fail-fast
