@@ -838,9 +838,7 @@ fn the_world_shape_and_its_poles_are_asked_for_separately_from_the_world_type() 
         // Half as wide again as the flat map, to the nearest even number, and
         // each side longer than it is tall.
         assert!(
-            (width * 2 - size.width * 3).abs() <= 2
-                && height < size.height
-                && width / 2 > height,
+            (width * 2 - size.width * 3).abs() <= 2 && height < size.height && width / 2 > height,
             "{}: {width}x{height}",
             size.id
         );
