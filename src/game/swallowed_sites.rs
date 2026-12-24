@@ -36,15 +36,19 @@ impl Game {
                 Some("barbarian_camp") => {
                     self.remove_barbarian_camp(pos);
                     if paid {
-                        // In full at every speed, unlike the Outpost a unit
-                        // clears: Online paid 50 at Prince, 45 at King and 30
-                        // at Deity, twice what the same games paid a unit.
-                        self.players[owner].gold += 50.0 + self.human_camp_gold(owner);
+                        self.players[owner].gold += self.outpost_reward(owner);
                     }
                 }
                 _ => {}
             }
         }
+    }
+
+    /// The Gold an Outpost pays the player whose borders take it. In full at
+    /// every speed, unlike one a unit clears: Online paid 50 at Prince, 45 at
+    /// King and 30 at Deity, twice what the same games paid a unit.
+    pub(crate) fn outpost_reward(&self, pid: usize) -> f64 {
+        50.0 + self.human_camp_gold(pid)
     }
 
     /// The feature at `pos` was `was` and has just been replaced. Drops an

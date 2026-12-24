@@ -5201,6 +5201,10 @@ pub struct AdvancedAi {
     /// than the plot's quote. Opt-in gene `camp-tile-buyout`; see
     /// `advanced/camp_buyout.rs`.
     camp_tile_buyout: bool,
+    /// Version 2 of `camp-tile-buyout`: the outpost goes with the purchase and
+    /// pays, so the plot is priced net of that and out of the bank, not the
+    /// surplus. See `advanced/camp_buyout_2.rs`. Off by default.
+    camp_tile_buyout_2: bool,
     /// Version 2 of `coastal-city-sites`: keep the coast baseline and add the
     /// best local Harbor water-resource adjacency. Its toggle selects this
     /// version instead of version 1. Opt-in gene `coastal-city-sites-2`.
@@ -10649,6 +10653,8 @@ pub use gene_ledger::{
 /// more than the plot's quote. One opt-in gene; see
 /// `advanced/camp_buyout.rs`.
 mod camp_buyout;
+/// `camp-tile-buyout-2`: see `advanced/camp_buyout_2.rs`.
+mod camp_buyout_2;
 /// `camp-stall-goes-home`: see `advanced/camp_stall_goes_home.rs`.
 mod camp_stall_goes_home;
 /// `capital-founds-before-it-flees`: see
@@ -15565,8 +15571,11 @@ impl AdvancedAi {
         // emergency defence does: a hex bought out of the surplus above the
         // reserve should not also cost the city the Settler it was saving
         // for. See `advanced/camp_buyout.rs`.
-        let bought_out_an_outpost =
-            self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve);
+        let bought_out_an_outpost = if self.camp_tile_buyout_2 {
+            self.camp_tile_buyout_2_purchase(g, pid)
+        } else {
+            self.camp_tile_buyout && self.camp_tile_buyout_purchase(g, pid, reserve)
+        };
         // A short native Library fund keeps the existing reserve and does
         // not replace the capital's production queue.
         let reserve = match self.native_first_library_fund(g, pid, plan, reserve) {

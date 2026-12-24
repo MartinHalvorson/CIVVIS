@@ -7443,6 +7443,83 @@ fn the_spender_buys_the_outposts_ground_only_with_the_gene_on() {
     );
 }
 
+/// Version 2 buys out of the bank, not the surplus: what is left after the
+/// reward need only cover the deficit, and no soldier has to be near.
+#[test]
+fn the_second_buyout_pays_what_the_outpost_really_costs() {
+    let (mut game, city, target, cost) = capital_beside_an_outpost();
+    disband_the_field_army(&mut game, 0);
+    let mut on = AdvancedAi::new();
+    on.enable_camp_tile_buyout_2();
+    let reward = game.outpost_reward(0);
+    assert_eq!(reward, 50.0, "at Prince");
+
+    let mut short = game.clone();
+    short.players[0].gold = cost - 1.0;
+    assert!(!on.camp_tile_buyout_2_purchase(&mut short, 0));
+
+    let mut indebted = game.clone();
+    indebted.players[0].gold = cost;
+    indebted.players[0].gold_per_turn = -(reward / camp_buyout_2::DEFICIT_TURNS + 1.0);
+    assert!(
+        !on.camp_tile_buyout_2_purchase(&mut indebted, 0),
+        "five turns of the deficit stay in the bank"
+    );
+
+    game.players[0].gold = cost;
+    game.players[0].gold_per_turn = 0.0;
+    assert!(on.camp_tile_buyout_2_purchase(&mut game, 0));
+    assert_eq!(game.map.tiles[&target].owner_city, Some(city));
+    assert!(!game.barb_camps.contains_key(&target));
+    assert_eq!(game.players[0].gold, reward);
+}
+
+/// A soldier beside an empty outpost takes it free. One beside a held outpost
+/// has a fight first, so that one is bought.
+#[test]
+fn the_second_buyout_leaves_an_empty_outpost_to_the_soldier_beside_it() {
+    let (mut game, _, target, _) = capital_beside_an_outpost();
+    disband_the_field_army(&mut game, 0);
+    let beside = game
+        .nbrs(target)
+        .into_iter()
+        .find(|pos| game.unit_ids_at(*pos).is_empty() && !game.rules.is_water(&game.map.tiles[pos]))
+        .expect("a free plot beside the outpost");
+    let mut on = AdvancedAi::new();
+    on.enable_camp_tile_buyout_2();
+
+    let mut scouted = game.clone();
+    scouted.spawn_test_unit("scout", 0, beside);
+    assert!(on.camp_tile_buyout_2_purchase(&mut scouted, 0));
+
+    game.spawn_test_unit("warrior", 0, beside);
+    assert!(!on.camp_tile_buyout_2_purchase(&mut game, 0));
+    // The fixture's world has no Barbarians, so the second seat stands in.
+    game.barb_pid = Some(1);
+    game.spawn_test_unit("spearman", 1, target);
+    assert!(on.camp_tile_buyout_2_purchase(&mut game, 0));
+}
+
+/// Through the spender: a bank the first version calls a reserve is enough for
+/// the second.
+#[test]
+fn the_spender_buys_an_outpost_out_of_an_ordinary_bank() {
+    let plan = district_planning_lane(1);
+    let (mut first, _, target, cost) = capital_beside_an_outpost();
+    first.players[0].gold = cost + 20.0;
+    let mut second = first.clone();
+
+    let mut one = AdvancedAi::new();
+    one.enable_camp_tile_buyout();
+    one.advanced_gold_spending(&mut first, 0, &plan);
+    assert!(first.barb_camps.contains_key(&target));
+
+    let mut two = AdvancedAi::new();
+    two.enable_camp_tile_buyout_2();
+    assert!(two.advanced_gold_spending(&mut second, 0, &plan));
+    assert!(!second.barb_camps.contains_key(&target));
+}
+
 /// ★★★★ THE ASSIGNED LANE VETOES THE SCOREBOARD. A `victory_target` refuses
 /// every Great Work building off the Culture lane and every space-race
 /// project off the Science lane. Live King seat `civvis-20260826T112920Z`

@@ -4169,6 +4169,12 @@ pub const GENES: &[Gene] = &[
     // seat takes Science on its first turn. See
     // `advanced/deity_culture_lane_takes_science.rs`.
     Gene { tag: "deity-culture-lane-takes-science", field: "deity_culture_lane_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_deity_culture_lane_takes_science, disable: AdvancedAi::disable_deity_culture_lane_takes_science },
+    // Version 2 of `camp-tile-buyout`. 600 live games to 2026-12-24: buying the
+    // plot clears the outpost and pays its reward (9 of 9), yet 165 outposts
+    // touched our land for a median 12 turns, 151 of them while we held 50
+    // Gold or more. Version 1 wants the shopping reserve and 200 more. See
+    // `advanced/camp_buyout_2.rs`.
+    Gene { tag: "camp-tile-buyout-2", field: "camp_tile_buyout_2", kind: Kind::OptIn, enable: AdvancedAi::enable_camp_tile_buyout_2, disable: AdvancedAi::disable_camp_tile_buyout_2 },
     // ---- append: e-f ------------------------------------------------
     // Live 6P RHAI v5, 2026-12-20..21 (68 games): 266 of 308 first contacts
     // ended their turn Neutral and most read Unfriendly the turn after, for

@@ -440,6 +440,10 @@ impl AdvancedAi {
         /// seat takes Science on its first turn; see
         /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
+        /// Opt-in gene `camp-tile-buyout-2`: an outpost beside our land is
+        /// bought out for its plot's price less its reward; see
+        /// `advanced/camp_buyout_2.rs`.
+        camp_tile_buyout_2 => enable_camp_tile_buyout_2, disable_camp_tile_buyout_2;
         // ---- append: e-f --------------------------------------------
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
         /// as Neutral is asked for a friendship too; see
