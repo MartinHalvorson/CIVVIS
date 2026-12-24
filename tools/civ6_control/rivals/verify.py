@@ -245,7 +245,7 @@ def subscription(logs: Path, item: str | None = None, *, expect_ai: str = "civvi
 
 
 def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *,
-           expect_ai: str = "civvis", play: bool = False) -> dict:
+           expect_ai: str = "civvis", play: bool = False, after: Path | None = None) -> dict:
     if not logs and expect_ai != "civvis":
         raise ValueError("An AI selection requires a fresh game log")
     payload = files()
@@ -264,5 +264,5 @@ def verify(content: Path, cache: Path | None = None, logs: Path | None = None, *
         result.update(_check_logs(logs, expect_ai=expect_ai))
     if play:
         from .play import play as play_build
-        result["played"] = play_build(content)
+        result["played"] = play_build(content, before=after)
     return result

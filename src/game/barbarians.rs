@@ -446,8 +446,14 @@ impl Game {
     /// player stands on it, which is what `resolve_entered_units` takes.
     /// Unconditional: a simulator gap, not a strategy (operator 2026-12-13,
     /// "we very much want the simulator to reflect live games").
+    ///
+    /// A naval camp's Galley scouts too, and takes nothing here: the prize
+    /// stands on land, where a ship cannot go. It used to sail in after it.
     fn barbarian_scout_prize(&self, unit: u32) -> Option<Pos> {
         let scout = self.units.get(&unit)?;
+        if self.rules.units[scout.kind].domain.as_deref() == Some("sea") {
+            return None;
+        }
         let owner = scout.owner;
         self.nbrs(scout.pos)
             .into_iter()
@@ -869,7 +875,8 @@ impl Game {
         }
         // `Improvements.DispersalGold` 50, moved by difficulty, then scaled: a
         // logged Online camp paid 25 at Prince, 22 at King, 17 at Immortal.
-        self.players[owner].gold += self.one_time_yield(50.0 + self.human_camp_gold(owner));
+        self.players[owner].gold +=
+            self.one_time_yield(50.0 + self.human_camp_gold(owner) + self.caesar_spoils(owner));
         // Initiation Rites pays for the camp twice, and Gathering Storm's
         // second half is the one a base-game reading misses:
         // `INITIATION_RITES_FAITH_DISPERSAL_MODIFIER`
@@ -946,3 +953,6 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod scout_prize_tests;

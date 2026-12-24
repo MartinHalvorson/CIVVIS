@@ -416,7 +416,9 @@ impl Own {
         if self.limit > 250 {
             own.push((Setting::LongerTurnLimit, 1));
         } else if self.limit < 250 {
-            own.push((Setting::ShorterTurnLimit, 1));
+            // The tenths of 250 it is short by, rounded up.
+            let short = (250 - self.limit) as usize;
+            own.push((Setting::ShorterTurnLimit, short.div_ceil(25)));
         }
         if self.needed > 1 {
             own.push((Setting::VictoriesNeeded, self.needed));
@@ -433,7 +435,9 @@ impl Own {
 /// closest; otherwise by the fit that reads the setup, as far as each thing
 /// set is carried and as many at once as games played so read closer: on
 /// every road, or, with more at once, on the roads the forecaster has a
-/// clock for; at another table as many as games played there bore out.
+/// clock for; at another table as many as games played there bore out; and
+/// never with two things set that games played with both read no closer by.
+/// A turn limit short of the speed's own counts by the tenths it is short.
 /// Never on a mirror, where none was recorded.
 #[test]
 fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
@@ -493,6 +497,23 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             .as_bool()
             .expect("the Mercy Rule or not")
     );
+    // Two things kept apart: the record's pairs.
+    let apart: Vec<(Setting, Setting)> = readers["apart"]
+        .as_array()
+        .expect("the pairs kept apart")
+        .iter()
+        .map(|pair| {
+            let named = |name: &Value| {
+                let name = name.as_str().expect("a setting's name");
+                Setting::ALL
+                    .into_iter()
+                    .find(|setting| setting.name() == name)
+                    .expect("a setting this build knows")
+            };
+            (named(&pair[0]), named(&pair[1]))
+        })
+        .collect();
+    assert_eq!(SET_UP_APART.to_vec(), apart);
     let wanted = |own: &[(Setting, usize)], stock: bool| match own {
         [] => Some(Fit::Played),
         [only] if PLAYED_READS.contains(only) => Some(Fit::Played),
@@ -502,16 +523,36 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             } else {
                 SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED
             };
-            (own.len() <= at_once && own.iter().all(|setting| SET_UP_READS.contains(setting)))
-                .then_some(Fit::SetUp)
+            let set = |kind: Setting| own.iter().any(|(setting, _)| *setting == kind);
+            (own.len() <= at_once
+                && own.iter().all(|setting| SET_UP_READS.contains(setting))
+                && !apart.iter().any(|&(one, other)| set(one) && set(other)))
+            .then_some(Fit::SetUp)
         }
     };
+    // A turn limit short of the speed's own, in the tenths it is short by.
+    for (limit, own, tenths) in [
+        (249, 250, 1),
+        (225, 250, 1),
+        (224, 250, 2),
+        (200, 250, 2),
+        (190, 250, 3),
+        (175, 250, 3),
+        (174, 250, 4),
+        (150, 250, 4),
+        (400, 500, 2),
+        (1350, 1500, 1),
+    ] {
+        assert_eq!(tenths_short(limit, own), tenths, "{limit} of {own}");
+    }
     let none = Own::NONE;
     let mut games = vec![none];
     // Each thing by itself, as far as it can be set.
     games.extend((1..=crate::setup::last_start_era()).map(|era| Own { era, ..none }));
     games.extend([-1, 1, 2, 3].map(|step| Own { step, ..none }));
-    games.extend([120, 400].map(|limit| Own { limit, ..none }));
+    games.extend(
+        [120, 150, 174, 175, 190, 200, 224, 225, 249, 400].map(|limit| Own { limit, ..none }),
+    );
     games.extend((2..=5).map(|needed| Own { needed, ..none }));
     games.push(Own {
         teams: true,
@@ -525,6 +566,10 @@ fn a_setup_of_the_players_own_is_read_by_the_fit_the_record_names() {
             (250, 2, 2, false),
             (250, 0, 3, true),
             (120, 1, 1, false),
+            (200, 1, 1, false),
+            (225, -1, 1, true),
+            (200, 0, 2, false),
+            (175, 2, 2, true),
         ] {
             games.push(Own {
                 era,
@@ -1061,6 +1106,81 @@ fn a_rival_with_no_city_on_the_board_is_read_from_its_reported_figures() {
             .seated(&seat);
         assert_eq!(taught.regime, Regime::ScienceUnseen);
         assert_eq!(taught.values.len(), names.len());
+    }
+}
+
+/// A mirror knows nothing of a rival it has not met but that it is in the
+/// game, and at a table of Firaxis's rivals that seat is often the one that
+/// wins. Its Science road is read from the turn and the table alone
+/// ([`Regime::ScienceUnmet`]) where it had no clock at all. Once met it is
+/// read from what the game reports of it; the mirror's own seat is never
+/// read so; and a board that is no mirror, where every seat is in view,
+/// keeps a seat with nothing to read without a road. Only the fit of
+/// mirrored games has a clock for the regime.
+#[test]
+fn a_rival_a_mirror_has_not_met_is_read_from_the_turn_and_the_table() {
+    let mut own = world("online", 250);
+    own.turn = 60;
+    own.players[MIRRORED_SEAT].met.remove(&2);
+    assert!(!own.has_met(MIRRORED_SEAT, 2));
+    let seat = Seat::read(&own, 2);
+    let none = empire_yields(&own, 2);
+    assert!(none.science <= 0.0);
+    assert_eq!(unmet_science(&own, 2, &seat), None);
+    assert_eq!(
+        readings(&own, 2, VictoryTarget::Science, none, &seat),
+        None,
+        "every seat of the engine's own game is in view"
+    );
+
+    // The same board as a mirror's: the rival is in the game and not met.
+    let mut g = mirrored(own);
+    let seat = Seat::read(&g, 2);
+    let read = readings(&g, 2, VictoryTarget::Science, none, &seat).expect("a road to read");
+    assert_eq!(read.regime, Regime::ScienceUnmet);
+    assert_eq!(read.regime.target(), VictoryTarget::Science);
+    let names = Regime::ScienceUnmet.readings();
+    assert_eq!(read.values.len(), names.len());
+    assert_eq!(names[..2], ["frac", "left"]);
+    assert_eq!(
+        read.values[..2],
+        [60.0 / 250.0, turns_reading(&g, 190.0)],
+        "the turn, and nothing of the rival"
+    );
+    assert_eq!(read.values[2..5], seat.table);
+    assert_eq!(read.values[5..], seat.setup);
+    // A later turn is a later reading, and the only thing that moves it.
+    g.turn = 110;
+    let later = readings(&g, 2, VictoryTarget::Science, none, &Seat::read(&g, 2)).unwrap();
+    assert_eq!(later.regime, Regime::ScienceUnmet);
+    assert!(later.values[0] > read.values[0] && later.values[1] < read.values[1]);
+    assert_eq!(later.values[2..], read.values[2..]);
+
+    // The mirror's own seat is never a rival it has not met.
+    let seat = Seat::read(&g, MIRRORED_SEAT);
+    assert_eq!(unmet_science(&g, MIRRORED_SEAT, &seat), None);
+
+    // Met, the rival is read from what the game reports of it: nothing yet
+    // is no road, and its science is the road of a rival not found.
+    g.players[MIRRORED_SEAT].met.insert(2);
+    assert!(g.has_met(MIRRORED_SEAT, 2));
+    let seat = Seat::read(&g, 2);
+    assert_eq!(unmet_science(&g, 2, &seat), None);
+    assert_eq!(readings(&g, 2, VictoryTarget::Science, none, &seat), None);
+    let reported = crate::rules::Yields {
+        science: 120.0,
+        ..Default::default()
+    };
+    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(2, reported);
+    let yields = empire_yields(&g, 2);
+    assert_eq!(
+        readings(&g, 2, VictoryTarget::Science, yields, &seat).map(|read| read.regime),
+        Some(Regime::ScienceUnseen)
+    );
+
+    // The fits of the engine's own games have no model of the regime.
+    for fit in [Fit::Played, Fit::SetUp] {
+        assert!(!Regime::ScienceUnmet.model(fit).fitted(), "{}", fit.name());
     }
 }
 

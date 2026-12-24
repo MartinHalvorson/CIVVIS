@@ -312,9 +312,16 @@ class HowManyAtATime(unittest.TestCase):
         self.assertEqual(runner.files_at_a_time(None), 1)
         self.assertEqual(runner.files_at_a_time(0), 1)
 
-    def asked(self, *arguments, cores=4):
+    def test_a_computer_with_other_work_gives_it_six_at_most(self):
+        self.assertEqual([runner.files_at_a_time(cores, hosted=False) for cores in (None, 2, 4, 10, 18)],
+                         [1, 3, 6, 6, 6])
+        self.assertEqual([self.asked(cores=18, hosted=hosted) for hosted in (True, False)], [27, 6])
+        self.assertEqual(self.asked("--jobs", "12", cores=18, hosted=False), 12)
+
+    def asked(self, *arguments, cores=4, hosted=True):
         """How many at a time a run with these arguments runs and reports."""
         with mock.patch.object(runner.os, "cpu_count", return_value=cores), \
+                mock.patch.dict(runner.os.environ, {"GITHUB_ACTIONS": "true" if hosted else ""}), \
                 mock.patch.object(runner, "test_files", return_value=["test_a.py"]), \
                 mock.patch.object(runner, "run_all", return_value=([], [])) as ran, \
                 mock.patch.object(runner, "report", return_value=True) as reported:

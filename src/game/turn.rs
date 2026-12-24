@@ -17,7 +17,6 @@ use super::*;
 
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
-    improvement_fortification: Vec<i32>,
 }
 
 impl TurnUnitLandMilitary {
@@ -31,22 +30,7 @@ impl TurnUnitLandMilitary {
             flags[name.id() as usize] =
                 spec.class == "military" && spec.domain.as_deref() != Some("sea");
         }
-        let mut max_imp = 0usize;
-        for (&name, spec) in &rules.improvements {
-            if spec.effects.contains_key("grant_fortification") {
-                max_imp = max_imp.max(name.id() as usize + 1);
-            }
-        }
-        let mut improvement_fortification = vec![0i32; max_imp];
-        for (&name, spec) in &rules.improvements {
-            if let Some(&val) = spec.effects.get("grant_fortification") {
-                improvement_fortification[name.id() as usize] = val.round().clamp(0.0, 2.0) as i32;
-            }
-        }
-        Self {
-            flags,
-            improvement_fortification,
-        }
+        Self { flags }
     }
 
     #[inline]
@@ -58,14 +42,6 @@ impl TurnUnitLandMilitary {
                 let spec = &rules.units[kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("sea")
             })
-    }
-
-    #[inline]
-    fn improvement_fortification(&self, improvement: Name) -> i32 {
-        self.improvement_fortification
-            .get(improvement.id() as usize)
-            .copied()
-            .unwrap_or(0)
     }
 }
 
@@ -171,7 +147,7 @@ struct UnitResetUpdate {
     moves: f64,
     attacks: i32,
     heal: i32,
-    improvement_fortification: i32,
+    tile_fortification: i32,
     land_military: bool,
     acted: bool,
     started_in_zoc: bool,
@@ -308,16 +284,20 @@ impl Game {
                                 || (u.attacks_left < attacks
                                     && self.promotion_effect(u, heal_after_attack_name) > 0.0)
                                 || (u.air_patrol
-                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0))
+                                    && self.promotion_effect(u, heal_on_patrol_name) > 0.0)
+                                // `MAMLUK_HEAL_EVERY_MOVE`.
+                                || self.rules.units[u.kind]
+                                    .effects
+                                    .get_name(crate::name!("heal_after_action"))
+                                    .unwrap_or(0.0)
+                                    > 0.0)
                         {
                             self.unit_heal_rate(uid)
                         } else {
                             0
                         };
-                        let improvement_fortification = pos_tile
-                            .filter(|tile| !tile.pillaged)
-                            .and_then(|tile| tile.improvement)
-                            .map_or(0, |imp| land_mil_table.improvement_fortification(imp));
+                        let tile_fortification =
+                            pos_tile.map_or(0, |tile| units::tile_fortification(&self.rules, tile));
                         let land_military = if u.fortified || !acted {
                             land_mil_table.is_land_military(&self.rules, u.kind)
                                 && !((u.host_embarked.is_some()
@@ -345,7 +325,7 @@ impl Game {
                         } else {
                             u.fortify_turns
                         };
-                        new_fortify = new_fortify.max(improvement_fortification);
+                        new_fortify = new_fortify.max(tile_fortification);
                         if u.moves_left.to_bits() == moves.to_bits()
                             && u.attacks_left == attacks
                             && !u.moved
@@ -362,7 +342,7 @@ impl Game {
                             moves,
                             attacks,
                             heal,
-                            improvement_fortification,
+                            tile_fortification,
                             land_military,
                             acted,
                             started_in_zoc,
@@ -384,7 +364,7 @@ impl Game {
                 } else if upd.acted {
                     u.fortify_turns = 0;
                 }
-                u.fortify_turns = u.fortify_turns.max(upd.improvement_fortification);
+                u.fortify_turns = u.fortify_turns.max(upd.tile_fortification);
                 u.acted = false;
             });
         }
@@ -540,6 +520,7 @@ impl Game {
         cul += founder_yields.culture;
         gold += founder_yields.gold;
         faith += founder_yields.faith;
+        faith += self.leader_peaceful_founder_faith(pid);
         // Policy income paid to the player, not to a city — see
         // `player_policy_yields`.
         let policy_yields = self.player_policy_yields(pid);
@@ -1053,7 +1034,6 @@ impl Game {
                 })
                 || !self.congress_effect_active("border_control_treaty", "B", &pid.to_string()))
         {
-            let owned = self.cities[&cid].owned_tiles.len() as i32;
             let player = &self.players[pid];
             let pantheon_border = if player.pantheon.is_some() {
                 self.pantheon_effect(pid, crate::name!("border_growth_pct"))
@@ -1066,12 +1046,10 @@ impl Game {
                 0.0
             };
             let border_mult = 1.0 + (pantheon_border + gov_border) / 100.0;
+            // Borders grow on the city's Culture (`game/border_price.rs`).
+            let need_b = self.border_tile_price(self.cities[&cid].border_tiles_grown);
             let city = self.cities.get_mut(&cid).unwrap();
-            // Borders grow on the city's Culture, and the next plot costs the
-            // shipped curve: 10 + 6 * plots^1.3.
             city.border_culture += ys.culture * border_mult;
-            let plots = (owned - 7).max(0) as f64;
-            let need_b = (10.0 + 6.0 * plots.powf(1.3)).trunc();
             if city.border_culture >= need_b {
                 city.border_culture -= need_b;
                 self.expand_borders(cid);

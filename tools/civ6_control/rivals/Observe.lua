@@ -9,7 +9,14 @@ local function read(object, method, fallback, ...)
     return fallback
 end
 
-local localGame = not GameConfiguration.IsAnyMultiplayer() or GameConfiguration.IsHotseat()
+local function isLocalGame()
+    if not GameConfiguration.IsAnyMultiplayer() then return true end
+    if GameConfiguration.IsHotseat then return GameConfiguration.IsHotseat() end
+    -- Gameplay lacks the UI helper. GAME_MODE records the HOTSEAT hash in GameCoreAppConfig.log.
+    return GameConfiguration.GetValue("GAME_MODE") == 208129763
+end
+
+local localGame = isLocalGame()
 local lineup = localGame and GameConfiguration.GetValue("CIVVIS_LINEUP")
 local civvisGame = localGame and lineup ~= "firaxis"
 

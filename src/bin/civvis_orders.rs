@@ -66,6 +66,8 @@ mod luxury_market;
 mod spent_traders;
 #[path = "civvis_orders/trader_origin_coverage.rs"]
 mod trader_origin_coverage;
+#[path = "civvis_orders/unseen_fights.rs"]
+mod unseen_fights;
 #[path = "civvis_orders/walk_steps.rs"]
 mod walk_steps;
 
@@ -89,6 +91,8 @@ mod closed_ground;
 mod culture_ski_resorts;
 #[path = "civvis_orders/diagnostics.rs"]
 mod diagnostics;
+#[path = "civvis_orders/escorts_part_ways.rs"]
+mod escorts_part_ways;
 #[path = "civvis_orders/formation_cancellation.rs"]
 mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
@@ -7044,6 +7048,10 @@ fn decide(
     if cancelled_escorts > 0 {
         note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
     }
+    let parted_escorts = escorts_part_ways::part(&mut orders, state);
+    if parted_escorts > 0 {
+        note_bits.push(format!("parted_escorts={parted_escorts}"));
+    }
     if sequenced {
         // How many actions still ride the mod's per-unit queue this frame.
         let followups = sequenced_unit_followups(&orders);
@@ -9394,7 +9402,7 @@ fn ledger_evidence_and_states(
                 }
                 states.push(state);
             }
-        } else if EVIDENCE_KINDS.contains(&kind) {
+        } else if EVIDENCE_KINDS.contains(&kind) || unseen_fights::first_sign(&evidence, &event) {
             evidence.push(event);
         }
     }
@@ -10644,6 +10652,13 @@ fn verify_unit_order(
                 // Another friendly unit killed the target on this plot during
                 // the same turn; this follow-up strike was superseded by
                 // overkill rather than refused or misattributed.
+                Verdict::Unverifiable
+            } else if refusal.is_none()
+                && target_damage_observed
+                && unseen_fights::could_have_landed(evidence, turn, id, verb, order.pos)
+            {
+                // The target was hurt, and the host reports no fight a
+                // computer player has out of the person's sight.
                 Verdict::Unverifiable
             } else {
                 // The host's own reason when it gave one; see
@@ -11901,6 +11916,9 @@ mod army_upgrade_materials_tests;
 #[cfg(test)]
 #[path = "civvis_orders/repair_postconditions_tests.rs"]
 mod repair_postconditions_tests;
+#[cfg(test)]
+#[path = "civvis_orders/unseen_fights_tests.rs"]
+mod unseen_fights_tests;
 #[cfg(test)]
 #[path = "civvis_orders/verification_turns_tests.rs"]
 mod verification_turns_tests;

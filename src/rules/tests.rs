@@ -465,14 +465,58 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // is in `Game::religious_spread_effect`.
     // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
     // them; the rules are in `game/leader_appeal.rs`.
+    // 2026-12-24: Rome's, Norway's and England's notes say what Caesar, the
+    // Varangian Harald and Victoria are paid; the rules are in
+    // `game/leader_spoils.rs`.
+    // 2026-12-24: the Mapuche, Ottoman and Persian notes say what Governors,
+    // conquest, Gunpowder and Political Philosophy bring them; the rules are in
+    // `game/loyalty/captured_and_governed.rs` and
+    // `game/trade_routes/leader_routes.rs`.
+    // 2026-12-23: the Cree note says what Nihithaw does; the rules are in
+    // `game/trade_routes/nihithaw.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
+    // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
+    // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-24: fourteen unique units carry the part of their ability that is
+    // only a number (experience, Flanking, a free promotion, pay for a kill).
+    // Their Combat Strength is in `game/unit_abilities.rs`, which this does not
+    // hash.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
+    // 2026-12-24: what a running project does and what starting one takes.
+    // Bread and Circuses' IdentityPerCitizenChange is 1.0 (0.5 was its
+    // Civilopedia text), Holy Site Prayers carry ReligiousPressureModifier
+    // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
+    // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
+    // names its +2 Aluminum a mine.
+    // 2026-12-24: India's note says its cities have every religion's follower
+    // belief; the rule is in `game/follower_beliefs.rs`.
+    // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
+    // abilities do; the rules are in `game/leader_learning.rs` and
+    // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
+    // 2026-12-24: eight more governments leave the card `Governments.PolicyToUnlock`
+    // names, and Finest Hour loses the air Production Gathering Storm deletes;
+    // the rule is in `game/government_legacies.rs`.
+    // 2026-12-24: a Farm no longer takes the Floodplains or Volcanic Soil it
+    // stands on. Both are `Improvement_ValidFeatures` rows for it, and no row
+    // removes them.
+    // 2026-12-24: Charles Darwin pays Science for Natural Wonder tiles; his
+    // free University was a stand-in.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:82fee49a87a1de63"
+        "fnv1a64:28e4453371eb5adc"
     );
 }
 
@@ -1445,9 +1489,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
     );
     assert_eq!(astronauts.competition_score, 30.0);
     assert!(astronauts.repeatable);
-    // The 118 civic unlocks, eleven Dark Age cards and one legacy card.
+    // The 118 civic unlocks, eleven Dark Age cards and nine legacy cards.
     // An ungated new card must not quietly join every government's menu.
-    assert_eq!(rules.policies.len(), 130);
+    assert_eq!(rules.policies.len(), 138);
     assert_eq!(
         rules
             .policies
@@ -1455,7 +1499,17 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             .filter(|(_, spec)| spec.civic.is_none() && !spec.dark_age)
             .map(|(id, _)| id.as_str())
             .collect::<Vec<_>>(),
-        ["gov_classical_republic"]
+        [
+            "gov_autocracy",
+            "gov_classical_republic",
+            "gov_communism",
+            "gov_democracy",
+            "gov_fascism",
+            "gov_merchant_republic",
+            "gov_monarchy",
+            "gov_oligarchy",
+            "gov_theocracy",
+        ]
     );
     assert_eq!(
         rules.policies.values().filter(|spec| spec.dark_age).count(),
@@ -1609,8 +1663,9 @@ fn every_tree_unlock_is_present_gated_and_runtime_indexed() {
             "{id} has invalid slot {}",
             spec.slot
         );
+        // A card a government leaves behind acts through `legacy_effects`.
         assert!(
-            !spec.effects.is_empty(),
+            !spec.effects.is_empty() || spec.legacy_effects.is_some(),
             "policy {id} has no runtime effect"
         );
         for replaced in &spec.replaces {

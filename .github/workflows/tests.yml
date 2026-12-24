@@ -338,6 +338,21 @@ jobs:
         if: github.event_name != 'pull_request' && endsWith(github.sha, '0') && steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast
 
+      # ★ ON A PULL REQUEST WITHOUT RUST THIS JOB RUNS THE SITE'S TESTS. It had
+      # nothing to do there but wait for `published-build`, the last job to
+      # finish, so two runners were held for one job's work. A failure here is
+      # not yet this job's verdict: `main` may have it too, and the step below
+      # judges it by the rule it has for `published-build`.
+      - name: The publish pipeline's own tests
+        id: site
+        if: github.event_name == 'pull_request' && steps.scope.outputs.rust_gate != 'true'
+        continue-on-error: true
+        uses: ./.github/actions/site-checks
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
+
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be
       # there (`--needs`); every other job of the run is discovered and has
@@ -373,6 +388,7 @@ jobs:
             --rust-lane rust-warnings \
             --site-lane published-build \
             --site-gate "${{ github.event_name == 'pull_request' }}" \
+            --site-here "${{ steps.site.outcome != 'skipped' && format('{0}/site-said.json', runner.temp) || '' }}" \
             --tested-main "${{ steps.scope.outputs.merged_main }}" \
             --advisory control-mod
 
@@ -441,6 +457,16 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence nobody opens: `tools/checkout_reports.py` says which.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/gene_screens/*-standard-continuous-*.json
+            !/docs/eval/**/*.xz
+            !/docs/eval/**/*.gz
+      - name: Bring the evidence the checks read
+        run: python3 tools/checkout_reports.py
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
@@ -572,6 +598,14 @@ jobs:
     env:
       CARGO_INCREMENTAL: 0
       CARGO_PROFILE_CI_LTO: "off"
+      # ★ NOT OPTIMISED. This job compiles the whole library for some thousand
+      # tests that run in 5 s, 32 s without optimisation. Measured 2026-12-24
+      # on one runner, its four test commands cold (#9241): 318 s at the
+      # profile's opt-level 3, 253 and 254 s at 1, 123 s at 0, every test
+      # passing each time. The profile's debug assertions stay on. The library
+      # as it ships is still tested: its own unit tests build at 3 in the two
+      # jobs above, and `paired-cost` plays games with a build at 3.
+      CARGO_PROFILE_CI_OPT_LEVEL: "0"
     steps:
       - uses: actions/checkout@v4
         with:
@@ -730,6 +764,14 @@ jobs:
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
       # The browser's build of the library is Rust like the rest of it: a
       # change that needs no Rust suite cannot break it, and compiling it was
       # 37-52 s of this job, which is the last to finish on such a change and
@@ -763,88 +805,17 @@ jobs:
       - name: The library still compiles for the browser
         if: steps.scope.outputs.rust_gate == 'true'
         run: cargo check --lib --locked --target wasm32-unknown-unknown
-      # A few of the tests below open a browser and play one self-contained
-      # page through, minutes of this runner each. They ask whether the pull
-      # request changes anything the page is made of and stand down when it
-      # does not (`beta/changed_paths.py`). This is the list they ask.
-      #
-      # Measured 2026-12-13: this job was 21% of all the runner time the
-      # repository used (730 of 3,457 job-minutes in two hours, as much as
-      # `cargo-test`), 354 of the 523 seconds of its tests were the played
-      # half of `wizard_chess_test.py`, a page set aside and unpublished since
-      # 2026-11-24, and the account's 40 concurrent jobs were all busy 5% of
-      # that time.
-      #
-      # Compared with the `main` the pull request is merged with and not with
-      # the event's base, which goes stale and would put other pull requests'
-      # files on the list.
-      - name: Note what this pull request changes
-        if: github.event_name == 'pull_request'
-        env:
-          BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: |
-          base="$(python3 tools/ci_merged_base.py \
-            --event-base "$BASE_SHA" --event-head "$HEAD_SHA")"
-          git fetch --no-tags --depth=1 origin "$base"
-          git diff --no-renames --name-only "$base" HEAD > "$RUNNER_TEMP/changed-paths"
-          echo "CIVVIS_CHANGED_PATHS=$RUNNER_TEMP/changed-paths" >> "$GITHUB_ENV"
-          echo "$(wc -l < "$RUNNER_TEMP/changed-paths") changed paths"
-      # ★ A PUSH TO `main` TOO, BUT FOR ONE COMMIT IN SIXTEEN (those whose id
-      # ends in 0, as for the second run of the unit tests), WHICH PLAYS
-      # EVERYTHING. Every push used to, so that a dependency nobody had listed
-      # would show there. The played halves made this job 6.6 minutes at the
-      # median on a push and 4.0 on a pull request (2026-12-24, 28 and 39
-      # runs), and 395 s of one push went on the page that is set aside. A
-      # sample still finds such a dependency, some eight times a day. Without
-      # a commit to compare with there is no list and everything is played.
-      #
-      # Under a name of its own, which only the two played pages read: the
-      # other tests that ask what a pull request changes promise that `main`
-      # answers on every push (`beta/changed_paths.py`).
-      - name: Note what this push changes
-        if: github.event_name != 'pull_request' && !endsWith(github.sha, '0')
-        env:
-          BEFORE_SHA: ${{ github.event.before }}
-        run: |
-          if ! [[ "$BEFORE_SHA" =~ ^[0-9a-f]{40}$ ]] || [[ "$BEFORE_SHA" =~ ^0+$ ]] \
-            || ! git fetch --no-tags --depth=1 origin "$BEFORE_SHA"; then
-            echo "no commit to compare with: every page is played"
-            exit 0
-          fi
-          git diff --no-renames --name-only "$BEFORE_SHA" HEAD > "$RUNNER_TEMP/pushed-paths"
-          echo "CIVVIS_PUSHED_PATHS=$RUNNER_TEMP/pushed-paths" >> "$GITHUB_ENV"
-          echo "$(wc -l < "$RUNNER_TEMP/pushed-paths") changed paths"
-      # The publish pipeline's own tests. #1289 moved the viewer's script to
-      # assets/app.js and broke both the stable-lane build and these tests
-      # without any gate noticing — the deploy failed days later instead.
-      #
-      # ⚠ DISCOVERED, NOT LISTED — THE LIST WAS THE BUG, for the second time.
-      #
-      # This step named five suites by hand and `beta/` holds six. The unnamed
-      # one, `serve_test.py`, had been broken since `Handler` gained its
-      # required `rating_host` argument and again since the published lane moved
-      # to the root of its directory: it died on the first request and asserted
-      # the landing page was the viewer. Nobody saw it, because nobody ran it.
-      #
-      # This is the same defect `collaboration-policy.yml` documents fixing on
-      # the `tools/` side, and the same answer. `beta/` uses both naming
-      # conventions — `test_*.py` and `*_test.py` — so a single `unittest
-      # discover` pattern would still have missed half of them, and these are
-      # plain scripts rather than test cases. Take every file matching either
-      # convention and fail if the glob comes up empty, so a rename cannot
-      # quietly empty the gate the way a hand-written list quietly shrank it.
-      #
-      # ★ SIDE BY SIDE, AND EVERY FAILURE NAMED. The step was a loop,
-      # `python3 "$script"` for each, one after another on four cores, that
-      # stopped at the first script that failed. `beta/run_tests.py` takes
-      # the same two globs, runs each script the same way in a process of its
-      # own, several at a time, and reports every script that failed. One
-      # that fails beside the others is run again alone and that verdict
-      # counts (several drive a browser, and a page short of processor can
-      # miss a wait). The measurement is in the runner.
+      # The site's own tests, unless `cargo-test` runs them: on a pull request
+      # without Rust that job would only wait for this one, so it does the
+      # work and this one ends here. `tools/ci_gate.py` fails a run in which
+      # neither did.
       - name: The publish pipeline's own tests
-        run: python3 beta/run_tests.py
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        uses: ./.github/actions/site-checks
+        with:
+          base-sha: ${{ github.event.pull_request.base.sha }}
+          head-sha: ${{ github.event.pull_request.head.sha }}
+          before-sha: ${{ github.event.before }}
 
   # The control mod is ~7k lines of Lua that no gate has ever compiled. It runs
   # inside Civ 6, so a syntax error does not fail a build — it fails a GAME, on

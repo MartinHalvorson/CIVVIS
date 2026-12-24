@@ -716,16 +716,36 @@ def by_day(counted: list[dict]) -> list[dict]:
 QUIET_HOURS = 3.0
 
 
-def quiet_line(rows: list[dict], now: dt.datetime, why: str | None = None) -> str | None:
+def quiet_line(rows: list[dict], now: dt.datetime, why: str | None = None,
+               filed: tuple[dt.datetime, str] | None = None) -> str | None:
     """That no game has ended for a while, first in the report: 42 hours went
     by at a locked screen (2026-12-17) with nothing but a day's idle share to
-    show for it. `why` is this computer's own answer, when it plays the games."""
+    show for it. `why` is this computer's own answer, when it plays the games.
+    `filed` is the ledger's newest entry (`newest_filed`): a test game that adds
+    no row to `results.jsonl` still shows a computer at work."""
     ends = [end for end in (parse_utc(row.get("utc")) for row in rows) if end is not None]
     hours = (now - max(ends)).total_seconds() / 3600 if ends else 0.0
     if hours < QUIET_HOURS:
         return None
+    other = ""
+    if filed and filed[0] > max(ends) and filed[1] not in {row.get("tag") for row in rows}:
+        other = (f"; {filed[1]} was filed {filed[0]:%Y-%m-%dT%H:%MZ} and is not counted here, "
+                 "so a computer may be busy with test games")
     return (f"⛔ NO LIVE GAME HAS ENDED FOR {hours:.1f} h (the last at {max(ends):%Y-%m-%dT%H:%MZ})"
-            + (f": {why}" if why else ""))
+            + (f": {why}" if why else "") + other)
+
+
+def newest_filed(repo: Path, ref: str | None) -> tuple[dt.datetime, str] | None:
+    """When the ledger branch at `ref` last took a run, and which: its newest
+    commit is `ledger: <run>`."""
+    if not ref:
+        return None
+    try:
+        shown = _git(repo, "log", "-1", "--format=%ct %s", ref)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    found = re.match(r"(\d+) ledger: (.+)", shown.stdout.decode("utf-8", "replace"))
+    return (dt.datetime.fromtimestamp(int(found[1]), dt.timezone.utc), found[2].strip()) if found else None
 
 
 def why_quiet() -> str | None:
@@ -1971,7 +1991,8 @@ def main(argv: list[str] | None = None) -> int:
         print(markdown(state), end="")
     else:
         plays = live_screen.SLOT.is_file()  # this computer plays the games: its own slot and its own reasons
-        quiet = quiet_line(rows, dt.datetime.now(dt.timezone.utc), why_quiet() if plays else None)
+        quiet = quiet_line(rows, dt.datetime.now(dt.timezone.utc), why_quiet() if plays else None,
+                           newest_filed(repo, origin["ref"]))
         print("".join(f"{line}\n" for line in [quiet, *(live_screen.check()[1] if plays else [])] if line), end="")
         print(text(state), end="")
     return 0

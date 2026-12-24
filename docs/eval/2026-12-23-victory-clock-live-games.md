@@ -389,7 +389,7 @@ forecaster's Science clocks are where it has one.
 | The forecaster's Science clock for the seat that wins, where it has one | 17.8 | |
 | Winner's own clock, every road, mean miss | 8.78 | 8.67 |
 | Soonest clock on the table, mean miss | 11.82 | 11.05 |
-| 95% taken off the soonest clock | | 0.32 to 1.27 |
+| 95% taken off the soonest clock | | 0.32 to 1.29 |
 | ... turns 0 to 50 | 16.19 | 14.85 |
 | ... turns 50 to 100 | 12.68 | 11.99 |
 | ... turns 100 to 150 | 10.78 | 10.07 |
@@ -399,8 +399,9 @@ forecaster's Science clocks are where it has one.
 
 Kept. Against the forecaster the table now reads 20.1 to 8.7 for the seat
 that wins and 16.7 to 11.1 for the soonest clock (it read 8.7 and 11.7
-before the regime). The 875 readings of a rival not met stay without a
-clock: the game reports nothing of it. The regime is the mirror's only: a
+before the regime). The 875 readings of a rival not met stayed without a
+clock here: the game reports nothing of it (the next section reads them
+from the turn and the table). The regime is the mirror's only: a
 board of the engine's own games shows every seat's cities, and the fits of
 those games have no model of it. At Prince, where a mirror is read by the
 lent table, a rival met and not found keeps no Science clock; the seat that
@@ -433,6 +434,111 @@ that won by it read further out by its clocks, or the table's soonest clock
 does. Religion is left (89.0 against 21.7), and the duels' conquests
 (the soonest clock 21.40 with them, 20.61 without). Every road the table
 had keeps its clock.
+
+### A live rival not met: its Science road from the turn and the table
+
+That left the rival the mirror has not met at all. The game reports nothing
+of it: no science, no technology, no city, so no reading of the road says
+anything, and it had no Science clock from the forecaster or from the fit.
+At a table of Firaxis's rivals at Deity it is often the seat that wins, and
+early in a game most often:
+
+| The 90 mirrored games at six majors, Online, Deity | Readings of a seat that went on to win by Science | Of a rival not met |
+|---|---|---|
+| Turns 0 to 50 | 522 | 398 |
+| Turns 50 to 100 | 580 | 330 |
+| Turns 100 to 150 | 592 | 147 |
+| Turns 150 to 200 | 407 | 0 |
+| The whole game | 2,108 | 875, in 56 of the games |
+
+While the winner is a seat with no clock, the table's soonest clock is some
+other seat's, and the game is read to end when that seat would win.
+
+A regime of its own, `science_unmet`, reads the road from what is known:
+the turn, and the table. Its clock is when a rival nothing was known of
+went on to launch from here, at this difficulty. It is fitted on the rows of
+rivals not met alone (9,474 readings, 946 of them of a seat that
+won by Science), a straight line on 3 readings
+(`frac`, `left`, `level`: the share of the speed's turns gone, the turns left
+and the difficulty), and the engine reads a seat so only on a mirror's
+board, of a rival the mirror's seat has not met (`unmet_science` in
+`learned_clock.rs`).
+
+It fills a road in, as the regime above does, and is kept by the same rule
+(`filling`). The two are judged in order, the one that reads something of
+the rival first: each with the ones before it in place and the ones after
+it left out of both sides. Judged the other way round, the first would be
+held against clocks it never replaced.
+
+| 90 games, each read by clocks made without its part | Without the regime | With it |
+|---|---|---|
+| Readings of the seat that wins with no clock on its road | 36% | 7% |
+| Science winner's readings with no clock | 42% | 0% |
+| The 875 readings it gives a Science winner a clock: mean miss | no clock | 9.2 (median 0.4 early) |
+| The forecaster's Science clock for the seat that wins, where it has one | 17.8 | |
+| Soonest clock on the table, mean miss | 11.05 | 10.43 |
+| 95% taken off the soonest clock | | 0.23 to 1.06 |
+| ... turns 0 to 50 | 14.85 | 12.87 |
+| ... turns 50 to 100 | 11.99 | 11.79 |
+| ... turns 100 to 150 | 10.07 | 9.86 |
+| ... turns 150 to 200 | 5.63 | 5.63 |
+| Winner and road named by the soonest clock | 39% | 40% |
+| Winner's own clock, every road, over the readings that have one | 8.67 | 8.85 |
+| Science clocks of seats that did not win by it, run out before the end | 14.7% of 10,233 | 21.8% of 16,076 |
+
+Kept: the table's soonest clock, which every reading has, is closer by the
+whole interval, and by 2.0 turns in the first fifty turns. Two lines of
+the table go the other way and are what the regime costs. The mean over the
+winner's readings that have a clock is 0.18 up (95% -0.58 to +1.03): it
+now counts the early readings of a winner not met, 29 in a hundred of
+the winner's readings, which were in no mean before. And every rival not
+met carries the same clock, so in a
+game that outlasts it they have all run out: 22% of the Science clocks
+of seats that did not win had, by 8.3 turns.
+
+Against the forecaster the table now reads 20.1 to 8.8 for the seat
+that wins, with a clock on 93% of its readings where the forecaster had one
+on 49%, and 16.7 to 10.4 for the soonest clock. The regime is the
+mirror's only: a board of the engine's own games shows every seat. At
+Prince, where a mirror is read by the lent table, a rival not met keeps no
+Science clock; the seat that wins there is the mirror's own.
+
+Tried on the way, on the same games: the regime taught from every rival's
+rows, met or not (the soonest clock 10.50 where the rows of rivals not met
+alone gave 10.43); the number of rivals still to meet as a reading (10.40,
+no closer than chance); a seat that did not win counted for more in the fit
+(from the road's 0.02 to 0.05, 0.1, 0.2, 0.5 and 1: 10.42, 10.43, 10.52,
+10.77 and 10.97, with fewer clocks run out and the winner's further). The
+road's own weight is kept: nothing new is chosen on these games.
+
+**A build against its record.** A build of this change replayed all 406
+recorded games of Civilization VI that replay (191 with a board to read):
+68,611 fitted clocks are the record's arithmetic on the build's own readings
+to 0.005 of a turn; 42,971 are shown where a fit is published and 6,611
+readings keep the forecaster's where none is, none wrong. The regime's 6,718
+readings at Deity each show a Science clock where there was none. Nine fresh
+games of the engine's own (the stock table, four majors at King, a shorter
+turn limit, a later start) show 5,713 fitted clocks, none wrong, and no
+reading of the regime: every seat is in view.
+
+**An interval's ends are drawn often enough to be read.** Made again on
+the same games replayed in another order, the fit lent the Prince table no
+more: the low end of what its clocks take off the seat that wins read -0.0
+where it had read +0.3. Nothing in the games had changed. That end is an
+estimate from 2,000 draws of 22 games, and with the seed of the draw alone
+it moved between -0.35 and +0.51 of a turn; drawn 200,000 times it is +0.07
+to +0.11. A group of few games is now drawn more often (four million picks
+of a game in all, `draws_for` in `score.py`: 181,818 draws of 22 games, and
+2,000 as before of 2,000 games or more), which reads that end to a few
+hundredths of a turn, and mirrored games are read in the order of their
+names, so the same games make the same record however they were replayed.
+The Prince table is lent as it was, clearing zero by 0.09 of a turn on the
+winner's clock and 7.6 on the soonest. Every interval in the record is
+drawn again: half of their ends are within 0.04 of a turn of what they were
+and one in twelve is more than 0.2 off. No other verdict hung on one: what
+each fit reads and how far each setting is carried, the pair kept apart,
+the wait, the lent table and its lines, the roads left to the forecaster
+and the fits' constants for the engine's own games are as they were.
 
 ### Mirrored duels
 
@@ -521,7 +627,8 @@ and the later eras are in the table too; they were played after):
 - **A turn limit short of the speed's own: not carried.** Fifty-seven of sixty
   games cut at turn 150 ended on that turn, by Score. The forecaster's Score
   clock is the limit itself, and a fitted clock for a road that would have
-  finished after it is no closer to anything.
+  finished after it is no closer to anything. (Cut less far it is carried:
+  "A turn limit cut short, by the tenths it is short", below.)
 
 A kind is carried as far as every value on the way read closer on forty games
 or more, by both measures. That is this fit's reach; which fit reads a game is
@@ -688,7 +795,8 @@ every value on the way is.
 - **Three and more needed: the forecaster.** All 140 games ended on the
   turn limit, by Score. The forecaster has no sooner clock and is one turn
   off the end; nothing can read closer than that.
-- **A turn limit short of the speed's own: the forecaster**, as before.
+- **A turn limit short of the speed's own: the forecaster**, as before (and
+  until it was counted by the tenths it is short, below).
 - **A map a size off, a turn limit past the speed's, a Classical start:**
   closer by either fit. One thing set alone is read by the fit of the
   engine's own games where it carries the thing and the sum of its two means
@@ -883,6 +991,122 @@ clock and the forecaster has none, the build shows none; 624 finished roads
 keep the forecaster's. 2,609 clocks are the forecaster's where the record
 keeps it (three victory types needed, four at once at another table). None
 wrong.
+
+### A turn limit cut short, by the tenths it is short
+
+A turn limit short of the speed's own was left to the forecaster on sixty
+games cut at turn 150 of 250, fifty-seven of which ended on that turn. That
+was one limit, far short. A game cut a little short still mostly ends before
+its limit, and there the forecaster reads it as it reads any game: twenty to
+thirty turns out. So 510 games were played with a shorter limit: 195 with
+nothing else set, at 225, 200 and 175 of 250 at the stock table (forty-five
+each) and at three other tables (twenty each); ninety more at 190 and 160;
+180 with one to four other things set as well, at the stock table; and
+forty-five with one other thing at three other tables.
+
+A shorter limit now counts by the tenths of the speed's own limit it is
+short by, rounded up (`tenths_short`, the same in the engine and in the
+fit's tools), and is carried as every other kind with a value is: as far as
+every value on the way reads closer on forty games or more.
+
+| Tenths short | Limits played | Games | Ended by Score on the limit | Winner's own clock: forecaster | fit of the engine's own games | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | Closer |
+|---|---|---|---|---|---|---|---|---|---|---|
+| 1 | 225 of 250; 225 at eight majors, King | 65 | 0 | 22.9 | 13.7 | +6.0 to +12.8 | 18.4 | 9.7 | +6.9 to +10.4 | yes |
+| 2 | 200 of 250; 200 at four majors, Deity; 400 of 500 at Standard speed | 85 | 0 | 34.6 | 15.8 | +14.0 to +24.5 | 32.0 | 13.1 | +14.3 to +23.7 | yes |
+| 3 | 190 and 175 of 250 | 90 | 17 | 26.6 | 15.0 | +8.4 to +15.2 | 13.7 | 9.7 | +2.6 to +5.3 | yes |
+| 4 | 160 and 150 of 250 | 105 | 91 | 7.9 | 10.9 | -5.9 to +0.6 | 1.6 | 1.6 | -0.1 to +0.2 | no |
+
+The fit of the engine's own games, which saw none of them, reads a limit up
+to three tenths short closer on both clocks: the seat that wins by
+9, 19 and 12 turns. Four tenths short, 91 of 105 games end on the limit by
+Score; the forecaster's clock is the limit and is 1.6 turns off, and no
+fitted clock is closer. Carried to three tenths: a limit of 175 to 249 at
+Online speed, 350 to 499 at Standard.
+
+The fit that reads the setup was made again with these games (6,879 games,
+2,837 of them with a setup of the player's own). At the stock table, each
+game read by a fit made without its part:
+
+| Tenths short | Games | Winner's own clock: forecaster | fit of the engine's own games | fit that reads the setup | Soonest clock: forecaster | fit of the engine's own games | fit that reads the setup | Closer by the setup's fit |
+|---|---|---|---|---|---|---|---|---|
+| 1 | 45 | 25.6 | 13.3 | 15.0 | 20.1 | 10.2 | 10.2 | yes |
+| 2 | 45 | 33.6 | 10.9 | 12.0 | 16.0 | 8.6 | 9.0 | yes |
+| 3 | 90 | 26.6 | 15.0 | 16.0 | 13.7 | 9.7 | 9.8 | yes |
+| 4 | 105 | 7.9 | 10.9 | 11.9 | 1.6 | 1.6 | 1.6 | no |
+
+Both fits carry it to three tenths, and the fit of the engine's own games
+reads a shorter limit set alone no further than the other, so it reads
+those games (`PLAYED_READS`), as it does a longer limit.
+
+**With other things set as well** the fit that reads the setup speaks, as
+for every setup of several things. The games at the stock table with a
+shorter limit and one kind of thing more, whatever else is set, each read by
+a fit made without it:
+
+| With a shorter limit | Games | Ended on the limit | Winner's own clock: forecaster | fit | Soonest clock: forecaster | fit | Closer |
+|---|---|---|---|---|---|---|---|
+| A larger map | 60 | 0 | 19.7 | 12.6 | 17.0 | 7.9 | yes |
+| A smaller map | 30 | 0 | 26.8 | 12.5 | 25.2 | 9.2 | too few games to say |
+| A later start | 90 | 0 | 19.0 | 13.6 | 17.9 | 8.8 | yes |
+| Teams | 60 | 2 | 23.2 | 15.9 | 16.3 | 8.8 | yes |
+| Two victory types needed | 45 | 38 | 15.2 | 16.0 | 7.4 | 5.6 | no: kept apart |
+
+**A shorter limit and two victory types needed are kept apart.** A second
+victory to win takes a game longer and the limit comes sooner: 38 of the
+45 games ended on the limit, and the fit reads the seat that wins further
+out than the forecaster (16.0 against 15.2). Each of the two is carried
+alone, and a count of things at once says nothing of which they are; so
+every pair of kinds played together in forty games or more is now held to
+the two headline means, the pair furthest from closer set apart first and
+the rest judged again without its games (`SET_UP_APART`). No other pair is
+kept apart: every other pair played in forty games or more reads closer on
+both.
+
+With that pair's games left out, every count of things at once still reads
+closer on every measure:
+
+| At once, at the stock table | Games | Winner's own clock: forecaster | fit | 95% taken off | Soonest clock: forecaster | fit | 95% taken off | A road finished short of winning |
+|---|---|---|---|---|---|---|---|---|
+| 2 | 385 | 20.6 | 12.1 | +7.3 to +9.8 | 19.7 | 12.2 | +6.6 to +8.5 | 21.6 to 15.8 |
+| 3 | 195 | 20.9 | 13.1 | +6.0 to +9.9 | 24.0 | 12.9 | +9.2 to +13.2 | 22.9 to 18.2 |
+| 4 | 80 | 19.0 | 15.3 | +0.7 to +6.7 | 34.3 | 13.4 | +16.7 to +25.2 | 23.9 to 22.1 |
+| 5 | 45 | 27.7 | 18.9 | +4.0 to +14.1 | 42.0 | 20.0 | +19.2 to +24.7 | 23.5 to 23.2 |
+
+At other tables 347 games with one thing set read 30.5 to 20.1 for the
+seat that wins and 34.7 to 21.0 for the soonest clock (+4.4 to +16.9 and
++10.3 to +17.2 taken off), sixty of them with a shorter limit; and 135 with
+two things read 32.5 to 19.1 and 46.7 to 18.7, forty-five of them with a
+shorter limit. The nine groups of values the fit was made on no game of
+(a limit far past the speed's own, teams of unequal size) still read closer
+on every measure by the fit made again. The wait behind a seat's soonest
+road, where two victory types are needed, is chosen again with the fit: 25
+turns, where it was 20 (the end of those games 21.41 turns out with 20 and
+21.36 with 25).
+
+The tables earlier in this section are of the fit as it was made on 6,369
+games. Made again, every group in them is held to the rule again and is
+carried as far as it was: each setting alone, every count at once at the
+stock table and at other tables.
+
+**A build against its record.** A build of this change played 36 fresh
+games of every kind of setup: a limit one, two and three tenths short set
+alone (the fit of the engine's own games), four tenths short (the
+forecaster), a shorter limit with a later start, a larger map and teams (the
+fit that reads the setup), with two victory types needed (the forecaster:
+the pair kept apart), and at four majors at King and eight at Standard
+speed. It shows 22,439 fitted clocks, each the record's arithmetic on the
+build's own readings to 0.005 of a turn, and 2,815 of the forecaster's where
+the record keeps it; none wrong. The 382 recorded games of Civilization VI
+replayed through the same build show what they did before: 59,418 fitted
+clocks to 0.005 of a turn, none wrong.
+
+**Recorded games of Civilization VI with a turn limit of their own.**
+Twenty-one of the recorded games have one. Fifteen were cut at turn 120 of
+250: all fifteen ended on the limit, by Score, and the forecaster's clock
+and the mirror's fit both read them one turn off. The other six are at four
+tables, one or two games each (a limit of 248 or 249, and two of 650): too
+few to hold any fit to, and a mirrored game with a setup of its own keeps
+the forecaster.
 
 ### Domination and Score
 
@@ -1092,11 +1316,20 @@ games' spread allows for chance.
 - **The fit published under the Mercy Rule and for a game of teams.**
 - **A third fit, with the setup among its readings, for a setup of the
   player's own:** a start in any era, teams, two victory types needed (each
-  road behind a seat's soonest waiting 20 turns), a map one size smaller or
-  up to two larger, a turn limit past the speed's own, any of them at once up
-  to all five, at every table the fit of the engine's own games is published
-  at. It was made again once games of several at once at other tables showed
-  the first one reading them no closer than the forecaster.
+  road behind a seat's soonest waiting 25 turns), a map one size smaller or
+  up to two larger, a turn limit past the speed's own or up to three tenths
+  short of it, any of them at once up to all five, at every table the fit of
+  the engine's own games is published at. It was made again once games of
+  several at once at other tables showed the first one reading them no closer
+  than the forecaster, and again with games of a shorter turn limit.
+- **A turn limit up to three tenths short of the speed's own is read by the
+  fits**: alone by the fit of the engine's own games (the seat that wins
+  9 to 19 turns closer on 240 games), with other things set by the fit that
+  reads the setup. Four tenths short and more a game ends on its limit and
+  keeps the forecaster, which is a turn or two off.
+- **Two things that read no closer together are kept apart**, whatever each
+  does alone: a shorter turn limit with two victory types needed, 38 of 45
+  games of which ended on the limit.
 - **A longer turn limit and teams stay carried at any value.** Games with a
   limit up to four times the speed's own, and with teams of unequal size,
   which the fit was made on none of, read closer by it on every measure.
@@ -1105,14 +1338,25 @@ games' spread allows for chance.
   mirror's fit is published at: 250 readings of a seat that went on to win
   that had no clock are 7.9 turns out, and the table's soonest clock is 0.3
   to 1.3 turns closer on 90 games.
+- **A live rival not met has a Science clock**, read from the turn and the
+  table (`science_unmet`), at the tables the mirror's fit is published at:
+  the seat that wins has a clock on 93% of its readings where it had one on
+  64%, and the table's soonest clock is 0.2 to 1.1 turns closer on 90
+  games, 2.0 in the first fifty turns. Regimes that fill a road in are judged
+  in order, each with the earlier ones in place.
+- **An interval over few games is drawn more often, and mirrored games are
+  read in the order of their names.** A verdict that hangs on the sign of an
+  interval's end (the lent Prince table's) turned with the order its games
+  were replayed in, on 2,000 draws; it does not on 180,000.
 - **A road is held against the forecaster on its own** before a fit's sizes
   are judged, so that a road newly eligible and badly fitted is left alone
   and does not take the fit's tables with it. Mirrored Religion reached
   twenty wins and was left this way.
 - **Kept on the forecaster, measured:** mirrored Culture and Religion at
-  Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a shorter
-  turn limit and three or more victory types needed (both end on the turn
-  limit, where the forecaster is a turn off), Domination, Score.
+  Deity, mirrored duels, Immortal and Emperor mirrors (12 games), a turn
+  limit four tenths or more short of the speed's own and three or more
+  victory types needed (both end on the turn limit, where the forecaster is
+  a turn off), Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
 - **An early clock is not drawn toward the table's usual end.** In the
   first fifty turns the fit's soonest clock reads no closer than the turn a
@@ -1134,16 +1378,20 @@ Open, and why:
   tenths on twenty, and did not on twenty-one. Through its lines it clears
   zero by eight tenths: still thin, and five games for a line is a
   judgement too. Each refit holds the table to the rule again: on twenty-two
-  games it clears zero by three tenths (18.3 against 24.9 for the seat that
-  wins, 14.5 against 28.4 for the soonest clock).
+  games it clears zero by 0.09 of a turn (18.3 against 24.9 for the seat
+  that wins, 14.5 against 28.4 for the soonest clock), the end of the
+  interval now drawn often enough to be read to a few hundredths.
 - Mirrored Culture has six recorded wins. Mirrored Religion has twenty,
   fourteen of them the mirror's own seat at Prince; fitted on them it reads a
   Religious winner four times further out than the forecaster and is left to
   it. Both wait for wins by the game's own rivals.
-- A rival not met has no clock on any road but Diplomacy: nothing of it is
-  reported.
-- A setup of the player's own on a mirrored game keeps the forecaster: none
-  was recorded.
+- A rival not met has a clock on Diplomacy and on Science alone, and its
+  Science clock is the table's, the same for every rival not met: nothing
+  of it is reported. With it one in five of the Science clocks of seats that
+  did not win has run out by the end of the game, where one in seven had.
+- A setup of the player's own on a mirrored game keeps the forecaster: the
+  only ones recorded are turn limits, fifteen games that ended on a limit of
+  120 (a turn off by either clock) and six at four tables.
 
 ## The games
 
@@ -1157,6 +1405,10 @@ Open, and why:
   board to read, 21 of those with a turn limit of their own): the mirror's
   fit is made again on the 170, two more than before (`civvis-20261224T024734Z`
   at Prince and `civvis-20261224T030320Z` at Deity).
+- For the rival not met: all 414 kept games replayed by `odds_export --replay`
+  of this change (406 replay; 191 of them have a board to read, the same 191
+  as before: the 24 kept since are games none of our seats sat in). The
+  build's check on seeds 20270105000000 to 20270105000301.
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
   stock table), 20261227100000 to 20261227106023 (other tables) and
   20261228100000 to 20261228107039 (several at once).
@@ -1176,6 +1428,10 @@ Open, and why:
   20261231600000 to 20261231603504, and the build's check of the fit made
   again on 20261231700000 to 20261231701102.
   Values the fit has no game of: 20261231800000 to 20261231808044.
+- A turn limit cut short: seeds 20270101900000 to 20270101905019 (nothing
+  else set), 20270102900000 to 20270102906044 (other things set as well, and
+  limits of 190 and 160); the build's check on 20270103000000 to
+  20270103001701.
 - Early in a game: the draw chosen on the stock games of seeds
   20261224900000 to 20261224900199 and 20261225900000 to 20261225900299;
   judged on the other tables of those days (20261224950000 to 20261224953903,

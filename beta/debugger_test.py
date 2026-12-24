@@ -3189,7 +3189,7 @@ def travel_said(bar: Bar):
         " return {words: words.textContent,"
         " inside: at.top >= rail.top - 4 && at.bottom <= rail.bottom + 4 && at.left >= rail.left && at.right <= rail.right,"
         " clear: marker.width === 0 || at.left > marker.right || at.right < marker.left,"
-        " size: parseFloat(style.fontSize), calling: style.animationName,"
+        " size: parseFloat(style.fontSize), calling: getComputedStyle(words, '::before').animationName,"
         " under: document.elementFromPoint(at.left + at.width / 2, at.top + at.height / 2 - 4).id}; })()")
 
 

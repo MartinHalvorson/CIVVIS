@@ -977,6 +977,18 @@ class Drawn(unittest.TestCase):
                 under = [*drawn["dots"], *drawn["staffs"], *(other for key, other in names.items() if key != name)]
                 self.assertEqual([other for other in under if box[0] < other[2] - 1 and other[0] + 1 < box[2] and box[1] + 2 < other[3] and other[1] < box[3] - 2], [], (width, name, box))
 
+    def test_rules_nobody_has_sorted_are_never_the_first_kind(self):
+        """2026-12-24: "Other", two rules about one wonder, stood over every
+        subject on "What kind of rule wins games"."""
+        rows = [[*row[:2], 2.0, *row[3:]] if row[6] < 0 else row for row in self.record["genes"]["rows"]]
+        page = self.stage / "unsorted.html"
+        page.write_text(interpretability_page.fill(PAGE, {**self.record, "genes": {**self.record["genes"], "rows": rows}}), encoding="utf-8")
+        self.opened(1440, page.as_uri())
+        self.assertEqual(json.loads(self.read("JSON.stringify([...document.querySelectorAll('.int-subject')].map((row) => [row.querySelector('.int-subject-name').textContent, row.querySelector('b').textContent.slice(0, 5)]))")),
+                         [["Settling3 rules", "+1.10"], ["War and army180 rules", "0.00\u00b1"], ["Other20 rules", "+2.00"]])
+        # Told in words: no test's letter, no "regime".
+        self.assertNotRegex(PAGE, r"P\((helps|hurts)\)|Regime")
+
     def test_a_subject_is_the_average_of_its_rules_on_its_range(self):
         for width in (1440, 390):
             self.opened(width)

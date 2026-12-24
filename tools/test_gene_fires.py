@@ -109,8 +109,57 @@ class WhatCountsAsFiring(unittest.TestCase):
         self.assertEqual(flat, [])
 
     def test_the_committed_screens_prove_a_gene_the_ledger_measured(self):
-        fired, _ = gene_fires.firing_evidence()
+        fired, _ = gene_fires.firing_evidence({"escort-unstick"})
         self.assertIn("escort-unstick", fired)
+
+    def test_a_reading_ends_when_every_tag_it_was_asked_for_is_proven(self):
+        """The newest batch, then what is not a batch, then the older ones:
+        `read` is every file opened, and the verdict is the full reading's."""
+        batch = "2026-12-{0}-standard-continuous-60000-total-seats-202612{0}T040214Z-7dd9.json".format
+        with TemporaryDirectory() as tmp:
+            screens = Path(tmp)
+            for name, rows in ((batch(22), [_row("old", win_se_pp=0.7), _row("flat")]),
+                               (batch(24), [_row("new", win_se_pp=0.7)]),
+                               (batch(23), [_row("new", win_se_pp=0.7), _row("old", win_se_pp=0.7)]),
+                               ("another.json", [_row("else", win_se_pp=0.7)]),
+                               ("probed.json", [_row("probed", win_se_pp=0.7)])):
+                (screens / name).write_text(json.dumps(_screen(rows)), encoding="utf-8")
+            with mock.patch.object(gene_fires, "SCREENS", screens), \
+                    mock.patch.object(gene_fires, "_screen_evidence", wraps=gene_fires._screen_evidence) as asked:
+                def read(wanted):
+                    asked.reset_mock()
+                    fired, _ = gene_fires.firing_evidence(wanted)
+                    return set(fired) & (wanted or set(fired)), [call.args[0].name for call in asked.call_args_list]
+
+                self.assertEqual(read({"new"}), ({"new"}, [batch(24)]))
+                self.assertEqual(read({"new", "probed"}), ({"new", "probed"}, [batch(24), "probed.json"]))
+                self.assertEqual(read({"old"}), ({"old"}, [batch(24), "another.json", "probed.json", batch(23)]))
+                # What nothing proves is known after the last file and not before.
+                self.assertEqual(read({"new", "flat"}), ({"new"}, [batch(24), "another.json", "probed.json", batch(23), batch(22)]))
+                self.assertEqual(len(read(None)[1]), 5)
+
+    def test_a_tag_is_not_called_unproven_while_a_screen_is_left_out(self):
+        """In a sparse checkout the screens on disk are not all there are."""
+        with TemporaryDirectory() as tmp:
+            screens = Path(tmp)
+            (screens / "here.json").write_text(json.dumps(_screen([_row("here", win_se_pp=0.7)])), encoding="utf-8")
+
+            def bring():
+                (screens / "absent.json").write_text(json.dumps(_screen([_row("absent", win_se_pp=0.7)])), encoding="utf-8")
+                return True
+            with mock.patch.object(gene_fires, "SCREENS", screens), \
+                    mock.patch.object(gene_fires, "_bring_the_rest", side_effect=bring) as brought:
+                gene_fires.firing_evidence({"here"})
+                brought.assert_not_called()
+                fired, _ = gene_fires.firing_evidence({"here", "absent"})
+                self.assertEqual(fired, {"here": ["here.json"], "absent": ["absent.json"]})
+
+    def test_the_ratchet_reads_no_further_than_its_verdict(self):
+        """The newest batch proves nearly every gene, and the ratchet read
+        nine hundred more files."""
+        with mock.patch.object(gene_fires, "survey", wraps=gene_fires.survey) as asked:
+            the_ratchet_run("--max", "0")
+        asked.assert_called_once_with(whole=False)
 
     def test_a_screen_is_read_once_and_again_only_when_it_changes(self):
         """The committed screens are hundreds of megabytes and several tests
@@ -193,7 +242,7 @@ class CapturedActionPairs(unittest.TestCase):
         return {"complete": True, "reads": [{"complete": True, "bytes": 123,
                 "sha256": "a" * 64, "arms": [off, on]}]}
 
-    def evidence(self, record, artifact_change=None, corrupt=False, then=()):
+    def evidence(self, record, artifact_change=None, corrupt=False, then=(), before_reading=None):
         """What the screens say of `record`, and of the records `then` that
         the same screen names after it."""
         with TemporaryDirectory() as tmp:
@@ -218,12 +267,34 @@ class CapturedActionPairs(unittest.TestCase):
             if corrupt:
                 archive.write_bytes(archive.read_bytes() + b"changed")
             with mock.patch.object(gene_fires, "ROOT", root), mock.patch.object(gene_fires, "SCREENS", screens):
+                if before_reading:
+                    before_reading(artifact)
                 return gene_fires.firing_evidence()
 
     def test_raw_changed_order_proves_recorded_activation(self):
         fired, flat = self.evidence(self.record())
         self.assertIn("new", fired)
         self.assertEqual(flat, [])
+
+    def test_an_archive_the_checkout_left_out_is_brought_and_a_missing_one_is_not(self):
+        """`collaboration-policy` and `repository-ratchets` check out without
+        the archives (`tools/checkout_reports.py`)."""
+        held = {}
+
+        def take_away(artifact):
+            path = gene_fires.ROOT / artifact["archive"]["path"]
+            held[path.name] = path.read_bytes()
+            path.unlink()
+
+        def evidence(left_out):
+            with mock.patch.object(gene_fires.checkout_reports, "left_out", side_effect=lambda root, *folders: left_out if folders else []), \
+                    mock.patch.object(gene_fires.checkout_reports, "bring",
+                                      side_effect=lambda root, paths: [(root / path).write_bytes(held[path]) for path in paths]):
+                return self.evidence(self.record(), before_reading=take_away)
+
+        self.assertIn("new", evidence(["raw.tar.xz"])[0])
+        with self.assertRaises(SystemExit):
+            evidence([])
 
     def test_identical_orders_or_only_journal_changes_do_not_prove_activation(self):
         record = self.record()
@@ -469,14 +540,14 @@ class Waivers(unittest.TestCase):
     def test_a_waiver_goes_stale_when_its_gene_is_proven(self):
         with mock.patch.object(gene_fires, "waivers",
                                lambda: {"escort-unstick": "x" * 60}):
-            found = gene_fires.survey()
+            found = gene_fires.survey(whole=False)
         self.assertEqual([tag for tag, _ in found["stale_waivers"]],
                          ["escort-unstick"])
 
     def test_a_waiver_for_a_departed_gene_goes_stale(self):
         with mock.patch.object(gene_fires, "waivers",
                                lambda: {"a-gene-that-left": "x" * 60}):
-            found = gene_fires.survey()
+            found = gene_fires.survey(whole=False)
         self.assertEqual([tag for tag, _ in found["stale_waivers"]],
                          ["a-gene-that-left"])
 
@@ -588,14 +659,14 @@ class TheRatchet(unittest.TestCase):
     def test_an_unproven_gene_fails_the_ratchet(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
-                    gene_fires, "firing_evidence", lambda: ({}, [])):
+                    gene_fires, "firing_evidence", lambda wanted=None: ({}, [])):
                 with mock.patch("sys.argv", ["gene_fires.py", "--max", "0"]):
                     self.assertEqual(gene_fires.main(), 1)
 
     def test_the_report_without_a_ratchet_never_fails(self):
         with mock.patch.object(gene_fires, "waivers", dict):
             with mock.patch.object(
-                    gene_fires, "firing_evidence", lambda: ({}, [])):
+                    gene_fires, "firing_evidence", lambda wanted=None: ({}, [])):
                 with mock.patch("sys.argv", ["gene_fires.py"]):
                     self.assertEqual(gene_fires.main(), 0)
 

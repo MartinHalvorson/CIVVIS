@@ -115,7 +115,7 @@ impl AdvancedAi {
     /// the rest of its Movement on arrival.
     ///
     /// The step used to look free: the unit walked and spread from the new
-    /// tile. Civilization VI leaves it no Movement there. Over 28 live Deity
+    /// tile. Civilization VI leaves it no Movement there. Over 28 live
     /// games (December 23 and 24, 2026) 77 Spreads were lost that way, and in
     /// 21 of them the tile the unit had just left was already in reach.
     /// The last charge is left to the rules that keep it.

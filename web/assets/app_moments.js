@@ -19,6 +19,20 @@ const SOUND_PREFERENCE_KEY = "civvis-sound-v1";
 let soundEnabled = true;
 try { soundEnabled = localStorage.getItem(SOUND_PREFERENCE_KEY) !== "off"; } catch (_) {}
 let audioCtx = null, audioOut = null;
+// An open device runs a thread hundreds of times a second whether or not
+// anything sounds, so it is closed a little after the last sound.
+const SOUND_REST_MS = 8000;
+const SOUND_LATE_MS = 400;
+let soundAt = 0, soundResting = 0;
+function soundRest() {
+  soundResting = 0;
+  const left = soundAt + SOUND_REST_MS - performance.now();
+  if (left > 0) soundResting = setTimeout(soundRest, left);
+  else if (audioCtx.state === "running") {
+    // A sound asked for while it closes has it open again.
+    audioCtx.suspend().then(() => { if (soundAt + SOUND_REST_MS > performance.now()) audioReady(); }, () => {});
+  }
+}
 function audioReady() {
   if (!soundEnabled) return null;
   const Context = window.AudioContext || window.webkitAudioContext;
@@ -29,6 +43,8 @@ function audioReady() {
     audioOut.gain.value = .5;
     audioOut.connect(audioCtx.destination);
   }
+  soundAt = performance.now();
+  if (!soundResting) soundResting = setTimeout(soundRest, SOUND_REST_MS);
   if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
   return audioCtx.state === "running" ? audioCtx : null;
 }
@@ -85,8 +101,14 @@ const GAME_SOUNDS = {
   war: () => { thud(); thud({at: .24}); sfxTone(98, {dur: .7, gain: .1, type: "sawtooth", to: 73}); },
   contact: () => arpeggio([294, 440, 392], .16, {dur: .5, gain: .06, type: "triangle"}),
 };
+// A closed device takes a moment to open, and the sound waits for it: not for
+// long, since a browser may hold it closed until the next press.
 function playSound(name) {
-  try { GAME_SOUNDS[name]?.(); } catch (_) {}
+  const sound = GAME_SOUNDS[name], play = () => { try { sound(); } catch (_) {} };
+  if (!sound || !soundEnabled) return;
+  try { if (audioReady() || !audioCtx) return play(); } catch (_) { return; }
+  const asked = performance.now();
+  audioCtx.resume().then(() => { if (soundEnabled && performance.now() - asked < SOUND_LATE_MS) play(); }, () => {});
 }
 function setSoundEnabled(on) {
   soundEnabled = on;
@@ -101,9 +123,15 @@ function toggleSound() {
 const soundButtonLabel = () => soundEnabled ? "Mute sound" : "Turn sound on";
 // A click on any control in a game ticks. The canvas stays quiet: selecting
 // tiles is not worth a sound, and it would never stop.
+const SOUND_CONTROLS = "button, summary, [role=button]";
 document.addEventListener("click", event => {
   if (!state || SPEC) return;
-  if (event.target.closest?.("button, summary, [role=button]")) playSound("click");
+  if (event.target.closest?.(SOUND_CONTROLS)) playSound("click");
+}, true);
+// The press opens a closed device, so it is open by the time the click ticks.
+document.addEventListener("pointerdown", event => {
+  if (!state || SPEC || !audioCtx || audioCtx.state !== "suspended") return;
+  if (event.target.closest?.(SOUND_CONTROLS)) try { audioReady(); } catch (_) {}
 }, true);
 
 // ---------------------------------------------------------------- moments

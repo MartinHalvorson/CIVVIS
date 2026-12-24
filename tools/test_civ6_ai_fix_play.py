@@ -44,6 +44,10 @@ class RulesOfARuleset(unittest.TestCase):
         self.write("DLC/Pack/Pack.modinfo", manifest(
             "<File>Pack.sql</File>", CRITERIA.format("Expansion2"), 'criteria="core"'))
         self.write("DLC/Pack/Pack.sql", "INSERT INTO Things VALUES('PACK','NEW',1,0);")
+        self.write("DLC/Mode/Mode.modinfo", manifest("<File>Mode.sql</File>", """<ActionCriteria><Criteria id="on">
+            <ConfigurationValueMatches><Group>Game</Group><ConfigurationId>GAMEMODE_HEROES</ConfigurationId><Value>1</Value>
+            </ConfigurationValueMatches></Criteria></ActionCriteria>""", 'criteria="on"'))
+        self.write("DLC/Mode/Mode.sql", "INSERT INTO Things VALUES('HERO','NEW',9,0);")
         self.write("DLC/SomeScenario/S.modinfo", manifest("<File>S.sql</File>"))
         self.write("DLC/SomeScenario/S.sql", "DELETE FROM Things;")
         self.write("Ours.modinfo", manifest("<File>Ours.sql</File>"), self.content)
@@ -54,14 +58,19 @@ class RulesOfARuleset(unittest.TestCase):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text, encoding="utf-8")
 
-    def things(self, ruleset: str, dlc: bool = True) -> dict:
-        found = play.rules(self.assets, ruleset, self.content, dlc)
+    def things(self, ruleset: str, dlc: bool = True, modes: tuple = ()) -> dict:
+        found = play.rules(self.assets, ruleset, self.content, dlc, modes)
         return {row["ThingType"]: row["Cost"] for row in found.db.execute("SELECT * FROM Things")}
 
     def test_each_ruleset_gets_its_own_files_in_order(self) -> None:
         self.assertEqual(self.things("RULESET_STANDARD"), {"A": 5, "B": 6, "C": 7, "OURS": 2})
         self.assertEqual(self.things("RULESET_EXPANSION_2"), {"A": 5, "B": 60, "C": 70, "PACK": 1, "OURS": 2})
         self.assertEqual(self.things("RULESET_EXPANSION_2", dlc=False), {"A": 5, "B": 60, "C": 70, "OURS": 2})
+
+    def test_a_game_mode_brings_its_files(self) -> None:
+        self.assertEqual(self.things("RULESET_STANDARD", modes=("GAMEMODE_HEROES",)),
+                         {"A": 5, "B": 6, "C": 7, "HERO": 9, "OURS": 2})
+        self.assertNotIn("HERO", self.things("RULESET_STANDARD", modes=("GAMEMODE_APOCALYPSE",)))
 
     def test_a_deleted_row_takes_what_hangs_from_it(self) -> None:
         self.write("DLC/Expansion2/x.XML", '<GameInfo><Eras><Delete EraType="OLD"/></Eras></GameInfo>')
@@ -79,7 +88,8 @@ class RulesOfARuleset(unittest.TestCase):
 
 
 class Outcome(unittest.TestCase):
-    JOB = {"ruleset": "RULESET_STANDARD", "lineup": "jack", "seats": [("L", "CIVILIZATION_ROME")], "seed": 4}
+    JOB = {"ruleset": "RULESET_STANDARD", "lineup": "jack", "seats": [("L", "CIVILIZATION_ROME")], "seed": 4,
+           "modes": ("GAMEMODE_HEROES",)}
 
     def outcome(self, *results: dict) -> dict:
         class Pool:
@@ -96,7 +106,7 @@ class Outcome(unittest.TestCase):
         every = {order: 1 for order in play.ORDERS}
         fine = {"counts": every, "problems": []}
         self.assertEqual(self.outcome(fine, fine)["orders"], {order: 2 for order in play.ORDERS})
-        with self.assertRaisesRegex(ValueError, r"2x no such name \(first: RULESET_STANDARD, jack, .*seed 4, turn 7\)"):
+        with self.assertRaisesRegex(ValueError, r"2x no such name \(first: RULESET_STANDARD GAMEMODE_HEROES, jack, .*seed 4, turn 7\)"):
             self.outcome(fine, {"counts": every, "problems": ["7 no such name"]}, {"counts": {}, "problems": ["9 no such name"]})
         with self.assertRaisesRegex(ValueError, "proves nothing: war$"):
             self.outcome({"counts": {**every, "war": 0}, "problems": []})
@@ -114,11 +124,15 @@ class WholeGames(unittest.TestCase):
     def test_the_build_plays_and_a_fault_in_it_shows(self) -> None:
         some = play.games
         with tempfile.TemporaryDirectory() as stage, \
-                patch.object(play, "games", lambda *given: some(*given)[::25]):
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
             content = workshop.build_item(Path(stage) / "content")
             self.assertGreater(play.play(content)["orders"]["build"], 1000)
             for name, right, wrong in (
                     ("CivvisReport.lua", "culture:RequestChangeGovernment(best.Hash)", "culture:RequestChangeGovernment(best.Index)"),
+                    # Work the game's own AI has begun, and a religion that exists.
+                    ("CivvisReport.lua", "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return true end",
+                     "if row.IsWonder or (row.OuterDefenseHitPoints or 0) > 0 then return absent.here end"),
+                    ("CivvisRivals.lua", 'if not s.founded then return "TEMPLE" end', "if not s.founded then return absent.here end"),
                     ("CivvisRivals.lua", "techs:SetResearchingTech(order)", "techs:SetResearchingTech(order + 1)")):
                 text = (content / name).read_text(encoding="utf-8")
                 self.assertEqual(text.count(right), 1)
@@ -126,6 +140,61 @@ class WholeGames(unittest.TestCase):
                 with self.assertRaisesRegex(ValueError, "faults in"):
                     play.play(content)
                 (content / name).write_text(text, encoding="utf-8")
+
+    def test_the_mod_plays_where_it_should_and_nowhere_else(self) -> None:
+        every = play.games
+
+        def some(*given, **more):
+            jobs = every(*given, **more)
+            return jobs[::50] + jobs[-33:]
+
+        with tempfile.TemporaryDirectory() as stage, patch.object(play, "games", some):
+            content = workshop.build_item(Path(stage) / "content")
+            self.assertGreater(play.play(content)["orders"]["quiet"], 1000)
+            for right, wrong, fault in (
+                    (' and lineup ~= "firaxis"\n', "\n", "original AI got an order.*, firaxis,"),
+                    ("local localGame = isLocalGame()\n", "local localGame = true\n", "original AI got a strategy"),
+                    ("local localGame = isLocalGame()\n", "local localGame = not GameConfiguration.IsAnyMultiplayer()\n",
+                     "CIVVIS rival got no strategy"),
+                    # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
+                    ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
+                     "the game stopped: .*IsHotseat"),
+                    ("    return split[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
+                for name, text in kept.items():
+                    self.assertEqual(text.count(right), 1)
+                    (content / name).write_text(text.replace(right, wrong), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, fault):
+                    play.play(content)
+                for name, text in kept.items():
+                    (content / name).write_text(text, encoding="utf-8")
+
+    def test_the_first_turns_of_the_build_count_beside_older_saves(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            script = new / "CivvisRivals.lua"
+            text = script.read_text(encoding="utf-8")
+            start = "local function directResearch(player, choice, enabled, mode)\n"
+            self.assertEqual(text.count(start), 1)
+            script.write_text(text.replace(start, start + 'assert(Game.GetCurrentGameTurn() > 1, "the first turn")\n'),
+                              encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "the first turn"):
+                play.play(new, before=old)
+
+    def test_a_save_that_loses_its_strategy_shows(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[1::20]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            self.assertGreater(play.play(new, before=old)["orders"]["reload"], 10)
+            script = new / "CivvisRivals.lua"
+            text = script.read_text(encoding="utf-8")
+            self.assertEqual(text.count('"CivvisRivalsMemory1"'), 1)
+            script.write_text(text.replace('"CivvisRivalsMemory1"', '"CivvisRivalsMemory2"'), encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "changed the opening"):
+                play.play(new, before=old)
 
 
 if __name__ == "__main__":

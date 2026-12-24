@@ -310,7 +310,7 @@ class ShipResumeTests(unittest.TestCase):
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
                  keepable=None, merge_main=False, changed="", poll_seconds=20,
-                 failed_before=False):
+                 failed_before=False, layout=()):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -364,6 +364,7 @@ class ShipResumeTests(unittest.TestCase):
                              [ready] * 4 + [merged] if gate_state == "pending" else None),
                 return_value=ready),
             "merge_current_main": mock.Mock(return_value=False),
+            "layout_errors": mock.Mock(return_value=layout),
             "wait_for_pr_head": mock.Mock(
                 side_effect=([ready] if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
@@ -425,6 +426,13 @@ class ShipResumeTests(unittest.TestCase):
         self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
         calls["merge_current_main"].assert_not_called()
         calls["wait_for_pr_head"].assert_not_called()
+
+    def test_lines_rustfmt_would_change_stop_ship_before_anything_is_sent(self):
+        calls = self.run_ship(draft=True, layout=["rust-quality would refuse the layout"],
+                              expected_error="rust-quality would refuse the layout")
+        self.assertEqual(calls["elapsed"], 0)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
 
     def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
         """Not marked ready, not pushed, not merged with `main`: the check
@@ -3458,6 +3466,41 @@ class ACloneWhoseHistoryWasCut(unittest.TestCase):
                 self.assertEqual(Path(walk.call_args.kwargs["env"]["GIT_SHALLOW_FILE"]).name, "shallow")
             self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
 
+    def test_a_walk_of_the_files_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        run = subprocess.run
+        for answer in (subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal"),
+                       subprocess.TimeoutExpired("git", 1)):
+            def only_the_files(command, answer=answer, **options):
+                if "--objects" not in command:
+                    return run(command, **options)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with self.subTest(answer=answer), \
+                    patch.object(collab.subprocess, "run", side_effect=only_the_files) as ran:
+                self.assertEqual(self.mend(), (0, ""))
+                self.assertEqual(sum("--objects" in call.args[0] for call in ran.call_args_list), 1)
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_an_entry_that_is_not_mains_costs_no_walk_of_the_files(self):
+        """The `ledger` branch is fetched one commit deep, so its entry is in a
+        clone that reads it. Each `start` and `ship` listed every file in
+        `main`'s history for it, which ran for two minutes, to its limit, in a
+        clone that fetches files only when it needs them (2026-12-24)."""
+        self.git(self.server, "checkout", "-q", "--orphan", "ledger")
+        self.git(self.server, "commit", "-q", "-m", "ledger: a game")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/ledger:refs/remotes/origin/ledger")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(before.split(), [self.git(self.server, "rev-parse", "ledger")])
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        walks = [call.args[0][3:] for call in ran.call_args_list if "rev-list" in call.args[0]]
+        self.assertEqual(walks, [["rev-list", "origin/main"]])
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
     def test_a_whole_clone_is_not_walked_at_all(self):
         with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
             self.assertEqual(self.mend(), (0, ""))
@@ -3933,26 +3976,33 @@ class AProgramThisMachineLacksTests(unittest.TestCase):
         )
 
 
-class MergeTypeCheckTests(unittest.TestCase):
-    """`ship` type-checks a merged `main` only when the task can reach Rust.
+class LayoutBeforeThePushTests(unittest.TestCase):
+    """`ship` passes on what the gate's own tool says about layout."""
 
-    A task that changes only documentation or tooling leaves the merged tree
-    compiling exactly what `main` compiles, and `cargo check` in a worktree
-    that never built the crate is minutes and a gigabyte to confirm it.
-    """
+    def test_the_tools_advice_is_an_error_and_its_silence_is_none(self):
+        import rust_quality
 
-    def merge(self, changed, *, listing_fails=False, advanced=True, cargo="/usr/local/bin/cargo"):
+        for advice, errors in (("run `rustfmt`", ["run `rustfmt`"]), ("", [])):
+            with mock.patch.object(rust_quality, "layout_advice", return_value=advice) as asked:
+                self.assertEqual(collab.layout_errors(Path("/repo")), errors)
+            asked.assert_called_once_with(Path("/repo"))
+
+    def test_without_the_tool_there_is_nothing_to_ask(self):
+        with mock.patch.dict(sys.modules, {"rust_quality": None}):
+            self.assertEqual(collab.layout_errors(Path("/repo")), [])
+
+
+class MergeCurrentMainTests(unittest.TestCase):
+    """`ship` merges `main` and compiles nothing: the gate does, at once."""
+
+    def merge(self, *, advanced=True):
         import contextlib
         import io
 
         ran = []
 
         def run_result(args, **kwargs):
-            ran.append((tuple(args), kwargs))
-            if "--name-only" in args:
-                return subprocess.CompletedProcess(
-                    args, 1 if listing_fails else 0,
-                    "".join(path + "\0" for path in changed), "")
+            ran.append(tuple(args))
             return subprocess.CompletedProcess(args, 0, "", "")
 
         with mock.patch.multiple(
@@ -3961,107 +4011,25 @@ class MergeTypeCheckTests(unittest.TestCase):
             ref_contains=mock.Mock(return_value=not advanced),
             git=mock.Mock(return_value=""),
             run=mock.Mock(side_effect=run_result),
-        ), mock.patch.object(
-            collab.shutil, "which", side_effect=lambda program: cargo if program == "cargo" else None
-        ), contextlib.redirect_stdout(io.StringIO()) as said:
-            merged = collab.merge_current_main(Path("/repo"))
-        checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
-        return merged, checks, ran, said.getvalue()
+        ), contextlib.redirect_stdout(io.StringIO()):
+            return collab.merge_current_main(Path("/repo")), ran
 
-    def test_a_machine_without_cargo_merges_says_so_and_goes_on(self):
-        merged, checks, ran, said = self.merge(["src/game.rs"], cargo=None)
+    def test_it_merges_and_runs_nothing_else(self):
+        merged, ran = self.merge()
         self.assertTrue(merged)
-        self.assertEqual(checks, [])
-        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
-                      [args for args, _ in ran])
-        self.assertIn("no `cargo` on this shell's PATH", said)
-        self.assertNotIn("type-checking", said)
-
-    def test_with_cargo_it_says_it_is_type_checking(self):
-        _, checks, _, said = self.merge(["src/game.rs"])
-        self.assertEqual(len(checks), 1)
-        self.assertEqual(said.splitlines()[-1], "type-checking the merged result")
-
-    def test_a_task_that_cannot_reach_rust_does_not_look_for_cargo(self):
-        _, checks, _, said = self.merge(["docs/ROADMAP.md"], cargo=None)
-        self.assertEqual(checks, [])
-        self.assertIn("no type-check needed", said)
-        self.assertNotIn("PATH", said)
-
-    def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
-        merged, checks, ran, said = self.merge(
-            ["docs/ROADMAP.md", "tools/live_status.py", "README.md"])
-        self.assertTrue(merged)
-        self.assertEqual(checks, [])
-        # It still merged, and it says why it did not build.
-        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
-                      [args for args, _ in ran])
-        self.assertIn("no type-check needed", said)
-
-    def test_a_task_that_can_reach_rust_is_type_checked(self):
-        for changed in (
-            ["src/game.rs"],
-            ["docs/ROADMAP.md", "Cargo.lock"],
-            # Embedded into the binary, so not Rust source and still an input.
-            ["web/assets/app.js"],
-            ["data/units.json"],
-            [".github/workflows/tests.yml"],
-        ):
-            with self.subTest(changed=changed):
-                merged, checks, _, _ = self.merge(changed)
-                self.assertTrue(merged)
-                self.assertEqual(len(checks), 1)
-                self.assertEqual(checks[0]["cwd"], Path("/repo"))
-
-    def test_an_unreadable_or_empty_change_list_is_type_checked(self):
-        for kwargs in ({"changed": []}, {"changed": ["docs/a.md"], "listing_fails": True}):
-            with self.subTest(**kwargs):
-                _, checks, _, _ = self.merge(**kwargs)
-                self.assertEqual(len(checks), 1)
-
-    def test_a_missing_classifier_is_type_checked(self):
-        with mock.patch.dict(sys.modules, {"ci_scope": None}):
-            _, checks, _, _ = self.merge(["docs/a.md"])
-        self.assertEqual(len(checks), 1)
+        self.assertEqual(ran, [("git", "-C", "/repo", "merge", "--no-edit", "origin/main")])
 
     def test_a_branch_that_already_holds_main_does_nothing(self):
-        merged, checks, ran, _ = self.merge(["src/game.rs"], advanced=False)
-        self.assertFalse(merged)
-        self.assertEqual((checks, ran), ([], []))
+        self.assertEqual(self.merge(advanced=False), (False, []))
 
-    def test_the_change_list_is_the_one_the_hosted_gate_reads(self):
-        """Same trees, same flags and same classifier as `tests.yml`, read
-        from a real repository: a Rust file moved under `docs/` is still a
-        change to `src/`."""
-        import ci_scope
-
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory).resolve()
-
-            def git(*args):
-                subprocess.run(["git", "-C", str(repo), *args], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-            git("init", "-q", "-b", "main")
-            git("config", "user.name", "Fixture")
-            git("config", "user.email", "fixture@example.invalid")
-            (repo / "src").mkdir()
-            (repo / "docs").mkdir()
-            (repo / "src" / "old.rs").write_text("fn moved() {}\n" * 40)
-            (repo / "docs" / "a.md").write_text("a\n")
-            git("add", ".")
-            git("commit", "-q", "-m", "main")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-
-            (repo / "docs" / "a.md").write_text("b\n")
-            git("commit", "-q", "-am", "a document")
-            self.assertFalse(collab.task_changes_rust_inputs(repo))
-
-            git("mv", "src/old.rs", "docs/old.rs")
-            git("commit", "-q", "-m", "a Rust file leaves src/")
-            self.assertTrue(collab.task_changes_rust_inputs(repo))
-            self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
-            self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+    def test_the_gate_compiles_what_ship_no_longer_does(self):
+        """The job that answers in its place, and that it can stop a merge."""
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  rust-warnings:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        self.assertIn("cargo check --workspace --profile ci --locked --all-targets", job)
+        self.assertEqual(collab.FOLDED_CHECKS["rust-warnings"], "cargo-test")
+        self.assertIn("cargo-test", collab.REQUIRED_CHECKS)
 
 
 class DoomedChecksTests(unittest.TestCase):

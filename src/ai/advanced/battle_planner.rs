@@ -644,8 +644,8 @@ fn strike_reach_reading_into(
     stands.push((unit.pos, max_moves));
     let only_from_origin = !spec.is_melee_capable()
         && spec.has_ranged_attack()
-        && spec.siege
-        && g.promotion_effect(unit, crate::name!("attack_after_move")) <= 0.0;
+        && spec.sets_up()
+        && !g.siege_may_attack_after_moving(unit);
     if !only_from_origin {
         g.approach_arrivals_on_a_fresh_turn(uid, &mut stands);
     }
@@ -753,15 +753,14 @@ fn mark_strikes_from_stands_inner(
     let spec = &g.rules.units[unit.kind];
     let melee = spec.is_melee_capable();
     let ranged = spec.has_ranged_attack();
-    let siege = spec.siege;
+    let sets_up = spec.sets_up();
     let sea = spec.domain.as_deref() == Some("sea");
     let range = if ranged {
         g.unit_attack_range(uid).max(1)
     } else {
         0
     };
-    let after_move =
-        ranged && siege && g.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0;
+    let after_move = ranged && sets_up && g.siege_may_attack_after_moving(unit);
     let host_sight = mirrored_board(g, pid);
     let see_through_woods = ranged && !host_sight && g.unit_sees_through_woods(unit);
     let land_only_melee = !sea && unit.kind != "giant_death_robot";
@@ -852,7 +851,7 @@ fn mark_strikes_from_stands_inner(
                 }
             }
         }
-        if ranged && (!siege || allow_all_siege_stands || from == unit.pos || after_move) {
+        if ranged && (!sets_up || allow_all_siege_stands || from == unit.pos || after_move) {
             if range == 1 {
                 if let Some(fi) = from_idx {
                     let nbrs = match nbr_table {

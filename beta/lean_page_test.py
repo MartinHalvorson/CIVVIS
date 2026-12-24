@@ -150,7 +150,8 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
             'html.lean-fx #spin[aria-pressed="true"]:not(:disabled) #spin-globe::after,',
             index,
         )
-        self.assertIn("html.lean-fx .notice.blocking { animation: none; }", index)
+        self.assertIn("html.lean-fx .notice.blocking::before { animation: none; }", index)
+        self.assertIn("html.lean-fx .notice.blocking::after { display: none; }", index)
         self.assertIn("html.lean-fx .turn-gauge,", index)
         self.assertIn("html.lean-fx #playerhud .ribbon-stat { transition: none; }", index)
         self.assertIn("html.lean-fx body { text-rendering: optimizeSpeed; font-kerning: none; }", index)

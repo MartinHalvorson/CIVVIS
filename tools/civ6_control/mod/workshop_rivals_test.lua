@@ -35,6 +35,9 @@ local function constant(value) return function() return value end end
 local function group(items)
     return {Members=function() return ipairs(items) end}
 end
+-- Rich, and cities that make enough: workshop_focus_test.lua has the other cases.
+local treasury = {GetGoldBalance=constant(500), GetGoldYield=constant(50), GetTotalMaintenance=constant(20)}
+local citizens = {IsYieldFavored=constant(false), SetFavoredYield=function() error("no button needed") end}
 local function player(id, human, minor)
     local p = {id=id, properties={}, cities={}, units={}, districts={}, met={}, atWar={}, opinions={}, stats={}, tech={}, culture={}}
     p.GetID, p.IsHuman, p.IsMajor, p.IsAlive = constant(id), constant(human), constant(not minor), constant(true)
@@ -51,6 +54,7 @@ local function player(id, human, minor)
     function p:GetStats() return self.stats end
     function p:GetTechs() return self.tech end
     function p:GetCulture() return self.culture end
+    function p:GetTreasury() return treasury end
     return p
 end
 
@@ -63,10 +67,13 @@ local function world(mode, multiplayer, hotseat)
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
-    local gc = {IsAnyMultiplayer=constant(multiplayer), IsHotseat=constant(hotseat),
+    -- The gameplay context has the mode value. Only the UI has IsHotseat.
+    h.hotseat = hotseat
+    local gc = {IsAnyMultiplayer=constant(multiplayer),
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
         if key == "CIVVIS_LINEUP" then return h.mode end
+        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
         if key == "GAME_HANDICAP" then return h.difficulty end
         return 0
@@ -97,7 +104,7 @@ local function world(mode, multiplayer, hotseat)
     function game:GetProperty(key) return h.properties[key] end
     local env = setmetatable({Players=players, PlayerConfigurations=configs, PlayerManager={GetAliveMajors=constant(majors)},
         GameInfo=info, GameConfiguration=gc, Game=game, GlobalParameters={}, DefenseTypes={DISTRICT_GARRISON=0},
-        ExposedMembers={}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
+        ExposedMembers={}, YieldTypes={PRODUCTION=1, GOLD=2}, Map={GetMapSize=constant(1), GetPlot=function() return {IsCoastalLand=constant(true)} end},
         print=function(...) error(table.concat({...}," ")) end}, {__index=_G})
     h.env, h.p, h.players, h.info = env, players[1], players, info
     function h:load()
@@ -115,7 +122,8 @@ local function world(mode, multiplayer, hotseat)
     function h:next() self.turn = self.turn + 1 self:start(1) end
     function h:addCity(queue)
         local city = {GetPopulation=constant(3), GetX=constant(1), GetY=constant(1),
-              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)})}
+              GetBuildQueue=constant({GetCurrentProductionTypeHash=constant(queue)}),
+              GetCitizens=constant(citizens), GetYield=constant(30)}
         table.insert(self.p.cities,city)
         return city
     end
@@ -149,6 +157,28 @@ assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
+-- Hot Seat starts with two people and four computers. A mode switch must
+-- never turn on decisions for a person, a Firaxis seat or a network game.
+local function checkHotSeat()
+    for _, mode in ipairs({"mixed", "split", "firaxis"}) do
+        for _, hotseat in ipairs({true, false}) do
+            local row = world(mode, true, hotseat)
+            row.players[1].IsHuman = constant(true)
+            for id = 0, 5 do
+                row:start(id)
+                local expected = hotseat and id >= 2 and (mode == "mixed" or (mode == "split" and id % 2 == 0))
+                assert(row:active(id, "WORKS") == expected)
+                assert((next(row.players[id].properties) ~= nil) == expected)
+            end
+        end
+    end
+    local unknown = world("mixed", true, false)
+    unknown.env.GameConfiguration.GetValue = function() return nil end
+    unknown:load()
+    unknown:start(1)
+    assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
+end
+checkHotSeat()
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -1285,6 +1315,7 @@ local function reportUI(row)
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
+    ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert(row.env.ExposedMembers.CivvisRivalsObserve)
     assert(controls.RivalsButton.parent)
@@ -1455,6 +1486,8 @@ local function handoff()
     local seat,reads=0,0
     row.env.Game.GetLocalPlayer=function() return seat end
     row.players[4].IsHuman=constant(true)
+    row:start(1)
+    assert(row:active(1,"WORKS"))
     row.players[0].met[1],row.players[4].met[3]=true,true
     for id=0,5 do
         row.players[id].GetProperty=function(p,key)
@@ -1471,6 +1504,7 @@ local function handoff()
         assert(ctx.hidden and controls.Report.hidden)
         row.open=true
         buttons.RivalsButton()
+        assert(controls.Connection.text=="Mixed AI Strategies   /   Connected")
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()

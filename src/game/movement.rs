@@ -42,6 +42,8 @@ const MOV_U_EMBARKS: u8 = 128;
 const MOV_U16_GDR: u16 = 1 << 8;
 const MOV_U16_CLEAR_START: u16 = 1 << 9;
 const MOV_U16_CLEAR_CHARIOT: u16 = 1 << 10;
+/// The unit type itself may move after attacking.
+const MOV_U16_MOVES_AFTER_ATTACK: u16 = 1 << 11;
 
 #[inline]
 fn civ_prefix8(bytes: &[u8]) -> u64 {
@@ -354,6 +356,14 @@ impl MovementTables {
             }
             if name == names.war_cart || name == names.maryannu_chariot_archer {
                 flags |= MOV_U16_CLEAR_CHARIOT;
+            }
+            if spec
+                .effects
+                .get_name(names.move_after_attack)
+                .unwrap_or(0.0)
+                > 0.0
+            {
+                flags |= MOV_U16_MOVES_AFTER_ATTACK;
             }
             unit_class_flags[id] = flags;
             let cid = if let Some(pos) = class_names.iter().position(|&c| c == spec.class.as_str())
@@ -1869,9 +1879,20 @@ impl Game {
             self.tree_effect(unit.owner, names.naval_movement),
             self.tree_effect(unit.owner, names.embarked_movement),
         );
+        // `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` for a naval unit and
+        // `..._EMBARKED_MOVEMENT` for an embarked one, 2 each: a unit is one or
+        // the other, so it has the 2 once.
+        let exploration_age = if !self.players[unit.owner].dedications.is_empty()
+            && self.dedication_active(unit.owner, "hic_sunt_dracones")
+        {
+            2.0
+        } else {
+            0.0
+        };
         let terms = NavalMoveTerms {
             naval_movement_tree,
             embarked_movement_tree,
+            exploration_age,
             mana: self.player_has_mana(unit.owner, tables),
             naval_movement_wonder: self
                 .eval_movement_wonder_effect(unit.owner, &tables.naval_move_wonders),
@@ -2477,6 +2498,7 @@ impl Game {
             let territory_owner = tile.owner_city.and_then(|city| self.cities.owner_of(city));
             self.active_emergencies.iter().any(|emergency| {
                 emergency.ends > self.turn
+                    && emergency.arms_its_members()
                     && emergency.members.contains(&u.owner)
                     && territory_owner == Some(emergency.target)
             })
@@ -2520,6 +2542,7 @@ impl Game {
                 }
             }
             moves += naval.naval_movement_wonder;
+            moves += naval.exploration_age;
         }
         if terms.guru_adjacent
             || (uflags16 & (MOV_U16_GDR | MOV_U16_CLEAR_START)) != 0
@@ -2690,6 +2713,7 @@ impl Game {
                     .and_then(|city| self.cities.owner_of(city));
                 self.active_emergencies.iter().any(|emergency| {
                     emergency.ends > self.turn
+                        && emergency.arms_its_members()
                         && emergency.members.contains(&unit.owner)
                         && territory_owner == Some(emergency.target)
                 })
@@ -2891,6 +2915,14 @@ impl Game {
         true
     }
 
+    /// `ADJUST_UNIT_ATTACK_AND_MOVE`: of the unit's own kind (Cossack, Voi
+    /// Chien) or of a promotion.
+    pub(super) fn moves_after_attacking(&self, u: &Unit) -> bool {
+        let tables = movement_tables(&self.rules);
+        (tables.unit_flags_u16(u.kind) & MOV_U16_MOVES_AFTER_ATTACK) != 0
+            || MovementTables::promo_sum(&tables.promo_move_after_attack, &u.promotions) > 0.0
+    }
+
     pub(super) fn can_move_step(&self, uid: u32, pos: Pos, stopping: bool) -> bool {
         self.can_move_step_with_cost(uid, pos, stopping, false)
             .is_some()
@@ -2917,7 +2949,10 @@ impl Game {
         {
             return None;
         }
-        if u.promotions.is_empty() && u.attacks_left < 1 {
+        if u.promotions.is_empty()
+            && u.attacks_left < 1
+            && (tables.unit_flags_u16(u.kind) & MOV_U16_MOVES_AFTER_ATTACK) == 0
+        {
             return None;
         }
         if u.linked_to.is_some() && !self.is_linked_leader(uid) {
@@ -2931,7 +2966,7 @@ impl Game {
         }
         if !u.promotions.is_empty()
             && u.attacks_left < self.unit_max_attacks(uid)
-            && MovementTables::promo_sum(&tables.promo_move_after_attack, &u.promotions) == 0.0
+            && !self.moves_after_attacking(u)
         {
             return None;
         }
@@ -3847,7 +3882,12 @@ impl Game {
                 let oflags = tables.unit_flags(o.kind);
                 // Peace permits crossing, not ending on the foreign unit.
                 // Preserve the independent aircraft and religious layers.
+                // A foreign Trader is travelling its route and holds no tile:
+                // over 28 live games (December 23 and 24, 2026) our
+                // soldiers began 202 turns on one's tile at peace, and
+                // our Builders 69.
                 if (oflags & MOV_U_AIR) == 0
+                    && o.kind != movement_names().trader
                     && u_religious == ((oflags & MOV_U_RELIGIOUS) != 0)
                     && !self.is_at_war(u.owner, o.owner)
                 {
@@ -3929,6 +3969,7 @@ impl Game {
                 };
                 if !at_war
                     && (oflags & MOV_U_AIR) == 0
+                    && o.kind != movement_names().trader
                     && u_religious == ((oflags & MOV_U_RELIGIOUS) != 0)
                 {
                     return false;
@@ -4137,8 +4178,8 @@ impl Game {
         // A Great Person the host has on this plot but CIVVIS has no unit for,
         // read from the plot map. A foreign one blocks every unit but a
         // religious one, at war or not: Firaxis captures no Great Person, and
-        // religious units hold a layer of their own (28 live Deity games,
-        // December 23 and 24: Missionaries, Apostles and Gurus entered a
+        // religious units hold a layer of their own (28 live games,
+        // December 23 and 24, 2026: Missionaries, Apostles and Gurus entered a
         // rival Great Person's plot 84 times in 18 of them). Live King
         // civvis-20261004T160213Z (game 65) ordered a helicopter MOVE_TO
         // (44,20), a Babylonian Great Scientist's plot beside Kar-Shamash, on
@@ -4175,6 +4216,9 @@ impl Game {
                     continue;
                 }
                 if !self.is_at_war(u.owner, o.owner) {
+                    if o.kind == movement_names().trader {
+                        continue; // see `can_stop`
+                    }
                     // Official Civ VI manual p72: passage is legal with enough
                     // movement to leave. Native run 20260909T055408Z t9/t12
                     // crosses a neutral city-state warrior in exactly this way.

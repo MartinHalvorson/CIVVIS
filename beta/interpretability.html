@@ -1857,7 +1857,7 @@
       statusSeg.setAttribute("role", "group");
       statusSeg.setAttribute("aria-label", "Filter genes by best genome status");
       const statusChoices = [["all", "All"], ["on", "On"], ["off", "Off"]];
-      if (SETS.length > 1 && pooled.some((r) => turns(prices.get(r[0])))) statusChoices.push(["conflict", "Regime conflicts"]);
+      if (SETS.length > 1 && pooled.some((r) => turns(prices.get(r[0])))) statusChoices.push(["conflict", "Depends on the victories"]);
       for (const [id, label] of statusChoices) {
         const b = el("button", "", label);
         b.type = "button";
@@ -1949,7 +1949,7 @@
           const pos = list.filter((r) => clear(r) && r[2] > 0).length;
           const neg = list.filter((r) => clear(r) && r[2] < 0).length;
           return { name, at, pos, neg, sure: pos + neg, ...average(list) };
-        }).filter((k) => k.n).sort((a, b) => b.worth - a.worth);
+        }).filter((k) => k.n).sort((a, b) => (a.at === -2) - (b.at === -2) || b.worth - a.worth); // rules nobody has sorted are no kind to rank: last
         if (kinds.length > 1) {
           const about = (...wanted) => average(rows.filter((r) => wanted.includes(names[r[6]])));
           const grow = about("Builders and land", "Settling", "What cities build", "Research, policies and Gold"), fight = about("War and army", "Taking cities");
@@ -2261,7 +2261,7 @@
           showTip(event, best.r[0], [
             { colour: gcol(best.r), shape: "dotkey", value: points(best.r[2]), name: "points of win rate, on less off" },
             ...(best.r[5] > 0 ? [{ value: margin(best.r[5]), name: clear(best.r) ? "95% range: clear of chance" : "95% range: not clear of chance" }] : []),
-            { value: certain(hurts ? 100 - best.r[3] : best.r[3]), name: (hurts ? "single-rule P(hurts)" : "single-rule P(helps)") + (best.r[5] > 0 ? " (z = " + (Math.abs(best.r[2]) / best.r[5]).toFixed(1) + " vs " + BAR.toFixed(1) + " bar)" : "") },
+            { value: certain(hurts ? 100 - best.r[3] : best.r[3]), name: (hurts ? "sure it hurts" : "sure it helps") + ", taken alone" },
           ], (best.r[4] ? best.r[4] + " " : "") + (turned(best.r) ? turned(best.r) + ". " : "") + (best.r[1] ? "On in the best genome." : "Off in the best genome."));
         };
         root.addEventListener("pointermove", (event) => {

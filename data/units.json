@@ -292,7 +292,10 @@
     "zone_of_control": true,
     "builds": ["feitoria"],
     "upgrade_to": "ironclad",
-    "obsolete_tech": "combined_arms"
+    "obsolete_tech": "combined_arms",
+    "effects": {
+      "free_promotion": 1
+    }
   },
   "frigate": {
     "class": "military",
@@ -488,7 +491,10 @@
     "charges": 3,
     "religious_strength": 75,
     "religious_spread": 0,
-    "requires_building": "temple"
+    "requires_building": "temple",
+    "effects": {
+      "home_religious_strength": 35
+    }
   },
   "battering_ram": {
     "class": "support",
@@ -711,14 +717,16 @@
     "civic": "feudalism", "requires_resource": "iron", "resource_cost": 10,
     "unique_to": "Japan", "replaces": "man_at_arms", "promotion_class": "melee",
     "zone_of_control": true, "upgrade_to": "musketman",
-    "obsolete_tech": "replaceable_parts"
+    "obsolete_tech": "replaceable_parts",
+    "effects": {"no_wounded_penalty": 1}
   },
   "hypaspist": {
     "class": "military", "cost": 100, "maintenance": 2, "moves": 2, "strength": 38,
     "tech": "iron_working", "requires_resource": "iron", "resource_cost": 5,
     "unique_to": "Macedon", "replaces": "swordsman", "promotion_class": "melee",
     "zone_of_control": true, "upgrade_to": "man_at_arms",
-    "obsolete_tech": "replaceable_parts"
+    "obsolete_tech": "replaceable_parts",
+    "effects": {"support_multiplier": 1.5}
   },
   "varu": {
     "class": "military", "cost": 120, "maintenance": 2, "moves": 2, "strength": 40,
@@ -731,27 +739,31 @@
     "tech": "stirrups", "requires_resource": "iron", "resource_cost": 10,
     "unique_to": "Mali", "replaces": "knight", "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
-    "upgrade_to": "cuirassier", "obsolete_tech": "composites"
+    "upgrade_to": "cuirassier", "obsolete_tech": "composites",
+    "effects": {"gold_on_kill_strength_pct": 100}
   },
   "cossack": {
     "class": "military", "cost": 340, "maintenance": 5, "moves": 5, "strength": 67,
     "tech": "military_science", "requires_resource": "horses", "resource_cost": 10,
     "unique_to": "Russia", "replaces": "cavalry", "cavalry": true,
     "promotion_class": "light_cavalry", "zone_of_control": true,
-    "upgrade_to": "helicopter"
+    "upgrade_to": "helicopter",
+    "effects": {"move_after_attack": 1}
   },
   "rough_rider": {
     "class": "military", "cost": 385, "maintenance": 2, "moves": 5, "strength": 67,
     "tech": "ballistics", "unique_to": "America", "replaces": "cuirassier",
     "cavalry": true, "promotion_class": "heavy_cavalry", "zone_of_control": true,
-    "upgrade_to": "tank", "obsolete_tech": "combustion"
+    "upgrade_to": "tank", "obsolete_tech": "combustion",
+    "effects": {"culture_on_home_continent_kill_strength_pct": 50}
   },
   "voi_chien": {
     "class": "military", "cost": 200, "maintenance": 3, "moves": 3,
     "sight": 3, "strength": 35, "ranged_strength": 40, "range": 2,
     "tech": "machinery", "unique_to": "Vietnam", "replaces": "crossbowman",
     "promotion_class": "ranged", "upgrade_to": "field_cannon",
-    "obsolete_tech": "advanced_ballistics"
+    "obsolete_tech": "advanced_ballistics",
+    "effects": {"move_after_attack": 1}
   },
   "heavy_chariot": {
     "class": "military", "cost": 65, "maintenance": 1, "moves": 2, "strength": 28,
@@ -839,7 +851,8 @@
     "class": "military", "cost": 220, "maintenance": 4, "moves": 4, "strength": 50,
     "tech": "stirrups", "requires_resource": "iron", "resource_cost": 10, "unique_to": "Arabia",
     "replaces": "knight", "cavalry": true, "promotion_class": "heavy_cavalry",
-    "zone_of_control": true, "upgrade_to": "cuirassier", "obsolete_tech": "composites"
+    "zone_of_control": true, "upgrade_to": "cuirassier", "obsolete_tech": "composites",
+    "effects": {"heal_after_action": 1}
   },
   "digger": {
     "class": "military", "cost": 430, "maintenance": 6, "moves": 2, "strength": 78,
@@ -873,7 +886,8 @@
   "okihtcitaw": {
     "class": "military", "cost": 40, "maintenance": 0, "moves": 3, "strength": 20,
     "unique_to": "Cree", "replaces": "scout", "promotion_class": "recon",
-    "zone_of_control": true, "upgrade_to": "skirmisher"
+    "zone_of_control": true, "upgrade_to": "skirmisher",
+    "effects": {"free_promotion": 1}
   },
   "viking_longship": {
     "class": "military", "cost": 65, "maintenance": 1, "moves": 3, "strength": 35,
@@ -903,7 +917,8 @@
     "class": "military", "cost": 160, "maintenance": 3, "moves": 2, "strength": 48,
     "tech": "military_tactics", "requires_resource": "iron", "resource_cost": 10,
     "unique_to": "Georgia", "replaces": "man_at_arms", "promotion_class": "melee",
-    "zone_of_control": true, "upgrade_to": "musketman", "obsolete_tech": "replaceable_parts"
+    "zone_of_control": true, "upgrade_to": "musketman", "obsolete_tech": "replaceable_parts",
+    "effects": {"hills_move_cost": 1}
   },
   "u_boat": {
     "class": "military", "cost": 430, "maintenance": 6, "moves": 3, "strength": 65,
@@ -939,20 +954,22 @@
     "class": "military", "cost": 200, "maintenance": 3, "moves": 2, "strength": 40,
     "bombard_strength": 50, "range": 2, "tech": "military_engineering", "unique_to": "Khmer",
     "replaces": "trebuchet", "siege": true, "promotion_class": "siege", "zone_of_control": true,
-    "upgrade_to": "bombard", "obsolete_tech": "guidance_systems"
+    "upgrade_to": "bombard", "obsolete_tech": "guidance_systems",
+    "effects": {"attack_after_move": 1}
   },
   "hwacha": {
     "class": "military", "cost": 250, "maintenance": 3, "moves": 2, "strength": 45,
     "ranged_strength": 60, "range": 2, "tech": "gunpowder", "unique_to": "Korea",
     "replaces": "field_cannon", "promotion_class": "ranged", "upgrade_to": "machine_gun",
-    "obsolete_tech": "advanced_ballistics"
+    "field_setup": true, "obsolete_tech": "advanced_ballistics"
   },
   "hetairoi": {
     "class": "military", "cost": 100, "maintenance": 2, "moves": 4, "strength": 36,
     "tech": "horseback_riding", "requires_resource": "horses", "resource_cost": 10,
     "unique_to": "Macedon", "replaces": "horseman", "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true, "upgrade_to": "knight",
-    "obsolete_tech": "replaceable_parts"
+    "obsolete_tech": "replaceable_parts",
+    "effects": {"free_promotion": 1}
   },
   "malon_raider": {
     "class": "military", "cost": 230, "maintenance": 4, "moves": 4, "strength": 55,
@@ -989,7 +1006,8 @@
     "tech": "gunpowder", "requires_resource": "niter", "resource_cost": 10,
     "unique_to": "Ottomans", "replaces": "musketman", "promotion_class": "melee",
     "zone_of_control": true, "upgrade_to": "line_infantry",
-    "obsolete_tech": "advanced_ballistics"
+    "obsolete_tech": "advanced_ballistics",
+    "effects": {"free_promotion": 1}
   },
   "immortal": {
     "class": "military", "cost": 100, "maintenance": 2, "moves": 2, "strength": 35,
@@ -1020,14 +1038,16 @@
     "class": "military", "cost": 125, "maintenance": 1, "moves": 2, "strength": 45,
     "tech": "military_tactics", "unique_to": "Zulu", "replaces": "pikeman",
     "promotion_class": "anti_cavalry", "zone_of_control": true, "upgrade_to": "pike_and_shot",
-    "obsolete_tech": "composites"
+    "obsolete_tech": "composites",
+    "effects": {"flanking_multiplier": 2, "unit_xp_pct": 25}
   },
   "p51_mustang": {
     "class": "military", "cost": 520, "maintenance": 7, "moves": 10, "strength": 105,
     "ranged_strength": 105, "range": 5, "sight": 4, "domain": "air", "tech": "advanced_flight",
     "requires_resource": "aluminum", "resource_cost": 1, "resource_maintenance": 1,
     "requires_district": "aerodrome", "unique_to": "America", "replaces": "fighter",
-    "promotion_class": "air_fighter", "upgrade_to": "jet_fighter"
+    "promotion_class": "air_fighter", "upgrade_to": "jet_fighter",
+    "effects": {"unit_xp_pct": 50}
   },
   "line_infantry": {
     "class": "military", "cost": 360, "maintenance": 5, "moves": 2, "strength": 65,
@@ -1074,6 +1094,7 @@
   "medic": {"class": "support", "cost": 370, "maintenance": 5, "moves": 2, "tech": "sanitation", "effects": {"adjacent_heal": 20}, "upgrade_to": "supply_convoy"},
   "tank": {
     "class": "military", "cost": 480, "maintenance": 6, "moves": 4, "strength": 85,
+    "clear_terrain_start_movement": 1,
     "tech": "combustion", "requires_resource": "oil", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true,
     "upgrade_to": "modern_armor"
@@ -1109,6 +1130,7 @@
   "drone": {"class": "support", "cost": 420, "maintenance": 3, "moves": 3, "tech": "computers", "sight": 5, "effects": {"adjacent_siege_range": 1, "adjacent_siege_bombard": 5}},
   "modern_armor": {
     "class": "military", "cost": 680, "maintenance": 8, "moves": 4, "strength": 95,
+    "clear_terrain_start_movement": 1,
     "tech": "composites", "requires_resource": "oil", "resource_cost": 1, "resource_maintenance": 1, "cavalry": true,
     "promotion_class": "heavy_cavalry", "zone_of_control": true
   },

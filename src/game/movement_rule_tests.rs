@@ -411,13 +411,10 @@ fn enemy_zone_of_control_on_a_friends_tile_is_a_dead_end() {
     );
 }
 
-/// Native run civvis-20260909T055408Z, turns 9 and 12: a Roman warrior
-/// crosses a neutral city-state warrior, then finishes on the next tile.
-/// Peaceful occupancy blocks arrival, while war blocks the crossing itself.
 /// A rival's Great Person is not a unit on this board: the live mirror records
 /// only the plot it holds. Religious units have a layer of their own, so they
-/// cross that plot and may finish on it, at peace and at war (28 live Deity
-/// games, December 23 and 24: 84 entries in 18 of them). Every other unit is
+/// cross that plot and may finish on it, at peace and at war (28 live
+/// games, December 23 and 24, 2026: 84 entries in 18 of them). Every other unit is
 /// still refused.
 #[test]
 fn a_rivals_great_person_shares_its_tile_with_a_religious_unit_only() {
@@ -468,6 +465,86 @@ fn a_rivals_great_person_shares_its_tile_with_a_religious_unit_only() {
     }
 }
 
+/// A foreign Trader at peace is travelling its route and holds no tile: any
+/// unit may finish on it, where a foreign Builder still refuses the arrival
+/// (28 live games, December 23 and 24, 2026). At war nothing changes: a
+/// soldier takes it by entering, and a civilian may not enter.
+#[test]
+fn a_foreign_trader_at_peace_does_not_hold_its_tile() {
+    for kind in ["warrior", "builder", "settler"] {
+        let (mut g, start, _) = plain_board(6106);
+        let (middle, _) = straight_line(&g, start);
+        let mover = g.spawn_unit(kind, 0, start);
+        let other = g.spawn_unit("builder", 1, middle);
+        g.begin_turn(0);
+        assert!(!g.can_move(mover, middle), "{kind}: a Builder holds it");
+        assert!(!g.can_stop(mover, middle), "{kind}: a Builder holds it");
+
+        g.remove_unit(other);
+        let trader = g.spawn_unit("trader", 1, middle);
+        assert!(g.can_move(mover, middle), "{kind}: a Trader does not");
+        assert!(g.can_stop(mover, middle), "{kind}: a Trader does not");
+        assert!(
+            g.reachable(mover).contains(&middle),
+            "{kind}: the flood agrees with the step"
+        );
+
+        g.at_war.insert(pair(0, 1));
+        assert_eq!(
+            g.can_move(mover, middle),
+            kind == "warrior",
+            "{kind}: at war only a soldier enters"
+        );
+        g.at_war.remove(&pair(0, 1));
+
+        g.apply(
+            0,
+            &Action::Move {
+                unit: mover,
+                to: middle,
+            },
+        )
+        .expect("the step onto the Trader's tile is legal at peace");
+        assert_eq!(g.units[&mover].pos, middle);
+        assert_eq!(g.units[&trader].owner, 1, "{kind}: and takes nothing");
+    }
+}
+
+/// Walking through a neighbour's undefended unit at peace takes nothing. A
+/// capture is an act of war: until December 24, 2026 a soldier crossing a
+/// peaceful Builder or Settler took it, and destroyed a Trader or a support
+/// unit, because only the arrival asked about war and not the take-over.
+#[test]
+fn a_soldier_crossing_a_peaceful_unit_takes_nothing() {
+    for kind in [
+        "builder",
+        "settler",
+        "trader",
+        "battering_ram",
+        "archaeologist",
+    ] {
+        let (mut g, start, _) = plain_board(6106);
+        let (middle, beyond) = straight_line(&g, start);
+        let mover = g.spawn_unit("warrior", 0, start);
+        let theirs = g.spawn_unit(kind, 1, middle);
+        g.begin_turn(0);
+        g.apply(
+            0,
+            &Action::MoveTo {
+                unit: mover,
+                to: beyond,
+            },
+        )
+        .expect("peace permits the crossing");
+        assert_eq!(g.units[&mover].pos, beyond, "{kind}");
+        let unit = g.units.get(&theirs).expect("it is still on the board");
+        assert_eq!((unit.owner, unit.pos), (1, middle), "{kind} is untouched");
+    }
+}
+
+/// Native run civvis-20260909T055408Z, turns 9 and 12: a Roman warrior
+/// crosses a neutral city-state warrior, then finishes on the next tile.
+/// Peaceful occupancy blocks arrival, while war blocks the crossing itself.
 #[test]
 fn peaceful_units_allow_transit_but_hostile_units_block_it() {
     let (mut g, start, _) = plain_board(6106);

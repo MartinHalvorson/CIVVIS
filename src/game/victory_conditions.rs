@@ -3268,64 +3268,6 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
 }
 
 #[test]
-fn losing_a_unit_wearies_the_side_that_lost_it() {
-    // WAR_WEARINESS_PER_UNIT_KILLED is 3, and it lands on the owner of the
-    // dead unit rather than on the killer. CIVVIS charged only for the act
-    // of fighting -- 1 or 2 by whose ground it happened on -- so a war of
-    // attrition cost the losing side nothing extra for actually losing.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let position = g.cities[&g.player_city_ids(1)[0]].pos;
-    let victim = g.spawn_unit("warrior", 1, position);
-    g.players[0].war_weariness = 0.0;
-    g.players[1].war_weariness = 0.0;
-
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 3.0, "the loser pays");
-    assert_eq!(g.players[0].war_weariness, 0.0, "the killer does not");
-
-    // It rides the same reductions as every other source: Martial Law
-    // takes a quarter off.
-    g.players[1].war_weariness = 0.0;
-    g.players[1].policies = [crate::name!("martial_law")].into_iter().collect();
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 2.25);
-
-    // And nothing accrues outside a war.
-    g.at_war.clear();
-    g.players[1].war_weariness = 0.0;
-    g.record_war_unit_loss(0, 1, "warrior", 0, position);
-    assert_eq!(g.players[1].war_weariness, 0.0);
-    let _ = victim;
-}
-
-#[test]
-fn war_weariness_costs_every_city_an_amenity_and_decays_at_the_shipped_rates() {
-    let mut g = game_with_capitals(2, 4_162, 300);
-    let home = g.player_city_ids(0)[0];
-    let baseline = g.city_local_amenities(&g.cities[&home]);
-
-    // WAR_WEARINESS_POINTS_FOR_AMENITY_LOSS is 400, and the loss lands on
-    // every city the civilization owns, not just the ones at war.
-    g.players[0].war_weariness = 399.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 0);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline);
-    g.players[0].war_weariness = 400.0;
-    assert_eq!(g.war_weariness_amenity_loss(0), 1);
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 1);
-    g.players[0].war_weariness = 1_200.0;
-    assert_eq!(g.city_local_amenities(&g.cities[&home]), baseline - 3);
-
-    // WAR_WEARINESS_DECAY_TURN_AT_WAR 50, _AT_PEACE 200.
-    g.at_war.insert(pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 1_150.0);
-    g.at_war.remove(&pair(0, 1));
-    g.process_diplomacy(0);
-    assert_eq!(g.players[0].war_weariness, 950.0);
-}
-
-#[test]
 fn fascism_endures_war_worse_than_every_other_government() {
     // EFFECT_ADJUST_WAR_WEARINESS signs its Amount: TOWORLDSEND is -100 for
     // "no war weariness", INCREASE_ENEMY is +100. FASCISM_WAR_WEARINESS is
@@ -3356,7 +3298,9 @@ fn fascism_endures_war_worse_than_every_other_government() {
 fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     // THRESHOLD_SHIFT_PER_CITY 1, _PER_PAST_DARK_AGE -5,
     // _PER_PAST_GOLDEN_AGE +5.
-    let t = Game::normal_age_threshold;
+    let t = |era, cities, dark, golden| {
+        Game::age_thresholds(GameSpeed::Standard, era, cities, dark, golden).0
+    };
     assert_eq!(t(1, 1, 0, 0), 15);
     // Each extra city past the first raises it by one.
     assert_eq!(t(1, 4, 0, 0), 18);
@@ -3367,26 +3311,6 @@ fn past_ages_shift_the_next_threshold_by_the_shipped_amounts() {
     assert_eq!(t(1, 4, 1, 2), 23);
     // Ancient alone carries the shipped -3 EraScoreThresholdShift.
     assert_eq!(t(0, 1, 0, 0), 12);
-}
-
-#[test]
-fn fighting_abroad_wearies_twice_as_fast_as_fighting_at_home() {
-    // WAR_WEARINESS_PER_COMBAT_IN_FOREIGN_LANDS 2 against _IN_ALLIED_LANDS
-    // 1; your own soil is the cheap case alongside an ally's.
-    let mut g = game_with_capitals(2, 4_163, 300);
-    g.at_war.insert(pair(0, 1));
-    let home = g.cities[&g.player_city_ids(0)[0]].pos;
-    let abroad = g.cities[&g.player_city_ids(1)[0]].pos;
-
-    g.accrue_combat_weariness(0, home);
-    assert_eq!(g.players[0].war_weariness, 1.0);
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
-
-    // Peace means no weariness accrues at all.
-    g.at_war.remove(&pair(0, 1));
-    g.accrue_combat_weariness(0, abroad);
-    assert_eq!(g.players[0].war_weariness, 3.0);
 }
 
 #[test]

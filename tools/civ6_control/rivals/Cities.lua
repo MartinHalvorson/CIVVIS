@@ -168,6 +168,14 @@ local function canBuildPort(site, port)
     return ready == true and not (reasons and next(reasons))
 end
 
+-- What a Spaceport still takes. A repair starts with three quarters done (52 of 54
+-- recorded ones), but on the turn of the damage the queue reports nothing done yet.
+local function portWork(site, port)
+    local cost = read(site.queue, "GetDistrictCost", 0, port.Index)
+    local made = read(site.queue, "GetDistrictProgress", 0, port.Index)
+    return math.max(0, cost - math.max(made, site.pillaged and cost * 0.75 or 0))
+end
+
 -- The space race goes to the city that finishes it first. In 61 of 144 recorded
 -- programs the launches were in the rival's strongest city. In 40 another city
 -- made half as much Production again, or more.
@@ -212,6 +220,23 @@ local function spaceProgram(player, taken, ports)
             end
         end
         if best then
+            -- Sabotage or a raid stops a launch, and it would start from nothing in another
+            -- city. What was made is kept: the repair and the rest are often done sooner.
+            local back, least = nil, math.ceil(turns)
+            for _, row in ipairs(rows) do
+                local made = row.pillaged and read(row.queue, "GetProjectProgress", 0, project.Index) or 0
+                if made > 0 and canBuildPort(row, port) then
+                    local need = math.ceil(portWork(row, port) / row.pace)
+                        + math.ceil((read(row.queue, "GetProjectCost", 0, project.Index) - made) / row.pace)
+                    if need < least then back, least = row, need end
+                end
+            end
+            if back then
+                taken[back.city:GetID()] = true
+                if back.now ~= port.Hash then
+                    CityManager.RequestOperation(back.city, CityOperationTypes.BUILD, buildOrder(port, "DISTRICT"))
+                end
+            end
             taken[best.city:GetID()] = true
             if best.now ~= project.Hash then
                 CityManager.RequestOperation(best.city, CityOperationTypes.BUILD, buildOrder(project, "PROJECT"))
@@ -225,8 +250,7 @@ local function spaceProgram(player, taken, ports)
     local sites = {}
     for _, row in ipairs(rows) do
         if not taken[row.city:GetID()] and canBuildPort(row, port) then
-            row.ends = (read(row.queue, "GetDistrictCost", 0, port.Index) - read(row.queue, "GetDistrictProgress", 0, port.Index)
-                + left) / row.pace
+            row.ends = (portWork(row, port) + left) / row.pace
             if row.now == port.Hash then ends = math.min(ends or math.huge, row.ends) end
             sites[#sites+1] = row
         end
