@@ -8104,6 +8104,10 @@ pub struct HostCompetition {
     pub ours: f64,
     /// The highest score any member currently holds, including ours.
     pub leader: f64,
+    /// The highest score any other member holds, which tells a tie at the top
+    /// from a lead of our own. `None` where nobody else's score is known.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub rival: Option<f64>,
 }
 
 /// One shipped `EmergencyScoreSources` row, in the vocabulary CIVVIS can
@@ -9159,6 +9163,9 @@ const RULE_HOT_EMERG_ROUTE: u16 = 1 << 9;
 const RULE_HOT_TRADING_POST: u16 = 1 << 10;
 const RULE_HOT_GREAT_WORK: u16 = 1 << 11;
 const RULE_HOT_GP_FACTORY: u16 = 1 << 12;
+/// Leif Erikson and Rajendra Chola, whose effects ships ask about each time
+/// they move, look around or fight.
+const RULE_HOT_GP_SEAFARER: u16 = 1 << 13;
 const RULE_HOT_GP_BUILDING_YIELD_MASK: u16 = RULE_HOT_GP_LIBRARY
     | RULE_HOT_GP_UNIVERSITY
     | RULE_HOT_GP_RESEARCH_LAB
@@ -9199,6 +9206,9 @@ fn rule_hot_bit(key: &str) -> u16 {
                     b"workshop_culture" => RULE_HOT_GP_WORKSHOP,
                     b"factory_production" => RULE_HOT_GP_FACTORY,
                     b"strategic_destination_trade_gold" => RULE_HOT_GP_STRAT_ROUTE,
+                    b"naval_ocean_access" | b"naval_sight" | b"naval_combat_strength" => {
+                        RULE_HOT_GP_SEAFARER
+                    }
                     _ => 0,
                 }
             } else {
@@ -9337,6 +9347,12 @@ impl Counters {
     #[inline]
     pub(crate) fn has_gp_building_yield_rules(&self) -> bool {
         (self.rule_hot_mask & RULE_HOT_GP_BUILDING_YIELD_MASK) != 0
+    }
+
+    /// True if a Great Person may have changed this seat's ships.
+    #[inline]
+    pub(crate) fn has_seafarer_rules(&self) -> bool {
+        (self.rule_hot_mask & RULE_HOT_GP_SEAFARER) != 0
     }
 
     /// True if any `great_work:*` rule counter may exist.
@@ -11796,6 +11812,10 @@ pub struct HostMirror {
     /// the full simulation, and reading it the same way would hand every AI player
     /// perfect vision of the entire world.
     pub host_observed: Arc<BTreeSet<Pos>>,
+    /// The host's own seats play RHAI v5, by the mod id the game reported at
+    /// launch (`mirror::Seat::rival_mods`). False on every board that is not a
+    /// reconstruction. Not carried in a save: the run's seat event has it.
+    pub rivals_play_rhai_5: bool,
     /// Exact foreign Spaceport parents carried by the native plot export.
     /// A nearby reconstructed city is not evidence that it hosts this pad.
     /// No row for inferred or unknown parents, or for the model board.
@@ -13026,6 +13046,7 @@ impl From<GameSer> for Game {
                 // log on every reconstruction, so a stale copy would only mislead.
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 closed_borders: BTreeSet::new(),
@@ -13882,6 +13903,7 @@ impl Game {
                 congress_host_joiners: BTreeSet::new(),
                 blocked_city_sites: Arc::new(BTreeSet::new()),
                 host_observed: Arc::new(BTreeSet::new()),
+                rivals_play_rhai_5: false,
                 observed_foreign_spaceport_parents: Arc::new(BTreeMap::new()),
                 host_visible_spaceport_foundations: Arc::new(BTreeSet::new()),
                 observed_appeal: Arc::new(BTreeMap::new()),
@@ -17187,9 +17209,11 @@ impl Game {
                             / 100.0;
                     }
                 }
+                if spec.class == "military" {
+                    bonus += f64::from(city.keepsakes.military_unit_production_pct) / 100.0;
+                }
                 if spec.class == "military" && !player.counters.is_empty() {
                     let of = |key: &str| self.great_person_bonus(pid, key) / 100.0;
-                    bonus += of("great_person:military_unit_production_pct");
                     match spec.promotion_class.as_str() {
                         "naval_ranged" => {
                             bonus += of("great_person:naval_ranged_production_pct");

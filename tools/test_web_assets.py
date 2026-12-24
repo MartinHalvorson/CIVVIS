@@ -1341,6 +1341,14 @@ def final_standings_block() -> str:
     return block[:block.index("// --------------------------------------------- a live game shows its standings")]
 
 
+def seat_player_name() -> str:
+    """The functions that write a seat's player in full (`seatPlayerName`),
+    and on two lines (`playerNameLines`)."""
+    standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+    block = standings[standings.index("function seatPlayerName(player) {"):]
+    return block[:block.index("function seatPlayerLines(name) {")]
+
+
 FINAL_STANDINGS_SCENARIOS = r"""
 const escapeAttr = text => String(text ?? "").replaceAll("&", "&amp;").replaceAll('"', "&quot;")
   .replaceAll("<", "&lt;").replaceAll(">", "&gt;");
@@ -1428,10 +1436,16 @@ alwaysPlayOn = false;
 // The table.
 const table = finalStandingsMarkup(st, [0]);
 const rows = table.split("<tr").slice(2).map(row => row.replace(/<[^>]+>/g, "|"));
+// A name in full stands on two lines, in its column and under its civ on a
+// phone: on one the live card cut "Lv 4 (Prince) CIVVIS SwingVote 26-12-24"
+// off after "SwingV" (2026-12-24), before the AI and its version.
+const twoLines = playerNameLines("Lv 4 (Prince) CIVVIS SwingVote 26-12-24");
+check(twoLines === '<span class="player-line player-level">Lv 4 (Prince) CIVVIS </span><span class="player-line">SwingVote 26-12-24</span>', `two lines: ${twoLines}`);
+check(playerNameLines("Lv 6 (Emperor) Firaxis").endsWith('<span class="player-line">Firaxis</span>') && playerNameLines("Ada <b>") === "Ada &lt;b&gt;", "a level's own AI, and a name with no level");
 check(rows.length === 4, `four majors, got ${rows.length}`);
 check(["Korea", "Egypt", "Rome", "Nubia"].every((civ, at) => rows[at].includes(`|${civ}|`)), "rows stand in the order of the final score");
 const heads = table.slice(table.indexOf("<thead>"), table.indexOf("</thead>")).replace(/<[^>]+>/g, "|").split("|").filter(Boolean);
-check(heads.join(",") === "Civ,Player,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
+check(heads.join(",") === "Civ,Level-Player-Version,Elo,Closest victory,Cities,Prod,Sci,Cul,Tour,FPT,GPT,Mil,Suz,Wonders,Score", `heads: ${heads}`);
 // The winner's row is the one boxed, wherever its score puts it.
 const tagged = table.split("<tr").slice(2).map(row => row.slice(0, row.indexOf(">")));
 check(tagged[2].includes('class="final-winner"') && tagged.filter(tag => tag.includes("final-winner")).length === 1, "only the winner's row is boxed");
@@ -1678,7 +1692,7 @@ const won = {winner: 1, last_civ_standing: null}, says = (on, server = 1) => ({a
     @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
     def test_the_line_and_the_table_as_they_are_built(self):
         done = subprocess.run(
-            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", final_standings_block())],
+            [NODE, "-e", FINAL_STANDINGS_SCENARIOS.replace("__BLOCK__", seat_player_name() + final_standings_block())],
             capture_output=True, text=True, timeout=60,
         )
         self.assertEqual(done.returncode, 0, done.stderr.strip())
@@ -4117,35 +4131,55 @@ expect(JSON.stringify(timers) === JSON.stringify([["paintLiveClock", 500]]),
 liveClock.ms = 4_000; liveClock.runningSince = null;
 paintLiveClockWithFrame();
 expect(writes.lookups === 0 && writes.words === 0 && writes.hundredths === 0, "a stopped clock posted");
-// A running one posts with every frame that has a new hundredth, and writes
-// the words only when the second turns.
+// A running one posts with a frame every twentieth of a second or so, and
+// writes the words only when the second turns.
 liveClock.runningSince = now;
 paintLiveClockWithFrame();
 expect(plate.textContent === "4" && plate.dataset.hundredths === "00" &&
        writes.words === 1 && writes.hundredths === 0 && writes.lookups === 1, "the first frame");
-for (const [later, text, hundredths] of [[16, "4", "01"], [33, "4", "03"], [50, "4", "05"]]) {
+for (const [later, text, hundredths] of [[16, "4", "00"], [33, "4", "00"], [50, "4", "05"], [67, "4", "05"], [83, "4", "05"], [100, "4", "10"]]) {
   now = 1_000_000 + later;
   paintLiveClockWithFrame();
   expect(plate.textContent === text && plate.dataset.hundredths === hundredths, `the frame at ${later} ms`);
 }
-expect(writes.words === 1 && writes.hundredths === 3 && writes.lookups === 1,
-  `three frames wrote ${JSON.stringify(writes)}`);
-// Two frames inside one hundredth are one post.
-now = 1_000_000 + 52;
-paintLiveClockWithFrame();
-expect(writes.hundredths === 3, "a frame with nothing new posted");
+expect(writes.words === 1 && writes.hundredths === 2 && writes.lookups === 1,
+  `six frames wrote ${JSON.stringify(writes)}`);
 // The second turns: the words and the fraction come from one reading.
 now = 1_000_000 + 1_004;
 paintLiveClockWithFrame();
 expect(plate.textContent === "5" && plate.dataset.hundredths === "00" && writes.words === 2,
   "the second did not turn with its fraction");
-// The plate was rebuilt: the next frame finds the new value.
+// The plate was rebuilt: the next frame finds the new value, however soon it comes.
 plate.isConnected = false;
 plate = value();
 now = 1_000_000 + 1_250;
 paintLiveClockWithFrame();
-expect(writes.lookups === 2 && plate.textContent === "5" && plate.dataset.hundredths === "25",
+plate.isConnected = false;
+plate = value();
+now = 1_000_000 + 1_258;
+paintLiveClockWithFrame();
+expect(writes.lookups === 3 && plate.textContent === "5" && plate.dataset.hundredths === "25",
   "a rebuilt plate was not followed");
+// Ten seconds of a display's frames, at sixty a second and at a hundred and
+// twenty: twenty posts a second, and every second with the frame it turns in.
+for (const hz of [60, 120]) {
+  liveClock.ms = 10_000; liveClock.runningSince = now;
+  paintLiveClockWithFrame();
+  const from = writes.hundredths, start = now;
+  for (let frame = 1; frame <= 10 * hz; frame++) {
+    now = start + Math.round(frame * 1000 / hz);
+    paintLiveClockWithFrame();
+    expect(plate.textContent === String(Math.floor((10_000 + now - start) / 1000)), `a second came late at ${hz} frames a second`);
+  }
+  const posts = writes.hundredths - from;
+  expect(posts >= 190 && posts <= 215, `${posts} posts in ten seconds at ${hz} frames a second`);
+}
+// A world started over within the second: its clock has gone back, and says so.
+liveClock.ms = 700; liveClock.runningSince = now;
+paintLiveClockWithFrame();
+liveClock.ms = 100; liveClock.runningSince = now;
+paintLiveClockWithFrame();
+expect(plate.textContent === "0" && plate.dataset.hundredths === "10", "a clock that went back waited for its old reading");
 // The minute turns with a frame: the words grow their minutes there.
 liveClock.ms = 59_990; liveClock.runningSince = now;
 paintLiveClockWithFrame();
@@ -4247,6 +4281,10 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
     attribute the stylesheet prints, because the type fitter answers every
     change of words in the masthead by measuring all of it.
 
+    Not every such picture carries it either: each new pair of digits makes the
+    browser style, lay out and paint the page once more, so they come twenty
+    times a second, and ten on a lean page (docs/VIEWER_SMOOTHNESS.md).
+
     Operator, later the same day: "live time can just default to second and
     hundredths of a second. if we need minutes, we can add that in at 60s".
     The reading is `12.34` until it has a minute to show, then `1:00.00`.
@@ -4305,7 +4343,7 @@ class LiveTimeCountsHundredthsWithTheFramesAlreadyPainting(unittest.TestCase):
                       '        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`',
                       self.source)
         self.assertIn('.live-fraction > span::after { content: "." attr(data-hundredths); }', self.page)
-        # It changes with every painted frame, and printed text that changes is
+        # It changes with the painted frames, and printed text that changes is
         # laid out from the document down unless its box is sealed: placed, with
         # a size and contents that are nothing to the page outside.
         self.assertIn(".live-fraction > span { position: absolute; inset: 0; contain: layout size style; }", self.page)
@@ -5572,7 +5610,7 @@ class TheResultScreenIsAScreenOfCharts(unittest.TestCase):
         start = app.index("function compactStat(")
         compact = app[start:app.index("\n}\n", start)] + "\n}\n"
         done = subprocess.run(
-            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", compact).replace("__BLOCK__", block)],
+            [NODE, "-e", GAME_STATS_SCENARIOS.replace("__COMPACT__", seat_player_name() + compact).replace("__BLOCK__", block)],
             capture_output=True, text=True, timeout=120)
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("game stats checks passed", done.stdout)

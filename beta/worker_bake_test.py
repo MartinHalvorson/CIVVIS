@@ -1395,8 +1395,53 @@ assert.equal(spawnedWorkers.length, 1, "and no other worker is started");
 assert.equal(state.turn, 3);
 assert.equal(mainPaintCalls, 2);
 
-assert.ok(pictures.every(p => p.closed === 1), "every picture that came was let go of, once");
-console.log("COMPLETE_FRAME_OK");
+// ---- 7. Its ground is asked for as the turn arrives, and not a picture later ----
+(async () => {{
+  WORKER_GROUND_BAKE.failed = false;
+  const come = async st => {{
+    specPending = null; specFetching = false; fetchedQueries.length = 0; queuedResponses.push(st);
+    specFetch(); await new Promise(setImmediate);
+  }};
+  arrive(makeWorldState(400, 1, 0));
+  const early = makeWorldState(400, 2, 1);
+  await come(early);
+  const second = spawnedWorkers.at(-1);
+  assert.equal(second.posted.at(-1).type, "bakePatches", "no picture was drawn in between");
+  assert.equal(state.turn, 1);
+  assert.equal(specPending, null, "the turn waits for its ground");
+  specFetch();
+  assert.equal(fetchedQueries.length, 1, "no other turn is asked for meanwhile");
+  answer(second); flushRaf();
+  assert.equal(state, early, "the first picture after it arrived has it");
+  assert.equal(second.posted.filter(m => m.type === "bakePatches").length, 1, "and it was asked for once");
+  assert.equal(fetchedQueries.length, 2, "then the next turn is asked for");
+  // A turn the worker has nothing to do for is not planned a second time.
+  const plain = makeWorldState(400, 3, 1), queue = workerGroundBakeQueueSkippedDelta;
+  let left = 0; workerGroundBakeQueueSkippedDelta = st => {{ left++; queue(st); }};
+  await come(plain);
+  assert.equal(specPending, plain, "it is the page's to draw");
+  assert.equal(WORKER_GROUND_BAKE.declined, plain);
+  flushRaf();
+  assert.equal(state, plain);
+  assert.equal(left, 1);
+  assert.equal(WORKER_GROUND_BAKE.declined, null, "and it is let go of");
+  // A hand on the map goes first, as it does in the page's own loop.
+  const under = makeWorldState(400, 4, 0), asks = second.posted.length;
+  turnGivesWayUntil = clock + 100; handDragAt = clock;
+  await come(under);
+  assert.equal(second.posted.length, asks);
+  assert.equal(specPending, under);
+  turnGivesWayUntil = 0; handDragAt = -Infinity;
+  flushRaf(); answer(second); flushRaf();
+  assert.equal(state, under);
+  // The next world is the page's own to open.
+  await come(makeWorldState(401, 1, 0));
+  assert.equal(second.posted.length, asks + 1);
+  assert.equal(specPending.seed, 401);
+
+  assert.ok(pictures.every(p => p.closed === 1), "every picture that came was let go of, once");
+  console.log("COMPLETE_FRAME_OK");
+}})().catch(error => {{ console.error(error); process.exit(1); }});
 """
         self.assertEqual(run_node(script).strip(), "COMPLETE_FRAME_OK")
 

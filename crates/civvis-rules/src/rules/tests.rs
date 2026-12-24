@@ -197,9 +197,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // doubling to +10% when Ecstatic, plus one Great Scientist point per
     // active Campus and one Great Engineer point per active Industrial Zone
     // (again doubled when Ecstatic). The named Ibn Khaldun Great Scientist
-    // action uses the same happiness-yield effect but remains deliberately
-    // outside the modeled-person roster, rather than being conflated with
-    // Scotland's civilization trait.
+    // action uses the same happiness-yield effect, and is his own row in
+    // the roster since #9409 rather than being conflated with Scotland's
+    // civilization trait.
     // ⚠ Nothing moved it on 2026-08-18 morning. #2049 changed four Founder
     // beliefs to the base game's forms and re-pinned this to
     // `fnv1a64:2effccaa9b3512e3`; #2050 reverted the data and this went
@@ -572,9 +572,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // ADJUST_UNIT_IGNORE_TERRAIN_COST (6 promotion & innate-unit bundles), and
     // ADJUST_UNIT_IGNORE_SHORES (5 promotion, unit & civ contextual bundles)
     // flow from data/modifiers.json.
+    // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
+    // happiness yields among them. Only Gran Colombia's ten are left out. What
+    // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:89b08982893fe45d"
+        "fnv1a64:59ba9cc3fb6c6e80"
     );
 }
 
