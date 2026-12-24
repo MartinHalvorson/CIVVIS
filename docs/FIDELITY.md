@@ -6655,9 +6655,10 @@ comes back less often than this gives.
 
 **Special Sessions** stand 17 turns apart at every speed.
 `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15, with no row in
-`GameSpeed_Durations`, and 947 pairs of sessions in 1,500 Online games are 17 turns
-apart, the least any uninterrupted run shows. The engine scaled it, so Online had
-one every 10 turns.
+`GameSpeed_Durations`. In 1,500 Online games 956 pairs of sessions are exactly 17
+turns apart and none are closer. (A resumed run logs its last session once more when
+it starts, which looks closer.) The engine scaled the 15, so Online could have one
+every 10 turns.
 
 **A Military Emergency is won by taking the city** (`GoalTrigger`
 `EMERGENCY_TRIGGER_TAKE_CITY`). The engine asked its members to liberate it, which

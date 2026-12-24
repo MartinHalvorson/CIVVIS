@@ -1084,8 +1084,8 @@ const CITY_STATE_CONQUEST_GRIEVANCES: f64 = 50.0;
 /// Turns from one Special Session to the next, at every speed.
 /// `WORLD_CONGRESS_MIN_TIME_BETWEEN_SPECIAL_SESSIONS` is 15 and has no row in
 /// `GameSpeed_Durations`. It runs from the results, the turn after the session,
-/// and the next request takes a turn to convene: 947 pairs of sessions in 1,500
-/// live Online games are exactly 17 turns apart.
+/// and the next request takes a turn to convene: 956 pairs of sessions in 1,500
+/// live Online games are exactly 17 turns apart, and none are closer.
 const SPECIAL_SESSION_SPACING: u32 = 15 + 2;
 /// Measured: 8 of 8 razed in live games cost exactly this with every major
 /// that had met the city-state.
