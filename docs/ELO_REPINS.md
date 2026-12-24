@@ -3290,3 +3290,18 @@ The engine before this change measures **17,384 decisions /
 `0x07f2_83f1_7cd7_3fac`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v99 (2026-12-24) — a Trade Route reaches as far as its Trader can walk
+
+A rules correction (`src/game/trade_routes/range.rs`). A Trade Route reaches as
+far as its Trader can walk: 15 hexes of land, 30 of water, further through the
+player's own Trading Posts, where any city within 15 hexes in a straight line
+used to do. Both ends of a finished route get a Trading Post. The counts from
+live games are in `docs/FIDELITY.md`, "How far a Trade Route reaches". The anchor
+sends some Traders further over water and none across ground they cannot cross.
+
+The engine before this change measures **17,256 decisions /
+`0x07f2_83f1_7cd7_3fac`**. The corrected engine measures **17,414 decisions /
+`0xe825_f3a3_6e88_444c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

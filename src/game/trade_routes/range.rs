@@ -29,12 +29,15 @@ struct TraderRange {
     posts: Vec<u32>,
 }
 
+/// What one origin reaches, and the range it was worked out for.
+type KeptReach = (TraderRange, Arc<BTreeSet<Pos>>);
+
 /// The cities each origin reaches, and the tile grid's epoch they were found
 /// at. A tile written anywhere drops them all.
 #[derive(Default)]
 pub(in crate::game) struct TradeReaches {
     epoch: u64,
-    kept: crate::fast_map::FastMap<(usize, Pos), (TraderRange, Arc<BTreeSet<Pos>>)>,
+    kept: crate::fast_map::FastMap<(usize, Pos), KeptReach>,
 }
 
 impl Game {
