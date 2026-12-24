@@ -656,6 +656,65 @@ reserved_self_play_hold() {
 }
 # <<< self-play reserved hold
 
+# >>> scoreboard conductor
+# Opt-in between-game live policy conductor driven by
+# `tools/scoreboard_scheduler.py --next-policy --single-player-only`.
+# OFF by default so this supervisor NEVER mutates `~/.civvis-verification-policy`
+# unless an operator explicitly opts in via either:
+#   - `CIVVIS_SCOREBOARD_CONDUCTOR_AUTO=1` (env var; `0`/`off`/`false` forces off), OR
+#   - creating `~/.civvis-scoreboard-conductor-auto` (overridable via
+#     `CIVVIS_SCOREBOARD_CONDUCTOR_FILE`; contents `0`/`off`/`false` disable).
+# Runs strictly between games, validates every returned directive before
+# atomically merging into the policy file (preserving unrelated host keys), and
+# leaves the existing policy untouched on any failure.
+SCOREBOARD_CONDUCTOR_AUTO_ENV=${CIVVIS_SCOREBOARD_CONDUCTOR_AUTO:-}
+SCOREBOARD_CONDUCTOR_FILE=${CIVVIS_SCOREBOARD_CONDUCTOR_FILE:-$HOME/.civvis-scoreboard-conductor-auto}
+SCOREBOARD_LIVE_FILE=${CIVVIS_SCOREBOARD_LIVE_FILE:-$HOME/.civvis-scoreboard-live.json}
+
+scoreboard_conductor_enabled() {
+  (( ${CAPTURE_FREE:-0} )) && return 1
+  case "${SCOREBOARD_CONDUCTOR_AUTO_ENV:l}" in
+    1|true|yes|on|auto) return 0 ;;
+    0|false|no|off) return 1 ;;
+  esac
+  [[ -e "$SCOREBOARD_CONDUCTOR_FILE" && -r "$SCOREBOARD_CONDUCTOR_FILE" ]] || return 1
+  local val=""
+  val=$(<"$SCOREBOARD_CONDUCTOR_FILE")
+  val=${val//[[:space:]]/}
+  case "${val:l}" in
+    0|false|no|off) return 1 ;;
+    *) return 0 ;;
+  esac
+}
+
+apply_scoreboard_conductor() {
+  scoreboard_conductor_enabled || return 0
+  local policy_file=${CIVVIS_VERIFICATION_POLICY:-$HOME/.civvis-verification-policy}
+  local scheduler="${REPO:-$HEAD_REPO}/tools/scoreboard_scheduler.py"
+  if [[ ! -f "$scheduler" ]]; then
+    say "scoreboard conductor: scheduler missing at $scheduler; keeping existing policy $policy_file"
+    return 0
+  fi
+  if [[ ! -r "$SCOREBOARD_LIVE_FILE" ]]; then
+    say "scoreboard conductor: scoreboard snapshot missing or unreadable ($SCOREBOARD_LIVE_FILE); keeping existing policy $policy_file"
+    return 0
+  fi
+  local out="" pick="" details=""
+  if ! out=$(python3 "$scheduler" \
+      --scoreboard "$SCOREBOARD_LIVE_FILE" \
+      --next-policy \
+      --single-player-only \
+      --apply-policy "$policy_file" 2>>"$SUP"); then
+    say "scoreboard conductor: scheduler failed or rejected policy; keeping existing policy $policy_file"
+    return 0
+  fi
+  pick=$(print -r -- "$out" | sed -n 's/^# Scoreboard scheduler pick: //p' | head -n 1)
+  details=$(print -r -- "$out" | sed -n 's/^# Status: //p' | head -n 1)
+  say "scoreboard conductor: selected ${pick:-cell} (${details:-validated}) -> $policy_file"
+  return 0
+}
+# <<< scoreboard conductor
+
 # The live display is a shared machine-level resource, so its owner must be
 # identified by the log it has open rather than by every `tools/follow.py` on
 # the machine.  This keeps one supervisor from tearing down an unrelated
@@ -1559,6 +1618,10 @@ while true; do
     fi
   fi
   # <<< head recheck
+
+  # >>> scoreboard conductor boundary
+  apply_scoreboard_conductor
+  # <<< scoreboard conductor boundary
 
   DIFFICULTY=$EXPLICIT_DIFFICULTY
   if ! DIFFICULTY=$(read_difficulty_policy "$DIFFICULTY"); then
