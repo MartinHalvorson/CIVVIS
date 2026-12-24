@@ -565,6 +565,8 @@ fn main() {
     );
 
     let mut seat: Option<mirror::Seat> = None;
+    // The climate last read on this turn and on the one before.
+    let mut climates: Vec<(u32, mirror::StateClimate)> = Vec::new();
     let mut snapshot = Snapshot::default();
     // Without them the board lacks what they left behind, Tesla's Production
     // and reach or Einstein's Science, and the report blames the model for it.
@@ -641,6 +643,15 @@ fn main() {
                 }
                 great_people.record_on(&mut state);
                 eras.record_on(&mut state);
+                // `state_from_events` reads this off the log for a live board.
+                climates.retain(|(turn, _)| *turn + 1 >= state.turn);
+                if let Some((turn, before)) = climates.iter().find(|(turn, _)| *turn < state.turn) {
+                    mirror::note_rivals_since(&mut state, *turn, before);
+                }
+                if let Some(climate) = state.climate.clone() {
+                    climates.retain(|(turn, _)| *turn != state.turn);
+                    climates.push((state.turn, climate));
+                }
                 report.frames += 1;
                 report.frame_turns.push(state.turn);
                 if let Some((prev, prev_snapshot)) = pending.take() {
