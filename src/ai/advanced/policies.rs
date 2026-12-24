@@ -865,6 +865,38 @@ impl AdvancedAi {
                 if g.gov_slots(pid).economic.max(0) as usize > committed_slots {
                     timed.push("urban_planning");
                 }
+                // On a Science seat, keep Five-Year Plan (and paying
+                // Rationalism) ahead of routine queued Builder cards
+                // (`builder_window_card` still claims rank 0 when a Builder
+                // finishes within 3 turns, and active Settler cards stay ahead
+                // of both).
+                if objective == GrandStrategy::Science {
+                    let insert_at = if expansion_active { 2 } else { 0 };
+                    let mut promo = Vec::new();
+                    if desired.contains(&"five_year_plan")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("five_year_plan"))
+                            || g.policy_available(pid, crate::name!("five_year_plan")))
+                    {
+                        desired.retain(|card| *card != "five_year_plan");
+                        promo.push("five_year_plan");
+                    }
+                    if desired.contains(&"rationalism")
+                        && (g.players[pid]
+                            .policies
+                            .contains(&crate::name!("rationalism"))
+                            || g.policy_available(pid, crate::name!("rationalism")))
+                        && city_ids
+                            .iter()
+                            .any(|cid| g.city_qualifies_for_rationalism(&g.cities[cid]))
+                    {
+                        desired.retain(|card| *card != "rationalism");
+                        promo.push("rationalism");
+                    }
+                    let pos = insert_at.min(timed.len());
+                    timed.splice(pos..pos, promo);
+                }
                 timed.extend(desired);
                 desired = timed;
             }
@@ -1264,6 +1296,34 @@ impl AdvancedAi {
             think!(self.journal(), Policies, Detail, "Rationalism waits";
                    "no active Campus building in a city of 15 Population or with 4 base Campus adjacency");
         }
+        // On a Science seat, defer zero-yield Military Research when the
+        // empire holds zero active Military Academies, Seaports, or
+        // Renaissance Walls (otherwise it evicts Craftsmen on Monarchy).
+        if objective == GrandStrategy::Science {
+            let has_campus = city_ids
+                .iter()
+                .any(|cid| g.city_has_district_family(&g.cities[cid], crate::name!("campus")));
+            if !has_campus && desired.contains(&"natural_philosophy") {
+                desired.retain(|card| *card != "natural_philosophy");
+                unproductive_economic_cards.insert("natural_philosophy".to_string());
+            }
+            let has_mil_research_building = city_ids.iter().any(|cid| {
+                let city = &g.cities[cid];
+                city.buildings.iter().any(|b| {
+                    !city.pillaged_buildings.contains(b)
+                        && matches!(
+                            b.as_str(),
+                            "military_academy" | "seaport" | "renaissance_walls"
+                        )
+                })
+            });
+            if !has_mil_research_building && desired.contains(&"military_research") {
+                desired.retain(|card| *card != "military_research");
+                unproductive_economic_cards.insert("military_research".to_string());
+            }
+        }
+        let science_core_upgrade = self.active_victory_target(g) == Some(VictoryTarget::Science)
+            && objective == GrandStrategy::Science;
         // `settler-card-needs-a-settler`: drop dead Expropriation/Colonization
         // when no city is training a Settler (e.g. after Urban Planning
         // obsoletes or under an Expansion strategy fallback).
@@ -1274,6 +1334,36 @@ impl AdvancedAi {
             &mut desired,
             &mut unproductive_economic_cards,
         );
+        // When deferring zero-yield `military_research` leaves fewer desired
+        // cards than newly retired slots plus a dead Settler card, offer one
+        // more available productive card so the idle Settler card is still
+        // evicted without slotting dead `military_research`.
+        if objective == GrandStrategy::Science
+            && unproductive_economic_cards.contains("military_research")
+            && g.players[pid].policies.iter().any(|card| {
+                matches!(card.as_str(), "expropriation" | "colonization")
+                    && unproductive_economic_cards.contains(card.as_str())
+            })
+        {
+            if let Some(&fallback) = [
+                "liberalism",
+                "civil_prestige",
+                "triangular_trade",
+                "town_charters",
+                "free_market",
+                "craftsmen",
+                "gunboat_diplomacy",
+            ]
+            .iter()
+            .find(|&&card| {
+                let policy = Name::new(card);
+                !desired.contains(&card)
+                    && !g.players[pid].policies.contains(&policy)
+                    && g.policy_available(pid, policy)
+            }) {
+                desired.push(fallback);
+            }
+        }
         let craftsmen_production = if desired.contains(&"logistics") {
             self.domination_craftsmen_production(g, pid, &city_ids, at_major_war)
         } else {
@@ -1660,6 +1750,36 @@ impl AdvancedAi {
                     {
                         return true;
                     }
+                    // On a Science seat, Rationalism stacks with Natural
+                    // Philosophy and Craftsmen rather than replacing them
+                    // (Five-Year Plan retires both at Ideology), and neither
+                    // Five-Year Plan nor Rationalism should evict active
+                    // upkeep, Amenity, Republican Legacy, or timed
+                    // Settler/Builder cards merely because they sit outside
+                    // the static desired list.
+                    if science_core_upgrade
+                        && matches!(card, "five_year_plan" | "rationalism")
+                        && !unproductive_economic_cards.contains(current.as_str())
+                        && (matches!(
+                            current.as_str(),
+                            "conscription"
+                                | "levee_en_masse"
+                                | "new_deal"
+                                | "liberalism"
+                                | "retainers"
+                                | "gov_classical_republic"
+                                | "colonization"
+                                | "expropriation"
+                                | "serfdom"
+                                | "ilkum"
+                        ) || (card == "rationalism"
+                            && matches!(
+                                current.as_str(),
+                                "natural_philosophy" | "craftsmen"
+                            )))
+                    {
+                        return false;
+                    }
                     !desired_set.contains(current.as_str())
                         // `expansion-pantheon`: the base review drops God-King
                         // for Urban Planning at the second civic, and
@@ -1773,6 +1893,53 @@ impl AdvancedAi {
                             && !(liberalism_repair && current.as_str() == "liberalism")
                             && !(maintenance_emergency
                                 && matches!(current.as_str(), "conscription" | "levee_en_masse")))
+                        // Late core Science multipliers (`five_year_plan`,
+                        // `rationalism`) may displace a lower-ranked ordinary
+                        // Economic filler card (such as Ecommerce, Market
+                        // Economy, Triangular Trade, or a routine Public Works
+                        // outside a 3-turn Builder window) on a Science seat,
+                        // while never touching early Urban Planning, sibling
+                        // Science/IZ multipliers, Amenity/Housing cards,
+                        // upkeep cards, or active Settler/Builder cards.
+                        || (science_core_upgrade
+                            && matches!(card, "five_year_plan" | "rationalism")
+                            && g.rules.policies[current].slot == "economic"
+                            && desired
+                                .iter()
+                                .position(|wanted| *wanted == current.as_str())
+                                .is_none_or(|theirs| theirs > rank)
+                            && race_card != Some(current.as_str())
+                            && wonder_card != Some(current.as_str())
+                            && !culture_defense_cards.contains(&current.as_str())
+                            && !nobel_peace_direct_favor_cards.contains(&current.as_str())
+                            && upgrade_card != Some(current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && !matches!(
+                                current.as_str(),
+                                "five_year_plan"
+                                    | "rationalism"
+                                    | "natural_philosophy"
+                                    | "craftsmen"
+                                    | "integrated_space_cell"
+                                    | "future_victory_science"
+                                    | "urban_planning"
+                                    | "new_deal"
+                                    | "liberalism"
+                                    | "civil_prestige"
+                                    | "medina_quarter"
+                                    | "insulae"
+                                    | "colonization"
+                                    | "expropriation"
+                                    | "serfdom"
+                                    | "ilkum"
+                                    | "conscription"
+                                    | "levee_en_masse"
+                                    | "limitanei"
+                                    | "praetorium"
+                            )
+                            && !drain_cards
+                                .iter()
+                                .any(|(gold_card, _)| *gold_card == current.as_str()))
                 })
                 .filter(|current| Self::policy_swap_fits(g, pid, current, card))
                 .cloned()
@@ -1825,6 +1992,42 @@ impl AdvancedAi {
             });
             if medina_quarter.is_some() && card == "medina_quarter" {
                 Self::medina_quarter_weakest_first(g, &desired, &mut replaceable);
+            } else if science_core_upgrade && matches!(card, "five_year_plan" | "rationalism") {
+                PolicyRulesTable::with_rules(&g.rules, |tbl| {
+                    let desired_rank = |name: &str| {
+                        desired
+                            .iter()
+                            .position(|wanted| *wanted == name)
+                            .unwrap_or(usize::MAX)
+                    };
+                    replaceable.sort_by_shared(|first, second| {
+                        let key = |current: &Name| {
+                            (
+                                usize::from(tbl.slot_of(*current, &g.rules) != slot_code),
+                                usize::from(
+                                    !unproductive_economic_cards.contains(current.as_str()),
+                                ),
+                                usize::from(matches!(
+                                    current.as_str(),
+                                    "natural_philosophy"
+                                        | "urban_planning"
+                                        | "conscription"
+                                        | "levee_en_masse"
+                                        | "new_deal"
+                                        | "liberalism"
+                                        | "civil_prestige"
+                                        | "retainers"
+                                        | "gov_classical_republic"
+                                        | "medina_quarter"
+                                        | "insulae"
+                                )),
+                                std::cmp::Reverse(desired_rank(current.as_str())),
+                                tbl.era_of(*current, &g.rules),
+                            )
+                        };
+                        key(first).cmp(&key(second)).then(first.cmp(second))
+                    });
+                });
             }
             // `diplo-wonder-takes-skyscrapers`: the seat the deck's own
             // reading misses least, not the oldest card's.

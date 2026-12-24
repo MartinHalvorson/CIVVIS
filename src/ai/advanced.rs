@@ -2267,6 +2267,15 @@ pub struct AdvancedAi {
     portfolio: victory_portfolio::PortfolioState,
     census: StrategyCensus,
     settler_targets: BTreeMap<u32, Pos>,
+    /// Optional schema-validated fog-honest city-site ranker (`ai/decision_ranker.rs`).
+    /// `None` by default so stock play is unchanged unless promoted or explicitly attached.
+    city_site_ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    /// Runtime counters `(decisions_evaluated, overrides_applied)` when
+    /// `city_site_ranker` is attached.
+    city_site_ranker_stats: std::cell::Cell<(u64, u64)>,
+    /// Optional counterfactual target pin `(settler_uid, target_pos)` used by
+    /// `decision_corpus` rollouts; `None` in ordinary play.
+    forced_settler_target: Option<(u32, Pos)>,
     /// Static settlement values are shared across every site search in one
     /// acting turn. `RefCell` keeps read-only callers ergonomic while the
     /// authoritative controller remains single-threaded; worker clones own
@@ -11106,6 +11115,33 @@ impl AdvancedAi {
         self.settler_targets.get(&uid).copied()
     }
 
+    /// Attach or clear an optional schema-validated fog-honest city-site ranker
+    /// (`ai::decision_ranker::CitySiteRanker`). Resets the decision/override
+    /// diagnostic counters.
+    pub fn set_city_site_ranker(
+        &mut self,
+        ranker: Option<Arc<crate::ai::decision_ranker::CitySiteRanker>>,
+    ) {
+        self.city_site_ranker = ranker;
+        self.city_site_ranker_stats.set((0, 0));
+    }
+
+    /// Diagnostic `(decisions_evaluated, overrides_applied)` recorded while a
+    /// [`crate::ai::decision_ranker::CitySiteRanker`] is attached.
+    pub fn city_site_ranker_stats(&self) -> (u64, u64) {
+        self.city_site_ranker_stats.get()
+    }
+
+    /// Pin one Settler (`(uid, target)`) to a specific candidate city site for
+    /// matched counterfactual evaluation (`decision_corpus`). `None` restores
+    /// ordinary planning.
+    pub fn set_forced_settler_target(&mut self, target: Option<(u32, Pos)>) {
+        self.forced_settler_target = target;
+        if let Some((uid, pos)) = target {
+            self.settler_targets.insert(uid, pos);
+        }
+    }
+
     /// The durable objective/threat/retreat state for one individual unit.
     /// This is the Advanced controller's observer-facing view of the shared
     /// BasicAI unit ledger, including memory carried across mirror rebuilds.
@@ -11402,6 +11438,9 @@ impl AdvancedAi {
         // The same gate for the barbarian religious hunt (2026-08-24): on in
         // every current controller, off on the anchor.
         ai.base.barbarian_heretic_hunt = false;
+        // Nor does it ask whether a city can train the Settler it is due
+        // (2026-12-24): the same gate, off on the anchor.
+        ai.base.settler_due_asks_the_city = false;
         ai.battlefront_observation = false;
         ai.settlement_safety = false;
         // The Builder's price for a unique improvement (2026-12-23): the same
@@ -11748,6 +11787,11 @@ impl AdvancedAi {
     /// `BasicAi::barbarian_heretic_hunt`.
     pub fn barbarian_heretic_hunt(&self) -> bool {
         self.base.barbarian_heretic_hunt
+    }
+
+    #[cfg(test)]
+    pub(in crate::ai) fn settler_due_asks_the_city(&self) -> bool {
+        self.base.settler_due_asks_the_city
     }
 
     /// Whether a raider is priced below a major. See `BasicAi::barbarian_bargain`.
@@ -18667,6 +18711,7 @@ impl AdvancedAi {
                         })
                         .collect::<Vec<_>>();
                 self.seowon_protection_expand_menu(g, pid, cid, &mut items);
+                self.encampment_pass_expand_menu(g, pid, cid, &mut items);
                 // See `district_planning`: the plan's sites join the menu
                 // and a reserved plot is withdrawn from a rival district —
                 // the argmax below is untouched, it only sees better.
@@ -19085,6 +19130,7 @@ impl AdvancedAi {
         let claims_and_writers =
             self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
+            preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
@@ -24498,6 +24544,7 @@ impl AdvancedAi {
             // The idle-queue claims, in their fixed order. Moved verbatim into
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`).
+            self.claim_encampment_seals_the_pass(g, pid);
             self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills

@@ -196,6 +196,7 @@ impl Game {
                         .players
                         .get(city.original_owner)
                         .is_some_and(|founder| !founder.is_barbarian)
+                    && !self.stays_out(city.original_owner)
                 {
                     actions.push(Action::LiberateCity { city: city.id });
                 }
@@ -2758,6 +2759,8 @@ impl Game {
                     .tech
                     .as_deref()
                     .is_none_or(|tech| self.players[pid].techs.contains(&Name::new(tech)))
+                    // Mana: `TRAIT_MAORI_PREVENT_HARVEST`.
+                    && !self.has_ability(pid, "mana")
                 {
                     operations.push("harvest_resource".to_string());
                 }
@@ -5908,6 +5911,7 @@ impl Game {
             return Err("a wounded unit cannot be disbanded".into());
         }
         self.remove_unit(unit);
+        self.on_unit_lost(pid);
         Ok(())
     }
 

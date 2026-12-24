@@ -934,7 +934,6 @@ const WATERWAY_FLAG_PASSABLE: u8 = 1 << 1;
 const WATERWAY_FLAG_UNKNOWN: u8 = 1 << 2;
 
 struct WaterwayRulesInfo {
-    rules: std::sync::Weak<crate::rules::Rules>,
     standard_water_terrains: bool,
     unknown_check: UnknownTerrainCheck,
     ocean: Name,
@@ -945,7 +944,7 @@ struct WaterwayRulesInfo {
 }
 
 impl WaterwayRulesInfo {
-    fn build(rules: &std::sync::Arc<crate::rules::Rules>) -> Self {
+    fn build(rules: &crate::rules::Rules) -> Self {
         let ocean = crate::name!("ocean");
         let coast = crate::name!("coast");
         let lake = crate::name!("lake");
@@ -996,7 +995,6 @@ impl WaterwayRulesInfo {
             }
         }
         Self {
-            rules: std::sync::Arc::downgrade(rules),
             standard_water_terrains,
             unknown_check,
             ocean,
@@ -1024,40 +1022,20 @@ impl WaterwayRulesInfo {
     }
 }
 
-type WaterwayRulesSlot = Option<WaterwayRulesInfo>;
-
 thread_local! {
     static WATERWAY_POOL: std::cell::RefCell<Option<WaterwayBuffers>> =
         const { std::cell::RefCell::new(None) };
-    static WATERWAY_RULES_CACHE: std::cell::RefCell<[WaterwayRulesSlot; 4]> =
-        const { std::cell::RefCell::new([None, None, None, None]) };
 }
 
+#[inline]
 fn with_waterway_rules<R>(
-    rules: &std::sync::Arc<crate::rules::Rules>,
+    rules: &crate::rules::Rules,
     f: impl FnOnce(&WaterwayRulesInfo) -> R,
 ) -> R {
-    if std::sync::Arc::strong_count(rules) > 1 {
-        let ptr = std::sync::Arc::as_ptr(rules);
-        return WATERWAY_RULES_CACHE.with(|cell| {
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|s| std::ptr::eq(s.rules.as_ptr(), ptr))
-            }) {
-                if idx > 0 {
-                    slots[..=idx].rotate_right(1);
-                }
-                return f(slots[0].as_ref().unwrap());
-            }
-            let built = WaterwayRulesInfo::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().unwrap())
-        });
-    }
-    let built = WaterwayRulesInfo::build(rules);
-    f(&built)
+    let info = rules
+        .waterway_rules_info
+        .get_or_init(|| WaterwayRulesInfo::build(rules));
+    f(info)
 }
 
 #[derive(Clone, Copy)]

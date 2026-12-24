@@ -13,7 +13,7 @@
 //! `pub(in crate::game)`, the same reach; the code is otherwise unchanged.
 
 use std::cell::RefCell;
-use std::sync::{OnceLock, Weak};
+use std::sync::OnceLock;
 
 use super::*;
 use crate::game::player_view::{TerrainFlagsTable, VIEW_T_PASSABLE, VIEW_T_UNKNOWN, VIEW_T_WATER};
@@ -182,7 +182,6 @@ struct SiteResourceMeta {
 }
 
 struct SiteRuleTables {
-    rules: Weak<Rules>,
     feature_flags: Vec<u8>,
     terrain_adj_flags: Vec<u16>,
     resource_meta: Vec<Option<SiteResourceMeta>>,
@@ -195,7 +194,7 @@ struct SiteRuleTables {
 }
 
 impl SiteRuleTables {
-    fn build(rules: &Arc<Rules>) -> Self {
+    fn build(rules: &Rules) -> Self {
         let names = DistrictSiteNames::get();
         let mut feature_flags = Vec::new();
         for (&f, spec) in &rules.features {
@@ -313,7 +312,6 @@ impl SiteRuleTables {
                     > 0.0;
         }
         Self {
-            rules: Arc::downgrade(rules),
             feature_flags,
             terrain_adj_flags,
             resource_meta,
@@ -327,44 +325,12 @@ impl SiteRuleTables {
     }
 }
 
-type SiteRuleTableSlot = Option<SiteRuleTables>;
-
-thread_local! {
-    static SITE_RULE_TABLES: RefCell<[SiteRuleTableSlot; 2]> =
-        const { RefCell::new([None, None]) };
-}
-
 #[inline]
-fn with_site_rule_tables<R>(rules: &Arc<Rules>, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
-    if Arc::strong_count(rules) > 1 {
-        let rules_ptr = Arc::as_ptr(rules);
-        return SITE_RULE_TABLES.with(|cell| {
-            {
-                let slots = cell.borrow();
-                if let Some(tbl) = slots[0].as_ref() {
-                    if std::ptr::eq(tbl.rules.as_ptr(), rules_ptr) {
-                        return f(tbl);
-                    }
-                }
-            }
-            let mut slots = cell.borrow_mut();
-            if let Some(idx) = slots.iter().position(|slot| {
-                slot.as_ref()
-                    .is_some_and(|t| std::ptr::eq(t.rules.as_ptr(), rules_ptr))
-            }) {
-                if idx > 0 {
-                    slots.swap(0, idx);
-                }
-                return f(slots[0].as_ref().expect("site rule tables hit"));
-            }
-            let built = SiteRuleTables::build(rules);
-            slots.rotate_right(1);
-            slots[0] = Some(built);
-            f(slots[0].as_ref().expect("site rule tables initialized"))
-        });
-    }
-    let built = SiteRuleTables::build(rules);
-    f(&built)
+fn with_site_rule_tables<R>(rules: &Rules, f: impl FnOnce(&SiteRuleTables) -> R) -> R {
+    let tables = rules
+        .site_rule_tables
+        .get_or_init(|| SiteRuleTables::build(rules));
+    f(tables)
 }
 
 #[derive(Default)]

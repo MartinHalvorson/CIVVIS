@@ -112,6 +112,8 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
+  // One more turn left Always on: a result's count ends in the same world.
+  let alwaysPlayOn = false;
   // A paused page asks for its next turn over and over, and every answer is
   // the turn it already has, which it draws again in full: map, chart,
   // standings and deck. On a socket that request is held until there is a
@@ -1104,6 +1106,7 @@
   const PUBLISHED_SITE_PACE_MS = 0;
   const FINALE_KEY = "civvis-between-game-countdown";
   const DEFAULT_FINALE_MS = 5000;
+  const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
   let openingSettingsSent = false;
   function openingSettings() {
     const stored = (key) => {
@@ -1124,6 +1127,8 @@
     }
     const hold = stored(FINALE_KEY);
     settings.between_game_countdown_ms = FINALE_OPTIONS_MS.has(hold) ? hold : DEFAULT_FINALE_MS;
+    // Off unless the visitor ticked it, and then not worth a word.
+    if (stored(ALWAYS_PLAY_ON_KEY) === 1) settings.always_play_on = true;
     return settings;
   }
   function sendOpeningSettings() {
@@ -1132,6 +1137,7 @@
     const settings = openingSettings();
     if (typeof settings.ms === "number") pace = settings.ms;
     betweenGameCountdownMs = settings.between_game_countdown_ms;
+    alwaysPlayOn = settings.always_play_on === true;
     // The answer is a whole state nobody reads; taken as bytes, it is never
     // parsed. Requests reach the engine in the order they are posted, so the
     // page's first read is answered at this pace without waiting here.
@@ -1413,6 +1419,13 @@
       return state;
     }
     finaleEndsAt = null;
+    // Always on: the count ends in One more turn. The engine refuses it for a
+    // draw and for a world already down to one civilization, and for one the
+    // viewer has just played on by hand; those go the ordinary way below.
+    if (alwaysPlayOn) {
+      const live = await ask("POST", "/play-on", '{"mode":"last_civ_standing"}');
+      if (live && !live.error) return live;
+    }
     const successor = await installedSuccessorBuild();
     // That check crossed the network, and One more turn or a pause can land
     // while it is out. The world as it stands now decides, never the answer
@@ -1605,6 +1618,7 @@
         betweenGameCountdownMs = parsed.between_game_countdown_ms;
         if (changed && finaleEndsAt !== null) { finaleEndsAt = performance.now() + betweenGameCountdownMs; finaleHold += 1; }
       }
+      if (typeof parsed.always_play_on === "boolean") alwaysPlayOn = parsed.always_play_on;
       if (typeof parsed.paused === "boolean") {
         paused = parsed.paused;
         // Pausing voids a running countdown, exactly as it does on a socket.
@@ -1613,7 +1627,7 @@
       // A page that changed how it watches may ask differently from here on,
       // so a read-ahead that had stopped guessing starts again.
       aheadMispredicted = 0;
-      return json(await ask("POST", "/pace", body));
+      return json(withAlwaysPlayOn(await ask("POST", "/pace", body)));
     }
 
     // A spectator asking for the next turn. On a socket this request is held
@@ -1692,7 +1706,14 @@
       // not held up by storage.
       answer.autosaved = turn;
     }
-    return json(withPublishedBuild(answer));
+    return json(withPublishedBuild(withAlwaysPlayOn(answer)));
+  }
+
+  // The count is this file's, so what it ends in is said here and not by the
+  // engine: on every state, as a socket server says its own.
+  function withAlwaysPlayOn(answer) {
+    if (answer && typeof answer.between_game_countdown_ms === "number") answer.always_play_on = alwaysPlayOn;
+    return answer;
   }
 
   function safeParse(text) {
