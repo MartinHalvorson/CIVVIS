@@ -501,12 +501,12 @@ impl AdvancedAi {
     ///    Labs or Factories stand in reach;
     /// 3. Industrial Zone Logistics in a city with a dark Research Lab and no
     ///    fuelled plant option (powers the Lab for 0 Coal + Engineer points);
-    /// 3b. mid-game Pop-10+ Amenity protection (regional Zoo/Aquarium, Arena/
+    /// 4. mid-game Pop-10+ Amenity protection (regional Zoo/Aquarium, Arena/
     ///    Ferris Wheel, or an uncovered Water Park / Entertainment Complex)
     ///    when empire Amenities approach or dip below 0;
-    /// 3c. mid-game Culture catch-up (2-3 Theater Squares + Amphitheaters)
+    /// 5. mid-game Culture catch-up (2-3 Theater Squares + Amphitheaters)
     ///    before Communism (`class_struggle`) when Culture lags Science;
-    /// 4. Campus Research Grants in mature (>= 22 prod/t) Campus cities past
+    /// 6. Campus Research Grants in mature (>= 22 prod/t) Campus cities past
     ///    Industrialization whose local research & core industrial chain are done.
     fn claim_mature_science_idle_queues(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         if !self.science_drive_active()

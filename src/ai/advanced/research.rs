@@ -1832,8 +1832,7 @@ impl AdvancedAi {
                 rival.id != pid && rival.alive && !rival.is_minor && !rival.is_barbarian
             })
             .any(|rival| rival.government.as_deref().map_or(0, capacity) > ours);
-        let science_tier3 = ours >= 6
-            && ours < 8
+        let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(VictoryTarget::Science));
         let window = if behind || science_tier3 {

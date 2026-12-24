@@ -75,8 +75,7 @@ impl AdvancedAi {
         // Prod/citizen) past the halfway turn even if rivals have not reached
         // 8 slots yet, so it does not stall in Monarchy or detour into
         // Cold War / Capitalism after Ideology lands.
-        let science_tier3 = ours >= 6
-            && ours < 8
+        let science_tier3 = (6..8).contains(&ours)
             && (objective == GrandStrategy::Science
                 || self.victory_target == Some(super::VictoryTarget::Science));
         // Preserve v2's initiation window. The extra check below asks when the
