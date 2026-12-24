@@ -45,6 +45,9 @@ pub(super) fn apply(
         );
     }
     Arc::make_mut(&mut game.observed_strategic_income_adjustments).insert(0, adjustments);
+    // The board is rebuilt from the export and never plays the turn that
+    // would charge the bill, so its unpaid part is read here.
+    game.read_unpaid_fuel(0);
 }
 
 #[cfg(test)]

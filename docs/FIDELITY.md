@@ -5550,3 +5550,27 @@ charged 10.
 `City::border_tiles_grown` counts the tiles; `game/border_price.rs` has the
 price. The live board cannot tell a bought tile from a grown one, so there every
 tile past the founding seven counts, and its prices can be too high.
+
+## What an unpaid fuel bill costs (2026-12-24)
+
+A unit that burns Coal, Oil, Aluminum or Uranium fights weaker when its owner
+cannot pay for it. The shipped text says only "-N Insufficient Oil resource",
+and the database gives the most it can be,
+`UNIT_MAX_STR_REDUCTION_INSUFFICIENT_RESOURCES` 20. The engine took 1 for each
+unit short.
+
+The host's own combat previews give N. Over 342 logs, 1,068 different readings
+in 87 games came from a unit of ours, whose stock, income and bill the log also
+gives. The stock read 0 in all of them.
+
+- N is **20 times the unpaid share of the bill, rounded down**: 8 with 4 paid of
+  7, 11 with 2 of 5, 20 with nothing paid. This explains 1,003 of the 1,068 (94%); 1
+  for each unit short explains 16.
+- The host seems to hold the paid share in single precision, so a whole number
+  can come out one lower: 4 of 5 costs 3, 2 of 5 costs 11, but 2 of 4 costs 10.
+- Three games fit 15 better than 20. RHAI v5 changes the cap to 15
+  ([CHEAT_SCALE.md](CHEAT_SCALE.md)).
+- 24 of the 65 misses are one game's Uranium, 10 where 4 of 9 gives 11.
+
+The live board now reads the same penalty for our own units, from a stock of 0
+and the host's income (`Game::read_unpaid_fuel`). A rival's bill is not visible.

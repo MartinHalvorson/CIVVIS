@@ -824,8 +824,8 @@ impl Game {
     }
 
     /// Accumulate improved strategic resources, then pay fuel maintenance.
-    /// Every unit using an under-supplied fuel receives the same -1 Strength
-    /// per unpaid unit, capped at -20, matching Gathering Storm's shortage rule.
+    /// Every unit using an under-supplied fuel loses the same Strength, the
+    /// unpaid share of 20 (`game/fuel_shortage.rs`).
     pub(super) fn process_strategic_resources(&mut self, pid: usize) {
         if self.players[pid].is_barbarian {
             self.players[pid].strategic_resource_shortages.clear();
@@ -925,11 +925,11 @@ impl Game {
             let paid = acc.min(demand);
             maintenance_emissions += paid * plant_emissions[i] * 0.5 * unit_co2_mult;
             player.strategic_resources.insert(resource, acc - paid);
-            let unpaid = (demand - paid).ceil() as i32;
-            if unpaid > 0 {
+            let penalty = fuel_shortage::unpaid_fuel_penalty(paid, demand);
+            if penalty > 0 {
                 player
                     .strategic_resource_shortages
-                    .insert(resource, unpaid.min(20));
+                    .insert(resource, penalty);
             }
         }
         player.co2_emissions += maintenance_emissions;
