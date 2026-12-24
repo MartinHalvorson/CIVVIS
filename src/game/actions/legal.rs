@@ -1054,7 +1054,8 @@ impl Game {
         let has_lahore = can_cs && self.grants_city_state_unique_bonus(pid, "Lahore");
         let faith_buys_beyond_belief = (can_cs
             && self.grants_city_state_unique_bonus(pid, "Valletta"))
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let has_warrior_monks = self.player_has_warrior_monks_belief(pid);
         let has_monumentality =
             !p.dedications.is_empty() && self.dedication_active(pid, "monumentality");
@@ -1400,7 +1401,8 @@ impl Game {
                 || (has_faith_land_combat
                     && is_land_military
                     && (flags & PU_FAITH_PURCHASABLE) != 0)
-                || (is_indonesia && is_military && is_sea);
+                || (is_indonesia && is_military && is_sea)
+                || Self::aksumite_archaeologist(p, &row.unit);
             if can_gold || can_faith {
                 units.push(UnitPrefilter {
                     unit: row.unit,
@@ -2246,7 +2248,8 @@ impl Game {
         let host_menu =
             !self.host_purchasable.is_empty() && self.host_purchasable.contains_key(&cid);
         let faith_buys_beyond_belief = self.grants_city_state_unique_bonus(pid, "Valletta")
-            || self.buys_commercial_buildings_with_faith(pid);
+            || self.buys_commercial_buildings_with_faith(pid)
+            || Self::aksumite_museums(&self.players[pid]);
         let city_district_families: Vec<Name> = self
             .cities
             .get(&cid)

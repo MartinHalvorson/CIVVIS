@@ -2817,7 +2817,12 @@ impl Game {
         if tile.feature.is_none()
             && tile.resource.is_none()
             && matches!(tile.terrain.as_str(), "grassland" | "plains" | "tundra")
-            && self.tree_effect(pid, "plant_woods") > 0.0
+            && (self.tree_effect(pid, "plant_woods") > 0.0
+                // `TRAIT_PLANT_MEDIEVAL_WOODS`.
+                || (self.has_ability(pid, "nine_dragon_river_delta")
+                    && self.players[pid]
+                        .civics
+                        .contains(&crate::name!("medieval_faires"))))
         {
             operations.push("plant_woods".to_string());
         }
@@ -4886,6 +4891,18 @@ impl Game {
             && matches!(spec.domain.as_deref(), Some("sea"))
     }
 
+    /// Aksumite Legacy: Ethiopia buys Archaeologists with Faith
+    /// (`TRAIT_FAITH_ARCHAEOLOGIST`).
+    pub(crate) fn aksumite_archaeologist(player: &Player, unit: &str) -> bool {
+        player.civ == "Ethiopia" && unit == "archaeologist"
+    }
+
+    /// Aksumite Legacy: and Archaeological Museums
+    /// (`TRAIT_FAITH_MUSEUM_ARTIFACT`).
+    pub(crate) fn aksumite_museums(player: &Player) -> bool {
+        player.civ == "Ethiopia"
+    }
+
     // COMMEMORATION_INFRASTRUCTURE_GA_PURCHASE_CIVILIAN covers the
     // trainable CLASS_LANDCIVILIAN units. Only the Settler and Builder
     // receive the additional 30% discount.
@@ -4993,7 +5010,8 @@ impl Game {
                 let faith_land_combat =
                     is_land_military && spec.faith_purchasable && ctx.has_faith_land_combat;
                 let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(player, unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return None;
                 }
             }
@@ -5161,7 +5179,8 @@ impl Game {
                 // can be purchased with Faith (`Indonesia_Khmer_GameplayData.xml`,
                 // `TRAIT_LEADER_EXALTED_GODDESS`; the live host quotes them).
                 let exalted_goddess = Self::exalted_goddess_naval(player, spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(player, unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return None;
                 }
             }
@@ -5472,7 +5491,8 @@ impl Game {
                             > 0.0);
                 // See `unit_purchase_cost_for_formation_uncached`.
                 let exalted_goddess = Self::exalted_goddess_naval(&self.players[pid], spec);
-                if !monumentality && !faith_land_combat && !exalted_goddess {
+                let aksumite = Self::aksumite_archaeologist(&self.players[pid], unit);
+                if !monumentality && !faith_land_combat && !exalted_goddess && !aksumite {
                     return Err("faith cannot purchase that unit".into());
                 }
             }
@@ -5786,7 +5806,10 @@ impl Game {
                 .requires
                 .iter()
                 .all(|required| self.city_has_building_family(city, *required));
-        if !valletta && !mali && !jesuit && !worship {
+        let aksumite = building == "archaeological_museum"
+            && Self::aksumite_museums(&self.players[pid])
+            && self.can_produce(pid, cid, &item);
+        if !valletta && !mali && !aksumite && !jesuit && !worship {
             return None;
         }
         // The halved conversion existed only for the wall tiers above, which
@@ -5921,7 +5944,8 @@ impl Game {
         let cost = self
             .game_speed
             .scale(self.district_cost_for_placement(pid, district, true))
-            * 4.0
+            // `GOLD_PURCHASE_MULTIPLIER` is Gold's alone, as for a unit.
+            * if currency == "faith" { 2.0 } else { 4.0 }
             * (1.0 - discount / 100.0).max(0.0);
         let bank = if currency == "faith" {
             self.players[pid].faith
