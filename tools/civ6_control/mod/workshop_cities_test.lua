@@ -59,7 +59,7 @@ local info = {
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
-        {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}}),
+        {UnitType = "UNIT_BUILDER", Combat = 0, BuildCharges = 3}, {UnitType = "UNIT_SCOUT", Combat = 10, PromotionClass = "PROMOTION_CLASS_RECON"}}),
     Improvements = rows("ImprovementType", {{ImprovementType = "IMPROVEMENT_FARM"}, {ImprovementType = "IMPROVEMENT_MINE", PrereqTech = "TECH_MINING"},
         {ImprovementType = "IMPROVEMENT_LUMBER_MILL", PrereqTech = "TECH_MACHINERY"}}),
     Improvement_ValidTerrains = rows("Row", {{Row = 1, ImprovementType = "IMPROVEMENT_FARM", TerrainType = "TERRAIN_PLAINS"},
@@ -129,9 +129,12 @@ local function city(id, spec)
             return false
         end}),
         GetYield = function(_, index) assert(index == 13) return spec.pace or 10 end,
+        GetPopulation = constant(spec.people or 3),
         GetBuildQueue = constant({GetCurrentProductionTypeHash = constant(spec.now and find(spec.now).Hash or 0),
             GetBuildingCost = constant(spec.cost or 300), GetBuildingProgress = function(_, index) return done(index, info.Buildings) end,
             GetProjectCost = constant(100), GetDistrictCost = constant(200), HasBeenPlaced = constant(spec.placed or false),
+            GetUnitCost = function(_, index) assert(index == info.Units.UNIT_SETTLER.Index) return spec.settler or 80 end,
+            GetUnitProgress = function(_, index) return done(index, info.Units) end,
             GetProjectProgress = function(_, index) return done(index, info.Projects) end,
             GetDistrictProgress = function(_, index) return done(index, info.Districts) end,
             CanProduce = function(_, hash, first, second)
@@ -158,6 +161,7 @@ local function direct(cities, options)
         crew[i] = {GetType = constant(info.Units.UNIT_BUILDER.Index), GetBuildCharges = constant(charges)}
     end
     for _ = 1, options.army or 1 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_WARRIOR.Index)} end
+    for _ = 1, options.scouts or 0 do crew[#crew+1] = {GetType = constant(info.Units.UNIT_SCOUT.Index)} end
     local function major(id, points)
         return {GetID = constant(id), GetTeam = constant(options.team == id and 1 or id),
             GetStats = constant({GetDiplomaticVictoryPoints = constant(points or 0)}),
@@ -290,6 +294,46 @@ gets({now = WALLS, can = {LIBRARY}}, {war = 2}, LIBRARY)
 gets({can = {LIBRARY}}, {support = "GUARD"}, nil)
 gets({can = {LIBRARY}}, {support = "SETTLE"}, LIBRARY)
 gets({can = {LIBRARY}}, {eligible = false}, nil)
+
+-- When the plan wants another city, the next Settler comes before the schools, from the
+-- first city that can spare a citizen. Civ VI alone orders it when a party already waits.
+local SETTLER = "UNIT_SETTLER"
+local function wants(more) more = more or {} more.support = "EXPAND" return more end
+gets({can = {LIBRARY, SETTLER}}, wants(), SETTLER)
+gets({can = {LIBRARY, SETTLER}}, wants({count = 1, turn = 6}), SETTLER)
+gets({can = {LIBRARY, SETTLER}}, nil, LIBRARY)
+gets({can = {LIBRARY, SETTLER}}, {support = "TRADE"}, LIBRARY)
+gets({can = {LIBRARY, SETTLER}}, {support = "GUARD"}, nil)
+gets({can = {LIBRARY, SETTLER}}, wants({eligible = false}), nil)
+gets({can = {LIBRARY, SETTLER}, people = 2}, wants(), SETTLER)
+gets({can = {LIBRARY, SETTLER}, people = 1}, wants(), LIBRARY)
+gets({can = {LIBRARY}, ever = {SETTLER}}, wants(), LIBRARY)
+gets({now = SETTLER, can = {LIBRARY, SETTLER}}, wants(), nil)
+for _, now in ipairs({WALLS, "BUILDING_ORACLE", "DISTRICT_ENCAMPMENT"}) do gets({now = now, can = {SETTLER}}, wants(), SETTLER) end
+for _, now in ipairs({"BUILDING_GRANARY", UNIVERSITY, "UNIT_BUILDER"}) do gets({now = now, can = {SETTLER}}, wants(), nil) end
+-- It does not travel alone, and a Scout is no escort. A soldier under way waits only
+-- when there is one for every city, and never in a war.
+gets({can = {LIBRARY, SETTLER}}, wants({army = 0}), LIBRARY)
+gets({can = {LIBRARY, SETTLER}}, wants({army = 0, scouts = 2}), LIBRARY)
+gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5}), SETTLER)
+gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 4, scouts = 1}), nil)
+gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5, war = 2}), nil)
+gets({now = "UNIT_WARRIOR", can = {SETTLER}}, wants({army = 5, lane = "siege"}), nil)
+gets({now = WALLS, can = {SETTLER}}, wants({war = 2}), SETTLER)
+-- 12 turns at most on Online speed, 24 on Standard. Work already done counts.
+gets({can = {LIBRARY, SETTLER}, settler = 120}, wants(), SETTLER)
+gets({can = {LIBRARY, SETTLER}, settler = 121}, wants(), LIBRARY)
+gets({can = {LIBRARY, SETTLER}, settler = 240}, wants({speed = 100}), SETTLER)
+gets({can = {LIBRARY, SETTLER}, settler = 241}, wants({speed = 100}), LIBRARY)
+gets({can = {LIBRARY, SETTLER}, settler = 130, done = {[SETTLER] = 10}}, wants(), SETTLER)
+-- One at a time, where it is done first.
+local colony = direct({{can = {LIBRARY, SETTLER}, pace = 10}, {can = {LIBRARY, SETTLER}, pace = 20}, {now = "BUILDING_GRANARY", can = {SETTLER}, pace = 30},
+    {can = {LIBRARY, SETTLER}, pace = 20}}, wants({count = 5}))
+assert(colony[1] == LIBRARY and colony[2] == SETTLER and not colony[3] and colony[4] == LIBRARY, "the first of the two fastest")
+colony = direct({{can = {LIBRARY, SETTLER}, pace = 20}, {now = SETTLER, pace = 5}}, wants({count = 5}))
+assert(colony[1] == LIBRARY and not colony[2], "one that is under way is enough")
+colony = direct({{can = {"DISTRICT_SPACEPORT", SETTLER}, tiles = {1}, pace = 20}, {can = {LIBRARY, SETTLER}, pace = 10}}, wants({count = 5, job = "PORT"}))
+assert(colony[1] == "DISTRICT_SPACEPORT 1" and colony[2] == SETTLER, "not in the city that builds the Spaceport")
 
 -- One Temple for a rival that has founded a religion: without it no Apostles, and
 -- no Inquisition. It comes before the schools, and only where work can wait.

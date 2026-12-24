@@ -330,6 +330,50 @@ local function pastOpening(player)
     return turn * 50 >= 45 * speedCost()
 end
 
+-- Scouts fight too, but hold nothing: they do not count.
+local function soldiers(player)
+    local count = 0
+    for _, unit in player:GetUnits():Members() do
+        local row = GameInfo.Units[unit:GetType()]
+        if (row.Combat or 0) > 0 and row.PromotionClass ~= "PROMOTION_CLASS_RECON" then count = count + 1 end
+    end
+    return count
+end
+
+-- The next Settler, before anybody has to wait for it. Civ VI first opens a settling
+-- party and picks its site, and only then orders the Settler: in 20 logged games a
+-- party stood waiting for units on a third of the first 100 turns. A party takes a
+-- unit that exists before it orders one, so a Settler already trained goes at once.
+--
+-- The plan says when another city is wanted, and that none is in a queue (EXPAND, see
+-- `response`). The city that is done first trains it, in place of work that can wait.
+-- A soldier under way only waits when every city has one, and a rival without any
+-- gets that first: a Settler does not travel alone.
+local function trainSettler(player, taken, atWar, lane)
+    local settler, guards = GameInfo.Units.UNIT_SETTLER, soldiers(player)
+    if not settler or guards == 0 then return end
+    local ask = {Hash = {UnitType = settler.Hash, MilitaryFormationType = MilitaryFormationTypes.STANDARD_MILITARY_FORMATION}}
+    -- 12 turns on Online speed, where everything costs half. A city that needs longer
+    -- does more for its rival by growing.
+    local best, least = nil, 12 * speedCost() / 50
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local now = queue:GetCurrentProductionTypeHash()
+        if now == settler.Hash then return end
+        local free = not now or now == 0 or canWait(now, atWar, lane)
+            and (not GameInfo.Units[now] or guards >= player:GetCities():GetCount())
+        if free and not taken[city:GetID()] and city:GetPopulation() >= 2 then
+            local turns = (read(queue, "GetUnitCost", math.huge, settler.Index) - read(queue, "GetUnitProgress", 0, settler.Index))
+                / math.max(1, read(city, "GetYield", 1, GameInfo.Yields.YIELD_PRODUCTION.Index))
+            if (turns < least or not best and turns == least) and canMake(queue, ask) then best, least = city, turns end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, buildOrder(settler, "UNIT"))
+    end
+end
+
 -- One city launches, and it makes about a fifth of its rival's Production. Great
 -- People carry the rest over: Stephanie Kwolek and Wernher von Braun double the pace
 -- of every launch, Carl Sagan and Sergei Korolev bring most of one. A player earns
@@ -350,14 +394,6 @@ local function peopleForSpace()
         end
     end
     return scientist, engineer
-end
-
-local function soldiers(player)
-    local count = 0
-    for _, unit in player:GetUnits():Members() do
-        if (GameInfo.Units[unit:GetType()].Combat or 0) > 0 then count = count + 1 end
-    end
-    return count
 end
 
 -- A Spaceport the rival already built can be on low ground. On one map
@@ -525,6 +561,7 @@ local function directCities(id, lane, job, support)
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         if other:GetID() ~= id and read(diplo, "IsAtWarWith", false, other:GetID()) then atWar = true end
     end
+    if support == "EXPAND" then trainSettler(player, taken, atWar, lane) end
     local settled = pastOpening(player)
     if settled and not guard and job ~= "LASER" then
         local short, behind, diploOn = votesLeft(player, diplo)
