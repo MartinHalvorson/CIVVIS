@@ -169,6 +169,7 @@ impl Game {
         for emergency in &self.active_emergencies {
             if emergency.ends > self.turn
                 && emergency.target == owner
+                && emergency.arms_its_members()
                 && emergency.members.contains(&opponent)
             {
                 bonus -= if emergency.kind == "betrayal" {

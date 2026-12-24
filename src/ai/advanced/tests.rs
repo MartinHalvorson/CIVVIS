@@ -5429,6 +5429,10 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
     game.cities.get_mut(&cities[0]).unwrap().queue = vec![Item::Project {
         project: crate::name!("lagrange_laser_station"),
     }];
+    // `Project_ResourceCosts`: 30 for each station a pad starts.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 60.0);
 
     let ai = AdvancedAi::targeting(VictoryTarget::Science);
     ai.science_production(&mut game, 0);
