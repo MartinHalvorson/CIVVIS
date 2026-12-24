@@ -5324,7 +5324,8 @@ measured against a live game except where it says so.
 **Macedon**, `TRAIT_CIVILIZATION_HELLENISTIC_FUSION`. Conquering a city that is
 not a Free City brings a Eureka each for its Encampment and its Campus and an
 Inspiration each for its Holy Site and its Theater Square. A replacement
-district counts as the one it replaces. Which boost comes is random, as with
+district counts as the one it replaces, and one the conqueror has not unlocked
+counts for nothing, because the city loses it as it falls. Which boost comes is random, as with
 every other random boost of the engine. Not seen live: Alexander conquered no
 city in the logged games of 2026-12-22. (The city with a Campus he regained on
 t109 of `civvis-t11-20261222T204318Z` came back through Loyalty, undamaged.)

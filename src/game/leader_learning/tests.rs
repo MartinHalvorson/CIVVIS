@@ -58,12 +58,22 @@ fn preach(g: &mut Game, cities: &[u32]) {
 
 #[test]
 fn a_conquered_city_teaches_macedon_by_its_districts() {
+    let taught_with =
+        |civ: &str, districts: &[&str], conquest: bool, free: bool, unlocked: bool| {
+            let (mut g, [_, egypt, _]) = board(civ, None);
+            give_districts(&mut g, egypt, districts);
+            // A district its new owner has not unlocked is lost with the city.
+            for district in districts.iter().filter(|_| unlocked) {
+                let spec = g.rules.districts[*district].clone();
+                g.players[0].techs.extend(spec.tech);
+                g.players[0].civics.extend(spec.civic);
+            }
+            g.players[1].is_free_city = free;
+            g.transfer_city(egypt, 0, conquest);
+            boosts(&g)
+        };
     let taught = |civ: &str, districts: &[&str], conquest: bool, free: bool| {
-        let (mut g, [_, egypt, _]) = board(civ, None);
-        give_districts(&mut g, egypt, districts);
-        g.players[1].is_free_city = free;
-        g.transfer_city(egypt, 0, conquest);
-        boosts(&g)
+        taught_with(civ, districts, conquest, free, true)
     };
     let all = ["encampment", "campus", "holy_site", "theater_square"];
     assert_eq!(taught("Macedon", &all, true, false), (2, 2));
@@ -73,6 +83,7 @@ fn a_conquered_city_teaches_macedon_by_its_districts() {
     assert_eq!(taught("Macedon", &all, false, false), (0, 0));
     assert_eq!(taught("Macedon", &all, true, true), (0, 0));
     assert_eq!(taught("Rome", &all, true, false), (0, 0));
+    assert_eq!(taught_with("Macedon", &all, true, false, false), (0, 0));
 }
 
 #[test]
@@ -106,22 +117,24 @@ fn alexanders_army_heals_in_a_wonder_city_and_never_tires() {
 
 #[test]
 fn the_last_prophet_goes_to_arabia_if_it_has_none() {
-    let pending = |civ: &str, already: bool| {
+    let holders = |civ: &str, claimants: &[usize]| {
         let (mut g, _) = board(civ, None);
-        let places = g.max_religions();
-        assert_eq!(places, 2, "three seats have two religions to found");
-        g.players[0].prophet_pending = already;
-        g.receive_great_prophet(1);
+        assert_eq!(g.max_religions(), 3);
+        for &pid in claimants {
+            g.receive_great_prophet(pid);
+        }
         g.players
             .iter()
             .filter(|player| player.prophet_pending)
             .map(|player| player.id)
             .collect::<Vec<_>>()
     };
-    assert_eq!(pending("Arabia", false), [0, 1]);
-    assert_eq!(pending("Rome", false), [1]);
-    // One of its own already: the last place is nobody's by right.
-    assert_eq!(pending("Arabia", true), [0, 1]);
+    // Two places are still open after the first Prophet.
+    assert_eq!(holders("Arabia", &[1]), [1]);
+    assert_eq!(holders("Arabia", &[1, 2]), [0, 1, 2]);
+    assert_eq!(holders("Rome", &[1, 2]), [1, 2]);
+    // It has one already: the last place is nobody's by right.
+    assert_eq!(holders("Arabia", &[0, 1]), [0, 1]);
 }
 
 #[test]
