@@ -343,12 +343,14 @@ do
                 for _, prereq in ipairs(before[i]) do if techs.has[prereq] then return true end end
                 return i < SEASTEADS
             end}, {__index = techs})
-            local env = setmetatable({Players = {[seat] = {GetTechs = constant(seen)}},
-                GameInfo = h.info, Game = {GetTechs = constant({GetActiveTechNodes = constant(nodes)})}}, {__index = h.env})
+            local env = setmetatable({Players = {[seat] = {GetTechs = constant(options.noTree and techs or seen)}},
+                GameInfo = h.info, Game = {GetTechs = constant({GetActiveTechNodes = not options.noTree and constant(nodes) or nil})}},
+                {__index = h.env})
             local text = assert(report:match("(local function beyond%(id%).-\nend\n)"))
             local run = assert(loadstring(text .. "return beyond"))
             setfenv(run, env)
-            h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and run() or options.interface
+            h.beyond = run()
+            h.env.ExposedMembers.CivvisRivalsBeyond = options.interface == true and h.beyond or options.interface
         end
         h:load()
         h:start(seat)
@@ -398,6 +400,11 @@ do
     assert(turn(-1, modules, earlier).now == FUSION, "finish the last missing module")
     modules[FUSION] = true
     assert(turn(-1, modules, earlier).orders == 0, "do not order research after all three modules")
+
+    -- On Windows the engines of the standard rules and Rise and Fall cannot show the tree:
+    -- nothing is ordered past Mars, and nothing fails.
+    techs, h = turn(CYBER, upTo(NANO, true), {interface = true, noTree = true})
+    assert(techs.now == CYBER and #h.beyond(1) == 0, "no tree to read, no order")
 
     -- Past Mars for moonshot.
     techs, h = turn(CYBER, upTo(NANO), {interface = true})

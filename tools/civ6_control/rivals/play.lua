@@ -6,6 +6,8 @@ local tables, options = ...
 local problems, counts, turn = {}, {}, 0
 local said = {}
 local function problem(text)
+    -- What an older build gets wrong before the save is loaded on this one is not this one's.
+    if options.before and turn < options.reload then return end
     text = tostring(text):match("^[^\n]*")
     if not said[text] then
         said[text] = true
@@ -14,6 +16,7 @@ local function problem(text)
 end
 local function count(what) counts[what] = (counts[what] or 0) + 1 end
 local function constant(value) return function() return value end end
+local gatheringStorm = options.ruleset == "RULESET_EXPANSION_2"
 
 -- The rules, as `GameInfo` shows them: by index, by name, by hash, or in order.
 for _, info in pairs(tables) do
@@ -148,10 +151,11 @@ local function newPlayer(id, seat)
         me.tech = index
         count("research")
     end
-    -- Gathering Storm hides part of the Future Era.
-    function techs:IsTechRevealed(index)
+    -- Gathering Storm hides part of the Future Era. On Windows the engines of the other
+    -- rulesets have no such function, nor `GetActiveTechNodes` below.
+    techs.IsTechRevealed = gatheringStorm and function(_, index)
         return byIndex("Technologies", index, "IsTechRevealed").EraType ~= "ERA_FUTURE" or (index + options.seed) % 3 > 0
-    end
+    end or nil
     techs.GetScienceYield = constant(50)
 
     function culture:HasCivic(index) byIndex("Civics", index, "HasCivic") return me.civics[index] == true end
@@ -458,13 +462,13 @@ local game = setmetatable({
             for row in tables.GreatPersonIndividuals() do people[#people+1] = {Individual = row.Index, Claimant = -1} end
             return people
         end}),
-        GetTechs = constant({GetActiveTechNodes = function()
+        GetTechs = constant({GetActiveTechNodes = gatheringStorm and function()
             local nodes = {}
             for row in tables.Technologies() do
                 nodes[#nodes+1] = {TechType = row.Hash, PrereqTechTypes = techNeeds[row.TechnologyType]}
             end
             return nodes
-        end})},
+        end or nil})},
     Map = {GetPlot = newPlot, GetPlotByIndex = function(i) return newPlot(i % 100, math.floor(i / 100)) end,
         GetMapSize = constant(tables.Maps.names.MAPSIZE_SMALL.Hash), GetGridSize = constant(74),
         GetAdjacentPlot = function(x, y, direction) return newPlot(x + 1 + direction % 3, y) end,
@@ -500,7 +504,7 @@ local game = setmetatable({
     end}),
     WarTypes = {SURPRISE_WAR = 1, FORMAL_WAR = 2, HOLY_WAR = 3, GOLDEN_AGE_WAR = 4, WAR_OF_RETRIBUTION = 5,
         IDEOLOGICAL_WAR = 6, TERRITORIAL_WAR = 7},
-    TerrainManager = options.ruleset == "RULESET_EXPANSION_2"
+    TerrainManager = gatheringStorm
         and {GetCoastalLowlandType = constant(0), IsProtected = constant(false)} or nil,
     GlobalParameters = setmetatable({}, {__index = function(_, name)
         return (tables.GlobalParameters.names[name] or {}).Value
@@ -541,7 +545,10 @@ for current = 1, options.turns do
     if turn % 7 == 0 then change() end
     local opened = {}
     if turn == options.reload then
-        for i = 1, #options.seats do opened[i] = opening(players[i]) end
+        for i = 1, #options.seats do
+            opened[i] = opening(players[i])
+            if options.before then players[i].kept.CivvisRivalsFault1 = nil end
+        end
         start(options.scripts)
         count("reload")
     end

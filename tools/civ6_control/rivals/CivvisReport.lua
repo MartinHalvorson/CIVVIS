@@ -18,6 +18,9 @@ end
 -- Information Era branches. Only plain indexes cross into gameplay.
 local function beyond(id)
     local techs, needs, list, seen, hidden = Players[id]:GetTechs(), {}, {}, {}, false
+    -- Only Gathering Storm hides technologies. On Windows the engines of the other rulesets
+    -- have neither function below (TechTree.lua:1247 looks first as well).
+    if not techs.IsTechRevealed then return list end
     -- The live tree names a technology by its hash, the player's calls by its index.
     for _, node in ipairs(Game.GetTechs():GetActiveTechNodes()) do
         needs[GameInfo.Technologies[node.TechType].Index] = node.PrereqTechTypes
