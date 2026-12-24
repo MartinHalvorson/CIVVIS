@@ -597,6 +597,13 @@ impl AdvancedAi {
         };
         // A goal already taken is kept while it is still worth the walk.
         let kept = self.charting_goals.borrow().get(&uid).copied();
+        // See `corps_covers_new_ground.rs`.
+        if let Some(goal) = self.corps_new_ground(g, pid, uid, kept, &threats) {
+            let mut goals = self.charting_goals.borrow_mut();
+            goals.retain(|other, _| g.units.contains_key(other));
+            goals.insert(uid, goal);
+            return Some(goal);
+        }
         if let Some(goal) = kept.filter(|goal| open(*goal) && g.route_step(uid, *goal, 0).is_some())
         {
             return Some(goal);

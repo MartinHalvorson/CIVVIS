@@ -563,9 +563,6 @@ impl Game {
 
     #[inline]
     fn handicap_combat_strength_with_tables(&self, pid: usize, tables: &EmbarkUnitTables) -> f64 {
-        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
-            return gift.strength;
-        }
         if self.seat_cheat_level(pid).is_some() {
             return self
                 .ai_handicap_spec(pid)

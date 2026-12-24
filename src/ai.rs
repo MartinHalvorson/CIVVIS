@@ -474,6 +474,7 @@ mod retainers_garrison;
 /// `ai/retainers_prices_the_coming_garrisons.rs`.
 mod retainers_prices_the_coming_garrisons;
 mod scout_first;
+mod scouts_cover_new_ground;
 mod scout_inference;
 /// Settlers: when the empire wants one, where it goes, and walking it there.
 /// See `ai/settlers.rs`.
