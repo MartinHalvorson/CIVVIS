@@ -192,24 +192,20 @@ local function trade(open, dt)
 	return true;
 end
 
--- What the rivals say to the person comes at the start of the person's own turn, as Civ
--- VI's computer players do it. By then the marks are off, no rival's turn is open, and a
--- leader's screen holds up nobody but the one who reads it. One offer a turn from all
--- the rivals together, and each lets some turns pass before its next, or five of them
--- would be at the door every turn. A war or a denouncement is no question and is never
--- held back.
+-- What the rivals say to the person is sent while the game core opens the person's own
+-- turn (CivvisSolo.lua, `PlayerTurnStartComplete`), as Civ VI's computer players do it.
+-- By then no rival's turn is open and no seat is marked. A moment later is too late: the
+-- core has nothing more to do, and an offer sent then came up in the middle of a rival's
+-- turn (single-20261224T122015Z t63).
+--
+-- Each rival says one thing a turn. One offer a turn from all of them together, and each
+-- lets some turns pass before its next, or five of them would be at the door every turn.
+-- A war or a denouncement is no question and is never held back.
 --
 -- An offer is only laid and sent: Civ VI then opens the screen for it by itself. In a
 -- session asked for first, the two crossed, the screen shut at once and the offer was
 -- left waiting (single-20261224T093510Z t55, t63, t67). Everything else is a session.
--- One that never comes up is closed again after `LATE` seconds, for nobody can answer
--- what they cannot see.
-local offers, telling = {}, nil;
-pcall(function()
-	Events.DiplomacyStatement.Add(function(from, to)
-		if telling ~= nil and from == telling.seat and to == telling.to then telling.heard = true; end
-	end);
-end);
+local offers, telling, showing, hearer = {}, {}, nil, nil;
 local function say(seat, ask)
 	if ask.kind == "MAKE_DEAL" then
 		local ok, laid = pcall(lay, seat, ask.to, ask.items);
@@ -218,46 +214,51 @@ local function say(seat, ask)
 	else
 		DiplomacyManager.RequestSession(seat, ask.to, ask.kind);
 	end
-	telling = { seat = seat, to = ask.to, wait = 0 };
+	telling[seat] = 0;
 	return true;
 end
--- The next thing for the person, by seat; what was said two turns ago is old news.
-local function nextWord(me, turn)
-	for seat = 0, 62 do
-		local list = X.CivvisSoloAsks ~= nil and X.CivvisSoloAsks[seat] or {};
-		for i = #list, 1, -1 do
-			if turn - list[i].turn > 1 then table.remove(list, i); end
-		end
-		for i, ask in ipairs(list) do
-			if ask.to == me then return table.remove(list, i), seat; end
-		end
+-- What a rival has for the person; what it wanted to say two turns ago is old news.
+local function word(seat, me, turn)
+	local list = X.CivvisSoloAsks ~= nil and X.CivvisSoloAsks[seat] or {};
+	for i = #list, 1, -1 do
+		if turn - list[i].turn > 1 then table.remove(list, i); end
+	end
+	for i, ask in ipairs(list) do
+		if ask.to == me then return table.remove(list, i); end
 	end
 	return nil;
 end
-local news = { turn = nil, begun = 0, offered = nil };
-local function speak(dt)
-	local me, turn = Game.GetLocalPlayer(), Game.GetCurrentGameTurn();
-	if not Players[me]:IsTurnActive() or UI.HasSentTurnComplete() then return; end
-	if news.turn ~= turn then news.turn, news.begun = turn, 0; end
-	news.begun = news.begun + dt;
-	if telling ~= nil then
-		telling.wait = telling.wait + dt;
-		if telling.heard or telling.wait >= LATE then
-			local session = not telling.heard and DiplomacyManager.FindOpenSessionID(telling.seat, telling.to) or nil;
-			telling, news.begun = nil, 0;
+X.CivvisSoloSpeak = function(me)
+	local turn, offered = Game.GetCurrentGameTurn(), false;
+	telling, showing, hearer = {}, nil, me;
+	for seat = 0, 62 do
+		local ask = word(seat, me, turn);
+		if ask ~= nil then
+			local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
+			local last = offers[seat];
+			local wait = offer and (offered or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6)));
+			if not wait and say(seat, ask) and offer then offered, offers[seat] = true, turn; end
+		end
+	end
+end
+pcall(function()
+	Events.DiplomacyStatement.Add(function(from, to)
+		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
+		if to == hearer then telling[from], showing = nil, from; end
+	end);
+end);
+-- One that never comes up is closed again after `LATE` seconds, for nobody can answer
+-- what they cannot see. The others wait while a leader is on the screen.
+local function unheard(dt)
+	if showing ~= nil and DiplomacyManager.FindOpenSessionID(showing, hearer) ~= nil then return; end
+	for seat, wait in pairs(telling) do
+		telling[seat] = wait + dt;
+		if wait >= LATE then
+			telling[seat] = nil;
+			local session = DiplomacyManager.FindOpenSessionID(seat, hearer);
 			if session ~= nil then DiplomacyManager.CloseSession(session); end
 		end
-		return;
 	end
-	-- After the news Civ VI itself has at the start of a turn, and one at a time.
-	if talking() ~= nil then news.begun = 0; end
-	if news.begun < 1 then return; end
-	local ask, seat = nextWord(me, turn);
-	if ask == nil then return; end
-	local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
-	local last = offers[seat];
-	if offer and (news.offered == turn or (last ~= nil and turn - last < (tonumber(cfg.SoloOfferTurns) or 6))) then return; end
-	if say(seat, ask) and offer then news.offered, offers[seat] = turn, turn; end
 end
 
 -- Nothing we know of ends a turn for certain. After a minute of refusals the person is
@@ -349,7 +350,7 @@ ContextPtr:SetUpdate(function(dt)
 	if told ~= nil and told ~= open then told = nil; Controls.Notice:SetHide(true); end
 	if type(open) ~= "table" then
 		since, seat = nil, nil;
-		pcall(speak, dt);
+		pcall(unheard, dt);
 		return;
 	end
 	-- Whatever goes wrong in a talk, the turn is still ended.

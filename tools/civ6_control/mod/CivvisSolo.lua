@@ -87,6 +87,8 @@ GameEvents.PlayerTurnStartComplete.Add(function(pid)
 		-- marked when they end it (CivvisSoloMark.lua, LocalPlayerTurnEnd): until then
 		-- it answers their deals, and is saved, as the computer player it is.
 		person = pid;
+		-- And now is when the rivals can say something to them.
+		pcall(X.CivvisSoloSpeak, pid);
 	elseif not mine then
 		-- One of Firaxis' own plays its whole turn in this step. After a CIVVIS rival
 		-- the mark waits for the end of that turn (CivvisSoloMark.lua).

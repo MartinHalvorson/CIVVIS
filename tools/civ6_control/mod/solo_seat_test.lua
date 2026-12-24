@@ -157,7 +157,7 @@ local function game(refuse, set, X0)
 			if g.refuse > 0 then g.refuse = g.refuse - 1; return end
 			if g.pending and not g.lenient then return end
 			if g.localPlayer == g.active then g.over = true end
-		end, HasSentTurnComplete = function() return g.ended ~= false end, GetInterfaceMode = function() return "move" end },
+		end, HasSentTurnComplete = function() return true end, GetInterfaceMode = function() return "move" end },
 		GameEvents = { PlayerTurnStarted = event(hooks.started), PlayerTurnStartComplete = event(hooks.complete),
 			OnCombatOccurred = event(hooks.fought) },
 		Events = { PlayerTurnActivated = event(hooks.activated), PlayerTurnDeactivated = event(hooks.deactivated),
@@ -187,6 +187,8 @@ local function game(refuse, set, X0)
 	function g.open(id)
 		g.active, g.over, g.human[id] = id, nil, g.slot[id] == 3
 		fire(hooks.started, id); fire(hooks.complete, id); fire(hooks.activated, id)
+		-- What waited for the person comes up while the core opens their turn.
+		if g.unheard and not g.deaf then local from = g.unheard; g.unheard = nil; fire(hooks.said, from, 0) end
 	end
 	function g.close(id)
 		g.active = nil
@@ -417,54 +419,53 @@ put(g, g.agent, 1, 2, "accepted", 50); frames(g, 3); assert(g.sessions["1>2"] ==
 g.close(1); g.open(2); g.frame(0.01)
 assert(g.sessions["1>2"] == nil)
 
--- What it offers the person waits for the person's own turn, when no rival's is open.
+-- What it offers the person is said as their own turn opens, when no rival's is open.
 local function theirs(g)
 	g.agent.UI.RequestAction("end"); frames(g, 10); assert(g.over == true, "the rival's turn ends without a word")
-	g.close(1); g.turn = (g.turn or 7) + 1; g.ended = false
-	frames(g, 30); assert(#g.deals == 0 and #g.talks == 0, "nor between two turns"); g.open(0)
+	g.close(1); g.turn = (g.turn or 7) + 1
+	assert(#g.deals == 0 and #g.talks == 0); g.open(0)
 end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); frames(g, 10); assert(#g.deals == 0)
-theirs(g); frames(g, 9); assert(#g.deals == 0, "after the news Civ VI has")
-g.sessions["4>0"] = 77; frames(g, 30); assert(#g.deals == 0, "never over another leader's screen")
-g.sessions = {}; frames(g, 12)
+theirs(g)
 assert(#g.deals == 1 and g.deals[1] == "1>0 proposed 1x50" and g.slot[1] == 1 and #g.talks == 0,
 	"at the terms it was made at, from a computer player, and the game opens the screen itself")
-fire(g.hooks.said, 1, 0); frames(g, 400, 0.5)
-assert(#g.closed == 0 and #g.deals == 1, "nobody hurries the person")
--- What never comes up is closed again.
-g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-offers(g, 0); theirs(g); frames(g, 12); assert(#g.deals == 1)
-frames(g, 30); assert(#g.closed == 0); frames(g, 30); assert(#g.closed == 1)
--- They end their turn first: it is still said in their next, and no later.
-for late = 1, 2 do
+local pressed = #g.sent; frames(g, 400, 0.5)
+assert(#g.closed == 0 and #g.deals == 1 and #g.sent == pressed, "nobody hurries the person")
+fire(g.hooks.said, 4, 0); g.sessions = { ["0>1"] = 55 }; frames(g, 100)
+assert(#g.closed == 0, "nor when they talk to that rival again")
+-- What never comes up is closed again, but not while another leader is on the screen.
+g = game(0, person); g.deaf = true; fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+offers(g, 0); theirs(g); assert(#g.deals == 1)
+g.sessions["4>0"] = 77; fire(g.hooks.said, 4, 0); frames(g, 100); assert(#g.closed == 0)
+g.sessions["4>0"] = nil; frames(g, 45); assert(#g.closed == 0); frames(g, 10); assert(#g.closed == 1)
+-- Old news is not said, nor another rival's word.
+for late = 0, 1 do
 	g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-	offers(g, 0); theirs(g); g.ended = true; frames(g, 30); assert(#g.deals == 0)
-	g.ended = false; g.turn = g.turn + late - 1; frames(g, 30); assert(#g.deals == 2 - late)
+	offers(g, 0); g.X.CivvisSoloAsks[2] = { { to = 4, kind = "ACCEPTED", turn = 7, items = {} } }
+	g.turn = 7 + late; theirs(g); assert(#g.deals == 1 - late and #g.talks == 0)
 end
 -- One offer a turn from everybody, and not every turn from one.
 local function from(seat, turn) g.X.CivvisSoloAsks[seat] = { { to = 0, kind = "MAKE_DEAL", turn = turn,
 	items = { { kind = "gold", from = seat, amount = 5, duration = 0 } } } } end
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-offers(g, 0); from(3, 7); g.X.CivvisSoloAsks[2] = { { to = 4, kind = "DENOUNCE", turn = 7 } }; theirs(g); frames(g, 12); fire(g.hooks.said, 1, 0); g.sessions = {}; frames(g, 40)
-assert(#g.deals == 1 and #g.talks == 0, "one was made this turn, and nobody else's word")
-g.turn = 9; from(1, 8); frames(g, 40); assert(#g.deals == 1, "too soon after its last")
-g.turn = 14; from(1, 13); frames(g, 40); assert(#g.deals == 2)
+offers(g, 0); from(3, 7); theirs(g); assert(#g.deals == 1, "one was made this turn")
+g.close(0); g.turn = 9; from(1, 8); g.open(0); assert(#g.deals == 1, "too soon after its last")
+g.close(0); g.turn = 14; from(1, 13); g.open(0); assert(#g.deals == 2)
 -- Nor one that can no longer be paid.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
-offers(g, 0); g.purse = 20; theirs(g); frames(g, 40); assert(#g.deals == 0)
+offers(g, 0); g.purse = 20; theirs(g); assert(#g.deals == 0)
 -- A denouncement always goes out, and before an offer.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 offers(g, 0); g.agent.DiplomacyManager.RequestSession(1, 0, "DENOUNCE")
-assert(#g.talks == 0); theirs(g); frames(g, 12)
+assert(#g.talks == 0); theirs(g)
 assert(g.talks[1] == "1>0 DENOUNCE" and table.concat(g.acts, ",") == "1>0 denounces", "said, and done")
 -- War is made at once, on the gameplay side, and announced last.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
 local ask = g.agent.DiplomacyManager.RequestSession
 ask(1, 0, "DECLARE_SURPRISE_WAR")
 assert(g.war == "1>0 surprise true" and #g.talks == 0)
-theirs(g); frames(g, 12)
-assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR")
+theirs(g); assert(g.talks[1] == "1>0 DECLARE_SURPRISE_WAR")
 -- Between rivals: war with its reason, never one the game forbids, and no session for
 -- what has no effect.
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
