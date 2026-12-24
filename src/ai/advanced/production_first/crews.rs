@@ -171,6 +171,26 @@ impl AdvancedAi {
         job
     }
 
+    /// The next job of this turn's list once `refused` could not be walked to.
+    fn production_first_job_but(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        refused: &[Pos],
+    ) -> Option<Job> {
+        if refused.len() >= SHORTLIST {
+            return None;
+        }
+        let (_, listed) = self.production_first_jobs.as_ref()?;
+        let open: Vec<Job> = listed
+            .iter()
+            .copied()
+            .filter(|job| !refused.contains(&job.at))
+            .collect();
+        self.production_first_pick(g, pid, uid, &open)
+    }
+
     fn production_first_pick(&self, g: &Game, pid: usize, uid: u32, listed: &[Job]) -> Option<Job> {
         let unit = &g.units[&uid];
         let here = unit.pos;
@@ -251,10 +271,22 @@ impl AdvancedAi {
         if !self.production_first_open(g) || g.units[&uid].moves_left <= 0.0 {
             return None;
         }
-        let job = self.production_first_job(g, pid, uid)?;
-        if job.at != g.units[&uid].pos {
+        let mut job = self.production_first_job(g, pid, uid)?;
+        // A step refused, as one into a hostile's reach is, opens the next best
+        // run; with none left the Builder keeps its first job and waits.
+        let first = job.at;
+        let mut refused = Vec::new();
+        while job.at != g.units[&uid].pos {
             self.builder_targets.insert(uid, job.at);
-            return Some(self.builder_step_toward_job(g, pid, uid, job.at));
+            if self.builder_step_toward_job(g, pid, uid, job.at) {
+                return Some(true);
+            }
+            refused.push(job.at);
+            let Some(next) = self.production_first_job_but(g, pid, uid, &refused) else {
+                self.builder_targets.insert(uid, first);
+                return Some(false);
+            };
+            job = next;
         }
         self.builder_targets.remove(&uid);
         self.production_first_jobs = None;

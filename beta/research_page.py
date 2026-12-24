@@ -173,15 +173,14 @@ from __future__ import annotations
 
 import datetime
 import functools
-import hashlib
 import json
 import math
-import os
 import pathlib
 import re
 import subprocess
 import sys
 
+import fill_cache
 import home_rankings as ranks
 import interpretability_page
 import page_slot
@@ -467,44 +466,22 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "forced",
     "finished_utc",
 ))
-_SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
+_SUMMARY_EXTRACTS: dict[pathlib.Path, dict[str, dict | None]] = {}
 
 
-def _runs_tree_rev(source: pathlib.Path) -> str | None:
-    try:
-        shown = subprocess.run(
-            ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", RUNS_REF],
-            capture_output=True, text=True, check=False,
-        )
-    except OSError:
-        return None
-    return shown.stdout.strip() if shown.returncode == 0 and shown.stdout.strip() else None
-
-
-def _load_summary_extracts(
-    source: pathlib.Path, cache_dir: str, tags: list[str]
-) -> dict[str, dict | None] | None:
+def _load_summary_extracts(source: pathlib.Path, tags: list[str]) -> dict[str, dict | None] | None:
     """Incrementally load and persist compact per-run summary extracts for
-    requested `tags` under `cache_dir`, keyed by the `runs` tree OID so stale
-    data can never be reused and unrequested ledger blobs are never fetched."""
-    runs_oid = _runs_tree_rev(source)
-    if not runs_oid:
+    requested `tags` in this build's cache, keyed by the `runs` tree OID so
+    stale data can never be reused and unrequested ledger blobs are never
+    fetched."""
+    runs_oid = fill_cache.revision(source, RUNS_REF)
+    kept_at = fill_cache.place("summary_extracts", source.resolve(), runs_oid)
+    if not runs_oid or kept_at is None:
         return None
-    source_key = str(source.resolve())
-    memo_key = (source_key, cache_dir, runs_oid)
-    cache_hash = hashlib.sha256(f"{source_key}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
-    cache_path = pathlib.Path(cache_dir) / f"summary_extracts_{cache_hash}.json"
-    extracts = _SUMMARY_EXTRACTS.get(memo_key)
+    extracts = _SUMMARY_EXTRACTS.get(kept_at)
     if extracts is None:
-        extracts = {}
-        if cache_path.is_file():
-            try:
-                cached = json.loads(cache_path.read_text(encoding="utf-8"))
-                if isinstance(cached, dict):
-                    extracts = cached
-            except (OSError, ValueError):
-                pass
-        _SUMMARY_EXTRACTS[memo_key] = extracts
+        cached = fill_cache.held(kept_at)
+        extracts = _SUMMARY_EXTRACTS[kept_at] = cached if isinstance(cached, dict) else {}
     missing = sorted({tag for tag in tags if "/" not in tag and tag not in extracts})
     if not missing:
         return extracts
@@ -551,13 +528,7 @@ def _load_summary_extracts(
             )
             dirty = True
     if dirty:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(extracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
+        fill_cache.keep(kept_at, extracts)
     return extracts
 
 
@@ -583,9 +554,8 @@ def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     cache shared across every page script."""
     if not tags:
         return {}
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if cache_dir:
-        extracts = _load_summary_extracts(source, cache_dir, tags)
+    if fill_cache.folder():
+        extracts = _load_summary_extracts(source, tags)
         if extracts is not None:
             found: dict[str, object] = {}
             slash_tags: list[str] = []
@@ -1828,15 +1798,6 @@ def build_orders_record(source: pathlib.Path, rows: list[dict] | None = None) ->
     return build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
 
 
-def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if not cache_dir:
-        return None
-    runs_oid = _runs_tree_rev(source) or ""
-    h = hashlib.sha256(f"{source.resolve()}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
-    return pathlib.Path(cache_dir) / f"research_record_{h}.json"
-
-
 def against_mods(source: pathlib.Path, rows: list[dict]) -> list[dict]:
     """The rows of the games whose rivals played one AI mod of those the ELO
     Rankings rate (`elo_page.MODS`), without the mod's name: what counts the
@@ -1991,14 +1952,11 @@ def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str
 
 def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
-    cache_path = _research_cache_path(source)
-    if cache_path and cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if cached is None or isinstance(cached, dict):
-                return cached
-        except (OSError, ValueError):
-            pass
+    at = fill_cache.place("research_record", source.resolve(), lambda: fill_cache.revision(source, RUNS_REF), include_build_orders)
+    return fill_cache.kept(at, lambda: _research(source, include_build_orders))
+
+
+def _research(source: pathlib.Path, include_build_orders: bool) -> dict | None:
     out: dict = {"turns": TURNS, "victories": VICTORIES}
     try:
         snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
@@ -2068,19 +2026,9 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
         except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
             print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
-        result = None
-    else:
-        out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
-        result = out
-    if cache_path:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-    return result
+        return None
+    out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
+    return out
 
 
 # --- The self-play snapshot -------------------------------------------------
@@ -2485,28 +2433,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
         return 0
-    needs_builds = BUILD_TREE in text
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    data = None
-    if cache_dir:
-        cache_name = "research_page_with_builds.json" if needs_builds else "research_page.json"
-        cache_path = pathlib.Path(cache_dir) / cache_name
-        if cache_path.is_file():
-            try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        if data is None:
-            data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
+    data = research(pathlib.Path(argv[1]), include_build_orders=BUILD_TREE in text)
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

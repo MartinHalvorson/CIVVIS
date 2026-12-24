@@ -127,8 +127,15 @@ impl BasicAi {
             .filter(|level| stands_in(*level, target_level, target_trip));
         // The highest-level stage at hand that may stand in, the tour's order
         // breaking ties.
+        // A stage in enemy land is at hand only if the soldiers there let the
+        // band play it this turn. See `advanced/bands_in_wartime.rs`.
+        let held = Self::rock_band_enemy_stages_out_of_reach(g, pid, uid, &ranked);
         let mut at_hand: Option<(i32, Pos)> = None;
-        for pos in ranked.iter().copied().filter(|pos| *pos != here) {
+        for pos in ranked
+            .iter()
+            .copied()
+            .filter(|pos| *pos != here && !held.contains(pos))
+        {
             if self.band_host_barred(g, pos) || trip(g, pos).is_none_or(|t| t > AT_HAND_TURNS) {
                 continue;
             }

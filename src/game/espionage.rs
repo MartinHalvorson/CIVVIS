@@ -1012,15 +1012,21 @@ impl Game {
                 // Every mission whose effect scales with the Spy's level has
                 // its own _LEVEL_ parameter beside the base — Foment Unrest and
                 // Fabricate Scandal both do; this one has no such row, so the
-                // level term was invention.
-                let until = self.turn + self.standard_duration(6);
+                // level term was invention. It runs on the cost scale, 3 turns
+                // at Online. He loses his seat with it: recorded Governors read
+                // `city` -1 while they are out, and have to be sent back and
+                // establish all over again.
+                let turns = self.game_speed.scale(6.0).floor() as u32;
+                let until = self.turn + turns;
                 for state in self.players[defender]
                     .governor_roster
                     .values_mut()
                     .filter(|state| state.city == Some(city.id))
                 {
                     state.disabled_until = state.disabled_until.max(until);
+                    state.city = None;
                 }
+                self.sync_governor_cities(defender);
             }
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;

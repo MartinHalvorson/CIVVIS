@@ -8122,7 +8122,7 @@ impl Game {
             && (civ_platos_republic
                 || ((tables.rules_grant_platos_republic || !player.attached_modifiers.is_empty())
                     && self.has_ability(city.owner, "platos_republic")));
-        if has_platos {
+        if has_platos && self.surrounded_by_glory(city.owner) {
             self.add_platos_republic_culture(city.owner, &mut ys);
         }
         if !city.districts.is_empty()
@@ -8233,6 +8233,9 @@ impl Game {
                 .is_some_and(|until| *until >= self.turn as i64)
         {
             self.add_warlords_throne_pct(city, names, &mut pct);
+        }
+        if player.counters.has_leader_war() {
+            pct.production += self.leader_war_production_pct(city.owner);
         }
         if has_policy_effects {
             let (foreign_gold, foreign_prod, science_pct_per_suzerain, culture_pct_per_suzerain) =
