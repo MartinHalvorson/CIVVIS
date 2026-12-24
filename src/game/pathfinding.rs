@@ -3905,7 +3905,7 @@ impl Game {
                                 };
                                 let preclamp_embark = source.embarked != destination.embarked
                                     && terms.amphibious <= 0.0
-                                    && !terms.has_knarr;
+                                    && !terms.ignores_shores;
                                 let new_rem = if preclamp_embark {
                                     (rem.min(dest_max) - cost).max(0.0)
                                 } else {
@@ -4159,7 +4159,7 @@ impl Game {
                             };
                             let preclamp_embark = source.embarked != destination.embarked
                                 && terms.amphibious <= 0.0
-                                && !terms.has_knarr;
+                                && !terms.ignores_shores;
                             let new_rem = if preclamp_embark {
                                 (rem.min(dest_max) - cost).max(0.0)
                             } else {
@@ -4418,7 +4418,7 @@ impl Game {
                     };
                     let preclamp_embark = source.embarked != destination.embarked
                         && terms.amphibious <= 0.0
-                        && !terms.has_knarr;
+                        && !terms.ignores_shores;
                     let new_rem = if preclamp_embark {
                         (rem.min(dest_max) - cost).max(0.0)
                     } else {
@@ -7079,7 +7079,7 @@ impl Game {
                 };
                 let preclamp_embark = source.embarked != destination.embarked
                     && terms.amphibious <= 0.0
-                    && !terms.has_knarr;
+                    && !terms.ignores_shores;
                 let new_rem = if preclamp_embark {
                     (rem.min(dest_max) - cost).max(0.0)
                 } else {

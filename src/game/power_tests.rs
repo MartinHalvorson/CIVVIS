@@ -746,3 +746,43 @@ fn submergence_drops_active_or_banked_land_district_work() {
             .contains_key(&campus_key));
     }
 }
+
+/// Self-play seed 21: the sea took the Forbidden City at turn 282, and Greece
+/// went on with eight cards in seven places.
+#[test]
+fn a_card_goes_with_the_wonder_the_sea_takes() {
+    let (mut game, city) = power_game();
+    for tile in game.map.tiles.values_mut() {
+        tile.coastal_lowland = 0;
+        tile.submerged = false;
+    }
+    let center = game.cities[&city].pos;
+    let shore = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|at| *at != center && game.map.tiles[at].district.is_none())
+        .unwrap();
+    let wonder = crate::name!("forbidden_city");
+    let tile = game.map.tiles.get_mut(&shore).unwrap();
+    tile.coastal_lowland = 1;
+    tile.wonder = Some(wonder);
+    let built = game.cities.get_mut(&city).unwrap();
+    built.wonders.insert(wonder, shore);
+    game.players[0].government = Some("monarchy".to_string());
+    let mut deck: BTreeSet<Name> = BTreeSet::new();
+    for card in game.rules.policies.keys() {
+        deck.insert(*card);
+        if !game.policies_fit(0, &deck) {
+            deck.remove(card);
+        }
+    }
+    let held = deck.len();
+    game.players[0].policies = deck;
+
+    game.apply_climate_phase(4);
+    assert!(game.map.tiles[&shore].submerged);
+    assert!(!game.cities[&city].wonders.contains_key(&wonder));
+    assert_eq!(game.players[0].policies.len(), held - 1);
+    assert!(game.policies_fit(0, &game.players[0].policies));
+}

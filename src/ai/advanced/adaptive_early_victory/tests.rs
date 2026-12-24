@@ -694,3 +694,35 @@ fn a_teammates_bank_counts_as_ours() {
     ai.choose_early_victory(&g, 2);
     assert_eq!(ai.victory_target(), Some(VictoryTarget::Diplomacy));
 }
+
+#[test]
+fn a_live_seat_opens_on_the_race_for_one_seat_and_splits_nothing() {
+    use VictoryTarget::{Culture, Diplomacy, Religion, Science};
+    let all = "science,culture,religious,diplomatic,domination,score";
+    let no_diplomacy = "science,culture,religious,domination,score";
+    let neither = "science,culture,domination,score";
+    for (players, rung, enabled, expected) in [
+        (6, "deity", all, Diplomacy),
+        (6, "deity", no_diplomacy, Science),
+        (6, "deity", neither, Science),
+        (4, "deity", all, Diplomacy),
+        (3, "deity", all, Religion),
+        (6, "prince", all, Culture),
+        (6, "prince", neither, Culture),
+        (4, "prince", all, Religion),
+    ] {
+        let mut g = opening(players);
+        lobby(&mut g, enabled);
+        g.difficulty = rung.to_string();
+        g.host_observed = Arc::new([(0, 0)].into());
+        assert_eq!(choice(&g), Some(expected), "{players} at {rung}, {enabled}");
+        // A closed assignment is released into the same order.
+        if enabled == neither {
+            let mut ai = adaptive();
+            ai.retarget(Diplomacy);
+            ai.release_disabled_target(&g);
+            ai.choose_early_victory(&g, 0);
+            assert_eq!(ai.victory_target(), Some(expected), "released at {rung}");
+        }
+    }
+}

@@ -79,6 +79,7 @@ local function choose(slots, cities, options)
         CivicCompletedThisTurn = constant(options.civic ~= false),
         GetNumPolicySlotsOpen = constant(options.open or open),
         PolicyChangeMade = constant(options.changed == true),
+        GovernmentChangeMade = constant(options.government == true),
         GetSlotType = function(_, i) return slots[i+1][1] end,
         GetSlotPolicy = function(_, i) return slots[i+1][2] and info.Policies["POLICY_" .. slots[i+1][2]].Index or -1 end,
         IsPolicyUnlocked = function(_, hash) return known[hash] == true end, IsPolicyObsolete = is("obsolete"), IsPolicyBanned = is("banned"),
@@ -176,15 +177,23 @@ assert(not choose(usual, {{HARBOR = 9}, {}, {}}))
 -- Only while a change is free, only for a rival this mod plays, only what the
 -- game lets that rival slot.
 assert(not choose(usual, scholar, {cost = 15}))
-assert(not choose(usual, scholar, {changed = true}))
+-- The game's own AI often chooses first. A better card still takes its place, but a
+-- change that is not free, or would leave a slot empty, stays out all the same.
+same(choose(usual, scholar, {changed = true}), {"LIMES", "NATURAL_PHILOSOPHY", "DIPLOMATIC_LEAGUE"})
+assert(not choose(usual, scholar, {changed = true, cost = 15}))
+assert(not choose(usual, scholar, {changed = true, permission = false}))
+-- The cards of a new government are for slots that do not show yet.
+assert(not choose(usual, scholar, {government = true}))
+assert(not choose(usual, scholar, {changed = true, government = true}))
+assert(not choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}, {changed = true}))
 assert(not choose(usual, scholar, {permission = false}))
 assert(not choose(usual, scholar, {badPermission = true}))
 assert(not choose(usual, scholar, {civic = false}))
-for _, method in ipairs({"IsAllowStrategicCommands", "GetCostToUnlockPolicies", "PolicyChangeMade",
+for _, method in ipairs({"IsAllowStrategicCommands", "GetCostToUnlockPolicies", "GovernmentChangeMade",
     "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots", "CivicCompletedThisTurn"}) do
     assert(not choose(usual, scholar, {missing = method}), method)
 end
-for _, method in ipairs({"GetCostToUnlockPolicies", "PolicyChangeMade", "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots"}) do
+for _, method in ipairs({"GetCostToUnlockPolicies", "GovernmentChangeMade", "GetSlotType", "GetSlotPolicy", "GetNumPolicySlots"}) do
     assert(not choose(usual, scholar, {unknown = method}), method)
 end
 assert(not choose(usual, scholar, {unreadable = true}))
@@ -209,7 +218,7 @@ local vacancy = {{MIL, "LIMES"}, {ECO}}
 same(choose(vacancy, scholar, {civic = false}), {"LIMES", "NATURAL_PHILOSOPHY"})
 assert(not choose(vacancy, scholar, {civic = false, open = 0}))
 assert(not choose(vacancy, scholar, {civic = false, missing = "GetNumPolicySlotsOpen"}))
-assert(not choose(vacancy, scholar, {civic = false, changed = true}))
+same(choose(vacancy, scholar, {civic = false, changed = true}), {"LIMES", "NATURAL_PHILOSOPHY"})
 assert(not choose(vacancy, scholar, {civic = false, cost = 1}))
 assert(not choose({{ECO, "CIVIL_PRESTIGE"}, {MIL}}, {{CAMPUS = 3, THEATER = 9}, {CAMPUS = 3}}))
 assert(not choose({{ECO, "NATURAL_PHILOSOPHY"}, {MIL}}, {{CAMPUS = 6, THEATER = 4}}))
@@ -266,7 +275,7 @@ same(choose(league, {}, council()), {"RAJ"})
 same(choose({{WILD, "DIPLOMATIC_LEAGUE"}}, {}, council()), {"RAJ"})
 same(choose({{DIP}, {MIL, "LIMES"}}, {}, council({envoys = 1})), {"RAJ", "LIMES"})
 assert(not choose({{DIP}, {MIL}}, {}, council()))
-assert(not choose(league, {}, council({changed = true})))
+same(choose(league, {}, council({changed = true})), {"RAJ"})
 assert(not choose(league, {}, council({permission = false})))
 assert(not choose(league, {}, {known = {"RAJ"}, holders = {1, 1}}))
 for _, block in ipairs({{eligible = false}, {cost = 1}, {known = {}}, {envoys = 1}, {unmet = 12}, {noList = true},
@@ -337,7 +346,7 @@ for _, active in ipairs({{current = 350}, {current = -200}, {current = -710, sie
     {current = -710, size = 2}, {current = -710, missing = true}, {current = 0}, {}}) do
     assert(not choose(walls, {quiet[1], active}, deficit()))
 end
-for _, block in ipairs({{eligible = false}, {changed = true}, {permission = false}, {cost = 1}, {civic = false},
+for _, block in ipairs({{eligible = false}, {government = true}, {permission = false}, {cost = 1}, {civic = false},
     {known = {}}, {banned = early}, {obsolete = early}, {unfit = early}}) do
     assert(not choose(walls, quiet, deficit(block)))
 end

@@ -309,3 +309,67 @@ fn an_envelope_is_kept_only_while_its_owner_knows_the_same() {
     );
     assert_eq!(*reach_on(&ai, &sailing), oceanic);
 }
+
+/// A globe is what civvis.ai plays on, and asked for one tile it is given
+/// only the enemies near enough to matter. They are the ones the whole table
+/// names for that tile, with the same reach, wherever on the globe it is:
+/// beside a corner of five neighbours, along a road, or out of sight.
+#[test]
+fn a_globes_tile_is_given_every_enemy_the_whole_table_names() {
+    let (mut g, _, _) = board();
+    for uid in g.units.keys().copied().collect::<Vec<_>>() {
+        g.remove_unit(uid);
+    }
+    g.map = crate::world::WorldMap::globe(6);
+    let all: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    let corners: Vec<Pos> = all
+        .iter()
+        .copied()
+        .filter(|pos| g.nbrs(*pos).into_iter().count() == 5)
+        .collect();
+    for (at, tile) in g.map.tiles.values_mut().enumerate() {
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.owner_city = None;
+        tile.road = u8::from(at % 3 != 0);
+    }
+    for (kind, pos) in [
+        ("warrior", corners[0]),
+        ("horseman", corners[7]),
+        ("archer", all[all.len() / 2]),
+        ("catapult", all[all.len() / 3]),
+        ("bomber", all[all.len() / 5]),
+    ] {
+        g.spawn_test_unit(kind, 1, pos);
+    }
+    let whole = BasicAi::new().enemy_attack_envelopes(&g, 0);
+    assert!(whole.len() >= 4, "the enemies can strike: {}", whole.len());
+    let mut struck = 0;
+    for &tile in &all {
+        let expected: Vec<_> = whole
+            .iter()
+            .filter(|(_, reach)| reach.contains(&tile))
+            .cloned()
+            .collect();
+        let ai = BasicAi::new();
+        assert_eq!(*ai.enemy_attack_envelopes_for_tile(&g, 0, tile), expected);
+        for radius in [0, 2] {
+            let mut near = Vec::new();
+            BasicAi::hostile_disk_candidates(&g, 0, tile, radius, &mut near)
+                .expect("a globe is measured");
+            for (uid, reach) in whole.iter() {
+                if reach.iter().any(|pos| g.wdist(*pos, tile) <= radius) {
+                    assert!(near.iter().any(|candidate| candidate.uid == *uid));
+                }
+            }
+            assert!(near.windows(2).all(|pair| pair[0].uid < pair[1].uid));
+        }
+        struck += usize::from(!expected.is_empty());
+    }
+    assert!(
+        struck > 0 && struck < all.len(),
+        "{struck} of {}",
+        all.len()
+    );
+}

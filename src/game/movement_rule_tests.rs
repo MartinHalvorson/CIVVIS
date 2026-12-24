@@ -1027,3 +1027,204 @@ fn closed_ground_binds_only_the_observing_seat() {
     );
     assert!(g.reachable(theirs).contains(&middle));
 }
+
+/// The Logistics card counts the land of a city-state we are suzerain of as our
+/// own, and no other foreign land.
+#[test]
+fn logistics_counts_the_land_of_a_city_state_we_lead() {
+    let mut game = Game::new_full(2, 24, 16, 3_301, 120, 0, false);
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        game.found_city_for(pid, game.units[&settler].pos, None);
+    }
+    game.players[1].is_minor = true;
+    game.players[0].policies.insert(crate::name!("logistics"));
+    let theirs = game.player_city_ids(1)[0];
+    let beside = game.nbrs(game.cities[&theirs].pos)[0];
+    game.map.tiles.get_mut(&beside).unwrap().terrain = crate::name!("plains");
+    assert_eq!(game.map.tiles[&beside].owner_city, Some(theirs));
+    let warrior = game.spawn_unit("warrior", 0, beside);
+    assert_eq!(
+        game.unit_turn_moves_model(warrior),
+        2.0,
+        "a stranger's land"
+    );
+    // In place of the one that meeting the city-state gave.
+    game.players[0].envoys = vec![(1, 6)];
+    assert_eq!(game.suzerain_of(1), Some(0));
+    assert_eq!(
+        game.unit_turn_moves_model(warrior),
+        3.0,
+        "a city-state we lead"
+    );
+    game.reset_player_units_for_turn(0);
+    assert_eq!(
+        game.units[&warrior].moves_left, 3.0,
+        "and the turn grants it"
+    );
+    game.players[0].policies.remove(&crate::name!("logistics"));
+    assert_eq!(game.unit_turn_moves_model(warrior), 2.0, "without the card");
+}
+
+/// Open ground for a Heavy Chariot, a Tank and Egypt's chariot: flat land that
+/// no feature slows, and any city, on Hills too.
+#[test]
+fn a_chariot_is_fast_from_flat_ground_and_from_every_city_but_not_from_marsh() {
+    let (mut game, center, ring) = plain_board(3_302);
+    for (kind, base, bonus) in [
+        ("heavy_chariot", 2.0, 1.0),
+        ("tank", 4.0, 1.0),
+        ("maryannu_chariot_archer", 2.0, 2.0),
+    ] {
+        let uid = game.spawn_unit(kind, 0, ring[0]);
+        for (feature, hills, open) in [
+            (None, false, true),
+            (None, true, false),
+            (Some("floodplains"), false, true),
+            (Some("marsh"), false, false),
+            (Some("forest"), false, false),
+            (Some("jungle"), false, false),
+        ] {
+            let tile = game.map.tiles.get_mut(&ring[0]).unwrap();
+            tile.feature = feature.map(Name::new);
+            tile.hills = hills;
+            assert_eq!(
+                game.unit_base_max_moves(uid),
+                if open { base + bonus } else { base },
+                "{kind} on {feature:?}, hills {hills}"
+            );
+        }
+        game.remove_unit(uid);
+    }
+    game.found_city_for(0, center, None);
+    game.map.tiles.get_mut(&center).unwrap().hills = true;
+    let tank = game.spawn_unit("tank", 0, center);
+    assert_eq!(game.unit_base_max_moves(tank), 5.0, "a city on Hills");
+}
+
+/// `unit` at `at` has `expected` Movement, however the engine asks.
+fn assert_allowance(game: &Game, unit: u32, at: Pos, expected: f64, what: &str) {
+    assert_eq!(game.unit_base_max_moves_at(unit, at), expected, "{what}");
+    let step = game.step_position(&game.units[&unit], at);
+    assert_eq!(
+        game.flood_allowance(unit)(step),
+        expected,
+        "{what}, in a flood"
+    );
+}
+
+/// `TRIEU_FRIENDLY_MOVEMENT` 2 and `TRIEU_UNFRIENDLY_MOVEMENT` 1.
+#[test]
+fn vietnam_is_faster_in_woods_rainforest_and_marsh_and_most_at_home() {
+    let (mut game, center, ring) = plain_board(3_303);
+    game.players[0].civ = "Vietnam".to_string();
+    game.found_city_for(0, center, None);
+    let home = ring[0];
+    let abroad = *game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| tile.owner_city.is_none())
+        .expect("land nobody owns")
+        .0;
+    for kind in ["warrior", "builder", "settler", "trader"] {
+        let unit = game.spawn_unit(kind, 0, home);
+        let rival = game.spawn_unit(kind, 1, abroad);
+        let base = game.rules.units[kind].moves;
+        for feature in ["forest", "jungle", "marsh"] {
+            for tile in [home, abroad] {
+                game.map.tiles.get_mut(&tile).unwrap().feature = Some(Name::new(feature));
+            }
+            assert_allowance(&game, unit, home, base + 2.0, "at home");
+            assert_allowance(&game, unit, abroad, base + 1.0, "abroad");
+            assert_allowance(&game, rival, abroad, base, "Rome");
+        }
+        for tile in [home, abroad] {
+            game.map.tiles.get_mut(&tile).unwrap().feature = None;
+        }
+        assert_allowance(&game, unit, home, base, "open ground");
+        game.remove_unit(unit);
+        game.remove_unit(rival);
+    }
+}
+
+/// `LONGSHIP_FASTER_COAST` 1 and `BERSERKER_FASTER_ENEMY_TERRITORY` 2.
+#[test]
+fn a_longship_is_faster_on_the_coast_and_a_berserker_on_an_enemys_land() {
+    let (mut game, center, ring) = plain_board(3_304);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    game.map.tiles.get_mut(&ring[1]).unwrap().terrain = crate::name!("ocean");
+    let longship = game.spawn_unit("viking_longship", 0, ring[0]);
+    let galley = game.spawn_unit("galley", 0, ring[1]);
+    assert_allowance(&game, longship, ring[0], 4.0, "a Longship on the coast");
+    assert_allowance(&game, longship, ring[1], 3.0, "a Longship on Ocean");
+    assert_allowance(&game, galley, ring[0], 3.0, "a Galley on the coast");
+
+    let theirs = ring[3];
+    game.found_city_for(1, center, None);
+    let berserker = game.spawn_unit("berserker", 0, theirs);
+    assert_allowance(&game, berserker, theirs, 2.0, "a rival's land at peace");
+    game.at_war.insert(pair(0, 1));
+    assert_allowance(&game, berserker, theirs, 4.0, "an enemy's land");
+    game.map.tiles.get_mut(&theirs).unwrap().owner_city = None;
+    assert_allowance(&game, berserker, theirs, 2.0, "nobody's land");
+}
+
+/// `EFFECT_ADJUST_UNIT_IGNORE_SHORES`, and Phoenicia's Settlers at sea.
+#[test]
+fn who_boards_and_lands_for_free() {
+    for (civ, kind, free, embarked) in [
+        ("Phoenicia", "settler", true, 4.0),
+        ("Phoenicia", "warrior", false, 2.0),
+        ("Rome", "settler", false, 2.0),
+        ("England", "redcoat", true, 2.0),
+        ("Indonesia", "missionary", true, 2.0),
+        ("Indonesia", "warrior", false, 2.0),
+        ("Norway", "warrior", true, 2.0),
+        ("Norway", "settler", true, 2.0),
+    ] {
+        let (mut game, center, ring) = plain_board(3_305);
+        game.players[0].civ = civ.to_string();
+        game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+        let unit = game.spawn_unit(kind, 0, center);
+        let price = if free { 1.0 } else { 3.0 };
+        assert_eq!(
+            game.unit_step_cost(unit, center, ring[0]),
+            price,
+            "{civ} {kind} boards"
+        );
+        assert_eq!(
+            game.unit_step_cost(unit, ring[0], center),
+            price,
+            "{civ} {kind} lands"
+        );
+        assert_allowance(
+            &game,
+            unit,
+            ring[0],
+            embarked,
+            &format!("{civ} {kind} at sea"),
+        );
+    }
+}
+
+/// `SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`.
+#[test]
+fn a_supply_convoy_speeds_up_land_units_and_no_ship() {
+    let (mut game, center, ring) = plain_board(3_306);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    game.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
+    let infantry = game.spawn_unit("infantry", 0, ring[1]);
+    let embarked = game.spawn_unit("infantry", 0, ring[0]);
+    let ship = game.spawn_unit("battleship", 0, ring[2]);
+    let before = [infantry, embarked, ship].map(|unit| game.unit_max_moves(unit));
+    game.spawn_unit("supply_convoy", 0, center);
+    let after = [infantry, embarked, ship].map(|unit| game.unit_max_moves(unit));
+    assert_eq!(after[0], before[0] + 1.0, "beside it on land");
+    assert_eq!(after[1], before[1] + 1.0, "beside it at sea, embarked");
+    assert_eq!(after[2], before[2], "a ship");
+}
