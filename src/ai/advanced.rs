@@ -11762,6 +11762,19 @@ impl AdvancedAi {
         self.base.fertility_rites_last = true;
     }
 
+    /// `gene_screen`'s rival chairs open with a Scout and replace a lost one,
+    /// as live rivals do: in 543 six-player games of 2026-12-12..23 a Scout of
+    /// theirs was in our sight for 40% (stock AI, Prince and King) to 74%
+    /// (RHAI) of the rivals met by turn 30. The chairs opened with our Slinger
+    /// and trained 0.03 Scouts by turn 20, so a simulated seat knew one rival
+    /// at turn 60 where a live one knew 1.8.
+    pub fn set_rival_scouts(&mut self) {
+        self.opening_ranged_support = false;
+        self.base.opening_ranged_support = false;
+        self.base.scout_first_opening = true;
+        self.base.recon_replacement = true;
+    }
+
     /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair
     /// leaves the Statue of Liberty to others, as the live Deity field does.
     /// See `advanced/diplo_wonder_claim.rs`.
