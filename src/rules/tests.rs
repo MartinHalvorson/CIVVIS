@@ -501,11 +501,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
+    // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
+    // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
     // 2026-12-24: Darwin is paid for natural wonders, not with Newton's kit, and
     // four Merchants leave their luxury in a city, two of them new to the roster.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:ba3037619e418c69"
+        "fnv1a64:fb7e885abb67ec8c"
     );
 }
 
