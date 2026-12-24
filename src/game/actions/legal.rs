@@ -976,7 +976,7 @@ impl Game {
                 return acts;
             }
             for (governor, state) in &p.governor_roster {
-                if state.city != Some(city) {
+                if state.city != Some(city) && self.turn >= state.disabled_until {
                     acts.push(Action::ReassignGovernor {
                         governor: Name::new(governor),
                         city,
@@ -989,6 +989,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for &city in &cities {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -3174,7 +3175,7 @@ impl Game {
                 });
             }
         }
-        if !self.host_policy_change_blocked(pid) {
+        if self.can_change_policies(pid) {
             for card in self.available_policies(pid) {
                 let mut next = p.policies.clone();
                 next.insert(Name::new(&card));
@@ -3471,6 +3472,7 @@ impl Game {
         for (governor, state) in &p.governor_roster {
             for city in self.player_city_ids(pid) {
                 if state.city != Some(city)
+                    && self.turn >= state.disabled_until
                     && !p
                         .governor_roster
                         .values()
@@ -3618,15 +3620,18 @@ impl Game {
                             });
                         }
                     }
-                    if !self.denounced_active(pid, o.id) && !self.are_friends(pid, o.id) {
+                    if !self.denounced_active(pid, o.id)
+                        && !self.denounced_active(o.id, pid)
+                        && !self.are_friends(pid, o.id)
+                    {
                         acts.push(Action::Denounce { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= DELEGATION_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(DELEGATION_GOLD)
                         && self.diplomatic_mission_to(pid, o.id).is_none()
                     {
                         acts.push(Action::SendDelegation { player: o.id });
                     }
-                    if p.gold + f64::EPSILON >= EMBASSY_GOLD
+                    if p.gold + f64::EPSILON >= self.diplomatic_mission_gold(EMBASSY_GOLD)
                         && p.civics.contains(&crate::name!("diplomatic_service"))
                         && !self
                             .diplomatic_mission_to(pid, o.id)

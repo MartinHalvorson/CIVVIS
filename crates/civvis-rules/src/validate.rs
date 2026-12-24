@@ -239,7 +239,14 @@ fn world_events(check: &mut Check) {
             ),
             ("population_loss", spec.population_loss.len()),
             ("radius", spec.radius.len()),
-        ] {
+        ]
+        .into_iter()
+        .chain(spec.fertility_by_feature.values().flat_map(|chances| {
+            [
+                ("fertility_by_feature food", chances.food.len()),
+                ("fertility_by_feature production", chances.production.len()),
+            ]
+        })) {
             if len != 0 && len != spec.severities as usize {
                 check.error(
                     subject.clone(),

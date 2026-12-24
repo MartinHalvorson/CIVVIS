@@ -9237,6 +9237,24 @@ CivvisProductionFocus.housingRoom = function(food)
 	if food.housing ~= food.housing or food.housing < 0 or food.housing == math.huge then return nil; end
 	return food.housing - food.pop;
 end;
+-- Only these queue heads can use the shorter finish checked in
+-- citizen_growth/housing.rs. Keep the hash to notice even a switch
+-- between two qualifying builds.
+CivvisProductionFocus.finishBuild = function(city)
+	return try(function()
+		local hash = city:GetBuildQueue():GetCurrentProductionTypeHash();
+		if type(hash) ~= "number" or hash == 0 then return nil; end
+		local unit = GameInfo.Units[hash];
+		if unit ~= nil and unit.UnitType == "UNIT_SETTLER" then return hash; end
+		local row = GameInfo.Buildings[hash];
+		local name = row and row.BuildingType;
+		if name == "BUILDING_GRANARY" or name == "BUILDING_WALLS"
+				or name == "BUILDING_CASTLE" or name == "BUILDING_STAR_FORT" then
+			return hash;
+		end
+		return nil;
+	end, nil);
+end;
 CivvisProductionFocus.submit = function(city, enable)
 	return try(function()
 		local params = {
@@ -9252,6 +9270,7 @@ CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 	local facts = CivvisProductionFocus.read(city, turn);
 	if facts == nil then return false, "no_production_focus_readback"; end
 	local entry = CivvisProductionFocus.requests[facts.key];
+	local finishHash, finishTurns;
 	if enable then
 		if facts.disfavored then return false, "production_disfavored"; end
 		if facts.favored then return facts.managed, "production_already_favored"; end
@@ -9259,7 +9278,18 @@ CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 		-- Orders were planned on an earlier frame. Do not lean on a Settler
 		-- already replaced, or on food the city no longer makes.
 		local food = CivvisCitizenGrowth.facts(city);
-		if reason == "wonder" then
+		if reason == "finish" then
+			local room = CivvisProductionFocus.housingRoom(food);
+			finishHash = CivvisProductionFocus.finishBuild(city);
+			finishTurns = try(function() return city:GetBuildQueue():GetTurnsLeft(); end, nil);
+			local growth = try(function() return city:GetGrowth():GetTurnsUntilGrowth(); end, nil);
+			if finishHash == nil or room == nil or room > 1 or food.favored or food.disfavored
+					or type(food.surplus) ~= "number" or not (food.surplus >= 3 and food.surplus < math.huge)
+					or type(growth) ~= "number" or not (growth > 1 and growth < math.huge)
+					or type(finishTurns) ~= "number" or not (finishTurns > 1 and finishTurns < math.huge) then
+				return false, "housing_build_changed";
+			end
+		elseif reason == "wonder" then
 			-- `diplo-wonder-leans-on-production`: the Diplomatic wonder
 			-- still holds the queue and the city still has Food to spare.
 			if CivvisProductionFocus.buildingDiploWonder(city) ~= true or food == nil
@@ -9301,13 +9331,13 @@ CivvisProductionFocus.request = function(city, enable, turn, now, reason)
 	end
 	if not CivvisProductionFocus.submit(city, enable) then return false, "cannot_set_production_focus"; end
 	-- `reason` "wonder" is `diplo-wonder-leans-on-production`'s ask and
-	-- "capped" is `capped-city-leans-on-production`'s; any other preference
-	-- is the settler pump's. `settleEndTurn` keeps each only while its own
+	-- "capped" and "finish" are `capped-city-leans-on-production`'s.
+	-- `settleEndTurn` keeps each only while its own
 	-- build holds the queue, or, for "capped", while the city has under two
 	-- Housing to spare.
 	CivvisProductionFocus.requests[facts.key] = {
 		phase = enable and "favoring" or "releasing", city = city, turn = turn, at = now,
-		reason = enable and reason or nil,
+		reason = enable and reason or nil, finishHash = finishHash, finishTurns = finishTurns,
 	};
 	return true, "production_focus_requested";
 end;
@@ -9322,7 +9352,16 @@ CivvisProductionFocus.settleEndTurn = function(turn, now)
 		elseif facts ~= nil and facts.managed and facts.favored then
 			local surplus = try(function() return city:GetGrowth():GetFoodSurplus(); end, nil);
 			local gone;
-			if entry.reason == "wonder" then
+			if entry.reason == "finish" then
+				-- The governor chooses the workers. Keep the new preference
+				-- only if the host actually brings the build forward this turn.
+				local room = CivvisProductionFocus.housingRoom(CivvisCitizenGrowth.facts(city));
+				local turns = try(function() return city:GetBuildQueue():GetTurnsLeft(); end, nil);
+				gone = CivvisProductionFocus.finishBuild(city) ~= entry.finishHash
+					or room == nil or room > 1 or type(surplus) ~= "number" or not (surplus >= 1)
+					or type(turns) ~= "number" or not (turns > 0)
+					or (turn == entry.turn and turns >= entry.finishTurns);
+			elseif entry.reason == "wonder" then
 				gone = CivvisProductionFocus.buildingDiploWonder(city) == false;
 			elseif entry.reason == "capped" then
 				-- Released once Housing frees two slots, where growth runs at
@@ -20234,6 +20273,9 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "wonder");
 		end
 		-- `capped-city-leans-on-production`: see `CivvisProductionFocus.housingRoom`.
+		if verb == "FAVOR_PRODUCTION_FINISH" then
+			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "finish");
+		end
 		if verb == "FAVOR_PRODUCTION_CAPPED" then
 			return CivvisProductionFocus.request(city, true, turn, CivvisClock.now(), "capped");
 		end

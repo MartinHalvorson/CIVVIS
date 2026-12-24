@@ -16,6 +16,9 @@
 //! and `pub(crate)` methods are unchanged; the code is otherwise unchanged.
 
 use super::*;
+use crate::rules::{
+    BUILDING_YIELD_EFFECT_PREFIX, GRANT_ABILITY_EFFECT_PREFIX, UNIT_PURCHASE_EFFECT_PREFIX,
+};
 
 impl Game {
     pub fn gov_effects(&self, pid: usize) -> crate::rules::GovEffects {
@@ -42,9 +45,16 @@ impl Game {
     /// restarts the recording rather than nesting.
     pub fn trace_policy_reads(&self, pid: usize) -> PolicyReadTrace<'_> {
         *self.query_memo.policy_reads.borrow_mut() = PolicyReadSet {
-            // A runtime attachment is matched against the deck by card name,
-            // not by effect key, so a seat carrying one is not classifiable.
-            opaque: !self.has_no_attachments(pid),
+            // A runtime attachment that requires a card is matched against the
+            // deck by card name, not by effect key, so a seat carrying one is
+            // not classifiable.
+            opaque: self.attachments(pid).any(|modifier| {
+                let needs = &modifier.requirements;
+                [&needs.all, &needs.any, &needs.none]
+                    .into_iter()
+                    .flatten()
+                    .any(|requirement| requirement.policy.is_some())
+            }),
             ..PolicyReadSet::default()
         };
         self.query_memo.policy_reads_on.set(true);
@@ -77,20 +87,44 @@ impl Game {
         }
     }
 
-    /// Sum a reusable modifier bundle attached directly to one player.
-    /// Whether a seat carries no runtime modifier bundle.
+    /// The runtime modifier bundles one seat carries.
     ///
     /// [`crate::rules::EffectIndex`] speaks for the ruleset, and the ruleset
-    /// is fixed once a game begins — but `Rules::modifiers` is swapped in
+    /// is fixed once a game begins, but `Rules::modifiers` is swapped in
     /// wholesale when a resolution installs a bundle, so an indexed answer
     /// about it could be stale. Every collection path that consults the index
-    /// pairs it with this, and a seat carrying an attachment simply takes the
-    /// unoptimized route. The overwhelming majority of seats carry none.
+    /// also asks the seat's own bundles, which are few: most seats carry none,
+    /// and each rival of a `--rival-mod` field carries three.
     #[inline]
-    fn has_no_attachments(&self, pid: usize) -> bool {
+    fn attachments(&self, pid: usize) -> impl Iterator<Item = &crate::rules::ModifierSpec> {
         self.players
             .get(pid)
-            .is_none_or(|player| player.attached_modifiers.is_empty())
+            .into_iter()
+            .flat_map(|player| player.attached_modifiers.iter())
+            .filter_map(|name| self.rules.modifiers.get(name))
+    }
+
+    /// Whether a bundle this seat carries names `effect`, whatever the bundle
+    /// requires. Where none does, the index alone answers for the seat.
+    #[inline]
+    fn attachments_carry(&self, pid: usize, effect: &str) -> bool {
+        self.attachments(pid)
+            .any(|modifier| modifier.effects.contains_key(effect))
+    }
+
+    /// [`Self::attachments_carry`] for a whole namespaced effect family.
+    #[inline]
+    fn attachments_carry_family(&self, pid: usize, prefix: &str) -> bool {
+        use std::ops::Bound::{Included, Unbounded};
+        self.attachments(pid).any(|modifier| {
+            // The keys are sorted, so the first one from the prefix on tells.
+            let from = modifier
+                .effects
+                .range::<str, _>((Included(prefix), Unbounded));
+            from.into_iter()
+                .next()
+                .is_some_and(|(key, _)| key.starts_with(prefix))
+        })
     }
 
     fn modifier_player_type(player: &Player) -> &'static str {
@@ -485,14 +519,11 @@ impl Game {
         collections: &[ModifierCollection],
     ) -> f64 {
         let context = self.modifier_context(pid);
-        self.players
-            .get(pid)
-            .into_iter()
-            .flat_map(|player| player.attached_modifiers.iter())
-            .filter_map(|modifier| self.rules.modifiers.get(modifier))
+        self.attachments(pid)
             .filter(|modifier| collections.contains(&modifier.collection))
-            .filter(|modifier| modifier.requirements.matches(&context))
-            .filter_map(|modifier| modifier.effects.get(effect))
+            .filter_map(|modifier| Some((modifier, modifier.effects.get(effect)?)))
+            .filter(|(modifier, _)| modifier.requirements.matches(&context))
+            .map(|(_, value)| value)
             .sum()
     }
 
@@ -546,7 +577,7 @@ impl Game {
     #[inline]
     pub fn policy_effect(&self, pid: usize, effect: impl crate::effect_map::EffectKey) -> f64 {
         let player = self.players.get(pid);
-        let no_attachments = player.is_none_or(|p| p.attached_modifiers.is_empty());
+        let no_attachments = !self.attachments_carry(pid, effect.text());
         let tracing = self.query_memo.policy_reads_on.get();
         if no_attachments && !tracing {
             let Some(p) = player else {
@@ -573,7 +604,7 @@ impl Game {
     ) -> f64 {
         // A runtime attachment can carry any key at all, and the table it
         // comes from is swapped in after the ruleset is indexed, so the
-        // index only settles this for a seat carrying no attachments.
+        // index only settles this for a key no attachment of the seat carries.
         // The index names the effect as well as ruling it out, so each card
         // below is asked by interned name rather than by text.
         let indexed = self.rules.effect_index.policies.get_index_key(effect);
@@ -624,9 +655,9 @@ impl Game {
         // buildings, districts, wonders, beliefs, pantheon and Governors.
         // Every one of them ends in `spec.effects.get(effect)`, so if nothing
         // in the ruleset grants this key they all add up to the same nothing
-        // — unless the owner carries a runtime attachment, which the index
-        // cannot speak for.
-        if !self.rules.effect_index.any(effect) && self.has_no_attachments(city.owner) {
+        // — unless a runtime attachment of the owner carries it, which the
+        // index cannot speak for.
+        if !self.rules.effect_index.any(effect) && !self.attachments_carry(city.owner, effect) {
             return 0.0;
         }
         let pid = city.owner;
@@ -651,9 +682,9 @@ impl Game {
         // Each surviving selector costs six assembled keys and six collection
         // sweeps. A selector no modifier anywhere names contributes zero to
         // all six, so it is dropped before a key is built for it — but only
-        // where the index speaks for every source, which excludes a seat
-        // carrying runtime attachments.
-        if self.has_no_attachments(city.owner) {
+        // where the index speaks for every source, which excludes a seat whose
+        // runtime attachments name one.
+        if !self.attachments_carry_family(city.owner, BUILDING_YIELD_EFFECT_PREFIX) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -696,7 +727,7 @@ impl Game {
             selectors[len] = replaced.as_str();
             len += 1;
         }
-        if self.has_no_attachments(city.owner) {
+        if !self.attachments_carry_family(city.owner, UNIT_PURCHASE_EFFECT_PREFIX) {
             let mut kept = 0usize;
             for idx in 0..len {
                 let selector = selectors[idx];
@@ -721,7 +752,9 @@ impl Game {
     pub(super) fn modifier_grants_ability(&self, pid: usize, ability: &str) -> bool {
         // Assembling the key allocates, and this is asked behind every
         // `has_ability` call, so rule the question out on the borrowed name.
-        if !self.rules.effect_index.grants_ability(ability) && self.has_no_attachments(pid) {
+        if !self.rules.effect_index.grants_ability(ability)
+            && !self.attachments_carry_family(pid, GRANT_ABILITY_EFFECT_PREFIX)
+        {
             return false;
         }
         let effect = grant_ability_effect_key(ability);
@@ -745,7 +778,7 @@ impl Game {
     /// Sums a policy effect over the cards whose era window admits `era`.
     pub(super) fn policy_effect_for_unit(&self, pid: usize, effect: &str, unit: &str) -> f64 {
         let tracing = self.query_memo.policy_reads_on.get();
-        let no_attachments = self.has_no_attachments(pid);
+        let no_attachments = !self.attachments_carry(pid, effect);
         if no_attachments && !tracing {
             let Some(player) = self.players.get(pid) else {
                 return 0.0;

@@ -150,8 +150,8 @@ fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
     ]);
     game.climate_phase = 2;
 
-    // Campus 1 + Library 1 + University 2 + Barrier (2 tiles x level 2).
-    assert_eq!(game.infrastructure_gold_maintenance(0), 8.0);
+    // Campus 1 + Library 1 + University 2 + Barrier (2 tiles x level 3).
+    assert_eq!(game.infrastructure_gold_maintenance(0), 10.0);
     game.cities
         .get_mut(&city)
         .unwrap()
@@ -159,13 +159,13 @@ fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
         .insert(crate::name!("university"));
     assert_eq!(
         game.infrastructure_gold_maintenance(0),
-        8.0,
+        10.0,
         "a pillaged building is still paid for"
     );
     game.map.tiles.get_mut(&positions[0]).unwrap().pillaged = true;
     assert_eq!(
         game.infrastructure_gold_maintenance(0),
-        7.0,
+        9.0,
         "a pillaged Campus is not, and its buildings are"
     );
 
@@ -176,7 +176,7 @@ fn infrastructure_upkeep_respects_exemptions_pillaging_and_flood_level() {
         .pillaged_buildings
         .remove(&Name::new("university"));
     game.climate_phase = 4;
-    assert_eq!(game.infrastructure_gold_maintenance(0), 10.0);
+    assert_eq!(game.infrastructure_gold_maintenance(0), 14.0);
 }
 
 #[test]
@@ -237,6 +237,8 @@ fn bankruptcy_thresholds_apply_amenities_disbanding_and_recovery() {
     let swordsman = game.spawn_unit("swordsman", 0, game.cities[&city].pos);
     let crossbowman = game.spawn_unit("crossbowman", 0, game.cities[&city].pos);
     let amenity_before = game.city_amenity_surplus(&game.cities[&city]);
+    // The Gold a civilization starts with would pay for the first bill.
+    game.players[0].gold = 0.0;
     let mut twenty_deficit = game.clone();
 
     // The Amenity line is 0 and the disband line is -10, so a shallow
