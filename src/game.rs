@@ -1392,6 +1392,14 @@ pub(crate) struct SeatGift {
     pub citizen: Vec<(u32, u32, Yields)>,
     pub no_god_king: bool,
     pub growth_envoys: bool,
+    /// Religion: turns at which ships and sight of every rival come free,
+    /// extra moves and theological strength for religious units, and a factor
+    /// on the Pressure one spread adds.
+    pub ships: u32,
+    pub sight: u32,
+    pub holy_moves: f64,
+    pub theology: f64,
+    pub spread: f64,
 }
 
 /// The product of every window of `list` that holds `turn`.
@@ -1459,6 +1467,11 @@ pub(crate) fn seat_gift() -> Option<&'static SeatGift> {
             }
             match key {
                 "noking" => gift.no_god_king = value > 0.0,
+                "ships" => gift.ships = value as u32,
+                "sight" => gift.sight = value as u32,
+                "holymoves" => gift.holy_moves = value,
+                "theology" => gift.theology = value,
+                "spread" => gift.spread = value,
                 "envoys" => gift.growth_envoys = value > 0.0,
                 "housing" => gift.housing = value,
                 "amenities" => gift.amenities = value as i64,
@@ -14371,6 +14384,35 @@ impl Game {
     /// boosts and the below-Prince human bonuses alike.
     /// Experiment only: `builders` free Builders in the capital every 30 turns.
     pub(crate) fn gift_builders(&mut self, pid: usize) {
+        if let Some(gift) = seat_gift().filter(|_| self.is_handicap_exempt(pid)) {
+            if gift.ships > 0 && self.turn == gift.ships {
+                for tech in [
+                    crate::name!("sailing"),
+                    crate::name!("shipbuilding"),
+                    crate::name!("celestial_navigation"),
+                    crate::name!("cartography"),
+                ] {
+                    if !self.players[pid].techs.contains(&tech) {
+                        self.grant_free_technology(pid, tech);
+                    }
+                }
+            }
+            if gift.sight > 0 && self.turn >= gift.sight && (self.turn - gift.sight) % 10 == 0 {
+                let seats: Vec<Pos> = self
+                    .cities
+                    .values()
+                    .filter(|city| {
+                        city.owner != pid
+                            && !self.players[city.owner].is_minor
+                            && !self.players[city.owner].is_barbarian
+                    })
+                    .map(|city| city.pos)
+                    .collect();
+                for pos in seats {
+                    self.reveal(pid, pos, 2);
+                }
+            }
+        }
         let Some(count) = seat_gift().map(|gift| gift.builders).filter(|count| {
             *count > 0
                 && self.turn % 30 == 0
