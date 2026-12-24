@@ -241,11 +241,17 @@ impl Game {
         if cands.is_empty() {
             return;
         }
-        if self.turn > 1 && barb_trial("plot") {
-            let drawn = tiles[self.rng.below(tile_count)].pos;
-            if !cands.contains(&drawn) {
+        if self.turn > 1 && (barb_trial("plot") || barb_trial("plot2")) {
+            let draws = if barb_trial("plot2") { 2 } else { 1 };
+            let drawn = (0..draws)
+                .map(|_| tiles[self.rng.below(tile_count)].pos)
+                .find(|pos| {
+                    cands.contains(pos)
+                        && Self::barbarian_camp_can_stand_on(&self.map.tiles[pos])
+                });
+            let Some(drawn) = drawn else {
                 return;
-            }
+            };
             cands = vec![drawn];
         }
         // One draw over every open plot, then the first plot from there a camp
@@ -811,6 +817,18 @@ impl Game {
         let ranged_size = self.barbarian_raid_ranged_size();
         let spawn_scale = self.barbarian_spec().barb_spawn_scale;
         let camps: Vec<(Pos, u32)> = self.barb_camps.iter().map(|(p, n)| (*p, *n)).collect();
+        if barb_trial("scouts") {
+            for (pos, _) in &camps {
+                if self.barb_scout_homes.values().any(|home| home == pos) || self.rng.below(8) != 0
+                {
+                    continue;
+                }
+                let kind = self.barbarian_recon_unit(self.barbarian_camp_tribe(*pos));
+                if let Some(unit) = self.spawn_barbarian_camp_recon(kind.as_str(), bpid, *pos) {
+                    self.barb_scout_homes.insert(unit, *pos);
+                }
+            }
+        }
         for (pos, nxt) in camps {
             let alerted = self
                 .barb_alerted_until
@@ -848,7 +866,11 @@ impl Game {
                 // from Immortal, so the top band assembles forces twice as
                 // often as well as fielding bigger ones.
                 let wait = (2.0 * spawn_scale).round().max(1.0) as u32;
-                self.barb_camps.insert(pos, self.turn + wait);
+                let mut next = self.turn + wait;
+                if barb_trial("once") && party.len() + 1 >= force_size {
+                    next = self.barb_alerted_until.get(&pos).copied().unwrap_or(next);
+                }
+                self.barb_camps.insert(pos, next);
             }
         }
     }
