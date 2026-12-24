@@ -4152,8 +4152,9 @@ One drawing in those two boxes, 1366x768, with every effect, before / after, bot
 | second box | 10.0 / 5.2 ms | 18.2 / 10.9 ms | 29.4 / 21.2 ms |
 
 For the page, three pairs of 14 seconds each: 51.4 / 53.5 pictures a second at 1/2 speed (4% more, and 14 /
-10% of them late), 31.8 / 33.7 at 1/4 speed (6% more). Measured before the landmarks were stamped, which
-makes the ground that is saved cheaper. A page with one map gains nothing: its map ends beside its panels.
+10% of them late), 31.8 / 33.7 at 1/4 speed (6% more). Measured before the landmarks were stamped; with
+them the two boxes are 20.2 / 10.9 ms a drawing at 1/2 speed. A page with one map gains nothing: its map
+ends beside its panels.
 
 - The panels are measured when the browser says that one has another size, and not for each drawing, which
   would lay the page out in the middle of it. That word comes after layout and before paint, so ground a
