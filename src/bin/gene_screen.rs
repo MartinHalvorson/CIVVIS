@@ -78,7 +78,8 @@
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
 //!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
 //!               [--rival-apostle-attacks HEALTHY:HURT] [--rival-luxury-sales PCT]
-//!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
+//!               [--rival-war-pace PCT] [--rival-peace-rate PERMILLE] [--rival-walls PCT]
+//!               [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
 //!   gene_screen --list
@@ -131,6 +132,7 @@ use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
 use sha256::sha256_hex;
+use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -146,6 +148,11 @@ mod edge_ledger_tests;
 #[cfg(test)]
 #[path = "gene_screen/edge_unit_takes_the_soft_city_tests.rs"]
 mod edge_unit_takes_the_soft_city_tests;
+#[path = "gene_screen/fair_deal.rs"]
+mod fair_deal;
+#[cfg(test)]
+#[path = "gene_screen/fair_deal_tests.rs"]
+mod fair_deal_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_only_tests.rs"]
 mod host_only_tests;
@@ -1859,6 +1866,11 @@ struct Row {
     /// census, for calibrating the knob. Empty — and absent — otherwise.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     war_starts: Vec<u32>,
+    /// ⭐ With `war_starts`: `[start, end]` of each of those wars that ended in
+    /// peace. A war that ran to the end of the game, or of either side, is in
+    /// `war_starts` alone.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    war_peaces: Vec<[u32; 2]>,
     /// ⭐ `--trace` or `--rival-war-pace`: cities this seat founded and
     /// somebody else held at raw turn 100, and cities it had captured by
     /// then — the live ladder's turn-100 marks. `None` otherwise.
@@ -2845,6 +2857,12 @@ struct Header {
     /// which every earlier file played. See [`rival_war_pace`].
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     rival_war_pace: u32,
+    /// ⭐ `--rival-peace-rate` (2026-12-24): the chance in a thousand that a
+    /// rival chair takes a measured seat's peace offer on its turn, or 0 for
+    /// the chair's own answer, which every earlier file played. See
+    /// [`rival_war_pace`].
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    rival_peace_rate: u32,
     /// ⭐ `--rival-walls` (2026-11-04): the share of a chair's cities, in
     /// percent, that may raise walls, or 0 for every city, which every earlier
     /// file played. See [`rival_war_pace::veto_walls`].
@@ -3332,6 +3350,9 @@ struct Profile {
     /// measured seats, in percent of the live-fitted hazard
     /// ([`rival_war_pace`]). `None` is no knob.
     rival_war_pace: Option<u32>,
+    /// ⭐ `--rival-peace-rate`: the rival chairs' answer to a measured seat's
+    /// peace offer, in thousandths ([`rival_war_pace`]). `None` is no knob.
+    rival_peace_rate: Option<u32>,
     /// ⭐ `--rival-walls`: the share of a chair's cities that may raise walls
     /// ([`rival_war_pace::veto_walls`]). `None` is no knob.
     rival_walls: Option<u32>,
@@ -3912,7 +3933,8 @@ fn play_game_with_target(
     let war_census =
         profile.trace || profile.rival_war_pace.is_some() || profile.rival_walls.is_some();
     let mut war_starts: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut at_war_with: Vec<BTreeSet<usize>> = vec![BTreeSet::new(); world.players.len()];
+    let mut war_peaces: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
+    let mut at_war_with: Vec<BTreeMap<usize, u32>> = vec![BTreeMap::new(); world.players.len()];
     let mut marks_100: Option<Vec<(usize, usize)>> = None;
     // ⭐ `--rival-war-pace`: the rival chairs roll the live declaration
     // hazard ahead of their turns. Without the flag nothing is wrapped and the
@@ -3943,10 +3965,15 @@ fn play_game_with_target(
             for &seat in &measured {
                 for &other in &majors {
                     let war = other != seat && g.is_at_war(seat, other);
-                    if war && at_war_with[seat].insert(other) {
+                    if !war {
+                        if let Some(start) = at_war_with[seat].remove(&other) {
+                            if g.players[seat].alive && g.players[other].alive {
+                                war_peaces[seat].push([start, g.turn]);
+                            }
+                        }
+                    } else if let Entry::Vacant(war) = at_war_with[seat].entry(other) {
+                        war.insert(g.turn);
                         war_starts[seat].push(g.turn);
-                    } else if !war {
-                        at_war_with[seat].remove(&other);
                     }
                 }
             }
@@ -4078,6 +4105,7 @@ fn play_game_with_target(
                     own_wars: profile.oldguard && difficulty == "deity",
                     live_army: rhai_live,
                     moods: rhai_moods,
+                    peace_rate: profile.rival_peace_rate,
                 });
                 rival_war_pace::PacedSeat::new(ai, pace)
             })
@@ -4178,6 +4206,7 @@ fn play_game_with_target(
             (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
             if war_census && this_rival.is_none() {
                 row.war_starts = std::mem::take(&mut war_starts[seat]);
+                row.war_peaces = std::mem::take(&mut war_peaces[seat]);
                 row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
                 row.cities_taken_100 = marks_100.as_ref().map(|marks| marks[seat].1);
             }
@@ -4369,6 +4398,7 @@ fn row_for_seat(
         rival_openings: Vec::new(),
         rival_contacts: Vec::new(),
         war_starts: Vec::new(),
+        war_peaces: Vec::new(),
         cities_lost_100: None,
         cities_taken_100: None,
         kind: "game".to_string(),
@@ -5130,6 +5160,11 @@ impl<'a> Seats<'a> {
     fn contrast(&self, column: usize, outcome: &[f64]) -> (f64, f64) {
         self.column(column).contrast(outcome)
     }
+
+    /// `outcome` as a fair deal would have it: see [`fair_deal`].
+    fn fair(&self, outcome: &[f64]) -> fair_deal::Fair {
+        fair_deal::allow_for_the_deal(&self.rows, self.groups(), outcome)
+    }
 }
 
 /// The two columns [1, sign] for one gene in seat order. Every outcome
@@ -5190,6 +5225,13 @@ impl GeneColumn {
                 (mean(on, n_on) - mean(off, n_off), f64::INFINITY)
             }
         }
+    }
+
+    /// [`GeneColumn::contrast`] on a win column the deal was taken out of. The
+    /// floor below reads whole wins, so it is taken from the games as played.
+    fn fair_contrast(&self, fair: &[f64], as_played: &[f64]) -> (f64, f64) {
+        let (delta, se) = self.contrast(fair);
+        (delta, se.max(self.empty_arm_floor(as_played)))
     }
 
     /// A floor under the clustered error for a binary outcome one of whose
@@ -5261,7 +5303,7 @@ impl Seats<'_> {
     /// Every gene's win Δ at once: the regression of the win on an intercept
     /// and every screened sign, so a gene is not credited with the chance
     /// imbalance of its neighbours. `None` until the seats can support it.
-    fn adjusted(&self, outcome: &[f64]) -> Option<Vec<(f64, f64)>> {
+    fn adjusted(&self, outcome: &[f64], as_played: &[f64]) -> Option<Vec<(f64, f64)>> {
         debug_assert_eq!(outcome.len(), self.design.len());
         let design = seat_fit::signed_design(&self.design)?;
         let fit = clustered_estimates(&design, &self.design, outcome, self.groups())?;
@@ -5275,7 +5317,7 @@ impl Seats<'_> {
                     // same floor. See `empty_arm_floor`.
                     (
                         2.0 * b,
-                        (2.0 * se).max(self.column(column).empty_arm_floor(outcome)),
+                        (2.0 * se).max(self.column(column).empty_arm_floor(as_played)),
                     )
                 })
                 .collect(),
@@ -5358,6 +5400,10 @@ struct Estimates {
     seats: usize,
     overall_win: f64,
     overall_share: f64,
+    /// The share of who won, and of the score, that the deal alone predicted
+    /// ([`fair_deal`]); it is out of every win and score column above.
+    deal_win: Option<f64>,
+    deal_share: Option<f64>,
 }
 
 fn estimate(header: &Header, rows: &[Row]) -> Estimates {
@@ -5369,30 +5415,32 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
     } else {
         0.0
     };
-    let adjusted = seats.adjusted(&seats.wins);
+    let fair_wins = seats.fair(&seats.wins);
+    let fair_shares = seats.fair(&seats.shares);
+    let adjusted = seats.adjusted(&fair_wins.values, &seats.wins);
     let genes = seats
         .columns
         .iter()
         .enumerate()
         .map(|(column, &index)| {
-            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0usize, 0usize, 0usize, 0usize);
-            for (row, seat) in seats.signs().zip(&seats.rows) {
+            let (mut wins_on, mut n_on, mut wins_off, mut n_off) = (0.0, 0usize, 0.0, 0usize);
+            for (row, win) in seats.signs().zip(&fair_wins.values) {
                 if row[column] > 0.0 {
                     n_on += 1;
-                    wins_on += usize::from(seat.win);
+                    wins_on += win;
                 } else {
                     n_off += 1;
-                    wins_off += usize::from(seat.win);
+                    wins_off += win;
                 }
             }
             let design = seats.column(column);
-            let (win_delta, win_se) = design.contrast(&seats.wins);
-            let (share_delta, share_se) = design.contrast(&seats.shares);
+            let (win_delta, win_se) = design.fair_contrast(&fair_wins.values, &seats.wins);
+            let (share_delta, share_se) = design.contrast(&fair_shares.values);
             let (done_delta, done_se) = design.contrast(&seats.done);
             let (forgotten_delta, forgotten_se) = design.contrast(&seats.forgotten);
             let pace =
                 |outcome: &Option<Vec<f64>>| outcome.as_ref().map(|values| design.contrast(values));
-            let rate = |wins: usize, n: usize| if n > 0 { wins as f64 / n as f64 } else { 0.0 };
+            let rate = |wins: f64, n: usize| if n > 0 { wins / n as f64 } else { 0.0 };
             GeneEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -5424,6 +5472,8 @@ fn estimate(header: &Header, rows: &[Row]) -> Estimates {
         seats: n,
         overall_win,
         overall_share,
+        deal_win: fair_wins.explained,
+        deal_share: fair_shares.explained,
     }
 }
 
@@ -5477,6 +5527,8 @@ struct FamilyEstimate {
 /// file) is left out of that family rather than filed under either.
 fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
     let seats = Seats::of(header, rows);
+    let wins = seats.fair(&seats.wins).values;
+    let shares = seats.fair(&seats.shares).values;
     header
         .families()
         .into_iter()
@@ -5510,8 +5562,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                     FamilyCell {
                         label: labels[level].clone(),
                         seats: n,
-                        win: mean(&seats.wins),
-                        share: mean(&seats.shares),
+                        win: mean(&wins),
+                        share: mean(&shares),
                     }
                 })
                 .collect();
@@ -5534,8 +5586,8 @@ fn estimate_families(header: &Header, rows: &[Row]) -> Vec<FamilyEstimate> {
                         .slope(&y)
                         .unwrap_or((cells[b].win - cells[a].win, f64::INFINITY))
                 };
-                let (win_delta, win_se) = fit(&seats.wins);
-                let (share_delta, share_se) = fit(&seats.shares);
+                let (win_delta, win_se) = fit(&wins);
+                let (share_delta, share_se) = fit(&shares);
                 FamilyContrast {
                     a: labels[a].clone(),
                     b: labels[b].clone(),
@@ -5883,6 +5935,7 @@ struct WinTable {
 fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> WinTable {
     let seats = Seats::of(header, rows);
     let n = seats.rows.len();
+    let fair_wins = seats.fair(&seats.wins).values;
     let estimates = seats
         .columns
         .iter()
@@ -5890,7 +5943,7 @@ fn win_table<'a>(header: &Header, rows: impl IntoIterator<Item = &'a Row>) -> Wi
         .map(|(column, &index)| {
             let gene = seats.column(column);
             let n_on = gene.design.iter().filter(|row| row[1] > 0.0).count();
-            let (win_delta, win_se) = gene.contrast(&seats.wins);
+            let (win_delta, win_se) = gene.fair_contrast(&fair_wins, &seats.wins);
             WinEstimate {
                 tag: header.genes[index].clone(),
                 n_on,
@@ -6300,6 +6353,14 @@ fn print_table(header: &Header, rows: &[Row], analysis: &ScreenAnalysis) {
         100.0 * estimates.overall_share,
         100.0 / header.players as f64
     );
+    if let Some(explained) = estimates.deal_win {
+        println!(
+            "allowed for the deal: the assigned and open victories, rivals in the same race and \
+             the civilization predict {:.1}% of who wins; every win and score column has that \
+             taken out",
+            100.0 * explained
+        );
+    }
     if header.design == "independent" {
         let screened = header.screened_mask();
         let mut by_p: BTreeMap<String, usize> = BTreeMap::new();
@@ -7094,6 +7155,12 @@ fn write_json_summary(path: &str, header: &Header, rows: &[Row], analysis: &Scre
         "rival_mix": rival_report(header, rows).map(|report| report.json()),
         "overall_win": estimates.overall_win,
         "overall_share": estimates.overall_share,
+        // What the deal alone predicted, already out of the win and score
+        // columns; null on a file too small or too old to allow for it.
+        "deal_explains": {
+            "win": estimates.deal_win,
+            "share": estimates.deal_share,
+        },
         "family_wise_z": family_z,
         // The `resolution:` line this run prints, kept rather than left in the
         // terminal. Everything an artifact needs to be read honestly on its
@@ -7220,6 +7287,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_space_floor != found.rival_space_floor
                                 || first.rival_luxury_sales != found.rival_luxury_sales
                                 || first.rival_war_pace != found.rival_war_pace
+                                || first.rival_peace_rate != found.rival_peace_rate
                                 || first.rival_walls != found.rival_walls
                                 || first.rival_host_tactics != found.rival_host_tactics
                                 || first.rival_mod != found.rival_mod
@@ -8357,6 +8425,12 @@ fn calibration_read(header: &Header) -> String {
             header.rival_war_pace
         ));
     }
+    if header.rival_peace_rate > 0 {
+        line.push_str(&format!(
+            ", the chairs take {} in 1,000 of our peace offers",
+            header.rival_peace_rate
+        ));
+    }
     line
 }
 
@@ -9482,6 +9556,15 @@ fn main() {
     // `rival_war_pace`.
     let rival_war_pace = present(&args, "--rival-war-pace")
         .then(|| number(&args, "--rival-war-pace", 100).clamp(1, 10_000) as u32);
+    // ⭐ `--rival-peace-rate PERMILLE`: the rival chairs take that many in
+    // 1,000 of a measured seat's peace offers, whatever the terms, once the
+    // war is as old as RHAI lets one end. See `rival_war_pace`.
+    let rival_peace_rate = present(&args, "--rival-peace-rate")
+        .then(|| number(&args, "--rival-peace-rate", 100).clamp(1, 1_000) as u32);
+    if rival_peace_rate.is_some() && rival_war_pace.is_none() {
+        eprintln!("--rival-peace-rate needs --rival-war-pace");
+        std::process::exit(2);
+    }
     // ⭐ `--rival-walls PCT`: only PCT percent of a chair's cities may raise
     // walls; the rest build a soldier (`rival_war_pace::veto_walls`).
     let rival_walls = present(&args, "--rival-walls")
@@ -10093,6 +10176,7 @@ fn main() {
         rival_space_floor: rival_space_floor.unwrap_or(0),
         rival_luxury_sales,
         rival_war_pace: rival_war_pace.unwrap_or(0),
+        rival_peace_rate: rival_peace_rate.unwrap_or(0),
         rival_walls: rival_walls.unwrap_or(0),
         rival_host_tactics,
         rival_mod: rival_mod.clone().unwrap_or_default(),
@@ -10186,6 +10270,7 @@ fn main() {
         rival_space_floor,
         rival_luxury_sales,
         rival_war_pace,
+        rival_peace_rate,
         rival_walls,
         rival_host_tactics,
         rival_mod,
@@ -10386,6 +10471,8 @@ mod tests {
         assert!(unknown_flags(&args(&[
             "--rival-war-pace",
             "200",
+            "--rival-peace-rate",
+            "65",
             "--rival-walls",
             "55",
             "--seat-civ",
@@ -10533,6 +10620,7 @@ mod tests {
             rival_space_floor: 0,
             rival_luxury_sales: None,
             rival_war_pace: 0,
+            rival_peace_rate: 0,
             rival_walls: 0,
             rival_host_tactics: false,
             rival_mod: String::new(),
@@ -10656,6 +10744,7 @@ mod tests {
             rival_openings: Vec::new(),
             rival_contacts: Vec::new(),
             war_starts: Vec::new(),
+            war_peaces: Vec::new(),
             cities_lost_100: None,
             cities_taken_100: None,
             kind: "game".into(),
@@ -11102,7 +11191,7 @@ mod tests {
         });
         let seats = Seats::of(&header, &rows);
         let fitted = seats
-            .adjusted(&seats.shares)
+            .adjusted(&seats.shares, &seats.shares)
             .expect("1,200 seats support 5 genes");
         for (i, (effect, se)) in fitted.iter().enumerate() {
             assert!(
