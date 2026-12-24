@@ -3180,3 +3180,52 @@ The engine before this change measures **16,707 decisions /
 `0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v92 (2026-12-24) — units move as in Civ VI
+
+Rules corrections found by comparing each unit's Movement with live games
+(`src/game/movement.rs`, `src/game/turn.rs`). The Logistics card counts the land
+of a city-state the seat leads. Heavy Chariots, Tanks and their like start fast
+from any city and not from Marsh. Vietnam's land units, the Longship, the
+Berserker and Phoenicia's Settlers have their bonuses, and a Supply Convoy no
+longer speeds up ships. A Barbarian camp does not raise a Scout on top of
+another player's unit, and a policy card goes with the slot that a drowned
+Wonder, a given-up city or a World Ideology lent. The anchor holds the card and builds the units.
+
+The engine before this change measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The corrected engine measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v93 (2026-12-24) — a Governor governs once established
+
+Rules corrections found by comparing each city's yields with live games on the
+same turn. Theocracy's Faith and Communism's Production for each Citizen, the
+Audience Chamber and the Casa de Contratación wait for an established Governor,
+and Civil Prestige for one with two titles. James Watt's 2 Production stay in
+the Factory's own city, Johannesburg leaves out the resource under the City
+Center, and Hildegard of Bingen's Holy Site pays Science for its Faith
+adjacency. The anchor appoints Governors and takes the governments.
+
+The engine before this change measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The corrected engine measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.

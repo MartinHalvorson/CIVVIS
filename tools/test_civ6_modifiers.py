@@ -657,6 +657,148 @@ class CatalogImport(unittest.TestCase):
             },
         )
 
+    def test_grant_promotion_tech_and_wonder_emit_player_units_bundles(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="GRANT_PROMO" CollectionType="COLLECTION_PLAYER_UNITS"
+         EffectType="EFFECT_GRANT_PROMOTION" />
+  </DynamicModifiers>
+  <Modifiers>
+    <Row ModifierId="gdr_armor_upgrade" ModifierType="GRANT_PROMO"
+         SubjectRequirementSetId="GDR_REQ" />
+    <Row ModifierId="mont_st_michel_grant_martyr" ModifierType="GRANT_PROMO" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="gdr_armor_upgrade" Name="PromotionType" Value="PROMOTION_GDR_ARMOR_UPGRADE" />
+    <Row ModifierId="mont_st_michel_grant_martyr" Name="PromotionType" Value="PROMOTION_MARTYR" />
+  </ModifierArguments>
+  <RequirementSets>
+    <Row RequirementSetId="GDR_REQ" RequirementSetType="REQUIREMENTSET_TEST_ALL" />
+  </RequirementSets>
+  <RequirementSetRequirements>
+    <Row RequirementSetId="GDR_REQ" RequirementId="REQ_GDR" />
+  </RequirementSetRequirements>
+  <Requirements>
+    <Row RequirementId="REQ_GDR" RequirementType="REQUIREMENT_UNIT_TAG_MATCHES" />
+  </Requirements>
+  <RequirementArguments>
+    <Row RequirementId="REQ_GDR" Name="Tag" Value="CLASS_GIANT_DEATH_ROBOT" />
+  </RequirementArguments>
+  <TechnologyModifiers>
+    <Row TechnologyType="TECH_SMART_MATERIALS" ModifierId="gdr_armor_upgrade" />
+  </TechnologyModifiers>
+  <BuildingModifiers>
+    <Row BuildingType="BUILDING_MONT_ST_MICHEL" ModifierId="mont_st_michel_grant_martyr" />
+  </BuildingModifiers>
+</GameInfo>
+""")
+        self.assertEqual(skipped, [])
+        self.assertEqual(
+            catalog,
+            {
+                "gdr_armor_upgrade": {
+                    "collection": "player_units",
+                    "promotions": ["gdr_armor_upgrade"],
+                    "requirements": {"all": [{"unit_tag": "class_giant_death_robot"}]},
+                },
+                "mont_st_michel_grant_martyr": {
+                    "collection": "player_units",
+                    "promotions": ["martyr"],
+                },
+            },
+        )
+        self.assertEqual(
+            wiring,
+            {
+                "techs": {"smart_materials": ["gdr_armor_upgrade"]},
+                "wonders": {"mont_st_michel": ["mont_st_michel_grant_martyr"]},
+            },
+        )
+
+    def test_ignore_terrain_and_shores_separate_innate_units_from_inactive_and_trait_abilities(self):
+        catalog, wiring, skipped = self.build("""\
+<GameInfo>
+  <DynamicModifiers>
+    <Row ModifierType="GRANT_AB" CollectionType="COLLECTION_PLAYER_UNITS"
+         EffectType="EFFECT_GRANT_ABILITY" />
+    <Row ModifierType="IGN_TERRAIN" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_IGNORE_TERRAIN_COST" />
+    <Row ModifierType="IGN_SHORES_OWNER" CollectionType="COLLECTION_OWNER"
+         EffectType="EFFECT_ADJUST_UNIT_IGNORE_SHORES" />
+    <Row ModifierType="IGN_SHORES_PLAYER_UNITS" CollectionType="COLLECTION_PLAYER_UNITS"
+         EffectType="EFFECT_ADJUST_UNIT_IGNORE_SHORES" />
+  </DynamicModifiers>
+  <UnitAbilities>
+    <Row UnitAbilityType="ABILITY_GEORGIAN_KHEVSURETI" Inactive="false" />
+    <Row UnitAbilityType="ABILITY_REDCOAT" Inactive="false" />
+    <Row UnitAbilityType="ABILITY_ALPINE_TRAINING" Inactive="true" />
+    <Row UnitAbilityType="ABILITY_GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST" Inactive="true" />
+  </UnitAbilities>
+  <TypeTags>
+    <Row Type="UNIT_GEORGIAN_KHEVSURETI" Tag="CLASS_GEORGIAN_KHEVSURETI" />
+    <Row Type="ABILITY_GEORGIAN_KHEVSURETI" Tag="CLASS_GEORGIAN_KHEVSURETI" />
+    <Row Type="UNIT_ENGLISH_REDCOAT" Tag="CLASS_REDCOAT" />
+    <Row Type="ABILITY_REDCOAT" Tag="CLASS_REDCOAT" />
+    <Row Type="UNIT_WARRIOR" Tag="CLASS_MELEE" />
+    <Row Type="ABILITY_ALPINE_TRAINING" Tag="CLASS_MELEE" />
+    <Row Type="ABILITY_GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST" Tag="CLASS_RELIGIOUS_ALL" />
+  </TypeTags>
+  <LeaderTraits>
+    <Row LeaderType="LEADER_GITARJA" TraitType="TRAIT_LEADER_EXALTED_GODDESS" />
+  </LeaderTraits>
+  <Modifiers>
+    <Row ModifierId="khevsureti_ignore_hills" ModifierType="IGN_TERRAIN" />
+    <Row ModifierId="alpine_training_ignore_hills" ModifierType="IGN_TERRAIN" />
+    <Row ModifierId="redcoat_disembark" ModifierType="IGN_SHORES_OWNER" />
+    <Row ModifierId="grant_gitarja" ModifierType="GRANT_AB" />
+    <Row ModifierId="gitarja_shores" ModifierType="IGN_SHORES_PLAYER_UNITS" />
+  </Modifiers>
+  <ModifierArguments>
+    <Row ModifierId="khevsureti_ignore_hills" Name="Ignore" Value="true" />
+    <Row ModifierId="khevsureti_ignore_hills" Name="Type" Value="HILLS" />
+    <Row ModifierId="alpine_training_ignore_hills" Name="Ignore" Value="true" />
+    <Row ModifierId="alpine_training_ignore_hills" Name="Type" Value="HILLS" />
+    <Row ModifierId="redcoat_disembark" Name="Ignore" Value="true" />
+    <Row ModifierId="grant_gitarja" Name="AbilityType" Value="ABILITY_GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST" />
+    <Row ModifierId="gitarja_shores" Name="Ignore" Value="true" />
+  </ModifierArguments>
+  <TraitModifiers>
+    <Row TraitType="TRAIT_LEADER_EXALTED_GODDESS" ModifierId="grant_gitarja" />
+  </TraitModifiers>
+  <UnitAbilityModifiers>
+    <Row UnitAbilityType="ABILITY_GEORGIAN_KHEVSURETI" ModifierId="khevsureti_ignore_hills" />
+    <Row UnitAbilityType="ABILITY_ALPINE_TRAINING" ModifierId="alpine_training_ignore_hills" />
+    <Row UnitAbilityType="ABILITY_REDCOAT" ModifierId="redcoat_disembark" />
+    <Row UnitAbilityType="ABILITY_GITARJA_RELIGIOUS_NO_EMBARK_DISEMBARK_COST" ModifierId="gitarja_shores" />
+  </UnitAbilityModifiers>
+</GameInfo>
+""")
+        self.assertEqual(skipped, [])
+        self.assertNotIn("alpine_training_ignore_hills", catalog)
+        self.assertEqual(
+            catalog,
+            {
+                "gitarja_shores": {
+                    "collection": "player_units",
+                    "effects": {"ignore_shores": 1},
+                    "requirements": {"all": [{"unit_tag": "class_religious_all"}]},
+                },
+                "khevsureti_ignore_hills": {"effects": {"hills_move_cost": 1}},
+                "redcoat_disembark": {"effects": {"ignore_shores": 1}},
+            },
+        )
+        self.assertEqual(
+            wiring,
+            {
+                "civs": {"Indonesia": ["gitarja_shores"]},
+                "units": {
+                    "khevsureti": ["khevsureti_ignore_hills"],
+                    "redcoat": ["redcoat_disembark"],
+                },
+            },
+        )
+
     def test_the_catalog_text_is_byte_stable_and_integral(self):
         text = civ6_modifiers.catalog_json(
             {"b": {"effects": {"z": 2.0, "a": 1.0}}, "a": {"effects": {"m": -3.0}}}

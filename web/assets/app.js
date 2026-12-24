@@ -7102,6 +7102,7 @@ function showWorldTransition(handoff) {
   specFetchAbort = null;
   specFetching = false;
   specPending = null;
+  workerGroundBakeCancelPending();
   try {
     sessionStorage.setItem("civvis-world-transition-v1", JSON.stringify(handoff));
     // Keep the older key for a page crossing onto a runtime from before the
@@ -8184,11 +8185,13 @@ function completeTurn() {
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
+    // The ground it changes is painted beside the page: the globe goes on with the
+    // turn before until that is there, and `st` is the next one to be drawn again.
+    if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
     mapFirst = turnTakesTwoPictures();
-    try { render(st); } finally { mapFirst = false; }
+    try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
-    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -9018,8 +9021,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  if (typeof workerGroundBakeHold === "function" &&
-      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
@@ -9288,7 +9289,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <strong class="winner-title">No side wins</strong>
         <span class="winner-verdict">Turn limit reached</span>
         <span class="winner-meta">Turn ${reportedTurn(st)} · Both sides survive</span>
-        ${SPEC ? watchedResultHold() : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+        ${SPEC ? watchedResultCount() + watchedResultMenu(st) : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
           title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
         ${finaleCountdownChoiceMarkup()}`}
       </div>`;
@@ -9330,15 +9331,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       // One more turn plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
-        ? `<button class="winner-again winner-playon" id="play-on-one-more-turn"
-            onclick="playOnPastVictory('last_civ_standing', false)"
-            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`
-        : ``;
-      // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
-      // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
+        ? oneMoreTurnMarkup(st) : ``;
+      // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
       const winnerActions = SPEC
-        ? `${gameStatsButton(st)}${oneMoreTurn}`
-        : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+        ? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)
+        : `<span class="winner-actions"><button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
             onclick="playOnPastVictory('until_next_victory', true)"
@@ -9348,10 +9345,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
             title="Keep playing this world without a turn limit. The exact result shown here will not repeat; the next distinct victory ends the game.">Continue to the next Victory type</button>
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
-            title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is two lines (turn and time; player and civ, star, how), then the count with its
-      // Pause, then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
-      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()
+            title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}</span>`;
+      // A watched result is two lines (turn and time; how, which civ, played by whom), then the count,
+      // then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
+      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
@@ -9360,7 +9357,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
-        ${winnerActions && `<span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">${winnerActions}</span>`}
+        ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
       </div>`;
       settleResultActions();
@@ -39336,7 +39333,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // than assuming that every panel is a 60 Hz one.
 let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
 // What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
-function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
+// Now and then one paints ground or marks anew and costs ten times the usual: none counts
+// for more than twice what is known, or turns would be drawn in one lump for a while.
+function noteDrawCost(ms) { drawCost += (Math.min(ms, drawCosts ? 2 * drawCost + 1 : ms) - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence

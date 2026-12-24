@@ -6,7 +6,7 @@ fn joined_wars() -> (Game, usize) {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .expect("fixture has one city-state")
         .id;
     assert!(game.player_city_ids(1).is_empty());

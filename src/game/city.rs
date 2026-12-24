@@ -5763,7 +5763,7 @@ impl Game {
             hash ^= hash >> 29;
         };
         for player in self.players.iter() {
-            if player.is_minor && !player.is_barbarian {
+            if player.is_city_state() {
                 mix(player.id as u64);
                 mix(self
                     .suzerain_of(player.id)
@@ -6670,7 +6670,7 @@ impl Game {
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let mut city_ctx: Option<CityTileYieldContext> = None;
         let mut ys = Yields::default();
         let center_idx = self.map.tiles.index_of(city.pos);
@@ -7196,7 +7196,9 @@ impl Game {
             let Some(resource) = tile.resource else {
                 continue;
             };
-            if !self.tile_connects_resource(tile, resource, position == city.pos) {
+            // Only an improvement counts, not the City Center standing on a
+            // resource: 158 of 158 live city-turns, 2026-12-24.
+            if !self.tile_connects_resource(tile, resource, false) {
                 continue;
             }
             if seen[..seen_len].contains(&resource)
@@ -7464,7 +7466,7 @@ impl Game {
         let suz = self
             .players
             .iter()
-            .filter(|m| m.is_minor && !m.is_barbarian && m.alive)
+            .filter(|m| m.is_city_state() && m.alive)
             .filter(|m| self.suzerain_of(m.id) == Some(owner))
             .count() as f64;
         ys.culture *= 1.0 + 0.05 * suz; // Surrounded by Glory
@@ -7706,7 +7708,9 @@ impl Game {
         foreign_continent: &mut Option<bool>,
         pct: &mut Yields,
     ) {
-        if !player.governor_roster.is_empty() && self.city_governor_active(city.owner, city.id) {
+        if !player.governor_roster.is_empty()
+            && self.city_has_established_governor(city.owner, city.id)
+        {
             let abroad =
                 self.empire_wonder_effect(city.owner, names.governor_foreign_continent_yields_pct);
             if abroad != 0.0
@@ -7813,9 +7817,7 @@ impl Game {
         let suzerains = self
             .players
             .iter()
-            .filter(|minor| {
-                minor.is_minor && !minor.is_barbarian && self.suzerain_of(minor.id) == Some(owner)
-            })
+            .filter(|minor| minor.is_city_state() && self.suzerain_of(minor.id) == Some(owner))
             .count() as f64;
         pct.science += suzerains * science_pct_per_suzerain;
         pct.culture += suzerains * culture_pct_per_suzerain;
@@ -7933,7 +7935,7 @@ impl Game {
     ) -> Yields {
         let city = &self.cities[&cid];
         let player = &self.players[city.owner];
-        let is_major = !player.is_minor && !player.is_barbarian;
+        let is_major = player.is_major();
         let (civ_idx, uses_civ6) = if is_major || player.pantheon.is_some() {
             self.player_fast_yield_ctx(city.owner)
                 .map_or((None, false), |(_, _, c, _, _, u6)| (c, u6))
@@ -8135,22 +8137,15 @@ impl Game {
         let eff = self.gov_effects(city.owner);
         ys.production += eff.production_per_pop * city.pop as f64;
         ys.faith += eff.faith_per_pop * city.pop as f64;
-        let governor_active = if !player.governor_roster.is_empty()
-            && (eff.governor_production_per_pop != 0.0 || eff.governor_faith_per_pop != 0.0)
-        {
-            self.city_governor_active(city.owner, city.id)
-        } else {
-            false
-        };
-        if governor_active {
-            ys.production += eff.governor_production_per_pop * city.pop as f64;
-            ys.faith += eff.governor_faith_per_pop * city.pop as f64;
-        }
         if eff.culture_per_district != 0.0 {
             ys.culture +=
                 eff.culture_per_district * self.city_specialty_district_count(city) as f64;
         }
         if let Some(gov) = est_gov {
+            // Theocracy and Communism pay for a Governor once established,
+            // not from arrival: 79 of 79 live postings, 2026-12-24.
+            ys.production += eff.governor_production_per_pop * city.pop as f64;
+            ys.faith += eff.governor_faith_per_pop * city.pop as f64;
             ys.science += gov.science_per_pop * city.pop as f64;
             ys.culture += gov.culture_per_pop * city.pop as f64;
             ys.gold += gov.gold_per_pop * city.pop as f64;
@@ -8160,6 +8155,10 @@ impl Game {
             {
                 self.add_governor_special_city_yields(city, gov, names, &mut ys);
             }
+        }
+        if city.keepsakes.holy_site_science != 0 {
+            // Hildegard of Bingen, Scripture's doubling included.
+            ys.science += self.holy_site_faith_adjacency(city);
         }
         if has_palace {
             ys.add(eff.capital_yields);
@@ -8477,7 +8476,7 @@ impl Game {
             || (self
                 .players
                 .get(territory_owner)
-                .is_some_and(|owner| owner.is_minor && !owner.is_barbarian)
+                .is_some_and(|owner| owner.is_city_state())
                 && self.suzerain_of(territory_owner) == Some(pid))
     }
 
@@ -9816,7 +9815,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         let mcid = game.cities.ids_for_owner(minor)[0];
@@ -9892,7 +9891,7 @@ mod adj_yield_mask_tests {
         let minor = game
             .players
             .iter()
-            .find(|p| p.is_minor && !p.is_barbarian)
+            .find(|p| p.is_city_state())
             .expect("minor city-state")
             .id;
         game.players[minor].civ = "Mexico City".to_string();

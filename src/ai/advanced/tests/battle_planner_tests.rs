@@ -5304,7 +5304,7 @@ fn adaptive_turn_uses_live_victory_focus_for_mandatory_city_disposition() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let city = game.player_city_ids(minor)[0];

@@ -2927,7 +2927,7 @@ impl Session {
             .players
             .iter()
             .enumerate()
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, player)| {
                 json!({"id": seat, "alive": player.alive, "score": game.score(seat)})
             })

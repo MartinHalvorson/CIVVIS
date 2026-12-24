@@ -1032,11 +1032,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
+                player.id != pid && player.alive && player.is_major() && g.is_at_war(pid, player.id)
             })
             .map(|player| player.id)
             .collect()
@@ -1156,8 +1152,7 @@ impl AdvancedAi {
         for target in g.players.iter().filter(|player| {
             player.id != pid
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && front.is_none_or(|enemy| player.id == enemy)
                 && self.campaign_target_legal(g, pid, player.id)
         }) {
@@ -2167,7 +2162,7 @@ impl AdvancedAi {
             || city.owner == pid
             || g.players
                 .get(city.owner)
-                .is_none_or(|owner| !owner.alive || owner.is_minor || owner.is_barbarian)
+                .is_none_or(|owner| !owner.alive || !owner.is_major())
             || (fought && city.owner != surge.target_player)
             || (!g.is_at_war(pid, city.owner) && !self.campaign_target_legal(g, pid, city.owner))
             || !Self::air_surge_in_range(g, pid, city.pos)

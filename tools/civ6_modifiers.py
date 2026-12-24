@@ -85,6 +85,7 @@ class Modifiers:
         self.civ_traits: dict[str, set[str]] = collections.defaultdict(set)
         self.leader_traits: dict[str, set[str]] = collections.defaultdict(set)
         self.type_tags: dict[str, list[str]] = collections.defaultdict(list)
+        self.inactive_abilities: set[str] = set()
 
     def detach(self, modifier_id: str, table: str, owner: str = "") -> None:
         """Remove matching direct owner bindings from an overlay ``Delete``.
@@ -320,6 +321,27 @@ class Modifiers:
                             self.leader_traits.pop(trait, None)
                     elif leader and trait:
                         self.leader_traits[trait].add(leader)
+            elif table.tag == "UnitAbilities":
+                for node in table:
+                    if node.tag == "Update":
+                        where, sets = self._where_set(node)
+                        ability = where.get("UnitAbilityType")
+                        if ability and "Inactive" in sets:
+                            if truthy(sets["Inactive"]):
+                                self.inactive_abilities.add(ability)
+                            else:
+                                self.inactive_abilities.discard(ability)
+                        continue
+                    row = fields(node)
+                    ability = row.get("UnitAbilityType")
+                    if node.tag == "Delete":
+                        if ability:
+                            self.inactive_abilities.discard(ability)
+                    elif ability:
+                        if truthy(row.get("Inactive")):
+                            self.inactive_abilities.add(ability)
+                        else:
+                            self.inactive_abilities.discard(ability)
             elif table.tag == "TypeTags":
                 for node in table:
                     row = fields(node)
@@ -552,6 +574,10 @@ def load_cache(path: Path) -> Modifiers:
         leader, trait = row.get("LeaderType"), row.get("TraitType")
         if leader and trait:
             modifiers.leader_traits[trait].add(leader)
+    for row in rows("UnitAbilities"):
+        ability = row.get("UnitAbilityType")
+        if ability and truthy(row.get("Inactive")):
+            modifiers.inactive_abilities.add(ability)
     for row in rows("TypeTags"):
         kind, tag = row.get("Type"), row.get("Tag")
         if kind and tag and tag not in modifiers.type_tags[kind]:
@@ -757,6 +783,7 @@ OWNER_FILES: dict[str, tuple[tuple[str, str], ...]] = {
 }
 
 FLATTENABLE_COLLECTIONS = ("COLLECTION_OWNER", "COLLECTION_PLAYER")
+CONTEXTUAL_OWNER_FILES = ("civs", "techs", "wonders")
 
 SELECTOR_FIELDS = (
     "building_yields",
@@ -817,6 +844,27 @@ def _rock_band_improvement(field: str):
         return {field: {improvement: _amount(arguments)}}
 
     return translate
+
+
+def _grant_promotion(arguments: dict[str, str], family: str) -> dict | None:
+    if family not in ("techs", "wonders"):
+        return None
+    promotion = slug(arguments["PromotionType"], "PROMOTION_")
+    return {"promotions": [promotion]}
+
+
+def _ignore_terrain_cost(arguments: dict[str, str], family: str) -> dict | None:
+    if family not in ("promotions", "units") or not truthy(arguments.get("Ignore")):
+        return None
+    terrain_kind = (arguments.get("Type") or "").upper()
+    key = {
+        "HILLS": "hills_move_cost",
+        "FOREST": "woods_move_cost",
+        "ALL": "ignore_terrain_cost",
+    }.get(terrain_kind)
+    if key is None:
+        return None
+    return {"effects": {key: 1}}
 
 
 # effect name -> (arguments, CIVVIS owner file) -> bundle payload dict
@@ -884,6 +932,15 @@ TRANSLATIONS: dict = {
     ),
     "ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT": _rock_band_improvement(
         "tourism_bomb_improvement"
+    ),
+    # Technology and wonder promotion grants (GDR upgrades and Mont St. Michel).
+    "GRANT_PROMOTION": _grant_promotion,
+    # Terrain and embark/disembark shore movement cost waivers.
+    "ADJUST_UNIT_IGNORE_TERRAIN_COST": _ignore_terrain_cost,
+    "ADJUST_UNIT_IGNORE_SHORES": lambda arguments, family: (
+        {"effects": {"ignore_shores": 1}}
+        if family in ("promotions", "units", "civs") and truthy(arguments.get("Ignore"))
+        else None
     ),
 }
 
@@ -985,6 +1042,37 @@ def _is_contextual_bundle(spec: dict) -> bool:
     )
 
 
+def _innate_ability_unit_owners(
+    modifiers: Modifiers, units: dict[str, dict]
+) -> dict[str, list[str]]:
+    """Map innate (non-Inactive) UnitAbilityType -> modelled CIVVIS unit names.
+
+    Civ VI binds innate unit abilities such as ``ABILITY_GEORGIAN_KHEVSURETI``,
+    ``ABILITY_REDCOAT`` and ``ABILITY_IGNORE_TERRAIN_COST`` (Helicopter) by
+    sharing a ``TypeTags`` class tag with their ``UNIT_*`` row while leaving
+    ``UnitAbilities.Inactive`` false. Inactive abilities require an explicit
+    ``GRANT_ABILITY`` modifier (traits, beliefs, Natural Wonders) and are never
+    attached statically to ``data/units.json``.
+    """
+    units_by_tag: dict[str, set[str]] = collections.defaultdict(set)
+    for kind, tags in modifiers.type_tags.items():
+        if not kind.startswith("UNIT_"):
+            continue
+        unit_name = slug(kind, "UNIT_")
+        if unit_name not in units:
+            continue
+        for tag in tags:
+            units_by_tag[tag].add(unit_name)
+    out: dict[str, list[str]] = {}
+    for ability, tags in modifiers.type_tags.items():
+        if not ability.startswith("ABILITY_") or ability in modifiers.inactive_abilities:
+            continue
+        matched = sorted({unit for tag in tags for unit in units_by_tag.get(tag, ())})
+        if matched:
+            out[ability] = matched
+    return out
+
+
 def _civ_trait_owners(
     modifiers: Modifiers, civs: dict[str, dict]
 ) -> dict[str, list[str]]:
@@ -1061,12 +1149,13 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
     """
     owned: dict[str, dict] = {}
     for name in sorted(
-        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs"}
+        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs", "units"}
     ):
         owned[name] = json.loads((data / f"{name}.json").read_text(encoding="utf-8"))
 
     trait_owners = _civ_trait_owners(modifiers, owned["civs"])
     ability_owners = _ability_civ_owners(modifiers, trait_owners)
+    innate_unit_owners = _innate_ability_unit_owners(modifiers, owned["units"])
 
     catalog: dict[str, dict] = {}
     wiring: dict[str, dict[str, set[str]]] = collections.defaultdict(
@@ -1079,7 +1168,7 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
         translate = TRANSLATIONS.get(short(effect))
         if translate is None:
             continue
-        if collection not in FLATTENABLE_COLLECTIONS:
+        if collection not in FLATTENABLE_COLLECTIONS and collection != "COLLECTION_PLAYER_UNITS":
             skipped.append(f"{modifier_id}: {collection} is not a flattenable collection")
             continue
         requirements, refusal = translate_requirements(modifiers, modifier_id)
@@ -1109,6 +1198,8 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                         unmodelled += 1
                         continue
                     bundle = dict(payload)
+                    if collection == "COLLECTION_PLAYER_UNITS":
+                        bundle["collection"] = "player_units"
                     if requirements:
                         bundle["requirements"] = requirements
                     by_bundle[json.dumps(bundle, sort_keys=True)].append(
@@ -1151,12 +1242,30 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                     by_bundle[json.dumps(bundle, sort_keys=True)].append(
                         ("civs", civ_name)
                     )
+                if collection in FLATTENABLE_COLLECTIONS and not requirements:
+                    for unit_name in innate_unit_owners.get(owner, ()):
+                        try:
+                            payload = translate(arguments, "units")
+                        except (KeyError, ValueError) as error:
+                            skipped.append(f"{modifier_id}: {error}")
+                            payload = None
+                        if payload is None:
+                            unmodelled += 1
+                            continue
+                        by_bundle[json.dumps(payload, sort_keys=True)].append(
+                            ("units", unit_name)
+                        )
                 continue
             for file, prefix in OWNER_FILES.get(table, ()):
                 name = slug(owner, prefix)
                 if name not in owned[file]:
                     continue
-                if requirements:
+                if collection == "COLLECTION_PLAYER_UNITS" and file not in CONTEXTUAL_OWNER_FILES:
+                    skipped.append(
+                        f"{modifier_id}: {collection} is not a flattenable collection"
+                    )
+                    continue
+                if requirements and file not in CONTEXTUAL_OWNER_FILES:
                     skipped.append(
                         f"{modifier_id}: {file}.{name} carries a requirement set "
                         "that static rules objects cannot evaluate"
@@ -1170,7 +1279,12 @@ def build_catalog(modifiers: Modifiers, data: Path) -> tuple[dict, dict, list[st
                 if payload is None:
                     unmodelled += 1
                     continue
-                by_bundle[json.dumps(payload, sort_keys=True)].append((file, name))
+                bundle = dict(payload)
+                if collection == "COLLECTION_PLAYER_UNITS":
+                    bundle["collection"] = "player_units"
+                if requirements:
+                    bundle["requirements"] = requirements
+                by_bundle[json.dumps(bundle, sort_keys=True)].append((file, name))
         if not by_bundle:
             if unmodelled:
                 skipped.append(
@@ -1235,6 +1349,8 @@ def catalog_json(catalog: dict, kept: dict | None = None) -> str:
                 out[selector] = {
                     key: plain(value) for key, value in sorted(spec[selector].items())
                 }
+        if spec.get("promotions"):
+            out["promotions"] = sorted(str(item) for item in spec["promotions"])
         if spec.get("requirements"):
             reqs = {}
             for group in ("all", "any", "none"):
@@ -1256,7 +1372,9 @@ def check_wiring(wiring: dict, data: Path, catalog: dict | None = None) -> list[
     problems: list[str] = []
     declared_static: dict[str, set[str]] = collections.defaultdict(set)
     declared_contextual: dict[str, set[str]] = collections.defaultdict(set)
-    files = sorted({file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs"})
+    files = sorted(
+        {file for tables in OWNER_FILES.values() for file, _ in tables} | {"civs", "units"}
+    )
     for file in files:
         entries = json.loads((data / f"{file}.json").read_text(encoding="utf-8"))
         for name, spec in entries.items():

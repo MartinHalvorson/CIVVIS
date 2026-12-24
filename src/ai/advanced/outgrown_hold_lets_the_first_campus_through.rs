@@ -59,9 +59,7 @@ impl AdvancedAi {
         let majors: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| {
-                player.alive && !player.is_minor && !player.is_barbarian && !player.is_free_city
-            })
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         majors.len() >= FIRST_CAMPUS_THROUGH_MIN_MAJORS

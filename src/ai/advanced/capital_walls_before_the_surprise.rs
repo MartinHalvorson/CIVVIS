@@ -88,12 +88,7 @@ impl AdvancedAi {
     /// Declaring war does not remove the army or the need to finish walls.
     pub(super) fn capital_watch_suspect(g: &Game, pid: usize, other: usize) -> bool {
         g.players.get(other).is_some_and(|player| {
-            other != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.has_met(pid, other)
+            other != pid && player.alive && player.is_major() && g.has_met(pid, other)
         })
     }
 

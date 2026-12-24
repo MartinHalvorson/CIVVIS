@@ -129,16 +129,14 @@ means taking the painting off the main thread.
 **Plan.** Each stage goes behind a URL flag, is verified on `/test` with the
 harness above, and is promoted only when the complete-frame rule holds:
 
-1. **GPU map bake in a worker (Stage 1 shipped opt-in behind `?worker-bake=1`,
-   default OFF, 2026-12-24).** `planetGpuMapPaintGround` and its painters
+1. **GPU map bake in a worker (done for what a turn changes, and on by itself on
+   a lean page).** `planetGpuMapPaintGround` and its painters
    (`drawPlanetGroundWash`, `drawPlanetSurveyGrid`, `drawPlanetFrontiers`,
-   cliffs, roads, rivers, coastlines, fallout) run against an `OffscreenCanvas`
-   patch sheet in a dedicated worker (`web/assets/ground_bake_worker.js`) using
-   the shared pure painter module (`web/assets/ground_bake_shared.js`). They
-   get the planet's cell geometry once per world (`initWorld`) and incremental
-   slim tile deltas + patch specs per turn (`bakePatches`), and transfer an
-   `ImageBitmap` back for `texSubImage2D`. See "Stage 1: Opt-in OffscreenCanvas
-   worker ground-patch bake" below.
+   cliffs, roads, rivers, coastlines, fallout) run in a worker
+   (`web/assets/ground_bake_worker.js`) with the painters of
+   `web/assets/ground_bake_shared.js`. It gets the planet's cells once a world,
+   the changed tiles and squares every turn, and gives back a picture of them and
+   the keys of the marks. See "The ground is painted in a worker, beside the page".
    - Keeping the frame complete: the turn's `render` waits to present until
      the patches for that turn are back. It holds the previous frame, a pending
      turn is not acknowledged (`paintedQuery`), and the engine waits as it
@@ -147,8 +145,8 @@ harness above, and is promoted only when the complete-frame rule holds:
    - These painters reassign the global `cx` and read globals (`state`,
      `PLANET`, colours). They must be made pure over their inputs first. That
      refactor is most of the work.
-2. **Mark keys in the same worker** (`planetGpuMapMarkKeys`): a pure function
-   of the tiles and the view.
+2. **Mark keys in the same worker (done, the same section):**
+   `planetGpuMapMarkKeys` and close-up squares are made in the same round-trip.
 3. **The standings and the minimap.** The minimap can draw into an
    `OffscreenCanvas` in the worker the same way. The standings are DOM and stay
    on the main thread. Their cost (~17 ms on the efficiency cores) is mostly the
@@ -4153,50 +4151,65 @@ browser, or another graphics processor.
 `beta/minimap_look_test.py` and `beta/city_badge_sheet_test.py` hold the canvas, and all
 that is laid on it, to be in memory.
 
-## Stage 1: Opt-in OffscreenCanvas worker ground-patch bake (`?worker-bake=1`, 2026-12-24)
+## The ground is painted in a worker, beside the page (2026-12-24)
 
-Stage 1 of the off-main-thread plan above is implemented behind the opt-in URL
-flag `?worker-bake=1` (default OFF so production stays unchanged until
-browser A/B benchmarked on `/test`):
+A lean page paints the ground a turn changes on the processor, and that was a third of a
+turn's work in Three Fronts: 40 ms of 120 at a quarter of the speed. A worker
+(`web/assets/ground_bake_worker.js`, with the painters of `web/assets/ground_bake_shared.js`)
+does it now, by itself on a lean page. It came in three steps on one day: painting behind
+`?worker-bake=1` (#9093), the marks' keys and close-up squares as well (#9339), and the page's
+pace, without which it made the page less smooth.
 
-- **Shared pure ground-patch painters (`web/assets/ground_bake_shared.js`):**
-  Every ground-patch sub-painter (`drawPlanetStrategicVolcanicSoil`,
-  `drawPlanetIceSheets`, `drawPlanetGroundWash`, `drawPlanetSurveyGrid`,
-  `drawPlanetStrategicRoads`, `drawPlanetCoastlines`, `drawPlanetFrontiers`,
-  `drawPlanetStrategicCliffs`, `drawPlanetStrategicRivers`, `drawPlanetFallout`)
-  and face/patch geometry helper runs purely over explicit `(ctx, entries, env)`
-  without mutating global `cx` or reading implicit globals. The page fetches it
-  only when it was asked for the worker: for its first hours `index.html` named
-  it, and every visit downloaded 7.4 KB, one of its 14 scripts, that it never ran.
-- **Dedicated worker (`web/assets/ground_bake_worker.js`):** Receives cell
-  topology once per world (`initWorld`) and incremental 8-field slim tile deltas
-  plus dirty patch rects per turn (`bakePatches`), paints onto one reusable
-  `OffscreenCanvas` patch sheet, and transfers the resulting `ImageBitmap` back
-  to the main thread (`postMessage(..., [bitmap])`) for `texSubImage2D` upload
-  (plus `map.readOut` handling on Safari) followed by immediate `bitmap.close()`.
-- **Complete-frame guarantee (`render`, `specFrame`, `specFetch`,
-  `planetGpuMapBakeLines`):** Under `?worker-bake=1` (when `Worker` and
-  `OffscreenCanvas` are available), `workerGroundBakeHold` dispatches dirty
-  patches before mutating `state`, `TMAP`, DOM panels, or `paintedFrame`. The
-  previous turn remains presented and spinning on screen and `paintedQuery()`
-  does not acknowledge the new turn until the matching `(worldGen, bakeSeq)`
-  `ImageBitmap` arrives and commits atomically on the next animation frame.
-  Stale responses from superseded sequences or earlier worlds are closed and
-  dropped immediately; worker errors, timeouts, or unsupported browsers fall
-  back cleanly to synchronous main-thread `planetGpuMapPaintGround` without
-  stalling.
-- **Memory budget (8 GB laptop rule):** Rather than retaining six full cube
-  faces (6-24 MB) in the worker, Stage 1 keeps a single reusable 512x512
-  `OffscreenCanvas` patch sheet (~1 MB steady state; oversized turns shrink back
-  to 512x512 right after `transferToImageBitmap`), slim ground tiles (~0.6 MB),
-  and one cached radius of projected face geometry (~1 MB) — ~2.6 MB total
-  steady state. World end (`gameFinished`), successor handoff
-  (`adoptSupervisedSuccessor`), and `newWorld` send `resetWorld`, which drops
-  `tmap`, `faceGeoms`, and `falloutGlow` and shrinks the worker sheet to 1x1.
+**What it does.** It gets the planet's cells once a world and the changed tiles and squares
+every turn. It paints the patches, or up to three close-up squares, on one sheet of 512 x 512,
+and makes the keys of the marks from the same tiles. The page gets a picture of the sheet and
+gives its patches to the graphics card. The turn waits for them (`workerGroundBakeHold`), is not
+acknowledged, and is then drawn whole; the globe turns meanwhile. An answer that comes after
+something newer was drawn is dropped, and when the worker fails the page paints that turn itself.
 
-`beta/worker_bake_test.py` verifies default-OFF zero-worker behavior, exact
-Canvas 2D draw-call parity across all 10 layers and multi-turn dirty patches,
-complete-frame holding and atomic `paintedQuery()` acknowledgement, stale
-`worldGen`/`bakeSeq` dropping, error fallback, world-end memory release, and
-`cache_bust.py`/`held_versions.py` asset wiring. Not yet measured: live browser
-A/B frame times under `?worker-bake=1` on `/test`.
+**What held it back.** The first two steps made the average better and the long waits worse
+(over 50 ms: 34 to 50 on the globe, 7 to 31 zoomed in). Four causes:
+
+- The page took the 2 ms of handing a turn over for what the turn costs, and drew the whole of
+  it in one picture instead of two or three (`turnTakesTwoPictures`). The finished turn had an
+  animation frame of its own, too, beside the page's. It goes back to the front of the page's
+  queue now (`specPending`), as a turn that has just arrived.
+- One picture that also paints ground or marks costs ten times the usual. It moved the page's
+  estimate of a picture (`drawCost`) so far that turns were drawn in one lump for twenty turns on
+  end. No picture counts for more than twice what is known now (`noteDrawCost`).
+- Faces for another zoom were asked of the worker while the page made the same ones, a few
+  squares a picture. The page was first six times in seven, and the turn had waited 200 ms for
+  nothing. The page alone makes them again.
+- The sheet has to be in memory (`willReadFrequently`). From one on the graphics card a browser
+  reads the whole picture back for every patch cut from it: 13 to 20 ms for eleven patches at a
+  quarter of the speed, and 0.5 from one in memory.
+
+Measured by turns on one build, worker off / on, on the lean page, means of three. The processor
+throttle does not reach a worker, so this one painted everything four times over:
+
+| | map pictures a second | 95% of the waits | page's work a turn | turns a second |
+| --- | --- | --- | --- | --- |
+| Front page, 1/6 speed | 42.3 / 50.8 | 41 / 33 ms | 97 / 94 ms | 7.9 / 7.7 |
+| Three Fronts, 1/4 speed | 40.7 / 44.4 | 49 / 35 ms | 73 / 67 ms | 13.4 / 12.2 |
+
+The longest wait is as long as it was (160 ms on the front page): it is something else. With full
+effects the graphics card paints the patches and there was nothing to gain, so that page has no
+worker. Nor has a computer with two processors, where the engine and the page have one each, or
+with 2 GB of memory: it takes 40 MB (497 to 538 in the page's process, at turn 145).
+`?worker-bake=1` turns it on in any of them, and `?worker-bake=0` off everywhere. The painters
+are fetched after the first turn that could use them; `index.html` does not name them.
+
+**Two things only a comparison of pixels showed:**
+
+- Chrome smooths the edge of a clip on a page's canvas and not on an `OffscreenCanvas`. Volcanic
+  soil, the one thing clipped to its cell, had jagged edges. Where the browser does that
+  (`clipsHaveHardEdges`; WebKit does not) the cell is painted on a canvas of its own and cut by a
+  fill. Before, 502 of 43 million colours were off by more than 40; after, 10 of 60 million.
+- A square the globe turns to while the worker paints is painted as it was the turn before. It
+  used to count as done. It waits again now (`plan.pending`), and a close-up one is taken off the
+  sheet and painted once more (`plan.places`).
+
+`beta/worker_bake_test.py` holds the two sets of painters, and the keys of the marks, to each
+other, and the turn to its order. Checked live too, in Chromium: the ground read back from the
+graphics card every second or so, on the globe and zoomed in, against one painted afresh, is as
+true with the worker as without. Not measured: a real slow computer.

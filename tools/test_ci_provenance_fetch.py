@@ -1,14 +1,14 @@
 """The provenance fetch brings a ledger commit without its evidence archives.
 
-`collaboration-policy.yml` and `tests.yml` check out one shallow commit and
-then fetch each clean source commit `docs/gene_ledger.json` names, so that
+`repository-ratchets` of `tests.yml` checks out one shallow commit and then
+fetches each clean source commit `docs/gene_ledger.json` names, so that
 `tools/genes.py` can read the gene registry as that commit had it. A plain
 `--depth=1` fetch brings the commit's whole tree. That was free while the
 evidence archives at those commits were byte for byte the ones at HEAD; after
 #6961 rewrote every archive it was about 2.2 GB a run, 65-99 s of a job with
 a ten-minute limit.
 
-This runs the step the workflows run, as they wrote it, against a real
+This runs the step the workflow runs, as it is written there, against a real
 shallow checkout, and holds the two halves of the bargain: the source file is
 readable at the fetched commit, and the old archive never arrived.
 """
@@ -44,7 +44,7 @@ class TheProvenanceFetch(unittest.TestCase):
         ).strip()
 
     def test_the_source_is_readable_and_the_old_archive_stays_behind(self):
-        for workflow in ("collaboration-policy.yml", "tests.yml"):
+        for workflow in ("tests.yml",):
             with self.subTest(workflow=workflow), tempfile.TemporaryDirectory() as directory:
                 root = Path(directory).resolve()
                 origin = root / "origin"

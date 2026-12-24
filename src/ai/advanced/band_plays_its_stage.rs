@@ -125,8 +125,7 @@ fn stage_counts(
         let owner = &g.players[city.owner];
         if city.owner == pid
             || g.same_team(pid, city.owner)
-            || owner.is_minor
-            || owner.is_barbarian
+            || !owner.is_major()
             || !owner.alive
             || !g.players[pid].explored.contains(pos)
             || (reach.is_some() && g.bars_foreign_rock_bands(city.owner, pid))
