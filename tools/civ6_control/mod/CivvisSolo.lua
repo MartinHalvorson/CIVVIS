@@ -71,6 +71,11 @@ X.CivvisSoloRelease = function()
 	X.CivvisSoloMark(open.seat, false);
 	say("close", "human=" .. tostring(Players[open.seat]:IsHuman()) .. " seat=" .. open.seat .. " turn=" .. open.turn .. " why=" .. tostring(open.close)
 		.. " presses=" .. tostring(open.presses or 0));
+	-- All scripts of the game share one memory, and it is not cleared fast enough for a
+	-- board per rival and turn: 663 MB at t27 of which 130 were in use, and Civ VI held
+	-- 21.6 GB at t140 (single-20261224T140811Z, single-20261224T124449Z). Cleared here it
+	-- stays there, for 0.02 to 0.06 s a rival.
+	collectgarbage("collect");
 end
 
 GameEvents.PlayerTurnStarted.Add(function(pid)

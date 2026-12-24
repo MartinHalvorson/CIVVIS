@@ -145,6 +145,7 @@ local function game(refuse, set, X0)
 		DealDirection = { OUTGOING = "out", INCOMING = "in" }, DealItemTypes = { GOLD = "gold", FAVOR = "favor", RESOURCES = "resource" },
 		DealProposalAction = { PROPOSED = "proposed", ADJUSTED = "adjusted", CLOSED = "closed", ACCEPTED = "accepted",
 			REJECTED = "rejected", REJECTED_PERMANENT = "never", INSPECT = "inspect" },
+		collectgarbage = function(what) assert(what == "collect"); g.cleared = (g.cleared or 0) + 1 end,
 		UnitManager = { FinishMoves = function() g.finished = g.finished + 1 end, GetUnit = function() return nil end },
 		Game = { GetCurrentGameTurn = function() return g.turn or 7 end, GetMaxGameTurns = function() return 250 end, GetLocalPlayer = function() return g.localPlayer end,
 			GetLocalObserver = function() return g.localPlayer end },
@@ -222,6 +223,10 @@ assert(g.slot[1] == 3 and g.told == 1, "seat 1 is marked as the person's turn en
 g.open(1)
 assert(type(g.X.CivvisSoloOpen) == "table" and g.X.CivvisSoloOpen.seat == 1, "its turn is ours")
 assert(g.slot[2] == 1, "Firaxis' seat 2 is left alone")
+do
+	local h = game(); h.toFirst(); assert(h.cleared == nil)
+	h.close(1); h.open(2); h.close(2); h.open(3); assert(h.cleared == 1, "what the scripts threw away is cleared once a rival")
+end
 
 -- Civ VI refuses to end the person's turn, and gives it back to them: the seat after it
 -- is theirs to trade with again. Their next try marks it as before.
