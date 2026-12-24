@@ -4846,12 +4846,32 @@ function worldCanonPos(pos) {
 function canonPos(p) {
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
-// The tile over an edge. The flat map asks this some twenty thousand times a
-// turn, so it reads the known tiles by row and column, not by a key in words.
+// The flat map asks what lies over an edge some twenty thousand times a turn,
+// and whether a hex is known for every hex in the frame at every drawing, so
+// both read the known tiles by row and column, not by a key in words.
 let tileGrid = null;
-function nbrTile(pos, d) {
+function tileCells() {
   if (tileGrid?.tiles !== indexedTiles || tileGrid?.map !== state?.map) tileGrid = tilesByCell();
-  const {width, height, cells} = tileGrid;
+  return tileGrid;
+}
+// Whether the tile at a row and column of the map's own rectangle is known.
+function knowsCell(row, col) {
+  const {width, cells} = tileCells();
+  return cells ? cells[row * width + col] !== undefined : TMAP.has(key([col - Math.floor(row / 2), row]));
+}
+// A row or a column of the plane as the map numbers it: round the world where
+// the drawn map goes round, itself where it does not.
+function mapRow(row) {
+  const height = state.map.height;
+  return mapWrapsY() && (row < 0 || row >= height) ? ((row % height) + height) % height : row;
+}
+function mapColumn(col) {
+  const width = state.map.width;
+  return mapWrapsX() && (col < 0 || col >= width) ? ((col % width) + width) % width : col;
+}
+// The tile over an edge.
+function nbrTile(pos, d) {
+  const {width, height, cells} = tileCells();
   if (!cells) return TMAP.get(key(canonPos([pos[0] + d[0], pos[1] + d[1]])));
   let row = pos[1] + d[1], col = pos[0] + d[0] + Math.floor(row / 2);
   if (row < 0 || row >= height) {
@@ -9510,11 +9530,11 @@ function hiddenMapCellAt(q, r, open = chartIsOpen()) {
   if (!state) return false;
   if (state.map.zones && !portalCell(q, r)) return false;
   if (open) return !chartDrawsGroundAt(q, r);
-  const pos = mapWrapsX() || mapWrapsY() ? canonPos([q, r]) : [q, r];
-  const col = offsetColumn(pos);
-  if (pos[1] < 0 || pos[1] >= state.map.height ||
+  // A row over the edge keeps its column, as `canonicalOffsetPos` keeps it.
+  const row = mapRow(r), col = mapColumn(q + Math.floor(r / 2));
+  if (row < 0 || row >= state.map.height ||
       col < 0 || col >= state.map.width) return mapEdgeVeiled();
-  return !TMAP.has(key(pos));
+  return !knowsCell(row, col);
 }
 
 // Whether the tile loop paints ground at this exact copy of the plane. Only
@@ -9528,11 +9548,10 @@ function veilDrawsGroundAt(q, r) {
   const worldX = S * SQ3 * (q + r / 2), worldY = S * 1.5 * r;
   if (Math.abs(wrapX(worldX) - worldX) > 1e-6) return false;
   if (Math.abs(wrapY(worldY) - worldY) > 1e-6) return false;
-  const pos = canonPos([q, r]);
-  const col = offsetColumn(pos);
-  if (pos[1] < 0 || pos[1] >= state.map.height ||
+  const row = mapRow(r), col = mapColumn(q + Math.floor(r / 2));
+  if (row < 0 || row >= state.map.height ||
       col < 0 || col >= state.map.width) return false;
-  return TMAP.has(key(pos));
+  return knowsCell(row, col);
 }
 
 function hiddenMapViewport(halfWidth, top, bottom) {

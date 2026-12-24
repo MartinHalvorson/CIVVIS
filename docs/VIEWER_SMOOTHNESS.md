@@ -3822,6 +3822,35 @@ less than half of them could be patched at all, and the boxes were 18% of the
 picture but the ink of 80% of the tiles reached into one. A drawing took 17 ms
 as before, and Doctor Strange drew 23.5 pictures a second against 23.2.
 
+## The unknown was looked up by a key in words (2026-12-24)
+
+Under the veil a flat map lays blank chart over the whole frame and known ground over
+that, so every drawing asks of every hex in and round the frame whether it is known
+(`hiddenMapViewport`: some 2,000 hexes at the opening zoom, 4,400 zoomed out), and then of
+all six sides of every known tile, twice, where the edge of the known world runs. Each
+question made two positions and a key such as `"12,7"`, and looked the key up. It is asked
+again at every step of a drag, in single player, in the debugger and in each world of Doctor
+Strange.
+
+`hiddenMapCellAt` and `veilDrawsGroundAt` now read the known tiles by row and column, from
+the list `nbrTile` already keeps (`tileCells`, `knowsCell`); round the world a row or a
+column is numbered by `mapRow` and `mapColumn`. A world with a tile off its own rectangle is
+asked by key as before.
+
+One drawing of the map with the camera moved, at a quarter of this Mac's speed, 1366 x 768,
+the median of 24, the same world in both:
+
+| single player, turn 1 | before | after |
+|---|---|---|
+| as it opens | 4.3 ms | 3.0 ms |
+| zoomed out to 45% | 6.2 ms | 3.8 ms |
+| zoomed out to 25% | 8.7 ms | 5.0 ms |
+
+The pictures are the same to the last bit at every zoom. In Doctor Strange the question was
+14 ms of the 128 that drawing the worlds' maps cost a turn at that speed, and is 3 of 101. `TheTileOverAnEdge` in `beta/frame_budget_test.py` puts more than 100,000
+hexes to the old wording and the new in every kind of world, and holds the veil to no key at
+all.
+
 ## The minimap cost more than the map (2026-12-23)
 
 The minimap's ground was painted as shapes: the outline of every patch of a colour, some
