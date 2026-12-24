@@ -156,8 +156,11 @@ def rust(record):
                     ["Every table the fit of the engine's own games speaks for, as the majors",
                      "dealt, the game's turn limit and the difficulty's rung, in that order and",
                      "sorted."])
-    lines += tables("MIRROR_TABLES", mirror["tables"]["published"],
-                    ["The same for the fit of mirrored games of Civilization VI."])
+    small = mirror.get("small_tables", {}).get("published", [])
+    lines += tables("MIRROR_TABLES", sorted(mirror["tables"]["published"] + small),
+                    ["The same for the fit of mirrored games of Civilization VI: the tables carried",
+                     "on forty games and more, and the ones with fewer whose own games read closer",
+                     "by it beyond chance."])
     lines += tables("MIRROR_BORROWED_TABLES", mirror.get("borrowed", {}).get("tables", []),
                     ["The tables a mirrored game is read at by the fit of the engine's own games:",
                      "the mirror's own fit is not published there, and on the mirrored games",
