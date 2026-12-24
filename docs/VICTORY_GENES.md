@@ -1322,3 +1322,41 @@ nearly every Deity rival that founds holds its faith at turn 50, and we convert
 them later. So a live seat stays until no religion can be founded, and then
 plays for Culture. Against RHAI v5 none of this is measured; in real games with
 it, Religion has no lead.
+
+### A Domination seat with no war going plays for Culture (2026-12-24)
+
+A seat assigned Domination expanded until turn 125 of an Online game. Then
+`stalled-conquest-takes-science` found no rival capital in its hands and gave it
+Science. Of 6,275 such seats in one six-player tournament batch at Prince
+(`20261224T150535Z-b9f9`, random genomes) none won by conquest and 11 in 100
+won at all, where an even share is 17. Science is the wrong place to go there:
+it ends around turn 200 and Culture around 181.
+
+At Prince and below, against two rivals or more and without teams, two things
+changed:
+
+- a stalled conquest goes to Culture;
+- a seat at peace with every major, holding no city one of them founded, goes
+  there from 30% of the clock (turn 75) instead of waiting for turn 125.
+
+Neither does much alone. Each seat drew the two halves at random (wins of
+seats, Prince):
+
+| Table | Old rule | Culture, at turn 125 | Science, from turn 75 | Both |
+|---|---:|---:|---:|---:|
+| 6 players, victories mixed | 6 of 243 | 11 of 238 | 12 of 186 | **50 of 209** |
+| 4 players, victories mixed | 4 of 145 | 12 of 111 | 5 of 132 | **28 of 117** |
+| 6 players, the default table | 1 of 169 | 9 of 199 | 8 of 178 | **35 of 176** |
+| 3 players, two or so on Domination | 22 of 201 | 64 of 208 | 23 of 191 | **99 of 211** |
+| 8 players, victories mixed | 8 of 125 | 9 of 130 | 12 of 127 | **21 of 135** |
+
+"Victories mixed" gives every seat an assigned victory or none at random. At the
+default table four seats in six are free and split the races as above.
+
+A seat that leaves takes almost no cities: 0.03 a game against 0.45. A third
+switch tried the opposite, sending the seat to conquest from turn 50. Its army
+grew by a third, it still declared few wars, and it won 40 of 447 against 39 of
+429.
+
+Above Prince, in duels, in teams and on a live Civilization VI board nothing
+changes.

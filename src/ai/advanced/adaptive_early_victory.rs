@@ -126,7 +126,7 @@ impl AdvancedAi {
     /// The other majors, or `None` in a game this seat has a team in. Only the
     /// public lobby size matters here, never the strength, identity or
     /// location of a civilization we have yet to meet.
-    fn rivals_without_teams(g: &Game, pid: usize) -> Option<usize> {
+    pub(super) fn rivals_without_teams(g: &Game, pid: usize) -> Option<usize> {
         let mut rivals = 0;
         for player in g.players.iter().filter(|p| p.is_major()) {
             if g.same_team(pid, player.id) {
@@ -296,7 +296,7 @@ impl AdvancedAi {
     }
 
     /// No major plays with a difficulty bonus.
-    fn on_level_terms(g: &Game) -> bool {
+    pub(super) fn on_level_terms(g: &Game) -> bool {
         g.difficulty_spec().order <= LEVEL_TERMS_ORDER
     }
 
