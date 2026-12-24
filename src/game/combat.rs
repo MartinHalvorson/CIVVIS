@@ -1394,7 +1394,7 @@ impl Game {
                     continue;
                 }
                 if fast_road_land && tile.road > 0 {
-                    let route: f64 = match tile.road {
+                    let route: f64 = match cur_road.min(tile.road) {
                         5 => 0.25,
                         4 => 0.5,
                         3 => 0.75,

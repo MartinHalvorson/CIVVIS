@@ -126,7 +126,7 @@ impl ArrivalLog {
             };
             if event.get("locally_visible").and_then(Value::as_bool) != Some(true)
                 || !xy(event, "from_x", "from_y").is_some_and(|from| from != dest)
-                || !eligible_unit(unit_kind)
+                || !recordable_unit(unit_kind)
             {
                 return;
             }
@@ -171,6 +171,11 @@ impl ArrivalLog {
         if !same_seat(&wake.seat, &pending.before.seat) || (unit.x, unit.y) == want {
             return false;
         }
+        if !eligible_unit(&unit.kind)
+            && !eligible_civilian_with_work(&unit.kind, id, same_turn_orders)
+        {
+            return false;
+        }
         // Do not let one callback account for multiple requests of the same
         // verb for this unit.
         if same_turn_orders
@@ -197,14 +202,55 @@ impl ArrivalLog {
     }
 }
 
+fn recordable_unit(kind: &str) -> bool {
+    !kind.is_empty() && !matches!(kind, "UNIT_TRADER" | "UNIT_SPY")
+}
+
 fn eligible_unit(kind: &str) -> bool {
     // Autonomous trade routes and host-retargeted civilian orders need their
     // own attribution. They still use the ordinary snapshot verifier.
-    !kind.is_empty()
-        && !matches!(
-            kind,
-            "UNIT_TRADER" | "UNIT_BUILDER" | "UNIT_SETTLER" | "UNIT_SPY"
-        )
+    recordable_unit(kind) && !matches!(kind, "UNIT_BUILDER" | "UNIT_SETTLER")
+}
+
+/// A Builder or Settler whose same-turn batch pairs its `MOVE_TO` with an
+/// explicit non-automated consuming work order (`IMPROVE:*`, `REMOVE_FEATURE`,
+/// `HARVEST_RESOURCE`, `PLANT_FOREST`, `CLEAR_CONTAMINATION`, `EXCAVATE`,
+/// `DESIGNATE_PARK`, `FOUND_CITY`) can disappear before the next frame because
+/// the work order consumed its last charge. Accept its exact locally-visible
+/// `host_move` onto `want` while keeping standalone Builder/Settler moves and
+/// `IMPROVE_AUTOMATED` under the stricter snapshot check.
+fn eligible_civilian_with_work(kind: &str, unit_id: i64, same_turn_orders: &[IssuedOrder]) -> bool {
+    if !matches!(kind, "UNIT_BUILDER" | "UNIT_SETTLER") {
+        return false;
+    }
+    let mut has_work = false;
+    for other in same_turn_orders {
+        if other.subject != Some(unit_id) || other.kind != "unit" {
+            continue;
+        }
+        let Some(verb) = other.verb.as_deref() else {
+            continue;
+        };
+        if verb == "IMPROVE_AUTOMATED" {
+            return false;
+        }
+        if (kind == "UNIT_BUILDER"
+            && (verb.starts_with("IMPROVE:")
+                || matches!(
+                    verb,
+                    "REMOVE_FEATURE"
+                        | "HARVEST_RESOURCE"
+                        | "PLANT_FOREST"
+                        | "CLEAR_CONTAMINATION"
+                        | "EXCAVATE"
+                        | "DESIGNATE_PARK"
+                )))
+            || (kind == "UNIT_SETTLER" && verb == "FOUND_CITY")
+        {
+            has_work = true;
+        }
+    }
+    has_work
 }
 
 fn agent_run(event: &Value) -> Option<&str> {

@@ -1408,10 +1408,19 @@
       // The day self-play's games began to end by Diplomacy, and how the same
       // deals end without what changed that day (Civ AI Interpretability).
       const votes = data.congress_votes, why = votes && said[0].off === "none" && top.v === "diplomatic" && at(votes.since) > first && at(votes.since) <= last ? votes : null;
+      // The day a seat with no victory to play for turned from Science to
+      // Culture where Diplomacy is off, marked in each chart whose Culture has
+      // gained a tenth of the games since.
+      const turned = data.culture_turn, when = turned ? Date.parse(turned.since) / 864e5 : 0;
+      const free = when > first && when < last + 1 ? ruleSets.slice(1).map(([off]) => [off, ...(turned.sets[off] || [])])
+        .filter(([, was, now]) => now && now[0] / now[1] - was[0] / was[1] >= 0.1) : [];
       node.replaceChildren(el("b", "", "With " + (said[0].off === "none" ? "every victory allowed" : RULES[said[0].off]) + ", " + pct(top.share) + " now end in a " + NAMES[top.v] + " victory"
         + (moved ? "; on " + day(then) + " it was " + pct(was) : "") + "."),
         why ? " Since " + day(why.since) + ", the dashed line, every seat moves its World Congress votes to the winning side. Played without it, " + pct(why.still[0] / why.still[1]) + " of the same games do." : "",
-        said.slice(1).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
+        free.map(([off, was, now], i) => (i ? "; with Religious off too, " : " With " + RULES[off] + ", Culture wins ") + pct(now[0] / now[1])
+          + (i ? "" : " since " + day(turned.since.slice(0, 10))) + ", up from " + pct(was[0] / was[1])).join("")
+          + (free.length ? ". A seat with no victory to play for now opens on Culture, not Science." : ""),
+        said.slice(1).filter((one) => !free.some(([off]) => off === one.off)).map((one) => " With " + RULES[one.off] + ", " + pct(one.top.share) + " end in " + NAMES[one.top.v] + ".").join(""));
       charts.replaceChildren(...ruleSets.map(() => el("div")));
       ruleSets.forEach(([off, held], place) => {
         const root = charts.children[place], width = Math.max(200, root.clientWidth), height = 170, m = { l: 38, r: 4, t: 8, b: 22 };
@@ -1447,7 +1456,8 @@
           art.append(column);
         }
         art.append(svg("line", { class: "res-base", x1: m.l, x2: width - m.r, y1: Math.round(y(0)) + 0.5, y2: Math.round(y(0)) + 0.5 }));
-        if (why && off === "none") art.append(svg("line", { class: "res-since", x1: Math.round(x(at(why.since))) + 0.5, x2: Math.round(x(at(why.since))) + 0.5, y1: m.t - 6, y2: height - m.b }));
+        const mark = why && off === "none" ? at(why.since) : free.some(([one]) => one === off) ? when : 0;
+        if (mark) art.append(svg("line", { class: "res-since", x1: Math.round(x(mark)) + 0.5, x2: Math.round(x(mark)) + 0.5, y1: m.t - 6, y2: height - m.b }));
         root.append(el("h4", "", RULES[off]), art);
       });
     };

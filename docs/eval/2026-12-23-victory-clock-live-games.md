@@ -854,6 +854,115 @@ follows it. The stock table is a turn further out on a later roster's games
 than on its own (11.6 and 12.5 against 10.5 and 11.1), and stays there
 whether it is refitted or not.
 
+### Early in a game: the table's usual end
+
+For its first fifty turns a game's readings say little that its table does
+not. A stock game of the engine's own usually ends near turn 170, and on 500
+stock games no fit was made on (the 200 and the 300 of the section above) a
+clock that knows only that reads the end of the game nearer than the fit's
+soonest clock does until turn fifty:
+
+| 500 stock games no fit saw | Winner's own clock | Soonest clock | Turns 0 to 50 | 50 to 100 | 100 to 150 | 150 to 200 |
+|---|---|---|---|---|---|---|
+| The forecaster | 25.33 | 18.53 | 15.08 | 20.48 | 23.32 | 12.11 |
+| The table's usual end alone |  | 13.95 | 14.40 | 14.40 | 14.19 | 12.06 |
+| The fit | 11.58 | 12.49 | 14.87 | 13.81 | 12.08 | 6.93 |
+| The fit, a sooner clock drawn toward the usual end | 11.58 | 12.29 | 14.34 | 13.68 | 12.03 | 6.93 |
+
+The usual end is a line on the log of the turn a game ended on, in the
+speed's turn limit, the majors dealt and the difficulty's rung, each as far
+as it is from the stock table's, their squares and products, and whether a
+Diplomatic or a Religious victory is switched off. It was made on the fit's
+own 3,922 games and puts a stock game's end on turn 170.1. Read by weights
+made without its games, a table is 13.2 turns from its games' ends at the stock
+table (the mean of the table's other games: 13.0), 12.1 (11.6) at the four other
+tables of forty games and more, and 14.7 (13.7) at the 195 tables of fewer,
+at the stock speed.
+
+Five ways of putting it to use, on the 500. The first three draw a clock
+toward what the usual end leaves, on the scale the clocks are fitted on, the
+fitted clock keeping half the weight at the first turn and all of it once
+eight tenths of the usual end have gone by; the last two are lines made on
+half the games and read on the other half, both halves given:
+
+| | Winner's own clock | Soonest clock | Clocks of the seats that did not win, run out before the game ended |
+|---|---|---|---|
+| The fit | 11.6 | 12.5 | 10.3% |
+| Every clock drawn toward the usual end | 10.5 | 12.3 | 16.2% |
+| Every clock of a table moved by what draws its soonest | 11.4 | 12.3 | 11.1% |
+| Only a clock sooner than the usual end drawn toward it | 11.6 | 12.3 | 10.2% |
+| The soonest clock read through a line of the turn and the usual end, every clock of the table moved with it | 12.8 and 14.6 (the fit: 11.3 and 11.8) | 11.9 and 11.7 (12.7 and 12.2) | 8.3% and 5.8% (11.2% and 9.3%) |
+| Each road's clock read again through a line that knows the phase, fitted as the clocks are | 12.3 and 14.5 | 12.4 and 11.8 | 8.5% and 6.9% |
+
+The soonest clock of a table is the least of several uncertain clocks, and so
+it reads short: by 3.8 turns at the median, 4.2 in the first fifty turns and 5.4
+between the hundredth and the hundred and fiftieth. The winner's own clock
+does not (Science +0.1, Diplomacy +0.6, Religion +4.2, Culture +8.1). Whatever lengthens
+every clock mends the first and breaks the second, by one to three turns.
+Drawing every clock in toward the usual end mends the winner's and puts the
+clocks of the five seats that will not win before the game's end. Drawing
+only a clock that reads sooner than the usual end touches neither, and is
+the one of the five that was taken further.
+
+**How far.** Twenty draws were tried on the 500 (the fitted clock keeping
+none, a quarter, a half or three quarters of the weight at the first turn,
+and all of it by four tenths to twelve tenths of the usual end), and the one
+kept is the one closest by the soonest clock among those that leave the
+winner's own no further: a half, and eight tenths. The soonest clock goes
+from 12.49 to 12.29 (0.14 to 0.25 taken off, 95% over games), from 14.87 to 14.34
+in the first fifty turns; the winner's own stays at 11.58.
+
+**Where.** Judged on 726 games nothing was chosen on: the other tables of
+the same two days and 510 played for this, at nine setups as dealt. A speed
+would be published at where its games read no further on either clock and
+closer on one, the soonest by more than chance:
+
+| Turn limit | Games nothing was chosen on | Winner's own clock: the fit | drawn | 95% taken off | Soonest clock: the fit | drawn | 95% taken off |
+|---|---|---|---|---|---|---|---|
+| 250 | 521 | 13.07 | 13.12 | -0.10 to -0.00 | 9.83 | 9.81 | -0.06 to +0.09 |
+| 330 | 24 | 19.02 | 19.00 | -0.44 to +0.40 | 16.66 | 16.45 | -0.39 to +0.76 |
+| 500 | 81 | 24.93 | 25.07 | -0.39 to +0.07 | 23.70 | 23.57 | -0.14 to +0.36 |
+| 750 | 60 | 33.01 | 32.93 | -0.30 to +0.48 | 26.15 | 25.85 | -0.13 to +0.75 |
+| 1500 | 40 | 57.13 | 58.06 | -2.55 to +0.58 | 61.58 | 61.86 | -2.03 to +1.29 |
+
+At none. At the stock speed it divides: the 341 games with every victory on
+read 12.84 to 12.83 and 10.21 to 10.11 (0.04 to 0.16 taken off the soonest
+clock), and the 180 with a Diplomatic or a Religious victory switched off
+13.49 to 13.64 and 9.16 to 9.28. The usual end is why. The fit's own stock
+games ended on turn 171 with every victory on, on 176 without a Diplomatic
+victory and on 181 with neither, and the line puts a game with neither on
+turn 187. The sixty played now with neither end on turn 170 and the sixty
+without a Diplomatic victory on 169, as the stock games beside them do (171
+and 168). What a table's games usually end on moves with the roster that
+plays them, as the road they are won by does (the section above), and a turn
+built into the engine from one day's games is a draw toward the wrong turn on
+another's.
+
+**Nothing was changed.** Where it holds, the draw is worth a tenth of a turn
+on the soonest clock and nothing on the winner's own; where the usual end has
+moved it costs more than that. The first fifty turns stay as the fit reads
+them: half a turn further from the game's end than the table alone, and two
+tenths closer than the forecaster.
+
+**The 510 games, unseen.** Played by the build of the table as it ships, and
+read by the fit of the engine's own games, which saw none of them:
+
+| Set up as dealt | Games | Mean end | Winner's own clock: forecaster | the fit | 95% taken off | Soonest clock: forecaster | the fit | 95% taken off |
+|---|---|---|---|---|---|---|---|---|
+| The stock table | 60 | 171 | 38.8 | 13.1 | +17.8 to +34.2 | 18.4 | 8.4 | +8.3 to +11.6 |
+| The stock table again | 45 | 168 | 35.9 | 13.7 | +14.2 to +30.9 | 20.7 | 9.8 | +8.8 to +13.3 |
+| Four majors | 60 | 158 | 29.6 | 11.0 | +13.8 to +24.3 | 29.6 | 13.5 | +11.5 to +21.0 |
+| Eight majors | 60 | 177 | 27.2 | 16.0 | +6.5 to +16.2 | 13.2 | 8.7 | +3.7 to +5.1 |
+| Deity | 60 | 120 | 28.1 | 11.0 | +12.7 to +22.8 | 22.1 | 7.0 | +12.7 to +17.5 |
+| Standard speed | 45 | 295 | 47.7 | 25.1 | +14.9 to +31.5 | 52.0 | 21.5 | +22.7 to +38.0 |
+| No Diplomatic victory | 60 | 169 | 28.9 | 14.1 | +9.3 to +22.9 | 23.0 | 9.9 | +10.9 to +15.5 |
+| No Religious victory | 60 | 176 | 21.8 | 9.6 | +7.8 to +17.9 | 13.3 | 7.0 | +5.0 to +7.6 |
+| Neither | 60 | 170 | 22.6 | 16.9 | -0.8 to +18.5 | 23.5 | 10.7 | +11.0 to +14.6 |
+
+Every group reads closer on both clocks; with neither victory on, where
+Culture won 51 of the 60, the winner's own clock is closer by less than the
+games' spread allows for chance.
+
 ## What was decided
 
 - **Mirrored Prince games at six majors read by the played table**
@@ -885,6 +994,13 @@ whether it is refitted or not.
   turn limit and three or more victory types needed (both end on the turn
   limit, where the forecaster is a turn off), Domination, Score.
 - **The played table is not refitted.** Its level cannot be moved, the day of its games does not matter at equal size, and the day's own games added to it change the day's readings by less than a tenth of a turn. A scheduled refit, or readings exported from the continuous self-play batch, would buy nothing the table does not have; both are dropped as ways to mend its age.
+- **An early clock is not drawn toward the table's usual end.** In the
+  first fifty turns the fit's soonest clock reads no closer than the turn a
+  game at the table usually ends on. Drawing a sooner clock toward that turn
+  takes a tenth of a turn off where every victory is on and adds as much
+  where one is switched off, because the usual end moves with the roster:
+  on 521 games at the stock speed that nothing was chosen on, the winner's
+  own clock was 0.05 further and the soonest closer by no more than chance.
 - **A build replaying today's live games shows what the record says:**
   28 games of Civilization VI played today, replayed through the mirror by a build of main at `d351e7f1e9` with this change, show 9,901 fitted clocks at Prince (the played record's arithmetic on the build's own readings to 0.005 of a turn) and 1,700 at Deity (the mirror's own), none wrong. Sixteen games that build played with a setup of the player's own show the fitted clock where the record carries the setup (a Classical start, a 400-turn limit, a map one size smaller, one and two larger) and the forecaster's where it does not (a Medieval start, a 150-turn limit, a map three sizes larger). Those runs had one setting each; several at once are held to the record by the engine's test.
 - **What the deployed site shows** is read off its engine by
@@ -928,5 +1044,10 @@ Open, and why:
   20261231600000 to 20261231603504, and the build's check of the fit made
   again on 20261231700000 to 20261231701102.
   Values the fit has no game of: 20261231800000 to 20261231808044.
+- Early in a game: the draw chosen on the stock games of seeds
+  20261224900000 to 20261224900199 and 20261225900000 to 20261225900299;
+  judged on the other tables of those days (20261224950000 to 20261224953903,
+  20261225950000 to 20261225951303) and on 20261231900000 to 20261231908044
+  (nine groups, sixty or forty-five games each).
 - Conquest: seeds 20261226000000 to 20261226011019.
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).

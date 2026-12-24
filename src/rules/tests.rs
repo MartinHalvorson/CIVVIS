@@ -459,9 +459,17 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
     // duplicate spy_capacity and near_future_governance governor_titles rows
     // from tree_effects.json.
+    // 2026-12-23: Kongo's and Poland's notes say what their Great Works, policy
+    // slots and borders now do; the rules are in `game/leader_great_works.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
+<<<<<<< HEAD
         "fnv1a64:6750986d4de77c55"
+||||||| 7d7f2eabed
+        "fnv1a64:1fbd0c37e5ccf87e"
+=======
+        "fnv1a64:ad6baea8c00e96b3"
+>>>>>>> origin/main
     );
 }
 
