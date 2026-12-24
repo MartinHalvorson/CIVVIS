@@ -3126,3 +3126,215 @@ The engine before this change measures **16,202 decisions /
 `0x8b7f_4660_a1ba_288a`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v88 (2026-12-24) — a city opens its cliffs, a Harbor does not
+
+A rules correction (`src/game/movement.rs`: `unit_can_cross_cliff_between`). Units
+cross a cliff where a City Center stands on its land side, and no longer where a
+Harbor lies at its foot. The anchor's own units embark, land and sail from Hills
+cities by it.
+
+The engine before this change measures **16,266 decisions /
+`0x8b7f_4660_a1ba_288a`**. The corrected engine measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v89 (2026-12-24) — Barbarian camps are as sparse as in live games
+
+A rules correction (`src/game/barbarians.rs`): a try for a new camp draws two
+plots and gives up when neither can hold one, one Scout's report raises one
+party, and a camp that lost its Scout raises another. The counts behind it are
+in `docs/FIDELITY.md`. The anchor's seats meet fewer Barbarians.
+
+The engine before this change measures **16,419 decisions /
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v90 (2026-12-24) — closed borders and embarked units move as live ones do
+
+A rules correction (`src/game/movement.rs`). Closing borders move a unit to the
+nearest plot it may stand on, not home first, and Mathematics speeds up ships
+only, not embarked land units. The anchor's units cross the same borders and
+seas.
+
+The engine before this change measures **16,355 decisions /
+`0xb7d4_f3f4_3951_5959`**. The corrected engine measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v91 (2026-12-24) — a Barbarian raid ends
+
+A rules correction (`src/game/barbarians/raids.rs`, `camp_recruits.rs`). A
+raiding party gathers once, marches, pillages for ten turns and goes home, and a
+camp raids again only when it is bold enough. Between raids a camp raises a spare
+soldier on its tribe's clock. A try for a new camp draws six plots rather than
+two, and a lost Scout is replaced one turn in five rather than eight. The counts
+behind it are in `docs/FIDELITY.md`. The anchor's seats meet shorter raids.
+
+The engine before this change measures **16,707 decisions /
+`0x8189_3a16_14ba_7c77`**. The corrected engine measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v92 (2026-12-24) — units move as in Civ VI
+
+Rules corrections found by comparing each unit's Movement with live games
+(`src/game/movement.rs`, `src/game/turn.rs`). The Logistics card counts the land
+of a city-state the seat leads. Heavy Chariots, Tanks and their like start fast
+from any city and not from Marsh. Vietnam's land units, the Longship, the
+Berserker and Phoenicia's Settlers have their bonuses, and a Supply Convoy no
+longer speeds up ships. A Barbarian camp does not raise a Scout on top of
+another player's unit, and a policy card goes with the slot that a drowned
+Wonder, a given-up city or a World Ideology lent. The anchor holds the card and builds the units.
+
+The engine before this change measures **15,861 decisions /
+`0x845f_24ba_b553_2490`**. The corrected engine measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v93 (2026-12-24) — a Governor governs once established
+
+Rules corrections found by comparing each city's yields with live games on the
+same turn. Theocracy's Faith and Communism's Production for each Citizen, the
+Audience Chamber and the Casa de Contratación wait for an established Governor,
+and Civil Prestige for one with two titles. James Watt's 2 Production stay in
+the Factory's own city, Johannesburg leaves out the resource under the City
+Center, and Hildegard of Bingen's Holy Site pays Science for its Faith
+adjacency. The anchor appoints Governors and takes the governments.
+
+The engine before this change measures **15,907 decisions /
+`0xd79c_3145_3b66_2181`**. The corrected engine measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v94 (2026-12-24) — a suzerain sees what its city-state sees
+
+Rules corrections found by comparing sight with live games
+(`src/game/visibility.rs`). A Suzerain sees its city-state's land, the ring
+beyond it and what its units see, not three tiles around the centre. A City
+Center hides nothing behind it, and one on Hills looks out from a Hill's height.
+A city-state first met at war with a seat never shares its sight with it. The
+counts are in `docs/FIDELITY.md`. The anchor sees more of its city-states' units
+and past more cities.
+
+The engine before this change measures **15,879 decisions /
+`0xa7af_9502_55cf_a35e`**. The corrected engine measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v95 (2026-12-24) — what things cost, and what makes a city strong
+
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
+
+Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
+`0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
+`Civ6Common.lua`) and live games (`src/game/embarkation.rs`,
+`src/game/movement.rs`, `src/game/religion.rs`, `src/game/actions.rs`,
+`src/game/actions/legal.rs`, `src/game/actions/combat.rs`). Disembarking from
+any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
+unowned water and open-land embarks still pay it; religious theological combat
+cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
+
+The engine before this change measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v97 (2026-12-24) — city rules that name their own plot or city
+
+Ten rules read their shipped rows again (`docs/FIDELITY.md`, "Closed: ten city
+rules that name their own plot or city"): one Spaceport a city, a Palgum on a
+river, the Navigation School's second Harbor adjacency, the Mausoleum off lakes,
+Amundsen-Scott's Snow counted city by city, the Colosseum's Loyalty from the
+wonder, Capital pressure from the Palace, Vietnam's Woods, Ethiopia's Faith
+purchases, and a district's Faith price.
+
+The engine before this change measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v98 (2026-12-24) — floods enrich their floodplains
+
+A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
+leaves permanent Food and Production on its floodplains at the odds the game
+gives each of the three kinds, half of them behind a Dam or the Great Bath. From
+the fourth sea-level rise floods and storms leave none. The live gains are in
+`docs/FIDELITY.md`. The anchor's seats work richer rivers.
+
+The engine before this change measures **17,096 decisions /
+`0x590d_9876_9bd5_d718`**. The corrected engine measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v99 (2026-12-24) — seven groups of rules read from the live game
+
+Rules corrections, landed as one because each moves the anchor. The rows and the
+counts from live games are in `docs/FIDELITY.md`, under the names given here.
+
+- "What a step costs": an Ancient road no longer bridges a river, and a City
+  Center waives the crossing at its edge and costs 1 on Hills.
+- "What scales with the game speed, and how": costs follow
+  `GameSpeeds.CostMultiplier`, durations their own rows, an age's bases
+  `SCALING_SLIGHT`. Every civilization opens with its start era's Gold.
+- "What a city-state asks, and when": one quest a world era, in the player's era.
+- "Who may declare which war, and how long agreements last".
+- "What a city gets when it is founded and when it builds": a finished Wonder
+  moves its border by two tiles, and a Culture Bomb takes owned land.
+- "How far a Trade Route reaches": as far as its Trader can walk.
+- Changing policy cards between civics costs Gold (`src/game/policy_unlock.rs`).
+  A seat with no named host window changes its cards free on a civic's turn or
+  while a slot is empty. The controllers do not pay, so the anchor's seats wait
+  for a free turn.
+
+The engine before this change measures **16,995 decisions /
+`0xc7ee_b520_14ad_4bd4`**. The corrected engine measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.
+
+## v100 (2026-12-24) — combat, religion and research rules taken from their own rows
+
+`docs/FIDELITY.md`, four sections. "Combat rules taken from their own rows":
+combat and unit rules, among them how Corps form, where allied land heals and
+what Battlecry counts against. "A blow passes over a peaceful civilian". "The
+last city is the end": a Settler no longer keeps a civilization that has lost its
+last city. "Culture and religion rules taken from their own rows": eighteen more,
+among them contact for the Writing Eureka, a Pantheon before a Religion, unspent
+Apostles, and a technology or civic that may be left for another and keeps its
+progress. "Four leaders' missing rows": Canada and surprise wars, Catherine's
+Spies, Mali's districts and the line of the Great Wall.
+
+The engine before this change measures **17,308 decisions /
+`0x5ed4_8024_21cb_759b`**. The corrected engine measures
+**17,212 decisions / `0xc2e2_e121_32aa_c5a6`**. The legacy planning configuration
+and the five anchor profiles are unchanged. This re-pin records a rules boundary
+and does not establish stronger play.

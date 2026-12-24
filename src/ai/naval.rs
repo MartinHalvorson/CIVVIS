@@ -112,7 +112,7 @@ impl BasicAi {
         let Some(rival) = g
             .players
             .iter()
-            .find(|p| p.id != pid && p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+            .find(|p| p.id != pid && p.alive && p.is_major())
         else {
             return false;
         };
@@ -315,8 +315,7 @@ impl BasicAi {
         g.players.iter().any(|enemy| {
             enemy.id != pid
                 && enemy.alive
-                && !enemy.is_minor
-                && !enemy.is_barbarian
+                && enemy.is_major()
                 && g.is_at_war(pid, enemy.id)
                 && (by_owner.get(enemy.id).is_some_and(|ids| {
                     ids.iter().any(|id| {
@@ -494,6 +493,7 @@ impl BasicAi {
             || g.tree_effect(pid, "ocean_navigation") > 0.0
             || (g.has_ability(pid, "knarr")
                 && g.players[pid].techs.contains(&crate::name!("shipbuilding")))
+            || g.erikson_opened_the_ocean(pid)
     }
 
     /// The navigable, known-water component reached from `starts`. Unknown

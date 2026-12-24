@@ -11,22 +11,23 @@ name: rust-quality
 # incremental anyway — it is what keeps the tree clean, and it is the only
 # half of this job that also covers clippy.
 
+# ★ ON A PULL REQUEST, AND NOT AGAIN ON `main`. `ship` merges nothing this job
+# has not passed (`REQUIRED_CHECKS` in `tools/civvis_collab.py`), and it judges
+# the lines a change touched, which are the same lines once it is merged. What
+# two changes make together is compiled there with every warning an error
+# (`rust-warnings` of tests.yml). Until 2026-12-24 every merge ran it again:
+# 143 runs in eight and a half hours, none failed, no tool read them, and they
+# held runners for 2.7 hours while pull requests waited for one.
 on:
   pull_request:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
-  # `github.sha` on a push, for the reason spelled out in tests.yml: on `main`
-  # the ref is one constant, so with `cancel-in-progress: true` every merge
-  # cancelled the previous merge's run and `main`'s own verdict was whatever
-  # the last quiet minute happened to allow. A commit is not superseded by the
-  # commit after it. On a pull request a newer push does supersede an older
-  # one, and cancelling there is pure savings.
+  # On a pull request a newer push supersedes an older one, and cancelling is
+  # pure savings. A run started by hand is its commit's own.
   group: rust-quality-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: true
 
@@ -38,6 +39,16 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
+      # Files `main` had an hour ago, so the checkout asks GitHub for the rest:
+      # `git-objects-auto-1h.yml` says why.
+      - id: objects
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/git-objects
+          key: git-objects-none
+          restore-keys: git-objects-
+        env:
+          SEGMENT_DOWNLOAD_TIMEOUT_MINS: 1
       - uses: actions/checkout@v4
         with:
           # Without the evidence archives: `tools/test_ci_checkouts.py` says why.
@@ -52,11 +63,21 @@ jobs:
           # blobs needed by the unchanged quality diff on demand.
           filter: blob:none
           fetch-depth: 0
+        env:
+          GIT_TEMPLATE_DIR: ${{ steps.objects.outputs.cache-matched-key && '/home/runner/git-objects/template' || '/usr/share/git-core/templates' }}
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      # Clippy reads the crate and generates no code, so the cores matter here
+      # more than anywhere: 77 s against 108 on one runner, with incremental
+      # compilation off as well (nobody uses the folder again), and the same
+      # 267 messages word for word (#9496).
+      - uses: ./.github/actions/rustc-on-every-core
+        with:
+          variable: RUSTC_WRAPPER
       - name: Check changed Rust files
         env:
-          QUALITY_BASE: ${{ github.event.pull_request.base.sha || github.event.before }}
+          CARGO_INCREMENTAL: 0
+          QUALITY_BASE: ${{ github.event.pull_request.base.sha }}
           QUALITY_HEAD: ${{ github.sha }}
         run: python3 tools/rust_quality.py

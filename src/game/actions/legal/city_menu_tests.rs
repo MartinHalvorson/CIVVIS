@@ -52,16 +52,13 @@ impl Game {
                         if self.purchase_is_blocked(cid, item) {
                             continue;
                         }
-                        let modelled = self
-                            .game_speed
-                            .scale(self.district_cost_for_placement(pid, district, true))
-                            * 4.0;
                         // The host's purchase menu prices a district too, when present.
-                        let priced =
-                            |currency: &str| match self.host_purchase_price(cid, item, currency) {
-                                Some(host) => host,
-                                None => Some(modelled),
-                            };
+                        let priced = |currency: &str| match self
+                            .host_purchase_price(cid, item, currency)
+                        {
+                            Some(host) => host,
+                            None => Some(self.district_purchase_cost(pid, cid, district, currency)),
+                        };
                         if faith_districts
                             && priced("faith").is_some_and(|cost| p.faith + f64::EPSILON >= cost)
                         {
@@ -125,7 +122,7 @@ fn played_boards() -> Vec<Game> {
         .players
         .iter()
         .map(|player| -> Box<dyn Ai + Send> {
-            if player.is_minor || player.is_barbarian {
+            if !player.is_major() {
                 Box::new(BasicAi::new())
             } else {
                 let mut ai = AdvancedAi::new();
@@ -291,7 +288,7 @@ fn patronage(game: &mut Game, pid: usize) {
     let minors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     for player in game.players.iter_mut() {
@@ -334,7 +331,7 @@ fn the_city_menu_is_the_one_priced_a_unit_at_a_time() {
         let majors: Vec<usize> = board
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         for pid in majors {

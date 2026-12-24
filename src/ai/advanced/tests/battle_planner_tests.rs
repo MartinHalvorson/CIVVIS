@@ -916,6 +916,7 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     assert!(game.can_produce(0, city, &athlete));
     let resumed: Game = serde_json::from_value(
@@ -951,6 +952,7 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
             ends: game.turn + 50,
             ours: 0.0,
             leader: 200.0,
+            rival: None,
         }]);
         assert!(
             game.can_produce(0, city, &aid),
@@ -968,12 +970,14 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
             ends: game.turn + 1,
             ours: 0.0,
             leader: 200.0,
+            rival: None,
         },
         crate::game::HostCompetition {
             kind: "EMERGENCY_SEND_MILITARY_AID".to_string(),
             ends: game.turn + 50,
             ours: 0.0,
             leader: 200.0,
+            rival: None,
         },
     ]);
     let best_live_aid_value = ai.production_value(&game, 0, city, &aid, &plan, &counts);
@@ -999,6 +1003,7 @@ fn live_competitions_price_host_projects_and_worlds_fair_production() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 10.0,
+        rival: None,
     }]);
     let boosted = ai.production_value(&game, 0, city, &grants, &plan, &counts);
     assert!(
@@ -1053,6 +1058,7 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 10.0,
+        rival: None,
     }]);
     let physics_scientist = ai.production_value(&game, 0, city, &scientist, &plan, &counts);
     let physics_literature = ai.production_value(&game, 0, city, &literature, &plan, &counts);
@@ -1070,6 +1076,7 @@ fn live_nobel_competitions_price_only_matching_great_person_projects() {
         ends: game.turn + 50,
         ours: 0.0,
         leader: 15.0,
+        rival: None,
     }]);
     let literature_scientist = ai.production_value(&game, 0, city, &scientist, &plan, &counts);
     let literature_project = ai.production_value(&game, 0, city, &literature, &plan, &counts);
@@ -1151,6 +1158,7 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts),
@@ -1163,6 +1171,7 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     let peace = ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts);
     assert!(
@@ -1175,6 +1184,7 @@ fn live_nobel_peace_prices_favor_buildings_only_before_its_deadline() {
         ends: game.turn + 1,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &foreign_ministry, &plan, &counts),
@@ -1257,6 +1267,7 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts),
@@ -1269,6 +1280,7 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     let peace = ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts);
     assert!(
@@ -1298,6 +1310,7 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 1,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     assert_eq!(
         ai.production_value(&game, 0, city, &renaissance_walls, &plan, &counts),
@@ -1320,6 +1333,7 @@ fn live_nobel_peace_prices_monarchy_renaissance_wall_favor() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     let tsikhe_peace = ai.production_value(&game, 0, city, &tsikhe, &plan, &counts);
     assert!(
@@ -3706,6 +3720,10 @@ fn project_search_maintains_aged_reactors_and_marginal_conversion_avoids_churn()
     game.players[0]
         .strategic_resources
         .insert(crate::name!("uranium"), 10.0);
+    std::sync::Arc::make_mut(&mut game.observed_strategic_income_adjustments)
+        .entry(0)
+        .or_default()
+        .insert(crate::name!("uranium"), 1.0);
     let coal = Item::Project {
         project: crate::name!("convert_reactor_to_coal"),
     };
@@ -5112,6 +5130,8 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
         .civics
         .insert(crate::name!("reformed_church"));
     game.players[0].faith = 1_500.0;
+    // The Chapel is what sells soldiers for Faith. Theocracy does not.
+    game.raise_test_chapel(home);
     let target = game.player_city_ids(1)[0];
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
@@ -5300,10 +5320,20 @@ fn adaptive_turn_uses_live_victory_focus_for_mandatory_city_disposition() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     let city = game.player_city_ids(minor)[0];
+    // Neither side may be down to the city in dispute: the last one ends it.
+    for pid in 0..2 {
+        let settler = game
+            .player_unit_ids(pid)
+            .into_iter()
+            .find(|unit| game.units[unit].kind == "settler")
+            .unwrap();
+        let home = game.units[&settler].pos;
+        game.found_city_for(pid, home, None);
+    }
     {
         let captured = game.cities.get_mut(&city).unwrap();
         captured.owner = 0;
@@ -5419,8 +5449,8 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
         let (mut game, home) = camp_bounty_board(90_080);
         let barb = game.barb_pid.unwrap();
         let camp = open_ground_at(&game, home, 6);
-        // A spawn tick far in the future keeps THIS camp from raising
-        // raiders mid-pin.
+        // This camp raises nobody mid-pin: any Scout it sends out is taken off
+        // the board below before it can report us.
         game.barb_camps.insert(camp, game.turn + 1_000);
         game.map.tiles.get_mut(&camp).unwrap().improvement = Some(crate::name!("barbarian_camp"));
         game.spawn_test_unit("warrior", barb, camp);
@@ -5438,6 +5468,9 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
             }
             if game.winner.is_none() && game.current == pid {
                 let _ = game.apply(pid, &Action::EndTurn);
+            }
+            for scout in game.barb_scout_homes.keys().copied().collect::<Vec<_>>() {
+                game.remove_unit(scout);
             }
             if !game.barb_camps.contains_key(&camp) {
                 cleared_by = Some(game.turn);
@@ -5459,16 +5492,13 @@ fn the_peacetime_errand_clears_the_camp_and_collects_the_bounty() {
         "the clear is booked on the counter the boosts read"
     );
 
-    // The default barbarian response now deliberately answers a camp this
-    // close, so the errand is a non-regression check rather than a claim that
-    // the bounty flag is the only route to the camp.
+    // The default response answers raiders, so it takes this quiet camp only
+    // when a raid from somewhere else brings the swordsmen out, and may leave
+    // it standing (2026-12-24: camps stopped filling the board, and it does).
+    // Whenever it does take the camp, the errand must not be slower.
     let (without_errand, _) = run(false);
     assert!(
-        without_errand.is_some(),
-        "the default barbarian response must still clear the camp"
-    );
-    assert!(
-        with_errand.unwrap() <= without_errand.unwrap(),
+        without_errand.is_none_or(|turn| with_errand.unwrap() <= turn),
         "the errand (t{:?}) must not clear the camp after the default response \
          (t{:?})",
         with_errand,

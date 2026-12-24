@@ -40,6 +40,7 @@ function inClosedSidebarSection(element) {
 }
 function drawOpenedSidebarSection(section) {
   if (!state || !section.open) return;
+  if (section.id === "strategysec") readReasoning();
   if (section.id === "strategysec") drawReasoning();
   if (section.id === "strategysec") drawStrategyPanel();
   else if (section.id === "warsec") drawWarLog();
@@ -2201,7 +2202,7 @@ const PLAYER_HUD_COLUMNS = [
   {key:"civ", label:"Civilization", block:"identity", min:"--hud-ident-min", width:2.035},
   {key:"leader", label:"Leader", block:"identity", min:"--hud-ident-min", width:1.85},
   {key:"watch", label:"Watch as", block:"identity", min:"--hud-watch-column", width:0, fixed:true},
-  {key:"player", label:"Player", block:"identity", min:"--hud-player-min", width:1.85},
+  {key:"player", label:"Level-Player-Version", block:"identity", min:"--hud-player-min", width:1.85},
   // The rating the player in this seat sat down with. A watched table seats a
   // rated Civ AI Agent at every civilization; a table with nobody rated has
   // no such fact, so the column is not part of it.
@@ -2434,7 +2435,7 @@ function ratedTableInPlay() {
   return Boolean(state?.players?.some(player => playerHudEloValue(player) !== null));
 }
 // A named table says who is really playing each seat: those rated agents, or
-// the mirror of a Civilization VI game ("8 Deity AI Firaxis", "CIVVIS Science").
+// the mirror of a Civilization VI game ("Firaxis", "CIVVIS Science").
 function namedTableInPlay() {
   return Boolean(state?.players?.some(player => player.ai_username));
 }
@@ -2608,7 +2609,7 @@ function playerHudSortValue(player, key, stats, rankById) {
   if (key === "rank") return rankById.get(player.id) ?? null;
   if (key === "civ") return player.civ || null;
   if (key === "leader") return player.leader || null;
-  if (key === "player") return player.player_username || player.ai_username || player.ai_name || "AI player";
+  if (key === "player") return seatPlayerName(player);
   if (key === "elo") return playerHudEloValue(player);
   if (key === "elo_delta") {
     // Sort by the model's numeric Elo position, not by the signed label shown
@@ -2839,7 +2840,7 @@ function playerHudSortHead(key, label, title, classes = "", attrs = "") {
 // in their tooltips.
 const PLAYER_HUD_HEAD_LABELS = {
   rank:["RANK", "Score rank"], civ:["CIV", "Civilization"],
-  leader:["LEADER", "Leader"], player:["PLAYER", "Player"],
+  leader:["LEADER", "Leader"], player:["LEVEL-PLAYER-VERSION", "Level, player and version"],
   elo:["ELO", "Player's Elo rating", "numeric"],
   elo_delta:["Δ", "Live Elo position against the living field", "numeric"],
   win_start:["START", "Win odds at the start of the game", "numeric"],
@@ -2947,7 +2948,7 @@ const HUD_PROBE_FACE = ["fontFamily", "fontWeight", "fontStyle", "fontStretch", 
 function widestPlayerHudText(cells, typeSize) {
   const seen = new Set(), read = [];
   for (const cell of cells) {
-    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.parentElement);
+    const style = getComputedStyle(cell), fieldStyle = getComputedStyle(cell.closest?.(".diplomacy-identity-field") || cell.parentElement);
     const inset = (parseFloat(fieldStyle.paddingLeft) || 0) + (parseFloat(fieldStyle.paddingRight) || 0) +
       (parseFloat(fieldStyle.borderLeftWidth) || 0) + (parseFloat(fieldStyle.borderRightWidth) || 0);
     const face = HUD_PROBE_FACE.map(name => style[name]), text = cell.textContent;
@@ -3036,7 +3037,8 @@ function syncRatedPlayerFloors(hud) {
   // Both are measured before either is written: a floor written in between has
   // the browser style the whole table again for the second measurement.
   const floors = [
-    ["--hud-player-min", names, HUD_PLAYER_MIN_TYPE_SIZE],
+    // A name on two lines is as wide as the wider of them.
+    ["--hud-player-min", names.flatMap(cell => cell.children?.length ? [...cell.children] : [cell]), HUD_PLAYER_MIN_TYPE_SIZE],
     ["--hud-elo-min", ratings, HUD_ELO_MAX_TYPE_SIZE]].filter(([, cells]) => cells.length)
     .map(([property, cells, typeSize]) => [property, `${widestPlayerHudText(cells, typeSize)}px`]);
   for (const [property, floor] of floors) {
@@ -3574,7 +3576,8 @@ const RESPONSIVE_TEXT_RULES = [
   {selector:"#playerhud .diplomacy-civ-link .diplomacy-civ", min:9, max:13, exact:true, together:true},
   {selector:"#playerhud .hud-city-name .diplomacy-civ", min:9, max:13, exact:true},
   {selector:"#playerhud .diplomacy-leader-name", min:9, max:13, exact:true, together:true},
-  {selector:"#playerhud .diplomacy-player", min:9, max:13, exact:true, together:true},
+  // Two lines to a name (`seatPlayerLines`), and 26px of row to hold them.
+  {selector:"#playerhud .diplomacy-player", min:9, max:11, exact:true, together:true},
   {selector:"#playerhud .diplomacy-elo-value", min:9, max:HUD_ELO_MAX_TYPE_SIZE},
   {selector:"#playerhud .diplomacy-elo-delta-value", min:9, max:HUD_ELO_MAX_TYPE_SIZE},
   {selector:"#playerhud .diplomacy-expected span", min:9, max:13},
@@ -7102,6 +7105,7 @@ function showWorldTransition(handoff) {
   specFetchAbort = null;
   specFetching = false;
   specPending = null;
+  workerGroundBakeCancelPending();
   try {
     sessionStorage.setItem("civvis-world-transition-v1", JSON.stringify(handoff));
     // Keep the older key for a page crossing onto a runtime from before the
@@ -7977,7 +7981,11 @@ function adoptTiles(st) {
     if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
-    Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
+    Object.defineProperties(tiles, { _prevTiles: {value: prev, writable: true}, _changedIndices: {value: changed}, _before: {value: before, writable: true}, _added: {value: added} });
+    // A list is compared with the one before it and no other. Each held on to its
+    // own in turn, and so every list of a game stayed until the game was over.
+    const older = prev._prevTiles;
+    if (older?._prevTiles) older._prevTiles = older._before = undefined;
     map.tiles = tiles;
   }
   if (map.sight_from_tiles === true) {
@@ -8052,9 +8060,11 @@ function paintedQuery() {
     ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
-  // reasoning delta and what keeps it to the handful of lines recorded since,
-  // rather than the whole ring on every turn.
-  const thinking = `&think=${reasoningLog.cursor}`;
+  // reasoning delta and what keeps it to the lines recorded since, rather than
+  // the whole ring on every turn. A turn without it is a third shorter late in
+  // a game, so it is named while its panel is open. The opening read always
+  // names one: the site finds that read's baked answer by it.
+  const thinking = paintedFrame === null || reasoningIsRead() ? `&think=${reasoningLog.cursor}` : "";
   return (paintedFrame === null ? "?painted="
     : `?painted=${paintedFrame.turn}&world=${paintedFrame.seed}` +
       `&finished=${paintedFrame.finished ? 1 : 0}&frame=${paintedFrame.sequence}`) +
@@ -8101,7 +8111,9 @@ function specFetch() {
   specFetching = true;
   fetchJSON("/state" + paintedQuery(), {signal:controller.signal})
     .then(st => {
-      if (generation === specFetchGeneration && !worldTransitionPending()) specPending = st;
+      if (generation !== specFetchGeneration || worldTransitionPending()) return;
+      specPending = st;
+      if (typeof workerGroundBakeAhead === "function") workerGroundBakeAhead();
     })
     .catch(() => {
       // The caller abort is the deliberate restart suspension. A timeout from
@@ -8134,7 +8146,7 @@ addEventListener("pointermove", event => { if (event.buttons) handDragAt = perfo
 // turn's complete picture: the turn is acknowledged, and the next asked for,
 // after it. One picture does when the turn is light, and where another moving
 // picture would cost a third of a turn: on a canvas, without a graphics
-// processor. The other pages that watch a world draw on what `render` leaves.
+// processor. Three Fronts adds its own panel to the complete picture (`finishTurnPicture`).
 // A turn too heavy for two pictures takes three: what stands beside the map (its
 // minimap, the side panel, the victory tracker) has one of its own, and the
 // standings and all else are the complete one.
@@ -8143,7 +8155,7 @@ const TURN_FITS_TWO_MS = 22; // past this, two pictures are longer than two refr
 let mapFirst = false, panelsOwed = null, sidesOwed = false, sidesDrawn = false, trackerIsDrawn = false, turnCost = 0;
 function turnTakesTwoPictures() {
   return turnCost > TURN_FITS_MS && turnCost > 3 * drawCost &&
-    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch");
+    (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts");
 }
 function completeTurn() {
   const st = panelsOwed, began = performance.now(), sides = sidesOwed && st === state;
@@ -8180,11 +8192,13 @@ function completeTurn() {
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
+    // The ground it changes is painted beside the page: the globe goes on with the
+    // turn before until that is there, and `st` is the next one to be drawn again.
+    if (typeof workerGroundBakeHold === "function" && workerGroundBakeHold(st)) return;
     mapFirst = turnTakesTwoPictures();
-    try { render(st); } finally { mapFirst = false; }
+    try { render(st); } finally { mapFirst = false; if (typeof workerGroundBakeDropReady === "function") workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
-    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -9014,8 +9028,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  if (typeof workerGroundBakeHold === "function" &&
-      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
@@ -9284,7 +9296,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         <strong class="winner-title">No side wins</strong>
         <span class="winner-verdict">Turn limit reached</span>
         <span class="winner-meta">Turn ${reportedTurn(st)} · Both sides survive</span>
-        ${SPEC ? watchedResultHold() : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+        ${SPEC ? watchedResultCount() + watchedResultMenu(st) : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
           title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
         ${finaleCountdownChoiceMarkup()}`}
       </div>`;
@@ -9326,15 +9338,11 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
       // One more turn plays to the last civilization, so a result that
       // already left only one has no further turn to offer.
       const oneMoreTurn = st.last_civ_standing === null || st.last_civ_standing === undefined
-        ? `<button class="winner-again winner-playon" id="play-on-one-more-turn"
-            onclick="playOnPastVictory('last_civ_standing', false)"
-            title="Keep this world playing until only one civilization remains.">One more turn<small>(continue playing)</small></button>${alwaysPlayOnMarkup()}`
-        : ``;
-      // Pause stands with the count, over the table: watchedResultHold(), app_standings.js. Under it
-      // (operator 2026-12-23): "charts, then one more turn can remain at the bottom below the table".
+        ? oneMoreTurnMarkup(st) : ``;
+      // A watched result's answers are one row under its table: watchedResultMenu(), app_standings.js.
       const winnerActions = SPEC
-        ? `${gameStatsButton(st)}${oneMoreTurn}`
-        : `<button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
+        ? watchedResultMenu(st, `${oneMoreTurn}${gameStatsButton(st)}`)
+        : `<span class="winner-actions"><button class="primary winner-again" onclick="startNewSimulation()" id="finale-restart"
             title="Starts a new game when the count reaches zero. Any click or key press stops the countdown.">Start another game</button>
           <button class="winner-again winner-playon" id="play-on-look-around"
             onclick="playOnPastVictory('until_next_victory', true)"
@@ -9344,10 +9352,10 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
             title="Keep playing this world without a turn limit. The exact result shown here will not repeat; the next distinct victory ends the game.">Continue to the next Victory type</button>
           <button class="winner-again winner-playon" id="play-on-indefinite"
             onclick="playOnPastVictory('indefinite', false)"
-            title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}`;
-      // A watched result is two lines (turn and time; player and civ, star, how), then the count with its
-      // Pause, then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
-      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultHold()
+            title="Keep playing this world without a turn limit and ignore every later victory.">To infinity and beyond</button>${gameStatsButton(st)}</span>`;
+      // A watched result is two lines (turn and time; how, which civ, played by whom), then the count,
+      // then the final standings: watchedResultHeadline() and its neighbours, app_standings.js.
+      const headline = SPEC ? watchedResultHeadline(st, winnerIds, verdict) + watchedResultCount()
         : `<span class="winner-kicker">${kicker}</span>
         <span class="winner-mark" aria-hidden="true">✦</span>
         <strong class="winner-title">${winnerName}${!winnerIds.includes(0) ? " wins" : ""}</strong>
@@ -9356,7 +9364,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
         ${headline}
         ${SPEC ? finalStandingsMarkup(st, winnerIds) : `<span class="winner-meta">Turn ${reportedTurn(st)}</span>`}
         ${reignSummary(st)}
-        ${winnerActions && `<span class="winner-actions${SPEC ? " winner-actions-sim" : ""}">${winnerActions}</span>`}
+        ${winnerActions}
         ${SPEC ? "" : finaleCountdownChoiceMarkup()}
       </div>`;
       settleResultActions();
@@ -9506,11 +9514,15 @@ function syncHexUnit() {
     HEX_UNIT_X[i] = Math.cos(a); HEX_UNIT_Y[i] = Math.sin(a) * YS;
   }
 }
-function appendHexPath(x, y, s) {
+// `open` leaves the hex for the fill to close, which it does by itself, as a
+// clip does. Chrome takes longer over each `closePath` the more shapes the path
+// has: a thousand closed hexes in one path took 2.5 ms to say, and 0.02 open
+// (2026-12-24). A stroke needs them closed.
+function appendHexPath(x, y, s, open = false) {
   if (hexUnitRot !== cam.rot || hexUnitYS !== YS) syncHexUnit();
   cx.moveTo(x + s * HEX_UNIT_X[0], y + s * HEX_UNIT_Y[0]);
   for (let i = 1; i < 6; i++) cx.lineTo(x + s * HEX_UNIT_X[i], y + s * HEX_UNIT_Y[i]);
-  cx.closePath();
+  if (!open) cx.closePath();
 }
 function hexPath(x, y, s) {
   s = s || S;
@@ -9778,7 +9790,7 @@ function drawHiddenMapParchment(layer) {
   // a zoomed-out veiled frame wants four and a half thousand of them.
   cx.beginPath();
   if (layer.solid) cx.rect(minX, minY, maxX - minX, maxY - minY);
-  else for (const cell of layer.cells) appendHexPath(cell.x, cell.y, S + 1.15);
+  else for (const cell of layer.cells) appendHexPath(cell.x, cell.y, S + 1.15, true);
   cx.fillStyle = PARCH; cx.fill();
   const age = cx.createLinearGradient(minX, minY, maxX, maxY);
   age.addColorStop(0, "rgba(245,231,191,.20)");
@@ -14909,7 +14921,7 @@ function strategicUnitGlyphSeat(x, y, r, style = null) {
 // A circle is at its widest across the middle and never binds; a Trade flag is
 // narrowing toward its point there, so a plundered Trader's bar tightens into
 // the shape instead of hanging out over the tile.
-function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
+function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefined) {
   if (!Number.isFinite(hp)) return;
   const health = Math.max(0, Math.min(100, Math.round(hp)));
   if (!(r > 0) || health >= 100) return;
@@ -14929,7 +14941,7 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+  if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
     cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
     cx.lineWidth = Math.max(.65, bh * .14);
@@ -17711,7 +17723,8 @@ function planetPath(context, points) {
 // between two cells, especially once the limb crushes one of them to a sliver.
 // Ground paint overlaps by one physical pixel; hit testing, borders and the
 // optional grid continue to use the exact topology above.
-function appendPlanetPaintPath(context, cell, bleed = 0.8) {
+// `open`: as in `appendHexPath`.
+function appendPlanetPaintPath(context, cell, bleed = 0.8, open = false) {
   const {points, center} = cell;
   for (let index = 0; index < points.length; index++) {
     const point = points[index];
@@ -17721,7 +17734,7 @@ function appendPlanetPaintPath(context, cell, bleed = 0.8) {
     const y = point.y + dy / distance * bleed;
     index ? context.lineTo(x, y) : context.moveTo(x, y);
   }
-  context.closePath();
+  if (!open) context.closePath();
 }
 function planetPaintPath(context, cell, bleed = 0.8) {
   context.beginPath();
@@ -23066,7 +23079,7 @@ function drawPlanetGroundWash(cells, empire) {
   for (const [owner, list] of byOwner) {
     const cs = ownerIsCityState(owner);
     cx.globalAlpha = TERRITORY_TINT_SCALE * (empire ? (cs ? .055 : .45) : cs ? MAP_CIV_HIERARCHY.planetWashCityState : MAP_CIV_HIERARCHY.planetWashMajorStrategic);
-    cx.fillStyle = pcol(owner); cx.beginPath(); for (const cell of list) appendPlanetPaintPath(cx, cell, .22); cx.fill();
+    cx.fillStyle = pcol(owner); cx.beginPath(); for (const cell of list) appendPlanetPaintPath(cx, cell, .22, true); cx.fill();
   }
   cx.globalAlpha = 1;
 }
@@ -23277,7 +23290,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * foot, by + ny * foot);
       cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23290,7 +23302,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * depth, by + ny * depth);
       cx.lineTo(ax + nx * depth, ay + ny * depth);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23300,7 +23311,6 @@ function drawCliffEscarpments(groups) {
       cx.moveTo(ax, ay); cx.lineTo(bx, by);
       cx.lineTo(bx + nx * depth * .38, by + ny * depth * .38);
       cx.lineTo(ax + nx * depth * .38, ay + ny * depth * .38);
-      cx.closePath();
     }
     cx.fill();
 
@@ -23311,7 +23321,6 @@ function drawCliffEscarpments(groups) {
       cx.lineTo(bx + nx * depth * .56, by + ny * depth * .56);
       cx.lineTo(bx + nx * foot, by + ny * foot);
       cx.lineTo(ax + nx * foot, ay + ny * foot);
-      cx.closePath();
     }
     cx.fill();
 
@@ -25578,7 +25587,7 @@ function drawPlanetMap() {
     const isCapital = Boolean(city.is_capital);
     const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
     if (onMark) planetGpuOverlayPause(true);
-    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
+    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
                                        pcol2(city.owner), isCapital);
@@ -25653,7 +25662,7 @@ function drawPlanetMap() {
     // with all of its stack; so is a stack whose health bars carry figures.
     const seat = walking ?? cell.center;
     const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
-      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76, DPR)
       : planetGpuOverlayOnInk(ux, uy, r + outline)));
     const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
@@ -25666,7 +25675,7 @@ function drawPlanetMap() {
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
-      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
+      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style, DPR);
     if (unitAlpha !== 1 || doClip) cx.restore();
     if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
@@ -26150,6 +26159,7 @@ function drawFlatGround(now0) {
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26168,35 +26178,9 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (t.feature === "volcano") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      drawFeatureEffects(t, x, y);
-      continue;
-    }
-    if (t.terrain === "mountain") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      continue;
-    }
-    const hillSeated = hillSeatsLow(t, k, cityTiles);
-    if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
-      drawFlatStrategicTerrainMark(t, x, y, hillSeated);
-    if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
-      drawFlatStrategicFloodplains(t, x, y);
-    drawFeatureEffects(t, x, y);
-    if (t.improvement === "barbarian_camp" || campSet.has(k)) {
-      drawBarbarianCamp(x, y);
-    } else if (t.improvement) {
-      drawImprovement(t, x, y);
-    }
-    // Resources are terrain information. Their low tile seat is painted here
-    // beneath districts, cities, and the resource-aware top-layer unit token.
-    if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
-    // Built ground takes the upper three quarters; its hill keeps the quarter
-    // below, seated by the terrain pass above.
-    const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
-    if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
-    if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
+    if (!marks?.stamp(t, k, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
+  marks?.made();
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
   // geometry and controls alone. Empire goes first because Settler's site
@@ -26208,6 +26192,38 @@ function drawFlatGround(now0) {
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
   return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// All that stands on one tile of a flat map and keeps still. It is painted here, or on
+// a sheet for `flatMarkStamper`: whatever else it comes to read belongs in that key.
+function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
+  if (t.feature === "volcano") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    drawFeatureEffects(t, x, y);
+    return;
+  }
+  if (t.terrain === "mountain") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    return;
+  }
+  const hillSeated = hillSeatsLow(t, k, cityTiles);
+  if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
+    drawFlatStrategicTerrainMark(t, x, y, hillSeated);
+  if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
+    drawFlatStrategicFloodplains(t, x, y);
+  drawFeatureEffects(t, x, y);
+  if (t.improvement === "barbarian_camp" || campSet.has(k)) {
+    drawBarbarianCamp(x, y);
+  } else if (t.improvement) {
+    drawImprovement(t, x, y);
+  }
+  // Resources are terrain information. Their low tile seat is painted here
+  // beneath districts, cities, and the resource-aware top-layer unit token.
+  if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
+  // Built ground takes the upper three quarters; its hill keeps the quarter
+  // below, seated by the terrain pass above.
+  const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
+  if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
+  if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
@@ -27125,7 +27141,7 @@ function drawPlanetMini() {
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
     if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                                  cityState ? "#0b0e13" : "#f8edca", cityState,
-                                 Boolean(city.is_capital)))
+                                 Boolean(city.is_capital), true, DPR))
       drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                    cityState ? "#0b0e13" : "#f8edca", cityState,
                    Boolean(city.is_capital));
@@ -27265,10 +27281,10 @@ function miniHexPath(x, y, size) {
   mx2.beginPath();
   appendMiniHexPath(x, y, size);
 }
-function appendMiniHexPath(x, y, size) {
+function appendMiniHexPath(x, y, size, open = false) {
   mx2.moveTo(x + size * MINI_HEX_COS[0], y + size * MINI_HEX_SIN[0]);
   for (let i = 1; i < 6; i++) mx2.lineTo(x + size * MINI_HEX_COS[i], y + size * MINI_HEX_SIN[i]);
-  mx2.closePath();
+  if (!open) mx2.closePath();
 }
 function miniHexCorner(x, y, size, cornerIndex) {
   return [x + size * MINI_HEX_COS[cornerIndex], y + size * MINI_HEX_SIN[cornerIndex]];
@@ -27366,7 +27382,7 @@ function drawMini() {
     // silhouette inside it so the minimap shares the map's settlement grammar.
     if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
                                  cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                                 cityState, Boolean(c.is_capital), false))
+                                 cityState, Boolean(c.is_capital), false, DPR))
       drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
                    cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
                    cityState, Boolean(c.is_capital), false);
@@ -28381,7 +28397,7 @@ function playerEloTitle(player) {
   if (elo === null) return "No Elo rating: nothing has rated the player in this seat";
   const spread = Number(player.ai_elo_sd);
   const tables = Number(player.ai_elo_tables);
-  return `${player.ai_username || "This player"}: Elo ${Math.round(elo)}` +
+  return `${player.ai_username ? seatPlayerName(player) : "This player"}: Elo ${Math.round(elo)}` +
     `${Number.isFinite(spread) && spread > 0 ? ` ± ${Math.round(spread)}` : ""}` +
     `${Number.isFinite(tables) && tables > 0 ? ` over ${tables} rated tables` : ""}` +
     `${player.ai_elo_provisional ? " (provisional)" : ""}` +
@@ -28720,19 +28736,19 @@ function drawPlayerHud() {
       // A seat somebody is playing is a player of its own: this game
       // registered a new one for it rather than lending it an agent's name,
       // so the row says who you are and what you are defending.
-      const playerName = p.player_username || p.ai_username || p.ai_name || "AI player";
+      const playerName = seatPlayerName(p);
       // A Civ AI Agent brings its published rating to the seat and nothing
       // rates a person, so the tooltip says who is here and, for an agent,
       // what it is rated and what that was worth when the table sat down.
       const isPerson = Boolean(p.player_username);
       const playerEloDelta = signedEloDelta(playerHudEloDeltaValue(p));
       const leagueTitle = isPerson
-        ? `You · ${p.player_username} · this game rates nobody`
+        ? `You · ${playerName} · this game rates nobody`
         : p.ai_username
-        ? `${p.ai_username} (${p.ai_strat_label || p.ai_username})` +
+        ? `${playerName} · ${p.ai_strat_label || p.ai_username}` +
           `${playerHudEloValue(p) === null ? "" : ` · Elo ${playerEloLabel(p)}`}` +
           `${startPct === null ? "" : ` · ${startPct}% to win this table when it sat down`}`
-        : `${p.ai_name || "AI player"}` +
+        : `${playerName}` +
           ` · ${strategy ? `${titleCase(strategy)} active strategy` : "no active strategy"}`;
       const stateClass = `${atWar ? "at-war" : ""} ${p.alive ? "" : "dead"}`;
       const stats = statsByPlayer.get(p.id);
@@ -28783,7 +28799,7 @@ function drawPlayerHud() {
               `title="${escapeAttr(watchTitle)}" aria-label="Watch as ${escapeAttr(p.civ)}">Watch as</button>`;
           case "player":
             return `<button class="diplomacy-identity" data-hud-col="player" ${dossierAttrs}>` +
-              `<span class="diplomacy-identity-field" title="${leagueTitle}"><span class="diplomacy-player">${playerName}</span></span></button>`;
+              `<span class="diplomacy-identity-field" title="${leagueTitle}">${seatPlayerLines(playerName)}</span></button>`;
           case "elo":
             return `<button class="diplomacy-identity${leads("elo")}" data-hud-col="elo" ${dossierAttrs}>` +
               `<span class="diplomacy-identity-field diplomacy-elo" title="${escapeAttr(playerEloTitle(p))}">` +
@@ -29515,17 +29531,17 @@ function civDossier(p, rank, relation) {
               ? `. This position is worth ${dossierStanding > 0 ? "+" : ""}${dossierStanding} Elo against the living field`
               : ""));
   const leagueRows = isPerson
-    ? row("Player", `${p.player_username} (you)`,
+    ? row("Player", `${seatPlayerName(p)} (you)`,
         "A handle for this game only: nothing is being rated, so it goes no further") +
       oddsRows
     : p.ai_username
-    ? row("Agent", `${p.ai_username} (${p.ai_strat_label || p.ai_username})`,
+    ? row("Agent", `${seatPlayerName(p)} · ${p.ai_strat_label || p.ai_username}`,
         "Which built-in agent is playing this civilization") +
       (playerHudEloValue(p) === null ? ""
         : row("Elo", playerEloLabel(p), escapeAttr(playerEloTitle(p)))) +
       oddsRows
     : p.ai_name
-    ? row("AI player", p.ai_name,
+    ? row("AI player", seatPlayerName(p),
         strategy ? `Generated from this AI's ${titleCase(strategy)} strategy` : "Generated for this AI seat") +
       oddsRows
     : "";
@@ -30575,6 +30591,12 @@ function empireGovernment() {
   // silently dropped; the engine, not this layout, is the authority.
   for (const policy of held) frames.push({kind: policySlotOf(policy), policy});
   const unslot = new Map(legalFor("unslot_policy").map(a => [a.policy, a]));
+  // Between civics the engine sells the change; one payment opens the deck
+  // for the rest of the turn.
+  const deckPrice = Math.round(me.policy_change_cost || 0);
+  const deckNote = deckPrice
+    ? ` · changing cards costs ${deckPrice} Gold, free when a civic is finished` : "";
+  const priced = label => deckPrice ? `${label} · ${deckPrice} Gold` : label;
   // What each slotted card is worth this turn, and the deck together.
   const ledger = currentPolicyLedger();
   const worthOf = new Map(((ledger && ledger.cards) || []).map(card => [card.policy, card.worth]));
@@ -30591,7 +30613,7 @@ function empireGovernment() {
       cls: `filled empire-slot-${frame.kind}`,
       note: (spec.note || "") + (ledger
         ? `<div class="policy-worth">Worth now ${worth || `<span class="pw none">nothing measurable</span>`}</div>` : ""),
-      actions: drop ? [empireAct(drop, "✕ Remove")] : [],
+      actions: drop ? [empireAct(drop, priced("✕ Remove"))] : [],
     });
   });
 
@@ -30600,14 +30622,14 @@ function empireGovernment() {
     return empireCard({
       title: titleCase(a.policy), kind: `${policySlotOf(a.policy)} card`,
       cls: `empire-slot-${policySlotOf(a.policy)}`, note: spec.note || "",
-      actions: [empireAct(a, "Slot it", "primary")],
+      actions: [empireAct(a, priced("Slot it"), "primary")],
     });
   });
 
   return empireGroup("Government", current, empireGrid(govs, "No other government is unlocked yet.")) +
     empireGroup("Policy slots", `${emptyPolicySlots()} empty of ${frames.length}` +
         (ledger && (me.policies || []).length
-          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : ""),
+          ? ` · net effect ${ledger.anarchy ? "suspended in Anarchy" : policyWorthHtml(ledger.net) || "nothing measurable"}` : "") + deckNote,
       empireGrid(frameCards, "This government provides no policy slots.")) +
     empireGroup("Cards in hand", `${slottable.length} available`,
       empireGrid(slottable, "Every unlocked card is already slotted."));
@@ -32533,7 +32555,7 @@ const SITE_AGENT_STORY = "CIVVIS's own rule-based agent, written in Rust and run
 // the table dealt it none.
 function siteAgentName(p) {
   return p?.ai_username
-    ? `${reasonEscape(p.ai_username)}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
+    ? `${reasonEscape(seatPlayerName(p))}${p.ai_strat_label ? ` · ${reasonEscape(p.ai_strat_label)}` : ""}`
     : "CIVVIS Advanced AI";
 }
 const LIVE_SEAT_STORY = "CIVVIS's rule-based agent gives every order for this seat inside a real game of Civilization VI";
@@ -32586,10 +32608,13 @@ function forceChipsHtml(forces) {
 // its mind.
 function liveSeatPlanHtml() {
   // The mirror names both: the lane our seat plays and the level of the rest.
-  const named = mine => (state.players || []).find(p => !p.is_minor && p.ai_username && (p.id === state.player) === mine);
+  const named = (mine, other) => {
+    const seat = (state.players || []).find(p => !p.is_minor && p.ai_username && (p.id === state.player) === mine);
+    return reasonEscape(seat ? seatPlayerName(seat) : other);
+  };
   return `<div class="strategy-plan">` +
-    strategyRow("Agent", reasonEscape(named(true)?.ai_username || "CIVVIS Advanced AI"), LIVE_SEAT_STORY) +
-    strategyRow("Rivals", reasonEscape(named(false)?.ai_username || "AI Firaxis"), "Every other civilization is played by Civilization VI's own AI") +
+    strategyRow("Agent", named(true, "CIVVIS Advanced AI"), LIVE_SEAT_STORY) +
+    strategyRow("Rivals", named(false, "Firaxis"), "Every other civilization is played by Civilization VI's own AI") +
     `</div>` +
     `<div class="dossier-note">This page mirrors the live game. The agent's plan and ` +
     `reasoning stay with the game and are not shown here.</div>`;
@@ -32677,7 +32702,7 @@ function tacticsSideHtml(p, picked) {
     ? `${titleCase(study.research)}${cost > 0
         ? ` · ${Math.min(100, Math.round(100 * (study.researchProgress || 0) / cost))}%` : ""}`
     : "";
-  const controller = p.player_username || p.player_name || p.ai_username || p.ai_name || "";
+  const controller = p.player_username || p.ai_username || p.ai_name ? seatPlayerName(p) : p.player_name || "";
   return `<div class="tactics-side${picked ? " tactics-side-picked" : ""}" style="--civ:${pcol(p.id)}">` +
     `<div class="tactics-side-head"><span class="tactics-side-civ">${reasonEscape(p.civ)}</span>` +
     (controller ? `<span class="tactics-side-controller" title="${
@@ -33010,13 +33035,36 @@ function absorbReasoning(st) {
   // an already-absorbed delta must not be appended a second time.
   if (delta.cursor <= reasoningLog.cursor && !delta.reset) return;
   if (delta.reset) reasoningLog.thoughts = [];
+  // A turn asked for before the panel's own read came back begins where that did.
+  const held = delta.reset ? -1 : reasoningLog.cursor;
   reasoningLog.cursor = delta.cursor;
   reasoningLog.dropped = delta.dropped || 0;
   reasoningLog.truncatedTurns = delta.truncated_turns || 0;
-  for (const thought of delta.thoughts) reasoningLog.thoughts.push(thought);
+  for (const thought of delta.thoughts) if (!(thought.id <= held)) reasoningLog.thoughts.push(thought);
   if (reasoningLog.thoughts.length > REASON_KEEP) {
     reasoningLog.thoughts.splice(0, reasoningLog.thoughts.length - REASON_KEEP);
   }
+}
+
+// Nobody reads the reasoning while its panel is folded, and then no turn brings
+// it (`paintedQuery`). The engine holds as many thoughts as this page would
+// (`REASON_KEEP`), so nothing is lost: an opened panel asks for what was
+// recorded since, at once, for a paused or a finished game plays no turn that
+// would bring it.
+let reasoningAwaited = null;
+function reasoningIsRead() {
+  return Boolean(document.getElementById("strategysec")?.open);
+}
+function readReasoning() {
+  if (!SPEC || !state) return;
+  const asked = reasoningAwaited = fetchJSON(`/reasoning?think=${reasoningLog.cursor}`).then(answer => {
+    if (asked !== reasoningAwaited) return;
+    reasoningAwaited = null;
+    if (state && answer.seed === state.seed && (answer.view_player ?? null) === (state.view_player ?? null)) absorbReasoning(answer);
+    drawReasoning();
+  }).catch(() => {
+    if (asked === reasoningAwaited) { reasoningAwaited = null; drawReasoning(); }   // the next turn brings it
+  });
 }
 
 // ------------------------------------------------ the three logs' civ filter
@@ -33217,11 +33265,11 @@ function drawReasoning() {
   }
   const last = thoughts.length ? thoughts[thoughts.length - 1] : null;
   const signature = `${newest ? newest.id : 0}|${last ? last.id : 0}|${player}|${civ ? civ.civ : (state?.spectate ? 1 : 0)}|` +
-    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}`;
+    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}|${reasoningAwaited && !reasoningLog.thoughts.length ? 1 : 0}`;
   if (el._sig === signature) return;
   el._sig = signature;
   if (!thoughts.length) {
-    el.innerHTML = `<div class="empty-state">${civ
+    el.innerHTML = `<div class="empty-state">${reasoningAwaited && !reasoningLog.thoughts.length ? "Reading the decision factors…" : civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
       : (state?.spectate
         ? "No civilization has published a strategy yet."
@@ -34453,7 +34501,7 @@ const TREE_ABILITY_TEXT = {
   harvest_stone: "Harvest stone", harvest_sea_resources: "Harvest sea resources",
   harvest_farm_resources: "Harvest farm resources",
   harvest_pasture_camp_resources: "Harvest pasture & camp resources",
-  research_agreements: "Research agreements", urban_defenses: "Urban defenses",
+  urban_defenses: "Urban defenses",
   open_borders: "Open borders", national_parks: "National parks",
   corps_fleets: "Corps & fleets", armies_armadas: "Armies & armadas",
   flanking_support: "Flanking & support", airport_transfer: "Air transfers",
@@ -39332,7 +39380,9 @@ if (new URL(location.href).searchParams.get("setup") === "1") {
 // than assuming that every panel is a 60 Hz one.
 let lastIdleDraw = 0, lastMiniDraw = 0, drawCost = 8, drawCosts = 0, gpuNeedsSettledPaint = false;
 // What a moving picture costs: 8 ms is a guess, and the first one timed takes its place.
-function noteDrawCost(ms) { drawCost += (ms - drawCost) * Math.max(.15, 1 / ++drawCosts); }
+// Now and then one paints ground or marks anew and costs ten times the usual: none counts
+// for more than twice what is known, or turns would be drawn in one lump for a while.
+function noteDrawCost(ms) { drawCost += (Math.min(ms, drawCosts ? 2 * drawCost + 1 : ms) - drawCost) * Math.max(.15, 1 / ++drawCosts); }
 // The corner chart redraws the whole world, so following the turning globe at
 // the map's own frame rate cost a tenth of the page's time for a picture that
 // drifts a fraction of a degree between frames. It follows on its own cadence

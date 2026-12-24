@@ -1395,7 +1395,7 @@ pub(super) fn revise_policy_deck_with_bonus(
     force_review: bool,
     card_bonus: &dyn Fn(&Game) -> Option<(Name, f64)>,
 ) {
-    if g.host_policy_change_blocked(pid) {
+    if g.policy_deck_closed(pid) {
         return;
     }
     let force_review = force_review || g.host_policy_change_window(pid) == Some(true);

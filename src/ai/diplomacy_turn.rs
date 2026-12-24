@@ -178,9 +178,7 @@ impl BasicAi {
                             // room; later on it can safely give this promise.
                             "no_settling" => g.player_city_ids(pid).len() >= 3,
                             "no_city_state_attack" => !g.players.iter().any(|city_state| {
-                                city_state.is_minor
-                                    && !city_state.is_barbarian
-                                    && g.is_at_war(pid, city_state.id)
+                                city_state.is_city_state() && g.is_at_war(pid, city_state.id)
                             }),
                             "no_conversion" | "no_spying" => true,
                             _ => false,
@@ -393,32 +391,32 @@ impl BasicAi {
                     && !g.is_at_war(pid, *other)
                     && g.players[pid].grievances.get(other).copied().unwrap_or(0.0) < 50.0
             }) {
-                let alliance = if g.are_friends(pid, partner)
-                    && g.can_ally(pid, partner)
-                    && g.alliance_with(pid, partner).is_none()
-                {
-                    let kinds = ["economic", "cultural", "military", "religious", "research"];
-                    kinds
-                        .into_iter()
-                        .cycle()
-                        .skip(pid % kinds.len())
-                        .take(kinds.len())
-                        .find(|kind| {
-                            (*kind != "research" || g.can_ally_in_research(pid, partner))
-                                && !g.players[pid].alliances.values().any(|alliance| {
+                let alliance =
+                    if g.are_friends(pid, partner)
+                        && g.can_ally(pid, partner)
+                        && g.alliance_with(pid, partner).is_none()
+                    {
+                        let kinds = ["economic", "cultural", "military", "religious", "research"];
+                        kinds
+                            .into_iter()
+                            .cycle()
+                            .skip(pid % kinds.len())
+                            .take(kinds.len())
+                            .find(|kind| {
+                                !g.players[pid].alliances.values().any(|alliance| {
                                     alliance.ends > g.turn && alliance.kind == *kind
-                                })
-                                && !g.alliance_kind_taken(pid, partner, kind)
-                        })
-                        .map(str::to_string)
-                } else {
-                    None
-                };
+                                }) && !g.alliance_kind_taken(pid, partner, kind)
+                            })
+                            .map(str::to_string)
+                    } else {
+                        None
+                    };
                 let _ = g.apply(
                     pid,
                     &Action::ProposeDeal {
                         player: partner,
                         give_gold: 0.0,
+                        give_gpt: 0.0,
                         request_gold: 0.0,
                         // `no_free_passage`: passage is sold, not bundled.
                         open_borders: g.players[pid]
@@ -466,20 +464,13 @@ impl BasicAi {
                 })
                 .unwrap();
             if my_power > self.w.war_ratio * g.military_power(weakest) + self.w.war_margin {
-                let formal = g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn && *until <= g.turn + 25);
+                let formal = g.formal_war_open(pid, weakest);
                 let action = if formal {
                     Action::DeclareWarWithCasusBelli {
                         player: weakest,
                         casus_belli: "formal_war".to_string(),
                     }
-                } else if !g.players[pid]
-                    .denounced_until
-                    .get(&weakest)
-                    .is_some_and(|until| *until > g.turn)
-                {
+                } else if !g.denounced_active(pid, weakest) {
                     Action::Denounce { player: weakest }
                 } else {
                     return;
@@ -515,7 +506,7 @@ impl BasicAi {
         let best = g
             .players
             .iter()
-            .filter(|minor| minor.is_minor && !minor.is_barbarian && minor.alive)
+            .filter(|minor| minor.is_city_state() && minor.alive)
             .filter_map(|minor| {
                 let cost = g.levy_cost(pid, minor.id)?;
                 if cost > spendable + f64::EPSILON {

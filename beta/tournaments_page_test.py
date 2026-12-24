@@ -14,7 +14,6 @@ import copy
 import io
 import json
 import math
-import os
 import pathlib
 import re
 import shutil
@@ -22,13 +21,13 @@ import subprocess
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import elo_page
 import home_rankings
+import page_slot
 import research_page
 import tournaments_page
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 BETA = pathlib.Path(__file__).resolve().parent
 ROOT = BETA.parent
@@ -601,7 +600,7 @@ class TournamentsPage(unittest.TestCase):
         # run summary says who sat at it and who won (`by_player`, tools/civ6_t13.py).
         spec = {"name": "Mods", "conditions": "c", "start": "civvis-t13-", "prefix": "civvis-t13-",
                 "indefinite": True, "by_player": True, "match": {"difficulty": "DIFFICULTY_PRINCE"}}
-        prince = {"difficulty": "DIFFICULTY_PRINCE"}
+        prince = {"difficulty": "DIFFICULTY_PRINCE", "utc": "2026-12-08T04:30:00Z"}
         rows = [run("civvis-t13-20261208T010000Z", "win", "CIVILIZATION_GAUL+CIVILIZATION_KOREA", 1, **prince),
                 run("civvis-t13-20261208T020000Z", "rival_victory", "CIVILIZATION_ROME+CIVILIZATION_MALI", 2, **prince),
                 run("civvis-t13-20261208T030000Z", "defeat", "CIVILIZATION_ROME+CIVILIZATION_MALI", 3, **prince),
@@ -624,11 +623,11 @@ class TournamentsPage(unittest.TestCase):
         self.assertEqual(view["players"]["games"], 3, "a table that never finished is not counted")
         self.assertEqual([(p["name"], p["kind"], p["wins"], p["games"], p["seats"], p["share"])
                           for p in view["players"]["players"]], [
-            ("Real Strategy", "ai", 2, 2, 8, 25.0),
-            ("TouristTrap", "civvis", 1, 1, 1, 100.0),
-            ("Firaxis AI", "ai", 0, 1, 4, 0.0),
-            ("HolyRoller", "civvis", 0, 3, 3, 0.0),
-            ("SiegeTheDay", "civvis", 0, 2, 2, 0.0),
+            ("Lv 4 (Prince) Real Strategy", "ai", 2, 2, 8, 25.0),
+            ("Lv 4 (Prince) CIVVIS TouristTrap 26-12-8", "civvis", 1, 1, 1, 100.0),
+            ("Lv 4 (Prince) CIVVIS HolyRoller 26-12-8", "civvis", 0, 3, 3, 0.0),
+            ("Lv 4 (Prince) CIVVIS SiegeTheDay 26-12-8", "civvis", 0, 2, 2, 0.0),
+            ("Lv 4 (Prince) Firaxis", "ai", 0, 1, 4, 0.0),
         ])
         self.assertEqual(len(asked), 1, "every table's players are read in one pass")
         # A summary that does not say leaves its table out; a definition that does
@@ -1434,7 +1433,6 @@ class Drawn(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-tournaments-"))
-        cls.profile = fresh_profile("civvis-tournaments-profile-")
         cls.chrome = None
         # A series of each kind the page draws a row for. The benchmark, in
         # the left-hand column: indefinite, with more games than its row
@@ -1480,7 +1478,7 @@ class Drawn(unittest.TestCase):
         }
         page = cls.stage / "index.html"
         filled_page = elo_page.fill(tournaments_page.fill(PAGE, record), elo_record())
-        filled_page = home_rankings.fill(filled_page, bench_slot, home_rankings.BENCHMARK_SLOT)
+        filled_page = page_slot.fill(home_rankings.BENCHMARK_SLOT, filled_page, bench_slot)
         page.write_text(filled_page, encoding="utf-8")
         cls.address = page.as_uri()
         # The row of tournaments, on a page of its own: five that have
@@ -1504,41 +1502,18 @@ class Drawn(unittest.TestCase):
         row = cls.stage / "row.html"
         row.write_text(elo_page.fill(tournaments_page.fill(PAGE, many), elo_record()), encoding="utf-8")
         cls.row_address = row.as_uri()
-        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1500,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("tournaments", "--disable-gpu", "--window-size=1500,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def rows(self, width: int, address: str | None = None) -> dict:
         """The page opened in a window `width` wide: its rows, by the name
@@ -1732,7 +1707,7 @@ class Drawn(unittest.TestCase):
           const record = box('tour-record'), elo = box('tour-elo');
           const pane = card.querySelector('.fair-elo-scroll'), block = card.querySelector('.fair-elo'), head = card.querySelector('.tour-elo-head');
           return {hidden: card.hidden, tables: card.querySelectorAll('table').length,
-            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent),
+            names: [...card.querySelectorAll('tbody tr')].map(row => row.children[1].firstChild.textContent.trim()),
             widths: [...card.querySelectorAll('tbody tr')].map(row => row.children.length),
             title: card.querySelector('[data-fair-title]').textContent, scale: card.querySelector('[data-fair-scale]').textContent,
             sorted: [...card.querySelectorAll('thead [aria-sort]')].map(h => h.dataset.fairCol),
@@ -1750,7 +1725,7 @@ class Drawn(unittest.TestCase):
         # on the Scale of Cheating, and a margin over 200 marked.
         self.assertEqual((drawn["title"], drawn["scale"], drawn["sorted"]),
                          ("ELO Leaderboard: Civ 6 no-cheat AI", "Firaxis play · Scale of Cheating: no stars", ["continents6_no_diplo"]))
-        self.assertEqual(drawn["names"][:3], ["HolyRoller", "MoonshotMaven", "Firaxis AI"])
+        self.assertEqual(drawn["names"][:3], ["Lv 4 (Prince) CIVVIS HolyRoller Religion", "Lv 4 (Prince) CIVVIS MoonshotMaven Science", "Lv 4 (Prince) Firaxis"])
         self.assertEqual(set(drawn["cheat"]), {"(none)"})
         self.assertEqual(drawn["unsure"], ["±240", "±240"])
         self.assertEqual(drawn["more"], [["Elo over time", "../elo-rankings/"]])

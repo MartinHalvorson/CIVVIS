@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import datetime
+import hashlib
 import subprocess
 import sys
 import tempfile
@@ -188,6 +189,59 @@ class UtcNowTest(unittest.TestCase):
         after = datetime.datetime.now(datetime.timezone.utc)
         self.assertLessEqual(before, now)
         self.assertLessEqual(now, after)
+
+
+class UtcStampTest(unittest.TestCase):
+    def test_an_epoch_moment_and_now_read_the_same_way(self) -> None:
+        self.assertEqual(_common.utc_stamp(0), "1970-01-01T00:00:00Z")
+        self.assertRegex(_common.utc_stamp(), r"^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$")
+
+
+class WriteJsonAtomicTest(unittest.TestCase):
+    def test_it_makes_the_folder_and_leaves_no_scratch_file(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "new" / "record.json"
+            _common.write_json_atomic(path, {"b": 1, "a": 2})
+            self.assertEqual(path.read_text(encoding="utf-8"), '{\n  "a": 2,\n  "b": 1\n}\n')
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+    def test_a_write_that_fails_keeps_the_old_file(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "record.json"
+            _common.write_json_atomic(path, {"kept": True})
+            with mock.patch.object(_common.os, "replace", side_effect=OSError), self.assertRaises(OSError):
+                _common.write_json_atomic(path, {"kept": False})
+            self.assertIn("true", path.read_text(encoding="utf-8"))
+            self.assertEqual(list(path.parent.iterdir()), [path])
+
+
+class Sha256FileTest(unittest.TestCase):
+    def test_a_file_longer_than_one_piece_is_hashed_whole(self) -> None:
+        payload = b"abc" * (1024 * 1024)
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "binary"
+            path.write_bytes(payload)
+            self.assertEqual(_common.sha256_file(path), hashlib.sha256(payload).hexdigest())
+
+
+class PullRequestFilesTest(unittest.TestCase):
+    def test_the_list_is_read_whole_and_no_list_is_not_an_empty_one(self) -> None:
+        with tempfile.TemporaryDirectory() as scratch:
+            listing = Path(scratch) / "changed"
+            listing.write_bytes(b"docs/a.md\0tools/b c.py\0")
+            self.assertEqual(_common.pull_request_files(str(listing)), {"docs/a.md", "tools/b c.py"})
+            with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": str(listing)}):
+                self.assertEqual(_common.pull_request_files(), {"docs/a.md", "tools/b c.py"})
+            listing.write_bytes(b"")
+            self.assertEqual(_common.pull_request_files(str(listing)), set())
+            self.assertIsNone(_common.pull_request_files(str(Path(scratch) / "absent")))
+        with mock.patch.dict("os.environ", {"CIVVIS_CHANGED_FILES": ""}):
+            self.assertIsNone(_common.pull_request_files())
+
+
+class StripRustCommentsTest(unittest.TestCase):
+    def test_line_and_block_comments_go_and_code_stays(self) -> None:
+        self.assertEqual(_common.strip_rust_comments("a /* x\ny */ b // c\nd"), "a  b \nd")
 
 
 if __name__ == "__main__":

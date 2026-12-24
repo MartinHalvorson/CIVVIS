@@ -97,7 +97,7 @@
       + "\n" + (r.cheat_note || CHEAT_STEPS[r.cheat] || (r.cheat + " steps of Civilization VI AI bonuses over Prince."));
     // The column the page opens ranked by: 6P Continents, Diplomatic victory off.
     const OPEN = "continents6_no_diplo";
-    const KINDS = { agent: "CIVVIS AI strategy", level: "Firaxis AI", mod: "AI mod", person: "Person",
+    const KINDS = { agent: "CIVVIS AI strategy", level: "Civilization VI’s own AI", mod: "AI mod", person: "Person",
       centaur: "Centaur: a person opens, a CIVVIS AI strategy closes the game out" };
     const ORDER = ["agent", "centaur", "person", "mod", "level"];
     const columns = board.columns.map((c) => c.key);
@@ -110,6 +110,11 @@
     const play = opening("firaxis") || !opening("self") ? "firaxis" : "self";
     const state = { play, fair: true, cheat: false, centaur: false, sort: opening(play) || columns[0] };
     const rated = (r, key) => ratedIn(state.play, r, key);
+    // A player in full: its level, its maker, its AI and, for CIVVIS, the
+    // version of it the play shown last rated (operator 2026-12-24: "Lv 8
+    // (Deity) CIVVIS HolyRoller 26-12-24").
+    const versionOf = (r) => (r.version || {})[state.play === "self" ? "self" : "elo"] || "";
+    const fullName = (r) => [r.player || r.name, versionOf(r)].filter(Boolean).join(" ");
     const best = (r) => Math.max(-Infinity, ...columns.map((key) => (rated(r, key) ? rated(r, key).elo : -Infinity)));
     // Whether a row is listed: a centaur by its own check, every other
     // player by its place on the Scale of Cheating.
@@ -118,7 +123,12 @@
     const handed = (r) => r.kind === "centaur"
       ? "\n" + (r.person || "") + " to turn " + (r.turn == null ? "?" : r.turn) + " (counted at Online speed), then " + (r.closer || "") : "";
     const interval = (x) => (x.margin ? " ±" + Math.round(x.margin) + " (95% interval " + Math.round(x.elo - x.margin) + "–" + Math.round(x.elo + x.margin) + ")" : "");
-    const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + ", so at least this" : x.bound === "upper" ? "; " + none + ", so at most this" : "");
+    // A player who never lost has no upper limit the games can show, and one
+    // who never won no lower one. The figure is the middle of what is likely,
+    // with its ±, and not itself a limit: until 2026-12-24 it was said to be
+    // ("so at least this" of ≥2135 ±399, four wins of four).
+    const HIGHER = ", so it could be far higher", LOWER = ", so it could be far lower";
+    const bounded = (x, never, none) => (x.bound === "lower" ? "; " + never + HIGHER : x.bound === "upper" ? "; " + none + LOWER : "");
     // In self-play every winner's figure is a floor in a fit where Prince,
     // which sets the scale, won no table (docs/ELO.md, "Bounds"). Its margin
     // is for setting it beside another such figure, so no interval is said.
@@ -128,27 +138,27 @@
       const x = rated(r, key);
       const fit = (columnOf(key).self || {}).fit;
       const at = fit && fit !== key ? " (read at the " + (FITS[fit] || fit) + " self-play fit, the nearest one played)" : "";
-      const who = r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
+      const who = fullName(r) + " · " + (SAYS[key] || key) + ", CIVVIS self-play";
       if (!x) return who + ": " + (r.kind === "agent" || r.kind === "level" ? "not rated there yet" : "plays no CIVVIS self-play");
       if (x.baseline) return who + ": the simulator’s stand-in for it, our agent with Prince’s handicap, held at 1000: the baseline every other figure is measured from" + at;
       if (x.stand) return who + ": " + figure(x) + interval(x) + "; the simulator’s stand-in for it, our agent with " + x.stand + "’s handicap" + at
         + bounded(x, "never beaten there", "no win there yet");
       return who + ": " + figure(x) + (floored(x) ? "" : interval(x)) + "; won " + count(x.wins) + " of " + count(x.games) + " self-play tables" + at
-        + bounded(x, floored(x) ? "Lv 4 Prince won none there" : "never beaten there", "no win there yet");
+        + bounded(x, floored(x) ? "Lv 4 (Prince) won none there" : "never beaten there", "no win there yet");
     };
     const said = (r, key) => {
       if (state.play === "self") return selfSaid(r, key);
       const x = rated(r, key);
       const where = SAYS[key] || key;
-      if (!x) return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": no official game leads to Lv 4 Prince yet";
-      if (x.baseline) return "Firaxis AI, Lv 4 Prince · " + where + ": the baseline, held at 1000. Our seats won "
+      if (!x) return fullName(r) + " · " + where + ": no official game leads to Lv 4 (Prince) yet";
+      if (x.baseline) return fullName(r) + " · " + where + ": the baseline, held at 1000. Our seats won "
         + count(x.wins) + " of " + count(x.games) + " official games against it in the last " + days + " days";
       const games = r.kind === "level" || r.kind === "mod"
         ? "our seats won " + count(x.wins) + " of " + count(x.games) + " official games against it"
         : x.cross
           ? "placed from " + count(x.wins) + " of " + count(x.games) + " official games in other setups against these rivals"
           : "won " + count(x.wins) + " of " + count(x.games) + " official games";
-      return r.name + (r.kind === "level" || r.kind === "mod" ? ", " + r.note : "") + " · " + where + ": " + figure(x)
+      return fullName(r) + " · " + where + ": " + figure(x)
         + interval(x) + "; " + games + " in the last " + days + " days" + bounded(x, "never beaten there", "no win there yet");
     };
     // A column's name, as its button says it: the games it counts.
@@ -163,7 +173,7 @@
       }
       return (SAYS[key] || "") + ": " + (column.rated
         ? count(column.rated) + " official games in the last " + days + " days. Rank by this column"
-        : column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 Prince yet: nothing here can be measured from it"
+        : column.games ? count(column.games) + " official games in the last " + days + " days, none against Lv 4 (Prince) yet: nothing here can be measured from it"
         : "no official game in the last " + days + " days");
     };
     const total = board.columns.reduce((sum, c) => sum + (c.rated || 0), 0);
@@ -173,7 +183,7 @@
     // 2026-12-22 it said "against the Firaxis AI alone", of 2,128 games with
     // some 800 against the mods.
     const modded = board.rows.some((r) => r.kind === "mod" && columns.some((key) => ratedIn("firaxis", r, key)));
-    const sub = () => "Lv 4 Prince is 1000 in every column. " + (state.play === "self"
+    const sub = () => "Lv 4 (Prince) is 1000 in every column. " + (state.play === "self"
       ? "Rated from " + count(tables) + " CIVVIS self-play tables in the simulator, where our agent with a level’s handicap stands in for the Firaxis AI. "
         + "Only the strategies Civilization VI can test are listed."
         + board.columns.filter((c) => c.self && c.self.fit && c.self.fit !== c.key)
@@ -213,9 +223,9 @@
       const shown = listed.flatMap((r) => columns.map((key) => rated(r, key)));
       return [
         ["±", "95% margin of error, white over " + UNSURE, shown.some((x) => x && !x.baseline && x.margin)],
-        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 Prince won no table there" : "unbeaten there") + ", so at least this",
+        ["≥", (shown.some((x) => x && floored(x)) ? "Lv 4 (Prince) won no table there" : "unbeaten there") + HIGHER,
           shown.some((x) => x && x.bound === "lower")],
-        ["≤", "no win there yet, so at most this", shown.some((x) => x && x.bound === "upper")],
+        ["≤", "no win there yet" + LOWER, shown.some((x) => x && x.bound === "upper")],
         ["↗", "placed from other kinds of game", state.play !== "self" && shown.some((x) => x && x.cross)],
         ["–", "not rated there", shown.some((x) => !x)],
         ["★", "one step of AI bonuses; the Firaxis AI has " + stars(4) + " at Deity", listed.some((r) => r.cheat > 0)],
@@ -267,20 +277,27 @@
         }
         row.append(rankCell);
         const name = make("td", "is-ident"), who = make("span", "fair-elo-name");
-        // A name may take two lines on a phone, broken between its words
+        // The level, a little fainter, then the player it is the level of.
+        const [, level, rest] = /^(Lv \d+ \([^)]*\)) (.*)$/.exec(r.player || "") || [null, "", r.name];
+        const ai = make("span", "fair-elo-ai");
+        if (level) who.append(make("span", "fair-elo-level", level), " ");
+        // A name may take more lines on a phone, broken between its words
         // (MoonshotMaven's are two) and never inside a version's date.
-        for (const part of String(r.name).split(/(\([^)]*\))|(?<=[a-z])(?=[A-Z])/)) {
+        for (const part of String(rest).split(/(\([^)]*\))|(?<=[a-z])(?=[A-Z])/)) {
           if (!part) continue;
-          if (who.firstChild && part[0] !== "(") who.append(make("wbr"));
-          who.append(part[0] === "(" ? make("span", "", part) : part);
+          if (ai.firstChild && part[0] !== "(") ai.append(make("wbr"));
+          ai.append(part[0] === "(" ? make("span", "", part) : part);
         }
+        if (versionOf(r)) ai.append(" ", make("span", "fair-elo-version", versionOf(r)));
+        who.append(ai);
         name.append(who);
-        if (r.note) {
-          const note = make("small", "", r.note);
+        if (r.note || r.cheat > 0) {
+          const note = make("small");
+          if (r.note) note.append(make("span", "fair-elo-tilt", r.note));
           if (r.cheat > 0) note.dataset.stars = stars(r.cheat);
-          name.append(note);
+          who.append(" ", note);
         }
-        name.title = r.name + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
+        name.title = fullName(r) + (r.note ? " · " + r.note : "") + "\n" + (KINDS[r.kind] || "") + " · Scale of Cheating " + r.cheat
           + (r.cheat_note ? ": " + r.cheat_note
             : r.cheat > 0 ? ": plays with " + r.cheat + (r.cheat === 1 ? " step" : " steps") + " of the AI bonuses Civilization VI hands its own AI over Prince"
             : ": plays with no bonus") + handed(r);

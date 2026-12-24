@@ -25,10 +25,12 @@ scripts invoked as plain `python3 tools/x.py` with no package context.
 from __future__ import annotations
 
 import datetime
+import hashlib
 import json
 import os
 import re
 import subprocess
+import tempfile
 from pathlib import Path
 
 
@@ -202,3 +204,69 @@ def utc_now() -> datetime.datetime:
     `datetime.utcnow()`.
     """
     return datetime.datetime.now(datetime.timezone.utc)
+
+
+def utc_stamp(moment: float | None = None) -> str:
+    """An instant as every record here writes one, `2026-12-24T16:06:36Z`:
+    `moment` in seconds since the epoch, or now."""
+    at = utc_now() if moment is None else datetime.datetime.fromtimestamp(moment, datetime.timezone.utc)
+    return at.strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def write_json_atomic(path: Path, payload: dict) -> None:
+    """Write `payload` so that a reader sees the old file or the whole new one,
+    never part of it, and it survives the machine going down."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=path.parent,
+            prefix=f".{path.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary = handle.name
+            json.dump(payload, handle, indent=2, sort_keys=True)
+            handle.write("\n")
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, path)
+    except OSError:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)
+        raise
+
+
+def sha256_file(path: Path) -> str:
+    """The sha256 of the whole file at `path`, read a piece at a time."""
+    with path.open("rb") as stream:
+        digest = hashlib.sha256()
+        while piece := stream.read(1024 * 1024):
+            digest.update(piece)
+    return digest.hexdigest()
+
+
+def pull_request_files(listing: str | None = None) -> set[str] | None:
+    """The files the pull request under test changes, or None when that is not
+    known: on a push to `main`, on a developer's machine, or when the list
+    cannot be read.
+
+    The workflow writes them, NUL-separated, to the file `CIVVIS_CHANGED_FILES`
+    names (`tests.yml`, "List what this pull request changes"). A check that
+    reads the whole tree holds a pull request to these files only; None means
+    the run answers for everything.
+    """
+    listing = os.environ.get("CIVVIS_CHANGED_FILES", "") if listing is None else listing
+    if not listing:
+        return None
+    try:
+        raw = Path(listing).read_bytes()
+    except OSError:
+        return None
+    return {name for name in raw.decode("utf-8", "surrogateescape").split("\0") if name}
+
+
+def strip_rust_comments(text: str) -> str:
+    """`text` without its `/* */` and `//` comments, so a name a comment
+    mentions is not read as code. Knows nothing of strings: a `//` inside one
+    is cut too."""
+    text = re.sub(r"/\*.*?\*/", "", text, flags=re.DOTALL)
+    return re.sub(r"//[^\n]*", "", text)

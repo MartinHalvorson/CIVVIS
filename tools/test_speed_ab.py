@@ -823,10 +823,11 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', self.scope)
         self.assertIn("value: ${{ steps.verdict.outputs.measure }}", self.scope)
         # Every step that compiles, transfers or measures is behind it, in
-        # both jobs: only the checkout and the decision itself always run.
+        # both jobs: only the checkout (and the git objects it starts from)
+        # and the decision itself always run.
         for step in self.body.split("\n      - ")[1:]:
             first = step.splitlines()[0]
-            if "actions/checkout@v4" in first or "Is there anything to measure?" in first:
+            if first in ("uses: actions/checkout@v4", "id: objects") or "Is there anything to measure?" in first:
                 continue
             with self.subTest(step=first):
                 self.assertIn("if: steps.scope.outputs.measure == 'true'", step)
@@ -893,6 +894,18 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
                 self.assertIn("ref: ${{ github.sha }}", job)
         self.assertIn('git checkout --detach "$BASELINE"', baseline)
         self.assertNotIn("git checkout --detach", candidate)
+        # Both are the program of the raced commands (`tools/speed_program.py`),
+        # by one tool, the candidate's, and at the same settings: two builds
+        # that differ in more than their source race more than the source.
+        built = [job.index("speed_program.py") for job in (candidate, baseline)]
+        self.assertTrue(all(at < job.index("cargo build --profile ci") for at, job in zip(built, (candidate, baseline))))
+        self.assertLess(baseline.index('cp tools/speed_program.py "$RUNNER_TEMP/speed_program.py"'),
+                        baseline.index('git checkout --detach "$BASELINE"'))
+        self.assertIn('python3 "$RUNNER_TEMP/speed_program.py" "$PWD"\n', baseline)
+        self.assertEqual([re.findall(r"RUSTFLAGS: (.*)", job) for job in (candidate, baseline)],
+                         [["--cap-lints allow"]] * 2)
+        settings = [re.findall(r"(?m)^ +(CARGO_(?:PROFILE_\w+|INCREMENTAL): .*)$", job) for job in (candidate, baseline)]
+        self.assertEqual(settings, [["CARGO_INCREMENTAL: 0", 'CARGO_PROFILE_CI_LTO: "off"']] * 2)
         order = [candidate.index(marker) for marker in (
             "- name: Build the candidate",
             "run: python3 tools/ci_gate.py --needs paired-cost-baseline",

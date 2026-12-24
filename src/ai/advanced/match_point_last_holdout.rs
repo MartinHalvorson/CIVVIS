@@ -39,9 +39,7 @@ impl AdvancedAi {
         !g.civ_follows_religion(pid, faith)
             && g.players
                 .iter()
-                .filter(|p| {
-                    p.alive && !p.is_minor && !p.is_barbarian && p.id != pid && p.id != rival
-                })
+                .filter(|p| p.alive && p.is_major() && p.id != pid && p.id != rival)
                 .all(|p| g.civ_follows_religion(p.id, faith))
     }
 

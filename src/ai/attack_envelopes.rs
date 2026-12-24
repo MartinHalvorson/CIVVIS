@@ -452,7 +452,8 @@ fn hostile_units_bound_signature(g: &Game, war_mask: u64, by_owner: &[Vec<u32>])
                 ^ ((u.promotions.len() as u64) << 1)
                 ^ u64::from(u.air_patrol)
                 ^ (u64::from(u.linked_to.unwrap_or(u32::MAX)) << 16)
-                ^ (u64::from(u.levied_until) << 48);
+                ^ (u64::from(u.levied_until) << 48)
+                ^ (u64::from(u.wonder_lore) << 8);
             h = mix(h, w0);
             h = mix(h, w1);
             h = mix(h, w2);
@@ -500,11 +501,71 @@ fn hostile_bounds_players_sig(g: &Game, war_mask: u64) -> u64 {
     players_sig
 }
 
+/// How far apart two tiles are, on the two boards whose reach bounds hold: a
+/// flat world that wraps, and a globe. Every step a unit takes and every tile
+/// of a strike's range is one step of this measure, so a target further off
+/// than [`BasicAi::enemy_tile_reach_bound`] cannot be struck.
+#[derive(Clone, Copy)]
+enum ReachRuler {
+    Cylinder(i32),
+    Globe,
+}
+
+impl ReachRuler {
+    #[inline]
+    fn of(g: &Game) -> Option<Self> {
+        if g.map.sphere().is_some() {
+            Some(Self::Globe)
+        } else {
+            (g.map.topology == crate::world::Topology::Cylinder)
+                .then_some(Self::Cylinder(g.map.width))
+        }
+    }
+
+    #[inline]
+    fn within(self, g: &Game, a: Pos, b: Pos, limit: i32) -> bool {
+        match self {
+            Self::Cylinder(width) => {
+                (a.1 - b.1).abs() <= limit && crate::hex::wdistance(a, b, width) <= limit
+            }
+            Self::Globe => limit >= 0 && g.map.distance_capped(a, b, limit) <= limit,
+        }
+    }
+
+    /// Whether `wanted` takes one of the `units` that might strike within
+    /// `margin` tiles of `center`; it is shown them in order until it does.
+    ///
+    /// The board is asked for once, outside the walk. Asked for at every unit,
+    /// it cost flat maps 0.17% of a whole game's instructions.
+    #[inline]
+    fn any_reaching(
+        self,
+        g: &Game,
+        units: &[HostileBoundEntry],
+        center: Pos,
+        margin: i32,
+        mut wanted: impl FnMut(&HostileBoundEntry) -> bool,
+    ) -> bool {
+        match self {
+            Self::Cylinder(width) => units.iter().any(|e| {
+                let limit = e.bound.saturating_add(margin);
+                (e.bound == i32::MAX
+                    || ((e.origin.1 - center.1).abs() <= limit
+                        && crate::hex::wdistance(e.origin, center, width) <= limit))
+                    && wanted(e)
+            }),
+            Self::Globe => units.iter().any(|e| {
+                let limit = e.bound.saturating_add(margin);
+                (e.bound == i32::MAX || self.within(g, e.origin, center, limit)) && wanted(e)
+            }),
+        }
+    }
+}
+
 fn with_hostile_bounds_entry<R>(
     g: &Game,
     pid: usize,
     war_mask: u64,
-    width: i32,
     table: &EnvelopeUnitFlags,
     board_min_road: f64,
     f: impl FnOnce(&HostileBoundsCacheEntry) -> R,
@@ -518,7 +579,7 @@ fn with_hostile_bounds_entry<R>(
         current: g.current,
         pid,
         war_mask,
-        width,
+        width: g.map.width,
         board_min_road_bits: board_min_road.to_bits(),
         cities_stamp: g.cities.location_stamp(),
         players_sig,
@@ -2249,7 +2310,8 @@ impl BasicAi {
     /// Populate `out` (in ascending unit ID order) with every hostile combat
     /// unit whose mathematical next-turn attack upper bound intersects
     /// `disk(center, disk_radius)`, returning `Some(any_stealth_enemy)`.
-    /// Returns `None` when the fast flat-cylinder bounds cache cannot apply.
+    /// Returns `None` on a board [`ReachRuler`] does not measure, and on a live
+    /// host's.
     pub(super) fn hostile_disk_candidates(
         g: &Game,
         pid: usize,
@@ -2258,17 +2320,11 @@ impl BasicAi {
         out: &mut Vec<HostileDiskCandidate>,
     ) -> Option<bool> {
         out.clear();
-        if g.map.sphere().is_some()
-            || g.map.topology != crate::world::Topology::Cylinder
-            || !g.host_unit_facts.is_empty()
-        {
-            return None;
-        }
+        let ruler = ReachRuler::of(g).filter(|_| g.host_unit_facts.is_empty())?;
         let war_mask = Self::envelope_war_mask(g, pid)?;
         if war_mask == 0 {
             return Some(false);
         }
-        let width = g.map.width;
         with_envelope_unit_flags(&g.rules, |table| {
             if !table.strictly_positive_moves_and_costs
                 || table.min_non_road_step_cost <= 0.0
@@ -2277,23 +2333,12 @@ impl BasicAi {
                 return None;
             }
             let board_min_road = board_min_road_step_cost(g, table);
-            let any_stealth = with_hostile_bounds_entry(
-                g,
-                pid,
-                war_mask,
-                width,
-                table,
-                board_min_road,
-                |entry| {
-                    for e in &entry.units {
-                        if disk_radius == 0 && (e.flags & ENV_U_AIR) != 0 && e.origin == center {
-                            continue;
-                        }
-                        let limit = e.bound.saturating_add(disk_radius);
-                        if e.bound == i32::MAX
-                            || ((e.origin.1 - center.1).abs() <= limit
-                                && crate::hex::wdistance(e.origin, center, width) <= limit)
-                        {
+            let any_stealth =
+                with_hostile_bounds_entry(g, pid, war_mask, table, board_min_road, |entry| {
+                    ruler.any_reaching(g, &entry.units, center, disk_radius, |e| {
+                        let on_its_own_base =
+                            disk_radius == 0 && (e.flags & ENV_U_AIR) != 0 && e.origin == center;
+                        if !on_its_own_base {
                             out.push(HostileDiskCandidate {
                                 uid: e.uid,
                                 flags: e.flags,
@@ -2301,10 +2346,10 @@ impl BasicAi {
                                 bound: e.bound,
                             });
                         }
-                    }
+                        false
+                    });
                     entry.any_stealth_enemy
-                },
-            );
+                });
             Some(any_stealth)
         })
     }
@@ -2317,17 +2362,11 @@ impl BasicAi {
         center: Pos,
         disk_radius: i32,
     ) -> Option<bool> {
-        if g.map.sphere().is_some()
-            || g.map.topology != crate::world::Topology::Cylinder
-            || !g.host_unit_facts.is_empty()
-        {
-            return None;
-        }
+        let ruler = ReachRuler::of(g).filter(|_| g.host_unit_facts.is_empty())?;
         let war_mask = Self::envelope_war_mask(g, pid)?;
         if war_mask == 0 {
             return Some(false);
         }
-        let width = g.map.width;
         with_envelope_unit_flags(&g.rules, |table| {
             if !table.strictly_positive_moves_and_costs
                 || table.min_non_road_step_cost <= 0.0
@@ -2336,22 +2375,10 @@ impl BasicAi {
                 return None;
             }
             let board_min_road = board_min_road_step_cost(g, table);
-            let found = with_hostile_bounds_entry(
-                g,
-                pid,
-                war_mask,
-                width,
-                table,
-                board_min_road,
-                |entry| {
-                    entry.units.iter().any(|e| {
-                        let limit = e.bound.saturating_add(disk_radius);
-                        e.bound == i32::MAX
-                            || ((e.origin.1 - center.1).abs() <= limit
-                                && crate::hex::wdistance(e.origin, center, width) <= limit)
-                    })
-                },
-            );
+            let found =
+                with_hostile_bounds_entry(g, pid, war_mask, table, board_min_road, |entry| {
+                    ruler.any_reaching(g, &entry.units, center, disk_radius, |_| true)
+                });
             Some(found)
         })
     }
@@ -2496,8 +2523,8 @@ impl BasicAi {
 
     /// Exact hostile attack envelopes for every hostile unit whose reach can
     /// intersect `disk(center, disk_radius)`, without computing floods for
-    /// distant enemies. Falls back to [`Self::enemy_attack_envelopes`] on
-    /// non-cylinder/sphere/host-fact boards or when
+    /// distant enemies. Falls back to [`Self::enemy_attack_envelopes`] on a
+    /// board [`ReachRuler`] does not measure, on a live host's, or when
     /// `envelope_cache_across_own_moves` is set.
     pub(super) fn enemy_attack_envelopes_for_disk(
         &self,
@@ -2559,7 +2586,7 @@ impl BasicAi {
         table: &EnvelopeUnitFlags,
         board_min_road: f64,
         target_pos: Pos,
-        width: i32,
+        ruler: ReachRuler,
     ) -> bool {
         let Some((origin, bound)) = Self::enemy_tile_reach_bound(g, unit, f, table, board_min_road)
         else {
@@ -2568,9 +2595,7 @@ impl BasicAi {
         if (f & ENV_U_AIR) != 0 && origin == target_pos {
             return false;
         }
-        bound == i32::MAX
-            || ((origin.1 - target_pos.1).abs() <= bound
-                && crate::hex::wdistance(origin, target_pos, width) <= bound)
+        bound == i32::MAX || ruler.within(g, origin, target_pos, bound)
     }
 
     /// Exact hostile attack envelopes covering `target_pos` (in ascending unit
@@ -2593,7 +2618,7 @@ impl BasicAi {
         let flat_cylinder_width = (g.map.sphere().is_none()
             && g.map.topology == crate::world::Topology::Cylinder)
             .then_some(g.map.width);
-        let Some(width) = flat_cylinder_width else {
+        let Some(ruler) = ReachRuler::of(g) else {
             return self.enemy_attack_envelopes(g, pid);
         };
         if g.map.get(target_pos).is_none() {
@@ -2664,29 +2689,16 @@ impl BasicAi {
             let board_min_road = board_min_road_step_cost(g, table);
             let uflags = table.flags.as_slice();
             if let Some(mask) = bounds_mask {
-                any_stealth_enemy = with_hostile_bounds_entry(
-                    g,
-                    pid,
-                    mask,
-                    width,
-                    table,
-                    board_min_road,
-                    |entry| {
-                        for e in &entry.units {
-                            if (e.flags & ENV_U_AIR) != 0 && e.origin == target_pos {
-                                continue;
-                            }
-                            if e.bound == i32::MAX
-                                || ((e.origin.1 - target_pos.1).abs() <= e.bound
-                                    && crate::hex::wdistance(e.origin, target_pos, width)
-                                        <= e.bound)
-                            {
+                any_stealth_enemy =
+                    with_hostile_bounds_entry(g, pid, mask, table, board_min_road, |entry| {
+                        ruler.any_reaching(g, &entry.units, target_pos, 0, |e| {
+                            if (e.flags & ENV_U_AIR) == 0 || e.origin != target_pos {
                                 candidates.push((e.uid, e.flags));
                             }
-                        }
+                            false
+                        });
                         entry.any_stealth_enemy
-                    },
-                );
+                    });
             } else {
                 for unit in g.units.values() {
                     if unit.owner == pid || !war.as_mut().unwrap().at_war_with(unit.owner) {
@@ -2706,7 +2718,7 @@ impl BasicAi {
                         table,
                         board_min_road,
                         target_pos,
-                        width,
+                        ruler,
                     ) {
                         candidates.push((unit.id, f));
                     }
@@ -2931,7 +2943,7 @@ impl BasicAi {
         let flat_cylinder_width = (g.map.sphere().is_none()
             && g.map.topology == crate::world::Topology::Cylinder)
             .then_some(g.map.width);
-        let Some(width) = flat_cylinder_width else {
+        let Some(ruler) = ReachRuler::of(g) else {
             return self.enemy_attack_envelopes(g, pid);
         };
         if g.map.get(target_pos).is_none() {
@@ -2958,18 +2970,13 @@ impl BasicAi {
             let board_min_road = board_min_road_step_cost(g, table);
             let uflags = table.flags.as_slice();
             if let Some(mask) = bounds_mask {
-                with_hostile_bounds_entry(g, pid, mask, width, table, board_min_road, |entry| {
-                    for e in &entry.units {
-                        if (e.flags & ENV_U_AIR) != 0 && e.origin == target_pos {
-                            continue;
-                        }
-                        if e.bound == i32::MAX
-                            || ((e.origin.1 - target_pos.1).abs() <= e.bound
-                                && crate::hex::wdistance(e.origin, target_pos, width) <= e.bound)
-                        {
+                with_hostile_bounds_entry(g, pid, mask, table, board_min_road, |entry| {
+                    ruler.any_reaching(g, &entry.units, target_pos, 0, |e| {
+                        if (e.flags & ENV_U_AIR) == 0 || e.origin != target_pos {
                             candidates.push((e.uid, e.flags));
                         }
-                    }
+                        false
+                    });
                 });
             } else {
                 for unit in g.units.values() {
@@ -2987,7 +2994,7 @@ impl BasicAi {
                         table,
                         board_min_road,
                         target_pos,
-                        width,
+                        ruler,
                     ) {
                         candidates.push((unit.id, f));
                     }

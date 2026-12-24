@@ -205,7 +205,7 @@ impl AdvancedAi {
 
     /// Whether the border arm waits for the lane's own alliance: the kind
     /// `propose_strategic_alliance` asks for on this plan is not Military, we
-    /// hold none of it, it is legal on our tree, and its ask reaches the live
+    /// hold none of it, and its ask reaches the live
     /// host (the Diplomatic lane always; the Culture and Science lanes under
     /// their seat genes; an adaptive native seat has no host filter).
     pub(super) fn shield_lane_alliance_waits(
@@ -228,7 +228,6 @@ impl AdvancedAi {
             }
         };
         if kind == "military"
-            || (kind == "research" && g.tree_effect(pid, "research_agreements") <= 0.0)
             || g.players[pid]
                 .alliances
                 .values()
@@ -249,11 +248,7 @@ impl AdvancedAi {
         g.players
             .iter()
             .filter(|other| {
-                other.id != pid
-                    && other.alive
-                    && !other.is_minor
-                    && !other.is_barbarian
-                    && g.is_at_war(pid, other.id)
+                other.id != pid && other.alive && other.is_major() && g.is_at_war(pid, other.id)
             })
             .map(|other| other.id)
             .collect()
@@ -358,8 +353,7 @@ impl AdvancedAi {
             let id = other.id;
             if id == pid
                 || !other.alive
-                || other.is_minor
-                || other.is_barbarian
+                || !other.is_major()
                 || !g.has_met(pid, id)
                 || g.is_at_war(pid, id)
                 || Some(id) == denied_partner
@@ -450,6 +444,7 @@ impl AdvancedAi {
         let proposal = Action::ProposeDeal {
             player: partner,
             give_gold: 0.0,
+            give_gpt: 0.0,
             request_gold: 0.0,
             // `no_free_passage`: passage is sold, not bundled.
             open_borders: g.players[pid]

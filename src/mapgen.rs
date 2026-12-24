@@ -10,7 +10,7 @@ use crate::rng::Rng;
 use crate::rules::{volcanic_soil_valid_terrain, Rules};
 use crate::setup::{MapPoles, MapScript, MapTopology};
 use crate::sphere::trig;
-use crate::world::WorldMap;
+use crate::world::{Tile, WorldMap};
 use crate::{hex, Pos};
 
 mod canals;
@@ -743,7 +743,6 @@ fn flat_land(
         }
         // Small Continents' ground, which is what the generator is handed.
         MapScript::MobiusStrip => unreachable!("a strip is drawn by its base script"),
-        MapScript::Portals => unreachable!("portals repeat a separate home board"),
     }
 }
 
@@ -2012,16 +2011,6 @@ pub fn generate_with_script_and_leader_starts(
     minor_starts: &[Option<TrueStartPoint>],
     rng: &mut Rng,
 ) -> (WorldMap, Vec<Pos>) {
-    if script == MapScript::Portals {
-        return portals::generate(
-            rules,
-            width,
-            height,
-            num_major_spawns,
-            num_minor_spawns,
-            rng,
-        );
-    }
     // The world's shape is asked for separately from what fills it. Fixed
     // geography only means its coastline is sampled rather than rolled: the
     // same longitudes and latitudes can be laid onto a flat atlas or a globe.
@@ -2032,13 +2021,19 @@ pub fn generate_with_script_and_leader_starts(
     // independence among the Tactics maps: it needs corners and ends for its
     // two sides to start in. The Tactics planet keeps its globe, where its
     // opposite-side promise is measured over the sphere.
-    let topology = if script.is_planet_battlefield() {
-        MapTopology::Planet
-    } else if script.is_battlefield() {
-        MapTopology::Flat
-    } else {
-        topology
-    };
+    let topology = script.shape_built(topology);
+    if topology == MapTopology::Portals {
+        return portals::generate(
+            rules,
+            width,
+            height,
+            num_major_spawns,
+            num_minor_spawns,
+            script,
+            poles,
+            rng,
+        );
+    }
     // A mirror world is drawn by another type's generator and then reflected,
     // so from here on the script is the one that draws its ground. It is
     // always a globe, plants no natural wonders (a wonder reflected is a

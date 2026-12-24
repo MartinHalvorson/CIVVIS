@@ -111,6 +111,22 @@ class Outcome(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "proves nothing: war$"):
             self.outcome({"counts": {**every, "war": 0}, "problems": []})
 
+    def test_two_builds_are_the_same_only_when_both_play(self) -> None:
+        def first(ours: dict, theirs: dict) -> str | None:
+            played = {"ours": ours, "theirs": theirs}
+            with patch.object(play, "_game", lambda job: (job, played[job["content"]])):
+                return play._difference({**self.JOB, "content": "ours", "other": "theirs"})[2]
+
+        def game(*orders: str, problems: tuple = ()) -> dict:
+            return {"orders": list(orders), "problems": list(problems)}
+
+        self.assertIsNone(first(game("a", "b"), game("a", "b")))
+        self.assertEqual(first(game("a", "b"), game("a", "c")), "'b', not 'c'")
+        self.assertEqual(first(game("a"), game("a", "c")), "'nothing more', not 'c'")
+        stopped = game(problems=("0 the game stopped: x",))
+        for ours, theirs in ((stopped, stopped), (stopped, game("a")), (game("a"), stopped)):
+            self.assertEqual(first(ours, theirs), "a fault: 0 the game stopped: x")
+
 
 def _installed() -> bool:
     try:
@@ -177,7 +193,7 @@ class WholeGames(unittest.TestCase):
                     # The game script has no such function. Hot Seat rivals of version 8 played without a strategy.
                     ('return GameConfiguration.GetValue("GAME_MODE") == 208129763\n', "return GameConfiguration.IsHotseat()\n",
                      "the game stopped: .*IsHotseat"),
-                    ("    return split[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
+                    ("    return assigned[id] == true\n", "    return true\n", "original AI got an order.*, split,")):
                 kept = {name: (content / name).read_text(encoding="utf-8") for name in ("CivvisRivals.lua", "CivvisReport.lua")}
                 for name, text in kept.items():
                     self.assertEqual(text.count(right), 1)
@@ -200,6 +216,27 @@ class WholeGames(unittest.TestCase):
                               encoding="utf-8")
             with self.assertRaisesRegex(ValueError, "the first turn"):
                 play.play(new, before=old)
+
+    def test_another_order_shows_and_other_files_are_named(self) -> None:
+        some = play.games
+        with tempfile.TemporaryDirectory() as stage, \
+                patch.object(play, "games", lambda *given, **more: some(*given, **more)[::25]):
+            old, new = (workshop.build_item(Path(stage) / name) for name in ("old", "new"))
+            data = new / "CivvisPriorities.sql"
+            data.write_text(data.read_text(encoding="utf-8") + "-- more\n", encoding="utf-8")
+            found = play.same(new, old)
+            self.assertGreater(found["orders"], 10000)
+            self.assertEqual(found["not_compared"], ["CivvisPriorities.sql"])
+            script = new / "CivvisReport.lua"
+            text = script.read_text(encoding="utf-8")
+            for right, wrong, shown in (
+                    # As many orders as before, one with another card or on another tile.
+                    ("return a.worth > b.worth end", "return a.worth < b.worth end", " card "),
+                    ("(worth > most or", "(worth < most or", "DISTRICT_.* at ")):
+                self.assertEqual(text.count(right), 1, right)
+                script.write_text(text.replace(right, wrong), encoding="utf-8")
+                with self.assertRaisesRegex(ValueError, f"are not the same.*{shown}"):
+                    play.same(new, old)
 
     def test_a_save_that_loses_its_strategy_shows(self) -> None:
         some = play.games

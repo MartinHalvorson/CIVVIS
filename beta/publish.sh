@@ -728,7 +728,10 @@ if [ -z "$repository" ]; then
     | sed -E 's#^(https://github\.com/|git@github\.com:|ssh://git@github\.com/)##; s#(\.git)?/?$##' || true)"
 fi
 case "$repository" in
-  */*) sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_worker.js" > "$out/_worker.js" ;;
+  */*)
+    sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_worker.js" > "$out/_worker.js"
+    sed "s#__CIVVIS_REPOSITORY__#$repository#g" "$repo_root/beta/_redirects" > "$out/_redirects"
+    ;;
   *)
     # A scratch clone with no GitHub origin (the tests make them). The handler
     # answers 404 at /github while it still holds its placeholder.
@@ -739,6 +742,14 @@ esac
 # Its very existence switches Pages from single-page-app fallback (unknown
 # path -> the front page, 200) to honest 404s. See the comment inside it.
 cp "$repo_root/beta/404.html" "$out/404.html"
+# Which addresses run the handler at all. Every run counts against the free
+# plan's 100,000 a day, and a file Pages sends by itself counts for nothing, so
+# what a page left open or a crawler asks for without end is kept from the
+# handler: each lane's build.json, the forwards to the repository
+# (`_redirects`, written above) and what only scanners ask for. `_headers` says
+# on those what the handler says on the rest.
+cp "$repo_root/beta/_routes.json" "$out/_routes.json"
+cp "$repo_root/beta/_headers" "$out/_headers"
 
 # The viewer, copied and then made lane-relative. Each substitution is
 # checked, because a silently unmatched one publishes a page whose strategic
@@ -957,7 +968,12 @@ preload = "" if "const ENGINE_DELTAS = null;" in shim_source else (
 # the first visit after every deploy. The links are read by the browser,
 # with the page's first bytes, and by any other host that sends them ahead.
 shim_named = '\n<link rel="preload" href="shim.js" as="script">'
-page = page.replace(head, head + shim_named + preload + '\n<script src="shim.js"></script>', 1)
+# One script goes ahead of the shim: the one that asks for the page again when
+# a script of it was lost on the way, the shim too. A revision from before it
+# (the stable lane's, for a while) has the shim right after its <head>.
+lost = re.search(r'<head>\n<script data-lost-script>.*?</script>', page, re.DOTALL)
+top = lost.group(0) if lost else head
+page = page.replace(top, top + shim_named + preload + '\n<script src="shim.js"></script>', 1)
 
 # The viewer's own scripts are at the end of the page, after ~380 KB of style,
 # so a browser learned of them only once the whole page had arrived (measured

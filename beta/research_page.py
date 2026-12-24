@@ -172,21 +172,22 @@ revision's: a page from before the level picker reads the Deity games under
 from __future__ import annotations
 
 import datetime
-import hashlib
+import functools
 import json
 import math
-import os
 import pathlib
 import re
 import subprocess
 import sys
 
+import fill_cache
 import home_rankings as ranks
 import interpretability_page
+import page_slot
 import self_play_hours
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="research-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("research-data")
 
 #: The snapshot of the self-play games, in the source tree.
 SELF_PLAY = pathlib.Path("data/research/self_play_endings.json")
@@ -465,44 +466,22 @@ _SUMMARY_KEEP_KEYS = frozenset((
     "forced",
     "finished_utc",
 ))
-_SUMMARY_EXTRACTS: dict[tuple[str, str, str], dict[str, dict | None]] = {}
+_SUMMARY_EXTRACTS: dict[pathlib.Path, dict[str, dict | None]] = {}
 
 
-def _runs_tree_rev(source: pathlib.Path) -> str | None:
-    try:
-        shown = subprocess.run(
-            ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", RUNS_REF],
-            capture_output=True, text=True, check=False,
-        )
-    except OSError:
-        return None
-    return shown.stdout.strip() if shown.returncode == 0 and shown.stdout.strip() else None
-
-
-def _load_summary_extracts(
-    source: pathlib.Path, cache_dir: str, tags: list[str]
-) -> dict[str, dict | None] | None:
+def _load_summary_extracts(source: pathlib.Path, tags: list[str]) -> dict[str, dict | None] | None:
     """Incrementally load and persist compact per-run summary extracts for
-    requested `tags` under `cache_dir`, keyed by the `runs` tree OID so stale
-    data can never be reused and unrequested ledger blobs are never fetched."""
-    runs_oid = _runs_tree_rev(source)
-    if not runs_oid:
+    requested `tags` in this build's cache, keyed by the `runs` tree OID so
+    stale data can never be reused and unrequested ledger blobs are never
+    fetched."""
+    runs_oid = fill_cache.revision(source, RUNS_REF)
+    kept_at = fill_cache.place("summary_extracts", source.resolve(), runs_oid)
+    if not runs_oid or kept_at is None:
         return None
-    source_key = str(source.resolve())
-    memo_key = (source_key, cache_dir, runs_oid)
-    cache_hash = hashlib.sha256(f"{source_key}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
-    cache_path = pathlib.Path(cache_dir) / f"summary_extracts_{cache_hash}.json"
-    extracts = _SUMMARY_EXTRACTS.get(memo_key)
+    extracts = _SUMMARY_EXTRACTS.get(kept_at)
     if extracts is None:
-        extracts = {}
-        if cache_path.is_file():
-            try:
-                cached = json.loads(cache_path.read_text(encoding="utf-8"))
-                if isinstance(cached, dict):
-                    extracts = cached
-            except (OSError, ValueError):
-                pass
-        _SUMMARY_EXTRACTS[memo_key] = extracts
+        cached = fill_cache.held(kept_at)
+        extracts = _SUMMARY_EXTRACTS[kept_at] = cached if isinstance(cached, dict) else {}
     missing = sorted({tag for tag in tags if "/" not in tag and tag not in extracts})
     if not missing:
         return extracts
@@ -549,13 +528,7 @@ def _load_summary_extracts(
             )
             dirty = True
     if dirty:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(extracts, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
+        fill_cache.keep(kept_at, extracts)
     return extracts
 
 
@@ -581,9 +554,8 @@ def summaries(source: pathlib.Path, tags: list[str], said) -> dict[str, object]:
     cache shared across every page script."""
     if not tags:
         return {}
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if cache_dir:
-        extracts = _load_summary_extracts(source, cache_dir, tags)
+    if fill_cache.folder():
+        extracts = _load_summary_extracts(source, tags)
         if extracts is not None:
             found: dict[str, object] = {}
             slash_tags: list[str] = []
@@ -1826,16 +1798,50 @@ def build_orders_record(source: pathlib.Path, rows: list[dict] | None = None) ->
     return build_orders(games, known, tables=summaries(source, all_tags, rate_table), aims=summaries(source, all_tags, aimed))
 
 
-def _research_cache_path(source: pathlib.Path) -> pathlib.Path | None:
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    if not cache_dir:
-        return None
-    runs_oid = _runs_tree_rev(source) or ""
-    h = hashlib.sha256(f"{source.resolve()}\0{runs_oid}".encode("utf-8")).hexdigest()[:16]
-    return pathlib.Path(cache_dir) / f"research_record_{h}.json"
+def against_mods(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """The rows of the games whose rivals played one AI mod of those the ELO
+    Rankings rate (`elo_page.MODS`), without the mod's name: what counts the
+    games against Civilization VI's own AI counts these too.
+
+    ⭐ WHY (2026-12-24). From December 13 nearly every game in Civilization VI
+    is against a mod, and the charts of Win Analytics had none of them: at
+    Deity they ended on December 22. A mod is named by the game's row or its
+    run's summary; one Civ Analytics draws under the same pick
+    (`civs_page.game_rows`) is one drawn here."""
+    import elo_page  # which reads this module's tables
+
+    tags: dict[str, set] = {}
+    met: dict[str, set] = {}
+    for row in rows:
+        key = ranks.game_key(row)
+        if key:
+            tags.setdefault(key, set()).add(row.get("tag") or key)
+            met.setdefault(key, set()).update(row.get("rival_mods") or ())
+    named = summaries(source, sorted(set().union(*tags.values())) if tags else [], lambda s: tuple(s.get("rival_mods") or ()))
+    for key, played in tags.items():
+        met[key].update(*(named.get(tag) or () for tag in played))
+    kept = {key for key, mods in met.items() if len(mods) == 1 and mods <= elo_page.MODS.keys()}
+    return [{name: value for name, value in row.items() if name != "rival_mods"} for row in rows if ranks.game_key(row) in kept]
 
 
-def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
+def levels_played(source: pathlib.Path, rows: list[dict], name: str, limit, mods: bool = False) -> dict[str, dict]:
+    """The games against the AI as the page reads them, a kind a level under
+    the level's number, with each level's sets of victories allowed."""
+    out = {}
+    allowed, losses = level_allowed_and_losses(source, rows, mods)
+    for level, groups in level_groups(rows, limit).items():
+        games = kind(name.format(level_name(level)), groups)
+        if games:
+            _attach_other_losses(games["windows"], losses.get(level) or [])
+            if level in allowed:
+                for mask, windows in allowed[level].items():
+                    _attach_other_losses(windows, losses.get(level) or [], mask, games["windows"]["all"]["to"])
+                games["allowed"] = allowed[level]
+            out[str(level)] = games
+    return out
+
+
+def level_allowed_and_losses(source: pathlib.Path, rows: list[dict], mods: bool = False) -> tuple[dict[int, dict[str, dict]], dict[int, list[tuple[str, str | None]]]]:
     """Split full-length single-seat Civ 6 victory games by victory-ruleset mask
     (`"none"`, `"diplomatic"`, `"diplomatic+religious"`) and collect full-length
     non-victory losses (`defeat` / `abandoned`) per level so Win Analytics can
@@ -1845,7 +1851,10 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     one with every game does, not from the set's own (2026-12-24):
     the last 30 days with Diplomatic and Religious off ended on Dec 16 here
     and on Dec 22 in the table, and had 318 games to its 229. The tables hold
-    the tournaments' games alone, so the two may still differ."""
+    the tournaments' games alone, so the two may still differ.
+
+    A run whose summary names an AI mod is left out, but with `mods`: the
+    rows are `against_mods` then."""
     games: dict[str, list[dict]] = {}
     modded_games = {ranks.game_key(row) for row in rows if row.get("rival_mods")}
     for row in rows:
@@ -1869,7 +1878,7 @@ def level_allowed_and_losses(source: pathlib.Path, rows: list[dict]) -> tuple[di
     meta = summaries(
         source,
         tags,
-        lambda s: None if s.get("rival_mods") else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
+        lambda s: None if s.get("rival_mods") and not mods else (s.get("speed"), s.get("max_turns"), diplomatic(s), religious(s)),
     )
     by_level_mask: dict[int, dict[str, dict[str, dict]]] = {}
     losses_by_level: dict[int, list[tuple[str, str | None]]] = {}
@@ -1943,14 +1952,11 @@ def _attach_other_losses(windows: dict[str, dict | None], losses: list[tuple[str
 
 def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict | None:
     """The record, or `None` when neither kind of game can be read."""
-    cache_path = _research_cache_path(source)
-    if cache_path and cache_path.is_file():
-        try:
-            cached = json.loads(cache_path.read_text(encoding="utf-8"))
-            if cached is None or isinstance(cached, dict):
-                return cached
-        except (OSError, ValueError):
-            pass
+    at = fill_cache.place("research_record", source.resolve(), lambda: fill_cache.revision(source, RUNS_REF), include_build_orders)
+    return fill_cache.kept(at, lambda: _research(source, include_build_orders))
+
+
+def _research(source: pathlib.Path, include_build_orders: bool) -> dict | None:
     out: dict = {"turns": TURNS, "victories": VICTORIES}
     try:
         snapshot = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
@@ -1982,20 +1988,20 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
     out["levels"] = {}
     rows = ranks.results(source)
     try:
-        played = level_groups(rows, lambda tags: unmodded_limits(source, tags)) if rows else {}
-        ai_allowed, ai_losses = level_allowed_and_losses(source, rows) if rows else ({}, {})
-        for level, groups in played.items():
-            games = kind(f"CIVVIS vs {level_name(level)} AI", groups)
-            if games:
-                _attach_other_losses(games["windows"], ai_losses.get(level) or [])
-                if level in ai_allowed:
-                    for mask, m_windows in ai_allowed[level].items():
-                        _attach_other_losses(m_windows, ai_losses.get(level) or [], mask, games["windows"]["all"]["to"])
-                    games["allowed"] = ai_allowed[level]
-                out["levels"][str(level)] = games
+        if rows:
+            out["levels"] = levels_played(source, rows, "CIVVIS vs {} AI", lambda tags: unmodded_limits(source, tags))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"research_page: no figures against the game's AI ({error})", file=sys.stderr)
         out["levels"] = {}
+    # And the games whose rivals played an AI mod, which nothing else here
+    # counts.
+    out["modded_levels"] = {}
+    try:
+        modded = against_mods(source, rows) if rows else []
+        if modded:
+            out["modded_levels"] = levels_played(source, modded, "CIVVIS vs {} AI mods", lambda tags: limits(source, tags), mods=True)
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"research_page: no figures against AI mods ({error})", file=sys.stderr)
     # The win rate at each level over the tournaments' games, off the same
     # result lines and the definitions the Tournaments page reads, each
     # game in the table of its own Diplomatic and Religious switches.
@@ -2020,19 +2026,9 @@ def research(source: pathlib.Path, *, include_build_orders: bool = True) -> dict
         except (ValueError, KeyError, TypeError, AttributeError, IndexError) as error:
             print(f"research_page: no tree of build orders ({error})", file=sys.stderr)
     if not out["self_play"] and not out["levels"] and not out["tournament_rates"] and not out["build_orders"]:
-        result = None
-    else:
-        out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
-        result = out
-    if cache_path:
-        try:
-            cache_path.parent.mkdir(parents=True, exist_ok=True)
-            tmp = cache_path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(result, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-            tmp.replace(cache_path)
-        except OSError:
-            pass
-    return result
+        return None
+    out["level"] = OPENING_LEVEL if str(OPENING_LEVEL) in out["levels"] else max(map(int, out["levels"]), default=OPENING_LEVEL)
+    return out
 
 
 # --- The self-play snapshot -------------------------------------------------
@@ -2346,6 +2342,9 @@ BUILD_TREE = 'id="res-builds"'
 #: The simulator's levels beside the real ones: Unreviewed Gen AI Charts'.
 LEVELS_BESIDE = 'id="elo-levels"'
 
+#: The pick between Civilization VI's own AI and AI mods, as a page carries it.
+MODS_PICK = 'id="res-rivals"'
+
 
 def for_page(page: str, data: dict | None) -> dict | None:
     """The record in the shape this page reads.
@@ -2365,6 +2364,8 @@ def for_page(page: str, data: dict | None) -> dict | None:
     # And the benchmark's: 200 KB that Unreviewed was sent and never read.
     if any("allowed" in level for level in (data.get("levels") or {}).values()) and 'id="res-allowed-ai"' not in page:
         data = {**data, "levels": {name: {key: value for key, value in level.items() if key != "allowed"} for name, level in data["levels"].items()}}
+    if MODS_PICK not in page and "modded_levels" in data:
+        data = {key: value for key, value in data.items() if key != "modded_levels"}
     if LEVELS_BESIDE not in page and "simulated_levels" in data:
         data = {key: value for key, value in data.items() if key != "simulated_levels"}
     if LEVEL_PICKER in page:
@@ -2382,12 +2383,8 @@ def for_page(page: str, data: dict | None) -> dict | None:
     return out
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -2436,28 +2433,7 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"research_page: {page} has no research slot; left as it is", file=sys.stderr)
         return 0
-    needs_builds = BUILD_TREE in text
-    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
-    data = None
-    if cache_dir:
-        cache_name = "research_page_with_builds.json" if needs_builds else "research_page.json"
-        cache_path = pathlib.Path(cache_dir) / cache_name
-        if cache_path.is_file():
-            try:
-                data = json.loads(cache_path.read_text(encoding="utf-8"))
-            except (OSError, ValueError):
-                pass
-        if data is None:
-            data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
-            try:
-                cache_path.parent.mkdir(parents=True, exist_ok=True)
-                tmp = cache_path.with_suffix(".tmp")
-                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-                tmp.replace(cache_path)
-            except OSError:
-                pass
-    else:
-        data = research(pathlib.Path(argv[1]), include_build_orders=needs_builds)
+    data = research(pathlib.Path(argv[1]), include_build_orders=BUILD_TREE in text)
     data = for_page(text, data)
     filled = fill(text, data)
     if filled is None:

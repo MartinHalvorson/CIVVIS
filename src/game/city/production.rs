@@ -30,7 +30,6 @@ const B_REQ_VOIDSINGERS: u8 = 1 << 2;
 const B_REQ_SOCIETY_MASK: u8 = B_REQ_HERMETIC | B_REQ_OWLS | B_REQ_VOIDSINGERS;
 const B_PROTECT_COASTAL_LOWLANDS: u8 = 1 << 3;
 const B_REQUIRES_RIVER_CITY: u8 = 1 << 4;
-const B_REQUIRES_FRESH_WATER_CITY: u8 = 1 << 5;
 
 const BX_BUILDABLE: u8 = 1 << 0;
 const BX_COMPLEX_REQS: u8 = 1 << 1;
@@ -622,14 +621,6 @@ impl ProductionRuleTables {
                     > 0.0
                 {
                     flags |= B_REQUIRES_RIVER_CITY;
-                }
-                if spec
-                    .effects
-                    .get_name(names.requires_fresh_water_city)
-                    .unwrap_or(0.0)
-                    > 0.0
-                {
-                    flags |= B_REQUIRES_FRESH_WATER_CITY;
                 }
             }
             building_flags[id] = flags;
@@ -1283,13 +1274,11 @@ struct ProductionNames {
     urban_defenses: Name,
     protect_coastal_lowlands: Name,
     requires_river_city: Name,
-    requires_fresh_water_city: Name,
     requires_hermetic_order: Name,
     requires_owls_of_minerva: Name,
     requires_voidsingers: Name,
     repair_outer_defenses: Name,
     repair_encampment: Name,
-    encampment: Name,
     spaceport: Name,
     flood_barrier: Name,
     corps_fleets: Name,
@@ -1332,13 +1321,11 @@ impl ProductionNames {
             urban_defenses: crate::name!("urban_defenses"),
             protect_coastal_lowlands: crate::name!("protect_coastal_lowlands"),
             requires_river_city: crate::name!("requires_river_city"),
-            requires_fresh_water_city: crate::name!("requires_fresh_water_city"),
             requires_hermetic_order: crate::name!("requires_hermetic_order"),
             requires_owls_of_minerva: crate::name!("requires_owls_of_minerva"),
             requires_voidsingers: crate::name!("requires_voidsingers"),
             repair_outer_defenses: crate::name!("repair_outer_defenses"),
             repair_encampment: crate::name!("repair_encampment"),
-            encampment: crate::name!("encampment"),
             spaceport: crate::name!("spaceport"),
             flood_barrier: crate::name!("flood_barrier"),
             corps_fleets: crate::name!("corps_fleets"),
@@ -1378,7 +1365,9 @@ mod urban_defense_tests;
 
 impl Game {
     pub fn item_cost(&self, item: &Item) -> f64 {
-        self.game_speed.scale(self.base_item_cost(item))
+        // `AdjustForGameSpeed` hands back a whole number, cut off: a Granary
+        // is 32 at Online and a Workshop 97.
+        self.game_speed.scale(self.base_item_cost(item)).floor()
     }
 
     pub(in crate::game) fn base_item_cost(&self, item: &Item) -> f64 {
@@ -1481,7 +1470,7 @@ impl Game {
                 let standard = standard * self.space_project_cost_scale(pid, project.as_str());
                 let maximum = self.rules.projects[project].cost_progression_max_pct;
                 if maximum <= 0.0 {
-                    self.game_speed.scale(standard)
+                    self.game_speed.scale(standard).floor()
                 } else {
                     // GAME_PROGRESS linearly interpolates from the base to
                     // Param1 percent of base; 1500 therefore caps at 15x.
@@ -1521,6 +1510,15 @@ impl Game {
             "faith" => self.building_faith_purchase_cost(pid, cid, building),
             _ => None,
         }
+    }
+
+    /// Whether Mercenary Companies prices `spec`: every combat and support
+    /// unit. While the resolution halved Production, the menus of the logged
+    /// games asked 16 for a Battering Ram, 25 for a Siege Tower and 60 for an
+    /// Observation Balloon (2026-12-24, 40 games), and the full price for a
+    /// Builder, a Settler, a Trader and a Spy.
+    pub(in crate::game) fn mercenary_companies_price(spec: &crate::rules::UnitSpec) -> bool {
+        matches!(spec.class.as_str(), "military" | "support")
     }
 
     /// City-sensitive production cost. Flood Barriers scale with the number
@@ -1566,6 +1564,14 @@ impl Game {
                 return self.game_speed.scale(CITY_CENTER_REPAIR).floor();
             }
         }
+        // The Production the whole wall takes. The host's menu asks for half
+        // of it on Online (the price is scaled, the mending is not), which is
+        // the quote read above in a live game.
+        if let Item::Project { project } = item {
+            if *project == ProductionNames::get().repair_outer_defenses {
+                return self.wall_repair_production(&self.cities[&cid]);
+            }
+        }
         if let Item::Building { building } = item {
             let spec = &self.rules.buildings[building];
             if !self.active_congress_effects.is_empty() {
@@ -1587,11 +1593,8 @@ impl Game {
                     .unwrap_or(0.0)
             };
             if per_lowland > 0.0 {
-                let count = self.coastal_lowland_tiles(&self.cities[&cid]).len().max(1);
-                let flood_level = (self.climate_phase / 2) as f64;
-                return self
-                    .game_speed
-                    .scale(per_lowland * count as f64 * (1.0 + flood_level));
+                let units = self.flood_barrier_units(&self.cities[&cid]).max(1.0);
+                return self.game_speed.scale(per_lowland * units).floor();
             }
         }
         let mut cost = match item {
@@ -1608,17 +1611,18 @@ impl Game {
             }
             _ => self.item_cost_for(pid, item),
         };
-        let military = match item {
+        let for_hire = match item {
             Item::Unit { unit } | Item::Formation { unit, .. } => {
-                self.rules.units[unit].class == "military"
+                Self::mercenary_companies_price(&self.rules.units[unit])
             }
             _ => false,
         };
-        if military {
+        if for_hire {
             if self.congress_effect_active("mercenary_companies", "A", "production") {
                 cost *= 2.0;
             } else if self.congress_effect_active("mercenary_companies", "B", "production") {
-                cost *= 0.5;
+                // A half is rounded up: 15 becomes 8, 45 becomes 23.
+                cost = (cost * 0.5).round();
             }
         }
         if let Item::Building { building } = item {
@@ -1627,6 +1631,20 @@ impl Game {
             }
         }
         cost
+    }
+
+    /// The cost a building's purchase price is worked out from, before the cut
+    /// to a whole number. At Online a Granary takes 32 Production and sells for
+    /// 130 Gold, four times 32.5; a Workshop takes 97 and sells for 390. A unit
+    /// is priced from its whole cost: a Spearman takes 32 and sells for 125.
+    pub(in crate::game) fn building_price_basis(&self, pid: usize, cid: u32, item: &Item) -> f64 {
+        let whole = self.item_cost_for_city(pid, cid, item);
+        let uncut = self.game_speed.scale(self.base_item_cost(item));
+        if whole == uncut.floor() {
+            uncut
+        } else {
+            whole
+        }
     }
 
     /// Work already assigned to this exact item, including a paused build.
@@ -2043,7 +2061,7 @@ impl Game {
             return false;
         }
         let player = &self.players[pid];
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         let fast_ctx = if bits_hint.is_none() || m.unique_to.is_some() {
             self.player_fast_prod_ctx(pid)
         } else {
@@ -2099,6 +2117,9 @@ impl Game {
             }
         }
         let names = ProductionNames::get();
+        if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+            return false;
+        }
         if unit == names.settler
             && (player.is_minor
                 || city.pop < 2
@@ -2436,6 +2457,9 @@ impl Game {
                     return false;
                 }
             }
+            if city.pop < 2 && unit != names.settler && self.unit_needs_two_citizens(unit) {
+                return false;
+            }
             // A city-state is permanently one city. This is an engine rule rather
             // than an AI preference so captured, granted, and externally commanded
             // minor Settlers cannot turn it into an ordinary empire.
@@ -2496,7 +2520,7 @@ impl Game {
                     return false;
                 }
             }
-            let minor_or_barb = player.is_minor || player.is_barbarian;
+            let minor_or_barb = !player.is_major();
             let resolve_repl = |u: Name| -> Name {
                 if minor_or_barb {
                     return u;
@@ -3050,34 +3074,6 @@ impl Game {
         if (flags & B_REQUIRES_RIVER_CITY) != 0 && !self.map.tiles[&city.pos].has_river() {
             return false;
         }
-        if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-            let fresh = self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                let tiles = self.map.tiles.values().as_slice();
-                if tiles[index].has_river() {
-                    return true;
-                }
-                let lake = crate::name!("lake");
-                let oasis = crate::name!("oasis");
-                match self.map.cached_neighbor_indices() {
-                    Some(adj) => adj[index].as_slice().iter().any(|&nb| {
-                        let tile = &tiles[nb as usize];
-                        tile.terrain == lake || tile.feature == Some(oasis)
-                    }),
-                    None => self
-                        .map
-                        .neighbor_indices(index)
-                        .as_slice()
-                        .iter()
-                        .any(|&nb| {
-                            let tile = &tiles[nb as usize];
-                            tile.terrain == lake || tile.feature == Some(oasis)
-                        }),
-                }
-            });
-            if !fresh {
-                return false;
-            }
-        }
         true
     }
 
@@ -3212,17 +3208,13 @@ impl Game {
             }
         }
         if ((meta.extra_flags & (BX_OUTER_DEFENSE | BX_WONDER | BX_COASTAL)) != 0
-            || (flags
-                & (B_PROTECT_COASTAL_LOWLANDS
-                    | B_REQUIRES_RIVER_CITY
-                    | B_REQUIRES_FRESH_WATER_CITY))
-                != 0
+            || (flags & (B_PROTECT_COASTAL_LOWLANDS | B_REQUIRES_RIVER_CITY)) != 0
             || !self.active_congress_effects.is_empty())
             && !self.can_produce_building_special_checks(pid, cid, city, item, meta)
         {
             return false;
         }
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         if minor_or_barb && player_society.is_none() {
             return true;
         }
@@ -3283,7 +3275,7 @@ impl Game {
         let Some(meta) = tables.district_meta(district) else {
             return false;
         };
-        let minor_or_barb = self.players[pid].is_minor || self.players[pid].is_barbarian;
+        let minor_or_barb = !self.players[pid].is_major();
         let prod_ctx = self.player_fast_prod_ctx(pid);
         if let Some(civ) = meta.unique_to {
             if minor_or_barb {
@@ -3314,11 +3306,9 @@ impl Game {
         let Some(tile) = self.map.get(pos) else {
             return false;
         };
-        if tile.owner_city != Some(cid)
-            || tile.district.is_some()
-            || tile.wonder.is_some()
-            || tile.submerged
-        {
+        // A tile the sea has taken is coast like any other: live rivals begin
+        // Harbors and Water Parks on them.
+        if tile.owner_city != Some(cid) || tile.district.is_some() || tile.wonder.is_some() {
             return false;
         }
         if !minor_or_barb {
@@ -3388,10 +3378,7 @@ impl Game {
         if !unlocked
             || pos == city.pos
             || self.map.get(pos).is_none_or(|t| {
-                t.owner_city != Some(cid)
-                    || t.district.is_some()
-                    || t.wonder.is_some()
-                    || t.submerged
+                t.owner_city != Some(cid) || t.district.is_some() || t.wonder.is_some()
             })
         {
             return false;
@@ -3499,27 +3486,20 @@ impl Game {
         }
         let names = ProductionNames::get();
         if project == names.repair_outer_defenses {
-            let max = self.city_max_wall_hp(city);
-            return max > 0
-                && city.wall_hp < max
-                && self.turn.saturating_sub(city.last_attacked) >= 3
-                // "Production cannot be applied to anything in tiles
-                // containing contamination" (`NUKES_3`).
-                && !self.fallout_at(city.pos);
+            return self.wall_repair_on_offer(city);
         }
+        // Civilization VI has no such project. A pillaged Encampment is
+        // repaired as a district, its wall by Repair Outer Defenses, and its
+        // garrison heals by itself. The row stays so that a save with one in a
+        // queue can finish it.
         if project == names.repair_encampment {
-            let max_wall = self.city_max_wall_hp(city);
-            return self.city_has_district_family(city, names.encampment)
-                && (city.encampment_pillaged
-                    || city.encampment_hp < 100
-                    || city.encampment_wall_hp < max_wall)
-                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3;
+            return false;
         }
         // Repairs keep the one city functional; ordinary district,
         // Great Person, loyalty, victory, and conversion projects are
         // major-civilization activity and are never a minor fallback.
         let player = &self.players[pid];
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return false;
         }
         let tables = ProductionRuleTables::get(&self.rules);
@@ -3623,8 +3603,7 @@ impl Game {
     #[cold]
     #[inline(never)]
     fn can_produce_product(&self, pid: usize, cid: u32, city: &City, product: Name) -> bool {
-        if self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+        if !self.players[pid].is_major()
             || self
                 .rules
                 .resources
@@ -3850,7 +3829,7 @@ impl Game {
         // Combine spy capacity/queued count and empire-wide districts (for
         // `max_per_empire` districts like Government Plaza / Diplomatic
         // Quarter) into a single pass over the seat's cities.
-        let spy_cap = if !player.is_minor && !player.is_barbarian {
+        let spy_cap = if player.is_major() {
             self.spy_capacity(pid).max(0) as usize
         } else {
             0
@@ -3921,9 +3900,6 @@ impl Game {
         // City state (omitting raw `city.production` float and `last_attacked`
         // turn counters in favor of the exact boolean thresholds read by
         // `producible_items`).
-        let wall_repair_ready =
-            self.turn.saturating_sub(city.last_attacked) >= 3 && !self.fallout_at(city.pos);
-        let enc_repair_ready = self.turn.saturating_sub(city.encampment_last_attacked) >= 3;
         mix(&mut sig, city.owner as u64);
         mix(
             &mut sig,
@@ -3933,13 +3909,10 @@ impl Game {
         mix(&mut sig, pop_bucket);
         mix(&mut sig, city.keepsakes.stamp());
         mix(&mut sig, city.wall_hp as i64 as u64);
-        mix(&mut sig, city.encampment_hp as i64 as u64);
-        mix(&mut sig, city.encampment_wall_hp as i64 as u64);
         mix(
             &mut sig,
             u64::from(city.encampment_pillaged)
-                | (u64::from(wall_repair_ready) << 1)
-                | (u64::from(enc_repair_ready) << 2)
+                | (u64::from(self.wall_repair_on_offer(city)) << 1)
                 | (u64::from(city.center_pillaged) << 3),
         );
         mix(&mut sig, city.buildings.len() as u64);
@@ -4543,8 +4516,7 @@ impl Game {
                 }
             }
         }
-        let spy_existing = if !player.is_minor && !player.is_barbarian && self.spy_capacity(pid) > 0
-        {
+        let spy_existing = if player.is_major() && self.spy_capacity(pid) > 0 {
             self.spy_agents(pid)
         } else {
             0
@@ -5061,7 +5033,7 @@ impl Game {
         let names = ProductionNames::get();
         let tech_civic_bits = self.player_tech_civic_bits(pid);
         let player_civ = player.civ.as_str();
-        let minor_or_barb = player.is_minor || player.is_barbarian;
+        let minor_or_barb = !player.is_major();
         let uses_civ6_cache: std::cell::Cell<Option<bool>> = std::cell::Cell::new(None);
         let uses_civ6_flag = || -> bool {
             if let Some(v) = uses_civ6_cache.get() {
@@ -5773,7 +5745,6 @@ impl Game {
         let mut max_wall_hp: Option<i32> = None;
         let mut has_urban_defenses: Option<bool> = None;
         let mut has_coastal_lowlands: Option<bool> = None;
-        let mut has_fresh_water: Option<bool> = None;
         {
             if let Some(t) = tables {
                 let mut process_building_meta = |meta: &ProducibleBuildingMeta| {
@@ -5902,31 +5873,6 @@ impl Game {
                     }
                     if (flags & B_REQUIRES_RIVER_CITY) != 0 && !city_has_river {
                         return;
-                    }
-                    if (flags & B_REQUIRES_FRESH_WATER_CITY) != 0 {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;
@@ -6073,53 +6019,19 @@ impl Game {
                     if spec.coastal && !is_coastal() {
                         return;
                     }
-                    let (needs_river, needs_fresh) = match bflags {
-                        Some(flags) => (
-                            (flags & B_REQUIRES_RIVER_CITY) != 0,
-                            (flags & B_REQUIRES_FRESH_WATER_CITY) != 0,
-                        ),
-                        None => (
+                    let needs_river = match bflags {
+                        Some(flags) => (flags & B_REQUIRES_RIVER_CITY) != 0,
+                        None => {
                             !spec.effects.is_empty()
                                 && spec
                                     .effects
                                     .get_name(names.requires_river_city)
                                     .unwrap_or(0.0)
-                                    > 0.0,
-                            !spec.effects.is_empty()
-                                && spec
-                                    .effects
-                                    .get_name(names.requires_fresh_water_city)
-                                    .unwrap_or(0.0)
-                                    > 0.0,
-                        ),
+                                    > 0.0
+                        }
                     };
                     if needs_river && !city_has_river {
                         return;
-                    }
-                    if needs_fresh {
-                        let fresh = *has_fresh_water.get_or_insert_with(|| {
-                            city_has_river
-                                || self.map.tiles.index_of(city.pos).is_some_and(|index| {
-                                    let tiles = self.map.tiles.values().as_slice();
-                                    let lake = crate::name!("lake");
-                                    let oasis = crate::name!("oasis");
-                                    let nbrs;
-                                    let slice: &[u32] = match self.map.cached_neighbor_indices() {
-                                        Some(adj) => adj[index].as_slice(),
-                                        None => {
-                                            nbrs = self.map.neighbor_indices(index);
-                                            nbrs.as_slice()
-                                        }
-                                    };
-                                    slice.iter().any(|&nb| {
-                                        let tile = &tiles[nb as usize];
-                                        tile.terrain == lake || tile.feature == Some(oasis)
-                                    })
-                                })
-                        });
-                        if !fresh {
-                            return;
-                        }
                     }
                     if has_host_gate && !host_allows(&it) {
                         return;
@@ -6352,25 +6264,9 @@ impl Game {
                     let name = meta.name;
                     let it = Item::Project { project: name };
                     if is_repair {
-                        let may_repair = if name == names.repair_outer_defenses {
-                            let max =
-                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
-                            max > 0
-                                && city.wall_hp < max
-                                && self.turn.saturating_sub(city.last_attacked) >= 3
-                        } else if name == names.repair_encampment {
-                            (all_districts_mask & (1u64 << (names.encampment.id() & 63))) != 0
-                                && all_city_district_families.contains(&names.encampment)
-                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
-                                && (city.encampment_pillaged
-                                    || city.encampment_hp < 100
-                                    || city.encampment_wall_hp
-                                        < *max_wall_hp
-                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
-                        } else {
-                            true
-                        };
-                        if may_repair && self.can_produce(pid, cid, &it) {
+                        let walled =
+                            *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city)) > 0;
+                        if walled && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;
@@ -6486,24 +6382,9 @@ impl Game {
                     }
                     let it = Item::Project { project: name };
                     if is_repair {
-                        let may_repair = if name == names.repair_outer_defenses {
-                            let max =
-                                *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city));
-                            max > 0
-                                && city.wall_hp < max
-                                && self.turn.saturating_sub(city.last_attacked) >= 3
-                        } else if name == names.repair_encampment {
-                            all_city_district_families.contains(&names.encampment)
-                                && self.turn.saturating_sub(city.encampment_last_attacked) >= 3
-                                && (city.encampment_pillaged
-                                    || city.encampment_hp < 100
-                                    || city.encampment_wall_hp
-                                        < *max_wall_hp
-                                            .get_or_insert_with(|| self.city_max_wall_hp(city)))
-                        } else {
-                            true
-                        };
-                        if may_repair && self.can_produce(pid, cid, &it) {
+                        let walled =
+                            *max_wall_hp.get_or_insert_with(|| self.city_max_wall_hp(city)) > 0;
+                        if walled && self.can_produce(pid, cid, &it) {
                             items.push(it);
                         }
                         continue;
@@ -6981,7 +6862,7 @@ mod fast_menu_parity_tests {
             && g.victory_conditions.science
             && !(city.buildings.contains(&barrier) && !city.pillaged_buildings.contains(&barrier));
         let mut replaced_districts = Vec::new();
-        if !g.players[pid].is_minor && !g.players[pid].is_barbarian {
+        if g.players[pid].is_major() {
             for candidate in g.rules.districts.values() {
                 if let Some(base) = candidate.replaces {
                     if candidate

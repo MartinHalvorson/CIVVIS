@@ -45,14 +45,7 @@ impl AdvancedAi {
             || !self.conquest_or_score_seat(g)
             || g.max_turns.saturating_sub(g.turn) <= 30
             || g.players[pid].gold_per_turn < 0.0
-            || g.players.iter().any(|rival| {
-                rival.id != pid
-                    && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
-                    && g.is_at_war(pid, rival.id)
-            })
+            || g.at_war_with_a_major(pid)
         {
             return None;
         }

@@ -46,7 +46,7 @@ local function getSettings()
     local seats, order = 0, {}
     local majors = PlayerManager.GetAliveMajors()
     for _, p in ipairs(majors) do
-        if eligible(p) then order[#order+1] = p:GetID() end
+        if inLineup(p) then order[#order+1] = p:GetID() end
     end
     table.sort(order)
     local seat = {}
@@ -232,7 +232,7 @@ if civvisGame then
         local ui = ExposedMembers or {}
         local govPending = order(player, turn, "choose government", ui.CivvisRivalsGovernments or function() end, id, choice.lane)
         if not govPending then
-            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id)
+            order(player, turn, "choose cards", ui.CivvisRivalsCards or function() end, id, choice.job)
         end
         order(player, turn, "direct cities", ui.CivvisRivalsCities or function() end, id, choice.lane, choice.job, choice.support)
         order(player, turn, "favor yields", favorYields, player,

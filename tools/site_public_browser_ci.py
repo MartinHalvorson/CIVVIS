@@ -13,7 +13,6 @@ import argparse
 import base64
 import datetime
 import hashlib
-import importlib.util
 import json
 import os
 import platform
@@ -29,6 +28,7 @@ import urllib.request
 from pathlib import Path
 
 import site_wasm_browser_ci as browser
+from site_wasm_browser_ci import verify
 import site_wasm_pair as pair
 import site_wasm_profile_ci as profile
 
@@ -36,10 +36,6 @@ ORIGIN = 'https://www.civvis.ai'
 IDENTITY_PATHS = ('/', '/build.json', '/civvis.wasm', '/shim.js',
                   '/worker.js', '/assets/app.js')
 UA = 'Mozilla/5.0 (CIVVIS public browser measurement)'
-ROOT = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location('public_beta_verify', ROOT / 'beta/verify.py')
-verify = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(verify)
 
 
 def sha(raw: bytes) -> str:

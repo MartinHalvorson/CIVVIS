@@ -21,15 +21,13 @@ import pathlib
 import re
 import shutil
 import statistics
-import subprocess
 import sys
 import tempfile
 import time
 import unittest
-import urllib.request
 
 import self_play_page
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 sys.path.append(str(pathlib.Path(__file__).resolve().parent.parent / "tools"))
 import evidence_floor  # noqa: E402
@@ -568,54 +566,41 @@ class Drawn(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-self-play-"))
-        cls.profile = fresh_profile("civvis-self-play-profile-")
         cls.chrome = None
         cls.record = self_play_page.self_play(ROOT)
         page = cls.stage / "index.html"
         page.write_text(self_play_page.fill(PAGE, cls.record), encoding="utf-8")
         cls.address = page.as_uri()
-        chrome = os.environ.get("CIVVIS_TEST_CHROME") or find_chrome()
-        if not pathlib.Path(chrome).exists() and not shutil.which(chrome):
+        if not chrome_installed():
             return
-        port = free_port()
-        cls.chrome = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={cls.profile}",
-             "--no-first-run", "--disable-gpu", "--window-size=1500,1200", "about:blank"],
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(cls.chrome)
-        target, deadline = None, time.time() + 60
-        while time.time() < deadline and target is None:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=2) as answer:
-                    pages = [page for page in json.load(answer) if page.get("type") == "page"]
-                target = next((page for page in pages if page.get("webSocketDebuggerUrl")), None)
-            except OSError:
-                time.sleep(0.2)
-        if target is None:
-            cls.chrome.terminate()
-            cls.chrome = None
-            raise AssertionError("Chrome never offered a debuggable page within 60s")
-        cls.dev = Devtools(target["webSocketDebuggerUrl"])
+        cls.chrome = Chrome("self-play", "--disable-gpu", "--window-size=1500,1200")
+        cls.dev = cls.chrome.dev
         cls.dev.call("Page.enable")
         cls.dev.call("Runtime.enable")
+        # What the list holds as the page is first shown, and what a reader
+        # who does something there and then is given.
+        cls.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source": """addEventListener("DOMContentLoaded", () => {
+          const box = document.getElementById("self-play"), list = box && box.querySelector("[data-tournaments]");
+          if (!list) return;
+          window.listed = () => [...list.querySelectorAll("tbody tr:not(.sp-more)")];
+          window.atFirst = listed().map((tr) => tr.cells[1].textContent + tr.cells[0].textContent);
+          window.atFirstShows = [...box.querySelectorAll("[data-show]")].map((button) => button.textContent);
+          if (window.sooner) window.gotSooner = window.sooner(box, list);
+        })"""})
 
     @classmethod
     def tearDownClass(cls):
         if cls.chrome:
-            cls.chrome.terminate()
-            try:
-                cls.chrome.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                cls.chrome.kill()
+            cls.chrome.close()
         shutil.rmtree(cls.stage, ignore_errors=True)
-        shutil.rmtree(cls.profile, ignore_errors=True)
 
     def section(self, width: int) -> dict:
         """The page opened in a window `width` wide: its self-play section."""
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride", {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
-        drawn = "document.readyState === 'complete' && location.href === %s && !!document.querySelector('.sp-plot svg')" % json.dumps(self.address)
+        drawn = ("document.readyState === 'complete' && location.href === %s && !!document.querySelector('.sp-plot svg')"
+                 " && listed().length > %d" % (json.dumps(self.address), self.record["totals"]["screens"]))
         for attempt in range(1, 5):
             self.dev.call("Page.navigate", {"url": self.address})
             deadline = time.time() + 15
@@ -864,6 +849,47 @@ class Drawn(unittest.TestCase):
         self.assertEqual(opened["genes"], [f"{label} ({len(tags)})" for label, tags in groups])
         self.assertEqual(opened["on"], now["turned_on"])
         self.assertEqual(opened["off"], now["turned_off"])
+
+    def test_the_page_opens_on_the_first_rows_and_has_the_rest_when_it_is_idle(self):
+        # All the rows were half of the page's elements, in a box that shows
+        # some twenty of them: 170 ms of a 4 GB laptop's 400 to show the page.
+        seen = self.section(1440)
+        first, shows = self.dev.evaluate("[atFirst, atFirstShows]")
+        every = self.dev.evaluate("listed().map((tr) => tr.cells[1].textContent + tr.cells[0].textContent)")
+        self.assertEqual(len(first), 41)  # the genome that ships now, and forty
+        self.assertEqual(len(every), self.record["totals"]["screens"] + 1)
+        self.assertEqual(every[:41], first)
+        self.assertEqual(shows, [show for show, _ in seen["shows"]])  # the counts are of all of them from the start
+        # The box is full with the first of them, on a phone too.
+        for width in (1440, 390):
+            self.section(width)
+            self.assertTrue(self.dev.evaluate("(() => { const box = document.querySelector('#self-play .sp-scroll').getBoundingClientRect();"
+                                              " return listed()[40].getBoundingClientRect().bottom > box.bottom; })()"), width)
+
+    def test_a_reader_who_asks_sooner_has_every_row_there_and_then(self):
+        totals = self.record["totals"]
+        newest = [row for row in self.record["tournaments"] if row["date"] and row["scope"] == "screen"]
+        for asked, act, rows in (
+            ("another list", 'box.querySelector(\'[data-show="all"]\').click()', totals["tournaments"] + 1),
+            ("the same list", 'box.querySelector(\'[data-show="screen"]\').click()', totals["screens"] + 1),
+            ("a search", 'const at = box.querySelector("[data-sp-search]"); at.value = %s; at.dispatchEvent(new Event("input"))' % json.dumps(newest[0]["title"]), totals["screens"] + 1),
+            ("the box scrolled", 'list.parentNode.dispatchEvent(new Event("scroll"))', totals["screens"] + 1),
+        ):
+            with self.subTest(asked):
+                script = self.chrome and self.dev.call("Page.addScriptToEvaluateOnNewDocument", {"source":
+                    "window.sooner = (box, list) => { const open = list.querySelector('.sp-move'); open.click(); %s;"
+                    " return [listed().length, new Set(listed()).size, listed().filter((tr) => !tr.hidden).length, open.getAttribute('aria-expanded')]; }" % act})
+                try:
+                    self.section(1440)
+                finally:
+                    if script:
+                        self.dev.call("Page.removeScriptToEvaluateOnNewDocument", {"identifier": script["identifier"]})
+                all_of_them, apart, shown, expanded = self.dev.evaluate("gotSooner")
+                self.assertEqual((all_of_them, apart), (rows, rows))
+                if asked == "a search":
+                    self.assertIn(shown, range(1, 41))  # the oldest screen, which was not among the first
+                else:
+                    self.assertEqual((shown, expanded), (rows, "true"))  # and a change that was open stays open
 
     def test_the_chart_says_what_stands_under_the_pointer_or_the_arrow_keys(self):
         self.section(1440)

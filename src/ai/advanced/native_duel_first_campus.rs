@@ -50,7 +50,7 @@ impl AdvancedAi {
         let Some(rival) = g
             .players
             .iter()
-            .find(|p| p.id != pid && p.alive && !p.is_barbarian && !p.is_minor && !p.is_free_city)
+            .find(|p| p.id != pid && p.alive && p.is_major())
         else {
             return NativeDuelFirstCampusQueues::default();
         };

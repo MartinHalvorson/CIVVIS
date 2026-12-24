@@ -15,6 +15,10 @@
 
 use super::*;
 
+/// Points of wall one point of Production mends, at every game speed: the
+/// `COMBAT_HEAL_CITY_OUTER_DEFENSES` row of `GlobalParameters`.
+pub(super) const WALL_MENDED_PER_PRODUCTION: f64 = 10.0;
+
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
 }
@@ -219,8 +223,43 @@ impl Game {
         self.lost_among(stood);
     }
 
+    /// The Movement a policy adds for the land a unit starts its turn on. A
+    /// city-state counts as home for its suzerain: with the Logistics card held,
+    /// units starting there had the extra point 1,141 times in 24 live games,
+    /// and 0 of 3,501 did on a rival's land at peace.
+    #[inline]
+    fn start_territory_movement(&self, pid: usize, tile: &Tile, friendly: f64, enemy: f64) -> f64 {
+        match tile.owner_city.and_then(|city| self.cities.get(&city)) {
+            Some(city)
+                if city.owner == pid
+                    || (self.players[city.owner].is_minor
+                        && self.suzerain_of(city.owner) == Some(pid)) =>
+            {
+                friendly
+            }
+            Some(_) => enemy,
+            None => 0.0,
+        }
+    }
+
+    /// The engine's own full Movement for a unit that starts its turn where it
+    /// stands, ignoring any host reading: what `live_divergence` scores against
+    /// the game's. The unit's own, as the game reports it, though a slower one
+    /// is linked to it.
+    pub fn unit_turn_moves_model(&self, uid: u32) -> f64 {
+        let unit = &self.units[&uid];
+        let policy = |effect| self.policy_effect(unit.owner, effect);
+        self.unit_base_max_moves_for(unit, unit.pos)
+            + self.start_territory_movement(
+                unit.owner,
+                &self.map.tiles[&unit.pos],
+                policy(crate::name!("friendly_start_movement")),
+                policy(crate::name!("enemy_start_movement")),
+            )
+    }
+
     #[inline(never)]
-    fn reset_player_units_for_turn(&mut self, pid: usize) {
+    pub(super) fn reset_player_units_for_turn(&mut self, pid: usize) {
         let mut updates = UNIT_RESET_SCRATCH.with(|cell| std::mem::take(&mut *cell.borrow_mut()));
         updates.clear();
         {
@@ -259,18 +298,12 @@ impl Game {
                             if friendly_start_bonus == 0.0 && enemy_start_bonus == 0.0 {
                                 0.0
                             } else {
-                                let start_owner = pos_tile
-                                    .unwrap_or_else(|| &self.map.tiles[&u.pos])
-                                    .owner_city
-                                    .and_then(|city| self.cities.get(&city))
-                                    .map(|city| city.owner);
-                                if start_owner == Some(pid) {
-                                    friendly_start_bonus
-                                } else if start_owner.is_some_and(|owner| owner != pid) {
-                                    enemy_start_bonus
-                                } else {
-                                    0.0
-                                }
+                                self.start_territory_movement(
+                                    pid,
+                                    pos_tile.unwrap_or_else(|| &self.map.tiles[&u.pos]),
+                                    friendly_start_bonus,
+                                    enemy_start_bonus,
+                                )
                             };
                         let moves = self.unit_max_moves_for(u) + territory_bonus;
                         let attacks = if u.promotions.is_empty() {
@@ -290,7 +323,8 @@ impl Game {
                                     .effects
                                     .get_name(crate::name!("heal_after_action"))
                                     .unwrap_or(0.0)
-                                    > 0.0)
+                                    > 0.0
+                                || self.rests_on_a_pa(u, pos_tile))
                         {
                             self.unit_heal_rate(uid)
                         } else {
@@ -451,6 +485,7 @@ impl Game {
     }
 
     pub(super) fn begin_turn(&mut self, pid: usize) {
+        self.forget_districts_finished(pid);
         self.process_anarchy(pid);
         self.process_levies(pid);
         self.process_spies(pid);
@@ -593,10 +628,7 @@ impl Game {
         // The result screen's graphs: what this turn paid, net of upkeep.
         // A planning world is a copy the search throws away, so only the
         // played world keeps the record.
-        if self.planning_role == PlanningRole::Off
-            && !self.players[pid].is_minor
-            && !self.players[pid].is_barbarian
-        {
+        if self.planning_role == PlanningRole::Off && self.players[pid].is_major() {
             let row = TurnStats {
                 turn: self.turn,
                 player: pid as u16,
@@ -666,6 +698,15 @@ impl Game {
         if let Some((node, first)) = completed_civic {
             self.note(pid, "Culture", format!("adopted {}", pretty(&node)), None);
             self.apply_tree_completion(pid, false, &node, first);
+        }
+        self.forget_districts_finished(pid);
+    }
+
+    /// Only the turn processing that finished a district holds it back from
+    /// the discount's total (`refresh_district_tally`).
+    fn forget_districts_finished(&mut self, pid: usize) {
+        if self.players[pid].districts_finished_now != 0 {
+            self.players[pid].districts_finished_now = 0;
         }
     }
 
@@ -945,24 +986,29 @@ impl Game {
         {
             let produced = base_produced * production_multiplier;
             if repair_project {
-                let can_repair = {
-                    let city = &self.cities[&cid];
-                    let max = self.city_max_wall_hp(city);
-                    max > 0
-                        && city.wall_hp < max
-                        && self.turn.saturating_sub(city.last_attacked) >= 3
-                        && !self.fallout_at(city.pos)
-                };
-                if can_repair {
-                    let max = self.city_max_wall_hp(&self.cities[&cid]);
+                if self.wall_repair_on_offer(&self.cities[&cid]) {
+                    let whole = self.city_max_wall_hp(&self.cities[&cid]);
+                    let broken = self.broken_wall(&self.cities[&cid]);
+                    let forts: Vec<_> = self.defending_districts(&self.cities[&cid]).collect();
                     let city = self.cities.get_mut(&cid).unwrap();
                     city.production += produced;
-                    let repaired = (city.production.floor() as i32).min(max - city.wall_hp);
-                    city.wall_hp += repaired;
-                    city.production -= repaired as f64;
-                    if city.wall_hp == max {
+                    // Ten points of wall to a point of Production
+                    // (`COMBAT_HEAL_CITY_OUTER_DEFENSES`): live T12 Deity,
+                    // 2026-12-23, a city making 6.9 went 144, 75, 6, 0. Every
+                    // one of 62 logged repair turns begun on another item and
+                    // not hit again fits (2026-12-18..24).
+                    let mendable = (city.production * WALL_MENDED_PER_PRODUCTION).floor() as i32;
+                    let mended = mendable.min(broken);
+                    let mend = |wall_hp: i32| wall_hp + mended.min((whole - wall_hp).max(0));
+                    city.wall_hp = mend(city.wall_hp);
+                    city.production -= f64::from(mended) / WALL_MENDED_PER_PRODUCTION;
+                    if mended == broken {
                         city.queue.remove(0);
                         mutated_yield_inputs = true;
+                    }
+                    for mut fort in forts {
+                        fort.wall_hp = mend(fort.wall_hp);
+                        self.set_defending_district_state(cid, fort);
                     }
                 }
             } else if !district_project_stalled && queue_non_empty {
@@ -974,8 +1020,8 @@ impl Game {
             match city.queue.first() {
                 Some(Item::Project { project }) if project == "repair_outer_defenses" => None,
                 Some(item) => {
-                    let stalled =
-                        matches!(item, Item::Unit { unit } if unit == "settler") && city.pop < 2;
+                    let stalled = matches!(item, Item::Unit { unit } if self.unit_needs_two_citizens(*unit))
+                        && city.pop < 2;
                     if stalled {
                         None
                     } else {

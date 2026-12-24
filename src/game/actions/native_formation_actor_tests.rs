@@ -106,9 +106,11 @@ fn native_army_stays_on_the_actor_even_when_the_target_is_a_veteran_corps() {
 }
 
 #[test]
-fn standalone_formation_retains_the_veteran_on_the_selected_target_plot() {
+fn a_simulated_formation_follows_the_same_rule_as_a_live_one() {
     let (mut game, actor, target) = ulundi_formation(false);
-    game.units.get_mut(&actor).unwrap().xp = 20;
+    let veteran = game.units.get_mut(&target).unwrap();
+    veteran.xp = 20;
+    veteran.hp = 51;
     game.apply(
         0,
         &Action::CombineUnits {
@@ -119,9 +121,9 @@ fn standalone_formation_retains_the_veteran_on_the_selected_target_plot() {
     .unwrap();
 
     assert!(game.units.get(&target).is_none());
-    assert_eq!(game.units[&actor].pos, CAPITAL);
-    assert_eq!(game.units[&actor].xp, 20);
-    assert_eq!(game.unit_ids_at(CAPITAL), &[actor]);
+    let corps = &game.units[&actor];
+    assert_eq!((corps.pos, corps.xp, corps.hp), (OUTSIDE, 20, 76));
+    assert!(game.unit_ids_at(CAPITAL).is_empty());
 }
 
 #[test]
@@ -140,9 +142,8 @@ fn native_corps_rounds_half_health_up() {
 }
 
 #[test]
-fn standalone_army_still_weights_health_by_constituent_count() {
+fn an_army_averages_its_two_halves_not_its_three_units() {
     let (mut game, actor, target) = ulundi_formation(false);
-    game.units.get_mut(&actor).unwrap().xp = 20;
     let corps = game.units.get_mut(&target).unwrap();
     corps.formation = 1;
     corps.hp = 7;
@@ -155,5 +156,5 @@ fn standalone_army_still_weights_health_by_constituent_count() {
     )
     .unwrap();
     let army = &game.units[&actor];
-    assert_eq!((army.pos, army.formation, army.hp), (CAPITAL, 2, 38));
+    assert_eq!((army.pos, army.formation, army.hp), (OUTSIDE, 2, 54));
 }

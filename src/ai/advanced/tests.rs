@@ -2287,6 +2287,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: wrong_nobel.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut wrong_nobel);
     assert!(wrong_nobel.players[0]
@@ -2302,6 +2303,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: peace.turn + 30,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut peace);
     assert!(peace.players[0]
@@ -2335,6 +2337,7 @@ fn live_nobel_peace_preempts_a_wildcard_for_direct_favor_then_releases_it() {
         ends: expiring.turn + 1,
         ours: 0.0,
         leader: 50.0,
+        rival: None,
     }]);
     policies(&mut expiring);
     assert!(expiring.players[0]
@@ -2904,7 +2907,7 @@ fn every_victory_condition_can_be_forced_for_every_major() {
         for pid in g
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
         {
             let ai = &mut ais[pid];
@@ -3294,7 +3297,7 @@ fn campaign_masks_allied_rivals_and_their_suzerained_city_states() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[1].envoys = vec![(minor, 3)];
@@ -5453,9 +5456,14 @@ fn science_target_parallelizes_lasers_across_cities_without_local_spaceport_spam
         Some(Item::District { district, .. }) if district == "spaceport"
     ));
 
+    // The rules hold a city to one Spaceport; the plan has no use for a second
+    // either.
+    assert!(game
+        .district_sites(cities[0], crate::name!("spaceport"))
+        .is_empty());
     let duplicate = Item::District {
         district: crate::name!("spaceport"),
-        pos: game.district_sites(cities[0], crate::name!("spaceport"))[0],
+        pos: game.cities[&cities[0]].pos,
     };
     let plan = StrategicPlan {
         strategy: GrandStrategy::Science,
@@ -5913,19 +5921,13 @@ fn envoy_priority_reaches_adaptive_production_and_obeys_safety_gates() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture needs a city-state");
     let rival = game
         .players
         .iter()
-        .find(|player| {
-            player.id != 0
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-        })
+        .find(|player| player.id != 0 && player.alive && player.is_major())
         .map(|player| player.id)
         .expect("fixture needs another major");
     let plan = StrategicPlan {
@@ -8327,7 +8329,7 @@ fn faith_spending_never_buys_walls_and_ignores_gold_actions() {
     let valletta = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .unwrap()
         .id;
     game.players[valletta].civ = "Valletta".to_string();
@@ -9707,6 +9709,10 @@ fn explicit_targets_choose_synergistic_secret_societies() {
 fn culture_strategy_treats_tourism_as_a_builder_yield() {
     let mut g = Game::new(2, 24, 16, 73, 80, 0);
     let pos = *g.map.tiles.keys().next().unwrap();
+    // Only land is judged by its neighbours.
+    let site = g.map.tiles.get_mut(&pos).unwrap();
+    site.terrain = crate::name!("grassland");
+    site.feature = None;
     for neighbor in g.nbrs(pos) {
         let tile = g.map.tiles.get_mut(&neighbor).unwrap();
         tile.terrain = crate::name!("coast");
@@ -10624,14 +10630,8 @@ fn threat_detour_board(barbarian: bool, live: bool) -> ThreatDetourBoard {
 fn command_phase_forms_corps_without_hollowing_out_the_army() {
     let mut g = Game::new_full(2, 24, 16, 80, 80, 0, false);
     g.players[0].civics.insert(crate::name!("nationalism"));
-    let pos = g
-        .map
-        .tiles
-        .iter()
-        .find(|(_, tile)| g.rules.is_passable(tile) && !g.rules.is_water(tile))
-        .map(|(pos, _)| *pos)
-        .unwrap();
-    for _ in 0..6 {
+    // One to a tile: two that share one must part before they can combine.
+    for pos in crate::ai::tests::six_open_tiles(&g) {
         g.spawn_test_unit("warrior", 0, pos);
     }
     let before = g
@@ -10683,7 +10683,7 @@ fn an_active_major_war_stays_ahead_of_its_suzerained_city_state() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     game.at_war.insert((0, 1));
@@ -11239,7 +11239,7 @@ fn disposition_search_liberates_for_diplomacy_but_keeps_a_developed_conquest_pri
         let minor = game
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .unwrap()
             .id;
         let city = game.player_city_ids(minor)[0];
@@ -11358,7 +11358,7 @@ fn occupation_reserves_a_reachable_garrison_during_war() {
     let city = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .and_then(|minor| game.player_city_ids(minor.id).first().copied())
         .unwrap();
     {
@@ -15815,7 +15815,7 @@ fn settler_walk_census() {
         let mut ais: Vec<AdvancedAi> = (0..game.players.len())
             .map(|pid| {
                 let mut ai = AdvancedAi::new();
-                if !game.players[pid].is_minor && !game.players[pid].is_barbarian {
+                if game.players[pid].is_major() {
                     ai.enable_engine_repairs();
                     for tag in &opt_ins {
                         let enable = GENES
@@ -15832,7 +15832,7 @@ fn settler_walk_census() {
         let mut known_cities: BTreeSet<u32> = game.cities.keys().copied().collect();
         while game.winner.is_none() && game.turn <= game.max_turns {
             let pid = game.current;
-            let major = !game.players[pid].is_minor && !game.players[pid].is_barbarian;
+            let major = game.players[pid].is_major();
             let mut pre: BTreeMap<u32, f64> = BTreeMap::new();
             if major {
                 for uid in game.player_unit_ids(pid) {
@@ -20307,7 +20307,7 @@ fn envoy_dividend_board(city_count: usize) -> (Game, Vec<usize>) {
     let states: Vec<_> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     for (minor, name) in states.iter().zip(["Hattusa", "Geneva", "Zanzibar"]) {

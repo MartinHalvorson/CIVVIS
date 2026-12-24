@@ -17,6 +17,7 @@ fn ally(kind: &str) -> Action {
     Action::ProposeDeal {
         player: 1,
         give_gold: 0.0,
+        give_gpt: 0.0,
         request_gold: 0.0,
         open_borders: true,
         friendship: true,
@@ -39,15 +40,9 @@ fn a_seat_can_ask_for_the_alliances_the_board_allows() {
     assert!(!asks(&game, "economic"), "the rival has not");
     game.players[1].civics.insert(crate::name!("civil_service"));
     game.board_written();
-    assert!(asks(&game, "economic"));
-    assert!(!asks(&game, "research"));
-    for pid in 0..2 {
-        game.players[pid]
-            .techs
-            .insert(crate::name!("scientific_theory"));
+    for kind in ["research", "cultural", "economic", "military", "religious"] {
+        assert!(asks(&game, kind), "Civil Service is all {kind} needs");
     }
-    game.board_written();
-    assert!(asks(&game, "research"));
 
     let view = game.player_decision_view(0);
     assert!(view.players[1].civics.is_empty() && view.players[1].techs.is_empty());
@@ -84,7 +79,7 @@ fn a_seat_without_its_own_half_is_told_nothing() {
     game.board_written();
     let view = game.player_decision_view(0);
     let shown = view.terms_with(0, 1).unwrap();
-    assert!(shown.borders && !shown.alliance && !shown.research);
+    assert!(shown.borders && !shown.alliance);
     game.players[0].civics.clear();
     game.board_written();
     assert!(game.player_decision_view(0).treaty_terms.is_none());

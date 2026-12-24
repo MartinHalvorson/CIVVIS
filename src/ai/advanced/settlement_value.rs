@@ -33,7 +33,7 @@ const MAYA_CAPITAL_RING_CREDIT: f64 = 28.0;
 /// Hoisted map-distance mode so tight settlement loops avoid repeated sphere
 /// and topology checks per pair.
 #[derive(Clone, Copy)]
-pub(super) enum FlatDist {
+pub(in crate::ai) enum FlatDist {
     Cylinder(i32),
     Rectangle,
     General,
@@ -41,7 +41,7 @@ pub(super) enum FlatDist {
 
 impl FlatDist {
     #[inline]
-    pub(super) fn of(map: &crate::world::WorldMap) -> Self {
+    pub(in crate::ai) fn of(map: &crate::world::WorldMap) -> Self {
         if map.sphere().is_none() {
             match map.topology {
                 crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
@@ -53,7 +53,7 @@ impl FlatDist {
     }
 
     #[inline]
-    pub(super) fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
+    pub(in crate::ai) fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
         match self {
             Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
             Self::Rectangle => crate::hex::distance(a, b),
@@ -62,7 +62,7 @@ impl FlatDist {
     }
 
     #[inline]
-    pub(super) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
+    pub(in crate::ai) fn dist_capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
         match self {
             Self::Cylinder(w) => {
                 if (a.1 - b.1).abs() > cap {
@@ -3007,7 +3007,7 @@ impl AdvancedAi {
         let mut foreign_major_mask = 0u64;
         if can_cache {
             for p in g.players.iter() {
-                if p.id != pid && p.alive && !p.is_minor && !p.is_barbarian {
+                if p.id != pid && p.alive && p.is_major() {
                     foreign_major_mask |= 1u64 << p.id;
                 }
             }
@@ -3052,7 +3052,7 @@ impl AdvancedAi {
             let is_fm = city.owner != pid
                 && g.players
                     .get(city.owner)
-                    .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian);
+                    .is_some_and(|p| p.alive && p.is_major());
             if is_fm {
                 any_foreign = true;
                 if city.id > max_cid {
@@ -3069,7 +3069,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     dense[city.id as usize] = true;
                 }
@@ -3081,7 +3081,7 @@ impl AdvancedAi {
                 if city.owner != pid
                     && g.players
                         .get(city.owner)
-                        .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                        .is_some_and(|p| p.alive && p.is_major())
                 {
                     set.insert(city.id);
                 }
@@ -3440,7 +3440,7 @@ impl AdvancedAi {
                     owner != pid
                         && g.players
                             .get(owner)
-                            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+                            .is_some_and(|p| p.alive && p.is_major())
                 })
         });
         (owned as f64 * FOREIGN_BORDER_TILE_PENALTY).min(FOREIGN_BORDER_PENALTY_CAP)

@@ -70,6 +70,13 @@ impl Game {
         }
     }
 
+    /// Whether [`Self::host_competition`] can answer `pid` for any kind.
+    pub(crate) fn any_host_competition(&self, pid: usize) -> bool {
+        let native = self.competition.as_ref();
+        native.is_some_and(|running| running.ends > self.turn)
+            || (pid == 0 && self.host_competitions.iter().any(|c| c.ends > self.turn))
+    }
+
     /// The current host competition of this mirrored seat, if it is still
     /// active. Host player ids do not match generated CIVVIS seats, so the
     /// mirror intentionally supplies opportunities for seat zero only.
@@ -88,11 +95,18 @@ impl Game {
             }
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
             let leader = native.scores.values().copied().fold(0.0, f64::max);
+            let rival = native
+                .scores
+                .iter()
+                .filter(|(member, _)| **member != pid)
+                .map(|(_, score)| *score)
+                .reduce(f64::max);
             return Some(HostCompetition {
                 kind: native.kind.clone(),
                 ends: native.ends,
                 ours,
                 leader,
+                rival,
             });
         }
         (pid == 0)
@@ -605,10 +619,11 @@ impl Game {
             + self.standard_duration(spec.map(|competition| competition.lockout).unwrap_or(60));
         if let Some(spec) = spec {
             for (pid, tier) in competition_tiers(&running.scores) {
-                self.players[pid].diplomatic_favor += match tier {
+                let favor = match tier {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                self.players[pid].diplomatic_favor += self.emergency_favor(pid, favor);
                 if kind == "EMERGENCY_WORLDS_FAIR" {
                     self.award_worlds_fair(pid, tier);
                 }

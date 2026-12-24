@@ -143,10 +143,14 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
 
     def test_the_panels_that_always_stand_over_the_map_have_no_blur_on_any_page(self):
         # A `backdrop-filter` is drawn again for every picture of the map under it, paused or not.
-        sheet = re.sub(r"/\*.*?\*/", "", text(WEB / "index.html"), flags=re.S)
+        # The stylesheet and not the whole page: the pattern tries again from every character of a
+        # stretch without a brace, and the page has one of 68,000, which was 100 s of every gate.
+        index = text(WEB / "index.html")
+        sheet = re.sub(r"/\*.*?\*/", "", index[index.index("<style>"):index.index("</style>")], flags=re.S)
+        rules = re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)
         for panel in ("#playerhud", "#victoryhud", "#zoomctl-main"):
             grounds = []
-            for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet):
+            for names, body in rules:
                 if any(name.split()[-1:] == [panel] for name in names.split(",")):
                     self.assertNotIn("backdrop-filter", body, names)
                     grounds += re.findall(r"background:([^;]+);", body)
@@ -173,6 +177,18 @@ class TheStylesheetLeavesOutWhatEveryFramePaysFor(unittest.TestCase):
         self.assertIn("html.lean-fx #buildmark { box-shadow: none; }", index)
         self.assertIn("html.lean-fx #buildmark { contain: layout style; }", index)
         self.assertIn("html.lean-fx .world-transition-mark::after { animation: none; }", index)
+
+    def test_a_cell_of_the_standings_fades_only_while_a_pointer_is_over_them(self):
+        # Some column's lead changes nearly every turn, and a cell that faded for it
+        # had the standings styled and painted in every picture of a running game.
+        index = text(WEB / "index.html")
+        at = index.index("\n  #playerhud .ribbon-stat {\n")
+        self.assertIn("transition: none;", index[at:index.index("\n  }\n", at)])
+        fades = re.findall(r"^\s*([^\n{]*\.ribbon-stat[^\n{]*)\{[^}]*transition: (?!none)", index, re.MULTILINE)
+        self.assertEqual([rule.strip() for rule in fades], ["#playerhud:hover .ribbon-stat"])
+        # It comes after the rule it overrules only by a pseudo-class, and a lean page
+        # has no fade even then: `html.lean-fx` weighs one element more.
+        self.assertLess(at, index.index("#playerhud:hover .ribbon-stat {"))
 
     def test_display_settings_says_which_it_is(self):
         index = text(WEB / "index.html")
@@ -214,7 +230,7 @@ class ASlowPageGoesLean(unittest.TestCase):
         stand_ins = WATCH_STAND_INS.replace("START_CLASSES", classes).replace("START_WHY", why)
         return node(stand_ins + self.section() + "\n" + steps)
 
-    def test_a_stretch_is_slow_by_its_median_frame(self):
+    def test_a_stretch_is_slow_by_its_share_of_late_frames(self):
         said = node(self.section().split("\n{\n  const page = document.documentElement;")[0] + """
 console.log(JSON.stringify([
   leanFxWindowSlow(Array(180).fill(16.7)),
@@ -223,10 +239,13 @@ console.log(JSON.stringify([
   leanFxWindowSlow([...Array(160).fill(16.7), 300, 300, 300]),
   // Just under and just over forty frames a second.
   leanFxWindowSlow(Array(100).fill(24)), leanFxWindowSlow(Array(100).fill(26)),
+  // One frame in five is late, and one in ten: 50 and 55 pictures a second.
+  leanFxWindowSlow([...Array(80).fill(16.7), ...Array(20).fill(33.3)]),
+  leanFxWindowSlow([...Array(90).fill(16.7), ...Array(10).fill(33.3)]),
   // Too few frames to say anything.
   leanFxWindowSlow([400, 400]), leanFxWindowSlow([]),
 ]));""")
-        self.assertEqual(said, [False, True, False, False, True, False, False])
+        self.assertEqual(said, [0, 2, 0, 0, 2, 1, 0, 0, 0])
 
     def frames(self, interval: float, seconds: float, start: float = 0.0) -> str:
         """Script lines that feed the watcher frames `interval` ms apart and note when it answers."""
@@ -239,6 +258,30 @@ console.log(JSON.stringify([
         # The first three seconds are the load's; the next two stretches are slow; it answers once more per stretch
         # after that, and the page stops asking at the first.
         self.assertEqual(said[0], 9000)
+
+    def late_one_in(self, every: int, seconds: float) -> str:
+        """Script lines for a page whose every `every`-th frame comes a refresh late."""
+        return (f"{{ let now = 0; for (let i = 0; now <= {seconds} * 1000; i++) {{ now += i % {every} ? 16.7 : 33.4;"
+                " if (watcher.frame(now)) answered.push(Math.round(now / 1000)); } }")
+
+    def test_a_page_a_fifth_of_whose_frames_are_late_is_slow_after_four_stretches(self):
+        said = self.watched("const watcher = leanFxWatcher(), answered = [];"
+                            + self.late_one_in(4, 40) + "console.log(JSON.stringify(answered));")
+        # The load's stretch and four more; a page half of whose frames are late needs two.
+        self.assertEqual(said[0], 15)
+        said = self.watched("const watcher = leanFxWatcher(), answered = [];"
+                            + self.late_one_in(8, 60) + "console.log(JSON.stringify(answered));")
+        self.assertEqual(said, [])
+
+    def test_a_stretch_on_time_starts_the_count_again(self):
+        said = self.watched(
+            "const watcher = leanFxWatcher(), answered = []; let now = 0;"
+            # Three stretches of four with a quarter of the frames late, over and over.
+            "for (let i = 0; now <= 90000; i++) {"
+            " now += Math.floor(now / 3000) % 4 && i % 4 === 0 ? 33.4 : 16.7;"
+            " if (watcher.frame(now)) answered.push(now); }"
+            "console.log(JSON.stringify(answered));")
+        self.assertEqual(said, [])
 
     def test_a_page_on_time_is_never_slow(self):
         said = self.watched("const watcher = leanFxWatcher(), answered = [];"
@@ -275,7 +318,7 @@ console.log(JSON.stringify([
         self.assertEqual(said["early"], False)
         self.assertEqual(said["lean"], True)
         self.assertEqual(said["why"], "measured")
-        self.assertEqual(said["stored"], {"civvis-lean-fx": "1765000000000"})
+        self.assertEqual(said["stored"], {"civvis-lean-measured": "1765000000000"})
         self.assertEqual(said["said"], "Lean · slow frames were measured here")
         self.assertEqual(said["ticked"], 501)  # every frame still reaches the page's own tick
         self.assertEqual(said["heard"], ["visibilitychange"])
@@ -290,9 +333,23 @@ console.log(JSON.stringify([
         full = self.watched("console.log(JSON.stringify([animTick === firstTick, readout.textContent]));")
         self.assertEqual(full, [False, "Full"])
 
+    def test_a_world_in_a_box_and_doctor_strange_are_not_measured(self):
+        # Doctor Strange ticks a world it does not show a few times a second. Each such world
+        # wrote down that the computer was slow, and the front page opened lean for a week.
+        slow = ("state = {turn: 1}; for (let now = 0; now <= 40000; now += 250) animTick(now);"
+                "console.log(JSON.stringify([classes.has('lean-fx'), stored, readout.textContent, ticked.length]));")
+        stand_ins = WATCH_STAND_INS.replace("START_CLASSES", "[]").replace("START_WHY", '""')
+        for where, measured in (("window.parent = window;", True), ("window.parent = {};", False),
+                                ('window.CIVVIS_PAGE_MODE = "strange";', False)):
+            said = node(stand_ins + where + self.section() + slow)
+            self.assertEqual(said[0], measured, where)
+            if not measured:
+                self.assertEqual(said, [False, {}, "Full", 161], where)
+
     def test_the_week_is_the_head_script_s_and_the_key_is_one_key(self):
-        self.assertIn('const LEAN_FX_KEY = "civvis-lean-fx";', self.section())
-        self.assertIn('localStorage.getItem("civvis-lean-fx")', head_rule())
+        # Not `civvis-lean-fx`, which holds marks that worlds in boxes left on fast computers.
+        self.assertIn('const LEAN_FX_KEY = "civvis-lean-measured";', self.section())
+        self.assertIn('localStorage.getItem("civvis-lean-measured")', head_rule())
         self.assertIn("7 * 86400e3", head_rule())
 
 

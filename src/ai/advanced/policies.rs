@@ -597,7 +597,7 @@ impl AdvancedAi {
     }
 
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
-        if g.host_policy_change_blocked(pid) {
+        if g.policy_deck_closed(pid) {
             return;
         }
         let objective = self.decision_objective(strategy);
@@ -904,14 +904,7 @@ impl AdvancedAi {
                 .iter()
                 .any(|(first, second)| *first == pid || *second == pid),
         };
-        let at_major_war = at_war
-            && g.players.iter().any(|player| {
-                player.id != pid
-                    && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
-                    && g.is_at_war(pid, player.id)
-            });
+        let at_major_war = at_war && g.at_war_with_a_major(pid);
         // A zero treasury turns a negative cash flow into an immediate
         // empire-wide Amenity penalty before recovery production can finish a
         // Commercial Hub. The live war governor already knows it must keep
@@ -935,9 +928,9 @@ impl AdvancedAi {
         let staged_conquest = objective == GrandStrategy::Conquest
             && self.plan.as_ref().is_some_and(|plan| {
                 plan.target_player.is_some_and(|target| {
-                    g.players.get(target).is_some_and(|player| {
-                        player.alive && !player.is_minor && !player.is_barbarian
-                    })
+                    g.players
+                        .get(target)
+                        .is_some_and(|player| player.alive && player.is_major())
                 })
             });
         // Explicit domination already shares the production recovery guard.
@@ -959,6 +952,13 @@ impl AdvancedAi {
                 || (domination_target && self.relief_outruns_income(g, pid, military)))
             && (g.players[pid].gold_per_turn < -0.5 || retained_domination_relief)
             || upgrade_funding_relief;
+        // A walled city can need the first stronger ranged unit before
+        // the empire runs a deficit. Keep the existing emergencies first.
+        // Bastions may still be waiting for its slot later in this pass.
+        let fund_strike = !maintenance_emergency
+            && self.city_strike_needs_income(g, pid)
+            && (!self.walls_for_the_war_front || Self::bastions_window(g, pid).is_none());
+        let maintenance_emergency = maintenance_emergency || fund_strike;
         if maintenance_emergency {
             desired.retain(|card| !matches!(*card, "conscription" | "levee_en_masse"));
             desired.splice(0..0, ["levee_en_masse", "conscription"]);
@@ -1705,6 +1705,11 @@ impl AdvancedAi {
                     let drain_borrows_a_wildcard =
                         drain_cards.iter().any(|(gold_card, _)| *gold_card == card)
                             && g.rules.policies[current].slot != "military";
+                    if fund_strike && matches!(card, "conscription" | "levee_en_masse") {
+                        return !culture_defense_cards.contains(&current.as_str())
+                            && builder_window_card != Some(current.as_str())
+                            && Self::may_fund_city_strike_with(g, pid, current.as_str());
+                    }
                     if (upgrade_funding_relief
                         || (self.policy_deck_hysteresis_2 && maintenance_emergency))
                         && matches!(card, "conscription" | "levee_en_masse")
@@ -2252,10 +2257,7 @@ impl AdvancedAi {
                 g.players
                     .iter()
                     .filter(|player| {
-                        player.alive
-                            && player.is_minor
-                            && !player.is_barbarian
-                            && !g.is_at_war(pid, player.id)
+                        player.alive && player.is_city_state() && !g.is_at_war(pid, player.id)
                     })
                     .flat_map(|player| g.player_city_ids(player.id))
                     .filter(|city| !occupied.contains(city)),

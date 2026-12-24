@@ -15,11 +15,17 @@ end
 -- Online games, a game set to Firaxis and the even slots of a split game belong to the
 -- game's own AI. While the scripts answer for such a rival they may not order, say or keep a thing.
 local playing
+-- With `options.record`, every order as text, for `play.same`.
+local orders = {}
 local function leftAlone(id)
     return options.table == "online" or options.lineup == "firaxis" or options.lineup == "split" and id % 2 == 0
 end
-local function count(what)
+local function record(...)
+    if options.record then orders[#orders+1] = table.concat({"turn", turn, "rival", tostring(playing), ...}, " ") end
+end
+local function count(what, which)
     counts[what] = (counts[what] or 0) + 1
+    record(what, tostring(which))
     if playing and leftAlone(playing) then problem("a rival of the original AI got an order: " .. what) end
 end
 local function constant(value) return function() return value end end
@@ -159,7 +165,7 @@ local function newPlayer(id, seat)
     function techs:SetResearchingTech(index)
         assert(self:CanResearch(index), "research it cannot start")
         me.tech = index
-        count("research")
+        count("research", index)
     end
     -- Gathering Storm hides part of the Future Era.
     function techs:IsTechRevealed(index)
@@ -173,7 +179,7 @@ local function newPlayer(id, seat)
     function culture:SetProgressingCivic(index)
         assert(self:CanProgress(index), "a civic it cannot start")
         me.civic = index
-        count("civic")
+        count("civic", index)
     end
     culture.GetTurnsLeftOnCurrentCivic, culture.GetCultureYield = constant(5), constant(40)
     culture.GetTouristsTo, culture.GetStaycationers = function() return chance(40) end, function() return chance(30) end
@@ -192,7 +198,7 @@ local function newPlayer(id, seat)
         local row = byHash("Governments", hash, "RequestChangeGovernment")
         assert(reached(row) and not me.governed[row.Index], "a government that is closed or brings Anarchy")
         me.nextGovernment, me.changed = row.Index, turn
-        count("government")
+        count("government", row.GovernmentType)
         return true
     end
     local function slots()
@@ -240,7 +246,9 @@ local function newPlayer(id, seat)
             used[row.Index], me.cards[i-1] = true, row.Index
         end
         me.carded = turn
-        count("card")
+        local deck = {}
+        for slot = 0, 12 do deck[#deck+1] = tostring(me.cards[slot]) end
+        count("card", table.concat(deck, ","))
     end
     -- The game's own AI fills every slot when a civic or a government opens the screen.
     function me:refill()
@@ -275,7 +283,7 @@ local function newPlayer(id, seat)
     function diplomacy:DeclareWarOn(other, kind)
         assert(players[other] and other ~= id and not now.war[other] and type(kind) == "number", "a war it cannot declare")
         now.war[other] = true
-        count("war")
+        count("war", other .. " by " .. kind)
     end
     players[id] = me
     return me
@@ -326,7 +334,7 @@ local function newCity(me)
             local name = byIndex("Yields", index, "SetFavoredYield").YieldType
             assert(type(on) == "boolean" and on ~= (favored[name] == true), "a yield button pressed for nothing")
             favored[name] = on
-            count("focus")
+            count("focus", table.concat({name, tostring(on), "in city", city.id}, " "))
         end})
     function city.torn() return favored.YIELD_GOLD and favored.YIELD_PRODUCTION end
 
@@ -532,7 +540,8 @@ local game = setmetatable({
             assert(city:GetBuildQueue():CanProduce(unit and {UnitType = row.Hash, MilitaryFormationType = FORMATION}
                 or row.Hash), "an order the city cannot start")
             city.making, city.asked, city.left = row.Hash, turn, 0
-            count("build")
+            count("build", table.concat({row.BuildingType or row.DistrictType or row.ProjectType or row.UnitType,
+                "in city", city.id, "at", tostring(order.x), tostring(order.y)}, " "))
         end},
     CityOperationTypes = operation, CityOperationResults = {PLOTS = "plots"}, CityCommandResults = {FAILURE_REASONS = "why"},
     MilitaryFormationTypes = {STANDARD_MILITARY_FORMATION = FORMATION, STANDARD_FORMATION = FORMATION},
@@ -618,7 +627,9 @@ for current = 1, options.turns do
         local wants
         local own = events.CivvisElsewhere(i, 0)
         for condition = 1, #options.conditions do
-            wants = events.CivvisRivalsActive(i, options.conditions[condition]) or wants
+            local active = events.CivvisRivalsActive(i, options.conditions[condition])
+            if active then record("strategy", options.conditions[condition]) end
+            wants = active or wants
         end
         events.PlayerTurnStartComplete(i)
         playing = nil
@@ -641,4 +652,4 @@ for current = 1, options.turns do
         end
     end
 end
-return counts, problems
+return counts, problems, orders

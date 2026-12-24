@@ -898,7 +898,7 @@ fn default_decision_arm() -> DecisionArm<'static> {
 }
 
 #[test]
-fn host_peace_backoff_matches_firaxis_retry_window() {
+fn host_peace_backoff_matches_the_mods_floor() {
     let mut retries = HostPeaceRetries::default();
     let mut state = StateSnapshot {
         turn: 58,
@@ -920,19 +920,14 @@ fn host_peace_backoff_matches_firaxis_retry_window() {
     assert_eq!(orders.len(), 1, "the first host request is legal");
     assert!(deferred.is_empty());
 
-    for turn in 59..63 {
-        state.turn = turn;
-        let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-        assert!(
-            orders.is_empty(),
-            "turn {turn} remains inside host cooldown"
-        );
-        assert_eq!(deferred, vec![2]);
-    }
-
-    state.turn = 63;
+    state.turn = 59;
     let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
-    assert_eq!(orders.len(), 1, "the fifth turn is legal again");
+    assert!(orders.is_empty(), "the next turn is inside the mod's floor");
+    assert_eq!(deferred, vec![2]);
+
+    state.turn = 60;
+    let (orders, deferred) = defer_host_peace_retries(vec![peace()], &state, &mut retries);
+    assert_eq!(orders.len(), 1, "the second turn is legal again");
     assert!(deferred.is_empty());
 }
 
@@ -2313,7 +2308,7 @@ fn a_self_tile_move_names_the_unit_that_asked_for_it() {
         "fixture precondition: the unit has a kind"
     );
 
-    let key = self_tile_move_key(&mirror, unit);
+    let key = untranslated::self_tile_move_key(&mirror, unit);
     assert!(
         key.starts_with("self_tile_move"),
         "the prefix is load-bearing for every existing reader, got {key}"
@@ -2323,7 +2318,10 @@ fn a_self_tile_move_names_the_unit_that_asked_for_it() {
     // A unit the bridge cannot map back still has to be counted, not dropped:
     // an unnamed refusal is the exact failure this key exists to end.
     let missing = mirror.game.units.keys().copied().max().unwrap_or(0) + 1_000;
-    assert_eq!(self_tile_move_key(&mirror, missing), "self_tile_move");
+    assert_eq!(
+        untranslated::self_tile_move_key(&mirror, missing),
+        "self_tile_move"
+    );
 }
 
 /// ★★★★★ THE DEFERRED PRODUCTION HINT NEVER FIRED IN ANY RECORDED GAME.
@@ -6584,6 +6582,7 @@ fn a_friendship_only_deal_crosses_as_a_declare_friend_session() {
                 peace: bool| Action::ProposeDeal {
         player: 1,
         give_gold,
+        give_gpt: 0.0,
         request_gold,
         open_borders,
         friendship: true,
@@ -9772,7 +9771,7 @@ fn city_state_war_and_peace_orders_name_the_firaxis_seat() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Nazca must occupy a mirrored city-state seat")
         .id;
 
@@ -9852,7 +9851,7 @@ fn held_envoys_are_spent_by_the_plan_and_cross_as_envoy_orders() {
         .game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     let (geneva, kabul) = (seats[0], seats[1]);
@@ -10017,7 +10016,7 @@ fn banked_secure_envoys_do_not_cross_the_live_order_boundary() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("Auckland must occupy a mirrored city-state seat");
     assert_eq!(mirror.game.envoys_at(0, auckland), 8);
@@ -10199,7 +10198,7 @@ fn a_levy_names_the_firaxis_city_state() {
         .game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian && !player.is_free_city)
+        .find(|player| player.is_city_state())
         .expect("Kabul occupies the mirrored city-state seat")
         .id;
     assert_eq!(mirror.game.suzerain_of(kabul), Some(0));
@@ -10363,11 +10362,13 @@ fn policy_deck_waits_for_cards_unlocked_by_the_authoritative_civic() {
         vec!["POLICY_NEW_DEAL".to_string()]
     );
 
-    // Once the host export reports Suffrage, the same speculative deck is
-    // legal and should cross on the next decision instead of being lost.
+    // Once the host export reports Suffrage and Democracy, the same
+    // speculative deck is legal and should cross on the next decision instead
+    // of being lost.
     authoritative.players[0]
         .civics
         .insert(civvis::name!("suffrage"));
+    authoritative.players[0].government = Some("democracy".to_string());
     assert!(policy_deck_cards_not_currently_legal(&planned, &authoritative, 0).is_empty());
 
     // Existing cards remain legal even when the mirror has not learned the
@@ -10494,6 +10495,7 @@ fn grass(x: i32, y: i32) -> Plot {
         fw: None,
         im: None,
         rv: 0,
+        cf: 0,
         ri: false,
         ct: None,
         cl: -1,
