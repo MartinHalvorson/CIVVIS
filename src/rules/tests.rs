@@ -1029,7 +1029,10 @@ fn grant_promotion_and_movement_modifiers_compile_and_match_unit_class_tags() {
         rules.units["kongo_shield_bearer"].effects["woods_move_cost"],
         1.0
     );
-    assert_eq!(rules.units["helicopter"].effects["ignore_terrain_cost"], 1.0);
+    assert_eq!(
+        rules.units["helicopter"].effects["ignore_terrain_cost"],
+        1.0
+    );
     assert_eq!(rules.units["redcoat"].effects["ignore_shores"], 1.0);
     // Class-level unit tags match Norway (Knarr), Phoenicia (Settler), and Indonesia (Religious).
     let knarr = &rules.modifiers["knarr_ignore_embark_disembark_cost"].requirements;

@@ -369,14 +369,11 @@ impl Game {
             return true;
         }
         if player.techs.iter().any(|tech| {
-            self.rules
-                .techs
-                .get_interned(*tech)
-                .is_some_and(|spec| {
-                    spec.contextual_modifiers
-                        .iter()
-                        .any(|name| bundle_matches(name))
-                })
+            self.rules.techs.get_interned(*tech).is_some_and(|spec| {
+                spec.contextual_modifiers
+                    .iter()
+                    .any(|name| bundle_matches(name))
+            })
         }) {
             return true;
         }
@@ -395,16 +392,11 @@ impl Game {
                 for &cid in cids {
                     if let Some(city) = self.cities.get(&cid) {
                         for &wonder in city.wonders.keys() {
-                            if self
-                                .rules
-                                .wonders
-                                .get_interned(wonder)
-                                .is_some_and(|spec| {
-                                    spec.contextual_modifiers
-                                        .iter()
-                                        .any(|name| bundle_matches(name))
-                                })
-                            {
+                            if self.rules.wonders.get_interned(wonder).is_some_and(|spec| {
+                                spec.contextual_modifiers
+                                    .iter()
+                                    .any(|name| bundle_matches(name))
+                            }) {
                                 granted = true;
                                 return;
                             }

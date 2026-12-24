@@ -503,7 +503,10 @@ fn record_live_mirror_trace(
 
         // Verify live mirror tracks the bridge host snapshot before any fault injection.
         assert_eq!(live.game.turn, state.turn, "mirror turn parity at t{turn}");
-        assert_eq!(live.game.players[0].civ, "Rome", "mirror civ parity at t{turn}");
+        assert_eq!(
+            live.game.players[0].civ, "Rome",
+            "mirror civ parity at t{turn}"
+        );
         assert_eq!(
             live.game.players[0].gold.round() as i64,
             state.gold,

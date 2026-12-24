@@ -446,8 +446,7 @@ impl MovementTables {
                 promo_hills_move_cost[id] =
                     spec.effects.get("hills_move_cost").copied().unwrap_or(0.0);
                 promo_amphibious[id] = spec.effects.get_name(names.amphibious).unwrap_or(0.0);
-                promo_ignore_shores[id] =
-                    spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
+                promo_ignore_shores[id] = spec.effects.get("ignore_shores").copied().unwrap_or(0.0);
                 promo_move_after_attack[id] = spec
                     .effects
                     .get_name(names.move_after_attack)

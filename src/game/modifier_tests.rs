@@ -1049,7 +1049,10 @@ fn grant_promotion_gdr_upgrades_respect_unit_tag_and_drive_runtime_consumers() {
         game.players[0].techs.insert(Name::new(tech));
     }
     assert_eq!(game.unit_max_moves(gdr), base_moves + 3.0);
-    assert_eq!(game.unit_anti_air_strength(&game.units[&gdr]), base_aa + 40.0);
+    assert_eq!(
+        game.unit_anti_air_strength(&game.units[&gdr]),
+        base_aa + 40.0
+    );
     assert_eq!(game.unit_strength(&game.units[&gdr], true), base_def + 10.0);
     assert_eq!(game.gdr_siege_bonus(&game.units[&gdr]), 30.0);
     assert!(game.gdr_full_wall_damage(&game.units[&gdr]));
