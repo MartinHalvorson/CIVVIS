@@ -3240,16 +3240,20 @@ def science_pace_of(gene: dict) -> dict | None:
     `--analyze` writes `null` for a file whose rows predate the field (never a
     Δ of zero), and a source older than the field has no key at all; both read
     as None here, so the column stays blank rather than printing a zero.
+    A published batch leaves out what the gene's row already says
+    (`continuous_batch_scheduler.said_once`): the two counts, which are the
+    row's own, and `z`, which is `diff / se`.
     """
     pace = gene.get("science_pace")
     if not isinstance(pace, dict) or pace.get("diff") is None:
         return None
+    diff, se = float(pace["diff"]), None if pace.get("se") is None else float(pace["se"])
     return {
-        "diff": float(pace["diff"]),
-        "se": None if pace.get("se") is None else float(pace["se"]),
-        "z": float(pace.get("z") or 0.0),
-        "n_on": int(pace.get("n_on") or 0),
-        "n_off": int(pace.get("n_off") or 0),
+        "diff": diff,
+        "se": se,
+        "z": float(pace["z"] or 0.0) if "z" in pace else diff / se if se else 0.0,
+        "n_on": int(pace.get("n_on", gene.get("n_on")) or 0),
+        "n_off": int(pace.get("n_off", gene.get("n_off")) or 0),
     }
 
 
