@@ -19836,7 +19836,7 @@ impl Game {
 
     fn record_kill(&mut self, pid: usize, weapon: Option<&str>, victim: &Unit) {
         self.tally_combat_removal(pid, victim.owner, victim.kind);
-        if self.track_war_ledger {
+        if !self.visibility_suppressed {
             bump(&mut self.players[pid], "kills");
             if let Some(kind) = weapon {
                 let mut key = String::with_capacity("kill_with:".len() + kind.len());
@@ -19868,7 +19868,7 @@ impl Game {
                 bump(&mut self.players[victim.owner], "lost_to_barbarians");
             }
         } else if !self.players[pid].is_barbarian && !self.players[pid].is_minor {
-            // Speculative search branches (`track_war_ledger == false`) skip
+            // Speculative search branches (`visibility_suppressed == true`) skip
             // pure telemetry counters so hypothetical kills do not trigger
             // copy-on-write `Arc<Player>` / `Arc<BTreeMap>` clones; only keep
             // the kill triggers that can unlock a pending boost.
@@ -19915,7 +19915,7 @@ impl Game {
             }
         }
         if self.players[victim.owner].is_barbarian {
-            let need_barbs = self.track_war_ledger || {
+            let need_barbs = !self.visibility_suppressed || {
                 let t = crate::name!("bronze_working");
                 !self.players[pid].is_barbarian
                     && !self.players[pid].is_minor
