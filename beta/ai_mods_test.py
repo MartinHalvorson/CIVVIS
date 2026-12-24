@@ -9,12 +9,16 @@ from __future__ import annotations
 
 import math
 import pathlib
+import sys
 import unittest
 from unittest import mock
 
 import ai_mods
 import civs_page
 import elo_page
+
+sys.path.insert(0, str(pathlib.Path(__file__).resolve().parents[1] / "tools"))
+from civ6_control import rival_mods  # noqa: E402
 
 
 def game(mod: str, won: int, kind: tuple = (8, "on", 1), day: str = "2026-12-10", **more) -> dict:
@@ -90,6 +94,24 @@ class TheLedger(unittest.TestCase):
         self.assertEqual({measure: seen[""][measure] for measure in ai_mods.MEASURES},
                          {"won": 100, "eliminated": 0, "invaded": 0, "cities": None, "army": None, "techs": None})
         self.assertLessEqual(set(seen), {"", *elo_page.MODS})
+
+    def test_our_own_mod_is_one_whichever_build_the_rivals_had(self):
+        self.assertEqual(ai_mods.OWN_BUILDS, (rival_mods.OWN_NAME, rival_mods.TRIAL_NAME))
+        seen = self.games([
+            ("civvis-20261210T100000Z", "win", self.summary(["civvis-ai-fix"])),
+            ("civvis-20261210T110000Z", "abandoned", self.summary(["civvis-ai-fix"])),
+            ("civvis-20261210T110000Z-cont1", "defeat", self.summary(["civvis-ai-fix-trial"])),
+            ("civvis-20261210T120000Z", "win", self.summary(["civvis-ai-fix", "rhai"])),
+        ])
+        self.assertEqual([(game["mod"], game["won"]) for game in seen], [("civvis-ai-fix", 100), ("civvis-ai-fix", 0)])
+        self.assertNotIn(ai_mods.OWN, elo_page.MODS)
+
+    def test_a_series_of_our_mod_counts_games_its_side_could_have_won(self):
+        builds = ai_mods.SIDE_BY_SIDE["builds"]
+        self.assertTrue(builds)
+        self.assertEqual(len({one["build"] for one in builds}), len(builds))
+        for one in builds:
+            self.assertTrue(0 <= one["won"] <= one["games"] and one["games"], one)
 
     def test_a_game_whose_first_run_was_lost_does_not_say_when_it_was_invaded(self):
         [game] = self.games([("civvis-t12-20261210T110000Z", "abandoned", None), ("civvis-t12-20261210T110000Z-cont1", "rival_victory", self.summary(["rhai"], 130))])
