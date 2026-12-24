@@ -2479,6 +2479,7 @@ impl Game {
         {
             self.place_new_unit("builder", pid, self.cities[&cid].pos);
         }
+        self.new_city_gifts(pid, cid);
         self.remove_unit(uid);
         self.grant_nihithaw_trader(pid);
         Ok(())
@@ -3073,7 +3074,7 @@ impl Game {
         if self.leader_claims_land_around(pid, imp) {
             let city = self.map.tiles[&improvement_position].owner_city;
             if let Some(cid) = city.filter(|cid| self.cities[cid].owner == pid) {
-                self.culture_bomb(cid, improvement_position);
+                self.culture_bomb(cid, improvement_position, imp != "mine");
             }
         }
         if first_mahavihara {
