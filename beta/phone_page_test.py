@@ -145,6 +145,22 @@ NAMES_JS = """[...document.querySelectorAll('#playerhud [data-hud-col=civ][data-
     return {name: name.textContent.trim(), wide: cell.clientWidth, cut: name.scrollWidth > name.clientWidth + 1};
   })"""
 
+#: The same table with Byzantium in it, in type as wide as a phone may have:
+#: the live game may hold no long name, and a desk's own type is narrower.
+WIDE_JS = """(async () => {
+  const before = state, wide = document.createElement('style');
+  const settle = () => new Promise(done => requestAnimationFrame(() => requestAnimationFrame(done)));
+  wide.textContent = '#playerhud .diplomacy-civ { font-family: Verdana, "DejaVu Sans", sans-serif !important; }';
+  document.head.append(wide);
+  render({...state, players: state.players.map((player, seat) => seat ? player : {...player, civ: 'Byzantium'})});
+  await settle();
+  const rows = %s;
+  wide.remove();
+  render(before);
+  await settle();
+  return rows;
+})()""" % NAMES_JS
+
 #: The world ends, won by the first of its civs, and what the result card shows of it.
 END_JS = """(async () => {
   const before = state, majors = state.players.filter(player => !player.is_minor && !player.is_barbarian);
@@ -245,6 +261,14 @@ class OnAPhone(first_frame.Drawn):
         self.assertEqual([row for row in rows if row["cut"] and len(row["name"]) <= 9], [], "names cut short")
         self.assertEqual([row for row in rows if row["wide"] < 60], [], "no room for a name")
         self.assertEqual(self.tap(button), self.before)
+
+    def test_byzantium_is_named_in_full_whatever_game_is_live(self):
+        button = '.phone-button[data-phone-sheet="players"]'
+        self.assertEqual(self.tap(button)["pressed"], ["players"])
+        rows = [row for row in self.visits.dev.evaluate(WIDE_JS) if row["name"] == "Byzantium"]
+        self.assertEqual(self.tap(button), self.before)
+        self.assertGreaterEqual(len(rows), 1)
+        self.assertEqual([row for row in rows if row["cut"]], [], "names cut short")
 
     def test_the_result_names_every_player_beside_their_score(self):
         # The score, which the rows are ordered by, was the last of fifteen

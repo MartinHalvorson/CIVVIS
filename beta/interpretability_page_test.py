@@ -1294,6 +1294,22 @@ class Drawn(unittest.TestCase):
             self.read("document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()")
             self.assertNotIn("World Congress", self.read("document.getElementById('int-aims-say').textContent"))
 
+    def test_the_page_says_why_seats_with_no_victory_to_play_for_win_by_culture(self):
+        # The bar of a Diplomatic seat turned to Culture, unexplained.
+        page = self.stage / "culture.html"
+        say = "document.getElementById('int-aims-say').textContent"
+        off = "document.querySelector('#int-rules [data-rule=\"diplomatic\"]').click()"
+        for culture, told in ((3, True), (0, False)):
+            plans = json.loads(json.dumps({**self.plans, "culture_since": "2026-12-23"}))
+            for aim in ("civvis", "diplomatic"):
+                kind = plans["rules"]["diplomatic"]["targets"][aim]
+                kind["won_by"] = {"science": kind["wins"] - kind["wins"] * culture // 4, "culture": kind["wins"] * culture // 4}
+            page.write_text(interpretability_page.fill(PAGE, {**self.record, "plans": plans}), encoding="utf-8")
+            self.opened(1440, page.as_uri())
+            self.assertNotIn("opens on Culture", self.read(say))
+            self.read(off)
+            self.assertEqual("Since 2026-12-23 a seat with no victory to play for opens on Culture, not Science, and 75% of its wins are by Culture. " in self.read(say), told, self.read(say))
+
     def test_each_set_of_victories_is_drawn_and_compared_by_itself(self):
         # Over all the sets a Diplomatic seat fell from 33.8% to 19.1% when
         # two games in three were first dealt without its victory.

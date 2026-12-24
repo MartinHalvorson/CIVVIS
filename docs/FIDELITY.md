@@ -4973,6 +4973,36 @@ Carbon Recapture project's value saw a clean world.
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
 
+## Four civilizations' land (2026-12-23)
+
+Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
+Nubia, the Khmer and the Maya played, read every third turn, against what the
+engine paid for the same plot:
+
+| Rule | Tile-turns it covers | Host pays it |
+|---|---|---|
+| Nubia: a Mine on a bonus or luxury resource, 2 Gold | 67 | 67 |
+| Nubia: a Mine on a strategic resource, 1 Production | 124 | 124, 32 of them 1 more |
+| Nubian Pyramid: 1 Science for a Campus beside it | 42 | 41 |
+| Nubian Pyramid: 1 Production for an Industrial Zone | 41 | 41 |
+| Nubian Pyramid: 1 Culture for a Theater Square | 13 | 13 |
+| Nubian Pyramid: 1 Gold for a Commercial Hub or Harbor | 6 | 6 |
+| Khmer: a Farm beside a Holy Site, 1 Faith | 170 | 170 |
+| Khmer: a Farm beside an Aqueduct, 2 Food | 127 | 124, 4 of them 2 more |
+| Maya: a Farm, 1 Gold | 23 | 23 |
+| Maya: a Farm beside an Observatory, 1 Production | 8 | 8 |
+
+Every higher reading is on a plot that a flood or a forest fire had enriched: it
+paid the same extra before it was improved. The Pyramid's Food from a City Center is
+seen on two plots, both enriched before it was built. Each build added 3 Food, 2 of
+the Pyramid's own and 1 for the City Center. No Pyramid stood beside a Holy Site.
+Three Khmer Farms read 1 or 2 Food short on one turn each, which is unexplained.
+
+Korea's Farms and Mines beside a Seowon follow the shipped rows. No Korean game was
+among these; `korea-mines-beside-the-seowon` records that the live host pays them.
+
+Builders price the same rows, except Korea's, which that gene already prices.
+
 ## A unique improvement is priced at what its tile will pay (2026-12-23)
 
 A plot with a unique improvement has always been paid in full here. A Builder
