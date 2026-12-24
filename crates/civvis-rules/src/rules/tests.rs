@@ -583,9 +583,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Navigation School pays no Harbor adjacency.
     // 2026-12-24: the notes of Persia, Scotland and Australia say what their
     // leaders gain in the first ten turns of a war.
+    // 2026-12-24: a flood's fertility is rated for each of the three
+    // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
+    // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5b7318e3ed5facab"
+        "fnv1a64:5a98a89171ef94aa"
     );
 }
 
