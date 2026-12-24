@@ -110,7 +110,7 @@ jobs:
           # Snapdragon Windows laptops ran the x86-64 download under Prism
           # emulation, the decider and all five frozen workers with it. On a
           # Snapdragon X with 4 GB (2026-12-05, docs/CIV6_HOTSEAT_RELEASE.md):
-          # the x86-64 bundle passes `selfcheck` 11 of 11 there, but a turn-200
+          # the x86-64 bundle passes `selfcheck` in full there, but a turn-200
           # decision costs 20 s cold and 4.2 s warm, and a decider freshly
           # copied into a run directory first starts in 9 s against 1.6 s.
           # Experimental until its first green run: a failing leg here must
