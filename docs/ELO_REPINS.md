@@ -3300,15 +3300,3 @@ The engine before this change measures **17,096 decisions /
 `0x6ed1_9fe6_19c6_4042`**. The legacy
 planning configuration and the five anchor profiles are unchanged. This re-pin
 records a rules boundary and does not establish stronger play.
-
-## v99 (2026-12-24) — one Congress calendar, and whole prices
-
-`docs/FIDELITY.md`, "Congress calendar" and "Closed: what a game speed does to a
-price, a drought and a Governor". The World Congress opens on Medieval entry and
-votes for one round at every speed, not at Online alone; costs are whole
-numbers; a neutralized Governor loses his seat.
-
-The engine before this change measures **v98**. The corrected engine measures
-**MEASURED**. The legacy planning configuration and the five anchor profiles are
-unchanged. This re-pin records a rules boundary and does not establish stronger
-play.
