@@ -55,9 +55,15 @@ local function civicTree()
     end
 end
 
-local function civicOrder(id, culture, space)
-    civicTree()
+local function civicOrder(id, culture, space, lastPoint)
     local now = culture:GetProgressingCivic()
+    -- CIVIC_MITIGATION_GRANT_DIPLOVP gives one point on completion.
+    local point = lastPoint and GameInfo.Civics.CIVIC_GLOBAL_WARMING_MITIGATION
+    if point and not culture:HasCivic(point.Index) then
+        if now == point.Index then return nil end
+        if civicOpen(id, point.Index) then return point.Index end
+    end
+    civicTree()
     local current = now and now >= 0 and GameInfo.Civics[now]
     local goal, wanted = governmentGoal(culture, space), {}
     local function need(name)
@@ -93,6 +99,6 @@ local function directCivics(player, choice)
         and ideology and GameInfo.CivicPrereqs and GameInfo.Governments) then return end
     local lane = choice and choice.lane
     if not lane or lane == "siege" or not culture:HasCivic(ideology.Index) then return end
-    local order = civicOrder(player:GetID(), culture, lane == "moonshot")
+    local order = civicOrder(player:GetID(), culture, lane == "moonshot", choice.lastPoint)
     if order then culture:SetProgressingCivic(order) end
 end
