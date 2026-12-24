@@ -746,6 +746,23 @@
   .rnd-civs .car-row.raid-row.is-friend { --ink: #7fb8f5; }
   .rnd-civs .raid-row .scr-track b { position: absolute; top: 3px; bottom: 3px; left: 0; width: var(--at); min-width: 2px; border-radius: 0 3px 3px 0; background: var(--ink); }
   .rnd-civs .raid-row .scr-track u { background: var(--text); }
+  /* Which civs attack us: a dot a leader, the names placed by the script. */
+  .rnd-civs .who-plot { position: relative; height: 430px; margin: 14px 0 44px 40px; border-left: 1px solid var(--border-strong); border-bottom: 1px solid var(--border-strong); }
+  .rnd-civs .who-plot > * { position: absolute; }
+  .rnd-civs .who-x { left: var(--at); top: 100%; padding-top: 6px; transform: translateX(-50%); color: var(--muted); font-size: 11.5px; }
+  .rnd-civs .who-y { right: 100%; bottom: var(--at); padding-right: 7px; transform: translateY(50%); color: var(--muted); font-size: 11.5px; }
+  .rnd-civs .who-x.is-name { left: 50%; top: calc(100% + 18px); color: var(--text); white-space: nowrap; }
+  .rnd-civs .who-y.is-name { right: auto; bottom: auto; left: 8px; top: 0; padding: 0; transform: none; color: var(--text); }
+  .rnd-civs .who-all { border: 0 dashed var(--gold); opacity: 0.6; }
+  .rnd-civs .who-all.is-x { left: var(--at); top: 0; bottom: 0; border-left-width: 1px; }
+  .rnd-civs .who-all.is-y { bottom: var(--at); left: 0; right: 0; border-bottom-width: 1px; }
+  .rnd-civs .who-dot { left: var(--x); bottom: var(--y); width: 18px; height: 18px; margin: 0 0 -9px -9px; border-radius: 50%; outline: none; }
+  .rnd-civs .who-dot::after { content: ""; position: absolute; inset: 4px; border-radius: 50%; background: var(--ink, #93a3b5); box-shadow: 0 0 0 2px var(--panel); }
+  .rnd-civs .who-dot.is-raider { --ink: #e8906a; }
+  .rnd-civs .who-dot.is-calm { --ink: #7fb8f5; }
+  .rnd-civs .who-dot:hover::after, .rnd-civs .who-dot:focus-visible::after { box-shadow: 0 0 0 2px var(--text); }
+  .rnd-civs .who-name { left: 0; top: 0; color: var(--text); font-size: 12px; line-height: 16px; white-space: nowrap; pointer-events: none; text-shadow: 0 0 3px var(--panel), 0 0 3px var(--panel), 0 0 3px var(--panel); }
+  @media (max-width: 520px) { .rnd-civs .who-plot { height: 380px; margin-left: 32px; } .rnd-civs .who-name { font-size: 11.5px; } }
   .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
@@ -1335,6 +1352,24 @@
               Our army is set against each neighbour&#8217;s own. Of the neighbours of one game on one turn, those weaker than us attacked 4.9% of the time and the rest 16.5% (December 24, 2026).
               No game was dealt its friends at random. Among games of one week, with the same victories allowed and aimed for and as many cities at turn 50, a friend at turn 60 went with 5.4 points more games won, give or take 3.4 (December 24, 2026).
             </p>
+          </details>
+        </section>
+        <!-- Which leaders attack us and which become friends. An agent added
+             it on 2026-12-24: the chart above says how a rival stood with us
+             and how near it was, and not who it was
+             (`rival_attacks.leaders`). -->
+        <section class="res-section" id="civ-leaders" aria-labelledby="civ-leaders-title" hidden>
+          <h3 class="rank-title" id="civ-leaders-title">Which civs attack us, and which befriend us?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-leaders-says"></b> Lv 8 Deity. Orange attacks more than most, blue less. Dashed: the average.</p>
+          <div class="who-plot" id="civ-leaders-plot"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              The same games as the chart above. A dot is a leader CIVVIS met in <span id="civ-leaders-fewest"></span> games or more. It attacked us if it did so on our own land within 20 turns of any of the five readings, and was a friend if it was a declared friend or an ally at one of them.
+              A name or a colour is given to a leader clear of the average with every leader here compared at once; the rest may differ by luck. Leaders who attacked or befriended us often before November 20, 2026 did so after it too.
+              Canada&#8217;s own ability allows it no surprise war.
+            </p>
+            <div class="civ-gap-wide" id="civ-leaders-figures"></div>
           </details>
         </section>
         <!-- What makes a modder's AI hard to beat. An agent added it on
@@ -3494,6 +3529,79 @@
       const weak = of("army", 1), strong = of("army", starts[1]);
       document.getElementById("civ-army-near").hidden = !(weak && strong && weak[4] < strong[3]);
       document.getElementById("civ-attacks").hidden = false;
+    }
+
+    // ---- Which leaders attack us, and which befriend us: rows of `[name,
+    // full name, games, [percent, low, high] attacked, the same befriended,
+    // [attacked, befriended] clear of every leader's average]`.
+    const known = data.rival_leaders;
+    if (known && !(known.rows || []).length) {
+      document.getElementById("civ-leaders-says").textContent = "No leader has been met in " + known.fewest + " games yet.";
+      for (const n of document.querySelectorAll("#civ-leaders .who-plot, #civ-leaders details")) n.hidden = true;
+      document.getElementById("civ-leaders").hidden = false;
+    } else if (known) {
+      const plot = document.getElementById("civ-leaders-plot"), [foes, pals] = known.all, whole = (v) => Math.round(v) + "%";
+      const tens = (v) => 10 * Math.ceil((v + 3) / 10), high = tens(Math.max(...known.rows.map((r) => r[3][0]))), wide = tens(Math.max(...known.rows.map((r) => r[4][0])));
+      const x = (v) => 100 * v / wide, y = (v) => 100 * v / high, put = (node, name, v) => { node.style.setProperty(name, v.toFixed(2) + "%"); return node; };
+      const parts = [put(el("i", "who-all is-x"), "--at", x(pals)), put(el("i", "who-all is-y"), "--at", y(foes))];
+      for (let v = 0; v <= wide; v += 10) parts.push(put(el("span", "who-x", whole(v)), "--at", x(v)));
+      for (let v = 10; v <= high; v += 10) parts.push(put(el("span", "who-y", whole(v)), "--at", y(v)));
+      parts.push(el("span", "who-x is-name", "Games it became a friend, by turn 100"), el("span", "who-y is-name", "Games it attacked us, by turn 120"));
+      const named = [];
+      const told = ([rate, low, top]) => whole(rate) + " (" + whole(low) + " to " + whole(top) + ")";
+      const dots = known.rows.map((row) => {
+        const [name, full, games, foe, pal, clear] = row;
+        const dot = put(put(el("span", "who-dot" + (clear[0] ? foe[0] > foes ? " is-raider" : " is-calm" : "")), "--x", x(pal[0])), "--y", y(foe[0]));
+        tipped(dot, full, "attacked us in " + told(foe) + " of " + plural(games, "game", "games") + ", a friend in " + told(pal) + ".");
+        // Only the named ones are stops of the Tab key: the table has them all.
+        if (clear[0] || clear[1]) named.push({ row, dot, label: el("span", "who-name", name) }); else dot.tabIndex = -1;
+        return dot;
+      });
+      plot.replaceChildren(...parts, ...dots, ...named.map(({ label }) => label));
+      // Each name goes beside its dot, or over or under it, wherever it meets
+      // no other name, no dot and no edge; the farthest from the average
+      // choose first, and one with no room is left to its dot's tip.
+      named.sort((a, b) => far(b.row) - far(a.row));
+      function far(row) { return Math.hypot((row[3][0] - foes) / high, (row[4][0] - pals) / wide); }
+      const place = () => {
+        const W = plot.clientWidth, H = plot.clientHeight;
+        if (!W) return;
+        const sizes = named.map(({ label }) => [label.offsetWidth, label.offsetHeight]);
+        const points = known.rows.map((r) => [W * x(r[4][0]) / 100, H * (1 - y(r[3][0]) / 100)]), taken = [];
+        named.forEach(({ row, label }, i) => {
+          const [w, h] = sizes[i], at = known.rows.indexOf(row), [cx, cy] = points[at];
+          const spot = [[cx + 8, cy - h / 2], [cx - 8 - w, cy - h / 2], [cx - w / 2, cy - 7 - h], [cx - w / 2, cy + 7], [cx + 4, cy - 6 - h], [cx - 4 - w, cy - 6 - h], [cx + 4, cy + 6], [cx - 4 - w, cy + 6]]
+            .find(([l, t]) => l >= 2 && l + w <= W + 14 && t >= 18 && t + h <= H - 1
+              && !taken.some(([a, b, c, d]) => l < a + c + 4 && a < l + w + 4 && t < b + d && b < t + h)
+              && !points.some(([px, py], j) => j !== at && px > l - 6 && px < l + w + 6 && py > t - 6 && py < t + h + 6));
+          // Out of sight and still its own size, for the next time round.
+          label.style.visibility = spot ? "" : "hidden";
+          if (!spot) return;
+          taken.push([...spot, w, h]);
+          label.style.transform = "translate(" + spot[0].toFixed(1) + "px," + spot[1].toFixed(1) + "px)";
+        });
+      };
+      const foe = known.rows.filter((r) => r[5][0]), pal = known.rows.filter((r) => r[5][1]).sort((a, b) => b[4][0] - a[4][0]);
+      const [worst, best, first, last] = [foe.find((r) => r[3][0] > foes), foe.filter((r) => r[3][0] < foes).pop(), pal.find((r) => r[4][0] > pals), pal.filter((r) => r[4][0] < pals).pop()];
+      const inOf = (r, v) => (v ? "in " + whole(v) : "in none of " + fmt(r[2])), one = (r, verb, v) => r && r[0] + verb + inOf(r, v) + (v ? " of games" : " games");
+      const pair = (a, b, verb, at) => (a && b ? one(a, verb, a[at][0]) + ", " + b[0] + " " + inOf(b, b[at][0]) : one(a || b, verb, (a || b || [])[at]?.[0])) || "";
+      const says = [pair(worst, best, " attacked us ", 3), pair(first, last, " became a friend ", 4)].filter(Boolean);
+      document.getElementById("civ-leaders-says").textContent = says.length ? says.join(". ") + "." : "No leader is clear of the average yet.";
+      document.getElementById("civ-leaders-fewest").textContent = known.fewest;
+      const table = el("table", "civ-gap-table"), head = el("tr"), thead = el("thead"), body = el("tbody");
+      for (const name of ["Leader", "Games", "Attacked us", "95% range", "Became a friend", "95% range"]) { const th = el("th", "", name); th.scope = "col"; head.append(th); }
+      thead.append(head);
+      for (const [, full, games, a, b] of known.rows) {
+        const tr = el("tr");
+        for (const text of [full, fmt(games), whole(a[0]), whole(a[1]) + "\u2013" + whole(a[2]), whole(b[0]), whole(b[1]) + "\u2013" + whole(b[2])]) tr.append(el("td", "", text));
+        body.append(tr);
+      }
+      table.append(thead, body);
+      document.getElementById("civ-leaders-figures").replaceChildren(table);
+      document.getElementById("civ-leaders").hidden = false;
+      place();
+      if (typeof ResizeObserver === "function") new ResizeObserver(place).observe(plot);
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(place);
     }
 
     // ---- The Culture race at turn 150: a row a level of the games that
