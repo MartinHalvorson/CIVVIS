@@ -576,8 +576,17 @@ mod leader_comforts;
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
 mod leader_india;
+/// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
+/// building. See `game/leader_learning.rs`.
+mod leader_learning;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// What Mongolia's, Eleanor's, Lautaro's, Mvemba's and Cyrus's traits do in
+/// other civilizations' cities. See `game/leader_reach.rs`.
+mod leader_reach;
+/// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
+/// new continents. See `game/leader_spoils.rs`.
+mod leader_spoils;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;

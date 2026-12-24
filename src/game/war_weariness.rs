@@ -151,7 +151,10 @@ impl Game {
         percent * points
     }
 
-    fn add_war_weariness(&mut self, pid: usize, points: f64) {
+    pub(super) fn add_war_weariness(&mut self, pid: usize, points: f64) {
+        if points > 0.0 && self.is_never_war_weary(pid) {
+            return;
+        }
         let player = &mut self.players[pid];
         player.war_weariness = (player.war_weariness + points).max(0.0);
     }

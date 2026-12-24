@@ -4,6 +4,8 @@
 
 Face computer opponents that change priorities as the game unfolds. Race a rival to the first Great Prophet, contest its Great Works, or prepare for an army while another civilization builds toward space. CIVVIS AI fix adapts strategies from CIVVIS tournaments. Civ VI carries out the moves and uses your normal difficulty settings.
 
+[b]How strong are they?[/b] We put version 7 and the original Firaxis AI on the same map in six Deity games, with no human player. Both had the same bonuses. A CIVVIS opponent won all six.
+
 [h2]Start playing[/h2]
 [list]
 [*]Close Civilization VI, click Subscribe and let Steam finish downloading.
