@@ -3077,7 +3077,7 @@ shipped `Improvement_ValidFeatures` rows let it stand on both, and none of the
 cities farm the same rivers as everyone's, and keep the Food under them.
 
 The engine before this change measures **16,271 decisions /
-`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **@@N decisions /
-`@@F`**. The legacy planning configuration and the five anchor
+`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **16,328 decisions /
+`0xb18c_3726_bb76_5732`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
