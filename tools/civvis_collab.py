@@ -2398,6 +2398,41 @@ def ship_errors(repo: Path, pr: Dict[str, Any], branch: str) -> List[str]:
     return errors
 
 
+def layout_errors(repo: Path) -> List[str]:
+    """The Rust lines this task changed that `rustfmt` would lay out otherwise.
+
+    ★ A THIRD OF THE RED `rust-quality` RUNS WERE ONLY THIS. 17 of the 45 in
+    the 24 hours to 2026-12-24 12:40Z were about layout: a whole gate run and
+    a second trip through it each, for an answer `rustfmt` has in 0.2 s for
+    the largest file here and without compiling anything. Asked about those 17
+    commits this says no to every one, in 0.2 to 1.9 s. The question is
+    asked of `tools/rust_quality.py`, which is what the gate runs, so it is
+    the same question: only lines the task changed, in files that exist.
+    (The other half of that check, clippy, compiles the crate, and is left to
+    the gate.) Where there is no `rustfmt` that runs, the gate is the check.
+    """
+    try:
+        import rust_quality  # a sibling in tools/; see the note below the imports
+    except ImportError:
+        return []
+    if shutil.which("rustfmt") is None \
+            or run(("rustfmt", "--version"), cwd=repo, check=False).returncode:
+        return []
+    try:
+        base = rust_quality.merge_base(repo, "origin/main", "HEAD")
+        paths = rust_quality.changed_rust_files(repo, base, "HEAD")
+        ranges = rust_quality.changed_line_ranges(repo, base, "HEAD")
+        failures, _ = rust_quality.rustfmt(repo, paths, ranges)
+    except (OSError, RuntimeError):
+        return []
+    if not failures:
+        return []
+    names = " ".join(failure.split(":\n", 1)[0] for failure in failures)
+    shown = "\n".join("\n".join(failures).splitlines()[:40])
+    return [f"rust-quality would refuse the layout of lines this task changed; run "
+            f"`rustfmt --edition 2021 {names}`, commit and ship again:\n{shown}"]
+
+
 def ref_contains(repo: Path, ancestor: str, descendant: str = "HEAD") -> bool:
     return run(
         ("git", "-C", str(repo), "merge-base", "--is-ancestor", ancestor, descendant),
@@ -3196,10 +3231,11 @@ def merge_current_main(repo: Path) -> bool:
     merges without it, and `ship` stops on it by name. Here the check was a
     build from nothing in nearly every task worktree: 33 to 123 s in the eight
     ships timed on the fleet's fastest machine, longer on its laptops, and
-    half a gigabyte of `target/` each. It was there to save the rare
-    failure a run, and it is rare: of the 500 newest gate runs of 2026-12-24
-    one had a tree that did not compile, and none of the thirty or so ships
-    whose output was still on that machine had been stopped by it.
+    half a gigabyte of `target/` each. It was there to save a failure its gate
+    run, and none of the thirty or so ships whose output was still on that
+    machine had been stopped by it. In the 24 hours to 2026-12-24 12:40Z five
+    gate runs, on four branches, had a tree that did not compile: it had
+    stopped none of those either.
     """
     fetch_main(repo)
     if ref_contains(repo, "origin/main"):
@@ -3573,7 +3609,7 @@ def ship_task(args: argparse.Namespace) -> int:
         raise CommandError("the task has no file changes relative to main")
 
     pr = current_pr(root)
-    errors = ship_errors(root, pr, branch)
+    errors = [*ship_errors(root, pr, branch), *layout_errors(root)]
     if errors:
         raise CommandError("; ".join(errors))
 

@@ -926,7 +926,9 @@ and compiler or clippy warnings whose spans land in a changed file fail the
 job. This is intentional incremental enforcement. The repository's older lint
 debt is still measurable with cargo clippy --all-targets --all-features
 --locked -- -D warnings, but it does not make unrelated work unmergeable;
-every new Rust change must leave its own files clean.
+every new Rust change must leave its own files clean. `ship` asks the first
+half of that before it pushes, with this machine's `rustfmt` and in under a
+second, and refuses with the command that puts it right.
 
 2026-08-27 (#2659): the tree is rustfmt-clean. `cargo fmt --check` and
 per-file `rustfmt --check --edition 2021` are both silent over src, tests and

@@ -310,7 +310,7 @@ class ShipResumeTests(unittest.TestCase):
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
                  keepable=None, merge_main=False, changed="", poll_seconds=20,
-                 failed_before=False):
+                 failed_before=False, layout=()):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -364,6 +364,7 @@ class ShipResumeTests(unittest.TestCase):
                              [ready] * 4 + [merged] if gate_state == "pending" else None),
                 return_value=ready),
             "merge_current_main": mock.Mock(return_value=False),
+            "layout_errors": mock.Mock(return_value=layout),
             "wait_for_pr_head": mock.Mock(
                 side_effect=([ready] if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
@@ -425,6 +426,13 @@ class ShipResumeTests(unittest.TestCase):
         self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
         calls["merge_current_main"].assert_not_called()
         calls["wait_for_pr_head"].assert_not_called()
+
+    def test_lines_rustfmt_would_change_stop_ship_before_anything_is_sent(self):
+        calls = self.run_ship(draft=True, layout=["rust-quality would refuse the layout"],
+                              expected_error="rust-quality would refuse the layout")
+        self.assertEqual(calls["elapsed"], 0)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
 
     def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
         """Not marked ready, not pushed, not merged with `main`: the check
@@ -3966,6 +3974,77 @@ class AProgramThisMachineLacksTests(unittest.TestCase):
             f"ERROR: {self.ABSENT} pr view failed: `{self.ABSENT}` is not installed, "
             "or not on this shell's PATH\n",
         )
+
+
+class LayoutBeforeThePushTests(unittest.TestCase):
+    """`ship` asks `rustfmt` about the lines a task changed, as the gate will.
+
+    The repository is real and the `rustfmt` a stand-in that would change every
+    line holding `BAD`, so the answer does not hang on a toolchain.
+    """
+
+    RUSTFMT = """#!{python}
+import sys
+if "--version" in sys.argv:
+    sys.exit({probe})
+name = sys.argv[-1]
+bad = [at for at, line in enumerate(open(name), 1) if "BAD" in line]
+for at in bad:
+    print(f"Diff in {{name}}:{{at}}:")
+    print("-BAD")
+    print("+good")
+sys.exit(1 if bad else 0)
+"""
+
+    def answer(self, before, after, *, probe=0, rustfmt=True, path="src/a.rs"):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory).resolve()
+            repo, tools = root / "repo", root / "bin"
+            (repo / path).parent.mkdir(parents=True)
+            tools.mkdir()
+            if rustfmt:
+                stand_in = tools / "rustfmt"
+                stand_in.write_text(self.RUSTFMT.format(python=sys.executable, probe=probe))
+                stand_in.chmod(0o755)
+
+            def git(*args):
+                subprocess.run(["git", "-C", str(repo), *args], check=True,
+                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+            git("init", "-q", "-b", "main")
+            git("config", "user.name", "Fixture")
+            git("config", "user.email", "fixture@example.invalid")
+            (repo / path).write_text(before)
+            git("add", ".")
+            git("commit", "-q", "-m", "main")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            (repo / path).write_text(after)
+            git("commit", "-q", "--allow-empty", "-am", "the task")
+            found = shutil.which("git")
+            with mock.patch.dict(os.environ, {"PATH": os.pathsep.join([str(tools), str(Path(found).parent)])}), \
+                    mock.patch.object(collab.shutil, "which",
+                                      side_effect=lambda name: str(tools / name) if (tools / name).exists() else None):
+                return collab.layout_errors(repo)
+
+    def test_a_changed_line_rustfmt_would_change_stops_the_ship(self):
+        said = self.answer("a\nb\n", "a\nBAD\n")
+        self.assertEqual(len(said), 1)
+        self.assertIn("`rustfmt --edition 2021 src/a.rs`", said[0])
+        self.assertIn("Diff in src/a.rs:2:", said[0])
+
+    def test_what_the_task_did_not_write_does_not(self):
+        self.assertEqual(self.answer("BAD\nb\nc\nd\n", "BAD\nb\nc\ne\n"), [])
+        self.assertEqual(self.answer("a\n", "b\n"), [])
+        self.assertEqual(self.answer("a\n", "BAD\n", path="docs/a.md"), [])
+
+    def test_without_a_rustfmt_that_runs_the_gate_is_the_check(self):
+        self.assertEqual(self.answer("a\n", "BAD\n", rustfmt=False), [])
+        # rustup's stand-in for a component that is not installed.
+        self.assertEqual(self.answer("a\n", "BAD\n", probe=1), [])
+
+    def test_without_the_gates_tool_there_is_nothing_to_ask(self):
+        with mock.patch.dict(sys.modules, {"rust_quality": None}):
+            self.assertEqual(self.answer("a\n", "BAD\n"), [])
 
 
 class MergeCurrentMainTests(unittest.TestCase):
