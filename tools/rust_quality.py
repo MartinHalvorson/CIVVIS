@@ -251,7 +251,7 @@ def rustfmt(
         # diffs. Keep parent invocations scoped to themselves and check
         # changed child files independently.
         fmt_args = ["rustfmt", "--check", "--edition", "2021"]
-        if path == Path("src/lib.rs") or (repo / path).with_suffix("").is_dir():
+        if path.name == "lib.rs" or (repo / path).with_suffix("").is_dir():
             fmt_args.extend(["--config", "skip_children=true"])
         result = run(repo, [*fmt_args, str(path)])
         if not result.returncode:
@@ -320,6 +320,7 @@ def clippy(
         [
             "cargo",
             "clippy",
+            "--workspace",
             "--locked",
             "--all-targets",
             "--all-features",

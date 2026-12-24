@@ -2245,6 +2245,182 @@ function planetMiniPatchPath(seams, cells, color, screen) {
   return true;
 }
 
+// ---- The minimap's ground is looked up, not painted
+//
+// It was the outlines of some 45 colours, each filled and stroked again wherever the
+// camera went. The graphics process paints a path that wide as a mask of its own, on
+// its one thread, and a minimap 163 pixels a side took it 19 ms on a 4 GB laptop
+// (2026-12-23, "The minimap cost more than the map" in docs/VIEWER_SMOOTHNESS.md).
+// So the page works the picture out by itself: a pixel is a direction,
+// `planetMiniLookMap` says which cell lies that way, and one small picture is handed
+// over. A pixel is looked up once, at its middle, and four times more where the one
+// beside it has another colour.
+//
+// The map of directions is the ball folded onto an eight-sided solid and opened
+// flat, a square with some two of its places to a degree. It takes 40 ms to draw up
+// the first time there, which is no thing to add to a page's opening: it is done in
+// moments the page has to spare (`planetMiniLookSoon`), and until then the ground is
+// painted.
+const PLANET_MINI_LOOK_SIDE = 512;
+// Of a world with more cells than this many are smaller than a pixel, and one of
+// them would stand for its neighbours: that one is painted still.
+const PLANET_MINI_LOOK_MOST = 20000;
+let PLANET_MINI_LOOK = null;
+function* planetMiniLookMap(index) {
+  const side = PLANET_MINI_LOOK_SIDE, half = side / 2, {entries} = index, {first, across} = planetMiniSeams(index);
+  const map = new Uint16Array(side * side), inward = new Float64Array(3 * first[entries.length]);
+  entries.forEach(({edges}, cell) => edges.forEach(({normal, sign}, edge) => {
+    for (let axis = 0; axis < 3; axis++) inward[3 * (first[cell] + edge) + axis] = sign * normal[axis];
+  }));
+  yield;
+  const wayOf = (column, row) => {
+    const x = (2 * column + 1) / side - 1, y = (2 * row + 1) / side - 1, z = 1 - Math.abs(x) - Math.abs(y);
+    return z < 0 ? [(1 - Math.abs(y)) * (x < 0 ? -1 : 1), (1 - Math.abs(x)) * (y < 0 ? -1 : 1), z] : [x, y, z];
+  };
+  const within = (edge, x, y, z) => inward[3 * edge] * x + inward[3 * edge + 1] * y + inward[3 * edge + 2] * z;
+  // The cell that way: from one near it, over whichever side it lies furthest beyond.
+  const cellAt = (cell, x, y, z) => {
+    for (let steps = 0; steps < side; steps++) {
+      let beyond = 0, next = -1;
+      for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+        const inside = within(edge, x, y, z);
+        if (inside < beyond && across[edge] >= 0) { beyond = inside; next = across[edge]; }
+      }
+      if (next < 0) return cell;
+      cell = next;
+    }
+    const long = Math.hypot(x, y, z);
+    return entries.indexOf(planetMiniCellAt([x / long, y / long, z / long], index));
+  };
+  // Along a row the way is a straight line but where it goes over an edge of the
+  // solid, so it is said at once how many of the places ahead a cell still holds.
+  for (let row = 0, rowCell = 0; row < side; row++) {
+    const near = Math.min(row, side - 1 - row);
+    let cell = rowCell = cellAt(rowCell, ...wayOf(0, row));
+    for (const [from, to] of [[0, half - near], [half - near, half], [half, half + near], [half + near, side]]) {
+      if (from >= to) continue;
+      const [x0, y0, z0] = wayOf(from, row), [x1, y1, z1] = wayOf(to - 1, row), many = Math.max(1, to - 1 - from);
+      const sx = (x1 - x0) / many, sy = (y1 - y0) / many, sz = (z1 - z0) / many;
+      for (let column = from; column < to;) {
+        const x = x0 + (column - from) * sx, y = y0 + (column - from) * sy, z = z0 + (column - from) * sz;
+        cell = cellAt(cell, x, y, z);
+        let ahead = to - column;
+        for (let edge = first[cell]; edge < first[cell + 1]; edge++) {
+          const slope = within(edge, sx, sy, sz);
+          if (slope < 0) ahead = Math.min(ahead, 1 + Math.max(0, Math.floor(within(edge, x, y, z) / -slope)));
+        }
+        map.fill(cell, row * side + column, row * side + column + ahead);
+        column += ahead;
+      }
+    }
+    if (row % 8 === 7) yield;
+  }
+  index.look = map;
+}
+const PLANET_MINI_LOOK_SLICE_MS = 4, PLANET_MINI_LOOK_WAIT_MS = 2000;
+function planetMiniLookSoon(index, projection, width, height) {
+  if (index.lookFor) { index.lookFor = [projection, width, height]; return; }
+  index.lookFor = [projection, width, height];
+  const drawnUp = planetMiniLookMap(index);
+  const ask = () => typeof requestIdleCallback === "function"
+    ? requestIdleCallback(some, {timeout:PLANET_MINI_LOOK_WAIT_MS}) : setTimeout(some, 50);
+  const some = () => {
+    if (PLANET_MINI_INDEX !== index) return;                // of a world that has gone
+    const until = performance.now() + PLANET_MINI_LOOK_SLICE_MS;
+    while (!index.look && performance.now() < until) drawnUp.next();
+    if (index.look) PLANET_MINI_LOOK = planetMiniLookStage(...index.lookFor); else ask();
+  };
+  ask();
+}
+// What of the picture stays the same while the camera moves: which way each pixel
+// looks (toward the viewer, right, up; one more of them than pixels each way, for
+// the looks between), where each row begins and ends, and the pixels the globe's
+// edge crosses with how much of each is globe.
+function planetMiniLookStage(projection, width, height) {
+  const {kind, centerX, centerY, half} = projection, globe = kind === "globe", wide = width + 1;
+  const ways = new Float32Array(3 * wide * (height + 1)), spans = new Uint32Array(2 * height), rim = [], image = new ImageData(width, height);
+  const out = new Uint32Array(image.data.buffer).fill(0xff0f1107);
+  for (let y = 0, at = 0; y <= height; y++) for (let x = 0; x < wide; x++, at += 3) {
+    let h = ((x + .5) / DPR - centerX) / half, v = (centerY - (y + .5) / DPR) / half;
+    const away = Math.sqrt(h * h + v * v), part = globe ? Math.min(1, half * DPR * (1 - away) + .5) : Math.abs(h) <= 1 && Math.abs(v) <= 1 ? 1 : 0;
+    if (globe) {
+      if (away > 1) { h /= away; v /= away; }
+      ways[at] = Math.sqrt(Math.max(0, 1 - h * h - v * v)); ways[at + 1] = h; ways[at + 2] = v;
+    } else {
+      const angle = Math.min(Math.PI, away * AZIMUTHAL_MINI_SQUARE_HALF), k = away > 1e-6 ? Math.sin(angle) / away : AZIMUTHAL_MINI_SQUARE_HALF;
+      ways[at] = Math.cos(angle); ways[at + 1] = h * k; ways[at + 2] = v * k;
+    }
+    if (!(part > 0) || x === width || y === height) continue;
+    const pixel = y * width + x;
+    if (!spans[2 * y + 1]) spans[2 * y] = pixel;
+    spans[2 * y + 1] = pixel + 1;
+    if (part < 1) rim.push(pixel, Math.round(part * 256));
+  }
+  return {kind, width, height, dpr:DPR, ways, spans, rim, image, out, middles:new Uint32Array(width * height), shade:null, index:null, key:""};
+}
+// The minimap's ground as a picture; null where it has to be painted. `key` names
+// everything it depends on: while that is the same the picture there is will do.
+function planetMiniLooked(projection, index, key) {
+  const {entries} = index;
+  if (entries.length > PLANET_MINI_LOOK_MOST || typeof ImageData !== "function") return null;
+  const width = Math.max(1, Math.round(projection.width * DPR)), height = Math.max(1, Math.round(projection.height * DPR));
+  if (!index.look) { planetMiniLookSoon(index, projection, width, height); return null; }
+  let held = PLANET_MINI_LOOK;
+  if (!held || held.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR)
+    held = PLANET_MINI_LOOK = planetMiniLookStage(projection, width, height);
+  if (held.index === index && held.key === key) return held.image;
+  if (held.shade?.length !== entries.length) held.shade = new Uint32Array(entries.length);
+  for (let cell = 0; cell < entries.length; cell++) {
+    const [red, green, blue] = entries[cell].color;
+    held.shade[cell] = 255 << 24 | (blue + .5 | 0) << 16 | (green + .5 | 0) << 8 | (red + .5 | 0);
+  }
+  planetMiniLookFill(held, index.look, projection.basis);
+  held.index = index; held.key = key;
+  return held.image;
+}
+function planetMiniLookFill({ways, spans, rim, out, middles, shade, width, height}, map, basis) {
+  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up;
+  const side = PLANET_MINI_LOOK_SIDE, half = side / 2, wide = 3 * (width + 1);
+  const look = (x, y, z) => {
+    const ax = x < 0 ? -x : x, ay = y < 0 ? -y : y, k = half / (ax + ay + (z < 0 ? -z : z));
+    let column = x * k, row = y * k;
+    if (z < 0) { column = half - ay * k; if (x < 0) column = -column; row = half - ax * k; if (y < 0) row = -row; }
+    column = column + half | 0; row = row + half | 0;
+    return shade[map[(row < side ? row : side - 1) * side + (column < side ? column : side - 1)]];
+  };
+  for (let y = 0; y < height; y++)
+    for (let pixel = spans[2 * y], end = spans[2 * y + 1], at = 3 * (pixel + y); pixel < end; pixel++, at += 3) {
+      const z = ways[at], h = ways[at + 1], v = ways[at + 2];
+      middles[pixel] = look(ox * z + rx * h + ux * v, oy * z + ry * h + uy * v, oz * z + rz * h + uz * v);
+    }
+  for (let y = 0; y < height; y++)
+    for (let begin = spans[2 * y], end = spans[2 * y + 1], pixel = begin, at = 3 * (pixel + y); pixel < end; pixel++, at += 3) {
+      const own = middles[pixel];
+      if ((pixel === begin || middles[pixel - 1] === own) && (pixel === end - 1 || middles[pixel + 1] === own) &&
+          (y === 0 || middles[pixel - width] === own) && (y === height - 1 || middles[pixel + width] === own)) {
+        out[pixel] = own;
+        continue;
+      }
+      // An eighth of a pixel one way and three the other, four times round.
+      const z = ways[at], h = ways[at + 1], v = ways[at + 2];
+      const az = (ways[at + 3] - z) / 8, ah = (ways[at + 4] - h) / 8, av = (ways[at + 5] - v) / 8;
+      const dz = (ways[at + wide] - z) / 8, dh = (ways[at + wide + 1] - h) / 8, dv = (ways[at + wide + 2] - v) / 8;
+      let odd = 0x20002, even = 2;
+      for (let turn = 0, across = -1, down = -3; turn < 4; turn++) {
+        const lz = z + across * az + down * dz, lh = h + across * ah + down * dh, lv = v + across * av + down * dv;
+        const c = look(ox * lz + rx * lh + ux * lv, oy * lz + ry * lh + uy * lv, oz * lz + rz * lh + uz * lv);
+        odd += c & 0xff00ff; even += c >>> 8 & 255;
+        const was = across; across = -down; down = was;
+      }
+      out[pixel] = 255 << 24 | odd >>> 2 & 0xff00ff | even >>> 2 << 8;
+    }
+  // The globe's edge goes over to the dark round it within a pixel.
+  for (let at = 0; at < rim.length; at += 2) {
+    const c = out[rim[at]], part = rim[at + 1], rest = 256 - part;
+    out[rim[at]] = 255 << 24 | (c & 0xff00ff) * part + 0x0f0007 * rest >>> 8 & 0xff00ff | ((c >>> 8 & 255) * part + 0x11 * rest >>> 8) << 8;
+  }
+}
+
 // Where every empire's name belongs. A turn moves the borders of one empire or
 // two, so a spectator's page keeps what it worked out for the rest: finding
 // every territory again was a thirtieth of a slow computer's turn (2026-12-22,
@@ -3440,7 +3616,7 @@ const settleNear = {
 };
 function settleTooNearCity(pos) {
   if (settleNear.state !== state) {
-    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(), MOBIUS_H,
+    const about = JSON.stringify([state.seed, state.map.width, state.map.height, mapWrapsX(), mapWrapsY(),
                                   state.cities.map(city => city.pos)]);
     if (about !== settleNear.about) { settleNear.about = about; settleNear.tiles.clear(); }
     settleNear.state = state;
@@ -3782,7 +3958,7 @@ function planetMarkStamper(cells, visible, spectator) {
   const about = [state.seed, SHOW_RESOURCES, RESOURCE_DISPLAY, SHOW_ARTIFACT_SITES,
                  shouldDrawResourceBadges(), spectator, state.view_player ?? ""].join("|");
   let keys = sheet.keys;
-  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about)
+  if (!keys || keys.state !== state || keys.visible !== visible || keys.about !== about || keys.held !== falloutHeld)
     keys = sheet.keys = {state, visible, about,
                          ...planetGpuMapMarkKeys({visible, spectator}, keys?.about === about ? keys : null)};
   const detail = about + "|" + planetGpuMapMarkDetail(sheet.light);
@@ -4106,11 +4282,11 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 // backends (Skia/D3D11, Metal, Cairo, CoreGraphics) while cutting draw calls
 // ~40x, and flat movement tails pre-filter once per turn and batch on lean pages.
 const FLAT_HEX_BATCH_CHUNK = 48;
-function collectFlatOnscreenTiles(halfW, topY, botY, fallbackSheet) {
+function collectFlatOnscreenTiles(halfW, topY, botY) {
   const onscreen = [];
   const w = state.map?.width || 0, h = state.map?.height || 0;
   const total = state.map?.tiles?.length || 0;
-  if (!MOBIUS_H && w > 0 && h > 0 && TMAP.size > 0) {
+  if (w > 0 && h > 0 && TMAP.size > 0) {
     const invYS = 1 / YS;
     const vx0 = -halfW, vx1 = halfW, vy0 = topY * invYS, vy1 = botY * invYS;
     let minCol = Infinity, maxCol = -Infinity, minRow = Infinity, maxRow = -Infinity;
@@ -4151,7 +4327,7 @@ function collectFlatOnscreenTiles(halfW, topY, botY, fallbackSheet) {
       return onscreen;
     }
   }
-  const sheet = fallbackSheet ? fallbackSheet() : mobiusSheetTiles(state.map.tiles);
+  const sheet = state.map.tiles;
   for (let i = 0; i < sheet.length; i++) {
     const t = sheet[i], q = t.pos[0], r = t.pos[1];
     const wx = wrapX(S * SQ3 * (q + r / 2)) - cam.x;
@@ -4303,7 +4479,7 @@ function heldFlatGround(now0) {
   if (moving === null && !(walking && served)) return null;
   if (flatGround.cost < FLAT_SHEET_WORTH_MS || (moving && !flatSheetWouldLast())) return null;
   // Fallout breathes, so ground that carries some is painted every time.
-  if (state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
+  if (falloutHeld.size || state.map.tiles.some(tile => tile.fallout_until && falloutStrength(tile))) return null;
   Object.assign(flatGround, {state, view: flatSheetView(), x: cam.x, y: cam.y, scale: cam.scale,
                              pad: Math.ceil(FLAT_SHEET_PAD * DPR)});
   const began = performance.now();
@@ -5288,7 +5464,7 @@ function planetGpuMapOwe(map, bake, frame, dirty) {
   for (const index of dirty) if (planetGpuMapFacing(map, index, out) < away) { owed.add(index); dirty.delete(index); }
 }
 function planetGpuMapIsCurrent(bake, frame) {
-  return bake.tiles === state.map.tiles && bake.turn === state.turn && (frame.spectator || bake.visible === frame.visible);
+  return bake.tiles === state.map.tiles && bake.turn === state.turn && bake.held === falloutHeld && (frame.spectator || bake.visible === frame.visible);
 }
 function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
   const dirty = planetGpuMapIsCurrent(bake, frame) ? new Set() : planetGpuMapDirtyCells(map, bake, frame), size = bake.faceSize;
@@ -5302,7 +5478,7 @@ function planetGpuMapPaintChanges(gl, map, bake, frame, bakeFrame) {
   const k = 2 * size / (Math.PI * bake.radius), small = patches.filter(({rect}) => rect.x1 - rect.x0 < PLANET_GPU_MAP_SQUARE / 2);
   if (small.length) planetGpuMapPaintPatches(gl, map, small, size, k, bakeFrame);
   for (const patch of patches) if (!small.includes(patch)) planetGpuMapPaintPatches(gl, map, [patch], size, k, bakeFrame);
-  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.visible = frame.visible;
+  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.held = falloutHeld; bake.visible = frame.visible;
   return painted;
 }
 function planetGpuMapPainterFrame(bake, frame) {
@@ -5324,7 +5500,7 @@ function planetGpuMapBakeAhead(gl, map, frame, want, settling) {
   }
   if (!ahead) {
     ahead = map.ahead = {...want, texture:planetGpuMapTexture(gl, gl.TEXTURE_CUBE_MAP), pending:new Set(planetGpuMapSquares(want.faceSize)),
-                         tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+                         tiles:state.map.tiles, turn:state.turn, held:falloutHeld, visible:frame.visible};
     for (let face = 0; face < 6; face++)
       gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, want.faceSize, want.faceSize, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
   }
@@ -5413,7 +5589,10 @@ function planetGpuMapBakeLines(gl, map, frame) {
     const painter = planetGpuMapPainterFrame(bake, frame);
     gl.bindTexture(gl.TEXTURE_CUBE_MAP, map.lines);
     if (whole) painted = planetGpuMapPaintFaces(gl, map, bake, frame, painter);
-    else {
+    else if (typeof workerGroundBakeApply === "function" &&
+             workerGroundBakeApply(gl, map, bake, frame)) {
+      painted = 1;
+    } else {
       if (!sameState) painted = planetGpuMapPaintChanges(gl, map, bake, frame, painter);
       for (const square of waiting) { planetGpuMapPaintSquare(gl, map, bake, square, painter); painted++; }
     }
@@ -5445,7 +5624,7 @@ function planetGpuMapBakeLines(gl, map, frame) {
 // view, most of it bare parchment), and so is one closer than the largest face
 // serves, PLANET_SOFT_STRETCH times what that is sharpest for.
 const PLANET_SOFT_TILES = 1000;
-const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_MINI_FACE = 256, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
+const PLANET_SOFT_FACE_MAX = 1536, PLANET_SOFT_STRETCH = 1.4, PLANET_SOFT_NOBODY = 65535, PLANET_SOFT_STEPS = 4096;
 function planetSoftFaceSize(radius) {
   const size = planetGpuMapFaceSize(radius);
   return size > PLANET_SOFT_FACE_MAX && radius * DPR * Math.PI / 2 * PLANET_GPU_MAP_FACE_QUALITY <= PLANET_SOFT_FACE_MAX * PLANET_SOFT_STRETCH ? PLANET_SOFT_FACE_MAX : size;
@@ -5713,61 +5892,6 @@ function planetSoftDraw(gpu, frame) {
   soft.image = stage.image;
   stage.fresh = false;
 }
-function planetSoftInk(hex) { const [red, green, blue] = rgbOf(hex); return (255 << 24 | blue << 16 | green << 8 | red) >>> 0; }
-// The minimap's ground, from the same squares: every tile of the world is on
-// it, a few pixels each, so a pixel is the middle of two looks, a quarter in
-// from two of its corners.
-function planetSoftMini(projection, index, spectator) {
-  const map = PLANET_GPU?.soft && PLANET_GPU.map, soft = map?.soft;
-  if (!soft || map.planet !== PLANET) return null;
-  const width = Math.round(projection.width * DPR), height = Math.round(projection.height * DPR), globe = projection.kind === "globe", looks = DPR > 1.5 ? 1 : 2, aside = looks > 1 ? [.25, .75] : [.5];
-  const bare = globe ? planetSoftInk(spectator ? "#12305c" : PARCH) : planetSoftInk("#07110f");
-  let held = soft.mini;
-  if (held?.kind !== projection.kind || held.width !== width || held.height !== height || held.dpr !== DPR) {
-    const count = width * height * looks, across = new Float32Array(count), along = new Float32Array(count), toward = new Float32Array(count).fill(-2);
-    for (let y = 0, at = 0; y < height; y++) for (let x = 0; x < width; x++) for (let look = 0; look < looks; look++, at++) {
-      const h = ((x + aside[look]) / DPR - projection.centerX) / projection.half, v = (projection.centerY - (y + aside[looks - 1 - look]) / DPR) / projection.half;
-      const away = Math.hypot(h, v), angle = away * AZIMUTHAL_MINI_SQUARE_HALF;
-      if (globe ? away >= 1 : Math.abs(h) > 1 || Math.abs(v) > 1 || angle >= Math.PI) continue;
-      const k = globe ? 1 : angle > 1e-6 ? Math.sin(angle) / away : AZIMUTHAL_MINI_SQUARE_HALF;
-      across[at] = h * k; along[at] = v * k; toward[at] = globe ? Math.sqrt(1 - away * away) : Math.cos(angle);
-    }
-    const image = new ImageData(width, height);
-    held = soft.mini = {kind:projection.kind, width, height, dpr:DPR, across, along, toward, image, out:new Uint32Array(image.data.buffer), colour:null, looks};
-  }
-  if (held.colour?.length !== index.entries.length) held.colour = new Uint32Array(index.entries.length);
-  index.entries.forEach(({color}, cell) => {
-    held.colour[cell] = color ? (255 << 24 | (color[2] + .5 | 0) << 16 | (color[1] + .5 | 0) << 8 | color[0] + .5 | 0) >>> 0 : bare;
-  });
-  if (held.planet !== PLANET) {
-    const rough = {radius:1, faceSize:PLANET_SOFT_MINI_FACE};
-    Object.assign(held, {planet:PLANET, ids:[0, 1, 2, 3, 4, 5].map(face => planetSoftFaceIds(map, rough, face)), column:planetSoftColumn(rough.faceSize)});
-  }
-  planetSoftMiniFill(held, projection.basis, PLANET_SOFT_MINI_FACE, bare);
-  return held.image;
-}
-function planetSoftMiniFill({across, along, toward, out, colour, looks, ids, column}, basis, size, bare) {
-  const [ox, oy, oz] = basis.out, [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, steps = PLANET_SOFT_STEPS, ground = 0xff0f1107;
-  for (let pixel = 0, at = 0; pixel < out.length; pixel++) {
-    let red = 0, green = 0, blue = 0;
-    for (let look = 0; look < looks; look++, at++) {
-      const z = toward[at], h = across[at], w = along[at];
-      let c = ground;
-      if (z >= -1) {
-        const dx = ox * z + rx * h + ux * w, dy = oy * z + ry * h + uy * w, dz = oz * z + rz * h + uz * w;
-        const ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy, az = dz < 0 ? -dz : dz;
-        let face = 0, s = 0, t = 0, major = 0;
-        if (ax >= ay && ax >= az) { major = ax; t = -dy; if (dx > 0) s = -dz; else { face = 1; s = dz; } }
-        else if (ay >= az) { major = ay; s = dx; if (dy > 0) { face = 2; t = dz; } else { face = 3; t = -dz; } }
-        else { major = az; t = -dy; if (dz > 0) { face = 4; s = dx; } else { face = 5; s = -dx; } }
-        const scale = steps / major, cell = ids[face][(column[t * scale + steps | 0] + 8 >> 4) * size + (column[s * scale + steps | 0] + 8 >> 4)];
-        c = cell === 65535 ? bare : colour[cell];
-      }
-      red += c & 255; green += c >>> 8 & 255; blue += c >>> 16 & 255;
-    }
-    out[pixel] = -16777216 | (blue / looks | 0) << 16 | (green / looks | 0) << 8 | (red / looks | 0);
-  }
-}
 // ---- Zoomed in, only the squares on the stage are kept --------------------
 //
 // Six faces sharp enough for a close view would take gigabytes, so past
@@ -5851,7 +5975,7 @@ function planetGpuCloseMake(gl, map, stage, want, radius) {
   const slots = Math.ceil(count * 1.25) + 5, columns = Math.min(across, Math.ceil(Math.sqrt(slots))), rows = Math.min(across, Math.ceil(slots / columns));
   if (!count || columns * rows < count) return null;
   const close = {...want, side, faceSize:side * PLANET_GPU_CLOSE_PITCH, radius, planet:map.planet, columns, rows,
-    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, visible:frame.visible};
+    places:new Map(), free:[], table:new Uint8Array(side * side * 24), tiles:state.map.tiles, turn:state.turn, held:falloutHeld, visible:frame.visible};
   for (let slot = columns * rows; slot--;) close.free.push(slot);
   close.ink = gl.createTexture(); gl.bindTexture(gl.TEXTURE_2D, close.ink);
   gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
@@ -5907,7 +6031,7 @@ function planetGpuCloseFill(gl, map, close, list, frame, budget, ahead = false) 
 }
 // What the turns since have changed on the squares there are.
 function planetGpuCloseChanges(gl, map, close, frame) {
-  if (close.tiles === state.map.tiles && close.turn === state.turn && (frame.spectator || close.visible === frame.visible)) return;
+  if (planetGpuMapIsCurrent(close, frame)) return;
   const dirty = planetGpuMapDirtyCells(map, close, frame), boxes = [], k = 2 * close.faceSize / (Math.PI * close.radius), half = close.faceSize / 2, small = [];
   if (dirty.size) for (const square of [...close.places.keys()]) {
     const {face} = square, geometry = planetGpuMapFaceGeometry(map, close, face), pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
@@ -5928,7 +6052,7 @@ function planetGpuCloseChanges(gl, map, close, frame) {
     }
   }
   planetGpuClosePaint(gl, map, close, small, frame);
-  close.tiles = state.map.tiles; close.turn = state.turn; close.visible = frame.visible;
+  close.tiles = state.map.tiles; close.turn = state.turn; close.held = falloutHeld; close.visible = frame.visible;
 }
 // Whether the squares can serve this frame, once what they lack is painted.
 // Squares of another zoom are stretched until the camera stops, or until they
@@ -6023,7 +6147,7 @@ function planetGpuMapPaintFaces(gl, map, bake, frame, painter) {
     gl.texImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
     painted++;
   }
-  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.visible = frame.visible;
+  bake.tiles = state.map.tiles; bake.turn = state.turn; bake.held = falloutHeld; bake.visible = frame.visible;
   return painted;
 }
 
@@ -6166,3 +6290,671 @@ function writeListRows(el, rows) {
 // its first await, and it then waits for every script of the page to have
 // run: `pageScriptsRan`, declared in app_palette.js).
 initAdvancedSettings();
+
+// ---- Opt-in OffscreenCanvas worker ground-patch bake (?worker-bake=1) -------
+// Stage 1 of docs/VIEWER_SMOOTHNESS.md: paint per-turn dirty globe ground
+// patches on a dedicated Web Worker (`ground_bake_worker.js`) using the shared
+// pure painters (`ground_bake_shared.js`), transfer `ImageBitmap` back for
+// `texSubImage2D`, and hold presenting the new turn and acknowledging
+// `paintedQuery()` until the matching generation/sequence returns so every
+// turn remains a complete frame. Default OFF unless `?worker-bake=1` is set.
+const WORKER_GROUND_BAKE_SCRIPT = "/assets/ground_bake_worker.js";
+const WORKER_GROUND_BAKE_SHARED = "/assets/ground_bake_shared.js";
+const WORKER_GROUND_BAKE_TIMEOUT_MS = 8000;
+
+var WORKER_GROUND_BAKE = {
+  worker: null,
+  failed: false,
+  failReason: "",
+  worldGen: 0,
+  syncedWorldGen: -1,
+  syncedPlanet: null,
+  syncedSeed: null,
+  syncedTiles: null,
+  bakeSeq: 0,
+  pending: null,
+  ready: null,
+  commitScheduled: false,
+  stats: {
+    dispatched: 0,
+    completed: 0,
+    droppedStale: 0,
+    fallbacks: 0,
+    resets: 0,
+    uploadedPatches: 0,
+  },
+};
+
+function workerGroundBakeFlag() {
+  try {
+    return typeof location !== "undefined" &&
+      new URL(location.href).searchParams.get("worker-bake") === "1";
+  } catch (e) {
+    return false;
+  }
+}
+
+function workerGroundBakeEnabled() {
+  return Boolean(WORKER_GROUND_BAKE && !WORKER_GROUND_BAKE.failed) &&
+    workerGroundBakeFlag() &&
+    typeof Worker === "function" &&
+    typeof OffscreenCanvas === "function" &&
+    typeof globalThis.CIVVIS_GROUND_BAKE === "object";
+}
+
+function workerGroundBakePending() {
+  return Boolean(WORKER_GROUND_BAKE && (WORKER_GROUND_BAKE.pending || WORKER_GROUND_BAKE.ready));
+}
+
+function workerGroundBakeCloseBitmaps(bitmaps) {
+  if (!Array.isArray(bitmaps)) return;
+  for (let i = 0; i < bitmaps.length; i++) {
+    const bm = bitmaps[i];
+    if (bm && typeof bm.close === "function") {
+      try { bm.close(); } catch (e) {}
+    }
+  }
+}
+
+function workerGroundBakeDropReady() {
+  if (!WORKER_GROUND_BAKE.ready) return;
+  workerGroundBakeCloseBitmaps(WORKER_GROUND_BAKE.ready.bitmaps);
+  WORKER_GROUND_BAKE.ready = null;
+}
+
+function workerGroundBakeCancelPending() {
+  const pending = WORKER_GROUND_BAKE.pending;
+  if (!pending) return;
+  if (pending.timer) clearTimeout(pending.timer);
+  WORKER_GROUND_BAKE.pending = null;
+  WORKER_GROUND_BAKE.bakeSeq++;
+}
+
+function workerGroundBakeReset() {
+  const wb = WORKER_GROUND_BAKE;
+  workerGroundBakeCancelPending();
+  workerGroundBakeDropReady();
+  wb.worldGen++;
+  wb.syncedWorldGen = -1;
+  wb.syncedPlanet = null;
+  wb.syncedSeed = null;
+  wb.syncedTiles = null;
+  wb.stats.resets++;
+  if (wb.worker) {
+    try { wb.worker.postMessage({type: "resetWorld", worldGen: wb.worldGen}); }
+    catch (e) { workerGroundBakeFail("reset post failed"); }
+  }
+}
+
+function workerGroundBakeFail(reason) {
+  const wb = WORKER_GROUND_BAKE;
+  const held = wb.pending;
+  if (held && held.timer) clearTimeout(held.timer);
+  wb.pending = null;
+  workerGroundBakeDropReady();
+  wb.failed = true;
+  wb.failReason = String(reason || "worker error");
+  wb.stats.fallbacks++;
+  if (wb.worker) {
+    try { wb.worker.terminate(); } catch (e) {}
+    wb.worker = null;
+  }
+  wb.syncedWorldGen = -1;
+  wb.syncedPlanet = null;
+  wb.syncedSeed = null;
+  wb.syncedTiles = null;
+  if (held) workerGroundBakeCommitState(held.st, held.recordChronicle, held.acceptingSupervisedSuccessor);
+}
+
+function workerGroundBakeResolveUrl(assetPath) {
+  try {
+    if (typeof location !== "undefined" && location.href)
+      return new URL(assetPath, location.href).href;
+  } catch (e) {}
+  return assetPath;
+}
+
+function workerGroundBakeEnsure() {
+  const wb = WORKER_GROUND_BAKE;
+  if (wb.failed) return null;
+  if (wb.worker) return wb.worker;
+  try {
+    const worker = new Worker(workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SCRIPT));
+    worker.onmessage = workerGroundBakeOnMessage;
+    worker.onerror = event => workerGroundBakeFail(event && event.message ? event.message : "worker onerror");
+    worker.onmessageerror = () => workerGroundBakeFail("worker messageerror");
+    worker.postMessage({type: "init", sharedUrl: workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED)});
+    wb.worker = worker;
+    return worker;
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return null;
+  }
+}
+
+function workerGroundBakeCommitState(st, recordChronicle, acceptingSupervisedSuccessor) {
+  const began = performance.now();
+  const prevMapFirst = mapFirst;
+  mapFirst = typeof SPEC === "boolean" && SPEC && typeof turnTakesTwoPictures === "function" && turnTakesTwoPictures();
+  try {
+    render(st, recordChronicle, acceptingSupervisedSuccessor);
+  } catch (e) {
+    tileStore = null;
+    if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
+    return;
+  } finally {
+    mapFirst = prevMapFirst;
+    // Never retain unconsumed ImageBitmaps if render declined GPU globe or camera changed.
+    if (WORKER_GROUND_BAKE.ready && WORKER_GROUND_BAKE.ready.st === st)
+      workerGroundBakeDropReady();
+  }
+  turnCost = performance.now() - began;
+  if (panelsOwed || workerGroundBakePending()) return;
+  if (turnCost > 3 * drawCost) lastIdleDraw = began;
+  turnGivesWayUntil = performance.now() + Math.min(HAND_TURN_WAIT_MS, HAND_TURN_WAIT * turnCost);
+  if (typeof SPEC === "boolean" && SPEC && typeof specFetch === "function") specFetch();
+}
+
+function workerGroundBakeScheduleCommit() {
+  const wb = WORKER_GROUND_BAKE;
+  if (wb.commitScheduled) return;
+  wb.commitScheduled = true;
+  const run = () => {
+    wb.commitScheduled = false;
+    const ready = wb.ready;
+    if (!ready || ready.worldGen !== wb.worldGen) {
+      if (ready) workerGroundBakeDropReady();
+      return;
+    }
+    workerGroundBakeCommitState(ready.st, ready.recordChronicle, ready.acceptingSupervisedSuccessor);
+  };
+  if (typeof requestAnimationFrame === "function") requestAnimationFrame(run);
+  else setTimeout(run, 0);
+}
+
+function workerGroundBakeOnMessage(event) {
+  const msg = event && event.data;
+  if (!msg || typeof msg.type !== "string") return;
+  const wb = WORKER_GROUND_BAKE;
+  if (msg.type === "error") {
+    workerGroundBakeFail(msg.message || "worker paint error");
+    return;
+  }
+  if (msg.type !== "baked") return;
+  const pending = wb.pending;
+  if (!pending || msg.worldGen !== wb.worldGen || msg.bakeSeq !== pending.bakeSeq) {
+    workerGroundBakeCloseBitmaps(msg.bitmaps);
+    wb.stats.droppedStale++;
+    return;
+  }
+  if (pending.timer) clearTimeout(pending.timer);
+  wb.pending = null;
+  wb.stats.completed++;
+  workerGroundBakeDropReady();
+  wb.ready = {
+    st: pending.st,
+    worldGen: msg.worldGen,
+    bakeSeq: msg.bakeSeq,
+    bitmaps: msg.bitmaps || [],
+    placements: msg.placements || [],
+    whole: Boolean(msg.whole),
+    plan: pending.plan,
+    recordChronicle: pending.recordChronicle,
+    acceptingSupervisedSuccessor: pending.acceptingSupervisedSuccessor,
+  };
+  workerGroundBakeScheduleCommit();
+}
+
+function workerGroundBakeNextTmap(tiles) {
+  const lined = typeof tilesBefore === "function" && state?.map?.tiles
+    ? tilesBefore(state.map.tiles, tiles) : null;
+  if (lined && !tiles._added && Array.isArray(tiles._changedIndices) && typeof TMAP !== "undefined") {
+    const changed = new Map();
+    for (let i = 0; i < tiles._changedIndices.length; i++) {
+      const idx = tiles._changedIndices[i];
+      const tile = tiles[idx], old = lined[idx];
+      if (old && (!tile || old.pos[0] !== tile.pos[0] || old.pos[1] !== tile.pos[1]))
+        changed.set(key(old.pos), undefined);
+      if (tile) changed.set(key(tile.pos), tile);
+    }
+    return tileKey => changed.has(tileKey) ? changed.get(tileKey) : TMAP.get(tileKey);
+  }
+  const map = new Map();
+  for (let i = 0; i < tiles.length; i++) {
+    const tile = tiles[i];
+    if (tile && tile.pos) map.set(key(tile.pos), tile);
+  }
+  return tileKey => map.get(tileKey);
+}
+
+function workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisible) {
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const tiles = st.map.tiles;
+  const exact = Boolean(map.soft) || (typeof leanEffects === "function" && leanEffects());
+  const dirty = new Set();
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  const touch = (tileKey, tile, old) => {
+    const index = map.cellIndex.get(tileKey);
+    if (index === undefined) return;
+    const all = !tile || !old || planetGpuMapTerrainChanged(tile, old);
+    const border = !all && tile.owner !== old.owner;
+    const road = !all && hasRoad(tile) !== hasRoad(old);
+    if (!all && !border && !road) return;
+    dirty.add(index);
+    for (const neighbour of map.cells[index].nbrs) {
+      if (!all) {
+        const across = getTile(neighbour);
+        const sharesBorder = border && !exact && across?.owner != null &&
+          (across.owner === tile.owner || across.owner === old.owner);
+        if (!sharesBorder && !(road && hasRoad(across))) continue;
+      }
+      const other = map.cellIndex.get(neighbour);
+      if (other !== undefined) dirty.add(other);
+    }
+  };
+  const found = (tile, tileKey) => {
+    const index = map.cellIndex.get(tileKey);
+    if (index === undefined) return;
+    dirty.add(index);
+    for (const neighbour of map.cells[index].nbrs) {
+      if (planetGpuMapFoundShows(tile, getTile(neighbour))) {
+        const other = map.cellIndex.get(neighbour);
+        if (other !== undefined) dirty.add(other);
+      }
+    }
+  };
+  if (bake.held !== held) {
+    for (const tileKey of bake.held || []) if (!held.has(tileKey)) touch(tileKey);
+    for (const tileKey of held) if (!bake.held?.has(tileKey)) touch(tileKey);
+  }
+  const lined = tilesBefore(bake.tiles, tiles);
+  if (lined) {
+    const fallout = new Set();
+    for (let i = 0; i < lined.length; i++) if (lined[i]?.fallout_until) fallout.add(i);
+    for (const index of tiles._changedIndices) {
+      const tile = tiles[index], old = lined[index];
+      if (tile?.fallout_until) fallout.add(index); else fallout.delete(index);
+      if (tile?.fallout_until &&
+          api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+      if (tile === old) continue;
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1])
+        touch(key(tile.pos), tile, old);
+      else if (tile && !old) found(tile, key(tile.pos));
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+    }
+    for (const index of fallout) {
+      const tile = tiles[index];
+      if (!tile?.fallout_until) continue;
+      if (api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+    }
+  } else {
+    const before = bake.tiles.length !== tiles.length
+      ? new Map(bake.tiles.map(t => [key(t.pos), t])) : null;
+    for (let index = 0; index < tiles.length; index++) {
+      const tile = tiles[index];
+      const pos = before && key(tile.pos), old = before ? before.get(pos) : bake.tiles[index];
+      if (before) before.delete(pos);
+      if (tile?.fallout_until &&
+          api.falloutStrength(tile, bake.turn, held) !== api.falloutStrength(tile, st.turn, held))
+        touch(key(tile.pos));
+      if (tile === old) continue;
+      if (tile && old && tile.pos[0] === old.pos[0] && tile.pos[1] === old.pos[1])
+        touch(key(tile.pos), tile, old);
+      else if (before && tile) found(tile, pos);
+      else { if (tile) touch(key(tile.pos)); if (old) touch(key(old.pos)); }
+    }
+    if (before) for (const tileKey of before.keys()) touch(tileKey);
+  }
+  if (!spectator && nextVisible && bake.visible !== nextVisible) {
+    const sightShows = (tileKey, cell) => {
+      const tile = getTile(tileKey);
+      if (!tile) return false;
+      if (hasRoad(tile) || tile.feature === "ice" || tile.feature === "volcanic_soil" || tile.fallout_until)
+        return true;
+      if (tile.river_edges?.some(Boolean) || tile.cliff_edges?.some(Boolean)) return true;
+      return !isWater(tile) && cell.nbrs.some(n => { const a = getTile(n); return a && isWater(a); });
+    };
+    for (const tileKey of sightMoved(bake.visible, nextVisible)) {
+      const index = map.cellIndex.get(tileKey), cell = map.cells[index];
+      if (index === undefined || !sightShows(tileKey, cell)) continue;
+      dirty.add(index);
+      getTile(tileKey).cliff_edges?.forEach((cliff, side) => {
+        const foot = cliff ? map.cellIndex.get(cell.nbrs[side]) : undefined;
+        if (foot !== undefined) dirty.add(foot);
+      });
+    }
+  }
+  return dirty;
+}
+
+function workerGroundBakeBuildPalette(st) {
+  const palette = {};
+  const players = st && st.players;
+  if (!Array.isArray(players)) return palette;
+  const prevState = state;
+  state = st;
+  try {
+    for (let id = 0; id < players.length; id++) {
+      if (!players[id]) continue;
+      palette[id] = {
+        col: pcol(id),
+        lanes: jerseyLanes(id),
+        cs: ownerIsCityState(id),
+      };
+    }
+  } finally {
+    state = prevState;
+  }
+  return palette;
+}
+
+function workerGroundBakePlan(st) {
+  if (!state || !st || !st.map || !Array.isArray(st.map.tiles)) return null;
+  if (st.seed !== state.seed || st.turn < state.turn || st.view_player !== state.view_player) return null;
+  if (typeof gameFinished === "function" && gameFinished(st)) return null;
+  if (st.nuclear_strikes?.length || st.blasts?.length) return null;
+  if (!PLANET_GPU_MAP || typeof planetMap !== "function" || !planetMap()) return null;
+  if (typeof planetReady !== "function" || !planetReady()) return null;
+  if (typeof tetraNetIsOpen === "function" && tetraNetIsOpen()) return null;
+  const gpu = PLANET_GPU;
+  if (!gpu || gpu.lost || gpu.soft || !gpu.map) return null;
+  const map = gpu.map, bake = map.bake;
+  if (!bake || map.planet !== PLANET || map.closeOn) return null;
+  const camera = planetCamera();
+  if (planetGpuMapDeclines(camera)) return null;
+  const scale = cam.scale, radius = camera.radius * scale;
+  const [centerX, centerY] = planetEarthCenter(radius);
+  if (!skyOnCanvas({x: centerX, y: centerY, r: radius})) return null;
+  const spectator = !Number.isInteger(st.view_player);
+  const basis = planetViewBasis(camera);
+  const reach = camera.chart ? planetStageReach(centerX, centerY) : 0;
+  const nextVisible = spectator
+    ? null
+    : new Set((st.turn_visible || st.visible || []).map(key));
+  const frame = {
+    scale, radius, visible: nextVisible, spectator, centerX, centerY, basis, lens: "",
+    sheet: reach ? Math.max(planetChartHorizon(camera, scale, reach), planetChartAntipodeFloor()) : null,
+  };
+  const worldKey = [st.seed, DPR].join("|");
+  const groundKey = [worldKey, spectator, st.view_player ?? ""].join("|");
+  const signature = [groundKey, scale > PLANET_STRATEGIC_DETAIL_SCALE, radius >= SKY_MARKERS].join("|");
+  const most = typeof leanEffects === "function" && leanEffects() ? Math.min(map.maxCube, 1024) : map.maxCube;
+  const sharp = planetGpuMapFaceSize(radius);
+  const far = sharp > most;
+  if (far || bake.ground !== groundKey || bake.signature !== signature) return null;
+  const settling = planetGpuMapSettling(map);
+  const faceSize = settling ? Math.max(256, Math.min(most, sharp / 2)) : sharp;
+  const drift = radius / bake.radius;
+  const renew = settling
+    ? (drift > 1 + PLANET_GPU_MAP_MOVING_DRIFT || drift * PLANET_GPU_MAP_MOVING_STRETCH < 1)
+    : Math.abs(drift - 1) > PLANET_GPU_MAP_REBAKE_DRIFT || faceSize !== bake.faceSize;
+  if (renew || drift > PLANET_GPU_MAP_MOVING_STRETCH || drift * PLANET_GPU_MAP_MOVING_SHRINK < 1) return null;
+
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  const isCurrent = bake.tiles === st.map.tiles && bake.turn === st.turn && bake.held === held &&
+    (spectator || bake.visible === nextVisible);
+  const getTile = workerGroundBakeNextTmap(st.map.tiles);
+  const dirty = isCurrent ? new Set() : workerGroundBakeDirtyCells(map, bake, st, getTile, spectator, nextVisible);
+
+  // Compute owed deferral without mutating bake.owed until commit.
+  const nextOwed = new Set();
+  const out = frame.basis?.out;
+  const away = planetGpuMapDueAt(map, frame) - PLANET_GPU_MAP_NEARLY_DUE;
+  if (out && away > -1) {
+    if (bake.owed) for (const idx of bake.owed) dirty.add(idx);
+    for (const idx of [...dirty]) {
+      if (planetGpuMapFacing(map, idx, out) < away) {
+        nextOwed.add(idx);
+        dirty.delete(idx);
+      }
+    }
+  } else if (bake.owed) {
+    for (const idx of bake.owed) dirty.add(idx);
+  }
+
+  const size = bake.faceSize;
+  const k = 2 * size / (Math.PI * bake.radius);
+  const patches = [];
+  const addedPending = [];
+  const clearedPending = [];
+
+  if (dirty.size) {
+    for (let face = 0; face < 6; face++) {
+      const squares = planetGpuMapSquares(size).filter(sq => sq.face === face && !bake.pending.has(sq));
+      if (!squares.length) continue;
+      const geometry = planetGpuMapFaceGeometry(map, bake, face);
+      const rects = planetGpuMapDirtyRects(geometry, dirty, size, k);
+      if (rects[0] !== null) {
+        for (const rect of rects) patches.push({face, rect});
+        continue;
+      }
+      const pad = geometry.reach * PLANET_GPU_MAP_INK_REACH;
+      const boxes = [];
+      for (const idx of dirty) { const entry = geometry.byIndex.get(idx); if (entry) boxes.push(entry.box); }
+      for (const square of squares) {
+        const rect = planetGpuMapSquareRect(square, size);
+        if (!boxes.some(box => size / 2 + (box[2] + pad) * k > rect.x0 && size / 2 + (box[0] - pad) * k < rect.x1 &&
+                               size / 2 + (box[3] + pad) * k > rect.y0 && size / 2 + (box[1] - pad) * k < rect.y1)) continue;
+        if (planetGpuMapSquareShows(square, frame)) patches.push({face, rect});
+        else addedPending.push(square);
+      }
+    }
+  }
+  for (const square of bake.pending) {
+    if (planetGpuMapSquareShows(square, frame)) {
+      patches.push({face: square.face, rect: planetGpuMapSquareRect(square, size)});
+      clearedPending.push(square);
+    }
+  }
+  if (!patches.length) return null;
+
+  const painter = planetGpuMapPainterFrame(bake, frame);
+  return {
+    st,
+    map,
+    worldKey,
+    groundKey,
+    signature,
+    faceSize: size,
+    radius: bake.radius,
+    k,
+    painter,
+    patches,
+    nextOwed,
+    addedPending,
+    clearedPending,
+    tiles: st.map.tiles,
+    turn: st.turn,
+    held,
+    spectator,
+    visibleList: spectator ? null : [...nextVisible],
+  };
+}
+
+function workerGroundBakeTileDelta(tiles) {
+  const wb = WORKER_GROUND_BAKE;
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const lined = wb.syncedTiles ? tilesBefore(wb.syncedTiles, tiles) : null;
+  if (lined && Array.isArray(tiles._changedIndices)) {
+    const delta = [];
+    for (let i = 0; i < tiles._changedIndices.length; i++) {
+      const idx = tiles._changedIndices[i];
+      const tile = tiles[idx], old = lined[idx];
+      if (old && (!tile || old.pos[0] !== tile.pos[0] || old.pos[1] !== tile.pos[1]))
+        delta.push([key(old.pos), null]);
+      if (tile) delta.push([key(tile.pos), api.slimTile(tile)]);
+    }
+    return {tileDelta: delta, fullTiles: null};
+  }
+  return {tileDelta: null, fullTiles: tiles.map(api.slimTile)};
+}
+
+function workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor) {
+  if (!workerGroundBakeEnabled()) return false;
+  const wb = WORKER_GROUND_BAKE;
+  const newWorld = !state || !st || st.seed !== state.seed || st.turn < state.turn;
+  if (newWorld) {
+    if (wb.worker || wb.pending || wb.ready) workerGroundBakeReset();
+    return false;
+  }
+  if (wb.ready && wb.ready.st === st && wb.ready.worldGen === wb.worldGen)
+    return false;
+  if (wb.ready) workerGroundBakeDropReady();
+
+  const plan = workerGroundBakePlan(st);
+  if (!plan) {
+    if (wb.pending) workerGroundBakeCancelPending();
+    return false;
+  }
+
+  const worker = workerGroundBakeEnsure();
+  if (!worker) return false;
+  if (wb.pending) workerGroundBakeCancelPending();
+
+  const api = globalThis.CIVVIS_GROUND_BAKE;
+  const map = plan.map;
+  let tileDelta = null, fullTiles = null;
+  if (wb.syncedWorldGen !== wb.worldGen || wb.syncedPlanet !== PLANET || wb.syncedSeed !== st.seed) {
+    const volcanoFeatures = [];
+    if (typeof RULES !== "undefined" && RULES && RULES.features) {
+      for (const [fname, fspec] of Object.entries(RULES.features))
+        if (fspec && fspec.volcano) volcanoFeatures.push(fname);
+    }
+    worker.postMessage({
+      type: "initWorld",
+      worldGen: wb.worldGen,
+      seed: st.seed,
+      cells: map.cells.map(c => ({pos: c.pos, center: c.center, ids: c.ids, nbrs: c.nbrs})),
+      corners: new Float64Array(PLANET.corners),
+      cellKeys: map.cellKeys,
+      trueArea: new Float64Array(map.trueArea),
+      trueInradius: new Float64Array(map.trueInradius),
+      faceCells: map.faceCells,
+      tiles: st.map.tiles.map(api.slimTile),
+      volcanoFeatures,
+    });
+    wb.syncedWorldGen = wb.worldGen;
+    wb.syncedPlanet = PLANET;
+    wb.syncedSeed = st.seed;
+    wb.syncedTiles = st.map.tiles;
+  } else {
+    ({tileDelta, fullTiles} = workerGroundBakeTileDelta(st.map.tiles));
+    wb.syncedTiles = st.map.tiles;
+  }
+
+  const bakeSeq = ++wb.bakeSeq;
+  const worldGen = wb.worldGen;
+  const timer = setTimeout(() => {
+    if (wb.pending && wb.pending.bakeSeq === bakeSeq && wb.pending.worldGen === worldGen)
+      workerGroundBakeFail("worker bake timeout");
+  }, WORKER_GROUND_BAKE_TIMEOUT_MS);
+
+  wb.pending = {
+    st,
+    recordChronicle,
+    acceptingSupervisedSuccessor,
+    worldGen,
+    bakeSeq,
+    plan,
+    timer,
+  };
+  wb.stats.dispatched++;
+
+  try {
+    worker.postMessage({
+      type: "bakePatches",
+      worldGen,
+      bakeSeq,
+      turn: st.turn,
+      seed: st.seed,
+      tileDelta,
+      fullTiles,
+      palette: workerGroundBakeBuildPalette(st),
+      env: {
+        scale: plan.painter.scale,
+        radius: plan.painter.radius,
+        turn: st.turn || 0,
+        spectator: plan.spectator,
+        visible: plan.visibleList,
+        empireLens: mapLens === "empire",
+        roadProminence: roadProminence(),
+        falloutHeld: plan.held && plan.held.size ? [...plan.held] : null,
+      },
+      size: plan.faceSize,
+      k: plan.k,
+      whole: false,
+      patches: plan.patches,
+    });
+  } catch (err) {
+    workerGroundBakeFail(err && err.message ? err.message : err);
+    return false;
+  }
+  return true;
+}
+
+function workerGroundBakeApply(gl, map, bake, frame) {
+  const wb = WORKER_GROUND_BAKE;
+  const ready = wb.ready;
+  if (!ready || ready.st !== state || ready.worldGen !== wb.worldGen) return false;
+  const plan = ready.plan;
+  const held = typeof falloutHeld !== "undefined" ? falloutHeld : new Set();
+  if (plan.faceSize !== bake.faceSize || plan.radius !== bake.radius ||
+      plan.signature !== bake.signature || plan.tiles !== state.map.tiles ||
+      plan.turn !== state.turn || plan.held !== held ||
+      plan.spectator !== Boolean(frame.spectator)) {
+    workerGroundBakeDropReady();
+    return false;
+  }
+  try {
+    if (map.readOut) {
+      const canvas = map.patchCanvas, g = map.patchContext;
+      for (let i = 0; i < ready.placements.length; i++) {
+        const {face, rect, x, y, width, height, wholeFace, bitmapIndex} = ready.placements[i];
+        const bitmap = ready.bitmaps[bitmapIndex || 0];
+        const target = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face;
+        if (wholeFace) {
+          gl.texImage2D(target, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+          continue;
+        }
+        if (canvas.width < width || canvas.height < height) {
+          canvas.width = Math.max(canvas.width, width);
+          canvas.height = Math.max(canvas.height, height);
+        }
+        g.setTransform(1, 0, 0, 1, 0, 0);
+        g.globalAlpha = 1;
+        g.clearRect(0, 0, width, height);
+        g.drawImage(bitmap, x, y, width, height, 0, 0, width, height);
+        gl.texSubImage2D(target, 0, rect.x0, rect.y0, gl.RGBA, gl.UNSIGNED_BYTE,
+                         g.getImageData(0, 0, width, height));
+      }
+    } else {
+      for (let i = 0; i < ready.placements.length; i++) {
+        const {face, rect, x, y, width, height, wholeFace, bitmapIndex} = ready.placements[i];
+        const bitmap = ready.bitmaps[bitmapIndex || 0];
+        const target = gl.TEXTURE_CUBE_MAP_POSITIVE_X + face;
+        if (wholeFace) {
+          gl.texImage2D(target, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+          continue;
+        }
+        gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x);
+        gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
+        gl.texSubImage2D(target, 0, rect.x0, rect.y0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, bitmap);
+      }
+      gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0);
+      gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
+    }
+    bake.owed = plan.nextOwed;
+    for (const square of plan.addedPending) bake.pending.add(square);
+    for (const square of plan.clearedPending) bake.pending.delete(square);
+    bake.tiles = state.map.tiles;
+    bake.turn = state.turn;
+    bake.held = held;
+    bake.visible = frame.visible;
+    wb.stats.uploadedPatches += ready.placements.length;
+    return true;
+  } finally {
+    workerGroundBakeDropReady();
+  }
+}

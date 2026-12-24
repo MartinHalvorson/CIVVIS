@@ -56,7 +56,7 @@
   "combined_arms": {"cost": 1480, "era": 6, "requires": ["steel", "combustion"], "boost": {"trigger": "armies", "count": 3}},
   "plastics": {"cost": 1480, "era": 6, "requires": ["combustion"], "boost": {"trigger": "improve_resource:oil"}},
   "rocketry": {"cost": 1480, "era": 6, "requires": ["radio", "chemistry"]},
-  "computers": {"cost": 1660, "era": 6, "requires": ["electricity", "radio"], "boost": {"trigger": "government_slots", "count": 8}, "modifiers": ["computers_boost_all_tourism"]},
+  "computers": {"cost": 1660, "era": 6, "requires": ["electricity", "radio"], "boost": {"trigger": "government_slots", "count": 8}, "modifiers": ["computers_boost_all_tourism", "tech_grant_spy"]},
   "nuclear_fission": {"cost": 1660, "era": 6, "requires": ["advanced_ballistics", "combined_arms"]},
   "synthetic_materials": {"cost": 1660, "era": 6, "requires": ["plastics"], "boost": {"trigger": "district:aerodrome", "count": 2}},
   "composites": {"cost": 1850, "era": 7, "requires": ["synthetic_materials"], "boost": {"trigger": "units_of:tank", "count": 3}},

@@ -58,8 +58,6 @@ struct PurchaseNames {
     religious_unit_faith_discount_pct: Name,
     guru_purchase_discount_pct: Name,
     no_settling: Name,
-    tagma: Name,
-    knight: Name,
 }
 
 impl PurchaseNames {
@@ -107,8 +105,6 @@ impl PurchaseNames {
             religious_unit_faith_discount_pct: crate::name!("religious_unit_faith_discount_pct"),
             guru_purchase_discount_pct: crate::name!("guru_purchase_discount_pct"),
             no_settling: crate::name!("no_settling"),
-            tagma: crate::name!("tagma"),
-            knight: crate::name!("knight"),
         })
     }
 }
@@ -220,7 +216,6 @@ impl PurchaseRuleTables {
 
     fn build(rules: &Rules) -> Self {
         let names = PurchaseNames::get();
-        let tagma = crate::name!("tagma");
         let mut gold_buildings = Vec::with_capacity(rules.buildings.len());
         let mut faith_buildings = Vec::with_capacity(16);
         let mut valletta_faith_buildings = Vec::with_capacity(rules.buildings.len());
@@ -317,7 +312,7 @@ impl PurchaseRuleTables {
             if unit == names.settler {
                 flags |= PU_SETTLER;
             }
-            if unit == tagma || rules.unit_replacements.get_interned(unit).is_some() {
+            if is_leader_unit(unit) || rules.unit_replacements.get_interned(unit).is_some() {
                 flags |= PU_HAS_REPLACEMENT_OR_TAGMA;
             }
             if is_sea {
@@ -1183,14 +1178,12 @@ impl Game {
         let mut unit_repl_overflow: Vec<(Name, Name)> = Vec::new();
         let borrowed_unit_repl: &[(Name, Name)] =
             if fast_unit_production_gate && !minor_or_barb && uses_civ6 {
-                let non_basil_byz = p.civ == "Byzantium" && !self.byzantium_uses_basil_kit(pid);
+                let withheld = self.withheld_leader_unit(pid);
                 let raw = rt
                     .civ_unit_replacements
                     .get(p.civ.as_str())
                     .map_or(&[][..], |slice| slice.as_ref());
-                if !non_basil_byz {
-                    raw
-                } else {
+                if let Some((kept, unique)) = withheld {
                     let mut push_pair = |from: Name, to: Name| {
                         if !unit_repl_overflow.is_empty() {
                             unit_repl_overflow.push((from, to));
@@ -1202,9 +1195,9 @@ impl Game {
                             unit_repl_overflow.push((from, to));
                         }
                     };
-                    push_pair(names.tagma, names.knight);
+                    push_pair(unique, kept);
                     for &(base, cand) in raw {
-                        if base != names.knight {
+                        if base != kept {
                             push_pair(base, cand);
                         }
                     }
@@ -1213,6 +1206,8 @@ impl Game {
                     } else {
                         unit_repl_overflow.as_slice()
                     }
+                } else {
+                    raw
                 }
             } else {
                 &[]
@@ -1364,7 +1359,10 @@ impl Game {
                                 };
                                 if target_unlocked
                                     && row.upgrade_target_resource.is_none_or(|resource| {
-                                        self.strategic_stockpile(pid, resource) > 0.0
+                                        self.stock_pays_full_price(
+                                            self.strategic_stockpile(pid, resource),
+                                            target,
+                                        )
                                     })
                                 {
                                     continue;
@@ -1379,7 +1377,10 @@ impl Game {
                                     &target_spec.civic,
                                 )
                                 && target_spec.requires_resource.is_none_or(|resource| {
-                                    self.strategic_stockpile(pid, resource) > 0.0
+                                    self.stock_pays_full_price(
+                                        self.strategic_stockpile(pid, resource),
+                                        target,
+                                    )
                                 })
                             {
                                 continue;
@@ -3667,15 +3668,9 @@ impl Game {
                             alliance: None,
                         });
                     }
-                    if p.civics.contains(&crate::name!("civil_service"))
-                        && o.civics.contains(&crate::name!("civil_service"))
-                        && !self.are_allied(pid, o.id)
-                    {
+                    if self.can_ally(pid, o.id) && !self.are_allied(pid, o.id) {
                         for kind in ["research", "cultural", "economic", "military", "religious"] {
-                            if kind == "research"
-                                && (self.tree_effect(pid, "research_agreements") <= 0.0
-                                    || self.tree_effect(o.id, "research_agreements") <= 0.0)
-                            {
+                            if kind == "research" && !self.can_ally_in_research(pid, o.id) {
                                 continue;
                             }
                             acts.push(Action::ProposeDeal {
@@ -3870,6 +3865,9 @@ impl Game {
     pub fn quick_deals(&self, viewer: usize) -> Vec<QuickDeal> {
         if viewer >= self.players.len() || !self.players[viewer].alive {
             return Vec::new();
+        }
+        if let Some(quotes) = self.standing_deal_quotes(viewer) {
+            return quotes;
         }
         let partners: Vec<usize> = self
             .players

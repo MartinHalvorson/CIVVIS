@@ -939,7 +939,6 @@ impl Game {
         let adj = self.map.cached_neighbor_indices();
         let flat_ring2_map = self.map.topology.wraps_east_west()
             && self.map.sphere().is_none()
-            && !self.map.turns_over()
             && self.map.width > 4;
         let width = self.map.width;
         let height = self.map.height;
@@ -1395,7 +1394,7 @@ impl Game {
                     continue;
                 }
                 if fast_road_land && tile.road > 0 {
-                    let route: f64 = match tile.road {
+                    let route: f64 = match cur_road.min(tile.road) {
                         5 => 0.25,
                         4 => 0.5,
                         3 => 0.75,

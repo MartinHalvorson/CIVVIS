@@ -62,6 +62,21 @@ def page_scripts() -> list[str]:
     return re.findall(r'<script (?:src|data-lazy-script)="/assets/([A-Za-z0-9_.-]+\.js)"', html)
 
 
+def worker_scripts() -> list[str]:
+    """`/assets/*_worker.js` scripts spawned via `new Worker(...)` by client scripts."""
+    found: set[str] = set()
+    for name in page_scripts():
+        path = ASSETS / name
+        if path.is_file():
+            found.update(re.findall(r'"/assets/([A-Za-z0-9_.-]+_worker\.js)"',
+                                    path.read_text(encoding="utf-8")))
+    return sorted(found)
+
+
+def all_client_scripts() -> list[str]:
+    return [*page_scripts(), *(name for name in worker_scripts() if name not in set(page_scripts()))]
+
+
 def embedded_scripts() -> set[str]:
     text = SERVER.read_text(encoding="utf-8")
     return set(re.findall(r'include_str!\("\.\./web/assets/([A-Za-z0-9_.-]+\.js)"\)', text))
@@ -87,27 +102,27 @@ class TheScriptChainAgrees(unittest.TestCase):
         self.assertIn("app.js", scripts, "the page stopped loading the renderer")
 
     def test_every_script_the_page_loads_exists_on_disk(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             self.assertTrue(
                 (ASSETS / name).is_file(),
-                f"index.html loads /assets/{name}, which is not in web/assets/",
+                f"client references /assets/{name}, which is not in web/assets/",
             )
 
     def test_every_script_the_page_loads_is_embedded_in_the_binary(self):
-        missing = [n for n in page_scripts() if n not in embedded_scripts()]
+        missing = [n for n in all_client_scripts() if n not in embedded_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs does not include_str! them, "
+            f"client references {missing} but server.rs does not include_str! them, "
             f"so a published build ships a page that cannot find its own script.",
         )
 
     def test_every_script_the_page_loads_has_a_route(self):
-        missing = [n for n in page_scripts() if n not in served_scripts()]
+        missing = [n for n in all_client_scripts() if n not in served_scripts()]
         self.assertEqual(
             missing,
             [],
-            f"index.html loads {missing} but server.rs has no "
+            f"client references {missing} but server.rs has no "
             f'("GET", "/assets/NAME") arm, so the browser gets a 404 and the page '
             f"paints without them.",
         )
@@ -120,11 +135,11 @@ class TheScriptChainAgrees(unittest.TestCase):
     def test_nothing_is_embedded_that_the_page_never_loads(self):
         # Dead weight in the binary, and a sign a script was removed from the
         # page without being removed from the server.
-        orphans = sorted(embedded_scripts() - set(page_scripts()))
+        orphans = sorted(embedded_scripts() - set(all_client_scripts()))
         self.assertEqual(
             orphans,
             [],
-            f"server.rs embeds {orphans}, which index.html never loads",
+            f"server.rs embeds {orphans}, which neither index.html nor any client script loads",
         )
 
 
@@ -258,7 +273,7 @@ class EveryScriptParses(unittest.TestCase):
     """`node --check` is the cheapest real check this client has ever had."""
 
     def test_each_script_the_page_loads_parses(self):
-        for name in page_scripts():
+        for name in all_client_scripts():
             done = subprocess.run(
                 [NODE, "--check", str(ASSETS / name)],
                 capture_output=True,
@@ -980,88 +995,19 @@ MOBIUS_SCENARIOS = r"""
 const S = 36, SQ3 = Math.sqrt(3);
 const localStorage = {getItem() { return null; }, setItem() {}};
 const REDUCED_MOTION_QUERY = {matches: true};
-let state = null;
+const MAPW = 960, MAPH = 720, key = p => p.join(",");
+let state = null, cameraFlight = null, cameraZoom = null, drawn = 0;
+const draw = () => { drawn++; }, drawMini = () => {}, takeCameraControl = () => {};
 const cam = {x: 0, y: 0, scale: 1};
 __SOURCE__
 function expect(condition, message) { if (!condition) throw Error(message); }
-const same = (a, b) => a[0] === b[0] && a[1] === b[1];
-const near = (a, b) => a.every((value, index) => Math.abs(value - b[index]) < 1e-9);
+const close = (a, b) => Math.abs(a - b) < 1e-6;
+const near = (a, b) => a.every((value, index) => close(value, b[index]));
 const axial = (col, row) => [col - Math.floor(row / 2), row];
-const DIRS = [[1,0],[1,-1],[0,-1],[-1,0],[-1,1],[0,1]];
-mobiusSync({map: {shape: "mobius", width: 11, height: 7}});
-expect(MOBIUS_H === 7 && MOBIUS_W === 11, "a strip is taken up");
-// On the sheet a position is itself, and its key is the plain one.
-expect(same(mobiusFold(axial(3, 4)), axial(3, 4)), "on the sheet");
-expect(mobiusKey(axial(3, 4)) === axial(3, 4).join(","), "plain key");
-expect(!mobiusOffSheet(axial(0, 3)) && !mobiusOffSheet(axial(10, 3)), "both end columns are on it");
-expect(mobiusOffSheet(axial(-1, 3)) && mobiusOffSheet(axial(11, 3)), "and the next ones are not");
-// East past the last column is the first column, upside down.
-for (let row = 0; row < 7; row++) {
-  expect(same(mobiusFold(axial(11, row)), axial(0, 6 - row)), "east of the east edge, row " + row);
-  expect(same(mobiusFold(axial(-1, row)), axial(10, 6 - row)), "west of the west edge, row " + row);
-  expect(same(mobiusFold(axial(3 + 22, row)), axial(3, row)), "twice round is home");
-  for (const turns of [-2, -1, 1, 2])
-    expect(same(mobiusFold(mobiusImage(axial(3, row), turns)), axial(3, row)), "a copy folds back");
-}
-// The north-east corner touches the south-west one, and every tile off the
-// two walls has six different neighbours, each of which has it back.
-expect(mobiusDist(axial(10, 0), axial(0, 6)) === 1, "corner to corner");
-expect(mobiusDist(axial(10, 0), axial(0, 0)) > 1, "not the corner across the seam's other end");
-for (let row = 1; row < 6; row++) for (let col = 0; col < 11; col++) {
-  const at = axial(col, row);
-  const around = DIRS.map(d => mobiusFold([at[0] + d[0], at[1] + d[1]]));
-  expect(new Set(around.map(p => p.join(","))).size === 6, "six neighbours at " + at);
-  for (const other of around) {
-    expect(mobiusDist(at, other) === 1 && mobiusDist(other, at) === 1, "a step is one apart");
-    expect(DIRS.some(d => same(mobiusFold([other[0] + d[0], other[1] + d[1]]), at)), "and back");
-  }
-}
-// The map-space glide puts a copy where its position says it is.
-for (const turns of [-1, 1, 2]) {
-  const at = axial(2, 5), copy = mobiusImage(at, turns);
-  const point = mobiusGlide({x: S * SQ3 * (at[0] + at[1] / 2), y: S * 1.5 * at[1]}, turns);
-  expect(Math.abs(point.x - S * SQ3 * (copy[0] + copy[1] / 2)) < 1e-6
-      && Math.abs(point.y - S * 1.5 * copy[1]) < 1e-6, "glide " + turns);
-}
-// Ghost columns: the west four columns again east of the east edge, the east
-// four west of the west edge, each with its edges read north for south.
-const tiles = [];
-for (let row = 0; row < 7; row++) for (let col = 0; col < 11; col++)
-  tiles.push({pos: axial(col, row), river_edges: [true, false, false, false, false, false],
-              cliff_edges: [false, true, false, false, false, false]});
-const sheet = mobiusSheetTiles(tiles);
-expect(sheet.length === tiles.length + 2 * 4 * 7, "eight columns of ghosts");
-expect(mobiusSheetTiles(tiles) === sheet, "kept while the tiles are the same");
-for (const ghost of sheet.slice(tiles.length)) {
-  expect(mobiusOffSheet(ghost.pos), "a ghost is off the sheet");
-  expect(mobiusCellIsDrawn(ghost.pos), "and in a column that is drawn");
-  expect(ghost.river_edges[0] && !ghost.river_edges[3], "east is still east");
-  expect(ghost.cliff_edges[5] && !ghost.cliff_edges[1], "north-east is south-east");
-}
-expect(!mobiusCellIsDrawn(axial(-5, 3)) && !mobiusCellIsDrawn(axial(15, 3)), "no further than four columns");
-// A unit in those columns is drawn twice and is one unit.
-const units = [{id: 1, pos: axial(1, 2)}, {id: 2, pos: axial(5, 3)}, {id: 3, pos: axial(9, 5)}];
-const drawn = mobiusWithGhosts(units);
-expect(drawn.length === 5, "two of three stand in columns drawn twice");
-expect(drawn[3].id === 1 && same(drawn[3].pos, axial(12, 4)) && drawn[3].mobiusGhost === 1, "east");
-expect(drawn[4].id === 3 && same(drawn[4].pos, axial(-2, 1)) && drawn[4].mobiusGhost === -1, "west");
-// A route over the seam is chained straight on into the ghost columns.
-const from = mobiusUnitMapPoint(axial(10, 2), null, null, 0);
-const over = mobiusUnitMapPoint(mobiusFold(axial(11, 2)), from.x, from.y, 0);
-expect(over.turn === 1 && Math.abs(over.x - from.x - S * SQ3) < 1e-6 && Math.abs(over.y - from.y) < 1e-6,
-       "one column on, not ten back");
+mobiusSync({map: {shape: "mobius", width: 90, height: 25}});
+expect(MOBIUS_H === 25 && MOBIUS_W === 90, "a strip is taken up");
 expect(mobiusMainIsStrip(), "fresh strip opens in 3D");
-MOBIUS_MAIN_STRIP = false;
-// A camera panned past the seam goes on from the far end, turned over, and
-// the drag that took it there is carried with it.
-cam.x = mobiusSeamX(true) + 3 * S * SQ3; cam.y = S * 1.5;
-const drag = {cx: cam.x + 10, cy: cam.y + 20, lastX: cam.x, lastY: cam.y};
-expect(mobiusPanCut(drag), "cut over the seam");
-expect(Math.abs(cam.x - (mobiusSeamX(true) + 3 * S * SQ3 - mobiusPeriod())) < 1e-6, "at the west end");
-expect(Math.abs(cam.y - (mobiusMirrorY() - S * 1.5)) < 1e-6, "upside down");
-expect(Math.abs(drag.cx - cam.x - 10) < 1e-6 && Math.abs(drag.cy - cam.y - 20) < 1e-6, "drag carried");
-expect(!mobiusPanCut(), "and no further cut on the sheet");
-MOBIUS_MAIN_STRIP = true;
+expect(close(mobiusLap(), 45 * S * SQ3), "a lap is half the sheet: one side");
 // The 3D band stands upright across the front, north at the top and east to
 // the right, nearer the viewer than anything else.
 const point = [0, 0, 0], other = [0, 0, 0];
@@ -1080,46 +1026,96 @@ for (let step = -20; step <= 20; step++) {
 // The whole half twist is behind: at the back the band lies flat.
 mobiusStripModel(Math.PI - 1e-9, 1, 0, point);
 expect(Math.abs(point[2]) < 1e-6 && point[1] > 0, "flat at the very back");
-// One side: a lap on with across reversed is the same point of the band.
+// A lap on with across reversed is the same place on the band, which is the
+// tile behind; and flipped, every point has gone to the other side of the
+// middle line.
 for (const round of [-2.5, -1, 0, 0.7, 3]) for (const across of [-1, -0.3, 0.8]) {
   mobiusStripModel(round, across, 0, point);
   mobiusStripModel(round + 2 * Math.PI, -across, 0, other);
-  expect(near(point, other), "a lap on is the other face, " + round + " " + across);
-  // Flipped, the band is where it was and every point has gone to the other
-  // side of the middle line: the face that was away is toward the viewer.
+  expect(near(point, other), "a lap on is behind, " + round + " " + across);
   mobiusStripModel(round, across, Math.PI, point);
   mobiusStripModel(round, -across, 0, other);
   expect(near(point, other), "flipped, " + round + " " + across);
 }
-mobiusStripModel(0, 1, Math.PI, point);
-expect(point[2] < -0.5, "flipped, north is at the bottom of the front");
-// Flip goes over, and pressed again comes back.
-expect(mobiusStripFace() === 0, "starts on the first side");
+// The band is opaque. Of the two tiles at a place exactly one faces the
+// viewer, whichever way the band is turned, and they are half the sheet apart.
+const tiles = [];
+for (let row = 0; row < 25; row++) for (let col = 0; col < 90; col++) tiles.push({pos: axial(col, row)});
+const cells = mobiusStripCells(tiles), at = new Map(cells.map((cell, index) => [cell.k, index]));
+expect(cells.length === 90 * 25 && mobiusStripCells(tiles) === cells, "one cell to a tile, kept");
+const entries = cells.map(() => ({points: []}));
+for (const roll of [0, .64, Math.PI / 2, -2.2]) for (const phase of [0, .31, Math.PI, 7.5]) {
+  mobiusStripRoll = roll;
+  const frame = mobiusStripFrame(MAPW, MAPH, 1, mobiusStripPitch);
+  mobiusProjectColumns(frame, phase);
+  cells.forEach((cell, index) => mobiusProjectCell(cell, entries[index], frame.scale));
+  for (let row = 0; row < 25; row++) for (let col = 0; col < 45; col++) {
+    const one = entries[at.get(key(axial(col, row)))], two = entries[at.get(key(axial(col + 45, 24 - row)))];
+    expect(close(one.x, two.x) && close(one.y, two.y), "two tiles to a place");
+    expect(one.facing > 0 !== two.facing > 0, "and one of them is seen: " + [col, row, roll, phase]);
+  }
+  // The sheet's ends are joined the right way up.
+  for (let row = 0; row < 25; row++) {
+    const east = entries[at.get(key(axial(89, row)))].points, west = entries[at.get(key(axial(0, row)))].points;
+    for (const [i, j] of [[0, 8], [2, 6]])
+      expect(close(east[i], west[j]) && close(east[i + 1], west[j + 1]), "the seam at row " + row);
+  }
+}
+mobiusStripRoll = 0;
+// Ground nobody has seen is blank band, not a hole to see the back through.
+const known = mobiusStripCells(tiles.slice(0, 100));
+expect(known.length === 90 * 25, "every place has a cell");
+expect(known.filter(cell => !cell.tile).length === 90 * 25 - 100, "blank where there is no tile");
+expect(new Set(known.map(cell => cell.k)).size === 90 * 25, "each once");
+// Flip takes the camera to the other side: half the world on, upside down
+// from where it was, and the picture it left is the picture it arrives from.
+cam.x = 10 * S * SQ3; cam.y = S * 1.5 * 4;
+const place = () => { const f = mobiusStripFrame(MAPW, MAPH, 3, mobiusStripPitch);
+  return mobiusStripPoint(f, mobiusStripPhase(), 12 * S * SQ3, S * 1.5 * 6, []); };
+const before = place();
+mobiusCameraLaps(1);
+expect(close(cam.x, 55 * S * SQ3) && close(cam.y, S * 1.5 * 20), "behind it");
+expect(near(place(), before), "the same picture");
+mobiusCameraLaps(-1);
 mobiusFlip();
-expect(mobiusStripFace() === 1 && Math.abs(mobiusStripRoll - Math.PI) < 1e-12, "flipped over");
-mobiusFlip();
-expect(mobiusStripFace() === 0 && Math.abs(mobiusStripRoll - 2 * Math.PI) < 1e-12, "and back");
-// A new world starts the right way up.
-mobiusSync({seed: 9, map: {shape: "mobius", width: 11, height: 7}});
+expect(mobiusSettleCamera() === true, "the other side");
+expect(close(cam.x, 55 * S * SQ3) && close(cam.y, S * 1.5 * 20) && close(mobiusStripRoll, 0), "flipped over");
+mobiusFlip(); mobiusSettleCamera();
+expect(close(cam.x, 10 * S * SQ3) && close(cam.y, S * 1.5 * 4) && close(mobiusStripRoll, 0), "and back");
+expect(mobiusSettleCamera() === false, "at rest it stays");
+// Going somewhere takes the short way: along the band, over the sheet's
+// ends, or through it to the other side.
+for (const [col, side] of [[20, 0], [85, 0], [50, 1], [60, 1], [44, 1]]) {
+  cam.x = 10 * S * SQ3; cam.y = S * 18; mobiusStripRoll = mobiusRollTarget = 0;
+  const x = mobiusFace(col * S * SQ3);
+  expect(Math.abs(x - cam.x) <= mobiusLap() / 2 + 3 * S, "a short way to " + col);
+  expect(close(cam.x, (side ? (x > 55 * S * SQ3 || cam.x > 0 ? 55 : -35) : 10) * S * SQ3), "column " + col + " on side " + side);
+  expect(close(mobiusStripRoll, 0), "upright on arrival");
+}
+// A drag carried over the ends of the sheet goes on from the same place.
+cam.x = 91 * S * SQ3; const drag = {cx: cam.x + 10, cy: cam.y + 20};
+mobiusSettleCamera(drag);
+expect(close(cam.x, S * SQ3) && close(drag.cx - cam.x, 10) && close(drag.cy - cam.y, 20), "drag carried");
+// A new world starts the right way up, and any other world is left alone.
+mobiusStripRoll = 1;
+mobiusSync({seed: 9, map: {shape: "mobius", width: 90, height: 25}});
 expect(mobiusStripRoll === 0, "a new strip is not flipped");
-// Any other world is left alone.
 mobiusSync({map: {shape: "flat", width: 8, height: 11}});
-expect(MOBIUS_H === 0 && mobiusSheetTiles(tiles) === tiles && mobiusWithGhosts(units) === units,
-       "a flat world has no ghosts");
+expect(MOBIUS_H === 0 && !mobiusMainIsStrip() && !mobiusFlip(), "a flat world has no other side");
 console.log("mobius checks passed");
 """
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
-class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
-    """Operator, 2026-12-03: "for say the top 4 and bottom 4 rows, these can
-    be a copy of each other. so a unit can appear twice on the map"; and
-    2026-12-06: the strip closes east to west like a 4P flat world, stands
-    upright at the front with its twist behind, and flips inside out. The
-    page's seam arithmetic is the engine's (`hex::mobius_canon`), checked here
-    on its own, and the 3D band's shape after it."""
+class AMobiusStripHasTwoSides(unittest.TestCase):
+    """Operator, 2026-12-23: "the mobius strip map right now appears
+    transparent. same map front and back. this should not be the case. should
+    be 2 sided." The world is both sides of the band end to end, on a sheet
+    that wraps like any flat map, and the 3D band shows the side that faces
+    the viewer. 2026-12-06: it stands upright at the front with its twist
+    behind, and flips over."""
 
-    def test_the_seam_the_ghost_rows_and_the_second_copy(self):
+    def test_the_band_its_two_sides_and_the_flip(self):
         source = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         done = subprocess.run(
             [NODE, "-e", MOBIUS_SCENARIOS.replace("__SOURCE__", source)],
@@ -1128,7 +1124,7 @@ class AMobiusStripIsDrawnThroughItsSeam(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr.strip()[-3000:])
         self.assertIn("mobius checks passed", done.stdout)
 
-    def test_spin_zoom_and_pick_use_the_same_mirrored_sheet(self):
+    def test_spin_zoom_and_pick_go_round_both_sides(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         strip = (ASSETS / "app_mobius.js").read_text(encoding="utf-8")
         spin = app[app.index("function spinAvailable()"):app.index("function updateSpinButton()")]
@@ -1139,32 +1135,34 @@ const assert = require("assert/strict"), S = 36, SQ3 = Math.sqrt(3);
 const cam = {x:0, y:0, scale:.2}, key = pos => pos.join(",");
 const window = {};
 const REDUCED_MOTION_QUERY = {matches:false}, tetraNetIsOpen = () => false;
-const mapWrapsX = () => false, draw = () => {}, drawMini = () => {};
-let SPEC = true, WORLD_SPIN = true, cameraFollowManual = false, cameraFlight = null;
+const mapWrapsX = () => wraps, draw = () => {}, drawMini = () => {};
+let wraps = false, SPEC = true, WORLD_SPIN = true, cameraFollowManual = false, cameraFlight = null;
 let dragState = null, touchGesture = null, cameraZoom = null, worldSpinPeriodMs = 36000;
-const state = {seed:42, map:{shape:"mobius", width:66, height:35}};
+const state = {seed:42, map:{shape:"mobius", width:90, height:25}};
 mobiusSync(state);
 const close = (a, b) => assert.ok(Math.abs(a-b) < 1e-7, a + " differs from " + b);
 if (saved === "0") {
+  // The flat sheet turns when it wraps, as any flat map does.
   assert.ok(!mobiusMainIsStrip() && !spinAvailable());
+  wraps = true;
+  assert.ok(spinAvailable());
   process.exit(0);
 }
 assert.ok(mobiusMainIsStrip() && spinRunning());
 cam.y = S * 3;
 const frame = () => mobiusStripFrame(960, 720, mobiusZoom, mobiusStripPitch);
-const project = (x, y) => mobiusStripPoint(frame(), mobiusStripPhase(), x, y, 0, []);
-const period = mobiusPeriod(), mirror = mobiusMirrorY(), start = project(0, cam.y);
-const reflected = project(0, mirror - cam.y);
-assert.ok(start[1] < reflected[1]);
-for (let lap = 0; lap < 2; ++lap) {
-  for (let step = 0; step < 132; ++step) {
-    // Every half-column passes through the upright front, including odd rows.
-    close(project(-step * period / 132, cam.y)[0], 480);
-    assert.ok(advanceWorldSpin(worldSpinPeriodMs / 132));
+const project = (x, y) => mobiusStripPoint(frame(), mobiusStripPhase(), x, y, []);
+const lap = mobiusLap(), start = project(0, cam.y);
+for (let side = 1; side <= 2; ++side) {
+  for (let step = 0; step < 90; ++step) {
+    // Every half-column of both sides passes through the upright front.
+    close(project(cam.x, cam.y)[0], 480);
+    assert.ok(advanceWorldSpin(worldSpinPeriodMs / 90));
   }
-  close(cam.x, 0);
-  close(cam.y, lap ? S * 3 : mirror - S * 3);
-  project(0, S * 3).forEach((v,i) => close(v, (lap ? start : reflected)[i]));
+  // Once round is the other side, the same way up, and twice is home.
+  close(cam.x, side === 1 ? lap : 0);
+  close(cam.y, S * 3);
+  project(cam.x, S * 3).forEach((v,i) => close(v, start[i]));
 }
 for (const hold of [() => dragState = {}, () => cameraFlight = {}, () => state.view_player = 1,
                     () => REDUCED_MOTION_QUERY.matches = true, () => SPEC = false]) {
@@ -1180,27 +1178,23 @@ zoomAt(10);
 close(mobiusZoom, 8);
 zoomAt(.01);
 close(mobiusZoom, 1);
-// The east edge and its west neighbour share both vertices at any phase.
-// The north end of one edge is the south end of the other.
+// A press reads the tile that is seen, and never the one behind it.
 const cell = (col,row) => ({pos:[col - Math.floor(row/2), row]});
-const [east, west] = mobiusStripCells([cell(65, 2), cell(0, 32)]);
-const entry = {points:[]}, other = {points:[]};
-for (const roll of [0, .64, Math.PI]) for (const phase of [0, .31, Math.PI, 4.5]) {
-  mobiusStripRoll = roll;
-  const f = frame();
-  mobiusProjectColumns(f, phase);
-  mobiusProjectCell(east, entry, f.scale);
-  mobiusProjectCell(west, other, f.scale);
-  for (const [i,j] of [[0,6],[2,8]]) {
-    close(entry.points[i], other.points[j]);
-    close(entry.points[i+1], other.points[j+1]);
-  }
+const pair = mobiusStripCells([cell(3, 2), cell(48, 22)]).slice(0, 2);
+for (const [from, seen, hidden] of [[3, pair[0], pair[1]], [48, pair[1], pair[0]]]) {
+  cam.x = from * S * SQ3;
+  mobiusProjectColumns(frame(), mobiusStripPhase());
+  const entry = {points:[]}, behind = {points:[]};
+  mobiusProjectCell(seen, entry, frame().scale);
+  mobiusProjectCell(hidden, behind, frame().scale);
+  assert.ok(entry.facing > .5 && behind.facing < -.5);
+  close(entry.x, behind.x); close(entry.y, behind.y);
+  mobiusStripHits.main = {drawn:[entry]};
+  assert.deepEqual(mobiusStripHit("main", entry.x, entry.y), seen.tile.pos);
+  // Blank band stops a press too, and answers nothing.
+  mobiusStripHits.main = {drawn:[{...entry, cell:{...seen, tile:null}}]};
+  assert.equal(mobiusStripHit("main", entry.x, entry.y), null);
 }
-mobiusStripRoll = 0;
-mobiusProjectColumns(frame(), 0);
-mobiusProjectCell(west, other, frame().scale);
-mobiusStripHits.main = {drawn:[other]};
-assert.deepEqual(mobiusStripHit("main",other.x,other.y), west.tile.pos);
 """
         for preference in (None, "0"):
             storage = "const saved = " + json.dumps(preference) + ", localStorage = {getItem:() => saved};"
@@ -1213,16 +1207,14 @@ assert.deepEqual(mobiusStripHit("main",other.x,other.y), west.tile.pos);
     def test_the_flip_button_is_in_the_minimap(self):
         page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
         self.assertRegex(page, r'<button id="mobiusflip" class="minimap-hint minimap-swap minimap-flip"')
+        self.assertIn("turn the Möbius strip over to the other side of the world", page)
 
     def test_the_renderer_asks_the_strip(self):
         app = (ASSETS / "app.js").read_text(encoding="utf-8")
         camera = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
-        self.assertIn("mobiusFollowCut(subject);", camera)
-        self.assertIn("mobiusUnitMapPoint(p, nearX, nearY,", camera)
-        for call in ("mobiusSheetTiles(state.map.tiles)", "mobiusWithGhosts(state.cities)",
-                     "mobiusWithGhosts(drawnUnits)", "if (mobiusDrawMain()) return;", "mobiusDrawMini()",
-                     "mobiusVeilSeams();", "mobiusCameraCut(pos);",
-                     "mobiusSwap() ||", "mobiusPanCut(dragState);", "mobiusPanCut();",
+        self.assertIn("mobiusMainIsStrip() ? mobiusFace(subject.x) : subject.x", camera)
+        for call in ("if (mobiusDrawMain()) return;", "mobiusDrawMini()", "mobiusSwap() ||",
+                     "stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2));",
                      "mobiusStripDragEnd(released);", "mobiusStripDrag(dragState, dx, dy)"):
             self.assertIn(call, app)
 
@@ -1914,8 +1906,6 @@ const mapWrapsX = () => state.map.wrap_x;
 const mapWrapsY = () => false;
 const planetMap = () => globe;
 const planetReady = () => geometry;
-// No scene here is a Möbius strip (web/assets/app_mobius.js has those).
-const MOBIUS_H = 0;
 const planetCameraTargetFor = ([q, r]) => [S * SQ3 * (q + r / 2), S * 1.5 * r];
 const planetScaleClamp = n => n;
 const planetWholeScale = () => .05;
@@ -2445,6 +2435,85 @@ def live_standings_block() -> str:
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALostCapitalWearsItsCrossInTheMasthead(unittest.TestCase):
+    """Operator, 2026-12-23: "we should use the X notation in the player hud for
+    when players lose their capital", the final standings' red cross."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        cls.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        cls.page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+
+    def rule(self, selector: str) -> str:
+        self.assertEqual(self.page.count(selector), 1, selector)
+        body = self.page[self.page.index(selector) + len(selector):]
+        return body[:body.index("}")]
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_count_of_a_civilization_without_its_capital_wears_it(self):
+        index = self.app[self.app.index("function capitalIndex() {"):]
+        index = index[:index.index("\n}\n") + 3]
+        shared = self.standings[self.standings.index("function lostItsCapital("):]
+        shared = shared[:shared.index("\n}\n") + 3]
+        cell = self.app[self.app.index('        if (kind === "cities") {'):]
+        cell = cell[:cell.index('        if (kind === "p10_happiness")')]
+        script = r"""
+const escapeAttr = text => String(text), ribbonStat = String, kind = "cities", isLeader = false;
+let hudOpenCityList = null, state = null;
+__INDEX__
+__SHARED__
+const draw = (p, capitals, value = 3, label = `Cities controlled: ${value}`) => { __CELL__ };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const city = (owner, original_owner, is_capital = true) => ({owner, original_owner, is_capital});
+const civ = (id, name) => ({id, civ:name});
+// Rome took Egypt's capital, Egypt holds Nubia's, and China has founded none.
+state = {cities:[city(0, 0), city(0, 1), city(1, 2), city(1, 1, false)]};
+let capitals = capitalIndex();
+for (const [id, name] of [[1, "Egypt"], [2, "Nubia"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(html.includes('<b>3</b><span class="lost-capital-marker" aria-hidden="true">✕</span></button>'), `${name} wears the cross after its count`);
+  check(!html.includes("hud-city-caret"), `${name}'s cross has the caret's place`);
+  check(html.includes("· ✕ Lost its capital ·") && html.includes("; lost its capital;"), `${name}'s cell says so in words`);
+  check(html.includes('data-hud-action="cities"') && html.includes("List the cities of"), `${name}'s count still opens its cities`);
+}
+for (const [id, name] of [[0, "Rome"], [3, "China"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(!html.includes("lost-capital-marker") && !/lost its capital/i.test(html), `${name} lost none`);
+  check(html.includes('<span class="hud-city-caret" aria-hidden="true">▸</span></button>'), `${name} keeps the caret`);
+}
+// Retaken, the cross goes.
+state.cities[1].owner = 1;
+check(!draw(civ(1, "Egypt"), capitalIndex()).includes("lost-capital-marker"), "a capital retaken");
+console.log("masthead cross checks passed");
+""".replace("__INDEX__", index).replace("__SHARED__", shared).replace("__CELL__", cell)
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("masthead cross checks passed", done.stdout)
+
+    def test_it_is_the_final_standings_cross(self):
+        masthead = self.rule("  #playerhud .lost-capital-marker {")
+        table = self.rule("  .final-stat .lost-capital-marker {")
+        for shared in ("color: #ff5148;", "font-weight: 900;"):
+            self.assertIn(shared, masthead)
+            self.assertIn(shared, table)
+        # One rule says who lost a capital, and one line explains the mark at
+        # the head of both columns.
+        self.assertIn("lostItsCapital({founded, seat}, player.id)", self.standings)
+        self.assertIn("lostItsCapital(capitals, p.id)", self.app)
+        self.assertEqual(self.standings.count("✕ means it lost its capital."), 1)
+
+    def test_the_count_keeps_its_line(self):
+        # Out of flow, with a spring at the left as wide as the extra room at
+        # the right: one digit stands where the other rows' do.
+        self.assertIn("position: absolute; inset-inline-end: 1px;",
+                      self.rule("  #playerhud .lost-capital-marker {"))
+        self.assertIn("padding-inline: 3px 12px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker) {"))
+        self.assertIn("flex: 0 1 9px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before {"))
+
+
 class ALiveGameShowsItsStandings(unittest.TestCase):
     """Operator, 2026-12-11: "please show player hud and victory tracker by
     default in testing mode". The window beside a live game on the M4 Max
@@ -3359,6 +3428,7 @@ let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 const spinSpeedBar = null;
 function mapWrapsX() { return wraps; }
+const mobiusMainIsStrip = () => false;
 let unfolded = false;
 function tetraNetIsOpen() { return unfolded; }
 const attributes = {};
@@ -3459,6 +3529,7 @@ let dragState = null, touchGesture = null, cameraFlight = null, cameraZoom = nul
 let pangaeaOverviewAutoFrame = false;
 const REDUCED_MOTION_QUERY = {matches:false};
 function mapWrapsX() { return wraps; }
+const mobiusMainIsStrip = () => false;
 let unfolded = false;
 function tetraNetIsOpen() { return unfolded; }
 const window = {addEventListener() {}};

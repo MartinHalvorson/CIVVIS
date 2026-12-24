@@ -1,0 +1,169 @@
+//! What four civilizations' Farms and Mines pay over everybody else's, and the
+//! Nubian Pyramid's districts.
+//!
+//! The shipped rows:
+//!
+//! - `TRAIT_CIVILIZATION_TA_SETI` (Nubia): a Mine pays 1 Production on a
+//!   strategic resource and 2 Gold on a bonus or luxury one;
+//! - `TRAIT_CIVILIZATION_KHMER_BARAYS`: a Farm pays 2 Food beside an Aqueduct
+//!   and 1 Faith beside a Holy Site, once each however many there are;
+//! - `TRAIT_CIVILIZATION_MAYAB`: a Farm pays 1 Gold;
+//! - `Farm_FoodObservatoryAdjacency` pays the Maya's Farm 1 Production for each
+//!   Observatory beside it, whatever its name says;
+//! - `Farm_FoodSeowonAdjacency` and `Mine_ScienceSeowonAdjacency` pay Korea's
+//!   Farm 1 Food and its Mine 1 Science for each Seowon beside it;
+//! - `Pyramid_*Adjacency` pays the Nubian Pyramid 1 of the matching yield for
+//!   each district beside it.
+//!
+//! `docs/FIDELITY.md`, "Four civilizations' land", has the tile-turns of the live
+//! games of 2026-12-22 that agree. No Korean game was among them.
+
+use super::*;
+
+/// The civilizations with a row on their Farms or Mines.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LeaderLand {
+    Khmer,
+    Korea,
+    Maya,
+    Nubia,
+}
+
+impl LeaderLand {
+    fn of_civ(civ: &str) -> Option<Self> {
+        Some(match civ {
+            "Khmer" => Self::Khmer,
+            "Korea" => Self::Korea,
+            "Maya" => Self::Maya,
+            "Nubia" => Self::Nubia,
+            _ => return None,
+        })
+    }
+}
+
+impl Game {
+    pub(super) fn leader_land(&self, pid: usize) -> Option<LeaderLand> {
+        let civ = self.players.get(pid)?.civ.as_str();
+        LeaderLand::of_civ(civ).filter(|_| self.owns_civ_unique(pid, civ))
+    }
+
+    /// What `pid`'s own rows add to `improvement` on the plot at `pos`.
+    pub(crate) fn leader_land_yields(
+        &self,
+        pid: usize,
+        pos: Pos,
+        resource: Option<Name>,
+        improvement: Name,
+    ) -> Yields {
+        match self.leader_land(pid) {
+            Some(land) => self.leader_land_plot(land, pos, resource, improvement),
+            None => Yields::default(),
+        }
+    }
+
+    /// [`Game::leader_land_yields`] for a Builder choosing a job: only a
+    /// resource `pid` can see counts, and Korea's rows are left out because
+    /// `korea-mines-beside-the-seowon` prices them.
+    pub(crate) fn leader_land_job_yields(&self, pid: usize, pos: Pos, improvement: Name) -> Yields {
+        match self.leader_land(pid) {
+            None | Some(LeaderLand::Korea) => Yields::default(),
+            Some(land) => {
+                let resource = self
+                    .map
+                    .get(pos)
+                    .and_then(|tile| tile.resource)
+                    .filter(|resource| self.resource_visible_to(pid, *resource));
+                self.leader_land_plot(land, pos, resource, improvement)
+            }
+        }
+    }
+
+    /// [`Game::leader_land_yields`] for a caller that knows the row. The caller
+    /// passes no resource its owner cannot see.
+    pub(super) fn leader_land_plot(
+        &self,
+        land: LeaderLand,
+        pos: Pos,
+        resource: Option<Name>,
+        improvement: Name,
+    ) -> Yields {
+        let mut yields = Yields::default();
+        let farm = improvement == crate::name!("farm");
+        let mine = improvement == crate::name!("mine");
+        if !farm && !mine {
+            return yields;
+        }
+        match land {
+            LeaderLand::Nubia if mine => {
+                let class = resource
+                    .and_then(|resource| self.rules.resources.get_interned(resource))
+                    .map(|spec| spec.class.as_str());
+                match class {
+                    Some("strategic") => yields.production = 1.0,
+                    Some("bonus" | "luxury") => yields.gold = 2.0,
+                    _ => {}
+                }
+            }
+            LeaderLand::Khmer if farm => {
+                if self.districts_beside(pos, crate::name!("aqueduct")) > 0.0 {
+                    yields.food = 2.0;
+                }
+                if self.districts_beside(pos, crate::name!("holy_site")) > 0.0 {
+                    yields.faith = 1.0;
+                }
+            }
+            LeaderLand::Maya if farm => {
+                yields.gold = 1.0;
+                yields.production = self.districts_beside(pos, crate::name!("campus"));
+            }
+            LeaderLand::Korea => {
+                let seowons = self.districts_beside(pos, crate::name!("campus"));
+                if farm {
+                    yields.food = seowons;
+                } else {
+                    yields.science = seowons;
+                }
+            }
+            _ => {}
+        }
+        yields
+    }
+
+    /// How many finished districts of `family` stand beside `pos`. The Seowon
+    /// and the Observatory are their civilizations' Campus.
+    fn districts_beside(&self, pos: Pos, family: Name) -> f64 {
+        self.nbrs(pos)
+            .iter()
+            .filter_map(|near| self.map.tiles.get(near)?.district)
+            .filter(|district| self.district_is_family(*district, family))
+            .count() as f64
+    }
+
+    /// What the districts beside a Nubian Pyramid pay it.
+    pub(super) fn add_nubian_pyramid_districts(&self, pos: Pos, yields: &mut Yields) {
+        for near in self.nbrs(pos) {
+            if self.city_at(near).is_some() {
+                yields.food += 1.0;
+                continue;
+            }
+            let Some(district) = self.map.tiles.get(&near).and_then(|tile| tile.district) else {
+                continue;
+            };
+            let is = |family: Name| self.district_is_family(district, family);
+            if is(crate::name!("campus")) {
+                yields.science += 1.0;
+            } else if is(crate::name!("commercial_hub")) || is(crate::name!("harbor")) {
+                yields.gold += 1.0;
+            } else if is(crate::name!("holy_site")) {
+                yields.faith += 1.0;
+            } else if is(crate::name!("industrial_zone")) {
+                yields.production += 1.0;
+            } else if is(crate::name!("theater_square")) {
+                yields.culture += 1.0;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

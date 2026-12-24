@@ -32,9 +32,9 @@ baseline with optional game modes excluded, read from the installed load order.
 
 | Status | Effects | Rows |
 |---|---:|---:|
-| implemented | 76 | 1,599 |
-| partial | 2 | 21 |
-| unmodelled | 558 | 1,139 |
+| implemented | 82 | 1,635 |
+| partial | 1 | 14 |
+| unmodelled | 553 | 1,110 |
 | out-of-scope | 1 | 149 |
 
 ### The two routes now agree on every imported value
@@ -56,24 +56,27 @@ disagree — the cache is a smaller ruleset overall — the disagreement is a
 finding, not a default.
 
 The compiled `Cache/DebugGameplay.sqlite` is a smaller ruleset than the install
-walk — 2,626 rows across 581 effects, of which 1,021 are unmodelled and 21
-partial — because it is whatever the game last compiled for itself rather than
-a chosen content set in a chosen order. Both are real readings of the same
-tool; a run states which one it took. The ratchet therefore has two values:
+walk when built without optional mods — and a larger one when a live game last
+compiled an AI mod alongside Gathering Storm — because it is whatever the game
+last compiled for itself rather than a chosen content set in a chosen order.
+Both routes emit a byte-identical `data/modifiers.json` (`70` bundles over `15`
+effects across `64` wired objects). The installed load-order ratchet now sits
+at `1,124`:
 
 ```sh
-python tools/civ6_modifiers.py --max-unmodelled 1160            # installed load order
-python tools/civ6_modifiers.py --cache --max-unmodelled 1042    # compiled database
+python3 tools/civ6_modifiers.py --max-unmodelled 1124           # installed load order
+python3 tools/civ6_modifiers.py --check-catalog                 # catalog, wiring & tree_effects audit
 ```
 
-Neither runs on a CI runner, which has no install and no cache — the reason
-`tools/test_ci_wiring.py` lists this tool as one the fleet checks by hand. What
-*does* run in CI is `tools/test_civ6_modifiers.py`, whose hermetic fixtures pin
-the importer's translation and, more importantly, its refusals.
+Neither database check runs on a CI runner, which has no install and no cache —
+the reason `tools/test_ci_wiring.py` lists `civ6_modifiers.py` as one the fleet
+checks by hand. What *does* run in CI is `tools/test_civ6_modifiers.py`, whose
+hermetic fixtures pin the importer's translations, refusals, and structural
+`data/tree_effects.json` duplication guards.
 
 `tools/modifier_coverage.json` holds those judgements with a reason each.
 They are seeded by reading the engine for each effect family. **Every covered
-row is verified row by row** — all 1,620 of them, against the shipped
+row is verified row by row** — all 1,649 of them, against the shipped
 `Modifiers` tables. Each entry's note records what was checked and what it
 found. Anything absent from the file
 counts as unmodelled, so newly shipped content raises the backlog rather than
@@ -239,52 +242,104 @@ reading:
 1. **An effect is imported only when the tool declares a translation for it.**
    Everything else stays in the census as unmodelled. A row emitted under a key
    no consumer reads would be inert data counted as fidelity.
-2. **A row carrying a requirement set is refused.** `ModifierRequirement` covers
-   player facts only. The Diplomatic Quarter's Envoy is conditional on plot
-   adjacency and Phoenicia's Settler sight on being embarked; emitting either
-   unconditionally would be silently wrong in every game that touched it.
-3. **Only `COLLECTION_OWNER` and `COLLECTION_PLAYER` are folded.** Those are the
-   rows whose scope is the owning object's own. A `PLAYER_CITIES` or
-   `PLAYER_UNITS` row means something the static fold cannot say, and the engine
-   rejects it rather than guessing.
+2. **A row carrying an unsupported requirement set is refused.**
+   `ModifierRequirement` covers player facts (government, civilization,
+   religion, pantheon, Secret Society, age, policies, technologies, civics) plus
+   unit state and identity (`unit_embarked`, `unit_wounded`, `unit_kind`,
+   `unit_tag`, `unit_promotion_class`, `unit_domain`). Plot predicates such as
+   the Diplomatic Quarter's `PLOT_ADJACENT_DISTRICT_TYPE_MATCHES` and
+   `COLLECTION_COUNT_ATLEAST` remain refused rather than emitted
+   unconditionally.
+3. **Only `COLLECTION_OWNER` and `COLLECTION_PLAYER` are statically folded.**
+   Bundles carrying requirements or unit-scoped collections (`player_units`)
+   are wired under `contextual_modifiers` on `data/civs.json` and evaluated
+   dynamically against `ModifierContext` rather than flattened into static
+   `effects` maps.
 
-The first slice is ten effects and 46 rows, chosen by frequency among the rows
-whose owners CIVVIS models: `GRANT_INFLUENCE_TOKEN`,
-`ADJUST_PLAYER_DIPLOMATIC_VICTORY_POINTS`,
-`ADJUST_PLAYER_EMBARKED_UNIT_MOVEMENT`, `ADJUST_PLAYER_TOURISM`,
-`ADJUST_PLAYER_SPY_BONUS`, `ADJUST_PLAYER_DISTRICT_AIR_SLOTS`,
-`GRANT_AIR_SLOTS`, `ADJUST_UNIT_ATTACK_RANGE`, `ADJUST_UNIT_NUM_ATTACKS` and
-`ADJUST_UNIT_ATTACK_AND_MOVE`, plus `ADJUST_UNIT_SIGHT` demoted honestly to
-`partial` for the one row a unit-state predicate would be needed to express.
-`src/game/modifier_tests.rs` proves each one lands in a running game rather than
-only in the ruleset.
+The catalog now spans **15 effects, 70 bundles, and 64 wired objects** across
+ten data files (`buildings.json`, `civics.json`, `civs.json`, `districts.json`,
+`governments.json`, `great_people.json`, `promotions.json`, `techs.json`,
+`wonders.json`, and `modifiers.json`), with install XML and
+`DebugGameplay.sqlite` emitting byte-identical JSON:
 
-**Most of the fold restores what CIVVIS already carried; four rows did not.**
-Eleven of the thirteen civics `GRANT_INFLUENCE_TOKEN` pays now award their
-Envoys — CIVVIS handed out four of twenty-five — Jakob Fugger awards his two,
-Sweeping Wind gains the `MOD_MOVE_AFTER_ATTACKING` it shares with Elite Guard
-and Breakthrough, and Computers multiplies Tourism by the +25% its row states
-instead of +100%. That is the argument for the import in one paragraph: the
-amounts CIVVIS transcribed were mostly right, and the rows it never noticed were
-invisible to any amount-checking pass.
+- **First slice (10 effects, 40 bundles):** `GRANT_INFLUENCE_TOKEN`,
+  `ADJUST_PLAYER_DIPLOMATIC_VICTORY_POINTS`,
+  `ADJUST_PLAYER_EMBARKED_UNIT_MOVEMENT`, `ADJUST_PLAYER_TOURISM`,
+  `ADJUST_PLAYER_DISTRICT_AIR_SLOTS`, `GRANT_AIR_SLOTS`,
+  `ADJUST_UNIT_ATTACK_RANGE`, `ADJUST_UNIT_NUM_ATTACKS`,
+  `ADJUST_UNIT_ATTACK_AND_MOVE`, and promotion rows of `ADJUST_UNIT_SIGHT`.
+- **Second slice (closing `ADJUST_UNIT_SIGHT` + 5 newly promoted effects, +30
+  bundles, −36 open rows):**
+  - **`ADJUST_UNIT_SIGHT` (`partial` → `implemented`, 7 rows):** unit-state and
+    unit-tag predicates in `ModifierRequirement` / `ModifierContext` close the
+    honest partial on Phoenicia's `MEDITERRANEAN_COLONIES_EXTRA_SIGHT` (`+2`
+    sight when `unit_embarked: true` and `unit_tag: "class_settler"`) and also
+    import Portugal's `PORTA_DO_CERCO_EXTRA_SIGHT` (`+1` sight for
+    `class_all_units`), evaluated in `unit_sight` and the vision caches.
+  - **Rock Band district and improvement selectors (`24` rows):**
+    `ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT` (15 rows),
+    `ADJUST_UNIT_TOURISM_BOMB_DISTRICT` (7 rows),
+    `ADJUST_UNIT_ROCK_BAND_LEVEL_IMPROVEMENT` (1 row), and
+    `ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT` (1 row) compile through typed
+    district/improvement selectors on `ModifierSpec` and drive
+    `rock_concert_venue_details`, `rock_band_stage_future`, and the Rock Band
+    promotion chooser directly from `data/modifiers.json`.
+  - **`GRANT_SPY` (`5` rows):** `TECH_GRANT_SPY` (Computers), `CIVIC_GRANT_SPY`
+    (Diplomatic Service, Nationalism, Ideology, Cold War), `GOV_GRANT_SPY`
+    (Intelligence Agency), and Catherine de Medici's Castles-gated
+    `UNIQUE_LEADER_ADD_SPY_CAPACITY` on France (`contextual_modifiers`) now all
+    flow from `data/modifiers.json`; the duplicated `spy_capacity` rows and a
+    double-counted `near_future_governance.governor_titles` row were removed
+    from `data/tree_effects.json`, guarded by both structural CI checks in
+    `tools/test_civ6_modifiers.py` and live database checks in
+    `--check-catalog`.
+
+`src/game/modifier_tests.rs` proves each slice lands in a running game rather
+than only in the ruleset.
+
+### Dynamic-fidelity differential replay in CI
+
+Static catalog parity proves rules numbers match; dynamic differential replay
+proves multi-turn state transitions stay deterministic and localize drift to an
+exact `(turn, phase, occurrence)` frame and RFC 6901 JSON pointer:
+
+- **`tests/fixtures/differential/`:** carries both the compact transition spine
+  (`golden.jsonl`, turns 0–1) and a 6-turn multi-subsystem corpus
+  (`multi_turn_golden.jsonl` / `multi_turn_candidate.jsonl` /
+  `multi_turn_manifest.json`, turns 0–5, 18 frames covering yields, city growth,
+  combat, orders, religion, diplomacy, and conditional modifiers under
+  reordered transport metadata and set fields).
+- **`.github/workflows/tests.yml` (`repository-ratchets`):** runs both
+  `python3 tools/check_differential_golden.py` (glob-discovering every
+  `*manifest.json` corpus and executing 10 semantic and structural
+  fault-injection probes via `tools/civ6_differential.py`) and
+  `python3 tools/civ6_differential.py` directly on the multi-turn corpus,
+  graduating `civ6_differential.py` out of `CANNOT_RUN_IN_CI` in
+  `tools/test_ci_wiring.py`.
+- **`tests/differential_replay.rs` (`rust-target-tests`):** drives real
+  deterministic multi-turn headless `Game` replays, serializes canonical JSONL
+  transition traces, and runs `tools/civ6_differential.py` to assert both zero
+  drift across identical seeded runs and exact pointer localization under
+  injected modifier drift (`unique_leader_add_spy_capacity`,
+  `porta_do_cerco_extra_sight`).
+- **`tools/test_civ6_differential.py`:** discovered automatically by
+  `tools/run_tool_tests.py`, pinning JSON-pointer escaping, non-finite number
+  rejection, strict type checking, turn windowing, and end-to-end golden
+  ratchet execution.
 
 ### What the next slice should be
 
 The remaining backlog is genuinely long-tailed and its head is content CIVVIS
-does not model — Great Person individuals, Rock Band promotions and unique
-civilization traits. Two things are worth more than another lap of the ranking:
+does not model — Great Person individuals, Commemorations, and unique
+civilization traits. Two slices stand out next:
 
-- **A unit predicate in `ModifierRequirement`** — unit state (embarked,
-  wounded) and unit tag (`UNIT_TAG_MATCHES`). It is what refusal 2 costs today:
-  it holds back `ADJUST_UNIT_SIGHT`'s last row and all five `GRANT_PROMOTION`
-  rows, every one of which is gated on `UNIT_TAG_MATCHES(CLASS_GIANT_DEATH_ROBOT)`.
-- **The Rock Band promotion family.**
-  `ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT` (15 rows) and
-  `ADJUST_UNIT_TOURISM_BOMB_DISTRICT` (7) are the largest unmodelled effects
-  whose owners CIVVIS already has: every one of the 22 rows hangs off a
-  promotion that is already in `data/promotions.json`, so they need no new
-  content — only a district-keyed selector of the kind `building_yields`
-  already is.
+- **Remaining `GRANT_PROMOTION` rows (5 rows):** four Giant Death Robot
+  technology upgrades (already gated on `UNIT_TAG_MATCHES(CLASS_GIANT_DEATH_ROBOT)`,
+  which `ModifierRequirement::unit_tag` now expresses) plus Mont St. Michel's
+  `PROMOTION_MARTYR` grant.
+- **Unit-movement terrain and shore predicates:**
+  `ADJUST_UNIT_IGNORE_TERRAIN_COST` (8 rows) and `ADJUST_UNIT_IGNORE_SHORES`
+  (5 rows) for the remaining modelled units and natural wonders.
 
 Checked and rejected as a next slice:
 `ADJUST_PLAYER_TRADE_ROUTE_YIELD_MODIFIER` looks ideal at 12 rows on

@@ -349,10 +349,30 @@
       "verified": true,
       "note": "Verified row by row against the cache: 49 rows. Holy Order's Apostles and Missionaries, Meenakshi Temple Gurus, Monumentality Builders and Settlers, and the modeled Great Person patronage paths retain their shipped discounts. The former generality gap is closed: named modifiers declare unit_purchase_discount_pct by exact unit, replacement family, or wildcard. One authoritative unit_purchase_cost quote combines those selectors with religion, district, government, dedication and Congress modifiers; both AI-visible legal action enumeration and execution use the quote, so a newly affordable purchase is no longer hidden from strategy. Rock Bands and Naturalists use the same path."
     },
-    "ADJUST_UNIT_SIGHT": {
-      "status": "partial",
+    "ADJUST_UNIT_ROCK_BAND_LEVEL_DISTRICT": {
+      "status": "implemented",
       "verified": true,
-      "note": "Verified row by row: 7 rows, 4 executing. Observation, Rutter, Scout Planes and Spyglass each add 1, all four imported into data/promotions.json and read by unit_sight. Three do not run, and they are not one kind of gap. Leif Erikson's ABILITY_ERIKSON_NAVAL_SIGHT and Joao III's ABILITY_PORTA_DO_CERCO_EXTRA_SIGHT belong to a Great Person absent from the roster and a leader ability CIVVIS does not model -- content scope. Phoenicia's MEDITERRANEAN_COLONIES_EXTRA_SIGHT is the honest partial: the civilization IS modelled, and the row is conditional on REQUIREMENTS_UNIT_IS_EMBARKED, which the runtime requirement set cannot express -- it covers player facts only. The import refuses that row rather than granting Settlers +2 sight everywhere. Closing this entry means a unit-state predicate in ModifierRequirement."
+      "note": "Verified row by row across all 15 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical). Every row hangs off a promotion already in data/promotions.json: Album Cover Art (+1 on DISTRICT_WONDER), Arena Rock (+2 on Entertainment Complex, Street Carnival, Hippodrome), Glam Rock (+2 on Theater Square, Acropolis), Reggae Rock (+2 on Water Park, Copacabana), Space Rock (+1 on Campus, Observatory, Seowon, Spaceport) and Surf Rock (+1 on Harbor, Cothon, Royal Navy Dockyard). All 15 are now imported into data/modifiers.json via the district-keyed rock_band_level_district selector and evaluated by rock_concert_venue_details, rock_band_stage_future and the Rock Band promotion chooser."
+    },
+    "ADJUST_UNIT_ROCK_BAND_LEVEL_IMPROVEMENT": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row (install XML and DebugGameplay.sqlite identical): 1 row, ROCKBAND_SURF_ROCK_LEVEL on PROMOTION_SURF_ROCK granting +1 performance level on IMPROVEMENT_BEACH_RESORT (seaside_resort). Imported into data/modifiers.json via rock_band_level_improvement and consumed directly by rock_concert_venue_details."
+    },
+    "ADJUST_UNIT_SIGHT": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 7 shipped rows (install XML and DebugGameplay.sqlite identical): 6 of 7 execute directly from data/modifiers.json. Observation, Rutter, Scout Planes and Spyglass each add +1 sight via data/promotions.json. The former honest partial is now closed by unit-state and unit-tag predicates in ModifierRequirement / ModifierContext: Phoenicia's MEDITERRANEAN_COLONIES_EXTRA_SIGHT (+2 sight gated on REQUIREMENTS_UNIT_IS_EMBARKED and TypeTag CLASS_SETTLER) and Portugal's PORTA_DO_CERCO_EXTRA_SIGHT (+1 sight for TypeTag CLASS_ALL_UNITS via LEADER_JOAO_III) are imported as contextual player_units modifiers on data/civs.json and evaluated in unit_sight and the vision caches. The sole remaining row is Leif Erikson's ABILITY_ERIKSON_NAVAL_SIGHT, a Great Admiral absent from data/great_people.json (content scope)."
+    },
+    "ADJUST_UNIT_TOURISM_BOMB_DISTRICT": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 7 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): Space Rock (+500 Tourism Bomb on Campus, Observatory, Seowon, Spaceport) and Surf Rock (+500 on Harbor, Cothon, Royal Navy Dockyard). All 7 are imported into data/modifiers.json via the district-keyed tourism_bomb_district selector and evaluated in rock_concert_venue_details instead of hardcoded 500-Tourism venue branches."
+    },
+    "ADJUST_UNIT_TOURISM_BOMB_IMPROVEMENT": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row (install XML and DebugGameplay.sqlite identical): 1 row, ROCKBAND_SURF_ROCK_TOURISM_BOMB on PROMOTION_SURF_ROCK granting +500 Tourism Bomb on IMPROVEMENT_BEACH_RESORT (seaside_resort). Imported into data/modifiers.json via tourism_bomb_improvement and consumed directly by rock_concert_venue_details."
     },
     "ADJUST_UNIT_SPY_OPERATION_CHANCE": {
       "status": "implemented",
@@ -432,6 +452,11 @@
       "status": "implemented",
       "verified": true,
       "note": "Verified row by row: 8 rows, and every one of them now executes. The three civic awards are the substance and CIVVIS was missing almost all of them: CIVIC_AWARD_ONE_INFLUENCE_TOKEN pays Mysticism, Military Training, Theology, Naval Tradition and Mercenaries 1 each and the Greek Acropolis 1 on completion, CIVIC_AWARD_TWO pays Colonialism, Opera and Ballet, Scorched Earth and Natural History 2 each, and CIVIC_AWARD_THREE pays Conservation, Cultural Heritage, Near Future Governance and Global Warming Mitigation 3 each -- twenty-five Envoys, of which CIVVIS handed out four. All are now imported and awarded by apply_tree_completion on first completion; the Acropolis takes the same row through the district-completion path, which is why that one row becomes two bundles -- a tree node reads free_envoys and a district reads envoys. Kilwa Kisiwani's 3 is imported into data/wonders.json. The Diplomatic Quarter's 1 is conditional on PLOT_ADJACENT_DISTRICT_TYPE_MATCHES(DISTRICT_CITY_CENTER); the import refuses a plot predicate it cannot express, and CIVVIS keeps the equivalent envoy_if_adjacent_city_center, whose consumer tests that adjacency directly. The three Great Person rows reach five individuals -- Jakob Fugger and John Jacob Astor 2 each, Piero de' Bardi and Raja Todar Mal 1 each, Ana Nzinga 1 -- and #2377's roster expansion brought the last four into the CIVVIS roster, so all five are imported. A lead while drilling: GREATPERSON_GOLD_SMALL gives Fugger 200 Gold where CIVVIS carries 240; GRANT_YIELD is a separate effect and is not audited here."
+    },
+    "GRANT_SPY": {
+      "status": "implemented",
+      "verified": true,
+      "note": "Verified row by row across all 5 shipped Gathering Storm rows (install XML and DebugGameplay.sqlite identical): 4 of 5 execute directly from data/modifiers.json. TECH_GRANT_SPY (Computers), CIVIC_GRANT_SPY (Diplomatic Service, Nationalism, Ideology, Cold War) and GOV_GRANT_SPY (Intelligence Agency) are statically imported into techs.json, civics.json and buildings.json and removed from data/tree_effects.json so each has one authoritative source. Catherine de Medici's UNIQUE_LEADER_ADD_SPY_CAPACITY (+1 Spy capacity gated on PLAYER_HAS_TECHNOLOGY(TECH_CASTLES)) is imported as a contextual modifier on France in data/civs.json and evaluated by spy_capacity. The fifth row, WU_ZETIAN_FREE_SPY_CAPACITY, belongs to an alternate Chinese leader absent from CIVVIS's roster (China runs Qin Shi Huang) -- content scope."
     },
     "GRANT_UNIT_IN_CITY": {
       "status": "implemented",

@@ -1,54 +1,30 @@
 "use strict";
 
-// A world that is a Möbius strip: a flat world walled north and south whose
-// east side is its own west side, turned over. Sail east off the map and you
-// arrive in the west, upside down. Loaded ahead of the renderer, which asks
-// these for the few things a strip does differently and draws everything else
-// as it draws any flat map.
+// A world that is a Möbius strip: a long band with a half twist in it, and
+// ground of its own on both sides. Loaded ahead of the renderer, which asks
+// these for the band in three dimensions and draws the unrolled sheet as it
+// draws any flat map.
 //
-// "for mobius strip, we can have a flat world but going up past the 'north
-// pole' introduces the character to the bottom of the opposite side of the
-// world map ... for say the top 4 and bottom 4 rows, these can be a copy of
-// each other. so a unit can appear twice on the map. this is all the same
-// unit. but just helps visualize. the map should autoscroll correctly"
-// (operator, 2026-12-03). And: "the minimap should be the 3d visualization of
-// the mobius strip. players should be able to swap to that if they want".
+// "the mobius strip map right now appears transparent. same map front and
+// back. this should not be the case. should be 2 sided. also, this map should
+// be wider than a normal map because of the mobius strip setup" (operator,
+// 2026-12-23). Before that: "The mobius strip should have the vertical section
+// 'closest' to the viewer. have the twist at the backside. we should also have
+// a 'flip' section that twists the mobius strip inside out to see the
+// backside. should be able to flip continuosly to go back and forth"
+// (2026-12-06), and "the minimap should be the 3d visualization of the mobius
+// strip. players should be able to swap to that if they want" (2026-12-03).
 //
-// Then (operator, 2026-12-06): "The mobius strip should have the vertical
-// section 'closest' to the viewer. have the twist at the backside. we should
-// also have a 'flip' section that twists the mobius strip inside out to see
-// the backside. should be able to flip continuosly to go back and forth", and
-// "should be roughly the same dimensions as a 4P flat world. map a tad wider
-// and a tad less tall to make the strip shape work if needed". So the strip
-// closes the way a flat world wraps, east to west, on a sheet a little wider
-// and shorter than the flat map (66×35 for four, where flat is 60×38).
-//
-// What is different on a strip:
-//   - a position past the east or west edge is a tile of the sheet, mirrored
-//     north for south (`mobiusFold`). `key` reads every position through
-//     that, so anything that asks "which tile is this" gets the tile.
-//   - the sheet is drawn with four more columns east of it and four west:
-//     the far end's columns as they are met across the seam
-//     (`mobiusSheetTiles`). A unit or a city standing in them is drawn in
-//     both places (`mobiusWithGhosts`), and it is one unit.
-//   - a unit that sails over the seam sails into those columns and is at the
-//     same moment sailing out of them at the far end (`mobiusUnitView`); the
-//     camera that follows it cuts to the far end rather than flying the
-//     width of the world (`mobiusCameraCut`), and so does a camera panned
-//     over the seam (`mobiusPanCut`).
-//   - the main map opens on the 3D band. The spectator's Spin carries
-//     the map through its upright front, with the twist behind. Swap maps
-//     puts the unrolled sheet on the main map and the band in the minimap.
+// The half twist joins the two sides into one: once round the band is the back
+// of it, behind where you began, and twice round is home. So the world is a
+// sheet two laps long that wraps east to west like any flat world
+// (`Topology::Mobius`; 90×25 for four players, where flat is 60×38), and
+// column c has column c + MOBIUS_W / 2 behind it, upside down. The band is
+// opaque: of the two tiles at a place, the one facing the viewer is drawn.
 
-// How many columns of the far end are drawn past each side of the sheet.
-const MOBIUS_GHOST_COLS = 4;
-// The strip the page is holding: its rows and columns, or zero when the world
-// is anything else. Read by `key` on every call, so they are plain numbers.
+// The strip the page is holding: its rows and its columns, both sides, or zero
+// when the world is anything else.
 let MOBIUS_H = 0, MOBIUS_W = 0;
-// A ghost tile's own direction `d`, in the renderer's DIRS order (east,
-// north-east, north-west, west, south-west, south-east), is the real tile's
-// direction MOBIUS_EDGE_MIRROR[d]: north for south.
-const MOBIUS_EDGE_MIRROR = [0, 5, 4, 3, 2, 1];
 const MOBIUS_MAIN_STORAGE_KEY = "civvis.mobius.main-strip";
 let MOBIUS_MAIN_STRIP = (() => {
   try { return localStorage.getItem(MOBIUS_MAIN_STORAGE_KEY) !== "0"; } catch (_) { return true; }
@@ -76,281 +52,41 @@ function mobiusSync(st) {
     mobiusMiniElapsed = 0;
     if (!strip) {
       mobiusStripPools.mini.length = mobiusStripPools.main.length = 0;
-      mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
-      mobiusGhostCache = {tiles:null, sheet:null};
+      mobiusStripShown.mini.length = mobiusStripShown.main.length = 0;
+      mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, count:0, cells:null};
     }
     mobiusSyncFlipControl();
   }
 }
 
-// ------------------------------------------------------------------ topology
-function mobiusColumn(p) {
-  return p[0] + Math.floor(p[1] / 2);
+// ---------------------------------------------------------- once round it
+// One lap of the band in the renderer's map space: one side of the world.
+function mobiusLap() { return MOBIUS_W * S * SQ3 / 2; }
+function mobiusSouthY() { return S * 1.5 * (MOBIUS_H - 1); }
+// The copy of a map x nearest the camera, round both sides.
+function mobiusNearX(x) {
+  const round = 2 * mobiusLap();
+  return x + Math.round((cam.x - x) / round) * round;
 }
-// Whether a position is east or west of the sheet: on the unrolled strip,
-// and a tile only once it has been read back.
-function mobiusOffSheet(p) {
-  const col = p[0] + Math.floor(p[1] / 2);
-  return col < 0 || col >= MOBIUS_W;
-}
-// A position anywhere on the unrolled strip, read back onto the sheet.
-function mobiusFold(p) {
-  if (!MOBIUS_W) return p;
-  const col = p[0] + Math.floor(p[1] / 2);
-  if (col >= 0 && col < MOBIUS_W) return p;
-  const turns = Math.floor(col / MOBIUS_W);
-  const row = turns & 1 ? MOBIUS_H - 1 - p[1] : p[1];
-  return [col - turns * MOBIUS_W - Math.floor(row / 2), row];
-}
-function mobiusKey(p) {
-  const q = mobiusFold(p);
-  return q[0] + "," + q[1];
-}
-// The copy of a position `turns` sheets further east (west when negative):
-// every other copy is a mirror image.
-function mobiusImage(p, turns) {
-  if (!turns) return p;
-  const col = p[0] + Math.floor(p[1] / 2) + turns * MOBIUS_W;
-  const row = turns & 1 ? MOBIUS_H - 1 - p[1] : p[1];
-  return [col - Math.floor(row / 2), row];
-}
-// The same in the renderer's map space. The mirror is about the sheet's
-// middle row; an odd number of rows keeps every row the kind it was.
-function mobiusPeriod() { return MOBIUS_W * S * SQ3; }
-function mobiusMirrorY() { return S * 1.5 * (MOBIUS_H - 1); }
-function mobiusGlide(point, turns) {
-  if (!turns) return point;
-  return {x:point.x + turns * mobiusPeriod(),
-          y:(turns & 1) ? mobiusMirrorY() - point.y : point.y, lift:point.lift || 0};
-}
-function mobiusDist(a, b) {
-  const plain = (p, q) => {
-    const dq = p[0] - q[0], dr = p[1] - q[1];
-    return Math.max(Math.abs(dq), Math.abs(dr), Math.abs(dq + dr));
-  };
-  return Math.min(plain(a, b), plain(a, mobiusImage(b, 1)), plain(a, mobiusImage(b, -1)));
-}
-// Whether a cell of the unrolled strip is drawn at all: the sheet and the
-// ghost columns past each side.
-function mobiusCellIsDrawn(p) {
-  const col = p[0] + Math.floor(p[1] / 2);
-  return col >= -MOBIUS_GHOST_COLS && col < MOBIUS_W + MOBIUS_GHOST_COLS;
-}
-// Where the seam runs on the flat sheet, between the last column and the
-// first one met after it. Odd rows sit half a hex east of even ones, so the
-// line is drawn between the two.
-function mobiusSeamX(east) {
-  return S * SQ3 * (east ? MOBIUS_W - 0.25 : -0.25);
-}
-
-// ------------------------------------------------------------- ghost columns
-let mobiusGhostCache = {tiles:null, sheet:null};
-function mobiusGhostTile(tile, turns) {
-  const ghost = Object.assign({}, tile);
-  ghost.pos = mobiusImage(tile.pos, turns);
-  ghost.mobiusGhost = turns;
-  if (Array.isArray(tile.river_edges))
-    ghost.river_edges = MOBIUS_EDGE_MIRROR.map(d => tile.river_edges[d]);
-  if (Array.isArray(tile.cliff_edges))
-    ghost.cliff_edges = MOBIUS_EDGE_MIRROR.map(d => tile.cliff_edges[d]);
-  return ghost;
-}
-// Which way a thing on the sheet is seen again past a side of it: the west
-// columns east of the east edge, the east columns west of the west edge, the
-// rest nowhere.
-function mobiusGhostTurn(pos) {
-  const col = pos[0] + Math.floor(pos[1] / 2);
-  if (col < MOBIUS_GHOST_COLS) return 1;
-  if (col >= MOBIUS_W - MOBIUS_GHOST_COLS) return -1;
-  return 0;
-}
-// The tiles the flat map draws: the sheet, then the ghost columns.
-function mobiusSheetTiles(tiles) {
-  if (!MOBIUS_H) return tiles;
-  if (mobiusGhostCache.tiles === tiles) return mobiusGhostCache.sheet;
-  const sheet = tiles.slice();
-  for (const tile of tiles) {
-    const turns = mobiusGhostTurn(tile.pos);
-    if (turns) sheet.push(mobiusGhostTile(tile, turns));
-  }
-  mobiusGhostCache = {tiles, sheet};
-  return sheet;
-}
-// Units or cities, and after them a second copy of each one that stands in
-// the columns that are drawn twice. The copy is the thing itself with another
-// position: everything else about it is read through.
-function mobiusWithGhosts(things) {
-  if (!MOBIUS_H) return things;
-  const out = things.slice();
-  for (const thing of things) {
-    const turns = mobiusGhostTurn(thing.pos);
-    if (!turns) continue;
-    const ghost = Object.create(thing);
-    ghost.pos = mobiusImage(thing.pos, turns);
-    ghost.mobiusGhost = turns;
-    out.push(ghost);
-  }
-  return out;
-}
-
-// The ghost columns are the map, drawn again, and without a mark nobody could
-// tell where the sheet ends: a veil over each band, a dashed line on the seam
-// and a few words say that what is past the line is the far end's columns
-// upside down, and that anything standing there is standing here too.
-function mobiusVeilSeams() {
-  if (!MOBIUS_H || mobiusMainIsStrip() || !state) return;
-  const scale = DPR * cam.scale;
-  const view = (x, y) => mapPointToView({x, y, lift:0});
-  const top = -S, bottom = mobiusMirrorY() + S;
-  const deep = (MOBIUS_GHOST_COLS + 0.5) * S * SQ3;
-  cx.save();
-  cx.setTransform(scale, 0, 0, scale * cameraTiltProjection(), DPR * MAPW / 2, DPR * MAPH / 2);
-  for (const [seam, far, words, turn] of [
-    [mobiusSeamX(false), mobiusSeamX(false) - deep,
-     "ACROSS THE SEAM · the east end again, upside down", -1],
-    [mobiusSeamX(true), mobiusSeamX(true) + deep,
-     "ACROSS THE SEAM · the west end again, upside down", 1]]) {
-    const [ax, ay] = view(seam, top), [bx, by] = view(seam, bottom);
-    const [cx2, cy2] = view(far, bottom), [dx, dy] = view(far, top);
-    cx.beginPath();
-    cx.moveTo(ax, ay); cx.lineTo(bx, by); cx.lineTo(cx2, cy2); cx.lineTo(dx, dy); cx.closePath();
-    cx.fillStyle = "rgba(5,9,15,.34)";
-    cx.fill();
-    cx.beginPath(); cx.moveTo(ax, ay); cx.lineTo(bx, by);
-    cx.setLineDash([9 / cam.scale, 6 / cam.scale]);
-    cx.lineWidth = 2.2 / cam.scale;
-    cx.strokeStyle = "rgba(8,12,18,.8)"; cx.stroke();
-    cx.lineWidth = 1.2 / cam.scale;
-    cx.strokeStyle = "rgba(255,226,150,.92)"; cx.stroke();
-    cx.setLineDash([]);
-    if (cam.scale < 0.42 || Math.abs(SINR) > 0.02) continue;
-    // Inside the band, just past the line, level with the middle of the
-    // stage, reading along the seam.
-    const focus = mapFocusPoint();
-    const along = Math.max(top + S * 8, Math.min(bottom - S * 8, screenToWorld(focus.x, focus.y)[1]));
-    const [tx, ty] = view(seam + (far - seam) * 0.2, along);
-    cx.save();
-    cx.translate(tx, ty);
-    cx.rotate(turn * Math.PI / 2);
-    cx.font = `600 ${11 / cam.scale}px system-ui, sans-serif`;
-    cx.textAlign = "center"; cx.textBaseline = "middle";
-    cx.lineWidth = 3 / cam.scale; cx.strokeStyle = "rgba(6,10,16,.85)";
-    cx.strokeText(words, 0, 0);
-    cx.fillStyle = "rgba(255,232,170,.95)";
-    cx.fillText(words, 0, 0);
-    cx.restore();
-  }
-  cx.restore();
-}
-
-// ------------------------------------------------------------ units in motion
-// A map point for a tile. Chained from a nearby point, the copy of the tile
-// nearest that point: a route over the seam is then drawn straight on into
-// the ghost columns instead of back across the width of the world. `turn`
-// says which copy it was.
-function mobiusUnitMapPoint(p, nearX, nearY, lift) {
-  const x = S * SQ3 * (p[0] + p[1] / 2), y = S * 1.5 * p[1];
-  if (nearX === null || nearX === undefined) return {x, y, lift, turn:0};
-  let best = null;
-  for (let turn = -2; turn <= 2; turn++) {
-    const copy = mobiusGlide({x, y}, turn);
-    const dx = copy.x - nearX, dy = copy.y - (nearY ?? copy.y);
-    const far = dx * dx + dy * dy;
-    if (!best || far < best.far - 1e-6 || (Math.abs(far - best.far) <= 1e-6 && turn === 0))
-      best = {x:copy.x, y:copy.y, lift, turn, far};
-  }
-  return {x:best.x, y:best.y, lift, turn:best.turn};
-}
-// How this copy of a moving unit is put on the view. The tween ends on copy
-// `mv.turn` of the unit's tile, so the unit itself (copy 0) and its ghost
-// (copy `mobiusGhost`) are that tween slid along the strip. Null while a
-// ghost is still out past the columns that are drawn.
-function mobiusUnitView(unit, mv, now) {
-  const turns = (unit.mobiusGhost || 0) - (mv.turn || 0);
-  if (!turns) return mapPointToView;
-  if (unit.mobiusGhost) {
-    const at = sampleUnitMove(mv, now);
-    const col = (at.x + turns * mobiusPeriod()) / (S * SQ3);
-    if (col < -MOBIUS_GHOST_COLS - 1 || col > MOBIUS_W + MOBIUS_GHOST_COLS) return null;
-  }
-  return point => mapPointToView(mobiusGlide(point, turns));
-}
-
-// -------------------------------------------------------------------- camera
-// The camera taken `turns` laps round the strip: the same ground, met again
-// after going round, which is upside down. On the 3D strip that is the band
-// rolled half a turn, so it is rolled with it and the picture holds still.
+// The same picture with the camera reading the other side. What is behind a
+// place is a lap on and upside down, so a camera moved there on a band rolled
+// half a turn sees exactly what it saw.
 function mobiusCameraLaps(turns) {
   if (!turns) return;
-  cam.x += turns * mobiusPeriod();
-  if (!(turns & 1)) return;
-  cam.y = mobiusMirrorY() - cam.y;
-  if (mobiusMainIsStrip()) {
-    const roll = Math.sign(turns) * Math.PI;
-    mobiusStripRoll += roll; mobiusRollTarget += roll;
-    if (!mobiusRollFrame) {
-      const whole = Math.trunc(mobiusStripRoll / (2 * Math.PI)) * 2 * Math.PI;
-      mobiusStripRoll -= whole; mobiusRollTarget -= whole;
-    }
-    mobiusSyncFlipControl();
+  cam.x += turns * mobiusLap();
+  if (turns & 1) cam.y = mobiusSouthY() - cam.y;
+  mobiusStripRoll += turns * Math.PI; mobiusRollTarget += turns * Math.PI;
+}
+// On the 3D strip, going to a place that is nearer through the band than round
+// it: the band turns over on the way. Returns the copy of `x` to go to.
+function mobiusFace(x) {
+  const away = mobiusNearX(x) - cam.x;
+  if (Math.abs(away) > mobiusLap() / 2 + 3 * S) {
+    const upright = mobiusRollTarget;
+    mobiusCameraLaps(Math.sign(away));
+    mobiusRollTo(upright);
   }
-}
-// Going to a tile that is nearer over the seam than across the sheet: put the
-// camera where it already is on the far side, so the flight is the short one
-// it looks like. The view turns over as it does, which is the strip.
-function mobiusCameraCut(pos) {
-  if (!MOBIUS_H || !Array.isArray(pos)) return;
-  const period = mobiusPeriod(), x = S * SQ3 * (pos[0] + pos[1] / 2);
-  const direct = Math.abs(x - cam.x), margin = 3 * S;
-  let turns = 0;
-  if (Math.abs(x + period - cam.x) < direct - margin) turns = 1;
-  else if (Math.abs(x - period - cam.x) < direct - margin) turns = -1;
-  if (!turns) return;
-  mobiusCameraLaps(-turns);
-  if (!mobiusMainIsStrip()) cam.y = clampCameraY(cam.y);
-}
-// A camera following a unit goes with it into the ghost columns, and when the
-// unit is then at the far end of the sheet the camera is too: the same view,
-// turned over, and not a flight the width of the world.
-function mobiusFollowCut(subject) {
-  if (!MOBIUS_H || !subject) return;
-  mobiusCameraLaps(Math.round((subject.x - cam.x) / mobiusPeriod()));
-}
-// A camera panned over the seam on the flat sheet goes on from the far end:
-// once the middle of the frame is half the ghost columns past the line, the
-// view cuts to the same ground on the sheet, turned over. A drag in progress
-// is moved with it, so the ground under the pointer keeps following it.
-function mobiusPanCut(drag = null) {
-  if (!MOBIUS_H || mobiusMainIsStrip()) return false;
-  const reach = MOBIUS_GHOST_COLS / 2 * S * SQ3;
-  let turns = 0;
-  if (cam.x < mobiusSeamX(false) - reach) turns = 1;
-  else if (cam.x > mobiusSeamX(true) + reach) turns = -1;
-  if (!turns) return false;
-  const x0 = cam.x, y0 = cam.y;
-  mobiusCameraLaps(turns);
-  if (drag) {
-    const dx = cam.x - x0, dy = cam.y - y0;
-    drag.cx += dx; drag.cy += dy;
-    if (Number.isFinite(drag.lastX)) drag.lastX += dx;
-    if (Number.isFinite(drag.lastY)) drag.lastY += dy;
-  }
-  return true;
-}
-// The subjects of an automatic frame, each as the copy nearest the first: an
-// empire with ground either side of the seam is framed across it.
-function mobiusUnwrapPoints(points) {
-  if (points.length < 2) return points;
-  const anchor = points[0];
-  return points.map(point => {
-    let best = point, bestFar = Infinity;
-    for (const turns of [0, -1, 1]) {
-      const copy = mobiusGlide(point, turns);
-      const far = Math.hypot(copy.x - anchor.x, copy.y - anchor.y);
-      if (far < bestFar - 1e-6) { best = {...point, x:copy.x, y:copy.y}; bestFar = far; }
-    }
-    return best;
-  });
+  return mobiusNearX(x);
 }
 
 // ------------------------------------------------------------- the 3D strip
@@ -361,11 +97,10 @@ function mobiusUnwrapPoints(points) {
 // slides along it like a belt: on the main map the camera's ground is always
 // at the front; in the minimap its footprint moves with the tiles.
 //
-// A strip has one side. Going once round it comes back on the face that was
-// facing away, and that is what Flip shows without going round: every slice
-// of the band rolled half a turn about the band's own middle line, which puts
-// the band back where it was with its other face to the viewer. The ground at
-// the front is then upside down and seen from behind, as it is after a lap.
+// Flip shows the back without going round: every slice of the band rolled half
+// a turn about the band's own middle line, which puts the band back where it
+// was with its other side to the viewer. That side has its own ground, the
+// right way up.
 // Keep the half-width smaller than the bend radius. Even when Flip lays the
 // front flat, its inner edge stays clear of the axis.
 const MOBIUS_STRIP_HALF_WIDTH = 0.9;
@@ -374,7 +109,7 @@ let mobiusZoom = 1;  // Relative to the fitted band, independent of flat-map sca
 // The share of each half of the ring, from the front, that stands upright
 // before the twist begins.
 const MOBIUS_STRIP_UPRIGHT = 0.36;
-// One lap brings the ground back upside down. Only two laps bring it home.
+// Two laps: one side of the world and then the other.
 const MOBIUS_MINI_LOOP_MS = 72000;
 const MOBIUS_MINI_ROCK = 4 * Math.PI / 180;
 const MOBIUS_MINI_PAINT_MS = 1000 / 30;
@@ -395,8 +130,11 @@ let mobiusRollFrame = 0, mobiusRollLast = null, mobiusRollHeld = false;
 const MOBIUS_CORNER_COL = [1, 1, 0, -1, -1, 0];
 const MOBIUS_CORNER_ROW = [-.5, .5, 1, .5, -.5, -1];
 let mobiusStripHits = {mini:null, main:null};
-const mobiusStripPools = {mini:[], main:[]};
-let mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
+// Every cell as last projected, and those of them that face the viewer.
+const mobiusStripPools = {mini:[], main:[]}, mobiusStripShown = {mini:[], main:[]};
+let mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, count:0, cells:null};
+// The band where nobody has been: blank, and as opaque as the rest of it.
+const MOBIUS_BLANK = "#313b46";
 let mobiusShadeCache = new Map();
 const mobiusExtentCache = new Map();
 const MOBIUS_EMPTY_MAP = new Map();
@@ -425,14 +163,16 @@ function mobiusShade(color, light) {
 }
 // Each tile's half-column and row height, kept across turns while the
 // strip's tile layout stays the same (refreshes tile references in place).
+// Places with no tile yet follow the tiles, as blanks.
 function mobiusStripCells(tiles) {
   const g = mobiusStripGeometry;
-  if (g.tiles === tiles && g.w === MOBIUS_W && g.h === MOBIUS_H && g.s === S) return g.cells;
-  if (g.cells && g.cells.length === tiles.length && g.w === MOBIUS_W && g.h === MOBIUS_H && g.s === S) {
+  const fits = g.cells && g.w === MOBIUS_W && g.h === MOBIUS_H && g.s === S;
+  if (fits && g.tiles === tiles) return g.cells;
+  if (fits && g.count === tiles.length) {
     let same = true;
     for (let i = 0; i < tiles.length; i++) {
-      const t = tiles[i], c = g.cells[i];
-      if (!t || t.pos[0] !== c.p0 || t.pos[1] !== c.p1) { same = false; break; }
+      const t = tiles[i], pos = g.cells[i].pos;
+      if (!t || t.pos[0] !== pos[0] || t.pos[1] !== pos[1]) { same = false; break; }
     }
     if (same) {
       for (let i = 0; i < tiles.length; i++) g.cells[i].tile = tiles[i];
@@ -440,19 +180,23 @@ function mobiusStripCells(tiles) {
       return g.cells;
     }
   }
-  const cells = new Array(tiles.length);
-  for (let idx = 0; idx < tiles.length; idx++) {
-    const tile = tiles[idx], [p0, p1] = tile.pos;
-    cells[idx] = {tile, p0, p1, k:key(tile.pos), col:2 * p0 + p1, y:1.5 * S * p1};
+  const cell = (tile, pos) => ({tile, pos, k:key(pos), col:2 * pos[0] + pos[1], y:1.5 * S * pos[1]});
+  const cells = tiles.map(tile => cell(tile, tile.pos));
+  if (cells.length < MOBIUS_W * MOBIUS_H) {
+    const known = new Set(cells.map(({k}) => k));
+    for (let row = 0; row < MOBIUS_H; row++) for (let col = 0; col < MOBIUS_W; col++) {
+      const blank = cell(null, [col - Math.floor(row / 2), row]);
+      if (!known.has(blank.k)) cells.push(blank);
+    }
   }
-  mobiusStripGeometry = {tiles, w:MOBIUS_W, h:MOBIUS_H, s:S, cells};
+  mobiusStripGeometry = {tiles, w:MOBIUS_W, h:MOBIUS_H, s:S, count:tiles.length, cells};
   return cells;
 }
 // How far the band is turned about its own middle line, `round` radians on
 // from the front: a quarter turn, upright, across the front and both sides,
 // and the half twist all taken up behind. Past half a lap either way it goes
-// on a half turn for every lap, which is the band met again from its other
-// side: a point a lap on with its across reversed is the same point.
+// on a half turn for every lap, which is the other side of the band: a point a
+// lap on with its across reversed is the same place, facing the other way.
 function mobiusStripTwist(round, roll = mobiusStripRoll) {
   const laps = Math.round(round / (2 * Math.PI));
   const near = round - laps * 2 * Math.PI;
@@ -505,49 +249,41 @@ function mobiusStripFrame(width, height, zoom, pitch) {
   const fit = Math.min((width - 2 * pad) / (2 * extent.wide),
                        (height - 2 * pad) / (extent.top - extent.bottom));
   const scale = Math.max(1, fit * zoom);
-  const period = mobiusPeriod(), mirrorHalf = mobiusMirrorY() / 2, halfSpan = mobiusStripHalfSpan();
+  const lap = mobiusLap(), middle = mobiusSouthY() / 2, halfSpan = mobiusStripHalfSpan();
   // Equal distances on the sheet have equal scale at the upright front.
   // Ease the extra circumference into the return curve. This is periodic
   // and strictly monotone, so no column can reverse or skip the seam.
-  const rate = Math.min(1, MOBIUS_STRIP_HALF_WIDTH * period / (2 * Math.PI * halfSpan));
-  const frame = {cx:width / 2, cy:height / 2, scale, pitch, sin, cos, period, mirrorHalf, halfSpan, rate};
+  const rate = Math.min(1, MOBIUS_STRIP_HALF_WIDTH * lap / (2 * Math.PI * halfSpan));
+  const frame = {cx:width / 2, cy:height / 2, scale, pitch, sin, cos, lap, middle, halfSpan, rate};
   const center = (extent.top + extent.bottom) / 2;
   const focus = Math.min(1, (zoom - 1) / .8);
-  const row = Math.max(0, Math.min(2 * mirrorHalf, cam.y));
-  const up = -sin + (mirrorHalf - row) / halfSpan * MOBIUS_STRIP_HALF_WIDTH *
+  const row = Math.max(0, Math.min(2 * middle, cam.y));
+  const up = -sin + (middle - row) / halfSpan * MOBIUS_STRIP_HALF_WIDTH *
     Math.cos(pitch - mobiusStripRoll);
   frame.cy += scale * (center + (up - center) * focus);
   return frame;
 }
-// A map-space point on the band. `turns` is how many times round the point's
-// own tile was brought to get it into the half-lap either side of the front.
-function mobiusStripPoint(frame, phase, x, y, turns, out) {
-  const period = frame.period || mobiusPeriod();
-  const mirrorHalf = frame.mirrorHalf !== undefined ? frame.mirrorHalf : mobiusMirrorY() / 2;
-  const halfSpan = frame.halfSpan || mobiusStripHalfSpan();
-  let across = (mirrorHalf - y) / halfSpan;
-  if (turns & 1) across = -across;
-  const round = 2 * Math.PI * x / period - phase - 2 * Math.PI * turns;
-  mobiusStripModel(round + (frame.rate - 1) * Math.sin(round), across, mobiusStripRoll, out);
+// A map-space point on the band, `phase` radians of it past the front.
+function mobiusStripPoint(frame, phase, x, y, out) {
+  const round = 2 * Math.PI * x / frame.lap - phase;
+  mobiusStripModel(round + (frame.rate - 1) * Math.sin(round),
+                   (frame.middle - y) / frame.halfSpan, mobiusStripRoll, out);
   const px = out[0], py = out[1], pz = out[2];
   out[0] = frame.cx + frame.scale * px;
   out[1] = frame.cy - frame.scale * (py * frame.sin + pz * frame.cos);
   out[2] = py * frame.cos - pz * frame.sin;       // further is larger
   return out;
 }
-function mobiusStripTurns(phase, x) {
-  return Math.round((2 * Math.PI * x / mobiusPeriod() - phase) / (2 * Math.PI));
-}
 // Each half-column is a straight ruling. Project two points on it once,
-// then interpolate every tile and shared corner on that line. Include the
-// half-columns beyond the join, where the twist reverses the row direction.
+// then interpolate every tile and shared corner on that line, round both
+// sides and one half-column past each end.
 const mobiusColumns = [];
 function mobiusProjectColumns(frame, phase) {
   const a = [0, 0, 0], b = [0, 0, 0];
   for (let i = 0; i <= 2 * MOBIUS_W + 1; i++) {
     const x = (i - 1) * S * SQ3 / 2;
-    mobiusStripPoint(frame, phase, x, 0, 0, a);
-    mobiusStripPoint(frame, phase, x, frame.halfSpan, 0, b);
+    mobiusStripPoint(frame, phase, x, 0, a);
+    mobiusStripPoint(frame, phase, x, frame.halfSpan, b);
     const c = mobiusColumns[i] ||= {};
     c.x = a[0]; c.y = a[1]; c.z = a[2];
     c.dx = (b[0] - a[0]) / frame.halfSpan;
@@ -557,7 +293,8 @@ function mobiusProjectColumns(frame, phase) {
 }
 // Normal from the projected along/across tangents. Depth is in ring units,
 // so put it on the same scale as x and y before taking their cross product.
-// The absolute cosine lights both faces continuously through the half twist.
+// `facing` is the cosine toward the viewer: zero edge on, and below it for a
+// tile on the side that is turned away, whose place another tile has.
 function mobiusProjectCell(cell, entry, scale) {
   const mid = cell.col + 1, c = mobiusColumns[mid], y = cell.y;
   entry.cell = cell;
@@ -581,15 +318,10 @@ function mobiusProjectCell(cell, entry, scale) {
   const tz = (right.z - left.z + (right.dz - left.dz) * y) * scale;
   const nx = ty * c.dz * scale - tz * c.dy, ny = tz * c.dx - tx * c.dz * scale;
   const nz = tx * c.dy - ty * c.dx;
-  entry.facing = Math.abs(nz) / Math.max(1e-9, Math.hypot(nx, ny, nz));
+  entry.facing = nz / Math.max(1e-9, Math.hypot(nx, ny, nz));
 }
 function mobiusStripPhase() {
-  return 2 * Math.PI * cam.x / mobiusPeriod();
-}
-// Which face of the band is toward the viewer at the front: 0 the one the
-// map is read from, 1 the other, seen through from behind.
-function mobiusStripFace(roll = mobiusRollTarget) {
-  return Math.round(roll / Math.PI) & 1;
+  return 2 * Math.PI * cam.x / mobiusLap();
 }
 // An upright symbol must fit inside the projected tile even at a fold.
 // Measure the distance to the nearest of the six edge lines.
@@ -609,8 +341,6 @@ function mobiusHexPath(context, pts) {
   for (let i = 2; i < 12; i += 2) context.lineTo(pts[i], pts[i + 1]);
   context.closePath();
 }
-// The game's edge indices belong to the original tile. Its projected
-// corners already reverse on the next lap, so never mirror the mask again.
 function mobiusDrawEdges(context, tile, pts, size) {
   if (isWater(tile)) return;
   for (let i = 0; i < 6; i++) {
@@ -639,6 +369,49 @@ function mobiusDrawMark(entry, radius, detail) {
   else drawStrategicTerrainMark(tile, 0, 0);
   cx.restore();
 }
+// Contaminated land in the colours the flat map gives it (app_launches.js), on
+// the hex just painted: burnt, glowing, and rimmed where it is big enough.
+function mobiusPaintFallout(context, presence, light, size) {
+  context.globalAlpha = .55 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_CHAR, light); context.fill();
+  context.globalAlpha = .62 * presence;
+  context.fillStyle = mobiusShade(FALLOUT_ACID, Math.min(1, light + .25)); context.fill();
+  if (size >= 5) {
+    context.globalAlpha = .8 * presence;
+    context.strokeStyle = FALLOUT_RIM; context.lineWidth = Math.min(2, size * .1); context.stroke();
+  }
+  context.globalAlpha = 1;
+}
+// Strikes on the band: the film the other maps play, at the places that face
+// the viewer with no nearer part of the band in front of them. A missile with
+// one end round the back would have to fly through the band, so it is left to
+// its blast.
+function mobiusDrawBlasts(now) {
+  if (!anim.blasts.length) return;
+  const cells = new Map(mobiusStripHits.main.drawn.map(entry => [entry.cell.k, entry]));
+  const shown = pos => {
+    const entry = pos && cells.get(key(pos));
+    return entry && mobiusStripCellAt("main", entry.x, entry.y) === entry.cell ? entry : null;
+  };
+  for (const b of anim.blasts) {
+    const to = shown(b.pos), e = (now - b.t0) / b.dur;
+    b.screen = null; b.screenReach = null;
+    if (!to) continue;
+    const inradius = Math.max(1, (to.maxX - to.minX + to.maxY - to.minY) / 4.4);
+    cx.save();
+    if (e < 0) {
+      const from = shown(b.from);
+      if (from) drawMissileArc({x: from.x, y: from.y}, {x: to.x, y: to.y}, 1 - (b.t0 - now) / b.flight, b.thermo, 1,
+                               Math.max(.5, Math.min(1.4, inradius / 8)));
+    } else {
+      const reach = 2 * inradius * (b.radius + .5);
+      b.screen = [to.x * DPR, to.y * DPR]; b.screenReach = reach * DPR;
+      drawPlanetStrategicBlast(b, to.x, to.y, reach, e, inradius);
+    }
+    cx.restore();
+  }
+  drawNuclearFlash(now);
+}
 // Paint the strip. `into` is "mini" or "main": the cells are kept for a click
 // or the pointer to be read against.
 function mobiusStripPaint(context, width, height, into, zoom = 1,
@@ -646,16 +419,14 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const frame = mobiusStripFrame(width, height, zoom, pitch);
   const point = [0, 0, 0];
   // The one edge a strip has, all the way round twice, as a faint line under
-  // everything: the shape is there before any of it has been found.
+  // everything: the shape is there before any of it has been found. It runs
+  // just clear of the hexes' tips, which would cut it into dashes.
   context.save();
   context.lineWidth = into === "main" ? 1.4 : 0.8;
   context.strokeStyle = "rgba(255,232,170,.26)";
   context.beginPath();
-  const edge = mobiusMirrorY() / 2 - mobiusStripHalfSpan();
-  const period = mobiusPeriod(), frontX = phase * period / (2 * Math.PI);
   for (let step = 0; step <= 192; step++) {
-    const x = frontX + period * (2 * step / 192 - 1);
-    mobiusStripPoint(frame, phase, x, edge, mobiusStripTurns(phase, x), point);
+    mobiusStripPoint(frame, phase, 2 * frame.lap * step / 192, frame.middle - frame.halfSpan - S * .12, point);
     step ? context.lineTo(point[0], point[1]) : context.moveTo(point[0], point[1]);
   }
   context.stroke();
@@ -683,12 +454,16 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const units = mapLens === "empire" ? MOBIUS_EMPTY_MAP : mobiusStateCache.units;
   const cities = mobiusStateCache.cities;
   const cells = mobiusStripCells(state.map.tiles), count = cells.length;
-  const drawn = mobiusStripPools[into] || [];
-  while (drawn.length < count)
-    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, facing:0, minX:0, maxX:0, minY:0, maxY:0});
-  if (drawn.length > count) drawn.length = count;
+  const pool = mobiusStripPools[into], drawn = mobiusStripShown[into];
+  while (pool.length < count)
+    pool.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, facing:0, minX:0, maxX:0, minY:0, maxY:0});
+  if (pool.length > count) pool.length = count;
   mobiusProjectColumns(frame, phase);
-  for (let idx = 0; idx < count; idx++) mobiusProjectCell(cells[idx], drawn[idx], frame.scale);
+  drawn.length = 0;
+  for (let idx = 0; idx < count; idx++) {
+    mobiusProjectCell(cells[idx], pool[idx], frame.scale);
+    if (pool[idx].facing > 0) drawn.push(pool[idx]);
+  }
   drawn.sort((a, b) => b.depth - a.depth);
   const tint = TERRITORY_TINT_SCALE;
   const main = into === "main", size = frame.scale * MOBIUS_STRIP_HALF_WIDTH * S / frame.halfSpan;
@@ -709,9 +484,14 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
     const {x, y, points, facing} = entry;
     if (x < -4 * size || x > width + 4 * size || y < -4 * size || y > height + 4 * size) continue;
     const near = Math.max(0, Math.min(1, (1 - entry.depth) / 2));
-    const seen = visible.has(k);
+    const seen = !tile || visible.has(k);
     const light = (.4 + .36 * facing + .42 * near) * (seen ? 1 : .5);
     mobiusHexPath(context, points);
+    if (!tile) {
+      context.fillStyle = mobiusShade(MOBIUS_BLANK, light);
+      context.fill();
+      continue;
+    }
     const ground = empire ? (isWater(tile) ? "#173846" : "#687068") : tileGroundColor(tile);
     context.fillStyle = mobiusShade(ground, light);
     context.fill();
@@ -723,6 +503,8 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       context.fill();
       context.globalAlpha = 1;
     }
+    const fallout = tile.fallout_until && !empire ? falloutStrength(tile) : 0;
+    if (fallout) mobiusPaintFallout(context, falloutPresence(fallout), light, size);
     if (main && size >= 5) {
       const style = thematic && lensTileStyle(tile, thematic);
       if (style) {
@@ -798,10 +580,10 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   }
   return frame;
 }
-// The tile of the strip under a point of the canvas it was last painted on,
-// nearest the viewer first. `maxDepth` stops scanning once tiles lie behind
+// The cell of the strip under a point of the canvas it was last painted on,
+// nearest the viewer first. `maxDepth` stops scanning once cells lie behind
 // the queried surface (drawn is sorted back-to-front by descending depth).
-function mobiusStripHit(into, sx, sy, maxDepth = Infinity) {
+function mobiusStripCellAt(into, sx, sy, maxDepth = Infinity) {
   const hits = mobiusStripHits[into];
   if (!hits) return null;
   const drawn = hits.drawn;
@@ -817,31 +599,51 @@ function mobiusStripHit(into, sx, sy, maxDepth = Infinity) {
       if ((yi > sy) !== (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi)
         inside = !inside;
     }
-    if (inside) return entry.cell.tile.pos;
+    if (inside) return entry.cell;
   }
   return null;
 }
+// The tile there, and nothing where the band is blank.
+function mobiusStripHit(into, sx, sy, maxDepth = Infinity) {
+  const cell = mobiusStripCellAt(into, sx, sy, maxDepth);
+  return cell?.tile ? cell.pos : null;
+}
 // Where the main map is looking, on the minimap's strip: the frame's own
 // boundary, walked densely because a straight screen edge is a curve here.
+// Only what is toward the viewer is drawn: the band hides the rest.
 function mobiusStripFootprint(frame, phase) {
-  const point = [0, 0, 0];
+  const point = [0, 0, 0], east = [0, 0, 0], south = [0, 0, 0];
   const corners = miniViewportScreenCorners().map(([sx, sy]) => screenToWorld(sx, sy));
-  const period = mobiusPeriod();
-  const top = mobiusMirrorY() / 2 - mobiusStripHalfSpan(), bottom = mobiusMirrorY() - top;
-  const walked = [];
+  const top = frame.middle - frame.halfSpan, bottom = frame.middle + frame.halfSpan;
+  const walked = [], seen = [];
   for (let edge = 0; edge < corners.length; edge++) {
     const [ax, ay] = corners[edge], [bx, by] = corners[(edge + 1) % corners.length];
     for (let step = 0; step < 12; step++) {
       const t = step / 12;
-      // Less than a whole lap around the camera, so a frame wider than the
-      // world can't lap itself.
-      const x = Math.max(cam.x - period * 0.46, Math.min(cam.x + period * 0.46, ax + (bx - ax) * t));
+      // Less than one side, so a frame wider than that can't lap itself.
+      const x = Math.max(cam.x - frame.lap * 0.46, Math.min(cam.x + frame.lap * 0.46, ax + (bx - ax) * t));
       const y = Math.max(top, Math.min(bottom, ay + (by - ay) * t));
-      mobiusStripPoint(frame, phase, x, y, 0, point);
+      mobiusStripPoint(frame, phase, x, y, point);
+      mobiusStripPoint(frame, phase, x + S, y, east);
+      mobiusStripPoint(frame, phase, x, y + S, south);
+      const facing = (east[0] - point[0]) * (south[1] - point[1]) - (east[1] - point[1]) * (south[0] - point[0]);
       walked.push([point[0], point[1]]);
+      // Its own ground is not in front of it: allow the band its curve.
+      seen.push(facing > 0 && !mobiusStripCellAt("mini", point[0], point[1], point[2] - .2));
     }
   }
-  paintMiniViewportFootprint(walked);
+  if (seen.every(Boolean)) { paintMiniViewportFootprint(walked); return; }
+  mx2.save();
+  mx2.beginPath();
+  for (let i = 0; i < walked.length; i++) {
+    const next = (i + 1) % walked.length;
+    if (!seen[i] || !seen[next]) continue;
+    mx2.moveTo(walked[i][0], walked[i][1]); mx2.lineTo(walked[next][0], walked[next][1]);
+  }
+  mx2.lineCap = "round";
+  mx2.strokeStyle = "rgba(8,14,17,.88)"; mx2.lineWidth = 2.4; mx2.stroke();
+  mx2.strokeStyle = "#ffe4a2"; mx2.lineWidth = 1.35; mx2.stroke();
+  mx2.restore();
 }
 function mobiusMiniTick(now) {
   mobiusMiniFrame = 0;
@@ -890,13 +692,23 @@ function mobiusDrawMini() {
   if (!mobiusMiniFrame) mobiusMiniFrame = requestAnimationFrame(mobiusMiniTick);
   return true;
 }
-// The flat thumbnail tracks the meridian now passing through the front.
+// The flat thumbnail tracks the meridian now passing through the front, and
+// dims the half of the world that is on the back of the band there.
 function mobiusMiniMeridian(layout) {
-  const u = cam.x / (S * SQ3);
-  const x = layout.originX + SQ3 * layout.size * chartUnrolledU(u - Math.floor((u + .5) / MOBIUS_W) * MOBIUS_W);
+  const u = cam.x / (S * SQ3), front = u - Math.floor((u + .5) / MOBIUS_W) * MOBIUS_W;
+  const across = at => layout.originX + SQ3 * layout.size * at;
   const top = layout.originY - layout.size;
   const bottom = layout.originY + (1.5 * (MOBIUS_H - 1) + 1) * layout.size;
   mx2.save();
+  if (!chartIsOpen()) {
+    mx2.fillStyle = "rgba(4,8,13,.5)";
+    for (const turns of [-1, 0]) {
+      const from = Math.max(-.5, front + MOBIUS_W * (turns + .25));
+      const to = Math.min(MOBIUS_W, front + MOBIUS_W * (turns + .75));
+      if (to > from) mx2.fillRect(across(from), top, across(to) - across(from), bottom - top);
+    }
+  }
+  const x = across(chartUnrolledU(front));
   mx2.beginPath(); mx2.moveTo(x, top); mx2.lineTo(x, bottom);
   mx2.lineWidth = 3; mx2.strokeStyle = "#070f19cc"; mx2.stroke();
   mx2.lineWidth = 1.4; mx2.strokeStyle = "#ffe4a2"; mx2.stroke();
@@ -907,33 +719,34 @@ function mobiusMiniMeridian(layout) {
 // same place, so it is kept on the sheet.
 function mobiusDrawMain() {
   if (!mobiusMainIsStrip() || !state) return false;
-  // A flight that was cut to the short way over the seam starts past the
-  // edge of the sheet and ends on it; settling it first would send it back
-  // the long way round.
-  if (!cameraFlight && !cameraZoom) mobiusSettleCamera();
+  // A flight the short way round may start or end past the end of the sheet;
+  // settling it on the way would send it back the long way round.
+  if (!cameraFlight && !cameraZoom && mobiusSettleCamera()) drawMini();
   cx.setTransform(1, 0, 0, 1, 0, 0);
   cx.fillStyle = "#0a0e14";
   cx.fillRect(0, 0, cv.width, cv.height);
   cx.setTransform(DPR, 0, 0, DPR, 0, 0);
   const now = performance.now();
   retirePlanetEffects(now);
-  for (let i = anim.blasts.length - 1; i >= 0; i--)
-    if (now - anim.blasts[i].t0 >= anim.blasts[i].dur) anim.blasts.splice(i, 1);
   mobiusStripPaint(cx, MAPW, MAPH, "main", mobiusZoom);
+  mobiusDrawBlasts(now);
   cx.globalAlpha = 1;
   return true;
 }
-// Bring the camera back onto the sheet. A drag in progress is carried with
-// it, so the next move of the pointer goes on from the same place.
+// Bring the camera back onto the sheet, on the side that is toward the viewer
+// or being turned there. A drag in progress is carried with it, so the next
+// move of the pointer goes on from the same place. True when that was the
+// other side from the one the camera was on.
 function mobiusSettleCamera(drag = null) {
-  const turns = Math.floor((cam.x + 0.5 * S * SQ3) / mobiusPeriod());
-  if (!turns) return;
-  const x0 = cam.x, y0 = cam.y, roll0 = mobiusStripRoll;
-  mobiusCameraLaps(-turns);
+  const x0 = cam.x, y0 = cam.y, roll0 = mobiusStripRoll, sides = Math.round(mobiusRollTarget / Math.PI);
+  mobiusCameraLaps(-sides);
+  const round = 2 * mobiusLap();
+  cam.x -= Math.floor((cam.x + 0.5 * S * SQ3) / round) * round;
   if (drag) {
     drag.cx += cam.x - x0; drag.cy += cam.y - y0;
     if (drag.mobiusRoll !== undefined) drag.mobiusRoll += mobiusStripRoll - roll0;
   }
+  return !!(sides & 1);
 }
 // A drag across the strip turns it: sideways sends the map round, and up or
 // down rolls the band over at fit or pans the rows when zoomed. With Option/Alt held
@@ -942,26 +755,24 @@ function mobiusSettleCamera(drag = null) {
 function mobiusStripDrag(drag, dx, dy) {
   if (!mobiusMainIsStrip()) return false;
   if (drag.mobiusRoll === undefined) {
+    if (!drag.rotate && mobiusZoom === 1) mobiusRollStop();
     drag.mobiusRoll = mobiusStripRoll;
     drag.mobiusPitch = mobiusStripPitch;
-    if (!drag.rotate && mobiusZoom === 1) mobiusRollStop();
   }
   const frame = mobiusStripFrame(MAPW, MAPH, mobiusZoom, mobiusStripPitch);
   // A pixel of drag at the front of the ring is a pixel of the map there.
-  cam.x = drag.cx - dx * frame.period / (2 * Math.PI * frame.scale * frame.rate);
+  cam.x = drag.cx - dx * frame.lap / (2 * Math.PI * frame.scale * frame.rate);
   cam.y = drag.cy;
-  mobiusSettleCamera(drag);
   if (drag.rotate) {
     mobiusTilt(drag.mobiusPitch + dy * .006);
   } else if (mobiusZoom > 1) {
-    const direction = mobiusStripFace() ? -1 : 1;
     const pixels = frame.scale * MOBIUS_STRIP_HALF_WIDTH * frame.cos / frame.halfSpan;
-    cam.y = Math.max(0, Math.min(mobiusMirrorY(), drag.cy - direction * dy / pixels));
+    cam.y = Math.max(0, Math.min(mobiusSouthY(), drag.cy - dy / pixels));
   } else {
     // Down brings the top of the band toward the viewer.
     mobiusStripRoll = mobiusRollTarget = drag.mobiusRoll - dy * Math.PI / MOBIUS_ROLL_DRAG_PX;
   }
-  mobiusSyncFlipControl();
+  mobiusSettleCamera(drag);
   return true;
 }
 // Let go of a roll by hand and it settles on whichever side it was nearer.
@@ -971,7 +782,7 @@ function mobiusStripDragEnd(drag) {
 }
 
 // Zoom is measured from a fitted ring. Wheel and double-click approach
-// the selected hex via the nearer copy, including just across the seam.
+// the selected hex by the short way round.
 function mobiusClampZoom(zoom) { return Math.max(1, Math.min(8, zoom)); }
 function mobiusTilt(pitch) { mobiusStripPitch = Math.max(.1, Math.min(1.35, pitch)); }
 function mobiusResetView() {
@@ -980,8 +791,7 @@ function mobiusResetView() {
   mobiusStripRoll = mobiusRollTarget = 0;
   mobiusStripPitch = MOBIUS_STRIP_ELEVATION;
   mobiusZoom = 1;
-  cam.y = mobiusMirrorY() / 2;
-  mobiusSyncFlipControl();
+  cam.y = mobiusSouthY() / 2;
   draw(); drawMini();
 }
 function mobiusZoomAt(f, sx, sy) {
@@ -991,7 +801,8 @@ function mobiusZoomAt(f, sx, sy) {
   const pos = sx !== undefined && scale > base && mobiusStripHit("main", sx, sy);
   let x = pending?.x ?? cam.x, y = pending?.y ?? cam.y;
   if (pos) {
-    const target = mobiusUnitMapPoint(pos, x, y, 0);
+    const round = 2 * mobiusLap(), at = S * SQ3 * (pos[0] + pos[1] / 2);
+    const target = {x:at + Math.round((x - at) / round) * round, y:S * 1.5 * pos[1]};
     // One trackpad tick should nudge the focus, never fly a whole tile.
     const fraction = 1 - base / scale;
     x += (target.x - x) * fraction;
@@ -1026,7 +837,6 @@ function mobiusRollPaint() {
 }
 function mobiusRollTo(target) {
   mobiusRollTarget = target;
-  mobiusSyncFlipControl();
   if (REDUCED_MOTION_QUERY.matches) {
     mobiusStripRoll = target; mobiusRollSpeed = 0;
     mobiusRollPaint();
@@ -1061,13 +871,14 @@ function mobiusRollTick(now) {
   } else {
     mobiusRollFrame = requestAnimationFrame(mobiusRollTick);
   }
-  mobiusSyncFlipControl();
   mobiusRollPaint();
 }
 // Flip: another half turn the same way round, from the side it is going to.
-// Pressed again it rolls on, back to the side it began on.
+// On the main map the camera goes to the other side with it. Pressed again it
+// rolls on, back to the side it began on.
 function mobiusFlip() {
   if (!MOBIUS_H) return false;
+  if (mobiusMainIsStrip()) takeCameraControl();
   mobiusRollTo(Math.round(mobiusRollTarget / Math.PI) * Math.PI + Math.PI);
   return true;
 }
@@ -1075,6 +886,7 @@ function mobiusFlipHold(held) {
   if (!MOBIUS_H) return;
   if (held) {
     if (REDUCED_MOTION_QUERY.matches) return;
+    if (mobiusMainIsStrip()) takeCameraControl();
     mobiusRollHeld = true;
     if (!mobiusRollFrame) { mobiusRollLast = null; mobiusRollFrame = requestAnimationFrame(mobiusRollTick); }
   } else if (mobiusRollHeld) {
@@ -1092,15 +904,6 @@ function mobiusSyncFlipControl() {
     button.hidden = !shown;
     button.disabled = !shown;
   }
-  if (!shown) return;
-  const other = !!mobiusStripFace();
-  if (button.getAttribute("aria-pressed") === String(other)) return;
-  button.setAttribute("aria-pressed", String(other));
-  const words = other
-    ? "Flip back — roll the Möbius strip over again, to the side it began on"
-    : "Flip — roll the Möbius strip inside out, to see its other side";
-  button.setAttribute("aria-label", `${words}; hold to keep it turning`);
-  button.title = `${words} · hold to keep it turning`;
 }
 (() => {
   const button = typeof document === "undefined" ? null : document.getElementById("mobiusflip");
@@ -1132,9 +935,13 @@ function mobiusSyncFlipControl() {
 
 function mobiusSwap() {
   if (!MOBIUS_H) return false;
+  if (mobiusMainIsStrip()) mobiusSettleCamera();
   MOBIUS_MAIN_STRIP = !MOBIUS_MAIN_STRIP;
   try { localStorage.setItem(MOBIUS_MAIN_STORAGE_KEY, MOBIUS_MAIN_STRIP ? "1" : "0"); } catch (_) {}
   takeCameraControl();
+  // Either map opens on the ground the other was looking at, the right way up.
+  mobiusRollStop();
+  mobiusStripRoll = mobiusRollTarget = 0;
   mobiusSettleCamera();
   if (!MOBIUS_MAIN_STRIP) cam.y = clampCameraY(cam.y);
   syncMapProjectionSwapControl();

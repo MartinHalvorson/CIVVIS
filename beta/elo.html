@@ -461,8 +461,12 @@
   .res-seg button[aria-pressed="true"] { background: linear-gradient(180deg, var(--action-hover) 0%, var(--action-bg) 100%); color: #fff; box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.14); }
   .res-seg button:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 
-  /* The graph: every listed agent's rating from fit to fit and every Firaxis
-     level day by day, on one Elo axis. The agents are the ones Civilization
+  /* The graph: every listed agent's rating from fit to fit over every
+     Firaxis level's day by day, each on a scale of its own over the same
+     days. Until 2026-12-24 they shared one axis, and HolyRoller's line stood
+     50 over Lv 8 Deity's under a sentence that said 14 below: a level is
+     placed by its games at our agents' ratings of the day, so the two are
+     not one scale. The agents are the ones Civilization
      VI can test, as in the table above (operator 2026-12-12: "we should only
      have testable strategies in the elo rankings"; `elo_page.agents`). */
   .elo-legend { display: flex; flex-wrap: wrap; gap: 0 6px; margin: 8px 0 2px; padding: 0; list-style: none; color: var(--text); font-size: 12.5px; }
@@ -479,6 +483,7 @@
   .elo-grid line { stroke: var(--border); stroke-width: 1; shape-rendering: crispEdges; }
   .elo-tick { fill: var(--muted); font: 11px var(--sans); font-variant-numeric: tabular-nums; }
   .elo-axis-title { fill: var(--faint); font: 11px var(--sans); }
+  .elo-half { fill: var(--text); font: 600 12px var(--sans); }
   .elo-line { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
   .elo-line.is-level { stroke-width: 1.5; }
   .elo-line[data-dim] { opacity: 0.15; }
@@ -662,7 +667,7 @@
 
       <section class="res-section" id="elo-over-time" data-elo-card hidden aria-labelledby="elo-over-time-title">
         <h2 class="rank-title" id="elo-over-time-title">Elo over time</h2>
-        <p class="rank-sub" id="elo-over-time-sub" title="Hover to preview or click any name to pin its line.">CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI.</p>
+        <p class="rank-sub" id="elo-over-time-sub" title="Hover to preview or click any name to pin its line.">Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI.</p>
         <p class="elo-say" id="elo-over-time-say" hidden></p>
         <p class="rank-sub" id="elo-over-time-floor" hidden></p>
         <div class="elo-controls">
@@ -814,7 +819,7 @@
       // nothing to draw says so here, in the open, where the chart would be:
       // the note under it is closed until it is pressed.
       document.getElementById("elo-over-time-sub").textContent = lines.length
-        ? "CIVVIS AI (solid) by self-play. The Firaxis AI (dashed) by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + ". Compare solid with solid, dashed with dashed; the table above has a scale of its own, Lv 4 Prince at 1000."
+        ? "Two scales, not to be compared: CIVVIS AI by self-play, and the Firaxis AI by 6P Continents games in Civilization VI" + (firaxis && firaxis.to ? ", the last on " + day(firaxis.to) : "") + ". The table above has its own."
         : "No fit or benchmark game to draw for " + BOARD_NAME[board] + " with the Diplomatic victory " + side + " yet.";
       // What the lines are read for: whether the best of ours has passed the
       // hardest of theirs. The gap between their lines does not say: a level
@@ -853,7 +858,7 @@
       if (rated.length && rated.every((l) => newest(l).bound === "lower")) {
         let since = Infinity;
         for (const p of rated[0].points.slice().reverse()) { if (p.bound !== "lower") break; since = p.t; }
-        bounds.push("↑ The solid lines are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 Prince, which sets the scale, won no table.");
+        bounds.push("↑ CIVVIS ratings are floors (“at least”) since " + day(new Date(since).toISOString()) + ": the simulator’s Lv 4 Prince, which sets the scale, won no table.");
       }
       const beaten = lines.filter((l) => !l.agent && newest(l).bound === "upper").map((l) => l.short);
       if (beaten.length) bounds.push("↓ " + beaten.join(" and ") + (beaten.length > 1 ? " are ceilings" : " is a ceiling") + " (“at most”): no win over us.");
@@ -927,43 +932,58 @@
       };
       const draw = () => {
         plot.textContent = "";
-        const loVal = Math.min(...all.map((p) => {
-          if (!showBands) return p.elo;
-          const [bLo] = bandSpan(p);
-          return Math.max(p.elo - 360, bLo);
-        }));
-        const hiVal = Math.max(...all.map((p) => {
-          if (!showBands) return p.elo;
-          const [, bHi] = bandSpan(p);
-          return Math.min(p.elo + 360, bHi);
-        }));
-        const lo = Math.floor((loVal - 40) / 100) * 100;
-        const hi = Math.ceil((hiVal + 40) / 100) * 100;
         const width = Math.max(240, plot.clientWidth);
         const narrow = width < 560;
-        const height = narrow ? 300 : 380;
         const named = (line) => narrow ? (line.short || line.name).replace(" AI Firaxis", "") : (line.short || line.name);
         // Room at the right for the longest name, at 7 px a letter.
-        const m = { top: 24, right: narrow ? Math.max(100, 18 + 7 * Math.max(...lines.map((line) => named(line).length))) : 150, bottom: 28, left: 44 };
-        const w = width - m.left - m.right, h = height - m.top - m.bottom;
+        const m = { top: 40, right: narrow ? Math.max(100, 18 + 7 * Math.max(...lines.map((line) => named(line).length))) : 150, bottom: 28, left: 44 };
+        const w = width - m.left - m.right;
+        // The halves, ours over theirs: each with its own scale of Elo, and
+        // the days between them. A half with no line is not drawn.
+        const halves = [
+          { lines: lines.filter((l) => l.agent), name: "CIVVIS AI, by self-play", tall: narrow ? 190 : 240, ours: true },
+          { lines: lines.filter((l) => !l.agent), name: narrow ? "Firaxis AI, in Civilization VI" : "Firaxis AI, by its games in Civilization VI", tall: narrow ? 170 : 200 },
+        ].filter((half) => half.lines.length);
+        let under = m.top;
+        for (const half of halves) {
+          const points = half.lines.flatMap((l) => l.points);
+          const loVal = Math.min(...points.map((p) => showBands ? Math.max(p.elo - 360, bandSpan(p)[0]) : p.elo));
+          const hiVal = Math.max(...points.map((p) => showBands ? Math.min(p.elo + 360, bandSpan(p)[1]) : p.elo));
+          const ends = (step) => [Math.floor((loVal - 40) / step) * step, Math.ceil((hiVal + 40) / step) * step];
+          const step = ends(100)[1] - ends(100)[0] > 1000 ? 200 : 100, [lo, hi] = ends(step);
+          half.top = under;
+          half.end = under + half.tall;
+          half.ticks = [];
+          for (let v = lo; v <= hi; v += step) half.ticks.push(v);
+          half.y = (v) => half.top + (hi - v) / (hi - lo) * half.tall;
+          // Inside the half, for a band wider than it.
+          half.held = (v) => Math.max(half.top, Math.min(half.end, half.y(v)));
+          under = half.end + 56;
+        }
+        const top = halves[0].top, end = halves[halves.length - 1].end, height = end + m.bottom;
         const x = (t) => m.left + (t1 === t0 ? w / 2 : (t - t0) / (t1 - t0) * w);
-        const y = (v) => m.top + (hi - v) / (hi - lo) * h;
         const root = svg("svg", { width, height, viewBox: "0 0 " + width + " " + height, role: "img", tabindex: "0",
-          "aria-label": "Elo over time of " + lines.map((l) => l.name).join(", ") + ". Use left and right arrow keys to inspect dates." });
+          "aria-label": "Elo over time, on two scales. " + halves.map((half) => half.name + ": " + half.lines.map((l) => l.name).join(", ") + ". ").join("") + "Use left and right arrow keys to inspect dates." });
         const grid = svg("g", { class: "elo-grid" });
-        const step = (hi - lo) > 1000 ? 200 : 100;
-        for (let v = lo; v <= hi; v += step) {
-          grid.append(svg("line", { x1: m.left, x2: m.left + w, y1: y(v), y2: y(v) }));
-          const label = svg("text", { class: "elo-tick", x: m.left - 6, y: y(v) + 4, "text-anchor": "end" });
-          label.textContent = v;
-          root.append(label);
+        for (const half of halves) {
+          for (const v of half.ticks) {
+            grid.append(svg("line", { x1: m.left, x2: m.left + w, y1: half.y(v), y2: half.y(v) }));
+            const label = svg("text", { class: "elo-tick", x: m.left - 6, y: half.y(v) + 4, "text-anchor": "end" });
+            label.textContent = v;
+            root.append(label);
+          }
+          // Over the numbers, clear of the topmost line.
+          const name = svg("text", { class: "elo-half", x: 0, y: half.top - 24 }), title = svg("text", { class: "elo-axis-title", x: m.left - 6, y: half.top - 9, "text-anchor": "end" });
+          name.textContent = half.name;
+          title.textContent = "Elo";
+          root.append(name, title);
         }
         root.prepend(grid);
         // A tick a day when the span is short, else a tick every few days.
         const dayMs = 86400000;
         const span = (t1 - t0) / dayMs;
         if (t1 === t0) {
-          const tick = svg("text", { class: "elo-tick", x: x(t0), y: m.top + h + 18, "text-anchor": "middle" });
+          const tick = svg("text", { class: "elo-tick", x: x(t0), y: end + 18, "text-anchor": "middle" });
           tick.textContent = day(new Date(t0).toISOString());
           root.append(tick);
         } else {
@@ -973,104 +993,102 @@
           for (let t = first; t <= latest; t += every * dayMs) {
             if (x(t) - last < 46) continue;
             last = x(t);
-            const tick = svg("text", { class: "elo-tick", x: x(t), y: m.top + h + 18, "text-anchor": "middle" });
+            const tick = svg("text", { class: "elo-tick", x: x(t), y: end + 18, "text-anchor": "middle" });
             tick.textContent = day(new Date(t).toISOString());
             root.append(tick);
           }
         }
-        // Over the numbers, clear of the topmost line.
-        const title = svg("text", { class: "elo-axis-title", x: m.left - 6, y: 9, "text-anchor": "end" });
-        title.textContent = "Elo";
-        root.append(title);
-        for (const fit of afresh) {
-          const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: m.top - 7, "text-anchor": "end" });
+        // A fit from new games only moves our lines alone.
+        for (const fit of halves[0].ours ? afresh : []) {
+          const mark = svg("text", { class: "elo-tick", x: x(fit.t) + 3, y: top - 7, "text-anchor": "end" });
           mark.textContent = narrow ? "new games only" : "rated from new games only";
-          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: m.top - 3, y2: m.top + h }), mark);
+          root.append(svg("line", { class: "elo-afresh", x1: x(fit.t), x2: x(fit.t), y1: top - 3, y2: halves[0].end }), mark);
         }
-        // Lines: an agent's as steps (a rating holds until the next fit),
-        // a level's point to point.
-        const ends = [];
-        for (const line of lines) {
-          let d = "";
-          line.band = null;
-          if (showBands && line.points.some((p) => Number(p.margin) > 0)) {
-            const topPts = [], botPts = [];
-            line.points.forEach((p, i) => {
-              const [bLo, bHi] = bandSpan(p);
-              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(bHi))), yLo = Math.max(m.top, Math.min(m.top + h, y(bLo)));
-              if (line.step && i > 0) {
-                const [pLo, pHi] = bandSpan(line.points[i - 1]);
-                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pHi))).toFixed(1));
-                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pLo))).toFixed(1));
+        for (const { lines: drawn, y, held, end: foot } of halves) {
+          // Lines: an agent's as steps (a rating holds until the next fit),
+          // a level's point to point.
+          const ends = [];
+          for (const line of drawn) {
+            let d = "";
+            line.band = null;
+            if (showBands && line.points.some((p) => Number(p.margin) > 0)) {
+              const topPts = [], botPts = [];
+              const both = (px, p) => {
+                const [bLo, bHi] = bandSpan(p);
+                topPts.push(px.toFixed(1) + "," + held(bHi).toFixed(1));
+                botPts.push(px.toFixed(1) + "," + held(bLo).toFixed(1));
+              };
+              line.points.forEach((p, i) => {
+                if (line.step && i > 0) both(x(p.t), line.points[i - 1]);
+                both(x(p.t), p);
+              });
+              if (line.step) both(x(t1), line.points[line.points.length - 1]);
+              if (topPts.length > 1) {
+                const band = svg("path", { class: "elo-band", d: "M" + topPts.join("L") + "L" + botPts.reverse().join("L") + "Z", fill: line.colour });
+                root.append(band);
+                line.band = band;
               }
-              topPts.push(px.toFixed(1) + "," + yHi.toFixed(1));
-              botPts.push(px.toFixed(1) + "," + yLo.toFixed(1));
+            }
+            line.points.forEach((p, i) => {
+              if (!i) d += "M" + x(p.t) + "," + y(p.elo);
+              else d += line.step ? "H" + x(p.t) + "V" + y(p.elo) : "L" + x(p.t) + "," + y(p.elo);
             });
-            if (line.step) {
-              const [lLo, lHi] = bandSpan(line.points[line.points.length - 1]);
-              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lHi))).toFixed(1));
-              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lLo))).toFixed(1));
+            const tail = line.points[line.points.length - 1];
+            if (line.step) d += "H" + x(t1);
+            const path = svg("path", { class: "elo-line" + (line.agent ? "" : " is-level"), d, stroke: line.colour });
+            if (line.dash) path.setAttribute("stroke-dasharray", line.dash);
+            root.append(path);
+            line.path = path;
+            line.floor = null;
+            if (line.step && tail.bound === "lower") {
+              const fx = x(t1) - 4, fy = y(tail.elo);
+              line.floor = svg("path", { class: "elo-floor", d: "M" + fx + "," + fy + "v-9m-3,3l3,-3l3,3", stroke: line.colour });
+              root.append(line.floor);
+            } else if (!line.step && tail.bound === "upper") {
+              line.floor = svg("path", { class: "elo-ceiling", d: "M" + (x(tail.t) - 4) + "," + y(tail.elo) + "v9m-3,-3l3,3l3,-3", stroke: line.colour });
+              root.append(line.floor);
             }
-            if (topPts.length > 1) {
-              const band = svg("path", { class: "elo-band", d: "M" + topPts.join("L") + "L" + botPts.reverse().join("L") + "Z", fill: line.colour });
-              root.append(band);
-              line.band = band;
+            if (line.points.length === 1 && !line.step) {
+              root.append(svg("circle", { cx: x(tail.t), cy: y(tail.elo), r: 4, fill: line.colour, class: "elo-dot" }));
             }
+            ends.push({ line, x: line.step ? x(t1) : x(tail.t), y: y(tail.elo), at: y(tail.elo) });
           }
-          line.points.forEach((p, i) => {
-            if (!i) d += "M" + x(p.t) + "," + y(p.elo);
-            else d += line.step ? "H" + x(p.t) + "V" + y(p.elo) : "L" + x(p.t) + "," + y(p.elo);
-          });
-          const tail = line.points[line.points.length - 1];
-          if (line.step) d += "H" + x(t1);
-          const path = svg("path", { class: "elo-line" + (line.agent ? "" : " is-level"), d, stroke: line.colour });
-          if (line.dash) path.setAttribute("stroke-dasharray", line.dash);
-          root.append(path);
-          line.path = path;
-          line.floor = null;
-          if (line.step && tail.bound === "lower") {
-            const fx = x(t1) - 4, fy = y(tail.elo);
-            line.floor = svg("path", { class: "elo-floor", d: "M" + fx + "," + fy + "v-9m-3,3l3,-3l3,3", stroke: line.colour });
-            root.append(line.floor);
-          } else if (!line.step && tail.bound === "upper") {
-            line.floor = svg("path", { class: "elo-ceiling", d: "M" + (x(tail.t) - 4) + "," + y(tail.elo) + "v9m-3,-3l3,3l3,-3", stroke: line.colour });
-            root.append(line.floor);
+          // Every line named at its end. Labels that would overlap are set
+          // apart and tied back to their line.
+          ends.sort((a, b) => a.y - b.y);
+          const gap = 12.5;
+          for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + gap);
+          const overflow = ends[ends.length - 1].y - foot;
+          if (overflow > 0) for (const e of ends) e.y -= overflow;
+          for (let i = ends.length - 2; i >= 0; i--) ends[i].y = Math.min(ends[i].y, ends[i + 1].y - gap);
+          const lx = m.left + w + 14;
+          for (const e of ends) {
+            if (Math.abs(e.y - e.at) > 1 || e.x < m.left + w) {
+              root.append(svg("line", { class: "elo-leader", x1: e.x + 2, y1: e.at, x2: lx - 3, y2: e.y }));
+            }
+            const label = svg("text", { class: "elo-label" + (e.line.agent ? "" : " is-level"), x: lx, y: e.y + 4 });
+            label.textContent = named(e.line);
+            root.append(label);
+            e.line.label = label;
           }
-          if (line.points.length === 1 && !line.step) {
-            root.append(svg("circle", { cx: x(tail.t), cy: y(tail.elo), r: 4, fill: line.colour, class: "elo-dot" }));
-          }
-          ends.push({ line, x: line.step ? x(t1) : x(tail.t), y: y(tail.elo), at: y(tail.elo) });
-        }
-        // Every line named at its end. Labels that would overlap are set
-        // apart and tied back to their line.
-        ends.sort((a, b) => a.y - b.y);
-        const gap = 12.5;
-        for (let i = 1; i < ends.length; i++) ends[i].y = Math.max(ends[i].y, ends[i - 1].y + gap);
-        const overflow = ends.length ? ends[ends.length - 1].y - (m.top + h) : 0;
-        if (overflow > 0) for (const e of ends) e.y -= overflow;
-        for (let i = ends.length - 2; i >= 0; i--) ends[i].y = Math.min(ends[i].y, ends[i + 1].y - gap);
-        const lx = m.left + w + 14;
-        for (const e of ends) {
-          if (Math.abs(e.y - e.at) > 1 || e.x < m.left + w) {
-            root.append(svg("line", { class: "elo-leader", x1: e.x + 2, y1: e.at, x2: lx - 3, y2: e.y }));
-          }
-          const label = svg("text", { class: "elo-label" + (e.line.agent ? "" : " is-level"), x: lx, y: e.y + 4 });
-          label.textContent = named(e.line);
-          root.append(label);
-          e.line.label = label;
         }
         // The hover layer: a crosshair and every line's value at that moment.
-        const cross = svg("line", { class: "elo-cross", y1: m.top, y2: m.top + h, visibility: "hidden" });
+        const cross = svg("line", { class: "elo-cross", y1: top, y2: end, visibility: "hidden" });
         root.append(cross);
-        const hit = svg("rect", { x: m.left, y: m.top, width: w, height: h, fill: "transparent" });
+        const hit = svg("rect", { x: m.left, y: top, width: w, height: end - top, fill: "transparent" });
         root.append(hit);
         let keyIdx = -1;
         const inspectAt = (t, px) => {
           cross.setAttribute("x1", px); cross.setAttribute("x2", px); cross.setAttribute("visibility", "visible");
           tip.textContent = "";
           tip.append(el("p", "", new Date(t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", timeZone: "UTC" }) + " UTC"));
-          const shown = lines.map((line) => ({ line, p: at(line, t) })).filter((s) => s.p).sort((a, b) => b.p.elo - a.p.elo);
-          for (const { line, p } of shown) {
+          // Half by half, as they are drawn: a list in one order would set
+          // one scale against the other.
+          const shown = halves.flatMap((half) => half.lines.map((line) => ({ line, half, p: at(line, t) })).filter((s) => s.p).sort((a, b) => b.p.elo - a.p.elo));
+          let over = null;
+          for (const { line, half, p } of shown) {
+            if (half !== over && halves.length > 1) tip.append(el("p", "", half.name));
+            over = half;
             const row = el("div");
             const key = el("span", "rank-swatch" + (!line.agent ? " is-dashed" : line.dash ? " is-dotted" : ""));
             key.style.borderTopColor = line.colour;
@@ -1082,7 +1100,7 @@
           const page = plot.getBoundingClientRect();
           const left = window.scrollX + page.left + px + 14;
           tip.style.left = Math.min(left, window.scrollX + document.documentElement.clientWidth - tip.offsetWidth - 8) + "px";
-          tip.style.top = window.scrollY + page.top + m.top + "px";
+          tip.style.top = window.scrollY + page.top + top + "px";
         };
         const hideTip = () => { tip.hidden = true; cross.setAttribute("visibility", "hidden"); keyIdx = -1; };
         const move = (event) => {
@@ -1137,7 +1155,7 @@
           + ". The step there is every change since those runs. ").join("")
         + "A Firaxis level\u2019s line is a point a day, each fitted over the benchmark games of the "
         + (firaxis ? firaxis.days : 30) + " days before it, drawn when they number at least three; the levels are rated from "
-        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day: a solid line over a dashed one is no win over it. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
+        + (firaxis ? count(firaxis.all_games) : "the") + " benchmark games in all, each read at our agent\u2019s self-play rating of its day. A fit that moves our ratings does not move theirs, so the two halves share no scale. A game against an AI mod is not one of them. Hover a name in the key to pick its line out.";
     };
     const drawn6p = SIDES.filter((side) => VIEWS_6P[side] && linesOf(VIEWS_6P[side]).length);
     const drawn4p = SIDES.filter((side) => VIEWS[side] && linesOf(VIEWS[side]).length);

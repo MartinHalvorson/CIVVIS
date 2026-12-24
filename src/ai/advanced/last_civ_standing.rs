@@ -15,6 +15,12 @@
 //! civilization 0 and 12 (161 turns on, on average), cities taken 20 and 66 a
 //! world, nuclear strikes 0 and 290. An earlier build with no soldiers sent
 //! into open cities ended 6 of the 12.
+//!
+//! A war can also end up with nobody to fight: a seat acts on what it has
+//! seen, and a city taken out of its sight stays in its memory under the old
+//! owner. Soldiers go and look for those. Played on for up to 800 turns, 60
+//! worlds of 60 now reach a last civilization, 55 of them within 300; before,
+//! one of 12 never did.
 
 use super::*;
 
