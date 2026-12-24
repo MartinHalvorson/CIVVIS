@@ -2563,7 +2563,7 @@ fn johannesburg_counts_improved_resources_and_not_the_one_under_the_city() {
     let (mut game, cities) = game_with_capitals(1, 89_011);
     let city = cities[0];
     let center = game.cities[&city].pos;
-    let owned: Vec<Pos> = game.cities[&city].owned_tiles.iter().copied().collect();
+    let owned: Vec<Pos> = game.cities[&city].owned_tiles.to_vec();
     for at in &owned {
         let tile = game.map.tiles.get_mut(at).unwrap();
         tile.resource = None;
