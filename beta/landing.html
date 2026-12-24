@@ -1586,7 +1586,8 @@
         const lent = small && muted && !!seen;
         if (seen && !lent) seen.unobserve(tile);
         const player = document.createElement("iframe");
-        player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start : "") + (start || muted ? "&enablejsapi=1" : "");
+        player.src = PLAYER + "/embed/" + id + "?autoplay=1&rel=0&playsinline=1&loop=1&playlist=" + id + (muted ? "&mute=1" : "") + (tool ? "&controls=0" : "") + (start ? "&start=" + start + "&enablejsapi=1" : "");
+        if (muted && !start && !small) player.src += "&enablejsapi=1";
         if (start) keepStart(player, Number(start));
         player.title = title;
         player.allow = "autoplay; encrypted-media; picture-in-picture; fullscreen";
