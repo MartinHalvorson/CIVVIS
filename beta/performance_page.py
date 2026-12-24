@@ -86,7 +86,9 @@ p99 times for games for self-play games."). It carries nine things:
   Online speed, 250 turns. The p10 is the time one game in ten beats, the p50
   the middle game, the p99 the time one game in a hundred runs past.
 - **game time batch by batch**: the same five percentiles for every batch, so
-  the chart shows the simulator getting faster build by build. It is drawn on
+  the chart shows the simulator getting faster build by build. The batches end
+  on 2026-11-21; `days` carries it on from the benchmark hours, one a day
+  (`daily_hours`, since 2026-12-23). It is drawn on
   Unreviewed Gen AI Charts since 2026-11-26, from this same record, as are the games
   by how long they took and the path's steps by kind.
 
@@ -116,16 +118,21 @@ is on /test once it is on main, and on the front page once it is promoted.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
+import os
 import pathlib
 import re
 import sys
 
 import control_times
+import elo_page
+import page_slot
+import self_play_hours
 import speedup_timeline
 
-SLOT = re.compile(r'(<script type="application/json" id="performance-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("performance-data")
 
 #: The snapshot of the self-play games' times, in the source tree.
 SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
@@ -133,6 +140,13 @@ SELF_PLAY = pathlib.Path("data/performance/self_play_times.json")
 #: The path through one game, reading by reading, in the source tree
 #: (`tools/path_steps.py --record`).
 PATH = pathlib.Path("data/performance/path_steps.json")
+
+#: Where a turn goes at the controls of Civilization VI, measured from the
+#: games' recordings (`tools/turn_split.py --record`).
+TURN = pathlib.Path("data/performance/turn_split.json")
+
+#: The parts of a turn the page has words for, in the file's order.
+TURN_PARTS = ["others", "orders", "deciding"]
 
 #: The headless benchmark's runs, in the source tree
 #: (`tools/headless_benchmark.py --record`), and the games-per-minute runs
@@ -168,6 +182,10 @@ WINDOWS = ["latest", "7", "all"]
 #: spans of seconds the fast games would share one column.
 SPANS_PER_TENFOLD = 20
 
+#: The same for the spans a benchmark hour counts its games in
+#: (`tools/self_play_hour.py` `SPANS_PER_TENFOLD`; a test holds them equal).
+HOUR_SPANS_PER_TENFOLD = 40
+
 #: A batch directory is named for the moment it began: `20261121T083532Z-db65`.
 BATCH = re.compile(r"(\d{4})(\d{2})(\d{2})T\d{6}Z-[0-9a-f]+")
 
@@ -187,9 +205,9 @@ def percentile(ordered: list[float], p: int) -> float:
     return ordered[min(len(ordered), rank) - 1]
 
 
-def span(secs: float) -> int:
+def span(secs: float, per_tenfold: int = SPANS_PER_TENFOLD) -> int:
     """The chart span a time falls in (see `SPANS_PER_TENFOLD`)."""
-    return math.floor(SPANS_PER_TENFOLD * math.log10(secs))
+    return math.floor(per_tenfold * math.log10(secs))
 
 
 def summary(games: list[tuple[float, int, str]]) -> dict:
@@ -336,18 +354,19 @@ def videos(listed: object) -> list[dict]:
 
 
 def path(source: pathlib.Path) -> dict | None:
-    """The path through one game, for the page: `readings`, oldest first,
-    and the newest reading's steps by kind. `None` when the revision has no
+    """The path through one game, for the page: `readings`, oldest build first,
+    and the newest build's steps by kind. `None` when the revision has no
     ledger, or one that cannot be read.
 
     A reading has the day it was `taken`, the `build` it was taken on (ten
-    characters of the commit), the `games` it is the mean of, their `turns`,
+    characters of the commit) and the day that was `built`, the `games` it is the mean of, their `turns`,
     the `steps` of the path and the `bytes` it takes written down, `kept`,
     the steps there would be with each unit's walk as one step, and `saved`,
     the steps that would save (`kept + saved` is `steps`). Where the reading
     has them it has the `instructions` the game took and the
     `replay_instructions` the same path took with no agent deciding, with
-    `replay_share`, the second over the first.
+    `replay_share`, the second over the first. `steps_error` and
+    `instructions_error` are the standard errors of those two means.
 
     `kinds` are the newest reading's steps by kind, most first, the
     `PATH_KINDS` most common by name and the rest as one row (`rest: true`,
@@ -358,12 +377,14 @@ def path(source: pathlib.Path) -> dict | None:
     try:
         book = json.loads((source / PATH).read_text(encoding="utf-8"))
         readings = []
-        for taken in sorted(book["readings"], key=lambda reading: reading["taken"]):
+        in_order = sorted(book["readings"], key=lambda reading: reading.get("built") or reading["taken"])
+        for taken in in_order:
             steps, saved = int(taken["steps"]), int(taken["hops"]) - int(taken["walks"])
             if steps <= 0 or saved < 0 or saved > steps:
                 raise ValueError("a reading whose steps do not add up")
             row = {
                 "taken": str(taken["taken"])[:10],
+                "built": str(taken.get("built") or taken["taken"])[:10],
                 "build": str(taken.get("build") or "")[:10],
                 "games": int(taken["games"]),
                 "turns": float(taken["turns"]),
@@ -378,10 +399,11 @@ def path(source: pathlib.Path) -> dict | None:
                     replay_instructions=int(taken["replay_instructions"]),
                     replay_share=round(taken["replay_instructions"] / taken["instructions"], 4),
                 )
+            row.update({key: int(taken[key]) for key in ("steps_error", "instructions_error") if taken.get(key)})
             readings.append(row)
         if not readings:
             return None
-        newest = sorted(book["readings"], key=lambda reading: reading["taken"])[-1]
+        newest = in_order[-1]
         counted = sorted(newest["kinds"].items(), key=lambda pair: -pair[1])
         kinds = []
         for kind, count in counted[:PATH_KINDS]:
@@ -426,6 +448,22 @@ def _latency(run: dict) -> dict:
     }
 
 
+#: The games `tools/headless_benchmark.py` times unless it is told otherwise.
+LATENCY_GAMES = 12
+
+
+def _newest(timed: list[dict]) -> dict:
+    """The newest of a game's latency runs that played every seed, or of any
+    of them where none did.
+
+    The run with the fastest single game stood here, and that game is a lucky
+    one: of the two runs of 2026-12-23 it kept the first for the standard game
+    (1.86 s, median 3.21) over a build whose median was 2.84 and whose
+    fastest was 2.14, beside duels of the second."""
+    full = [run for run in timed if len(run.get("games") or []) >= LATENCY_GAMES]
+    return max(full or timed, key=lambda run: str(run.get("taken") or ""))
+
+
 def _throughput(run: dict) -> dict:
     """An every-core run as the page shows it: `games_per_second` and
     `games_per_minute`, the `workers` and the cores of processor time they
@@ -446,6 +484,117 @@ def _throughput(run: dict) -> dict:
     }
 
 
+def _hour(source: pathlib.Path, runs: list[dict]) -> list[dict]:
+    """The self-play benchmark hour that finished the most games
+    (`self_play_hours.best`) on the machine these every-core `runs` were
+    played on, as one more of them: the tournament plays the standard game on
+    every core, and an hour of it is a longer count than the test's few
+    minutes. No run where the clone holds no hours of that machine."""
+    chips = {str((run.get("machine") or {}).get("chip") or "") for run in runs} - {""}
+    read = self_play_hours.best(speedup_timeline.benchmark_hours(source), chips.pop()) if len(chips) == 1 else None
+    return [{
+        "games_per_minute": round(read["games_an_hour"] / 60, 1),
+        "workers": read["workers"],
+        "conditions": {"workers_cpu_cores": read["cores"]},
+        "turns_per_second": round(read["turns"] * read["games_an_hour"] / 3600, 1) if read["turns"] else None,
+        "mean_turns": read["turns"],
+        "median_game_seconds": read["p"][1],
+        "taken": read["taken"],
+        "build": {"commit": read["build"]},
+        "machine": {"chip": read["machine"], "cores": read["machine_cores"]},
+    }] if read else []
+
+
+#: The machine the snapshot's batches were played on, by its chip: the hour
+#: that stands beside them is one of the same machine's.
+SELF_PLAY_CHIP = "Apple M5 Max"
+
+
+def newest_hour(source: pathlib.Path) -> dict | None:
+    """How long a self-play game takes now: the newest full benchmark hour
+    (`self_play_hours.played`) of the machine the batches were played on,
+    its games' p10, p50 and p90 by the wall clock, the middle game's own
+    processor seconds (`cpu`), and what they were played under. `None` where
+    the clone holds no such hour.
+
+    The batches are a snapshot of one host's files and stand until somebody
+    takes another: on 2026-12-22 the page still opened on a batch of
+    2026-11-21, 92.6 s to the middle game, the day an hour of 11,105 games
+    read 5.0."""
+    full = self_play_hours.played(speedup_timeline.benchmark_hours(source), SELF_PLAY_CHIP)
+    if not full:
+        return None
+    read = max(full, key=lambda hour: hour["taken"])
+    return {"taken": read["taken"][:10], "games": read["games"], "minutes": round(read["minutes"]), "p": read["p"],
+            "cpu": read["cpu_a_game"], "turns": read["turns"], "workers": read["workers"], "build": read["build"], "machine": read["machine"],
+            **({"spans": read["spans"], "per_tenfold": HOUR_SPANS_PER_TENFOLD} if read.get("spans") else {})}
+
+
+def daily_hours(source: pathlib.Path) -> list[dict]:
+    """The game times of the days after the snapshot's batches, oldest day
+    first: of each day's full hours on the batches' machine, the one whose
+    middle game is the middle of them (nearest rank), as it was read. Empty
+    where the clone holds no hours.
+
+    The chart of batches ended on 2026-11-21, at 92.6 s, for a month in which
+    the simulator became some eighteen times faster."""
+    held: dict[str, list[dict]] = {}
+    for read in self_play_hours.played(speedup_timeline.benchmark_hours(source), SELF_PLAY_CHIP):
+        held.setdefault(read["taken"][:10], []).append(read)
+    out = []
+    for _, reads in sorted(held.items()):
+        read = sorted(reads, key=lambda hour: (hour["p"][1], hour["taken"]))[(len(reads) - 1) // 2]
+        out.append({"taken": read["taken"][:16], "games": read["games"], "p": read["p"], "turns": read["turns"],
+                    "workers": read["workers"], "build": read["build"]})
+    return out
+
+
+def _behind(rows: list[dict], every_core: list[dict]) -> dict | None:
+    """How far the simulator has come since the latencies were timed: the
+    standard game's every-core record over the best of its runs up to that
+    day, with the day (`taken`) and the factor (`times`). `None` while the
+    latencies are as new as the record or nothing was won since."""
+    timed = [cell["taken"] for row in rows for cell in row["latency"].values() if cell]
+    record = next((row["throughput"] for row in rows if row["key"] == STANDARD), None)
+    if not timed or not record or record["taken"] <= max(timed):
+        return None
+    before = [float(run["games_per_minute"]) for run in every_core if str(run.get("taken") or "")[:10] <= max(timed)]
+    if not before or record["games_per_minute"] < 1.1 * max(before):
+        return None
+    return {"taken": max(timed), "times": speedup_timeline.times(record["games_per_minute"] / max(before))}
+
+
+def _then(rows: list[dict], every_core: list[dict]) -> None:
+    """Gives the standard game its run of the day the other games were
+    counted (`throughput_then`), where its record is newer than all of
+    theirs. That one is counted every six hours and they were counted once,
+    so the records alone set a new simulator's six players beside an old
+    one's duel. The run is its newest up to that day, not its best: the one
+    of the build they were counted on, or the nearest to it."""
+    record = next((row for row in rows if row["key"] == STANDARD and row["throughput"]), None)
+    others = [row["throughput"]["taken"] for row in rows if row["key"] != STANDARD and row["throughput"]]
+    if not record or not others or record["throughput"]["taken"] <= max(others):
+        return
+    before = [run for run in every_core if str(run.get("taken") or "")[:10] <= max(others)]
+    if before:
+        record["throughput_then"] = _throughput(max(before, key=lambda run: str(run["taken"])))
+
+
+def _first(cell: dict | None, timed: list[dict]) -> dict | None:
+    """The first of the latency runs the newest, `cell`, is one of, where it is
+    of an earlier day: its `median` game, its day and its machine, and how
+    many times as fast the newest's median game is (`times`) and a turn of
+    it (`a_turn`, empty where a run has no such clock). The two differ where
+    the games have grown shorter."""
+    runs = [_latency(run) for run in timed]
+    first = min(runs, key=lambda run: run["taken"], default=None)
+    if not cell or not first or first["taken"] >= cell["taken"] or not first["median"] > cell["median"] > 0:
+        return None
+    turn = first["ms_per_turn"] / cell["ms_per_turn"] if first["ms_per_turn"] and cell["ms_per_turn"] else 0
+    return {**{key: first[key] for key in ("median", "taken", "machine")}, "times": speedup_timeline.times(first["median"] / cell["median"]),
+            "a_turn": speedup_timeline.times(turn) if turn > 1 else ""}
+
+
 def headless(source: pathlib.Path) -> dict | None:
     """The headless benchmark, for the page (operator 2026-12-09: "we should
     visibly benchmark headless game fastest latency and highest
@@ -456,15 +605,23 @@ def headless(source: pathlib.Path) -> dict | None:
     `rows` are the ledger's games in its order, each with its `key`, `name`
     and `about`, its `latency` in each way of taking a turn (`sequential`,
     `simultaneous`; `None` where none was run) and its every-core
-    `throughput` (`None` likewise). A figure is its game's record among the
-    runs: the latency run whose fastest game took the fewest seconds, the
-    throughput run with the most games a second. The standard game's
+    `throughput` (`None` likewise). A latency is its game's newest full run
+    (`_newest`), so that the bars are of one build and of today's; a
+    throughput is its game's record, the run with the most games a second.
+    The standard game's
     every-core runs are the games-per-minute ledger's as well as this one's,
-    since that test is this figure on that game.
+    since that test is this figure on that game, and the best self-play
+    benchmark hour is one more (`_hour`).
 
-    `latency` is the fastest game of all, with the `key` and `name` of its
-    game and its `mode`, and `throughput` the most games a second of all,
-    with its game's."""
+    `throughput_then` is the standard game's own run of the day the others
+    were counted, where its record is newer than all of theirs (`_then`).
+
+    `latency` is the fastest game of every run, with the `key` and `name` of
+    its game and its `mode`, and `throughput` the most games a second of all,
+    with its game's. `behind` is how much faster the simulator has become
+    since the latencies were timed (`_behind`), where it has. `first` is the
+    standard game's first latency run, a seat at a time, where its newest is
+    of a later day (`_first`)."""
     try:
         book = json.loads((source / HEADLESS).read_text(encoding="utf-8"))
         runs = [run for run in book["runs"] if isinstance(run, dict)]
@@ -472,7 +629,7 @@ def headless(source: pathlib.Path) -> dict | None:
             every_core = json.loads((source / GAMES_PER_MINUTE).read_text(encoding="utf-8"))["runs"]
         except (OSError, ValueError, KeyError, TypeError):
             every_core = []
-        rows, quickest, most = [], None, None
+        rows, quickest, most, standard, first = [], None, None, [], None
         for setup in book["setups"]:
             key = setup["key"]
             row: dict = {"key": str(key), "name": str(setup["name"]), "about": str(setup.get("about") or ""),
@@ -481,13 +638,19 @@ def headless(source: pathlib.Path) -> dict | None:
                 timed = [run for run in runs if run.get("kind") == "latency" and run.get("setup") == key
                          and run.get("mode") == mode and float(run["fastest_seconds"]) > 0]
                 if timed:
-                    row["latency"][mode] = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
-                    if quickest is None or row["latency"][mode]["seconds"] < quickest["seconds"]:
-                        quickest = {"key": row["key"], "name": row["name"], "mode": mode, **row["latency"][mode]}
+                    row["latency"][mode] = _latency(_newest(timed))
+                    if key == STANDARD and mode == MODES[0]:
+                        first = _first(row["latency"][mode], timed)
+                    best = _latency(min(timed, key=lambda run: float(run["fastest_seconds"])))
+                    if quickest is None or best["seconds"] < quickest["seconds"]:
+                        quickest = {"key": row["key"], "name": row["name"], "mode": mode, **best}
             counted = [run for run in runs if run.get("kind") == "throughput" and run.get("setup") == key]
             if key == STANDARD:
                 counted += [run for run in every_core if isinstance(run, dict)]
+                counted += _hour(source, counted)
             counted = [run for run in counted if float(run.get("games_per_minute") or 0) > 0]
+            if key == STANDARD:
+                standard = counted
             if counted:
                 row["throughput"] = _throughput(max(counted, key=lambda run: float(run["games_per_minute"])))
                 if most is None or row["throughput"]["games_per_second"] > most["games_per_second"]:
@@ -495,7 +658,43 @@ def headless(source: pathlib.Path) -> dict | None:
             rows.append(row)
         if quickest is None and most is None:
             return None
-        return {"rows": rows, "latency": quickest, "throughput": most}
+        shown = {"rows": rows, "latency": quickest, "throughput": most}
+        _then(rows, standard)
+        behind = _behind(rows, standard)
+        if behind:
+            shown["behind"] = behind
+        if first:
+            shown["first"] = first
+        return shown
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return None
+
+
+def turn_split(source: pathlib.Path) -> dict | None:
+    """Where a turn goes, for the page: the days and the number of `games` it
+    is measured on, the mean seconds `a_turn` by `TURN_PARTS`, and the same
+    for each of the game's `stretches`, first turn to last, and against each of
+    the `rivals` over the first `rival_turns` turns: by name, `""` for
+    Civilization VI's own AI. `None` when the revision has no such reading, or
+    one that cannot be drawn."""
+    def seconds(row: dict) -> list[float]:
+        parts = [round(float(part), 3) for part in row["a_turn"]]
+        if len(parts) != len(TURN_PARTS) or min(parts) < 0 or not sum(parts) > 0:
+            raise ValueError("a turn whose parts are not seconds")
+        return parts
+
+    try:
+        taken = json.loads((source / TURN).read_text(encoding="utf-8"))
+        if taken["parts"] != TURN_PARTS:
+            raise ValueError("a reading of other parts")
+        stretches = [{"from": int(row["from"]), "to": int(row["to"]), "games": int(row["games"]), "a_turn": seconds(row)}
+                     for row in taken["stretches"]]
+        if not stretches:
+            return None
+        rivals = [{"name": elo_page.MODS[row["mod"]] if row["mod"] else "", "games": int(row["games"]), "levels": [min(row["levels"]), max(row["levels"])],
+                   "a_turn": seconds(row)} for row in taken.get("rivals", ()) if not row["mod"] or row["mod"] in elo_page.MODS]
+        return {"from": str(taken["from"]), "to": str(taken["to"]), "games": int(taken["games"]),
+                "a_turn": seconds(taken), "stretches": stretches, "rivals": rivals, "rival_turns": int(taken.get("rival_turns", 0))}
     except (OSError, ValueError, KeyError, TypeError, AttributeError):
         return None
 
@@ -526,6 +725,9 @@ def performance(source: pathlib.Path) -> dict | None:
     out["path"] = path(source)
     if out["path"] is None:
         print("performance_page: no path readings", file=sys.stderr)
+    out["turn"] = turn_split(source)
+    if out["turn"] is None:
+        print("performance_page: no reading of where a turn goes", file=sys.stderr)
     try:
         taken = json.loads((source / SELF_PLAY).read_text(encoding="utf-8"))
         windows = {key: taken["windows"][key] for key in WINDOWS if taken["windows"].get(key)}
@@ -537,20 +739,47 @@ def performance(source: pathlib.Path) -> dict | None:
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         print(f"performance_page: no self-play times ({error})", file=sys.stderr)
         out.update(windows={}, batches=[], taken="")
+    out["hour"] = newest_hour(source)
+    out["days"] = daily_hours(source)
     try:
         out["videos"] = videos(json.loads((source / VIDEOS).read_text(encoding="utf-8")).get("videos"))
     except (OSError, ValueError, AttributeError) as error:
         print(f"performance_page: no record videos ({error})", file=sys.stderr)
         out["videos"] = []
-    return out if out["windows"] or out["videos"] or out["speedup"] or out["control"] else None
+    return (
+        out
+        if out["windows"]
+        or out["hour"]
+        or out["videos"]
+        or out["speedup"]
+        or out["control"]
+        or out.get("headless")
+        or out.get("path")
+        else None
+    )
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+RANDOM_PERF_KEYS = ("batches", "days", "hour", "path", "spans_per_tenfold", "taken", "windows")
+#: And of where a turn goes (`turn_split`), what it draws: each rival's.
+RANDOM_TURN_KEYS = ("rivals", "rival_turns")
+
+
+def for_page(data: dict | None, page: str) -> dict | None:
+    """Trim the performance record to the keys `page` reads."""
+    if not isinstance(data, dict):
+        return data
+    if 'id="rnd-perf-steps"' in page and 'id="perf-line"' not in page:
+        kept = {k: data[k] for k in RANDOM_PERF_KEYS if k in data}
+        if data.get("turn"):
+            kept["turn"] = {k: data["turn"][k] for k in RANDOM_TURN_KEYS}
+        return kept
+    if "data.days" not in page:
+        return {k: value for k, value in data.items() if k != "days"}
+    return data
+
+
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:
@@ -565,13 +794,37 @@ def main(argv: list[str]) -> int:
     if len(argv) not in (2, 3):
         print(__doc__, file=sys.stderr)
         return 2
-    data = performance(pathlib.Path(argv[1]))
     if len(argv) == 2:
+        data = performance(pathlib.Path(argv[1]))
         json.dump(data, sys.stdout, ensure_ascii=False, indent=2)
         print()
         return 0
     page = pathlib.Path(argv[2])
-    filled = fill(page.read_text(encoding="utf-8"), data)
+    text = page.read_text(encoding="utf-8")
+    if not SLOT.search(text):
+        print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
+        return 0
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "performance_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = performance(pathlib.Path(argv[1]))
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = performance(pathlib.Path(argv[1]))
+    filled = fill(text, for_page(data, text))
     if filled is None:
         print(f"performance_page: {page} has no performance slot; left as it is", file=sys.stderr)
         return 0

@@ -1,34 +1,59 @@
 #!/usr/bin/env python3
-"""How many games were played: the home page's two counts for the week, and
-the General page's charts of them over time.
+"""How many games were played: Home's game-count rows and the General
+page's charts of them over time.
 
     general_page.py <source_tree>              print the record as JSON
     general_page.py <source_tree> <page.html>  write it into the page
 
-Operator, 2026-12-11: "top of home add: CIVVIS->Firaxis Civ 6 Testing games
-and the count (for the week) and to the right of that add CIVVIS self-play
-games count for the week. Add the live charts for these over time a new
-chart/General. but having these on the top of home is good for tracking."
+Six streams of games (four primary rows and two indented subrows on Home),
+in the order both Home and Charts/General show them:
 
-Two kinds of game, counted the way the site already counts each:
-
-- **firaxis**, the testing games: a CIVVIS AI agent inside Civilization VI
-  against the game's own AI. One line of `results.jsonl` on the `ledger`
-  branch is one run (`home_rankings.results`); a game reloaded from its
-  autosave is several runs and counts once, by its best run, and a game
-  whose every run is `unfinished` (a launch that never reached a board, or a
-  game a harness or a person stopped) is not a game. That is
-  `home_rankings.tournament_series`'s rule, asked here of every game on the
-  ledger and not only a tournament's. A game is counted at the moment its
-  best run was recorded (`utc`), which is when it ended.
-- **self_play**, CIVVIS against itself in the simulator: the games of the
-  self-play tournaments, one report each under `docs/gene_screens/`
-  (`self_play_page.reports`, `self_play_page.tournament`), the list the
-  Tournaments page shows. A tournament's games are counted at the moment it
-  ended: when it began plus the hours it played, where its report gives
-  both; when it began, where it gives only that; and otherwise the end of
-  the day in its file name, the day it was reported. A report with no day at
-  all is in the total and in no day (`undated`).
+- **self_play** ("CIVVIS self-play games"): CIVVIS against itself in the
+  simulator — the games of the self-play tournaments, one report each under
+  `docs/gene_screens/` (`self_play_page.reports`, `self_play_page.tournament`),
+  the list the Tournaments page shows. A tournament's games are counted at
+  the moment it ended: when it began plus the hours it played, where its
+  report gives both; when it began, where it gives only that; and otherwise
+  the end of the day in its file name, the day it was reported. A report
+  with no day at all is in the total and in no day (`undated`).
+- **firaxis_self_play** ("Firaxis self-play", beside CIVVIS self-play): what
+  self-play could do before CIVVIS. Civilization VI itself with Firaxis's own
+  AI in every seat and no CIVVIS agent in the game, such as six Firaxis AIs at
+  one table (`civvis_seats == 0`, `firaxis_seats >= 2` on
+  `hotseat_testing.jsonl`; `civ6_play.py --firaxis-self-play` plays one and
+  records it there). Operator, 2026-12-20: "Firaxis self-play should represent
+  the previous potential speed/ability of self-play games within firaxis. say
+  like 6 firaxis ais competing in a hotseat game or whatever". Until that day
+  the row counted the opposite table, CIVVIS on every seat
+  (`civ6_hotseat.py --self-play`), which is one more Hot Seat test and is
+  counted with them now.
+- **firaxis** ("Firaxis Single Player Benchmarking"): single-seat verification
+  games of a CIVVIS AI agent inside Civilization VI against the game's own AI.
+  One line of `results.jsonl` on the `ledger` branch is one run
+  (`home_rankings.results`); a game reloaded from its autosave is several
+  runs and counts once, by its best run, and a game whose every run is
+  `unfinished` is not a game. Multi-seat automated hotseat tables (whose
+  `civ` joins multiple seats with `+`, or whose key starts with
+  `civvis-t13-`) are counted under `hotseat_testing` instead so no game is
+  counted twice.
+- **hotseat_testing** ("Firaxis Hotseat Testing"): fully automated
+  unattended Civilization VI Hot Seat games testing combinations of CIVVIS AI,
+  Firaxis AI, and/or rival AI mods with no human playing: every table with a
+  CIVVIS seat, a table of nothing but CIVVIS seats included. Read from
+  `hotseat_testing.jsonl` on the `ledger` branch (every finished line that is
+  not a Firaxis self-play game, `tools/hotseat_testing_ledger.py`) combined
+  and deduplicated with multi-seat automated hotseat tables recorded on
+  `results.jsonl`.
+- **dev_playtesting** ("Dev Playtesting"): human playtesting games by `dev`
+  on `people.jsonl` on the `ledger` branch (`tools/people_elo.py`) where
+  `dev` played out at least the first 20 turns (`DEV_MIN_TURNS`), including
+  centaur games where `dev` passed the reins to an AI after turn 20
+  (`taken_over.turn >= 20`). Standing and centaur lines belonging to the
+  same game (linked by `taken_over.tag` or shared start timestamp `at`)
+  merge and count once.
+- **centaur_games** ("Centaur Games", subrow under Dev Playtesting): subset of
+  `dev_playtesting` games where `dev` played at least `DEV_MIN_TURNS` turns
+  and handed the game off to a CIVVIS AI (`closer` set) to finish.
 
 Both pages carry the same empty slot,
 `<script type="application/json" id="general-data">null</script>`, and
@@ -38,43 +63,88 @@ Both pages carry the same empty slot,
   window is counted back from it and not from the newest game, so a week in
   which nothing was played reads as none.
 - **span**: the days in "the week", `SPAN`.
-- **firaxis** and **self_play**, each `None` when it cannot be read, else:
+- **self_play**, **firaxis_self_play**, **firaxis**, **hotseat_testing**,
+  **dev_playtesting**, and **centaur_games**, each `None` when its source
+  cannot be read, else:
   - **week**: the games that ended in the `SPAN` days of 24 hours back from
-    `to`. The home page's figure.
+    `to`.
   - **prior**: the games of the `SPAN` days before those.
   - **total**: every game, and **undated** those of them with no day.
-  - **from**: the UTC day of the first game, and **daily**: the games that
-    ended on each UTC day from `from` to the day of `to`, a day with none
-    included, so the page adds up any stretch of days without reading a
-    calendar.
+  - **from**: the UTC day of the first game (or `None` when no dated games
+    exist), and **daily**: the games that ended on each UTC day from `from`
+    to the day of `to`, a day with none included.
+  - **videos**: count of videos posted to the CIVVIS YouTube channel
+    (`https://www.youtube.com/@civvis`) demonstrating that kind of game.
+  - **time**, on `self_play`, `firaxis` and `hotseat_testing` alone, and
+    only where it was measured: how long a game takes by the wall clock:
+    **p**, the p10, p50 and p90 in seconds, **games**, the games they are
+    read off, and **from** and **to**, the days those were played. The first
+    two are CIVVIS Performance's own (`times`): self-play's newest benchmark
+    hour, and the last week games were played against the Firaxis AI. A Hot
+    Seat test's is `hotseat_time`.
 
-`None` when neither kind can be read. A game recorded after `to` (a test's
-`to`, or a clock that ran ahead) is not counted.
+`None` when no kind can be read. A game recorded after `to` (a test's `to`,
+or a clock that ran ahead) is not counted.
 
-The ledger moves with every game and the reports with every published
-batch, so nothing here is committed: each lane shows the counts as of its
-build, and they are as live as the site's last publish. Like the other
-pages' scripts this runs inside the script that publishes the whole site,
-so what it cannot read costs the page that kind's figures, said on stderr,
-and never costs the site its publish.
+The ledger moves with every game and the reports with every published batch,
+so nothing here is committed: each lane shows the counts as of its build,
+and they are as live as the site's last publish. Like the other pages'
+scripts this runs inside the script that publishes the whole site, so what
+it cannot read costs the page that kind's figures, said on stderr, and never
+costs the site its publish.
 """
 
 from __future__ import annotations
 
 import datetime
+import functools
+import hashlib
 import json
+import os
 import pathlib
 import re
+import subprocess
 import sys
 
+import control_times
 import home_rankings
+import page_slot
+import performance_page
 import self_play_page
 
-SLOT = re.compile(r'(<script type="application/json" id="general-data">)(.*?)(</script>)', re.S)
+SLOT = page_slot.named("general-data")
 
-#: The days in "the week" (operator: "the count (for the week)"): seven days
-#: of 24 hours back from the moment the record is read.
+#: The days in "the week": seven days of 24 hours back from the moment the
+#: record is read.
 SPAN = 7
+
+#: When a table's run began, as its tag ends: `...-20261220T082128Z`.
+TAG_STAMP = re.compile(r"(\d{8}T\d{6})Z?$")
+#: How far that may be from the game's own start in a game played in one go.
+ONE_RUN = datetime.timedelta(minutes=5)
+#: The fewest Hot Seat tests a time is read off.
+TIMED_TABLES = 5
+
+#: Ledger branch refs for automated hotseat testing and people's games.
+HOTSEAT_TESTING_REF = "refs/remotes/origin/ledger:hotseat_testing.jsonl"
+PEOPLE_REF = "refs/remotes/origin/ledger:people.jsonl"
+
+#: Dev Playtesting counts `dev` games where `dev` played at least this many
+#: turns before stopping or handing off to an AI (centaur games).
+DEV_MIN_TURNS = 20
+DEV_PERSON = "dev"
+
+#: Count of videos posted to the CIVVIS YouTube channel
+#: (`https://www.youtube.com/@civvis`, audited 2026-12-13 across 88 uploads)
+#: for each game stream so visitors can watch how each mode runs.
+YOUTUBE_VIDEOS: dict[str, int] = {
+    "self_play": 14,          # Simulator Performance Demos playlist (PLPI7k77hCAR4)
+    "firaxis_self_play": 0,   # Civilization VI with Firaxis's own AI in every seat
+    "firaxis": 63,            # Lv 8 Deity Wins + Lv 1-7 Archive + Auto-Tourney series videos
+    "hotseat_testing": 0,     # Automated Firaxis Hotseat Testing
+    "dev_playtesting": 5,     # Playtest 2 (Parts 1-3), Playtest 3, Playtest 4
+    "centaur_games": 1,       # Playtest 2, Part 3 (CIVVIS AI closing out dev's game)
+}
 
 UTC = datetime.timezone.utc
 DAY = datetime.timedelta(days=1)
@@ -82,26 +152,325 @@ STAMP = "%Y-%m-%dT%H:%M:%SZ"
 
 
 def moment(stamp: object) -> datetime.datetime | None:
-    """A result line's `utc`, `2026-12-12T04:41:21Z`, as a moment."""
+    """A result line's `utc` / `ended` / `at`, `2026-12-12T04:41:21Z`, as a moment."""
     try:
         return datetime.datetime.strptime(str(stamp), STAMP).replace(tzinfo=UTC)
     except ValueError:
         return None
 
 
-def firaxis_games(rows: list[dict]) -> list[tuple[datetime.datetime | None, int]]:
-    """Every finished game on the ledger as `(when it ended, 1)`: a game
-    once, by its best run, and not at all when no run of it finished."""
+def _ledger_jsonl_cache_path(source: pathlib.Path, ref: str) -> pathlib.Path | None:
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    if not cache_dir:
+        return None
+    branch = ref.split(":", 1)[0]
+    rev = subprocess.run(
+        ["git", "-C", str(source), "rev-parse", "--verify", "--quiet", branch],
+        capture_output=True, text=True, check=False,
+    )
+    if rev.returncode != 0 or not rev.stdout.strip():
+        return None
+    h = hashlib.sha256(f"{source.resolve()}\0{ref}\0{rev.stdout.strip()}".encode("utf-8")).hexdigest()[:16]
+    return pathlib.Path(cache_dir) / f"ledger_jsonl_{h}.json"
+
+
+def ledger_jsonl(source: pathlib.Path, ref: str) -> list[dict] | None:
+    """Read a JSONL file from a git ref on `source`, or `None` when absent or
+    unreadable."""
+    cache_path = _ledger_jsonl_cache_path(source, ref)
+    if cache_path and cache_path.is_file():
+        try:
+            cached = json.loads(cache_path.read_text(encoding="utf-8"))
+            if cached is None or isinstance(cached, list):
+                return cached
+        except (OSError, ValueError):
+            pass
+    try:
+        shown = subprocess.run(
+            ["git", "-C", str(source), "show", ref], capture_output=True, check=False
+        )
+    except OSError:
+        return None
+    if shown.returncode != 0:
+        if cache_path:
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text("null", encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+        return None
+    rows: list[dict] = []
+    for line in shown.stdout.decode("utf-8", "replace").splitlines():
+        if not line.strip():
+            continue
+        try:
+            parsed = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(parsed, dict):
+            rows.append(parsed)
+    if cache_path:
+        try:
+            cache_path.parent.mkdir(parents=True, exist_ok=True)
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(rows, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return rows
+
+
+def is_hotseat_testing_result(key: str, ending: dict) -> bool:
+    """Whether a finished `results.jsonl` game is a multi-seat automated
+    hotseat table rather than a single-seat Firaxis Benchmarking run."""
+    civ = str(ending.get("civ") or "")
+    return "+" in civ or key.startswith("civvis-t13-")
+
+
+def _finished_result_games(rows: list[dict]) -> list[tuple[str, dict]]:
+    """Every finished game in `results.jsonl`, once by its best run."""
     runs: dict[str, list[dict]] = {}
     for row in rows:
         key = home_rankings.game_key(row) if isinstance(row, dict) else None
         if key and row.get("outcome") in home_rankings.OUTCOMES:
             runs.setdefault(key, []).append(row)
-    games = []
+    finished: list[tuple[str, dict]] = []
     for key in sorted(runs):
         ending = min(runs[key], key=lambda row: home_rankings.OUTCOMES.index(row["outcome"]))
         if ending["outcome"] != "unfinished":
-            games.append((moment(ending.get("utc")), 1))
+            finished.append((key, ending))
+    return finished
+
+
+def firaxis_games(rows: list[dict]) -> list[tuple[datetime.datetime | None, int]]:
+    """Every finished single-seat Firaxis Benchmarking game on `results.jsonl`
+    as `(when it ended, 1)`: a game once, by its best run, excluding
+    multi-seat automated hotseat tables counted under `hotseat_testing`."""
+    return [
+        (moment(ending.get("utc")), 1)
+        for key, ending in _finished_result_games(rows)
+        if not is_hotseat_testing_result(key, ending)
+    ]
+
+
+def _seats(value: object) -> int | None:
+    """A row's count of seats, or `None` when it is not a count (a flag is
+    not one, though Python reads `False` as 0)."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
+def _is_firaxis_self_play_row(row: dict) -> bool:
+    """Whether a `hotseat_testing.jsonl` row is a Firaxis self-play game:
+    Civilization VI itself with Firaxis's own AI in every seat (no CIVVIS seat,
+    at least two of Firaxis's and no rival AI mod playing them, as
+    `civ6_play.py --firaxis-self-play` records one). A table of nothing but
+    CIVVIS seats (`civ6_hotseat.py --self-play`) is not one, and neither is a
+    table an AI mod plays: each is a Hot Seat test."""
+    firaxis_seats = _seats(row.get("firaxis_seats"))
+    return (
+        _seats(row.get("civvis_seats")) == 0
+        and firaxis_seats is not None
+        and firaxis_seats >= 2
+        and not row.get("rival_mods")
+    )
+
+
+def _valid_hotseat_rows(hotseat_rows: list[dict] | None, *, self_play_only: bool) -> list[tuple[str, str, datetime.datetime | None]]:
+    """Filtered, deduplicated `(tag, started, ended)` entries from `hotseat_testing.jsonl`."""
+    seen_tags: set[str] = set()
+    seen_starts: set[str] = set()
+    out: list[tuple[str, str, datetime.datetime | None]] = []
+    for row in hotseat_rows or ():
+        if not isinstance(row, dict):
+            continue
+        if row.get("person") or row.get("person_seat") is not None or row.get("setup_fault"):
+            continue
+        result_kind = row.get("result_kind")
+        if result_kind is not None and result_kind not in ("victory", "defeat", "time"):
+            continue
+        if _is_firaxis_self_play_row(row) != self_play_only:
+            continue
+        tag = str(row.get("tag") or "").strip()
+        started = str(row.get("at") or "").strip()
+        if (tag and tag in seen_tags) or (started and started in seen_starts):
+            continue
+        if tag:
+            seen_tags.add(tag)
+        if started:
+            seen_starts.add(started)
+        out.append((tag, started, moment(row.get("ended")) or moment(row.get("at"))))
+    return out
+
+
+def hotseat_time(hotseat_rows: list[dict] | None) -> dict | None:
+    """How long a Hot Seat test takes from its start to its ending, or `None`
+    with fewer than `TIMED_TABLES` to read it off. Home had "15–45 min" by
+    hand until 2026-12-22, when the twelve played in one go had taken 2 to
+    4.8 hours.
+
+    A game picked up again after a stop keeps the start it had and takes the
+    tag of the run that finished it (`tools/hotseat_testing_ledger.py`), so
+    the hours it stood still are in its span: the longest is 35 hours. Such a
+    game is left out, and so is one whose tag does not say when it began."""
+    timed = []
+    for tag, started, ended in _valid_hotseat_rows(hotseat_rows, self_play_only=False):
+        stamp, began = TAG_STAMP.search(tag), moment(started)
+        if not stamp or not began or not ended:
+            continue
+        try:
+            run = datetime.datetime.strptime(stamp[1], "%Y%m%dT%H%M%S").replace(tzinfo=UTC)
+        except ValueError:
+            continue
+        if abs(run - began) <= ONE_RUN and ended > began:
+            timed.append(((ended - began).total_seconds(), ended))
+    if len(timed) < TIMED_TABLES:
+        return None
+    took, days = sorted(secs for secs, _ in timed), sorted(ended.date().isoformat() for _, ended in timed)
+    return {"p": [performance_page.percentile(took, p) for p in (10, 50, 90)], "games": len(timed),
+            "from": days[0], "to": days[-1]}
+
+
+def firaxis_self_play_games(
+    hotseat_rows: list[dict] | None = None,
+) -> list[tuple[datetime.datetime | None, int]]:
+    """Every finished game of Civilization VI itself with Firaxis's own AI in
+    every seat (`Firaxis self-play`, played by
+    `civ6_play.py --firaxis-self-play`)."""
+    return [(ended_at, 1) for _, _, ended_at in _valid_hotseat_rows(hotseat_rows, self_play_only=True)]
+
+
+def _base_hotseat_tag(tag: str) -> str:
+    """Strip `-contN` continuation suffixes so resumed runs deduplicate."""
+    return re.sub(r"-cont\d+$", "", tag)
+
+
+def hotseat_testing_games(
+    rows: list[dict] | None,
+    hotseat_rows: list[dict] | None = None,
+) -> list[tuple[datetime.datetime | None, int]]:
+    """Every finished automated hotseat testing game (`Firaxis Hotseat
+    Testing`), combining the `hotseat_testing.jsonl` rows that are not Firaxis
+    self-play games with multi-seat automated hotseat tables on
+    `results.jsonl`, deduplicated by tag (ignoring `-contN` suffixes) and start
+    time."""
+    valid = _valid_hotseat_rows(hotseat_rows, self_play_only=False)
+    seen_tags = {_base_hotseat_tag(tag) for tag, _, _ in valid if tag}
+    games: list[tuple[datetime.datetime | None, int]] = [(ended_at, 1) for _, _, ended_at in valid]
+    for key, ending in _finished_result_games(rows or []):
+        if not is_hotseat_testing_result(key, ending):
+            continue
+        base = _base_hotseat_tag(key)
+        if base in seen_tags:
+            continue
+        seen_tags.add(base)
+        games.append((moment(ending.get("utc")), 1))
+    return games
+
+
+def _dev_turns(row: dict) -> int:
+    """How many turns `dev` played in one `people.jsonl` line: the handover
+    turn on a centaur line (`closer` set), else the line's `turn`."""
+    if row.get("closer"):
+        taken = row.get("taken_over") if isinstance(row.get("taken_over"), dict) else {}
+        val = taken.get("turn")
+    else:
+        val = row.get("turn")
+    if isinstance(val, (int, float)) and not isinstance(val, bool):
+        return int(val)
+    return 0
+
+
+def _dev_game_groups(people_rows: list[dict]) -> list[list[dict]]:
+    """Group `people.jsonl` lines belonging to the same `dev` game via
+    `taken_over.tag`, shared `tag`, or shared start timestamp `at`."""
+    items = [
+        row for row in people_rows
+        if isinstance(row, dict) and str(row.get("person") or "").strip().lower() == DEV_PERSON
+    ]
+    if not items:
+        return []
+    parent = list(range(len(items)))
+
+    def find(i: int) -> int:
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+
+    def union(a: int, b: int) -> None:
+        ra, rb = find(a), find(b)
+        if ra != rb:
+            parent[max(ra, rb)] = min(ra, rb)
+
+    by_tag: dict[str, int] = {}
+    by_at: dict[str, int] = {}
+    for i, row in enumerate(items):
+        tag = str(row.get("tag") or "").strip()
+        if tag:
+            if tag in by_tag:
+                union(i, by_tag[tag])
+            else:
+                by_tag[tag] = i
+        started = str(row.get("at") or "").strip()
+        if started:
+            if started in by_at:
+                union(i, by_at[started])
+            else:
+                by_at[started] = i
+    for i, row in enumerate(items):
+        taken = row.get("taken_over") if isinstance(row.get("taken_over"), dict) else {}
+        source_tag = str(taken.get("tag") or "").strip()
+        if source_tag and source_tag in by_tag:
+            union(i, by_tag[source_tag])
+
+    groups: dict[int, list[dict]] = {}
+    for i, row in enumerate(items):
+        groups.setdefault(find(i), []).append(row)
+    return [groups[root] for root in sorted(groups)]
+
+
+def dev_playtesting_games(
+    people_rows: list[dict],
+    *,
+    min_turns: int = DEV_MIN_TURNS,
+) -> list[tuple[datetime.datetime | None, int]]:
+    """Every distinct `dev` game on `people.jsonl` where `dev` played at least
+    `min_turns` turns (including centaur games where `dev` handed off to an AI
+    at or after `min_turns`). Standing and centaur lines for the same game
+    merge via `taken_over.tag`, shared `tag`, or shared start timestamp `at`."""
+    games: list[tuple[datetime.datetime | None, int]] = []
+    for group in _dev_game_groups(people_rows):
+        if max(_dev_turns(row) for row in group) < min_turns:
+            continue
+        whens = [
+            at for at in (moment(row.get("ended")) or moment(row.get("at")) for row in group)
+            if at is not None
+        ]
+        games.append((max(whens) if whens else None, 1))
+    return games
+
+
+def centaur_games(
+    people_rows: list[dict],
+    *,
+    min_turns: int = DEV_MIN_TURNS,
+) -> list[tuple[datetime.datetime | None, int]]:
+    """Every distinct `dev` centaur game on `people.jsonl`: a game where `dev`
+    played at least `min_turns` turns and handed it off to a CIVVIS AI
+    (`closer` set) to close out."""
+    games: list[tuple[datetime.datetime | None, int]] = []
+    for group in _dev_game_groups(people_rows):
+        if not any(str(row.get("closer") or "").strip() for row in group):
+            continue
+        if max(_dev_turns(row) for row in group) < min_turns:
+            continue
+        whens = [
+            at for at in (moment(row.get("ended")) or moment(row.get("at")) for row in group)
+            if at is not None
+        ]
+        games.append((max(whens) if whens else None, 1))
     return games
 
 
@@ -134,15 +503,22 @@ def self_play_games(found: list[tuple[str, dict]], to: datetime.datetime) -> lis
     return games
 
 
-def kind(games: list[tuple[datetime.datetime | None, int]], to: datetime.datetime) -> dict | None:
+def kind(
+    games: list[tuple[datetime.datetime | None, int]],
+    to: datetime.datetime,
+    *,
+    keep_empty: bool = False,
+) -> dict | None:
     """One kind's part of the record (`week`, `prior`, `total`, `undated`,
     `from`, `daily`) for its games, each `(when it ended, how many)`, as of
-    `to`. `None` without a game."""
+    `to`. `None` without a game unless `keep_empty` is true."""
     today = to.date()
     dated = [(at, count) for at, count in games if at is not None and at <= to]
     undated = sum(count for at, count in games if at is None)
     if not dated and not undated:
-        return None
+        if not keep_empty:
+            return None
+        return {"week": 0, "prior": 0, "total": 0, "undated": 0, "from": None, "daily": []}
     week = to - SPAN * DAY
     prior = week - SPAN * DAY
     out = {
@@ -162,52 +538,125 @@ def kind(games: list[tuple[datetime.datetime | None, int]], to: datetime.datetim
     return out
 
 
-def record(rows: list[dict] | None, found: list[tuple[str, dict]] | None, to: datetime.datetime) -> dict | None:
-    """The pages' record as of `to`, for the ledger's result lines (`rows`)
-    and the self-play reports (`found`); either may be `None` or empty, and
-    its kind is then `None`. `None` when both are."""
+def record(
+    rows: list[dict] | None,
+    found: list[tuple[str, dict]] | None,
+    to: datetime.datetime,
+    hotseat_rows: list[dict] | None = None,
+    people_rows: list[dict] | None = None,
+) -> dict | None:
+    """The pages' record as of `to`, for the ledger's result lines (`rows`),
+    the self-play reports (`found`), the automated hotseat testing ledger
+    (`hotseat_rows`), and the people's ledger (`people_rows`). Any unreadable
+    source is `None`. Returns `None` when no kind has a record."""
     to = to.astimezone(UTC).replace(microsecond=0)
-    firaxis = kind(firaxis_games(rows), to) if rows else None
     self_play = kind(self_play_games(found, to), to) if found else None
-    if firaxis is None and self_play is None:
+    firaxis = kind(firaxis_games(rows), to) if rows else None
+    has_hotseat_source = hotseat_rows is not None or bool(rows)
+    firaxis_self_play = (
+        kind(firaxis_self_play_games(hotseat_rows), to, keep_empty=True)
+        if has_hotseat_source else None
+    )
+    hotseat_testing = (
+        kind(hotseat_testing_games(rows, hotseat_rows), to, keep_empty=True)
+        if has_hotseat_source else None
+    )
+    dev_playtesting = (
+        kind(dev_playtesting_games(people_rows), to, keep_empty=True)
+        if people_rows is not None else None
+    )
+    centaur = (
+        kind(centaur_games(people_rows), to, keep_empty=True)
+        if people_rows is not None else None
+    )
+    parts = {
+        "self_play": self_play,
+        "firaxis_self_play": firaxis_self_play,
+        "firaxis": firaxis,
+        "hotseat_testing": hotseat_testing,
+        "dev_playtesting": dev_playtesting,
+        "centaur_games": centaur,
+    }
+    if all(part is None for part in parts.values()):
         return None
-    return {"to": to.strftime(STAMP), "span": SPAN, "firaxis": firaxis, "self_play": self_play}
+    for key, part in parts.items():
+        if part is not None:
+            part["videos"] = YOUTUBE_VIDEOS[key]
+    return {"to": to.strftime(STAMP), "span": SPAN, **parts}
+
+
+def times(source: pathlib.Path) -> dict[str, dict]:
+    """How long a game of each kind takes, where the clone holds a measure of
+    it: CIVVIS Performance's own readings, so the two pages cannot differ.
+    Home had them by hand until 2026-12-22, "<1s–1 min" and "4–20 min", when
+    the benchmark read 3.8 to 6.4 s and 10 to 31 min."""
+    out = {}
+    hour = performance_page.newest_hour(source)
+    if hour:
+        out["self_play"] = {"p": hour["p"], "games": hour["games"], "from": hour["taken"], "to": hour["taken"]}
+    week = (control_times.control(source) or {}).get("week")
+    if week:
+        out["firaxis"] = {key: week[key] for key in ("p", "games", "from", "to")}
+    return out
 
 
 def general(source: pathlib.Path, to: datetime.datetime | None = None) -> dict | None:
     """The record for a source tree as of `to` (now, when not given). A
-    kind that cannot be read is `None` in it."""
+    kind whose source cannot be read is `None` in it."""
     to = to or datetime.datetime.now(UTC)
-    rows = found = None
+    rows = found = hotseat_rows = people_rows = None
     try:
         rows = home_rankings.results(source)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
-        print(f"general_page: the ledger's results could not be read ({error!r}); no testing games", file=sys.stderr)
+        print(f"general_page: the ledger's results could not be read ({error!r}); no Firaxis Single Player Benchmarking", file=sys.stderr)
     try:
         found = self_play_page.reports(source)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the self-play reports could not be read ({error!r}); no self-play games", file=sys.stderr)
     try:
-        return record(rows, found, to)
+        hotseat_rows = ledger_jsonl(source, HOTSEAT_TESTING_REF)
+    except Exception as error:  # noqa: BLE001 - see the module's last paragraph
+        print(f"general_page: the hotseat testing ledger could not be read ({error!r})", file=sys.stderr)
+    try:
+        people_rows = ledger_jsonl(source, PEOPLE_REF)
+    except Exception as error:  # noqa: BLE001 - see the module's last paragraph
+        print(f"general_page: the people ledger could not be read ({error!r}); no Dev Playtesting", file=sys.stderr)
+    try:
+        data = record(rows, found, to, hotseat_rows=hotseat_rows, people_rows=people_rows)
     except Exception as error:  # noqa: BLE001 - see the module's last paragraph
         print(f"general_page: the games could not be counted ({error!r}); no record", file=sys.stderr)
         return None
+    try:
+        measured = {**times(source), "hotseat_testing": hotseat_time(hotseat_rows)} if data else {}
+        for key, took in measured.items():
+            if data[key] and took:
+                data[key]["time"] = took
+    except Exception as error:  # noqa: BLE001 - see the module's last paragraph
+        print(f"general_page: the games' times could not be read ({error!r}); Home keeps the ones it is written with", file=sys.stderr)
+    return data
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so nothing in the record can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def said(data: dict) -> str:
     """The record in a line, for the publish log."""
     parts = []
-    for key, name in (("firaxis", "testing games"), ("self_play", "self-play games")):
+    labels = (
+        ("self_play", "CIVVIS self-play games"),
+        ("firaxis_self_play", "Firaxis self-play"),
+        ("firaxis", "Firaxis Single Player Benchmarking"),
+        ("hotseat_testing", "Firaxis Hotseat Testing"),
+        ("dev_playtesting", "Dev Playtesting"),
+        ("centaur_games", "Centaur Games"),
+    )
+    for key, name in labels:
         part = data.get(key)
-        parts.append(f"{part['week']} {name} in the last {data['span']} days ({part['total']} in all)" if part else f"no {name}")
+        parts.append(
+            f"{part['total']} {name} ({part['week']} in the last {data['span']} days)"
+            if part else f"no {name}"
+        )
     return ", ".join(parts)
 
 
@@ -227,7 +676,26 @@ def main(argv: list[str]) -> int:
     if not SLOT.search(text):
         print(f"general_page: {page} has no games slot; left as it is", file=sys.stderr)
         return 0
-    data = general(source)
+    cache_dir = os.environ.get("CIVVIS_FILL_CACHE")
+    data = None
+    if cache_dir:
+        cache_path = pathlib.Path(cache_dir) / "general_page.json"
+        if cache_path.is_file():
+            try:
+                data = json.loads(cache_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                pass
+        if data is None:
+            data = general(source)
+            try:
+                cache_path.parent.mkdir(parents=True, exist_ok=True)
+                tmp = cache_path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+                tmp.replace(cache_path)
+            except OSError:
+                pass
+    else:
+        data = general(source)
     page.write_text(fill(text, data), encoding="utf-8")
     if data is None:
         print(f"general_page: no games to write into {page}", file=sys.stderr)

@@ -18,6 +18,7 @@
 //! Domination exclusions lift. The war plan is not touched.
 use super::science_victory_drive::{ScienceStanding, SCIENCE_DRIVE_TECH_SLACK};
 use super::{AdvancedAi, VictoryTarget};
+use crate::game::Game;
 
 impl AdvancedAi {
     /// Whether a Domination seat's answer may open on this reading: the gene
@@ -38,6 +39,13 @@ impl AdvancedAi {
             || (self.victory_target == Some(VictoryTarget::Domination)
                 && !(self.domination_joins_the_race
                     && self.science_drive.is_some_and(|drive| drive.answering)))
+    }
+
+    /// Whether space-race production is unavailable on this board: either the
+    /// Science victory is disabled in the lobby or this seat's target excludes
+    /// the space race.
+    pub(super) fn space_race_unavailable(&self, g: &Game) -> bool {
+        !g.victory_conditions.science || self.space_race_excluded()
     }
 }
 

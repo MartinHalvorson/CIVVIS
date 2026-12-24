@@ -23,7 +23,6 @@ fn fixture(pop: i32, turn: u32, desired: usize) -> (Game, AdvancedAi, Journal, u
         threatened_city: None,
         desired_cities: desired,
         assessed_turn: turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::new();
     let journal = Journal::recording();

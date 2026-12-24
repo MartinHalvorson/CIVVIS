@@ -63,7 +63,6 @@ fn board() -> (Game, u32, u32, u32, StrategicPlan) {
         threatened_city: None,
         desired_cities: 8,
         assessed_turn: g.turn,
-        rush: false,
     };
     (g, capital, far, rival, plan)
 }

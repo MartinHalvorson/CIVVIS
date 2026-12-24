@@ -56,7 +56,6 @@ fn an_unconnected_luxury_names_its_tech_and_the_research_step_takes_it() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
     game.players[0].research = None;
     ai.advanced_research(&mut game, 0, &plan);
@@ -73,76 +72,6 @@ fn an_unconnected_luxury_names_its_tech_and_the_research_step_takes_it() {
     );
     ai.disable_connect_the_luxury();
     assert!(!ai.connect_the_luxury);
-}
-
-/// `boosted-bargain-first`: Mining with its Eureka in hand, a turn or two
-/// from done for a pop-12 capital, is researched ahead of the Diplomacy
-/// beeline; without the boost, or off, the beeline's own step stands.
-#[test]
-fn a_boosted_tech_two_turns_from_done_is_researched_first() {
-    let (mut game, city, _) = empire_with_a_capital(71_120);
-    game.cities.get_mut(&city).expect("capital").pop = 24;
-    game.players[0]
-        .techs
-        .retain(|tech| tech != &crate::name!("mining"));
-    game.players[0].research = None;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut ai = AdvancedAi::new();
-    assert!(!ai.boosted_bargain_first, "the gene ships off");
-    assert!(!ai.boosted_bargain_first_2, "v2 ships off too");
-    assert!(
-        !AdvancedAi::legacy().boosted_bargain_first
-            && !AdvancedAi::legacy().boosted_bargain_first_2
-    );
-    game.players[0].boosted_techs.insert(crate::name!("mining"));
-    let available = BasicAi::era_window_techs(&game, 0);
-    assert_eq!(
-        ai.boosted_bargain_tech(&game, 0, &available),
-        None,
-        "off, nothing"
-    );
-    ai.enable_boosted_bargain_first();
-    assert!(ai.boosted_bargain_first);
-    assert!(!ai.boosted_bargain_first_2);
-    let science: f64 = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| game.city_yields(cid).science)
-        .sum();
-    let remaining = game.tech_cost("mining") * 0.6;
-    assert!(
-        remaining <= science.max(1.0) * BOOSTED_BARGAIN_TURNS,
-        "fixture: boosted Mining ({remaining:.1}) is within two turns of {science:.1} science"
-    );
-    assert_eq!(
-        ai.boosted_bargain_tech(&game, 0, &available),
-        Some("mining"),
-        "the boosted bargain is Mining"
-    );
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research.as_deref(),
-        Some("mining"),
-        "the research step takes the bargain ahead of the beeline"
-    );
-    game.players[0]
-        .boosted_techs
-        .remove(&crate::name!("mining"));
-    assert_eq!(
-        ai.boosted_bargain_tech(&game, 0, &available),
-        None,
-        "without the Eureka there is no bargain"
-    );
-    ai.disable_boosted_bargain_first();
-    assert!(!ai.boosted_bargain_first);
 }
 
 /// Version one reads price alone and interrupts Seasteads for boosted Mining.
@@ -164,14 +93,7 @@ fn boosted_bargain_v2_does_not_interrupt_a_forced_lane_goal() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
-
-    let mut v1_game = game.clone();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_boosted_bargain_first();
-    v1.advanced_research(&mut v1_game, 0, &plan);
-    assert_eq!(v1_game.players[0].research.as_deref(), Some("mining"));
 
     let mut v2 = AdvancedAi::new();
     v2.enable_boosted_bargain_first_2();
@@ -203,7 +125,6 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
         threatened_city: None,
         desired_cities: 2,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     let mut ordinary_game = game.clone();
@@ -233,261 +154,6 @@ fn boosted_bargain_v2_breaks_only_a_close_unforced_fallback() {
         Some("animal_husbandry"),
         "the one-turn close-value Eureka breaks the fallback tie"
     );
-}
-
-/// `boosted-bargain-first-3` ships off in both constructors and, off, the
-/// mechanism returns nothing on a board where it would otherwise fire.
-#[test]
-fn boosted_bargain_v3_ships_off_and_is_inert_off() {
-    assert!(!AdvancedAi::new().boosted_bargain_first_3);
-    assert!(!AdvancedAi::legacy().boosted_bargain_first_3);
-    let (mut game, city, _) = empire_with_a_capital(71_123);
-    game.at_war.clear();
-    game.cities.get_mut(&city).expect("capital").pop = 60;
-    game.players[0]
-        .techs
-        .retain(|tech| tech != &crate::name!("mining"));
-    game.players[0].boosted_techs.insert(crate::name!("mining"));
-    game.players[0].research = None;
-    game.turn = game.max_turns / 2;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let available = BasicAi::era_window_techs(&game, 0);
-    let off = AdvancedAi::new();
-    assert_eq!(
-        off.boosted_bargain_tech_3(&game, 0, &plan, &available, None, None),
-        None
-    );
-    let mut plain_game = game.clone();
-    AdvancedAi::new().advanced_research(&mut plain_game, 0, &plan);
-    let mut v3_off = AdvancedAi::new();
-    v3_off.enable_boosted_bargain_first_3();
-    v3_off.disable_boosted_bargain_first_3();
-    v3_off.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research, plain_game.players[0].research,
-        "enabled then disabled, the pick is the plain pick"
-    );
-}
-
-/// On a peaceful board with boosted Mining one turn from done, v1 interrupts
-/// the Diplomacy beeline (its pace), v2 refuses (its discipline), and v3
-/// interrupts too: one turn buys a whole technology.
-#[test]
-fn boosted_bargain_v3_takes_the_one_turn_bargain_v1_takes_and_v2_refuses() {
-    let (mut game, city, _) = empire_with_a_capital(71_124);
-    game.at_war.clear();
-    game.cities.get_mut(&city).expect("capital").pop = 60;
-    game.players[0]
-        .techs
-        .retain(|tech| tech != &crate::name!("mining"));
-    game.players[0].boosted_techs.insert(crate::name!("mining"));
-    game.players[0].research = None;
-    game.turn = game.max_turns / 2;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let science: f64 = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| game.city_yields(cid).science)
-        .sum();
-    let remaining =
-        game.tech_cost("mining") * (1.0 - AdvancedAi::boost_frac(&game, "mining", true));
-    assert!(
-        remaining <= science,
-        "fixture: boosted Mining ({remaining:.0}) finishes within one turn of {science:.0} science"
-    );
-
-    let mut v1_game = game.clone();
-    let mut v1 = AdvancedAi::new();
-    v1.enable_boosted_bargain_first();
-    v1.advanced_research(&mut v1_game, 0, &plan);
-    assert_eq!(v1_game.players[0].research.as_deref(), Some("mining"));
-
-    let mut v2_game = game.clone();
-    let mut v2 = AdvancedAi::new();
-    v2.enable_boosted_bargain_first_2();
-    v2.advanced_research(&mut v2_game, 0, &plan);
-    assert_ne!(v2_game.players[0].research.as_deref(), Some("mining"));
-
-    let mut v3 = AdvancedAi::new();
-    v3.enable_boosted_bargain_first_3();
-    assert!(v3.boosted_bargain_first_3 && !v3.boosted_bargain_first && !v3.boosted_bargain_first_2);
-    v3.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research.as_deref(),
-        Some("mining"),
-        "v3 interrupts the beeline for a one-turn Eureka"
-    );
-}
-
-/// The v3 vetoes, each on the board of the test above: a major at war, a war
-/// plan's stand-in (a threatened city), a Recovery plan, a lane target legal
-/// within three turns, and a bargain two turns from done. Each returns the
-/// lane's own step; lifting the veto returns the bargain.
-#[test]
-fn boosted_bargain_v3_refuses_under_pressure_or_when_the_lane_is_landing() {
-    let (mut game, city, _) = empire_with_a_capital(71_125);
-    game.at_war.clear();
-    game.cities.get_mut(&city).expect("capital").pop = 60;
-    game.players[0]
-        .techs
-        .retain(|tech| tech != &crate::name!("mining"));
-    game.players[0].boosted_techs.insert(crate::name!("mining"));
-    game.players[0].research = None;
-    game.turn = game.max_turns / 2;
-    let peaceful = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 2,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let available = BasicAi::era_window_techs(&game, 0);
-    let mut v3 = AdvancedAi::new();
-    v3.enable_boosted_bargain_first_3();
-    let mining = Some(crate::name!("mining"));
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&game, 0, &peaceful, &available, Some("seasteads"), None),
-        mining,
-        "fixture: the bargain stands on the peaceful board"
-    );
-
-    // A war with a living major.
-    let mut war_game = game.clone();
-    war_game.at_war.insert((0, 1));
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&war_game, 0, &peaceful, &available, None, None),
-        None
-    );
-    war_game.players[0].research = None;
-    v3.advanced_research(&mut war_game, 0, &peaceful);
-    assert_ne!(war_game.players[0].research.as_deref(), Some("mining"));
-
-    // A defence posture: a threatened city.
-    let threatened = StrategicPlan {
-        threatened_city: Some(city),
-        ..peaceful
-    };
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&game, 0, &threatened, &available, None, None),
-        None
-    );
-
-    // A Recovery plan.
-    let recovery = StrategicPlan {
-        strategy: GrandStrategy::Recovery,
-        ..peaceful
-    };
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&game, 0, &recovery, &available, None, None),
-        None
-    );
-
-    // The lane target is legal and within three turns of done: the beeline
-    // lands its node instead. Any cheap available node stands in for it.
-    let near = available
-        .iter()
-        .find(|tech| tech.as_str() != "mining")
-        .expect("another available node");
-    let science: f64 = game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| game.city_yields(cid).science)
-        .sum();
-    assert!(v3.beeline_step_cost(&game, 0, near.as_str(), true) <= science * 3.0);
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&game, 0, &peaceful, &available, Some(near.as_str()), None),
-        None
-    );
-
-    // Two turns from done is v1's bargain, not v3's.
-    let mut slow_game = game.clone();
-    slow_game.cities.get_mut(&city).expect("capital").pop = 24;
-    let slow_science: f64 = slow_game
-        .player_city_ids(0)
-        .into_iter()
-        .map(|cid| slow_game.city_yields(cid).science)
-        .sum();
-    let remaining =
-        slow_game.tech_cost("mining") * (1.0 - AdvancedAi::boost_frac(&slow_game, "mining", true));
-    assert!(
-        remaining > slow_science && remaining <= slow_science * 2.0,
-        "fixture: {remaining:.0} against {slow_science:.0} science is a two-turn bargain"
-    );
-    assert_eq!(
-        v3.boosted_bargain_tech_3(&slow_game, 0, &peaceful, &available, None, None),
-        None
-    );
-    let mut v1 = AdvancedAi::new();
-    v1.enable_boosted_bargain_first();
-    assert_eq!(
-        v1.boosted_bargain_tech(&slow_game, 0, &available),
-        Some("mining")
-    );
-}
-
-#[test]
-fn timed_war_research_follows_prerequisites_and_credits_progress() {
-    let (mut game, _, objective) = timed_war_fixture(940_005);
-    game.players[0].techs.clear();
-    let goal = crate::name!("military_tactics");
-    let full = AdvancedAi::war_remaining_research_cost(&game, 0, goal);
-    let current = game.rules.tech_ancestors[goal.as_str()]
-        .iter()
-        .next()
-        .cloned()
-        .expect("the goal has a prerequisite path");
-    game.players[0].research = Some(current.clone());
-    game.players[0].research_progress = 7.0;
-    assert_eq!(
-        AdvancedAi::war_remaining_research_cost(&game, 0, goal),
-        full - 7.0
-    );
-
-    game.players[0].research = None;
-    game.players[0].research_progress = 0.0;
-    let mut ai = AdvancedAi::new();
-    ai.war_plan = Some(timed_plan(
-        &game,
-        objective,
-        goal,
-        crate::name!("pikeman"),
-        None,
-        None,
-        WarPhase::Research,
-    ));
-    let strategic = StrategicPlan {
-        strategy: GrandStrategy::Conquest,
-        target_player: Some(1),
-        target_city: Some(objective),
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.advanced_research(&mut game, 0, &strategic);
-    let selected = game.players[0]
-        .research
-        .as_deref()
-        .expect("the attack appointment selects a research step");
-    assert!(ai.tech_leads_to(&game, selected, goal.as_str()));
 }
 
 /// The defect this repairs, reproduced from the live board that showed it.
@@ -589,7 +255,6 @@ fn nuclear_program_beelines_only_for_a_reachable_goal_and_stops_at_its_arsenal()
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: game.turn,
-        rush: false,
     };
     let goal = ai
         .nuclear_war_goal(&game, 0, GrandStrategy::Conquest, Some(1))
@@ -749,7 +414,6 @@ fn science_lane_keeps_its_beeline_for_a_barbarian_that_cannot_strike_this_turn()
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let ai = AdvancedAi::new();
     ai.advanced_research(&mut game, 0, &plan);
@@ -803,7 +467,6 @@ fn adaptive_science_readiness_commits_to_the_rocketry_path() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
     assert_eq!(game.players[0].research.as_deref(), Some("rocketry"));
@@ -863,7 +526,6 @@ fn mature_diplomatic_plan_prepares_one_science_backup() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     assert!(ai.diplomatic_science_backup(&game, 0, &plan));
@@ -891,7 +553,6 @@ fn adaptive_research_routes_to_the_live_victory_plan() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 1,
-        rush: false,
     };
     let ai = AdvancedAi::new();
 
@@ -1003,7 +664,6 @@ fn research_keeps_a_three_era_window_before_a_later_beeline() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: 1,
-        rush: false,
     };
 
     let mut basic = setup();
@@ -1107,7 +767,6 @@ fn targeted_science_takes_an_unlocked_milestone_outside_the_backlog_window() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
 
@@ -1153,7 +812,6 @@ fn coastal_science_takes_one_era_gated_harbor_tech_package() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
     let selected = game.players[0]
@@ -1185,7 +843,6 @@ fn wide_live_opening_unlocks_a_real_government_before_the_science_beeline() {
         threatened_city: None,
         desired_cities: PRODUCTION_CITY_TARGET_FLOOR,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut live = AdvancedAi::targeting(VictoryTarget::Science);
     live.enable_wide_map_capacity();
@@ -1215,7 +872,6 @@ fn ordinary_religious_plan_routes_research_to_astrology() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
 
     AdvancedAi::new().advanced_research(&mut game, 0, &plan);
@@ -1241,7 +897,6 @@ fn enter_the_prophet_race_2_waits_for_a_feasible_commitment() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut v2 = AdvancedAi::targeting(VictoryTarget::Diplomacy);
 
@@ -1290,6 +945,42 @@ fn enter_the_prophet_race_2_waits_for_a_feasible_commitment() {
     );
 }
 
+/// With every victory open the wonder claim brings the Prophet race with it:
+/// only a founder may build the Mahabodhi Temple.
+#[test]
+fn a_diplomat_races_for_a_prophet_where_diplomacy_settles_the_game() {
+    let mut game = Game::new_full(4, 34, 20, 76_108, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    game.apply(0, &Action::FoundCity { unit: settler }).unwrap();
+    let capital = game.player_city_ids(0)[0];
+    let anchor = game.cities[&capital].pos;
+    found_nearby_test_city(&mut game, 0, anchor);
+    let diplomacy = Some(VictoryTarget::Diplomacy);
+
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Diplomacy);
+    assert!(!ai.prophet_race_enterable_for(&game, 0, diplomacy));
+    ai.enable_diplo_seat_wonder_claim();
+    assert!(!ai.enter_the_prophet_race_2, "the rule needs no other gene");
+    assert!(ai.prophet_race_enterable_for(&game, 0, diplomacy));
+    for other in [
+        None,
+        Some(VictoryTarget::Science),
+        Some(VictoryTarget::Culture),
+    ] {
+        assert!(!ai.prophet_race_enabled_for(&game, other), "{other:?}");
+    }
+
+    let mut closed = game.clone();
+    closed.victory_conditions.diplomatic = false;
+    assert!(!ai.prophet_race_enabled_for(&closed, diplomacy));
+    let duel = Game::new_full(2, 34, 20, 76_108, 120, 0, false);
+    assert!(!ai.prophet_race_enabled_for(&duel, diplomacy));
+}
+
 #[test]
 fn conquest_and_score_do_not_start_a_defensive_prophet_race_when_religious_victory_is_off() {
     let mut game = Game::new_full(4, 34, 20, 76_108, 120, 0, false);
@@ -1327,93 +1018,6 @@ fn conquest_and_score_do_not_start_a_defensive_prophet_race_when_religious_victo
 }
 
 #[test]
-fn skip_the_prophet_race_2_leaves_only_a_last_call_race() {
-    let mut game = Game::new_full(6, 74, 46, 76_107, 250, 0, false);
-    let mut cities = Vec::new();
-    for pid in 0..6 {
-        cities.push(found_test_city(&mut game, pid));
-    }
-    game.current = 0;
-    for tech in ["animal_husbandry", "mining"] {
-        game.players[0].techs.insert(Name::new(tech));
-    }
-
-    let open_slots = game.max_religions();
-    assert!(open_slots < cities.len());
-    for (rival, city) in cities.iter().copied().enumerate().skip(1).take(open_slots) {
-        install_ai_test_district(&mut game, city, "holy_site");
-        let rate = game
-            .great_person_points_per_turn(rival)
-            .get("prophet")
-            .copied()
-            .expect("an active Holy Site earns Prophet points");
-        let cost = game.gp_cost(rival, "prophet");
-        game.players[rival].gpp.insert(
-            "prophet".to_string(),
-            cost - rate * (PROPHET_RACE_LAST_CALL_TURNS - 1.0),
-        );
-    }
-
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Diplomacy,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 3,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    let mut v2 = AdvancedAi::targeting(VictoryTarget::Diplomacy);
-    v2.enable_enter_the_prophet_race_2();
-    v2.enable_skip_the_prophet_race_2();
-    assert!(v2.skip_the_prophet_race_2);
-    assert!(v2.skip_prophet_race_2_for(&game, 0, Some(VictoryTarget::Diplomacy)));
-    assert!(!v2.prophet_race_enterable_for(&game, 0, Some(VictoryTarget::Diplomacy)));
-    assert!(
-        !v2.skip_prophet_race_2_for(&game, 0, Some(VictoryTarget::Religion)),
-        "an explicit Religion lane keeps its Prophet race"
-    );
-
-    v2.advanced_research(&mut game, 0, &plan);
-    assert_ne!(
-        game.players[0].research.as_deref(),
-        Some("astrology"),
-        "the last-call gate blocks the race's research entry fee too"
-    );
-    v2.take_turn_inner(&mut game, 0);
-    assert!(
-        v2.base.skip_prophet_race,
-        "the late call also closes the Holy Site reservation"
-    );
-    assert!(
-        !v2.base.enter_prophet_race,
-        "the bridge does not reopen the race after v2 withdrew"
-    );
-    assert!(
-        !v2.base.pursue_religion,
-        "the prize gate follows the same last-call decision"
-    );
-
-    // One unfilled slot leaves the non-committed seat a genuine race, so v2
-    // does not repeat the unconditional withdrawal version 1 made.
-    let last_rival = open_slots;
-    game.players[last_rival]
-        .gpp
-        .insert("prophet".to_string(), 0.0);
-    assert!(!v2.skip_prophet_race_2_for(&game, 0, Some(VictoryTarget::Diplomacy)));
-    // `enter-the-prophet-race-2` admits the race only from two cities with a
-    // placeable Holy Site; give the seat its second city and the race is on.
-    let anchor = game.cities[&cities[0]].pos;
-    found_nearby_test_city(&mut game, 0, anchor);
-    assert!(
-        v2.religious_opening_viable(&game, 0),
-        "two cities and a placeable Holy Site admit the seat"
-    );
-    assert!(!v2.skip_prophet_race_2_for(&game, 0, Some(VictoryTarget::Diplomacy)));
-    assert!(v2.prophet_race_enterable_for(&game, 0, Some(VictoryTarget::Diplomacy)));
-}
-
-#[test]
 fn an_explicit_science_seat_stays_out_of_the_prophet_race() {
     let mut game = Game::new_full(4, 30, 18, 76_106, 120, 0, false);
     let settler = game
@@ -1429,7 +1033,6 @@ fn an_explicit_science_seat_stays_out_of_the_prophet_race() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     game.players[0].research = None;
     game.players[0].techs.clear();
@@ -1440,7 +1043,7 @@ fn an_explicit_science_seat_stays_out_of_the_prophet_race() {
     let mut treated = AdvancedAi::targeting(VictoryTarget::Science);
     treated.enable_enter_the_prophet_race_2();
 
-    assert!(!treated.prophet_race_enabled_for(Some(VictoryTarget::Science)));
+    assert!(!treated.prophet_race_enabled_for(&game, Some(VictoryTarget::Science)));
     treated.advanced_research(&mut game, 0, &plan);
     assert_ne!(
         game.players[0].research.as_deref(),
@@ -1531,7 +1134,6 @@ fn advanced_research_protects_a_science_lane_from_a_nearby_barbarian_quality_gap
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     ai.advanced_research(&mut game, 0, &plan);
 
@@ -1561,83 +1163,6 @@ fn a_religious_basil_commits_to_conquest_and_divine_right() {
     assert!(
         ai.civic_leads_to(&game, civic, "divine_right"),
         "{civic} should be on the direct Divine Right beeline"
-    );
-}
-
-/// The beeline is the point of the appointment: while it runs, research is
-/// forced onto the cheapest legal step toward Advanced Flight instead of the
-/// argmax the lane would otherwise take.
-#[test]
-fn the_beeline_forces_research_along_the_chain() {
-    let (mut game, _, _) = air_surge_fixture(941_104);
-    // This unit test isolates the air-surge chain itself. The ordinary
-    // controller now clears an older era before it opens the next one, so set
-    // up the same mature research position rather than letting an unrelated
-    // Ancient branch preempt Flight.
-    let flight_era = game.rules.techs[&crate::name!("flight")].era;
-    let completed_eras: Vec<Name> = game
-        .rules
-        .techs
-        .iter()
-        .filter(|(_, spec)| spec.era < flight_era)
-        .map(|(tech, _)| *tech)
-        .collect();
-    game.players[0].techs.extend(completed_eras);
-    let mut ai = air_surge_ai();
-    ai.maintain_air_surge(&game, 0);
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH)
-    );
-
-    game.players[0].research = None;
-    let plan = StrategicPlan {
-        strategy: GrandStrategy::Science,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 4,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].research.as_deref(),
-        Some("flight"),
-        "the first step of `flight -> radio -> advanced_flight` is the only \
-         available one"
-    );
-
-    // The goal retires the moment the breakthrough lands, so the appointment
-    // never holds the research slot past its own purpose.
-    air_surge_arm(&mut game);
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_research_goal(&game, 0).is_none());
-}
-
-#[test]
-fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
-    let (mut game, _, _) = air_surge_fixture(941_154);
-    game.at_war.insert((0, 1));
-    game.at_war.insert((1, 0));
-    let home = game.cities[&game.player_city_ids(0)[0]].pos;
-    for _ in 0..2 {
-        game.spawn_test_unit("artillery", 0, home);
-    }
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
-    ai.enable_air_surge_2();
-    ai.maintain_air_surge(&game, 0);
-    assert!(ai.air_surge_active());
-    assert!(
-        ai.wartime_modernization_tech(&game, 0).is_some(),
-        "a second land upgrade must actually compete for research"
-    );
-    game.players[0].techs.insert(crate::name!("composites"));
-    assert!(ai.wartime_modernization_tech(&game, 0).is_some());
-    assert_eq!(
-        ai.air_surge_research_goal(&game, 0),
-        Some(air_surge::AIR_SURGE_GOAL_TECH),
-        "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
     );
 }
 
@@ -1681,78 +1206,6 @@ fn a_rival_at_the_end_of_the_chain_reads_no_science_threat_at_all() {
     assert!(
         progress >= 40,
         "the whole chain is worth the whole ramp ({progress})"
-    );
-}
-
-/// The ladder supplies the goal the civic chooser is missing, and stops as
-/// soon as any tier-2 gate is owned. See `AdvancedAi::government_ladder`.
-#[test]
-fn the_government_ladder_aims_at_the_tier_two_civic_its_lane_would_adopt() {
-    let (mut game, _capital, _home) = empire_with_a_capital(71_401);
-    let mut ai = AdvancedAi::new();
-    ai.enable_government_ladder();
-
-    // Rung one is not owned yet, so the ladder has nothing to climb and the
-    // shipped `first_government` arm keeps the field to itself.
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Expansion),
-        None,
-        "before Political Philosophy the ladder stands down"
-    );
-
-    game.players[0]
-        .civics
-        .insert(crate::name!("political_philosophy"));
-
-    // Every lane but Conquest and Religion takes the government
-    // `strategic_government` ranks first among the three: Merchant Republic.
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Expansion),
-        Some("exploration"),
-        "the economic lanes climb toward Merchant Republic"
-    );
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Science),
-        Some("exploration"),
-        "so does Science"
-    );
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Conquest),
-        Some("divine_right"),
-        "Conquest climbs toward Monarchy, which its own priority list prefers"
-    );
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Religion),
-        Some("reformed_church"),
-        "Religion climbs toward Theocracy"
-    );
-
-    // A lateral move between two six-slot governments is not worth a second
-    // 340-to-440-cost detour, so one tier-2 gate closes the ladder.
-    game.players[0].civics.insert(crate::name!("divine_right"));
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Science),
-        None,
-        "a tier-2 gate already owned ends the climb"
-    );
-
-    // And the climb does not start in the back half of the game, where a
-    // policy slot has almost nothing left to pay back.
-    game.players[0].civics.remove(&crate::name!("divine_right"));
-    game.turn = game.max_turns / 2 + 1;
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Science),
-        None,
-        "past the halfway turn the detour is the cost the shipped ratio avoids"
-    );
-
-    // Off, it is an exact no-op.
-    game.turn = 1;
-    ai.disable_government_ladder();
-    assert_eq!(
-        ai.government_ladder_goal(&game, 0, GrandStrategy::Science),
-        None,
-        "the gene is the whole behaviour"
     );
 }
 
@@ -1870,7 +1323,6 @@ fn wartime_modernization_routes_science_through_missing_prerequisites() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: g.turn,
-        rush: false,
     };
     g.players[0].research = None;
     ai.advanced_research(&mut g, 0, &plan);
@@ -1909,91 +1361,6 @@ fn wartime_modernization_ignores_single_stragglers_and_city_state_wars() {
 }
 
 #[test]
-fn culture_unlocks_bands_before_the_late_government_ladder() {
-    let (mut game, _, _) = empire_with_a_capital(79_174);
-    game.at_war.clear();
-    game.turn = 174;
-    game.max_turns = 250;
-    let withheld = [
-        "cold_war",
-        "professional_sports",
-        "cultural_heritage",
-        "space_race",
-        "environmentalism",
-        "social_media",
-        "corporate_libertarianism",
-        "digital_democracy",
-        "synthetic_technocracy",
-    ];
-    game.players[0].civics = game
-        .rules
-        .civics
-        .keys()
-        .copied()
-        .filter(|c| !withheld.contains(&c.as_str()))
-        .collect();
-    game.players[0].government = Some("democracy".into());
-    game.players[1].government = Some("corporate_libertarianism".into());
-    game.players[0].civic = None;
-    game.players[0]
-        .boosted_civics
-        .insert(crate::name!("professional_sports"));
-    let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
-    ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = true;
-    ai.enable_culture_cold_war_window();
-    ai.chase_every_boost = true;
-    let mut plan = StrategicPlan {
-        strategy: GrandStrategy::Culture,
-        target_player: None,
-        target_city: None,
-        threatened_city: None,
-        desired_cities: 1,
-        assessed_turn: game.turn,
-        rush: false,
-    };
-    assert_eq!(ai.culture_civic_goal(&game, 0), Some("cold_war"));
-    assert!(ai
-        .government_ladder_goal(&game, 0, GrandStrategy::Culture)
-        .is_some());
-    let mut parks = game.clone();
-    parks.players[0]
-        .civics
-        .remove(&crate::name!("conservation"));
-    ai.advanced_research(&mut parks, 0, &plan);
-    assert_eq!(parks.players[0].civic.as_deref(), Some("conservation"));
-    parks.players[0].civic = None;
-    ai.culture_cold_war_window = false;
-    ai.advanced_research(&mut parks, 0, &plan);
-    assert_eq!(
-        parks.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-    ai.enable_culture_cold_war_window();
-    let mut culture = game.clone();
-    ai.advanced_research(&mut culture, 0, &plan);
-    assert_eq!(culture.players[0].civic.as_deref(), Some("cold_war"));
-    culture.players[0].civics.insert(crate::name!("cold_war"));
-    culture.players[0].civic = None;
-    ai.advanced_research(&mut culture, 0, &plan);
-    assert_eq!(
-        culture.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-    plan.strategy = GrandStrategy::Recovery;
-    let mut recovery = game.clone();
-    ai.advanced_research(&mut recovery, 0, &plan);
-    assert_eq!(recovery.players[0].civic.as_deref(), Some("cold_war"));
-    plan.strategy = GrandStrategy::Culture;
-    ai.culture_cold_war_window = false;
-    ai.advanced_research(&mut game, 0, &plan);
-    assert_eq!(
-        game.players[0].civic.as_deref(),
-        Some("professional_sports")
-    );
-}
-
-#[test]
 fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
     let (mut game, _, _) = empire_with_a_capital(79_175);
     game.at_war.clear();
@@ -2025,7 +1392,6 @@ fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
     game.players[0].civic = None;
     let mut ai = AdvancedAi::targeting(VictoryTarget::Culture);
     ai.enable_government_ladder_2();
-    ai.government_capacity_fallback = false;
     ai.enable_culture_cold_war_window();
     assert!(ai
         .government_ladder_goal(&game, 0, GrandStrategy::Culture)
@@ -2037,7 +1403,6 @@ fn assigned_culture_unlocks_faith_units_through_counterplans_after_six_slots() {
         threatened_city: None,
         desired_cities: 1,
         assessed_turn: game.turn,
-        rush: false,
     };
     for posture in [
         GrandStrategy::Recovery,
@@ -2129,7 +1494,6 @@ fn a_rival_faith_at_the_bar_opens_the_prophet_race_for_a_faithless_conqueror() {
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: game.turn,
-        rush: false,
     };
     let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
     assert!(!ai.faith_veto_due(&game, 0), "off");
@@ -2144,4 +1508,30 @@ fn a_rival_faith_at_the_bar_opens_the_prophet_race_for_a_faithless_conqueror() {
         quiet.cities.get_mut(&city).unwrap().pressure.clear();
     }
     assert!(!ai.faith_veto_due(&quiet, 0));
+}
+
+#[test]
+fn a_modernized_ground_army_finishes_the_appointed_air_surge() {
+    let (mut game, _, _) = air_surge_fixture(941_154);
+    game.at_war.insert((0, 1));
+    game.at_war.insert((1, 0));
+    let home = game.cities[&game.player_city_ids(0)[0]].pos;
+    for _ in 0..2 {
+        game.spawn_test_unit("artillery", 0, home);
+    }
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Domination);
+    ai.enable_air_surge_2();
+    ai.maintain_air_surge(&game, 0);
+    assert!(ai.air_surge_active());
+    assert!(
+        ai.wartime_modernization_tech(&game, 0).is_some(),
+        "a second land upgrade must actually compete for research"
+    );
+    game.players[0].techs.insert(crate::name!("composites"));
+    assert!(ai.wartime_modernization_tech(&game, 0).is_some());
+    assert_eq!(
+        ai.air_surge_research_goal(&game, 0),
+        Some(air_surge::AIR_SURGE_GOAL_TECH),
+        "once the tank line is modernized, another land upgrade cannot indefinitely postpone the wing"
+    );
 }

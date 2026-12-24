@@ -46,7 +46,6 @@ fn fixture(stock: f64, income: f64, target: VictoryTarget) -> (Game, AdvancedAi,
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     });
     (g, ai, city)
 }

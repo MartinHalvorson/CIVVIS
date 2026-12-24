@@ -92,8 +92,7 @@ const CULTURE_FAITH_PER_THEATER_INCOME: (f64, f64) = (20.0, 160.0);
 const CULTURE_FAITH_PER_THEATER_INCOME_3: f64 = 40.0;
 
 /// `culture-gold-buys-the-shrines`: Gold the Shrine or Temple buy leaves in
-/// the treasury on top of the army's upkeep floor
-/// (`purchases-keep-the-upkeep-reserve`). Live Deity Online Kristina
+/// the treasury on top of `purchase_upkeep_floor`. Live Deity Online Kristina
 /// 2026-11-10 (six games with a Holy Site) held 120-290 Gold and earned +8 to
 /// +81 a turn when each Holy Site finished, yet waited 2-38 turns for the
 /// Shrine and 5-53 for the Temple (Online prices 140 and 240); a reserve that
@@ -110,7 +109,7 @@ impl AdvancedAi {
     fn culture_faith_source_budget(&self, g: &Game, pid: usize) -> Option<usize> {
         // One memo for the whole sweep; see `Game::query_memo`.
         let _memo = g.query_memo();
-        if !(self.culture_seat_theater_first || self.culture_seat_theater_first_2)
+        if !self.culture_seat_theater_first_2
             || self.active_victory_target(g) != Some(VictoryTarget::Culture)
             || self.lane_lost
         {
@@ -178,7 +177,7 @@ impl AdvancedAi {
     /// False with the gene off, for another target, and once it is known.
     pub(super) fn culture_faith_astrology_due(&self, g: &Game, pid: usize) -> bool {
         self.culture_faith_per_theater_on()
-            && (self.culture_seat_theater_first || self.culture_seat_theater_first_2)
+            && self.culture_seat_theater_first_2
             && !self.lane_lost
             && self.active_victory_target(g) == Some(VictoryTarget::Culture)
             && !g.players[pid].techs.contains(&crate::name!("astrology"))
@@ -201,9 +200,7 @@ impl AdvancedAi {
 
     /// `culture-faith-site-per-theater`, carried by its versions two and three.
     fn culture_faith_per_theater_on(&self) -> bool {
-        self.culture_faith_site_per_theater
-            || self.culture_faith_site_per_theater_2
-            || self.culture_faith_site_per_theater_3
+        self.culture_faith_site_per_theater_2 || self.culture_faith_site_per_theater_3
     }
 
     /// `culture-faith-site-per-theater-2`, carried by its version three: the
@@ -294,16 +291,6 @@ impl AdvancedAi {
                 let turns = Self::culture_faith_source_turns(g, pid, cid, &item);
                 turns.is_finite() && turns <= self.culture_faith_turn_cap(g)
             })
-    }
-
-    /// Whether [`Self::culture_faith_hold_the_slots`] keeps `cid`'s last free
-    /// slot for its Holy Site this turn: the gene on, the Faith sources open
-    /// and the city's own test. Read by `culture-seat-fills-its-district-slots`
-    /// (`advanced/culture_fills_its_slots.rs`), which never takes that slot.
-    pub(super) fn culture_faith_slot_is_kept(&self, g: &Game, pid: usize, cid: u32) -> bool {
-        self.culture_faith_site_per_theater_3
-            && self.culture_faith_source_budget(g, pid).is_some()
-            && self.culture_faith_keeps_the_slot(g, pid, cid)
     }
 
     /// `culture-faith-site-per-theater-3`: refuse every other specialty
@@ -668,13 +655,7 @@ impl AdvancedAi {
             .iter()
             .filter(|cid| Self::culture_faith_site_held(g, **cid))
             .count();
-        let at_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         let mut best: Option<(u32, Item, f64)> = None;
         for cid in cities {
             let city = &g.cities[&cid];
@@ -716,8 +697,6 @@ impl AdvancedAi {
                     && (self.culture_theater_holds(g, pid, cid, plan, head)
                         || self.early_settler_floor_holds(g, pid, cid, plan)
                         || self.bound_granary_holds(g, pid, cid, plan, head)
-                        || self.capital_monument_holds(g, pid, cid, plan, head)
-                        || self.culture_monument_finishes_first(g, pid, cid, plan, head)
                         || self.deterrent_holds_against_culture(g, pid, head)
                         || self.idle_route_trader_holds(g, pid, cid, plan, head)
                         || self.backlog_builder_holds(g, pid, cid, plan, head)
@@ -816,9 +795,9 @@ impl AdvancedAi {
                 seat != pid
                     && g.has_met(pid, seat)
                     && !g.same_team(pid, seat)
-                    && g.players.get(seat).is_some_and(|rival| {
-                        rival.alive && !rival.is_minor && !rival.is_barbarian && !rival.is_free_city
-                    })
+                    && g.players
+                        .get(seat)
+                        .is_some_and(|rival| rival.alive && rival.is_major())
                     && public.techs.is_some_and(|techs| techs >= ours + 8)
             })
     }

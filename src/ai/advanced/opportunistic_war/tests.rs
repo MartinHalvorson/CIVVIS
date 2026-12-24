@@ -159,6 +159,31 @@ fn science_target_does_not_open_an_opportunistic_raid() {
 }
 
 #[test]
+fn peaceful_victory_lanes_do_not_open_an_opportunistic_raid_while_domination_keeps_it() {
+    let game = pillage_raid_board();
+    for target in [
+        VictoryTarget::Culture,
+        VictoryTarget::Religion,
+        VictoryTarget::Diplomacy,
+    ] {
+        let mut ai = AdvancedAi::targeting(target);
+        ai.enable_opportunistic_war();
+        ai.enable_raid_pillage_prizes();
+        assert!(
+            ai.raid_opportunity(&game, 0).is_none(),
+            "peaceful lane {target:?} must not trade its lane for an opportunistic surprise raid"
+        );
+    }
+    let mut dom = AdvancedAi::targeting(VictoryTarget::Domination);
+    dom.enable_opportunistic_war();
+    dom.enable_raid_pillage_prizes();
+    assert!(
+        dom.raid_opportunity(&game, 0).is_some(),
+        "Domination keeps opportunistic raids"
+    );
+}
+
+#[test]
 fn mountains_between_the_army_and_prizes_do_not_justify_a_war() {
     let mut game = pillage_raid_board();
     let mut ai = AdvancedAi::new();
@@ -429,4 +454,25 @@ fn a_raid_with_only_a_lethal_prize_offers_peace() {
             .any(|deal| deal.peace && deal.from == 0 && deal.to == 1),
         "a prize that cannot be approached safely must not hold the raid open"
     );
+}
+
+#[test]
+fn a_guarded_prize_gives_way_to_the_next_one_that_can_be_reached_alive() {
+    let (guarded, cut_off, open) = ((3, 0), (0, 3), (-3, 0));
+    let step = |goal: crate::Pos| (goal != cut_off).then_some((goal.0.signum(), goal.1.signum()));
+    let danger = |next: crate::Pos| if next == (1, 0) { 100.0 } else { 40.0 };
+    let pick = |goals: &[crate::Pos], hp: f64| {
+        super::first_safe_prize(goals.iter().copied(), hp, step, danger)
+    };
+    // The best prize wins while its step is survivable.
+    assert_eq!(pick(&[open, guarded], 100.0), Ok((open, (-1, 0))));
+    // A deadly step and a prize with no legal step are passed over.
+    assert_eq!(pick(&[guarded, cut_off, open], 100.0), Ok((open, (-1, 0))));
+    // Nothing safe: hold, and say what stands before the best prize.
+    assert_eq!(
+        pick(&[cut_off, guarded, open], 40.0),
+        Err(Some(((1, 0), 100.0)))
+    );
+    assert_eq!(pick(&[cut_off], 100.0), Err(None));
+    assert_eq!(pick(&[], 100.0), Err(None));
 }

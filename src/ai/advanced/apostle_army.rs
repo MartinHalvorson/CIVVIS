@@ -5,7 +5,7 @@
 //! of the 74 were at 60 hit points or less when the killing blow landed, and
 //! only 4 died from full health: a unit hit once kept spreading beside the
 //! Apostle that hit it and died to the next blow. Every death hands the
-//! winner's faith 250 pressure in each city within ten tiles and takes 250
+//! winner's faith 250 pressure in each city within six tiles and takes 250
 //! from ours. Over the same games our Apostles started 56 fights against 231
 //! received, because an Apostle walks to a city, spends its three charges and
 //! is gone; it fights only when a rival happens to stand beside it.
@@ -26,15 +26,29 @@
 //! - an Apostle keeps its last charge. Its strength does not depend on its
 //!   charges, so it hunts rival religious units it can beat, and with none in
 //!   sight it escorts our spreaders abroad;
-//! - an Apostle with Debater hunts before it spreads;
-//! - any Apostle of ours hunts a rival religious unit within [`HOME_GROUND`]
-//!   tiles of a city of ours before it spreads. Live, 2026-11-10: rival
-//!   Apostles killed 7 Missionaries within 4 tiles of our Lavras in one game
-//!   while our 8 Apostles started 4 fights;
+//! - an Apostle with charges to spend fights a rival religious unit that
+//!   stands beside it before it spreads: a Debater anywhere, any other within
+//!   [`HOME_GROUND`] tiles of a city of ours. It walks after none
+//!   ([`SPREADER_HUNT_RADIUS`]);
 //! - a Missionary keeps its last charge and walks the fog, which is how the
 //!   seat finds the rival cities it has never seen;
 //! - neither counts against the corps caps, so the next spreader is still
 //!   bought.
+//!
+//! **Until 2026-12-23 an Apostle with charges also walked after prey within
+//! [`HUNT_RADIUS`].** In four live Deity games that was about 800 unit-turns
+//! after turn 80, against 435 spreads ordered on the same boards. In the
+//! simulator a hunt whose step was refused also ended the turn, often beside
+//! the city the Apostle had come to convert. Over 864 paired six-player Deity
+//! maps (Russia, Religion), stopping the walks converted 18% more rival cities
+//! by turn 125 (z 6.0 and 6.4 on two sets of maps) with wins level (414 to
+//! 418).
+//!
+//! A rival unit inside its own City Center is no prey: neither the host nor
+//! the engine lets an Apostle attack it there. The hunt used to pick it all
+//! the same, and the refused attack ended the turn. In 24 simulated Deity
+//! games Apostles with charges to spend stood that way for 13% of their turns
+//! after turn 80, up to 38 in a row, beside a city they had come to convert.
 //!
 //! The first [`ARMY_CEILING`] Apostles and [`SCOUT_CEILING`] Missionaries are
 //! kept; later ones spend the charge as before. A city of ours that needs
@@ -53,11 +67,15 @@ const HEALED: i32 = 90;
 pub(super) const ROLL_MARGIN: f64 = 1.25;
 
 /// How far a hunter looks for prey: two turns of Apostle movement and the
-/// ten tiles a kill's pressure carries.
+/// six tiles a kill's pressure carries.
 const HUNT_RADIUS: i32 = 10;
 
 /// This turn's reach for an Apostle on open ground.
 const HUNT_REACH: i32 = 4;
+
+/// How far an Apostle that still has charges to spread looks for prey: it
+/// takes a fight beside it and walks after nothing.
+const SPREADER_HUNT_RADIUS: i32 = 1;
 
 /// How near a city of ours a rival religious unit is on home ground, where
 /// every Apostle hunts it: the range a kill's pressure carries in Civ VI's
@@ -259,7 +277,7 @@ impl AdvancedAi {
             .filter(|city| {
                 Self::city_needs_religious_support(g, pid, city, religion)
                     || (city.owner != pid
-                        && !g.is_at_war(pid, city.owner)
+                        && self.religion_target_war_allowed(g, pid, city.owner, religion)
                         && g.city_religion(city) != Some(religion)
                         && self.religion_campaign_needs_city(g, pid, city, religion))
             })
@@ -311,7 +329,7 @@ impl AdvancedAi {
             return false;
         };
         let threats = self.theological_threats(g, pid, uid);
-        let soldiers = self.condemners_near(g, pid, uid);
+        let soldiers = self.condemners_of(g, pid, uid, false);
         let rank = |pos: Pos| {
             (
                 Self::religious_tile_in_reach(g, pid, pos, &soldiers),
@@ -436,11 +454,25 @@ impl AdvancedAi {
     /// 120557Z, at war with Canada from turn 155: eight Missionaries and
     /// Apostles bought at home from turn 182 to 188 each embarked beside the
     /// five Battleships off St. Petersburg and were gone the next turn.
+    ///
+    /// The soldiers of the last rival left to convert are not among them
+    /// while a wave of ours stands beside it (`apostle_army/last_rival.rs`).
     pub(super) fn condemners_near(
         &self,
         g: &Game,
         pid: usize,
         uid: u32,
+    ) -> Vec<BarbarianCaptureThreat> {
+        self.condemners_of(g, pid, uid, true)
+    }
+
+    /// [`Self::condemners_near`]; `press` leaves out the last rival's.
+    pub(super) fn condemners_of(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        press: bool,
     ) -> Vec<BarbarianCaptureThreat> {
         if !self.corps_comes_home_alive {
             return Vec::new();
@@ -448,7 +480,8 @@ impl AdvancedAi {
         let Some(origin) = g.units.get(&uid).map(|unit| unit.pos) else {
             return Vec::new();
         };
-        g.units
+        let mut soldiers: Vec<&crate::game::Unit> = g
+            .units
             .values()
             .filter(|soldier| {
                 soldier.owner != pid
@@ -462,6 +495,18 @@ impl AdvancedAi {
                 let spec = &g.rules.units[soldier.kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("air")
             })
+            .collect();
+        if press && !soldiers.is_empty() {
+            if let Some(last) = self.last_rival_to_press(g, pid) {
+                soldiers.retain(|soldier| soldier.owner != last);
+                think!(self.journal(), Faith, Detail,
+                    "{} {} presses the last rival", g.units[&uid].kind, uid;
+                    "corps-comes-home-alive: only civilization {} is left to convert, it is at war with us, and the spreaders beside it hold the charges its majority asks twice over",
+                    last);
+            }
+        }
+        soldiers
+            .into_iter()
             .map(|soldier| {
                 let mut capture_tiles = g.threat_reach(soldier.id);
                 capture_tiles.push(soldier.pos);
@@ -497,10 +542,18 @@ impl AdvancedAi {
     }
 
     /// The rival religious unit this hunter goes for: visible, of another
-    /// faith, within [`HUNT_RADIUS`], outside hostile land and one it beats.
+    /// faith, within `radius`, outside hostile land, in the open and one it
+    /// beats.
     /// The weakest of those in this turn's reach, else the nearest. A home
     /// guard takes only prey on home ground.
-    fn army_prey(&self, g: &Game, pid: usize, uid: u32, home_only: bool) -> Option<Pos> {
+    fn army_prey(
+        &self,
+        g: &Game,
+        pid: usize,
+        uid: u32,
+        home_only: bool,
+        radius: i32,
+    ) -> Option<Pos> {
         let hunter = g.units.get(&uid)?;
         let faith = hunter.religion.as_deref()?;
         g.units
@@ -510,9 +563,10 @@ impl AdvancedAi {
                     && other.hp > 0
                     && g.rules.units[other.kind].class == "religious"
                     && other.religion.as_deref().is_some_and(|r| r != faith)
-                    && g.wdist(hunter.pos, other.pos) <= HUNT_RADIUS
+                    && g.wdist(hunter.pos, other.pos) <= radius
                     && !Self::hostile_land(g, pid, other.pos)
                     && (!home_only || Self::home_ground(g, pid, other.pos))
+                    && Self::prey_is_in_the_open(g, uid, other.pos)
                     && self.battlefront_unit_visible(g, pid, other.id)
                     && self.theology_fight_is_winnable(g, uid, other.pos)
             })
@@ -521,6 +575,18 @@ impl AdvancedAi {
                 (distance.max(HUNT_REACH), other.hp, distance, other.id)
             })
             .map(|other| other.pos)
+    }
+
+    /// Whether `uid` could fight a unit at `at`: never in another player's
+    /// City Center, which it cannot enter, and beside it only on a plot it can
+    /// enter now ([`Game::theological_target_open`]).
+    fn prey_is_in_the_open(g: &Game, uid: u32, at: Pos) -> bool {
+        let hunter = &g.units[&uid];
+        if g.wdist(hunter.pos, at) <= 1 {
+            return g.theological_target_open(uid, at);
+        }
+        g.city_at(at)
+            .is_none_or(|city| g.cities[&city].owner == hunter.owner)
     }
 
     /// Where an army Apostle stands with no prey in sight: beside the nearest
@@ -556,8 +622,9 @@ impl AdvancedAi {
 
     /// `last-charge-joins-the-army`, the Apostle: hunt, else escort. `None`
     /// for any unit the doctrine does not hold, and for an Apostle with
-    /// charges to spend and no prey, which spreads as usual: a Debater hunts
-    /// anywhere, any other Apostle of our faith only on home ground. An
+    /// charges to spend and no prey beside it, which spreads as usual: a
+    /// Debater takes that fight anywhere, any other Apostle of our faith only
+    /// on home ground. An
     /// Apostle on its kept charge always gets `Some`, so it never reaches
     /// the spread.
     pub(super) fn army_apostle_step(&self, g: &mut Game, pid: usize, uid: u32) -> Option<bool> {
@@ -572,8 +639,13 @@ impl AdvancedAi {
             return None;
         }
         let home_only = !keeps && !debater;
+        let radius = if keeps {
+            HUNT_RADIUS
+        } else {
+            SPREADER_HUNT_RADIUS
+        };
         let here = unit.pos;
-        if let Some(prey) = self.army_prey(g, pid, uid, home_only) {
+        if let Some(prey) = self.army_prey(g, pid, uid, home_only, radius) {
             if g.wdist(here, prey) <= 1 {
                 let fought = g
                     .apply(
@@ -587,7 +659,7 @@ impl AdvancedAi {
                 if fought {
                     think!(self.journal(), Faith, Decision,
                         "Apostle {} strikes the heretic", uid;
-                        "last-charge-joins-the-army: the exchange wins, and a kill moves 250 pressure to our faith in every city within ten tiles";
+                        "last-charge-joins-the-army: the exchange wins, and a kill moves 250 pressure to our faith in every city within six tiles";
                         prey);
                 }
                 return Some(fought);
@@ -660,6 +732,8 @@ impl AdvancedAi {
         Some(home.is_some_and(|home| self.religious_step_toward_range(g, pid, uid, home, 1)))
     }
 }
+
+mod last_rival;
 
 #[cfg(test)]
 mod tests;

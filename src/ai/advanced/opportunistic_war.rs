@@ -323,8 +323,7 @@ impl AdvancedAi {
     fn raid_target_admissible(&self, g: &Game, pid: usize, target: usize) -> bool {
         let player = &g.players[target];
         if !player.alive
-            || player.is_minor
-            || player.is_barbarian
+            || !player.is_major()
             || !g.has_met(pid, target)
             || g.is_at_war(pid, target)
             || !self.campaign_target_legal(g, pid, target)
@@ -360,10 +359,22 @@ impl AdvancedAi {
 
     /// The best raid on the table this turn, if any clears the bar.
     pub(crate) fn raid_opportunity(&self, g: &Game, pid: usize) -> Option<RaidOpportunity> {
-        // `army-edge-raids-the-neighbour`: a Science seat raids only a
-        // neighbour it holds the edge over, read per target below.
-        let science_seat = self.active_victory_target(g) == Some(VictoryTarget::Science);
-        if (science_seat && !self.army_edge_raids_the_neighbour)
+        // `army-edge-raids-the-neighbour`: peaceful victory lanes (Science,
+        // Culture, Religion, Diplomacy) raid only a neighbour they hold the
+        // edge over, read per target below. Surprise pillage wars cost Culture
+        // Open Borders, Trade Route Tourism and Rock Band access, keep Religion
+        // spreaders out of the rival's cities, and cost Diplomacy 150
+        // surprise-war grievances.
+        let peaceful_seat = matches!(
+            self.active_victory_target(g),
+            Some(
+                VictoryTarget::Science
+                    | VictoryTarget::Culture
+                    | VictoryTarget::Religion
+                    | VictoryTarget::Diplomacy
+            )
+        );
+        if (peaceful_seat && !self.army_edge_raids_the_neighbour)
             || !(self.opportunistic_war || self.opportunistic_war_2)
             || self.raid_war.is_some()
             || g.turn < g.standard_duration(RAID_MIN_TURN)
@@ -373,9 +384,10 @@ impl AdvancedAi {
             return None;
         }
         // One war at a time: a raid is an opening, not a second front.
-        if g.players.iter().any(|other| {
-            other.id != pid && !other.is_minor && !other.is_barbarian && g.is_at_war(pid, other.id)
-        }) {
+        if g.players
+            .iter()
+            .any(|other| other.id != pid && other.is_major() && g.is_at_war(pid, other.id))
+        {
             return None;
         }
         let strikers = self.raid_strikers(g, pid);
@@ -400,7 +412,7 @@ impl AdvancedAi {
             // with the gene off. See
             // `advanced/army_edge_raids_the_neighbour.rs`.
             let edge = self.raid_edge_over(g, pid, target);
-            if science_seat && !edge {
+            if peaceful_seat && !edge {
                 continue;
             }
             let bar = if edge {
@@ -501,8 +513,7 @@ impl AdvancedAi {
         };
         g.players.iter().all(|other| {
             other.id == pid
-                || other.is_minor
-                || other.is_barbarian
+                || !other.is_major()
                 || other.id == raid.target
                 || !g.is_at_war(pid, other.id)
         })
@@ -609,7 +620,6 @@ impl AdvancedAi {
             pillage_tiles,
         });
         self.major_war_since = Some(g.turn);
-        self.war_census.declarations += 1;
         true
     }
 
@@ -644,11 +654,6 @@ impl AdvancedAi {
         if prize_left || campaign_wants_it {
             return;
         }
-        // `raid-war-keeps-its-siege`: a train standing on one of its cities
-        // while we still out-power it is a war worth keeping.
-        if self.raid_keeps_the_war_for_its_siege(g, pid, raid, expired) {
-            return;
-        }
         let peace_pending = g.pending_deals.iter().any(|deal| {
             deal.peace
                 && ((deal.from == pid && deal.to == raid.target)
@@ -672,6 +677,7 @@ impl AdvancedAi {
             &Action::ProposeDeal {
                 player: raid.target,
                 give_gold: 0.0,
+                give_gpt: 0.0,
                 request_gold: 0.0,
                 open_borders: false,
                 friendship: false,
@@ -805,65 +811,48 @@ impl AdvancedAi {
             reach: RAID_PURSUIT_RADIUS,
             lone_garrison: Self::lone_garrison(g, pid, uid),
         }];
-        let mut candidates: Vec<(f64, Pos)> = self
+        let mut goals: Vec<(f64, Pos)> = self
             .raid_prizes_against(g, pid, raid.target, &strikers)
             .into_iter()
             .filter(|prize| !(decline_settlers && matches!(prize, RaidPrize::Settler { .. })))
             .map(|prize| {
                 let distance = g.wdist(unit.pos, prize.pos());
-                let strategic_weight = match prize {
-                    RaidPrize::Pillage { pos, .. } => g
-                        .map
-                        .get(pos)
-                        .and_then(|t| t.improvement.is_none().then_some(t.district).flatten())
-                        .map_or(1.0, |d| match g.district_family(d).as_str() {
-                            "spaceport" => 3.0,
-                            "campus" | "theater_square" => 1.5,
-                            _ => 1.0,
-                        }),
-                    _ => 1.0,
-                };
-                (
-                    prize.value() * strategic_weight / (distance as f64 + 1.0),
-                    prize.pos(),
-                )
+                (prize.value() / (distance as f64 + 1.0), prize.pos())
             })
             .collect();
-        if candidates.is_empty() {
-            return None;
-        }
-        candidates.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
-        // Walk through ranked prizes and take the highest-value prize whose
-        // next step is legal and survivable, mirroring `raid_has_survivable_prize`
-        // so a defended inner-ring tile does not stall raids on safe outer tiles.
-        let mut danger = super::battle_planner::DangerField::new(g, pid);
-        let mut selected: Option<(Pos, Pos)> = None;
-        let mut blocked_step: Option<(Pos, f64)> = None;
-        for (_, pos) in candidates {
-            let Some(next) = g
-                .route_step(uid, pos, 0)
-                .filter(|next| g.can_move(uid, *next))
-            else {
-                continue;
-            };
-            let incoming = danger.danger(next, uid);
-            if incoming >= f64::from(unit.hp) {
-                if blocked_step.is_none() {
-                    blocked_step = Some((next, incoming));
-                }
-                continue;
-            }
-            selected = Some((pos, next));
-            break;
-        }
+        goals.sort_by_shared(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(&b.1)));
+        // A prize does not justify walking a soldier onto a tile where the
+        // visible response is expected to kill it next turn. Keep this a
+        // lethal-only gate: non-lethal fire can still be the right price for
+        // a fast capture, while a dead raider turns the bounded war into a
+        // gift to the defender. The next best prize may still be safe, and
+        // `raid_has_survivable_prize` keeps the war open for it, so go on
+        // down the list instead of standing before the first.
         let kind = unit.kind.as_str();
-        let Some((goal, next)) = selected else {
-            if let Some((next, incoming)) = blocked_step {
-                think!(self.journal(), Military, Decision,
-                       "{kind} {uid} holds before a raid prize";
-                       "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
+        let mut danger: Option<super::battle_planner::DangerField> = None;
+        let walk = first_safe_prize(
+            goals.into_iter().map(|(_, goal)| goal),
+            f64::from(unit.hp),
+            |goal| {
+                g.route_step(uid, goal, 0)
+                    .filter(|next| g.can_move(uid, *next))
+            },
+            |next| {
+                danger
+                    .get_or_insert_with(|| super::battle_planner::DangerField::new(g, pid))
+                    .danger(next, uid)
+            },
+        );
+        let (goal, next) = match walk {
+            Ok(walk) => walk,
+            Err(lethal) => {
+                if let Some((next, incoming)) = lethal {
+                    think!(self.journal(), Military, Decision,
+                           "{kind} {uid} holds before a raid prize";
+                           "visible return fire is expected to kill it on {next:?} ({incoming:.1} damage against {} hp)", unit.hp);
+                }
+                return None;
             }
-            return None;
         };
         think!(self.journal(), Military, Decision,
                "{kind} {uid} marches on a raid prize";
@@ -880,6 +869,29 @@ impl AdvancedAi {
             .is_ok(),
         )
     }
+}
+
+/// The first of `goals`, best first, whose next step is legal and does not
+/// kill a soldier with `hp` left, with that step. Without one, the first
+/// deadly step and the damage expected there, if any goal had a legal step.
+fn first_safe_prize(
+    goals: impl Iterator<Item = Pos>,
+    hp: f64,
+    mut step: impl FnMut(Pos) -> Option<Pos>,
+    mut danger: impl FnMut(Pos) -> f64,
+) -> Result<(Pos, Pos), Option<(Pos, f64)>> {
+    let mut lethal = None;
+    for goal in goals {
+        let Some(next) = step(goal) else {
+            continue;
+        };
+        let incoming = danger(next);
+        if incoming < hp {
+            return Ok((goal, next));
+        }
+        lethal.get_or_insert((next, incoming));
+    }
+    Err(lethal)
 }
 
 #[cfg(test)]

@@ -26,8 +26,6 @@
 //!   every empty capital queue "while preserving the rest of the opening
 //!   book", and `second-city-closes-the-book` closes it at the second city
 //!   (turn 18) with the Monument's slot unplayed.
-//!   `capital-monument-after-the-second-city` then waits for a queue with no
-//!   Settler in it.
 //!
 //! **What it does.** With `monument-first` on and the book past its first
 //! slot, the capital's first empty queue goes to its Monument, ahead of the
@@ -47,8 +45,7 @@ use super::BasicAi;
 use crate::game::{Action, Game};
 use crate::think;
 
-/// The longest the capital's opening Monument may take, in standard turns
-/// (the cap of `capital-monument-after-the-second-city`).
+/// The longest the capital's opening Monument may take, in standard turns.
 pub(crate) const OPENING_MONUMENT_MAX_STANDARD: u32 = 20;
 
 /// A hostile soldier seen this close to the capital keeps the book's own
@@ -71,7 +68,6 @@ impl BasicAi {
             || self.barb
             || self.book_pos == 0
             || self.opening_book_played()
-            || self.rush_military_floor > 0
         {
             return false;
         }
@@ -82,13 +78,7 @@ impl BasicAi {
             return false;
         }
         let home = city.pos;
-        let at_major_war = g.players.iter().any(|other| {
-            other.id != pid
-                && other.alive
-                && !other.is_minor
-                && !other.is_barbarian
-                && g.is_at_war(pid, other.id)
-        });
+        let at_major_war = g.at_war_with_a_major(pid);
         let hostile_in_sight = g.units.values().any(|unit| {
             unit.owner != pid
                 && g.is_at_war(pid, unit.owner)

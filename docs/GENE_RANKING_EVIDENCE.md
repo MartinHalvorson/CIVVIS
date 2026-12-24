@@ -10,28 +10,24 @@ This is a reporting-only publication: the selected deployment genome is decided 
 
 ### What the posterior resolves
 
-Of 72 priced genes the interval clears zero for **20 upward** and **0 downward**; **52 straddle zero**. Those are evidence states, not automatic deployment calls.
+Of 50 priced genes the interval clears zero for **16 upward** and **0 downward**; **34 straddle zero**. Those are evidence states, not automatic deployment calls.
 
 | Gene | Posterior (95% CI) | P(>0) | Screens | Default | Evidence call |
 |---|---:|---:|---:|---|---|
-| `air-surge` | +101 [+76, +125] | 100.0% | 2 | off | **on** |
 | `barbarian-scouts-are-scouts` | +30 [+8, +51] | 99.6% | 5 | on | **on** |
-| `bounded-recovery` | +31 [+14, +48] | 100.0% | 5 | on | **on** |
+| `bounded-recovery` | +31 [+14, +48] | 100.0% | 5 | off | **on** |
 | `buildings-before-projects` | +28 [+5, +51] | 99.2% | 5 | on | **on** |
 | `culture-building-debt` | +26 [+1, +51] | 97.8% | 2 | on | **on** |
 | `engine-faith-price` | +63 [+25, +101] | 99.9% | 1 | on | **on** |
-| `escort-unstick` | +32 [+8, +57] | 99.5% | 5 | off | **on** |
-| `founder-temple` | +19 [+1, +38] | 97.8% | 4 | off | **on** |
+| `escort-unstick` | +32 [+8, +57] | 99.5% | 5 | on | **on** |
 | `great-person-housing` | +84 [+64, +105] | 100.0% | 3 | on | **on** |
 | `idle-faith-patronage` | +26 [+11, +40] | 100.0% | 4 | on | **on** |
-| `loyalty-rate-alarm` | +40 [+22, +58] | 100.0% | 5 | off | **on** |
 | `maintenance-aware-deck` | +61 [+24, +99] | 99.9% | 1 | on | **on** |
 | `opportunistic-war` | +48 [+20, +76] | 100.0% | 3 | on | **on** |
-| `peacetime-deterrence` | +18 [+1, +35] | 98.2% | 5 | off | **on** |
 | `price-the-suzerainty` | +56 [+18, +93] | 99.8% | 1 | on | **on** |
 | `raid-pillage-prizes` | +54 [+25, +83] | 100.0% | 3 | off | **on** |
 | `recon-replacement` | +51 [+30, +72] | 100.0% | 5 | off | **on** |
-| `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | on | **on** |
+| `recorded-tactical-step` | +17 [+0, +33] | 97.5% | 5 | off | **on** |
 | `settle-sooner` | +35 [+14, +55] | 100.0% | 3 | off | **on** |
 | `wide-map-capacity` | +61 [+28, +93] | 100.0% | 5 | on | **on** |
 
@@ -41,8 +37,8 @@ Of 72 priced genes the interval clears zero for **20 upward** and **0 downward**
 
 | Shape | Sources | Player seats | Genes priced |
 |---|---:|---:|---:|
-| standard | 3 | 92,604 | 72 |
-| legacy | 7 | 132,440 | 45 |
+| standard | 3 | 92,604 | 50 |
+| legacy | 7 | 132,440 | 36 |
 
 Genes priced at both shapes. **A row whose two intervals do not overlap is not a gene with one number; it is two instruments disagreeing**, and the pooled column beside it should be read as a warning rather than an answer.
 
@@ -58,23 +54,17 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `blind-objective-strength` | +27 [+5, +50] | -9 [-33, +14] | +11 [-10, +31] | 14 | yes |
 | `blind-objective-units` | +0 [-22, +22] | +0 [-23, +24] | +0 [-16, +16] | 0 | yes |
 | `bounded-recovery` | +28 [+6, +51] | +34 [+10, +59] | +31 [+14, +48] | 0 | yes |
-| `builder-barbarian-safety` | +13 [-23, +48] | -1 [-24, +23] | +3 [-16, +23] | 0 | yes |
 | `buildings-before-projects` | +14 [-8, +36] | +48 [+14, +81] | +28 [+5, +51] | 18 | yes |
 | `camp-party` | +35 [+10, +60] | +5 [-37, +48] | +22 [-3, +47] | 21 | yes |
 | `come-ashore` | +11 [-18, +40] | +1 [-24, +27] | +7 [-10, +24] | 0 | yes |
 | `district-coverage` | +5 [-23, +34] | -6 [-41, +29] | +0 [-20, +20] | 14 | yes |
 | `escort-unstick` | +27 [-20, +74] | +37 [+13, +61] | +32 [+8, +57] | 21 | yes |
-| `founder-temple` | +29 [-4, +62] | +12 [-13, +38] | +19 [+1, +38] | 0 | yes |
 | `garrison-under-fire` | +26 [-16, +68] | +1 [-56, +58] | +15 [-17, +48] | 32 | yes |
 | `great-person-housing` | +78 [+42, +114] | +87 [+62, +112] | +84 [+64, +105] | 0 | yes |
-| `holy-lane-parity` | +45 [-24, +114] | +16 [-9, +41] | +32 [-6, +71] | 39 | yes |
-| `housing-research` | +10 [-26, +45] | -12 [-36, +11] | +0 [-22, +23] | 17 | yes |
 | `idle-faith-patronage` | +26 [+9, +44] | +21 [-19, +61] | +26 [+11, +40] | 0 | yes |
-| `loyalty-rate-alarm` | +49 [+25, +73] | +28 [+2, +54] | +40 [+22, +58] | 9 | yes |
 | `naval-recon` | -1 [-23, +21] | -3 [-40, +34] | -3 [-19, +13] | 0 | yes |
 | `one-launch-pad` | +20 [-2, +42] | +2 [-26, +30] | +11 [-5, +28] | 0 | yes |
 | `opportunistic-war` | +23 [-14, +59] | +59 [+33, +85] | +48 [+20, +76] | 17 | yes |
-| `peacetime-deterrence` | +13 [-12, +38] | +24 [-1, +49] | +18 [+1, +35] | 0 | yes |
 | `raid-pillage-prizes` | +30 [-6, +65] | +65 [+35, +96] | +54 [+25, +83] | 18 | yes |
 | `recon-replacement` | +53 [+25, +82] | +49 [+7, +90] | +51 [+30, +72] | 14 | yes |
 | `recorded-tactical-step` | +15 [-8, +37] | +19 [-6, +44] | +17 [+0, +33] | 0 | yes |
@@ -82,13 +72,10 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 | `religion-sues-peace` | +19 [-3, +41] | -9 [-33, +15] | +7 [-11, +24] | 7 | yes |
 | `settle-sooner` | +41 [+5, +76] | +31 [+7, +56] | +35 [+14, +55] | 0 | yes |
 | `settler-guard-holds` | +2 [-20, +24] | +6 [-25, +38] | +3 [-13, +19] | 0 | yes |
-| `settler-target-hysteresis` | +4 [-18, +26] | -2 [-37, +32] | +0 [-16, +16] | 0 | yes |
-| `settler-threat-detour` | +50 [+14, +86] | +12 [-13, +38] | +24 [-2, +51] | 14 | yes |
 | `siege-commitment` | -11 [-37, +15] | +7 [-16, +31] | -2 [-18, +14] | 0 | yes |
 | `slot-kind-tiebreak` | +10 [-14, +33] | +10 [-15, +35] | +9 [-7, +26] | 0 | yes |
 | `stranded-settler-discount` | +13 [-9, +36] | +11 [-30, +51] | +11 [-5, +27] | 0 | yes |
 | `strategic-wonders` | +11 [-12, +33] | +7 [-17, +30] | +9 [-7, +25] | 0 | yes |
-| `strike-opening` | +19 [-3, +41] | +4 [-21, +29] | +12 [-4, +29] | 0 | yes |
 | `war-economy` | -48 [-185, +88] | +109 [+84, +134] | +13 [-89, +115] | 115 | yes |
 | `war-reinforcement` | +14 [-17, +46] | +21 [-12, +53] | +17 [-4, +37] | 13 | yes |
 | `whole-turn-backtrack-guard` | +25 [+3, +47] | -7 [-41, +26] | +12 [-8, +31] | 11 | yes |
@@ -102,63 +89,45 @@ Genes priced at both shapes. **A row whose two intervals do not overlap is not a
 
 | Gene | Posterior (95% CI) | P(>0) | Default | Buys | Pairs to resolve |
 |---|---:|---:|---|---:|---:|
-| `holy-lane-parity` | +32 [-6, +71] | 95.0% | off | +32.4 | 5,971 |
 | `war-economy` | +13 [-89, +115] | 60.1% | off | +25.8 | 116,162 |
-| `settler-threat-detour` | +24 [-2, +51] | 96.4% | off | +24.3 | 5,630 |
-| `unit-cost-efficiency` | +17 [-20, +55] | 81.7% | off | +17.6 | 55,043 |
-| `war-reinforcement` | +17 [-4, +37] | 94.7% | off | +16.8 | 24,014 |
+| `camp-party` | +22 [-3, +47] | 96.1% | off | +22.4 | 8,154 |
 | `barbarian-bargain` | +16 [-5, +38] | 93.3% | off | +16.4 | 32,522 |
-| `garrison-under-fire` | +15 [-17, +48] | 82.6% | off | +15.5 | 68,721 |
-| `settlement-gap-target` | +14 [-23, +52] | 77.5% | off | +14.8 | 87,669 |
 | `lane-great-people` | +13 [-22, +48] | 77.0% | off | +13.6 | 103,314 |
-| `district-planning` | +12 [-25, +49] | 74.1% | off | +12.9 | 125,973 |
-| `lane-policy-deck` | +13 [-16, +42] | 80.9% | off | +12.9 | 103,406 |
-| `strike-opening` | +12 [-4, +29] | 92.5% | off | +12.2 | 65,525 |
 | `amenity-district-path` | +12 [-5, +28] | 91.2% | off | +11.5 | 83,886 |
-| `barbarian-ranged-answer` | +11 [-10, +32] | 85.1% | off | +10.9 | 126,996 |
+| `one-launch-pad` | +11 [-5, +28] | 91.6% | off | +11.4 | 81,761 |
+| `stranded-settler-discount` | +11 [-5, +27] | 90.8% | off | +11.0 | 93,635 |
 | `blind-objective-strength` | +11 [-10, +31] | 84.9% | off | +10.8 | 131,056 |
-| `research-tier-premium` | +10 [-24, +43] | 71.2% | off | +10.3 | 208,314 |
 | `relief-targets-the-siege` | +10 [-7, +26] | 87.0% | off | +9.6 | 153,392 |
-| `slot-kind-tiebreak` | +9 [-7, +26] | 87.4% | off | +9.4 | 156,019 |
-| `religious-units-heal-first` | +9 [-14, +33] | 78.0% | off | +9.3 | 208,321 |
-| `promote-when-wounded` | +7 [-31, +45] | 64.5% | off | +8.9 | 396,852 |
-| `lane-culture-spending` | +9 [-15, +32] | 75.9% | off | +8.6 | 250,826 |
-| `early-contact-window` | +8 [-16, +31] | 73.8% | off | +7.8 | 318,670 |
-| `pantheon-board` | +5 [-32, +43] | 61.0% | off | +7.5 | 728,917 |
 | `come-ashore` | +7 [-10, +24] | 79.3% | off | +7.0 | 353,593 |
 | `science-multiplier-payoff` | +6 [-24, +35] | 64.5% | off | +6.6 | 639,181 |
-| `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | off | +6.2 | 520,461 |
+| `religion-sues-peace` | +7 [-11, +24] | 77.2% | off | +6.6 | 421,343 |
 | `campus-adjacency-threshold` | +0 [-38, +38] | 50.3% | off | +4.5 | 829,756,465 |
-| `coordinated-finish` | -0 [-38, +37] | 49.1% | off | +4.1 | 110,743,705 |
-| `holy-site-where-the-threat-is` | -1 [-38, +36] | 47.7% | off | +3.8 | 17,424,370 |
-| `builder-barbarian-safety` | +3 [-16, +23] | 62.9% | off | +3.6 | 1,859,339 |
-| `enhancer-for-the-corps` | +3 [-21, +26] | 58.6% | off | +3.6 | 2,978,891 |
 | `naval-recon` | -3 [-19, +13] | 35.6% | on | +3.2 | 2,174,265 |
-| `power-the-laboratory` | +1 [-23, +24] | 52.0% | off | +2.2 | 57,902,647 |
-| `religious-defence-scales` | -0 [-24, +24] | 49.1% | on | +2.1 | 290,353,107 |
-| `housing-research` | +0 [-22, +23] | 51.6% | off | +1.9 | 97,478,820 |
-| `amenity-project-preemption` | -1 [-26, +25] | 48.2% | off | +1.9 | 62,802,848 |
-| `district-coverage` | +0 [-20, +20] | 50.8% | off | +1.5 | 558,338,216 |
+| `amenity-project-preemption` | -1 [-26, +25] | 48.2% | on | +2.5 | 62,802,848 |
+| `pantheon-board` | +5 [-32, +43] | 61.0% | on | +2.2 | 728,917 |
+| `religious-defence-scales` | -0 [-24, +24] | 49.1% | off | +1.8 | 290,353,107 |
+| `promote-when-wounded` | +7 [-31, +45] | 64.5% | on | +1.7 | 396,852 |
 | `lane-space-race` | +1 [-22, +25] | 54.3% | on | +1.4 | 12,292,990 |
-| `one-shot-recovery` | -2 [-25, +22] | 43.7% | off | +1.1 | 5,846,162 |
+| `district-coverage` | +0 [-20, +20] | 50.8% | on | +1.3 | 558,338,216 |
 | `blind-objective-units` | +0 [-16, +16] | 51.4% | off | +1.1 | 245,127,417 |
-| `unit-objective-memory` | +10 [-28, +47] | 69.7% | on | +1.1 | 201,764 |
-| `settler-target-hysteresis` | +0 [-16, +16] | 50.7% | on | +0.9 | 1,036,197,883 |
+| `settlement-gap-target` | +14 [-23, +52] | 77.5% | on | +0.5 | 87,669 |
 | `siege-commitment` | -2 [-18, +14] | 40.5% | off | +0.3 | 5,199,392 |
+| `unit-cost-efficiency` | +17 [-20, +55] | 81.7% | on | +0.3 | 55,043 |
 | `competition-victory-points` | +16 [-19, +50] | 81.3% | on | +0.2 | 67,501 |
 | `army-target-weighs-enemy` | +5 [-16, +25] | 67.3% | on | +0.2 | 903,207 |
+| `garrison-under-fire` | +15 [-17, +48] | 82.6% | on | +0.1 | 68,721 |
+| `apostle-promotion-by-role` | +6 [-15, +27] | 71.4% | on | +0.1 | 520,461 |
 | `settler-guard-holds` | +3 [-13, +19] | 65.5% | on | +0.1 | 1,871,682 |
-| `religion-sues-peace` | +7 [-11, +24] | 77.2% | on | +0.0 | 421,343 |
+| `barbarian-ranged-answer` | +11 [-10, +32] | 85.1% | on | +0.0 | 126,996 |
 | `whole-turn-backtrack-guard` | +12 [-8, +31] | 88.2% | on | +0.0 | 96,625 |
 | `strategic-wonders` | +9 [-7, +25] | 85.6% | on | +0.0 | 192,886 |
-| `camp-party` | +22 [-3, +47] | 96.1% | on | +0.0 | 8,154 |
-| `stranded-settler-discount` | +11 [-5, +27] | 90.8% | on | +0.0 | 93,635 |
-| `one-launch-pad` | +11 [-5, +28] | 91.6% | on | +0.0 | 81,761 |
+| `slot-kind-tiebreak` | +9 [-7, +26] | 87.4% | on | +0.0 | 156,019 |
+| `war-reinforcement` | +17 [-4, +37] | 94.7% | on | +0.0 | 24,014 |
 
-The top 6 that one batch could actually resolve (≤ 60,000 seat pairs each), as an argument list:
+The top 4 that one batch could actually resolve (≤ 60,000 seat pairs each), as an argument list:
 
 ```sh
-gene_screen --genes holy-lane-parity,settler-threat-detour,unit-cost-efficiency,war-reinforcement,barbarian-bargain,camp-party
+gene_screen --genes camp-party,barbarian-bargain,unit-cost-efficiency,war-reinforcement
 ```
 
 `python3 tools/genes.py boundary` prints this list on its own, with `--arm-pairs` and `--max-arm-pairs` to size it.
@@ -172,26 +141,8 @@ The set is discovered from the code: every gene whose flag field `src/ai/advance
 | Lane gene | Default | ± Wins / 10k seats | Share Δpp (z) | Posterior (95% CI) | Status |
 |---|---|---:|---|---:|---|
 | `lane-great-people` | off | +33 | +0.10 (z +1.26) ~ | +13 [-22, +48] | unresolved |
-| `lane-policy-deck` | off | +29 | +0.08 (z +1.07) ~ | +13 [-16, +42] | unresolved |
-| `lane-culture-spending` | off | +9 | -0.01 (z -0.13) ~ | +9 [-15, +32] | unresolved |
 | `lane-space-race` | **on** | -12 | -0.10 (z -1.32) ~ | +1 [-22, +25] | unresolved |
 | `competition-victory-points` | **on** | +35 | +0.04 (z +0.46) ~ | +16 [-19, +50] | unresolved |
-| `victory-portfolio` | off | – | – | – | awaiting its first screen |
-
-## Awaiting measurement
-
-These screenable genes have no on/off result, so they receive no rank. Their displayed default remains the retained selection rather than an inference from this reporting batch.
-
-| Gene | Default | Description | Best version \| Total versions |
-|---|---|---|---:|
-| `duel-war-learns-the-castle-3` | off (unmeasured) | Opt-in gene `duel-war-learns-the-castle-3`: version 3 of the family; the duel capital climbs its walls at peace while the rival outguns us; see `advanced/duel_war_learns_the_castle_3.rs`. | 2 \| 3 |
-| `faith-bank-founds-the-plaza` | off (unmeasured) | Opt-in gene `faith-bank-founds-the-plaza`; see `advanced/faith_bank_founds_the_plaza.rs`. | 1 \| 1 |
-| `pressed-site-sends-the-governor` | off (unmeasured) | Opt-in gene `pressed-site-sends-the-governor`: a settle site whose Loyalty forecast fails only by a Governor's 8 is held by the Governor we can send, and it goes at once; see `ai/pressed_site_sends_the_governor.rs`. | 1 \| 1 |
-| `safe-capital-yields-the-falling-city` | off (unmeasured) | Opt-in gene `safe-capital-yields-the-falling-city`; see `advanced/safe_capital_yields_the_falling_city.rs`. | 1 \| 1 |
-| `settler-claims-ask-the-site-gate` | off (unmeasured) | `settler-claims-ask-the-site-gate`: the early floor and banked-Settler claims ask the production arm's site gate first. | 1 \| 1 |
-| `thin-majority-keeps-the-corps` | off (unmeasured) | Opt-in gene `thin-majority-keeps-the-corps`: a converted major at half plus one keeps the corps; see `advanced/religion_majorities.rs`. | 1 \| 1 |
-| `upkeep-spares-the-amenity-repair` | off (unmeasured) | Opt-in gene `upkeep-spares-the-amenity-repair`: an Amenity building or district goes through the upkeep wait while a widespread Amenity crisis holds; see `advanced/upkeep_spares_the_amenity_repair.rs`. | 1 \| 1 |
-| `wanted-deposit-outruns-the-near-job` | off (unmeasured) | Opt-in gene `wanted-deposit-outruns-the-near-job`: the work that opens a strategic deposit the army lacks keeps the untreated travel price; see `advanced/wanted_deposit_outruns_the_near_job.rs`. | 1 \| 1 |
 
 ## Removed from the code
 
@@ -199,18 +150,33 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 
 | Gene | Wins ±/10k seats (last tracked measurement) | Win rate (on) | Win rate (off) | Source |
 |---|---:|---:|---:|---|
-| `sim-seat-reads-the-settler-lens` | +53 | 17.20% | 16.49% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
+| `air-surge` | +44 | 17.10% | 15.35% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `suzerain-cards` | +42 | 17.09% | 16.25% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
-| `frame-steps-past-a-refusal` | +38 | 17.05% | 16.54% | `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` |
+| `lane-policy-deck` | +29 | 16.96% | 16.37% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `research-tier-premium` | +29 | 16.95% | 16.38% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `wonder-prereq-reach` | +29 | 16.96% | 16.38% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `guru-heals-the-corps` | +24 | 16.91% | 16.43% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `siege-is-progress` | +23 | 16.89% | 16.44% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `holy-site-where-the-threat-is` | +19 | 16.86% | 16.47% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `early-contact-window` | +17 | 16.84% | 16.50% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `settler-target-hysteresis` | +17 | 16.83% | 16.50% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `peacetime-deterrence` | +16 | 16.82% | 16.20% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `power-the-laboratory` | +14 | 16.81% | 16.52% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `builder-barbarian-safety` | +13 | 16.79% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `district-planning` | +12 | 16.79% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `district-lookahead-settle` | +11 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `endgame-war-runway` | +11 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `founder-temple` | +11 | 16.78% | 16.32% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `camp-reach` | +10 | 16.77% | 16.56% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `home-defense` | +10 | 16.77% | 16.56% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `unit-objective-memory` | +10 | 16.77% | 16.57% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `lane-culture-spending` | +9 | 16.76% | 16.57% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `housing-buildings` | +8 | 16.75% | 16.59% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
+| `one-shot-recovery` | +8 | 16.75% | 16.59% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `housing-districts` | +7 | 16.73% | 16.60% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `holy-lane-parity` | +5 | 16.71% | 16.53% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `loyalty-rate-alarm` | +5 | 16.72% | 16.51% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `religious-units-heal-first` | +5 | 16.72% | 16.61% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `research-grants-first` | +5 | 16.72% | 16.62% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `score-horizon` | +5 | 16.72% | 16.52% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `inquisition-on-threat` | +4 | 16.71% | 16.54% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -218,11 +184,16 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `joint-tactics` | +3 | 16.70% | 16.63% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `theology-for-founders` | +2 | 16.69% | 16.64% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `culture-coverage` | +1 | 16.67% | 16.66% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `settler-threat-detour` | +1 | 16.67% | 16.65% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `strike-opening` | +1 | 16.68% | 16.63% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `civilian-rescue` | +0 | 16.66% | 16.67% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `coordinated-finish` | +0 | 16.66% | 16.67% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `priced-tile-purchase` | +0 | 16.67% | 16.66% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `envoy-infrastructure` | -1 | 16.66% | 16.68% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `recon-flight` | -1 | 16.66% | 16.67% | `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` |
 | `housing-cards` | -4 | 16.62% | 16.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
+| `enhancer-for-the-corps` | -5 | 16.62% | 16.71% | `2026-08-24-standard-continuous-38160-total-seats.json` |
+| `housing-research` | -5 | 16.61% | 16.72% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `congress-banks-decided` | -6 | 16.60% | 16.73% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `arrival-waves` | -7 | 16.59% | 16.74% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `fifteenth-citizen` | -7 | 16.60% | 16.74% | `2026-08-24-standard-continuous-38160-total-seats.json` |
@@ -264,6 +235,7 @@ Genes whose code has left the repository (operator directive: the bottom of the 
 | `stacked-escort` | -104 | 15.63% | 17.71% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
 | `governor-victory-lanes` | -110 | 15.57% | 17.78% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 | `settler-stack-discipline` | -116 | 15.51% | 17.83% | `2026-08-20-p4-native-6p-allseats-13446-pairs.json` |
+| `culture-lane-hands-over-to-a-near-rival` | -137 | 15.30% | 17.12% | `2026-12-24-standard-continuous-57204-total-seats-20261224T061933Z-1de0.json` |
 | `governor-every-lane` | -173 | 14.93% | 18.38% | `2026-08-24-standard-continuous-38160-total-seats.json` |
 
 ## How to read this
@@ -368,4 +340,4 @@ So the rule, for whoever culls next. A cull is not the symmetric opposite of a d
 
 PR #3258 removes only `requisitions`: current rank 286, default off, P(>0) 1.8%, pooled win difference -1.95 percentage points, and recent batch columns -50/-53/-5. Its production and purchase consumer is deleted; the Objective Board shortfall API and `war-policy-via-board` remain. The original proposal also removed three genes whose evidence changed while the PR waited. `peace-when-the-war-does-not-pay` now ships on; it, `coalition-before-war-2`, and `naval-recon-2` remain intact. Historical reporting batches keep their measured rows with an explicit removed-code provenance note.
 
-_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-13-standard-continuous-60000-total-seats-20261213T194006Z-3926.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T161620Z-b547.json` (60,000 seats), `2026-12-13-standard-continuous-60000-total-seats-20261213T124718Z-2eae.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._
+_Generated by `tools/genes.py` from the ledger's sources: `2026-08-20-p4-native-6p-allseats-13446-pairs.json` (legacy, 26,892 seats), `2026-08-20-s2-step-and-reassess-native-4p-1000-pairs.json` (legacy, 2,000 seats), `2026-08-21-s6-religion-genes-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-s7-idle-faith-patronage-native-6p-allseats-6000-pairs.json` (legacy, 12,000 seats), `2026-08-21-p7-native-6p-allseats-15000-pairs.json` (legacy, 30,000 seats), `2026-08-22-p10-native-6p-allseats-17574-pairs-ended-early.json` (legacy, 35,148 seats), `2026-08-22-h1-holy-lane-parity-direct-6p-allseats-1200-pairs.json` (legacy, 14,400 seats), `2026-08-22-standard-10k-6p-allseats-23622-pairs.json` (standard, 47,244 seats), `2026-08-23-g1-governor-victory-lanes-direct-6p-allseats-3600-pairs.json` (standard, 7,200 seats), `2026-08-24-standard-continuous-38160-total-seats.json` (standard, 38,160 seats). The fixed display batches are: `2026-12-24-standard-continuous-60000-total-seats-20261224T120812Z-f37b.json` (60,000 seats), `2026-12-24-standard-continuous-57204-total-seats-20261224T061933Z-1de0.json` (57,204 seats), `2026-12-24-standard-continuous-60000-total-seats-20261224T090506Z-2991.json` (60,000 seats). The deployment defaults live in `docs/gene_ledger.json`; the table's batch cells are published evidence; this reporting-only rotation retains the selected deployment defaults._

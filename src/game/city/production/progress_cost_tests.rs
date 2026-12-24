@@ -104,3 +104,139 @@ fn an_exported_trader_quote_or_currency_denial_has_priority() {
     g.do_buy(0, cid, "trader", "gold").unwrap();
     assert_eq!(g.players[0].gold, 2.0);
 }
+
+#[test]
+fn online_builders_settlers_and_odd_cost_units_round_down_to_five() {
+    let (mut g, cid) = capital(8);
+    // Online Builders: 25->100, 27->105, 29->115, 31->120, 33->130 Gold.
+    for (copies, expected_gold) in [(0, 100.0), (1, 105.0), (2, 115.0), (3, 120.0), (4, 130.0)] {
+        g.players[0]
+            .counters
+            .insert("trained:builder".into(), copies);
+        assert_eq!(
+            g.unit_purchase_cost(0, cid, "builder", "gold"),
+            Some(expected_gold),
+            "online builder copy #{copies}"
+        );
+    }
+
+    // Monumentality discounts both Gold and Faith by 30% for Builders and Settlers:
+    // civvis-t11-20261211T010236Z observed 43-prod Builder = 120 Gold / 60 Faith,
+    // and 145-prod Settler = 200 Faith.
+    g.players[0].age = "golden".into();
+    g.players[0].dedications.insert("monumentality".into());
+    g.players[0].counters.insert("trained:builder".into(), 9); // 50 + 36 = 86 -> 43 Online
+    assert_eq!(g.unit_purchase_cost(0, cid, "builder", "gold"), Some(120.0));
+    assert_eq!(g.unit_purchase_cost(0, cid, "builder", "faith"), Some(60.0));
+
+    g.cities.get_mut(&cid).unwrap().pop = 2;
+    g.players[0].counters.insert("trained:settler".into(), 7); // 80 + 210 = 290 -> 145 Online
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "settler", "faith"),
+        Some(200.0)
+    );
+    assert_eq!(g.unit_purchase_cost(0, cid, "settler", "gold"), Some(405.0));
+
+    // Odd-cost military units on Online floor Production before x4 Gold -> multiple of 5:
+    // Slinger (35 -> 17 Prod -> 68 -> 65 Gold), Spearman (65 -> 32 Prod -> 128 -> 125 Gold).
+    for uid in g
+        .player_unit_ids(0)
+        .into_iter()
+        .filter(|uid| g.units[uid].pos == g.cities[&cid].pos)
+        .collect::<Vec<_>>()
+    {
+        g.remove_unit(uid);
+    }
+    g.players[0].techs.clear();
+    g.players[0].techs.insert(crate::name!("bronze_working"));
+    assert_eq!(
+        g.item_cost_for_city(
+            0,
+            cid,
+            &Item::Unit {
+                unit: crate::name!("slinger")
+            }
+        ),
+        17.0
+    );
+    assert_eq!(g.unit_purchase_cost(0, cid, "slinger", "gold"), Some(65.0));
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "spearman", "gold"),
+        Some(125.0)
+    );
+
+    // Standard Builders: 50->200, 54->215, 58->230, 62->245, 66->260 Gold.
+    g.game_speed = GameSpeed::Standard;
+    g.players[0].dedications.clear();
+    for (copies, expected_gold) in [(0, 200.0), (1, 215.0), (2, 230.0), (3, 245.0), (4, 260.0)] {
+        g.players[0]
+            .counters
+            .insert("trained:builder".into(), copies);
+        assert_eq!(
+            g.unit_purchase_cost(0, cid, "builder", "gold"),
+            Some(expected_gold),
+            "standard builder copy #{copies}"
+        );
+    }
+}
+
+#[test]
+fn naturalist_and_rock_band_scale_and_round_across_speeds_and_discounts() {
+    let (mut g, cid) = capital(8);
+    g.players[0].civics.insert(crate::name!("conservation"));
+    g.players[0].civics.insert(crate::name!("cold_war"));
+
+    // Standard: 600, 700.
+    g.game_speed = GameSpeed::Standard;
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "naturalist", "faith"),
+        Some(600.0)
+    );
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(600.0)
+    );
+    g.players[0]
+        .counters
+        .insert("purchased:naturalist".into(), 1);
+    g.players[0]
+        .counters
+        .insert("purchased:rock_band".into(), 1);
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "naturalist", "faith"),
+        Some(700.0)
+    );
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(700.0)
+    );
+
+    // Online: 300, 350; under Theocracy (-15%): 255, 297.5 -> 295.
+    g.game_speed = GameSpeed::Online;
+    g.players[0].government = Some("theocracy".into());
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(295.0)
+    );
+    g.players[0].counters.remove("purchased:rock_band");
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(255.0)
+    );
+
+    // Quick (0.67x) without discount: floor(300*0.67)=201 -> 402 -> 400;
+    // copy #1: floor(350*0.67)=234 -> 468 -> 465.
+    g.game_speed = GameSpeed::Quick;
+    g.players[0].government = None;
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(400.0)
+    );
+    g.players[0]
+        .counters
+        .insert("purchased:rock_band".into(), 1);
+    assert_eq!(
+        g.unit_purchase_cost(0, cid, "rock_band", "faith"),
+        Some(465.0)
+    );
+}

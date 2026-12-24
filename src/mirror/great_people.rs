@@ -333,7 +333,12 @@ fn apply_live_great_person_offer_blockers(
                 "BUILDING_",
             ) {
                 Some(required_building) => {
-                    let missing = state.cities.iter().all(|city| {
+                    // Base/Assets/Gameplay/Data/GreatPeople_Engineers.xml:27
+                    // (`GREAT_PERSON_INDIVIDUAL_JAMES_OF_ST_GEORGE`,
+                    // `ActionRequiresMissingBuildingType="BUILDING_CASTLE"`):
+                    // activation only requires at least one city without the
+                    // building, not every city in the empire missing it.
+                    let missing = state.cities.iter().any(|city| {
                         !city.buildings.iter().any(|building| {
                             civvis_node_name(&game.rules.buildings, building, "BUILDING_")
                                 .is_some_and(|building| {
@@ -397,4 +402,64 @@ fn apply_live_great_person_offer_blockers(
     game.players[0].live_great_person_offers = Some(offered_classes);
     game.players[0].live_great_person_offer_individuals = individuals;
     game.players[0].live_great_person_offer_blockers = blockers;
+}
+
+#[cfg(test)]
+mod missing_building_tests {
+    use super::*;
+    use crate::game::Game;
+
+    #[test]
+    fn required_missing_building_allows_activation_when_any_city_lacks_it() {
+        let mut game = Game::new_full(2, 16, 12, 9101, 250, 0, false);
+        let mut offers = BTreeMap::new();
+        offers.insert(
+            "GREAT_PERSON_CLASS_ENGINEER".to_string(),
+            StateGreatPersonOffer {
+                individual: Some("GREAT_PERSON_INDIVIDUAL_JAMES_OF_ST_GEORGE".to_string()),
+                required_district: Some("DISTRICT_CITY_CENTER".to_string()),
+                required_missing_building: Some("BUILDING_CASTLE".to_string()),
+                required_great_work: None,
+            },
+        );
+        let city = |id: i64, castle: bool| StateCity {
+            id,
+            name: format!("City{id}"),
+            x: id as i32,
+            y: 2,
+            pop: 4,
+            buildings: if castle {
+                vec!["BUILDING_CASTLE".to_string()]
+            } else {
+                Vec::new()
+            },
+            ..Default::default()
+        };
+        let state = StateSnapshot {
+            turn: 100,
+            cities: vec![city(1, true), city(2, false)],
+            great_person_offers: Some(offers.clone()),
+            ..Default::default()
+        };
+        let mut unmapped = Vec::new();
+        apply_live_great_person_offer_blockers(&mut game, &state, &mut unmapped);
+        assert!(
+            game.live_great_person_offer_blocker(0, "engineer")
+                .is_none(),
+            "one city without BUILDING_CASTLE satisfies ActionRequiresMissingBuildingType"
+        );
+
+        let all_built = StateSnapshot {
+            turn: 100,
+            cities: vec![city(1, true), city(2, true)],
+            great_person_offers: Some(offers),
+            ..Default::default()
+        };
+        apply_live_great_person_offer_blockers(&mut game, &all_built, &mut unmapped);
+        assert!(
+            game.live_great_person_offer_blocker(0, "engineer")
+                .is_some_and(|reason| reason.contains("BUILDING_CASTLE")),
+            "when every city already has BUILDING_CASTLE, James of St. George is blocked"
+        );
+    }
 }

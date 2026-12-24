@@ -5,7 +5,7 @@
 //! ## Why (live Deity, 96 Rome Score games of 2026-11-12/13)
 //!
 //! A fight is decided by the strength gap before contact (damage is about
-//! 30·e^(0.04·gap)). The nearest rival major city to any of ours, an
+//! 29.5·1.04^gap). The nearest rival major city to any of ours, an
 //! expansion city five or six tiles away at population 3-4, defends at 25 at
 //! turn 40 (p25 22, p75 27), 27.5 at turn 50, 39 at turn 60 and 45 at turn
 //! 70, and stands walled in 14% / 18% / 34% / 46% of games. A Roman Legion
@@ -806,13 +806,13 @@ impl AdvancedAi {
     /// it may act on. Every entry point returns on `false` before it reads
     /// the board.
     fn edge_gene_on(&self) -> bool {
-        self.edge_unit_takes_the_soft_city || self.edge_rush_armed()
+        self.edge_rush_armed()
     }
 
     /// Whether `window` runs from the start: `edge-unit-opens-from-the-start`,
     /// or the rush.
     fn edge_starts(&self, window: &EdgeWindow) -> bool {
-        self.edge_unit_opens_from_the_start || window.rushing()
+        window.rushing()
     }
 
     fn edge_count(g: &mut Game, pid: usize, key: &str) {
@@ -860,9 +860,7 @@ impl AdvancedAi {
         let player = g.players.get(rival)?;
         if rival == pid
             || !player.alive
-            || player.is_minor
-            || player.is_barbarian
-            || player.is_free_city
+            || !player.is_major()
             || !g.has_met(pid, rival)
             || !g.players[pid].explored.contains(&city.pos)
             || (!g.is_at_war(pid, rival) && !self.campaign_target_legal(g, pid, rival))
@@ -873,8 +871,8 @@ impl AdvancedAi {
         if tiles > reach {
             return None;
         }
-        let defence = g.city_strength(cid);
-        let walls = city.wall_hp > 0;
+        let (defence, wall_hp) = self.city_defence_as_seen(g, pid, cid);
+        let walls = wall_hp > 0;
         let breaker = if walls {
             Some(edge_breaker(g, pid, cid)?)
         } else {
@@ -1264,7 +1262,7 @@ impl AdvancedAi {
     /// capture, the continuation and the peace. Exact no-op with the gene
     /// off.
     pub(crate) fn maintain_edge_unit_window(&mut self, g: &mut Game, pid: usize) {
-        if !self.edge_gene_on() || g.players[pid].is_minor || g.players[pid].is_barbarian {
+        if !self.edge_gene_on() || !g.players[pid].is_major() {
             return;
         }
         let mut window = self.edge_unit_window.take().unwrap_or_default();
@@ -1324,7 +1322,7 @@ impl AdvancedAi {
                        plain(edge.unit.as_str()), edge.strength, g.turn,
                        edge.strength - edge_basic_strength(g), EDGE_RUSH_FIRST_UNMET,
                        EDGE_RUSH_FIRST, reach);
-            } else if !self.edge_unit_takes_the_soft_city {
+            } else {
                 // The rush flag alone and nothing to rush with: the window
                 // never runs this game.
                 window.spent = true;
@@ -1358,21 +1356,7 @@ impl AdvancedAi {
         // `edge-unit-opens-from-the-start`: decided on the first turn, for a
         // civilization whose edge unit is its own unique unit.
         if window.start.is_none() {
-            let unique = g
-                .rules
-                .units
-                .get(&edge.unit)
-                .is_some_and(|spec| spec.unique_to.is_some());
-            let on = self.edge_unit_opens_from_the_start && unique;
-            window.start = Some(on);
-            if on {
-                Self::edge_count(g, pid, "start");
-                think!(self.journal(), Military, Strategy,
-                       "Edge unit opening from the start: {}", plain(edge.unit.as_str());
-                       "{TAG}: start: research goes to {} from turn {} ({} technolog{} away)",
-                       plain(edge.unit.as_str()), g.turn, edge.missing.len(),
-                       if edge.missing.len() == 1 { "y" } else { "ies" });
-            }
+            window.start = Some(false);
         }
         let start = self.edge_starts(window) && window.start == Some(true);
         let reach = if rush {
@@ -1837,12 +1821,7 @@ impl AdvancedAi {
             return EDGE_FORCE_MAX;
         }
         let met = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && !player.is_free_city
-                && g.has_met(pid, player.id)
+            player.id != pid && player.alive && player.is_major() && g.has_met(pid, player.id)
         });
         if met {
             EDGE_RUSH_FIRST
@@ -1955,13 +1934,7 @@ impl AdvancedAi {
                     .and_then(|tile| tile.owner_city)
                     .and_then(|cid| g.cities.get(&cid))
                     .and_then(|city| g.players.get(city.owner))
-                    .is_some_and(|owner| {
-                        owner.id != pid
-                            && owner.alive
-                            && !owner.is_minor
-                            && !owner.is_barbarian
-                            && !owner.is_free_city
-                    })
+                    .is_some_and(|owner| owner.id != pid && owner.alive && owner.is_major())
         };
         let by_a_border: HashSet<Pos> = goals
             .iter()
@@ -1997,13 +1970,7 @@ impl AdvancedAi {
         let Some(home) = Self::conquest_capital(g, pid).map(|cid| g.cities[&cid].pos) else {
             return;
         };
-        let at_war = g.players.iter().any(|player| {
-            player.id != pid
-                && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
-                && g.is_at_war(pid, player.id)
-        });
+        let at_war = g.at_war_with_a_major(pid);
         if at_war || self.threatened_city(g, pid).is_some() {
             return;
         }
@@ -2173,7 +2140,7 @@ impl AdvancedAi {
             None => g
                 .players
                 .get(other)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian),
+                .is_some_and(|player| player.alive && player.is_major()),
         }
     }
 
@@ -2314,8 +2281,7 @@ impl AdvancedAi {
             player.id != pid
                 && Some(player.id) != spared
                 && player.alive
-                && !player.is_minor
-                && !player.is_barbarian
+                && player.is_major()
                 && g.is_at_war(pid, player.id)
         });
         if at_war || self.threatened_city(g, pid).is_some() {
@@ -2791,8 +2757,7 @@ impl AdvancedAi {
                 player.id != pid
                     && player.id != soft.rival
                     && player.alive
-                    && !player.is_minor
-                    && !player.is_barbarian
+                    && player.is_major()
                     && g.is_at_war(pid, player.id)
             })
             .map(|player| player.civ.clone());
@@ -3245,6 +3210,7 @@ impl AdvancedAi {
                                 &Action::ProposeDeal {
                                     player: rival,
                                     give_gold: 0.0,
+                                    give_gpt: 0.0,
                                     request_gold: 0.0,
                                     open_borders: false,
                                     friendship: false,
@@ -3679,6 +3645,7 @@ impl AdvancedAi {
                 &Action::ProposeDeal {
                     player: rival,
                     give_gold: 0.0,
+                    give_gpt: 0.0,
                     request_gold: 0.0,
                     open_borders: false,
                     friendship: false,

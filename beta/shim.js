@@ -25,6 +25,9 @@
 (function () {
   "use strict";
 
+  const UTF8_ENCODER = new TextEncoder();
+  const UTF8_DECODER = new TextDecoder();
+
   const here = new URL(".", document.currentScript.src);
   const WASM_URL = new URL("civvis.wasm", here).href;
   const WORKER_URL = new URL("worker.js", here).href;
@@ -78,7 +81,7 @@
   // a strategic map sprite atlas, and goes to the network untouched.
   const ENGINE_ROUTES = new Set([
     "/state", "/status", "/runtime", "/rules", "/gene-program", "/pedia", "/save", "/saves",
-    "/load", "/action", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
+    "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
     "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/map-search-buildings",
@@ -109,6 +112,8 @@
   // It starts at ten seconds until the page posts its persisted preference.
   const FINALE_OPTIONS_MS = new Set([0, 3000, 5000, 10000]);
   let betweenGameCountdownMs = 10000;
+  // One more turn left Always on: a result's count ends in the same world.
+  let alwaysPlayOn = false;
   // A paused page asks for its next turn over and over, and every answer is
   // the turn it already has, which it draws again in full: map, chart,
   // standings and deck. On a socket that request is held until there is a
@@ -121,6 +126,16 @@
   // and a fast one has time for six.
   const PAUSED_POLL_MS = 1000;
   const pausedWaits = new Set();
+  // While the world is paused and untouched, every 1 s poll asks for the same
+  // unchanged snapshot. Keep a clean copy so idle polls do not wake the worker
+  // or serialize, transfer, decode, and JSON.parse ~450 KB every second.
+  let pausedAnswer = null;
+  function clonePausedAnswer(value) {
+    if (!value || typeof value !== "object") return value;
+    const copy = { ...value };
+    if (value.map && typeof value.map === "object") copy.map = { ...value.map };
+    return copy;
+  }
   function pausedHold() {
     return new Promise((done) => {
       const letGo = () => { clearTimeout(timer); pausedWaits.delete(letGo); done(); };
@@ -129,6 +144,7 @@
     });
   }
   function endPausedHolds() {
+    pausedAnswer = null;
     for (const letGo of [...pausedWaits]) letGo();
   }
 
@@ -225,7 +241,7 @@
     pending.delete(id);
     if (!ok) { waiting.reject(new Error(error)); return; }
     if (waiting.raw) { waiting.resolve(answer); return; }
-    const parsed = JSON.parse(new TextDecoder().decode(answer));
+    const parsed = JSON.parse(UTF8_DECODER.decode(answer));
     // A fork's frames are not the page's: they are not what it is watching.
     if (!waiting.on && waiting.path.startsWith("/state")) {
       const bytes = answer.byteLength;
@@ -323,7 +339,7 @@
       fronts: {num_players: 4, map_script: "pangaea", map_topology: "planet", rival_strategy: "siege",
         victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},
       // CIVVIS: At World's End is four civilizations on the Möbius Strip
-      // world: islands on a sheet whose east side is its west side upside down
+      // world: islands on both sides of a band with a half twist in it
       // (operator, 2026-12-03: "plays a 4P game on a Mobius strip. small
       // continents / islands type map where players sail around").
       worldsend: {num_players: 4, map_script: "mobius_strip", map_topology: "mobius"},
@@ -710,7 +726,7 @@
   // Which world's scout a request names, what it wants of it, and the
   // request without that word.
   function scoutNamed(target) {
-    if (!HOMES) return null;
+    if (!HOMES || !target.includes("scout")) return null;
     const url = new URL(target, window.location.href);
     const how = url.searchParams.get("scout"), pane = url.searchParams.get("pane");
     if (how === null || !/^[a-z]-[0-9A-Za-z]{1,22}$/.test(String(pane))) return null;
@@ -903,6 +919,7 @@
 
   // Which fork a request names, if it names one, and the request without the name.
   function forkNamed(target) {
+    if (!target.includes("fork")) return null;
     const url = new URL(target, window.location.href);
     const named = url.searchParams.get("fork");
     if (named === null) return null;
@@ -972,12 +989,28 @@
   let handedCursor = null;
 
   function queryValue(target, name) {
-    const match = new RegExp(`[?&]${name}=([^&]*)`).exec(target);
-    return match ? match[1] : null;
+    const q = target.indexOf("?");
+    if (q < 0) return null;
+    const needle = name + "=", nlen = needle.length;
+    let at = q + 1;
+    while (at <= target.length) {
+      if (target.startsWith(needle, at)) {
+        const end = target.indexOf("&", at + nlen);
+        return end < 0 ? target.slice(at + nlen) : target.slice(at + nlen, end);
+      }
+      const next = target.indexOf("&", at);
+      if (next < 0) return null;
+      at = next + 1;
+    }
+    return null;
   }
 
   function dropAhead(mispredicted) {
     if (ahead === null) return;
+    if (ahead.id && typeof pending !== "undefined") {
+      const dropped = pending.get(ahead.id);
+      if (dropped) dropped.raw = true;
+    }
     ahead = null;
     report.aheadMisses++;
     if (mispredicted) aheadMispredicted++;
@@ -1005,7 +1038,8 @@
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
     const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
-    const reading = { have, think, tileSight,
+    const id = typeof nextId === "number" ? nextId : 0;
+    const reading = { have, think, tileSight, id,
       answer: ask("GET", `/state?have=${have}&think=${think}${sight}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
@@ -1068,10 +1102,11 @@
   // battle opens at 2 turns/s whatever the visitor watches full games at, and the
   // viewer is the one that knows which kind of world arrived.
   const WATCH_PACE_KEY = "civvis-watch-pace";
-  const WATCH_PACES_MS = new Set([0, 200, 500, 1000, 2000, 4000, 10000]);
+  const WATCH_PACES_MS = new Set([0, 100, 200, 500, 1000, 2000, 5000, 10000]);
   const PUBLISHED_SITE_PACE_MS = 0;
   const FINALE_KEY = "civvis-between-game-countdown";
   const DEFAULT_FINALE_MS = 5000;
+  const ALWAYS_PLAY_ON_KEY = "civvis-always-one-more-turn";
   let openingSettingsSent = false;
   function openingSettings() {
     const stored = (key) => {
@@ -1084,12 +1119,16 @@
     };
     const settings = {};
     if (OPENING_PRESET === null) {
-      const picked = stored(WATCH_PACE_KEY);
+      // The four-second cap is five now, as in the viewer's `restorePace`.
+      const kept = stored(WATCH_PACE_KEY);
+      const picked = kept === 4000 ? 5000 : kept;
       if (WATCH_PACES_MS.has(picked)) settings.ms = picked;
       else if (window.CIVVIS_PUBLISHED_SITE) settings.ms = PUBLISHED_SITE_PACE_MS;
     }
     const hold = stored(FINALE_KEY);
     settings.between_game_countdown_ms = FINALE_OPTIONS_MS.has(hold) ? hold : DEFAULT_FINALE_MS;
+    // Off unless the visitor ticked it, and then not worth a word.
+    if (stored(ALWAYS_PLAY_ON_KEY) === 1) settings.always_play_on = true;
     return settings;
   }
   function sendOpeningSettings() {
@@ -1098,6 +1137,7 @@
     const settings = openingSettings();
     if (typeof settings.ms === "number") pace = settings.ms;
     betweenGameCountdownMs = settings.between_game_countdown_ms;
+    alwaysPlayOn = settings.always_play_on === true;
     // The answer is a whole state nobody reads; taken as bytes, it is never
     // parsed. Requests reach the engine in the order they are posted, so the
     // page's first read is answered at this pace without waiting here.
@@ -1196,7 +1236,7 @@
     const bytes = new Uint8Array(await response.arrayBuffer());
     const text = bytes[0] === 0x1f && bytes[1] === 0x8b
       ? await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"))).text()
-      : new TextDecoder().decode(bytes);
+      : UTF8_DECODER.decode(bytes);
     return JSON.parse(text);
   }
   if (baked) OPENING_SEED = baked.seed;
@@ -1246,6 +1286,7 @@
   // The engine's answer or the baked one, whichever comes first. The engine
   // is always asked: it must hear every request the page makes, in order.
   function askOpening(method, target, body) {
+    const engineId = nextId;
     const engineAnswer = ask(method, target, body);
     const name = bakedAnswerFor(method, target);
     if (name === null) return engineAnswer;
@@ -1268,7 +1309,10 @@
       read.then((opening) => {
         if (!opening || settled) return;
         settled = true;
-        if (name === "state") {
+        if (name !== "state") {
+          const waiting = pending.get(engineId);
+          if (waiting) waiting.raw = true;
+        } else {
           const world = opening.state;
           drawn = { seed: world.seed, turn: world.turn, spectate: world.spectate,
             whole: OPENING_CHECK_WHOLE ? JSON.stringify(world) : null };
@@ -1375,6 +1419,13 @@
       return state;
     }
     finaleEndsAt = null;
+    // Always on: the count ends in One more turn. The engine refuses it for a
+    // draw and for a world already down to one civilization, and for one the
+    // viewer has just played on by hand; those go the ordinary way below.
+    if (alwaysPlayOn) {
+      const live = await ask("POST", "/play-on", '{"mode":"last_civ_standing"}');
+      if (live && !live.error) return live;
+    }
     const successor = await installedSuccessorBuild();
     // That check crossed the network, and One more turn or a pause can land
     // while it is out. The world as it stands now decides, never the answer
@@ -1452,7 +1503,7 @@
           civ: game.players?.[game.human_seats?.[0] ?? 0]?.civ ?? null,
           difficulty: game.difficulty ?? null,
           savedAt: Date.now(),
-        }, new TextEncoder().encode(text));
+        }, UTF8_ENCODER.encode(text));
         localStorage.removeItem(key);
       } catch (error) {
         // A half-written entry is not a save. It stays where it is and costs
@@ -1552,7 +1603,7 @@
       if (held === null) return json({ error: `there is no save called ${parsed.name}` });
       // Spliced, not parsed: the engine reads this request, and nothing on the
       // page needs to look inside the game on its way there.
-      const game = new TextDecoder().decode(held);
+      const game = UTF8_DECODER.decode(held);
       return json(await ask("POST", "/load", `{"game":${game}}`));
     }
 
@@ -1567,6 +1618,7 @@
         betweenGameCountdownMs = parsed.between_game_countdown_ms;
         if (changed && finaleEndsAt !== null) { finaleEndsAt = performance.now() + betweenGameCountdownMs; finaleHold += 1; }
       }
+      if (typeof parsed.always_play_on === "boolean") alwaysPlayOn = parsed.always_play_on;
       if (typeof parsed.paused === "boolean") {
         paused = parsed.paused;
         // Pausing voids a running countdown, exactly as it does on a socket.
@@ -1575,7 +1627,7 @@
       // A page that changed how it watches may ask differently from here on,
       // so a read-ahead that had stopped guessing starts again.
       aheadMispredicted = 0;
-      return json(await ask("POST", "/pace", body));
+      return json(withAlwaysPlayOn(await ask("POST", "/pace", body)));
     }
 
     // A spectator asking for the next turn. On a socket this request is held
@@ -1587,7 +1639,19 @@
 
     const started = performance.now();
     const worldRead = method === "GET" && path === "/state";
-    let answer = await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+    const pausedKey = wantsNextTurn && paused
+      ? `${queryValue(target, "have") || ""}|${queryValue(target, "think") || ""}|${queryValue(target, "sight") || ""}|${queryValue(target, "planet") || ""}`
+      : null;
+    const reusedPaused = pausedKey !== null && pausedAnswer !== null && pausedAnswer.key === pausedKey;
+    let answer = reusedPaused
+      ? clonePausedAnswer(pausedAnswer.answer)
+      : await ((worldRead && takeAhead(target)) || askOpening(method, target, body));
+    if (!reusedPaused && pausedKey !== null && paused && answer &&
+        answer.paused === true && !answer.error && answer.autosave_due == null) {
+      pausedAnswer = { key: pausedKey, answer: clonePausedAnswer(answer) };
+    } else if (!paused || (worldRead && answer && answer.paused === false)) {
+      pausedAnswer = null;
+    }
     // The page's own read of the world — the watching loop's, or the read it
     // opens on — and so the one whose successor it will ask for next. The
     // planet's geometry is read through `/state` too and is neither.
@@ -1642,7 +1706,14 @@
       // not held up by storage.
       answer.autosaved = turn;
     }
-    return json(withPublishedBuild(answer));
+    return json(withPublishedBuild(withAlwaysPlayOn(answer)));
+  }
+
+  // The count is this file's, so what it ends in is said here and not by the
+  // engine: on every state, as a socket server says its own.
+  function withAlwaysPlayOn(answer) {
+    if (answer && typeof answer.between_game_countdown_ms === "number") answer.always_play_on = alwaysPlayOn;
+    return answer;
   }
 
   function safeParse(text) {
@@ -1711,10 +1782,16 @@
     const options_ = options || {};
     const target = typeof input === "string" ? input : (input && input.url) || "";
     let path;
-    try {
-      path = new URL(target, window.location.href).pathname;
-    } catch (error) {
-      return networkFetch(input, options);
+    if (target.charCodeAt(0) === 47 && target.charCodeAt(1) !== 47 &&
+        !target.includes("#") && !target.includes("..") && !target.includes("\\")) {
+      const q = target.indexOf("?");
+      path = q < 0 ? target : target.slice(0, q);
+    } else {
+      try {
+        path = new URL(target, window.location.href).pathname;
+      } catch (error) {
+        return networkFetch(input, options);
+      }
     }
 
     if (!ENGINE_ROUTES.has(path)) return networkFetch(input, options);
@@ -1943,13 +2020,18 @@
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
       hint.href = WASM_URL;
-      hint.onload = engineHeld;
+      hint.onload = () => {
+        engineHeld();
+        // The code this visit compiled goes with it (`worker.js`, "compiled code").
+        if (worker) worker.postMessage({ engineHeld: WASM_URL });
+      };
       document.head.appendChild(hint);
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
   }
   function engineLoading(loading) {
+    if (loading.codeKept) { report.codeKept = true; return; }
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();

@@ -40,7 +40,9 @@ fn match_point(ours: f64, theirs: f64) -> (Game, AdvancedAi, StrategicPlan, u32)
     g.at_war.clear();
     g.current = 0;
     g.turn = 60;
-    g.players[0].gold = 10000.0;
+    // A treasury counts toward military power (`MILITARY_TREASURY_SHARE`):
+    // the fixture holds the war reserve and not a power-sized hoard.
+    g.players[0].gold = 300.0;
     g.players[0].gold_per_turn = 5.0;
     let missionary = g.spawn_test_unit("missionary", 1, (4, 8));
     g.units.get_mut(&missionary).unwrap().religion = Some(FAITH.into());
@@ -55,7 +57,6 @@ fn match_point(ours: f64, theirs: f64) -> (Game, AdvancedAi, StrategicPlan, u32)
         threatened_city: None,
         desired_cities: 3,
         assessed_turn: g.turn,
-        rush: false,
     };
     assert!(g.players[0].religion.is_none(), "we founded no faith");
     assert!(!g.civ_follows_religion(0, FAITH), "our majority holds out");
@@ -135,7 +136,6 @@ fn opens_at_a_quarter_of_the_founders_power_and_holds_off() {
     let (g, mut ai, _, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();
     ai.disable_faith_war_before_the_flip_2();
-    ai.enable_faith_war_before_the_flip();
     assert_eq!(ai.faith_war_match_point(&g, 0, 1), None, "rides version 2");
     let (mut g, mut ai, _, _) = match_point(100.0, 400.0);
     ai.enable_faith_war_at_match_point();

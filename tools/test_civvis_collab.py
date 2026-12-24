@@ -3,6 +3,7 @@ from unittest import mock
 import concurrent.futures
 import ast
 import contextlib
+import datetime as dt
 import io
 import plistlib
 import re
@@ -121,6 +122,7 @@ class RegistryTurnTests(unittest.TestCase):
         with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH) as git, \
                 mock.patch.object(collab, "gh_json", side_effect=[
                     [older], {"files": older["files"], "statusCheckRollup": []}]) as gh, \
+                mock.patch.object(collab, "ready_since", return_value=None) as readied, \
                 mock.patch.object(collab.time, "monotonic", return_value=1), \
                 mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock:
             clock.now.return_value = self.now
@@ -128,6 +130,177 @@ class RegistryTurnTests(unittest.TestCase):
             self.assertEqual(collab.registry_turn_blocker(Path("/repo"), own, cache), 8)
             git.assert_called_once()
             self.assertEqual(gh.call_count, 2)
+            # One poll asked when each of the two was marked ready, once.
+            self.assertEqual([call.args[0] for call in readied.call_args_list], [8, 20])
+
+    # --- A lower number is not an earlier turn (`ready_first`) ---
+
+    def readied(self, number, at, **changes):
+        return self.candidate(number, readySince=at, **changes)
+
+    def test_an_older_number_marked_ready_later_does_not_take_the_turn(self):
+        own = self.readied(20, "2026-11-05T09:30:00Z")
+        self.assertIsNone(self.choose([self.readied(8, "2026-11-05T09:40:00Z")], own))
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:20:00Z")], own), 8)
+        # The oldest of those that were ready first, whatever else is open.
+        self.assertEqual(self.choose([self.readied(8, "2026-11-05T09:40:00Z"),
+                                      self.readied(12, "2026-11-05T09:10:00Z"),
+                                      self.readied(15, "2026-11-05T09:20:00Z"),
+                                      self.readied(22, "2026-11-05T09:00:00Z")], own), 12)
+
+    def test_the_afternoon_it_was_measured_on(self):
+        # #7378, ready at 14:55 and green at 15:10, merged at 16:33 behind these.
+        own = self.readied(7378, "2026-12-13T14:55:37Z", updatedAt="2026-12-13T15:10:00Z")
+        older = [self.readied(number, at, updatedAt="2026-12-13T16:00:00Z")
+                 for number, at in (
+            (7330, "2026-12-13T15:07:56Z"), (7331, "2026-12-13T15:10:02Z"),
+            (7339, "2026-12-13T15:34:11Z"), (7352, "2026-12-13T15:29:40Z"),
+            (7362, "2026-12-13T16:04:51Z"))]
+        now = collab.dt.datetime(2026, 12, 13, 16, 5, tzinfo=collab.dt.timezone.utc)
+        self.assertIsNone(collab.older_registry_turn(own, older, now=now))
+        by_number = [dict(row, readySince=None) for row in older]
+        self.assertEqual(collab.older_registry_turn(own, by_number, now=now), 7330)
+
+    def test_a_time_that_is_not_known_leaves_the_number_to_decide(self):
+        later = "2026-11-05T09:40:00Z"
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, None)), 8)
+        self.assertEqual(self.choose([self.readied(8, None)],
+                                     self.readied(20, "2026-11-05T09:30:00Z")), 8)
+        self.assertEqual(self.choose([self.readied(8, "")], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.readied(8, later)], self.readied(20, "")), 8)
+        self.assertEqual(self.choose([self.candidate(8)], self.candidate(20)), 8)
+
+    def test_two_marked_ready_in_the_same_second_go_by_number(self):
+        at = "2026-11-05T09:30:00Z"
+        self.assertEqual(self.choose([self.readied(8, at)], self.readied(20, at)), 8)
+        self.assertIsNone(self.choose([self.readied(20, at)], self.readied(8, at)))
+
+    def test_a_younger_number_is_never_waited_for_however_early_it_was_ready(self):
+        self.assertIsNone(self.choose([self.readied(22, "2026-11-05T08:00:00Z")],
+                                      self.readied(20, "2026-11-05T09:30:00Z")))
+
+    def test_no_two_ships_wait_for_each_other_old_rule_or_new(self):
+        times = (None, "2026-11-05T09:20:00Z", "2026-11-05T09:30:00Z", "2026-11-05T09:40:00Z")
+
+        def waits(pr, other, knows_the_time):
+            if not knows_the_time:      # A `ship` from before this rule.
+                pr, other = dict(pr, readySince=None), dict(other, readySince=None)
+            return self.choose([other], pr) is not None
+
+        for mine in times:
+            for theirs in times:
+                a, b = self.readied(8, mine), self.readied(20, theirs)
+                for a_new in (False, True):
+                    for b_new in (False, True):
+                        self.assertFalse(
+                            waits(a, b, a_new) and waits(b, a, b_new),
+                            (mine, theirs, a_new, b_new),
+                        )
+                # And somebody still goes second when both were ready in order.
+                if mine and theirs and mine <= theirs:
+                    self.assertTrue(waits(b, a, True))
+
+    def poll(self, own, rows, readied, cache=None, at=1.0):
+        """One `registry_turn_blocker` poll over `rows`; what it said."""
+        cache = {} if cache is None else cache
+        answers = [list(rows)] + [
+            {"files": row["files"], "statusCheckRollup": row.get("statusCheckRollup") or []}
+            for row in rows if int(row["number"]) < int(own["number"])]
+        said = io.StringIO()
+        with mock.patch.object(collab, "git", return_value=collab.REGISTRY_PATH), \
+                mock.patch.object(collab, "gh_json", side_effect=answers), \
+                mock.patch.object(collab, "ready_since", side_effect=readied) as asked, \
+                mock.patch.object(collab.time, "monotonic", return_value=at), \
+                mock.patch.object(collab.dt, "datetime", wraps=collab.dt.datetime) as clock, \
+                contextlib.redirect_stdout(said):
+            clock.now.return_value = self.now
+            blocker = collab.registry_turn_blocker(Path("/repo"), own, cache)
+        return blocker, said.getvalue(), [call.args[0] for call in asked.call_args_list], cache
+
+    def test_ship_asks_when_each_was_ready_and_says_whom_it_does_not_wait_for(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [8, 20])
+        self.assertIn("not waiting for registry PR #8", said)
+        self.assertIn("2026-11-05T09:30:00Z", said)
+        # The next poll, a minute on: nothing has changed, nothing is asked
+        # or said again.
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual((said, asked), ("", []))
+
+    def test_a_pull_request_that_changed_is_asked_about_again(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: "2026-11-05T09:30:00Z"}
+        _, _, _, cache = self.poll(own, [older], lambda n, **_: times[n])
+        # Back to draft and ready again would be one way; any change asks.
+        times[8] = "2026-11-05T09:20:00Z"
+        moved = dict(older, updatedAt="2026-11-05T09:50:00Z")
+        blocker, said, asked, _ = self.poll(own, [moved], lambda n, **_: times[n],
+                                            cache, at=100.0)
+        self.assertEqual((blocker, asked, said), (8, [8], ""))
+
+    def test_its_own_time_is_asked_for_until_it_is_known(self):
+        own = self.candidate(20, headRefOid="our-head")
+        older = self.candidate(8, headRefOid="older-head")
+        times = {8: "2026-11-05T09:40:00Z", 20: None}
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n])
+        self.assertEqual((blocker, asked, said), (8, [8, 20], ""))   # By number.
+        times[20] = "2026-11-05T09:30:00Z"
+        blocker, said, asked, cache = self.poll(own, [older], lambda n, **_: times[n],
+                                                cache, at=100.0)
+        self.assertIsNone(blocker)
+        self.assertEqual(asked, [20])
+        blocker, _, asked, _ = self.poll(own, [older], lambda n, **_: times[n],
+                                         cache, at=200.0)
+        self.assertEqual((blocker, asked), (None, []))
+
+    def test_nothing_is_asked_when_no_older_registry_writer_is_open(self):
+        own = self.candidate(20, headRefOid="our-head")
+        younger = self.candidate(22, headRefOid="younger-head")
+        blocker, said, asked, _ = self.poll(own, [younger], lambda n, **_: self.fail(n))
+        self.assertEqual((blocker, said, asked), (None, "", []))
+
+    def test_it_still_waits_and_says_nothing_when_another_was_ready_first(self):
+        own = self.candidate(20, headRefOid="our-head")
+        rows = [self.candidate(8, headRefOid="h8"), self.candidate(12, headRefOid="h12")]
+        times = {8: "2026-11-05T09:40:00Z", 12: "2026-11-05T09:10:00Z",
+                 20: "2026-11-05T09:30:00Z"}
+        blocker, said, _, _ = self.poll(own, rows, lambda n, **_: times[n])
+        self.assertEqual((blocker, said), (12, ""))
+
+    def test_when_a_pull_request_was_marked_ready_is_one_read(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        with mock.patch.object(collab, "gh_json", return_value=answer(
+                [{"createdAt": "2026-12-13T14:55:37Z"}])) as gh:
+            self.assertEqual(collab.ready_since(7378, cwd=Path("/repo")),
+                             "2026-12-13T14:55:37Z")
+        args = gh.call_args.args[0]
+        owner, name = collab.REPOSITORY.split("/")
+        self.assertEqual(args[:2], ("api", "graphql"))
+        self.assertIn("query=" + collab.READY_SINCE_QUERY, args)
+        self.assertIn("owner=" + owner, args)
+        self.assertIn("name=" + name, args)
+        self.assertEqual(args[args.index("number=7378") - 1], "-F")   # A number, typed.
+        self.assertIn("READY_FOR_REVIEW_EVENT", collab.READY_SINCE_QUERY)
+        self.assertIn("last:1", collab.READY_SINCE_QUERY)
+        self.assertEqual(gh.call_args.kwargs, {"cwd": Path("/repo")})
+
+    def test_a_time_that_cannot_be_read_is_not_known(self):
+        def answer(nodes):
+            return {"data": {"repository": {"pullRequest": {"timelineItems": {"nodes": nodes}}}}}
+        for said in (answer([]), answer([{}]), {"data": {"repository": {"pullRequest": None}}},
+                     {"data": None}, None, []):
+            with mock.patch.object(collab, "gh_json", return_value=said):
+                self.assertIsNone(collab.ready_since(7), said)
+        with mock.patch.object(collab, "gh_json", side_effect=collab.CommandError("HTTP 502")):
+            self.assertIsNone(collab.ready_since(7))
 
 
 class ShipResumeTests(unittest.TestCase):
@@ -136,7 +309,8 @@ class ShipResumeTests(unittest.TestCase):
                  rerun_ok=False, timeout_seconds=3600,
                  server_omits_local_gate=False, gate_name="cargo-test",
                  registry_turns=None, armed_auto_merge=False, disable_result=None,
-                 keepable=None, merge_main=False):
+                 keepable=None, merge_main=False, changed="", poll_seconds=20,
+                 failed_before=False, layout=(), refused_first=None):
         branch = "agent/render-win-02/codex-47/resume-20260921T230000Z-abcd"
         ready = pr(branch, body() + "\n## What changed\nPreserve ready CI.\n",
                    draft=draft)
@@ -154,6 +328,8 @@ class ShipResumeTests(unittest.TestCase):
                 return "local-head"
             if args[:1] == ("rev-list",):
                 return str(collab.STALE_BASE_LIMIT if stale else 1)
+            if args == ("diff", "--name-only", "-M", "origin/main...HEAD"):
+                return changed        # What the branch changes, asked by `ship_policy_errors`.
             return ""
 
         merged_by_server = [False]
@@ -172,8 +348,10 @@ class ShipResumeTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, code, stdout="", stderr="")
 
         clock = [0.0]
-        observed = ([ready] * 2 + [dict(ready, statusCheckRollup=rows)
-                    for rows in rollups for _ in range(2)] + [merged]
+        # A `CommandError` among the rollups is a look GitHub refused.
+        observed = ([refused_first] * bool(refused_first) + [ready] * 2 + [look for rows in rollups for look in (
+                        [rows] if isinstance(rows, Exception)
+                        else [dict(ready, statusCheckRollup=rows)] * 2)] + [merged]
                     if rollups is not None else None)
         patches = {
             "repo_root": mock.Mock(return_value=Path("/repo")),
@@ -186,10 +364,13 @@ class ShipResumeTests(unittest.TestCase):
                              [ready] * 4 + [merged] if gate_state == "pending" else None),
                 return_value=ready),
             "merge_current_main": mock.Mock(return_value=False),
+            "layout_errors": mock.Mock(return_value=layout),
+            "what_github_knows": mock.Mock(return_value={}),
             "wait_for_pr_head": mock.Mock(
                 side_effect=([ready] if gate_state or rollups is not None else
                              [ready, merged] if conflict or stale else [merged])),
             "ref_contains": mock.Mock(return_value=False),
+            "failed_on_older_main": mock.Mock(return_value=failed_before),
             "gh_api_write": mock.Mock(return_value=None),
             "rerun_required_check": mock.Mock(return_value=rerun_ok),
             "merge_pr_or_observe_auto_merge": mock.Mock(return_value="merged-head"),
@@ -207,7 +388,8 @@ class ShipResumeTests(unittest.TestCase):
         if keepable is not None:
             patches["keepable_gate"] = mock.Mock(return_value=keepable or None)
         args = collab.build_parser().parse_args(
-            ["ship", "--poll-seconds", "20", "--timeout-seconds", str(timeout_seconds)]
+            ["ship", "--poll-seconds", str(poll_seconds),
+             "--timeout-seconds", str(timeout_seconds)]
             + (["--merge-main"] if merge_main else []))
         if gate_state == "failed":
             expected_error = "required checks failed"
@@ -234,6 +416,42 @@ class ShipResumeTests(unittest.TestCase):
                          int("required checks failed" in (expected_error or "")))
         patches["elapsed"] = clock[0]
         return patches
+
+    def test_what_the_overwrite_guard_would_refuse_stops_ship_before_anything_is_sent(self):
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with mock.patch.object(collab, "ship_overwrite_errors", return_value=[refusal]):
+            calls = self.run_ship(draft=True, expected_error="deletes 30 recent lines from #1109")
+        self.assertEqual(calls["elapsed"], 0)
+        commands = [c.args[0] for c in calls["run"].call_args_list]
+        self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
+        calls["wait_for_pr_head"].assert_not_called()
+
+    def test_lines_rustfmt_would_change_stop_ship_before_anything_is_sent(self):
+        calls = self.run_ship(draft=True, layout=["rust-quality would refuse the layout"],
+                              expected_error="rust-quality would refuse the layout")
+        self.assertEqual(calls["elapsed"], 0)
+        self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+        calls["merge_current_main"].assert_not_called()
+
+    def test_what_the_required_check_would_refuse_stops_ship_before_anything_is_sent(self):
+        """Not marked ready, not pushed, not merged with `main`: the check
+        never runs on it, and the answer comes in the time it takes to ask."""
+        for draft in (True, False):
+            with self.subTest(draft=draft):
+                calls = self.run_ship(
+                    draft=draft, changed="src/game.rs\ntools/unclaimed.py",
+                    expected_error="changed path is not claimed: tools/unclaimed.py")
+                self.assertEqual(calls["elapsed"], 0)
+                commands = [c.args[0] for c in calls["run"].call_args_list]
+                self.assertFalse(any(c[:3] == ("gh", "pr", "ready") for c in commands), commands)
+                self.assertFalse(any(c[:3] == ("gh", "pr", "merge") for c in commands), commands)
+                self.assertFalse(any(c.args[1:2] == ("push",) for c in calls["git"].call_args_list))
+                calls["merge_current_main"].assert_not_called()
+                calls["wait_for_pr_head"].assert_not_called()
+        # The same branch with its paths claimed goes through.
+        self.run_ship(gate_state="pending", changed="src/game.rs\ndata/governments.json")
 
     def test_ready_same_head_resumes_without_merging_or_pushing(self):
         calls = self.run_ship(gate_state="pending")
@@ -305,6 +523,25 @@ class ShipResumeTests(unittest.TestCase):
         calls["merge_current_main"].assert_not_called()
         calls["required_check_state"].assert_called_once()
 
+    def test_a_failure_on_an_older_main_is_run_again_on_the_new_one(self):
+        """#8682, 2026-12-23: the fix was on `main` and no retry ever took it."""
+        calls = self.run_ship(gate_state="pending", failed_before=True)
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+        self.assertEqual(self.marked_ready(calls), [])
+
+    def test_only_a_failure_that_main_has_moved_past_is_run_again(self):
+        def rows(conclusion):
+            return {"statusCheckRollup": self.policy_rows(conclusion)}
+        for contains, conclusion, expected in (
+                (False, "FAILURE", True), (True, "FAILURE", False),
+                (False, "SUCCESS", False), (False, "CANCELLED", False)):
+            with self.subTest(contains=contains, conclusion=conclusion), \
+                    mock.patch.object(collab, "ref_contains", return_value=contains) as asked:
+                self.assertIs(collab.failed_on_older_main(Path("/repo"), rows(conclusion)),
+                              expected)
+                asked.assert_called_once_with(Path("/repo"), "origin/main")
+
     def test_draft_still_integrates_main_before_shipping(self):
         calls = self.run_ship(draft=True)
         calls["merge_current_main"].assert_called_once()
@@ -342,6 +579,11 @@ class ShipResumeTests(unittest.TestCase):
         calls = self.run_ship(draft=True, gate_state="pending", keepable=self.KEPT,
                               merge_main=True)
         calls["keepable_gate"].assert_not_called()
+        calls["merge_current_main"].assert_called_once()
+        self.assertEqual(len(self.pushes(calls)), 1)
+
+    def test_merge_main_takes_main_into_a_ready_head_too(self):
+        calls = self.run_ship(gate_state="pending", merge_main=True)
         calls["merge_current_main"].assert_called_once()
         self.assertEqual(len(self.pushes(calls)), 1)
 
@@ -461,6 +703,37 @@ class ShipResumeTests(unittest.TestCase):
         self.assertFalse(any("--auto" in call.args[0]
                              for call in calls["run"].call_args_list))
 
+    def cancelled_beside(self, status, *, run=5):
+        """The gate with `cargo-test` cancelled and one of its jobs so."""
+        rows = self.gate_at_work("rust-target-tests", "", run=run)
+        next(row for row in rows if row["name"] == "cargo-test").update(
+            status="COMPLETED", conclusion="CANCELLED")
+        rows[-1].update(status=status, conclusion="SUCCESS" if status == "COMPLETED" else "")
+        return rows
+
+    def test_a_check_cancelled_beside_jobs_still_at_work_is_re_run_when_they_end(self):
+        """`cargo-test` ran out of its 45 minutes waiting for two jobs that
+        had waited for a runner (#8702, 2026-12-23)."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                calls = self.run_ship(
+                    rollups=[self.cancelled_beside(status)] * 9
+                    + [self.cancelled_beside("COMPLETED")] * 3
+                    + [self.policy_rows("SUCCESS")],
+                    rerun_ok=True, timeout_seconds=90)
+                calls["rerun_required_check"].assert_called_once()
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_another_runs_jobs_do_not_put_off_a_re_run(self):
+        calls = self.run_ship(rollups=[self.cancelled_beside("IN_PROGRESS", run=6)] * 4
+                              + [self.policy_rows("SUCCESS")], rerun_ok=True)
+        calls["rerun_required_check"].assert_called_once()
+        # Nor is a run that never ends waited for longer than `ship` watches.
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[self.cancelled_beside("QUEUED")] * 9,
+                                  timeout_seconds=30, expected_error="timed out")
+        calls["rerun_required_check"].assert_not_called()
+
     def test_a_job_that_reached_no_verdict_or_is_another_runs_is_waited_through(self):
         done = self.policy_rows("SUCCESS")
         for rows in (self.gate_at_work("rust-warnings", "CANCELLED"),
@@ -485,6 +758,88 @@ class ShipResumeTests(unittest.TestCase):
         calls = self.run_ship(rollups=[waiting, failed], timeout_seconds=10,
             expected_error="required checks failed: collaboration-policy")
         calls["explain_failed_checks"].assert_called_once_with(failed)
+
+    def test_a_wait_for_a_runner_does_not_use_up_the_budget(self):
+        """10 of 17 green pull requests outlasted it on 2026-12-23."""
+        for status in ("QUEUED", "IN_PROGRESS"):
+            with self.subTest(status=status):
+                waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+                next(row for row in waiting if row["name"] == "cargo-test")["status"] = status
+                calls = self.run_ship(rollups=[waiting] * 5 + [self.policy_rows("SUCCESS")],
+                                      timeout_seconds=30)
+                self.assertEqual(calls["elapsed"], 100)
+                calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_the_longer_a_wait_the_less_often_ship_asks(self):
+        """Seven ships asking every ten seconds spent the account's hour."""
+        self.assertEqual([collab.next_look(10, waited) for waited in (0, 100, 300, 600, 9000)],
+                         [10, 10, 30, 60, 60])
+        # A slower pace asked for is kept, and none at all never spins.
+        self.assertEqual((collab.next_look(90, 9000), collab.next_look(0, 0)), (90, 0.1))
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        looks = 65
+        calls = self.run_ship(rollups=[waiting] * looks + [self.policy_rows("SUCCESS")],
+                              poll_seconds=10)
+        # 45 minutes in 65 looks: every ten seconds they were eleven minutes.
+        self.assertGreater(calls["elapsed"], 45 * 60)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_ship_asks_often_again_once_it_waits_for_something_else(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        other = [dict(row, status="QUEUED", conclusion="")
+                 if row["name"] == "collaboration-policy" else row
+                 for row in self.policy_rows("SUCCESS")]
+        slow = self.run_ship(rollups=[waiting] * 41 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        same = self.run_ship(rollups=[waiting] * 42 + [self.policy_rows("SUCCESS")],
+                             poll_seconds=10)["elapsed"]
+        turned = self.run_ship(rollups=[waiting] * 41 + [other, self.policy_rows("SUCCESS")],
+                               poll_seconds=10)["elapsed"]
+        self.assertEqual((same - slow, turned - slow), (60, 10))
+
+    def test_a_used_up_limit_is_waited_out_and_not_charged_to_the_checks(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        refused = collab.CommandError(
+            "gh pr view failed (1): GraphQL: API rate limit already exceeded for user ID 1.")
+        calls = self.run_ship(
+            rollups=[waiting, refused, refused, waiting, self.policy_rows("SUCCESS")],
+            timeout_seconds=30)
+        self.assertEqual(calls["elapsed"], 2 * collab.LIMIT_WAIT_SECONDS + 40)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+
+    def test_a_limit_used_up_before_ship_begins_is_waited_out_too(self):
+        refused = collab.CommandError("gh pr view failed (1): HTTP 403: API rate limit exceeded for user ID 1.")
+        calls = self.run_ship(rollups=[self.policy_rows("SUCCESS")], refused_first=refused, timeout_seconds=30)
+        self.assertEqual(calls["elapsed"], collab.LIMIT_WAIT_SECONDS)
+        calls["merge_pr_or_observe_auto_merge"].assert_called_once()
+        self.run_ship(rollups=[self.policy_rows("SUCCESS")],
+                      refused_first=collab.CommandError("HTTP 401: Bad credentials"),
+                      expected_error="Bad credentials")
+
+    def test_any_other_refusal_still_stops_ship_at_once(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        calls = self.run_ship(rollups=[waiting, collab.CommandError("HTTP 404: Not Found")],
+                              expected_error="HTTP 404")
+        self.assertEqual(calls["elapsed"], 20)
+        # Nor is a limit waited for past the longest `ship` watches anything.
+        refused = collab.CommandError("You have exceeded a secondary rate limit")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 700):
+            calls = self.run_ship(rollups=[waiting] + [refused] * 9, timeout_seconds=30,
+                                  expected_error="secondary rate limit")
+        self.assertEqual(calls["elapsed"], 20 + 2 * collab.LIMIT_WAIT_SECONDS)
+
+    def test_a_check_nobody_started_still_uses_up_the_budget(self):
+        absent = [row for row in self.policy_rows("SUCCESS") if row["name"] != "cargo-test"]
+        calls = self.run_ship(rollups=[absent] * 4, timeout_seconds=30,
+                              expected_error=r"timed out waiting for required checks \(cargo-test\)")
+        self.assertEqual(calls["elapsed"], 40)
+
+    def test_a_check_that_is_queued_for_ever_is_not_watched_for_ever(self):
+        waiting = self.gate_at_work("rust-warnings", "SUCCESS")
+        with mock.patch.object(collab, "SHIP_WATCH_LIMIT_SECONDS", 90):
+            calls = self.run_ship(rollups=[waiting] * 7, timeout_seconds=30,
+                                  expected_error="timed out waiting for required checks")
+        self.assertEqual(calls["elapsed"], 100)
 
     def test_observation_timeout_does_not_dispatch_a_retry(self):
         calls = self.run_ship(rollups=[self.policy_rows()] * 2, timeout_seconds=10,
@@ -579,7 +934,7 @@ class FreshnessTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory, \
                 mock.patch.object(collab, "repo_root", return_value=Path(directory)), \
                 mock.patch.object(collab.shutil, "which", return_value="gh"), \
-                mock.patch.object(collab, "run"), \
+                mock.patch.object(collab, "run", return_value=subprocess.CompletedProcess((), 0, "", "")), \
                 mock.patch.object(collab, "git", return_value="machine") as git, \
                 mock.patch.object(collab, "existing_pr_claims", return_value=[]), \
                 mock.patch.object(collab, "configure_clone"), \
@@ -587,16 +942,22 @@ class FreshnessTests(unittest.TestCase):
                 mock.patch.object(collab, "install_push_guard"), \
                 mock.patch.object(collab, "install_managed_services"), \
                 mock.patch.object(collab, "refresh_repository") as refresh, \
+                mock.patch.object(collab, "mend_cut_history") as mend, \
                 mock.patch.object(sys, "stderr"):
             args = ["start", "publish-continuous-batch", "--machine", "machine",
                     "--agent", "publisher", "--parent", directory, "--path", "report.json"]
             refresh.return_value = {"fetch_error": "cannot lock ref"}
             self.assertEqual(collab.main(args), collab.StartSyncError.exit_code)
             self.assertFalse(any("worktree" in call.args for call in git.call_args_list))
+            # A clone that could not be synchronized is not mended either:
+            # which commits are `main`'s is what the fetch says.
+            mend.assert_not_called()
             refresh.return_value = {}
             git.side_effect = ["machine", collab.CommandError("cannot lock ref")]
             self.assertEqual(collab.main(args), 2)
             self.assertEqual(git.call_args.args[1:3], ("worktree", "add"))
+            # Mended once, in the clone, before the worktree is made from it.
+            mend.assert_called_once_with(Path(directory))
 
     def git(self, repo, *args):
         return subprocess.run(
@@ -652,7 +1013,8 @@ class FreshnessTests(unittest.TestCase):
             self.assertEqual(self.git(clone, "rev-parse", "HEAD"), new_head)
             self.assertEqual([call.args[1:] for call in spy.call_args_list
                               if "core.bigFileThreshold=1m" in call.args],
-                             [("-c", "core.bigFileThreshold=1m", "fetch", "--prune", "origin")])
+                             [("-c", "core.bigFileThreshold=1m", *collab.SYNC_FETCH_OPTIONS,
+                               "fetch", "--prune", "origin")])
             self.assertEqual(collab.partial_clone_fetch_options(clone), ("-c", "core.bigFileThreshold=1m"))
 
     def ledger_commit(self, seed, branch, log: bytes, summary: str = "{}\n"):
@@ -663,7 +1025,8 @@ class FreshnessTests(unittest.TestCase):
         run.mkdir(parents=True, exist_ok=True)
         (run / "summary.json").write_text(summary, encoding="utf-8")
         (run / "events.jsonl.gz").write_bytes(log)
-        self.git(seed, "add", "runs")
+        (Path(seed) / "results.jsonl").write_text(summary + "{}\n", encoding="utf-8")
+        self.git(seed, "add", "runs", "results.jsonl")
         self.git(seed, "commit", "-q", "-m", "ledger: civvis-1")
         tip = self.git(seed, "rev-parse", "HEAD")
         blob = self.git(seed, "rev-parse", "HEAD:runs/civvis-1/events.jsonl.gz")
@@ -713,10 +1076,47 @@ class FreshnessTests(unittest.TestCase):
             listing = self.git(clone, "config", "--list", "--local")
             self.assertNotIn("remote.origin.promisor", listing)
             self.assertNotIn("remote.origin.partialclonefilter", listing)
+            self.assertIn("remote.origin.fetch=^refs/heads/ledger", listing)
             self.assertEqual(self.missing(clone, "refs/remotes/origin/main"), set())
-            # A second refresh is the same answer and the same configuration.
+            # A plain fetch from a legacy job must be safe after the next rewrite.
+            next_tip, _ = self.ledger_commit(seed, "third", os.urandom(4000))
+            self.git(seed, "push", "-q", "--force", "origin", "third:ledger")
+            self.git(clone, "fetch", "--prune", "origin")
+            self.assertEqual(self.git(clone, "rev-parse", "origin/ledger"), new_tip)
+            # The filtered refresh advances the ledger without adding another rule.
             collab.refresh_repository(clone)
+            self.assertEqual(self.git(clone, "rev-parse", "origin/ledger"), next_tip)
             self.assertEqual(self.git(clone, "config", "--list", "--local"), listing)
+
+    def test_failed_filtered_fetch_never_falls_back_to_downloading_the_ledger(self):
+        import civvis_worktree_audit
+
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            _, log = self.ledger_commit(seed, "ledger", os.urandom(4000))
+            self.git(seed, "push", "-q", "origin", "ledger")
+            self.publish_guard(seed, "v2")
+            self.git(seed, "push", "-q", "origin", "main:refs/heads/agent/other")
+            with mock.patch.object(collab, "fetch_ledger_without_logs", return_value=False):
+                result = collab.refresh_repository(clone)
+                self.assertEqual(result["origin_main"], self.git(seed, "rev-parse", "main"))
+                self.assertEqual(self.git(clone, "rev-parse", "origin/agent/other"), result["origin_main"])
+                self.assertTrue(civvis_worktree_audit.fetch(str(clone)))
+            self.assertNotIn("origin/ledger", self.git(clone, "branch", "-r"))
+            self.assertNotEqual(subprocess.run(
+                ["git", "-C", str(clone), "cat-file", "-e", log], capture_output=True,
+                env={**os.environ, "GIT_NO_LAZY_FETCH": "1"}).returncode, 0)
+
+    def test_a_single_branch_checkout_keeps_its_refspec(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            seed, clone = self.guarded_clone(Path(temporary), "v1")
+            spec = "+refs/heads/main:refs/remotes/origin/main"
+            self.git(clone, "config", "remote.origin.fetch", spec)
+            self.git(seed, "push", "-q", "origin", "main:refs/heads/agent/other")
+            with mock.patch.object(collab, "fetch_ledger_without_logs", return_value=True):
+                self.assertIn("origin_main", collab.refresh_repository(clone))
+            self.assertEqual(self.git(clone, "config", "--get-all", "remote.origin.fetch"), spec)
+            self.assertNotIn("agent/other", self.git(clone, "branch", "-r"))
 
     @mock.patch.dict(os.environ, GIT_CONFIG_NOSYSTEM="1", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_COUNT="0")
     def test_a_remote_with_no_ledger_is_left_with_no_ledger_remote(self):
@@ -744,11 +1144,36 @@ class FreshnessTests(unittest.TestCase):
             tip, log = self.ledger_commit(seed, "ledger", os.urandom(4000), '{"a": "summary"}\n')
             summary = self.git(seed, "rev-parse", f"{tip}:runs/civvis-1/summary.json")
             self.git(seed, "push", "-q", "origin", "ledger")
-            # More missing than the limit: the branch comes, no file with it.
+            # More missing than the limit: only the results table comes.
             with mock.patch.object(collab, "LEDGER_TOP_UP_LIMIT", 0):
                 self.assertTrue(collab.fetch_ledger_without_logs(clone))
             self.assertEqual(self.missing(clone, tip), {log, summary})
             self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            # What the clone holds is listed once and the difference taken,
+            # not asked a name at a time (2026-12-22: git looked through
+            # 1,829 packs again after each of 2,333 misses, 9.5 s a scan).
+            asked = []
+            real = collab.subprocess.run
+
+            def listening(argv, *args, **kwargs):
+                asked.append(tuple(argv))
+                return real(argv, *args, **kwargs)
+
+            with mock.patch.object(collab.subprocess, "run", listening):
+                self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [summary])
+            listings = [argv for argv in asked if "cat-file" in argv]
+            self.assertEqual(len(listings), 1)
+            self.assertIn("--batch-all-objects", listings[0])
+
+            # A listing that fails calls nothing missing.
+            def failing(argv, *args, **kwargs):
+                done = real(argv, *args, **kwargs)
+                if "cat-file" in argv:
+                    done.returncode = 1
+                return done
+
+            with mock.patch.object(collab.subprocess, "run", failing):
+                self.assertEqual(collab.ledger_small_files_missing(clone, "refs/remotes/origin/ledger"), [])
             # Within it: the summary comes, the log never does.
             self.assertTrue(collab.fetch_ledger_without_logs(clone))
             self.assertEqual(self.missing(clone, tip), {log})
@@ -759,6 +1184,7 @@ class FreshnessTests(unittest.TestCase):
         sync = Path(collab.__file__).with_name("civvis_sync.sh").read_text(encoding="utf-8")
         self.assertIn(f"remote.origin{collab.LEDGER_REMOTE_SUFFIX}.url", sync)
         self.assertIn(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}", sync)
+        self.assertIn("remote.origin.fetch=^refs/heads/ledger' fetch -q --prune origin", sync)
         self.assertLess(sync.index(f"--filter=blob:none origin{collab.LEDGER_REMOTE_SUFFIX}"),
                         sync.index("fetch -q --prune origin"))
 
@@ -809,6 +1235,69 @@ class FreshnessTests(unittest.TestCase):
             self.assertFalse(rows["main"]["dirty"])
             self.assertTrue(rows["local-task"]["dirty"])
             self.assertEqual(rows["local-task"]["behind"], 1)
+
+    def test_every_worktree_is_read_with_one_walk_of_the_history(self):
+        """Three questions for each of 97 worktrees held the refresh's lock
+        for 57 seconds (2026-12-24)."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            repo = base / "repo"
+            self.committed_repo(repo)
+            first = self.git(repo, "rev-parse", "HEAD")
+            trees = {}
+            for name, start in (("behind", first), ("level", "main"), ("ahead", "main")):
+                if name == "level":
+                    Path(repo, "tracked.txt").write_text("two\n", encoding="utf-8")
+                    self.git(repo, "commit", "-am", "two")
+                trees[name] = base / name
+                self.git(repo, "worktree", "add", "-q", "-b", name, str(trees[name]), start)
+            Path(trees["ahead"], "more.txt").write_text("x\n", encoding="utf-8")
+            self.git(trees["ahead"], "add", "more.txt")
+            self.git(trees["ahead"], "commit", "-m", "mine")
+            Path(trees["level"], "tracked.txt").write_text("dirty\n", encoding="utf-8")
+            self.git(repo, "worktree", "add", "-q", "--detach", str(base / "loose"), first)
+            self.git(repo, "worktree", "add", "-q", "-b", "gone", str(base / "gone"), first)
+            shutil.rmtree(base / "gone")
+            origin_main = self.git(repo, "rev-parse", "main")
+
+            asked, real = [], collab.run
+
+            def counting(command, *args, **kwargs):
+                asked.append([str(word) for word in command])
+                return real(command, *args, **kwargs)
+
+            with mock.patch.object(collab, "run", side_effect=counting):
+                rows = collab.worktree_freshness(repo, origin_main)
+
+            # In git's own order, whichever status came back first.
+            self.assertEqual([row["path"] for row in rows],
+                             [row["worktree"] for row in collab.parse_worktrees(
+                                 self.git(repo, "worktree", "list", "--porcelain"))])
+            said = {Path(row["path"]).name: (row["branch"], row.get("ahead"), row.get("behind"),
+                                             row.get("dirty"), row.get("prunable", False)) for row in rows}
+            self.assertEqual(said, {
+                "repo": ("main", 0, 0, False, False),
+                "behind": ("behind", 0, 1, False, False),
+                "level": ("level", 0, 0, True, False),
+                "ahead": ("ahead", 1, 0, False, False),
+                "loose": ("detached", 0, 1, False, False),
+                "gone": ("gone", None, None, None, True),
+            })
+            self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
+                             {name: self.git(base / name, "rev-parse", "HEAD")
+                              for name in ("repo", "behind", "level", "ahead", "loose")})
+            # Only a worktree on no branch has its own walk, and none is
+            # asked for a commit the listing names.
+            self.assertEqual(sum("rev-list" in command for command in asked), 1)
+            self.assertEqual(sum("rev-parse" in command for command in asked), 0)
+            self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
+
+            # A git that does not know the field: each is walked, same answer.
+            with mock.patch.object(collab, "branch_distances", return_value={}):
+                self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
+            old_git = subprocess.CompletedProcess([], 128, "", "fatal: unknown field name: ahead-behind")
+            with mock.patch.object(collab, "run", return_value=old_git):
+                self.assertEqual(collab.branch_distances(repo, origin_main), {})
 
     def test_refresh_preserves_divergent_main_before_forcing_remote_head(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -874,6 +1363,8 @@ class FreshnessTests(unittest.TestCase):
             report = collab.refresh_repository(clone)
 
             self.assertIn("dirty main management worktree", report["main_update_error"])
+            # Named apart from every other failed update: `start` goes past this one only.
+            self.assertEqual(report["main_dirty"], {"path": str(clone.resolve()), "files": 1})
             self.assertEqual(self.git(clone, "rev-parse", "HEAD"), local_head)
             self.assertEqual(
                 Path(clone, "tracked.txt").read_text(encoding="utf-8"),
@@ -1242,6 +1733,205 @@ class FreshnessTests(unittest.TestCase):
             self.assertIn("unmanaged pre-push hook", report["push_guard_error"])
             self.assertEqual(report["origin_main"], self.git(seed, "rev-parse", "HEAD"))
             self.assertEqual(hook.read_text(encoding="utf-8"), "#!/bin/sh\nexit 0\n")
+
+
+class DownloadCleanupTests(unittest.TestCase):
+    PACK = b"PACK\0\0\0\2" + bytes(12)
+
+    def fragment(self, folder, name="tmp_pack_aA1234", content=PACK):
+        path = folder / name
+        path.write_bytes(content)
+        old = time.time() - collab.PACK_GRACE_SECONDS - 5
+        os.utime(path, (old, old))
+        return path
+
+    def test_cleanup_before_lock_and_fetch_under_disk_pressure(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            repo = Path(temporary).resolve()
+            subprocess.run(["git", "init", "-q", str(repo)], check=True)
+            pack = repo / ".git" / "objects" / "pack"
+            stale = self.fragment(pack)
+            active = self.fragment(pack, "tmp_pack_XY0123")
+            recent = self.fragment(pack, "tmp_pack_123456")
+            os.utime(recent, None)
+            self.fragment(pack, "pack-regular.pack")
+            self.fragment(pack, "tmp_pack_too_long")
+            self.fragment(pack, "tmp_pack_abc123", b"unrelated")
+            linked = self.fragment(pack, "tmp_pack_Lk1234")
+            os.link(linked, pack / "shared")
+            if os.name != "nt":
+                (pack / "tmp_pack_bb1234").symlink_to(linked)
+            keep = set(pack.iterdir()) - {stale}
+            with mock.patch.object(collab, "pack_is_closed", side_effect=lambda f: f != active), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=0)), \
+                    mock.patch.object(collab, "FreshnessLock", side_effect=AssertionError("disk full")), \
+                    mock.patch.object(collab, "fetch_ledger_without_logs", side_effect=AssertionError("fetch")):
+                result = collab.refresh_repository(repo, scheduled=True)
+            self.assertEqual(result["reclaimed_pack_bytes"], len(self.PACK))
+            self.assertIn("deferred", result["fetch_error"])
+            self.assertEqual(set(pack.iterdir()), keep)
+
+    @unittest.skipUnless(os.name == "nt" or shutil.which("lsof"), "needs an open-file probe")
+    def test_an_old_but_open_file_is_kept(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "objects" / "pack"
+            folder.mkdir(parents=True)
+            path = self.fragment(folder)
+            with path.open("rb"):
+                self.assertEqual(collab.clean_stale_packs(root), 0)
+                self.assertTrue(path.exists())
+            self.assertEqual(collab.clean_stale_packs(root), len(self.PACK))
+            self.assertFalse(path.exists())
+
+    @unittest.skipIf(os.name == "nt", "POSIX open-file probe")
+    def test_unknown_open_state_does_not_authorize_removal(self):
+        for code, stdout, stderr in [(1, b"", b"warning"), (2, b"", b""), (0, b"open", b"")]:
+            with mock.patch.object(subprocess, "run", return_value=subprocess.CompletedProcess(
+                    [], code, stdout, stderr)):
+                self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
+        with mock.patch.object(subprocess, "run", side_effect=FileNotFoundError):
+            self.assertFalse(collab.pack_is_closed(Path("tmp_pack_abc123")))
+
+    def packs(self, temporary: str, count: int) -> Path:
+        """A repository with one pack for each of `count` commits."""
+        repo = Path(temporary).resolve() / "repo"
+        subprocess.run(["git", "init", "-q", str(repo)], check=True)
+        # Git's own maintenance, started by a commit, would add packs meanwhile.
+        for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+            subprocess.run(["git", "-C", str(repo), "config", key, value], check=True)
+        for number in range(count):
+            self.commit_a_pack(repo, number)
+        return repo / ".git"
+
+    def commit_a_pack(self, repo: Path, number: int) -> None:
+        (repo / "file").write_text(f"{number}\n", encoding="utf-8")
+        for args in (("add", "file"),
+                     ("-c", "user.name=t", "-c", "user.email=t@example.invalid",
+                      "commit", "-q", "-m", str(number)),
+                     ("repack", "-q", "-d")):
+            subprocess.run(["git", "-C", str(repo), *args], check=True)
+
+    def test_new_packs_get_one_combined_index(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 3):
+            common = self.packs(temporary, 2)
+            pack = common / "objects" / "pack"
+            index = pack / "multi-pack-index"
+            self.assertEqual(collab.index_packs(common), {})
+            self.assertFalse(index.exists(), "two packs are not worth an index")
+            self.commit_a_pack(common.parent, 2)
+            before = {path.name for path in pack.glob("*.pack")}
+            self.assertEqual(collab.index_packs(common), {"new_packs": 3})
+            self.assertTrue(index.is_file())
+            self.assertEqual({path.name for path in pack.glob("*.pack")}, before)
+            subprocess.run(["git", "--git-dir", str(common), "multi-pack-index", "verify",
+                            "--no-progress"], check=True)
+            stamp = time.time() + 60
+            os.utime(index, (stamp, stamp))
+            self.assertEqual(collab.index_packs(common), {}, "covered packs do not count")
+            # The weekly repack still works on an indexed store.
+            subprocess.run(["git", "--git-dir", str(common), "repack", "-q", "-a", "-d"], check=True)
+            subprocess.run(["git", "--git-dir", str(common), "fsck", "--strict"], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+    def test_an_aborted_index_leaves_no_lock_and_is_tried_again(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
+            common = self.packs(temporary, 1)
+            lock = common / "objects" / "pack" / "multi-pack-index.lock"
+            real, calls = collab.run, []
+
+            def aborts_once(args, **options):
+                calls.append(args)
+                if len(calls) == 1:
+                    lock.write_bytes(b"partial")
+                    raise collab.CommandError("BUG: midx-write.c:416: incorrect pack-file order")
+                return real(args, **options)
+
+            with mock.patch.object(collab, "run", side_effect=aborts_once):
+                self.assertEqual(collab.index_packs(common), {"new_packs": 1})
+            self.assertEqual(len(calls), 2)
+            self.assertFalse(lock.exists())
+
+    def test_the_commit_graph_is_written_once_an_hour(self):
+        """`gc.auto` is off in these clones, so nothing else writes it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 2)
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            self.assertFalse(chain.exists())
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertTrue(chain.is_file())
+            layers = len(chain.read_text().split())
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.commit_a_pack(common.parent, 2)
+            with mock.patch.object(collab, "run", side_effect=AssertionError("git was asked")):
+                self.assertEqual(collab.index_commits(common), {}, "a fresh graph is left alone")
+            def ages():
+                old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+                os.utime(chain, (old, old))
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.assertGreaterEqual(len(chain.read_text().split()), layers)
+            # With no commit to add git writes nothing. The hour starts again
+            # all the same, or every refresh after it would ask.
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertEqual(collab.index_commits(common), {})
+            # One file from an older git counts as a graph too.
+            shutil.rmtree(chain.parent)
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "write", "--reachable"], check=True)
+            self.assertEqual(collab.index_commits(common), {})
+
+    def test_a_graph_that_cannot_be_written_is_said_and_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 1)
+            graphs = common / "objects" / "info" / "commit-graphs"
+            graphs.mkdir(parents=True)
+            lock = graphs / "commit-graph-chain.lock"
+            lock.write_bytes(b"")
+            self.assertIn("commit-graph", collab.index_commits(common)["error"])
+            self.assertTrue(lock.exists(), "another writer may hold it")
+            old = time.time() - collab.INDEX_LOCK_GRACE_SECONDS - 60
+            os.utime(lock, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertFalse(lock.exists())
+
+    def test_another_writers_lock_is_kept_until_it_is_abandoned(self):
+        with tempfile.TemporaryDirectory() as temporary, \
+                mock.patch.object(collab, "INDEX_AFTER_NEW_PACKS", 1):
+            common = self.packs(temporary, 1)
+            lock = common / "objects" / "pack" / "multi-pack-index.lock"
+            lock.write_bytes(b"")
+            self.assertIn("File exists", collab.index_packs(common)["error"])
+            self.assertTrue(lock.exists())
+            old = time.time() - collab.INDEX_LOCK_GRACE_SECONDS - 60
+            os.utime(lock, (old, old))
+            self.assertEqual(collab.index_packs(common), {"new_packs": 1})
+            self.assertFalse(lock.exists())
+
+    def test_replaced_file_and_linked_object_store_are_left_alone(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            folder = root / "objects" / "pack"
+            folder.mkdir(parents=True)
+            path = self.fragment(folder)
+
+            def replace(candidate):
+                candidate.rename(folder / "moved")
+                self.fragment(folder)
+                return True
+
+            with mock.patch.object(collab, "pack_is_closed", side_effect=replace):
+                self.assertEqual(collab.clean_stale_packs(root), 0)
+                self.assertTrue(path.exists())
+            if os.name != "nt":
+                folder.rename(root / "elsewhere")
+                folder.symlink_to(root / "elsewhere", target_is_directory=True)
+                with mock.patch.object(collab, "pack_is_closed", return_value=True):
+                    self.assertEqual(collab.clean_stale_packs(root), 0)
+                    self.assertTrue(path.exists())
 
 
 class FreshnessLockLivenessTests(unittest.TestCase):
@@ -2169,6 +2859,782 @@ class LiveBuildWaitTests(unittest.TestCase):
             self.assertFalse(collab.live_status_answers("http://x/status"))
 
 
+def answered(stdout="", stderr="", code=0):
+    return subprocess.CompletedProcess(["gh"], code, stdout=stdout, stderr=stderr)
+
+
+#: What `gh` said on 2026-12-14 when a `ship` and then a `start` died of it
+#: (addresses replaced), and what else a request that got no answer says.
+ON_THE_WIRE = (
+    'Post "https://api.github.com/graphql": read tcp 10.0.0.2:63903->192.0.2.7:443: '
+    "read: connection reset by peer",
+    "read tcp 10.0.0.2:64040->192.0.2.7:443: read: connection reset by peer",
+    'Post "https://api.github.com/graphql": EOF',
+    'Get "https://api.github.com/repos/o/r/pulls/1/files": unexpected EOF',
+    "error connecting to api.github.com\ncheck your internet connection or https://githubstatus.com",
+    'Get "https://api.github.com/repos/o/r": dial tcp: lookup api.github.com: no such host',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: connect: connection refused',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: i/o timeout',
+    'Post "https://api.github.com/graphql": net/http: TLS handshake timeout',
+    'Post "https://api.github.com/graphql": dial tcp 192.0.2.7:443: connect: network is unreachable',
+    "HTTP 502: Bad Gateway (https://api.github.com/graphql)",
+    "gh: Server Error (HTTP 500)",
+    "HTTP 503: Service Unavailable (https://api.github.com/graphql)",
+    "HTTP 504: Gateway Timeout (https://api.github.com/graphql)",
+    "GraphQL: Something went wrong while executing your query. This may be the result of a timeout",
+    'Post "https://api.github.com/graphql": http2: server sent GOAWAY and closed the connection',
+    "no answer in 180 s; stopped",
+)
+
+#: A request that was answered, whatever the answer.
+ANSWERED = (
+    'no pull requests found for branch "agent/m/a/task-20260723T210500Z-a31f"',
+    "gh: Not Found (HTTP 404)",
+    "HTTP 403: API rate limit exceeded for user ID 1. (https://api.github.com/graphql)",
+    "gh: You have exceeded a secondary rate limit. Please wait a few minutes before you "
+    "try again. (HTTP 403)",
+    "HTTP 429: Too Many Requests (https://api.github.com/graphql)",
+    "GraphQL: Could not resolve to a PullRequest with the number of 99999. (repository.pullRequest)",
+    "HTTP 401: Bad credentials (https://api.github.com/graphql)",
+    "gh: Validation Failed (HTTP 422)",
+    "To get started with GitHub CLI, please run:  gh auth login",
+    "HTTP 5000 widgets were counted",
+    "",
+)
+
+
+class AReadFromGitHubIsAskedAgain(unittest.TestCase):
+    """`ship` reads the pull request for as long as the gate runs, and one read
+    that got no answer used to end it with every check green."""
+
+    def read(self, *results, args=("pr", "view", "7")):
+        slept = []
+        said = io.StringIO()
+        with patch.object(collab, "run", side_effect=list(results)) as run, \
+                patch.object(collab.time, "sleep", side_effect=slept.append), \
+                contextlib.redirect_stderr(said):
+            try:
+                value = collab.gh_json(args, cwd=Path("/repo"))
+            except collab.CommandError as refused:
+                value = refused
+        return value, run, slept, said.getvalue()
+
+    def test_a_read_that_got_no_answer_is_asked_again_and_answers(self):
+        for words in ON_THE_WIRE:
+            with self.subTest(words=words):
+                value, run, slept, said = self.read(
+                    answered(stderr=words, code=1), answered(stdout='{"number": 7}'))
+                self.assertEqual(value, {"number": 7})
+                self.assertEqual(run.call_count, 2)
+                self.assertEqual(slept, [collab.READ_RETRY_SECONDS[0]])
+                # Said once, with what was asked and what came back, so a log
+                # that paused has its reason in it.
+                self.assertEqual(said.count("\n"), 1)
+                self.assertIn("gh pr view", said)
+                self.assertIn(words.strip().splitlines()[-1][:60], said)
+                self.assertIn(f"asking again in {collab.READ_RETRY_SECONDS[0]} s", said)
+
+    def test_the_same_command_is_sent_each_time_with_a_bound(self):
+        _, run, _, _ = self.read(
+            answered(stderr=ON_THE_WIRE[0], code=1),
+            answered(stderr=ON_THE_WIRE[2], code=1),
+            answered(stdout="[]"))
+        self.assertEqual(run.call_count, 3)
+        for call in run.call_args_list:
+            self.assertEqual(call.args, (("gh", "pr", "view", "7"),))
+            self.assertEqual(call.kwargs, {"cwd": Path("/repo"), "check": False,
+                                           "timeout": collab.READ_SECONDS})
+
+    def test_an_outage_is_a_failure_after_every_wait_and_says_the_last_words(self):
+        tries = len(collab.READ_RETRY_SECONDS) + 1
+        results = [answered(stderr=f"try {n}: {ON_THE_WIRE[0]}", code=1) for n in range(tries)]
+        value, run, slept, said = self.read(*results)
+        self.assertIsInstance(value, collab.CommandError)
+        self.assertEqual(run.call_count, tries)
+        self.assertEqual(slept, list(collab.READ_RETRY_SECONDS))
+        self.assertEqual(said.count("asking again"), tries - 1)
+        self.assertIn("gh pr view 7 failed (1): ", str(value))
+        self.assertIn(f"try {tries - 1}: ", str(value))
+
+    def test_an_answer_is_not_asked_again_whatever_it_says(self):
+        for words in ANSWERED:
+            with self.subTest(words=words):
+                value, run, slept, said = self.read(answered(stderr=words, code=1))
+                self.assertIsInstance(value, collab.CommandError)
+                self.assertEqual(run.call_count, 1)
+                self.assertEqual(slept, [])
+                self.assertEqual(said, "")
+                self.assertIn(f"failed (1): {words}".strip(), str(value))
+
+    def test_a_read_that_answers_at_once_waits_for_nothing(self):
+        value, run, slept, said = self.read(answered(stdout='[{"number": 1}]'))
+        self.assertEqual(value, [{"number": 1}])
+        self.assertEqual((run.call_count, slept, said), (1, [], ""))
+        self.assertIsNone(self.read(answered(stdout=""))[0])
+
+    def test_the_output_is_never_read_for_the_words(self):
+        """The output of a read is the text of pull requests, and this
+        change's own description quotes the failure it is about."""
+        quoted = json.dumps({"body": ON_THE_WIRE[0] + " and HTTP 502: Bad Gateway"})
+        value, run, slept, _ = self.read(answered(stdout=quoted))
+        self.assertEqual(value["body"][:4], "Post")
+        self.assertEqual((run.call_count, slept), (1, []))
+        # A failure that says so on its output only was answered: a program
+        # that got no answer has no output to show.
+        value, run, slept, _ = self.read(answered(stdout=ON_THE_WIRE[0], code=1))
+        self.assertIsInstance(value, collab.CommandError)
+        self.assertEqual((run.call_count, slept), (1, []))
+        self.assertIn(ON_THE_WIRE[0], str(value))
+        value, run, slept, _ = self.read(
+            answered(stdout=ON_THE_WIRE[0], stderr=ANSWERED[1], code=1))
+        self.assertEqual((run.call_count, slept), (1, []))
+        self.assertIn(ANSWERED[1], str(value))
+
+    def test_a_success_is_never_a_failure_on_the_wire(self):
+        self.assertFalse(collab.failed_on_the_wire(answered(stderr=ON_THE_WIRE[0])))
+        for words in ON_THE_WIRE:
+            self.assertTrue(collab.failed_on_the_wire(answered(stderr=words, code=1)), words)
+        for words in ANSWERED:
+            self.assertFalse(collab.failed_on_the_wire(answered(stderr=words, code=1)), words)
+
+    def test_the_waits_outlast_a_dropped_connection_and_not_an_outage(self):
+        waits = collab.READ_RETRY_SECONDS
+        self.assertEqual(list(waits), sorted(waits))
+        self.assertGreaterEqual(sum(waits), 60)
+        self.assertLessEqual(sum(waits), 180)
+        self.assertGreaterEqual(len(waits), 3)
+        # A first wait a person does not notice, and a bound on one read that
+        # the slowest read here is nowhere near.
+        self.assertLessEqual(waits[0], 5)
+        self.assertGreaterEqual(collab.READ_SECONDS, 60)
+        self.assertLessEqual(collab.READ_SECONDS, 300)
+
+    def test_what_died_on_2026_12_14_now_reads_the_pull_request(self):
+        branch = "agent/m/a/task-20260723T210500Z-a31f"
+        pr = {"number": 9, "state": "OPEN", "headRefOid": "abc"}
+        with patch.object(collab, "git", return_value=branch), \
+                patch.object(collab, "run", side_effect=[
+                    answered(stderr=ON_THE_WIRE[0], code=1),
+                    answered(stdout=json.dumps(pr))]) as run, \
+                patch.object(collab.time, "sleep"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(collab.current_pr(Path("/repo")), pr)
+        self.assertEqual(run.call_count, 2)
+        # And the one read `start` makes of the open pull requests.
+        rows = [{"number": 3, "body": "", "headRefName": branch, "title": "t"}]
+        with patch.object(collab, "run", side_effect=[
+                answered(stderr=ON_THE_WIRE[1], code=1),
+                answered(stdout=json.dumps(rows))]) as run, \
+                patch.object(collab.time, "sleep"), \
+                contextlib.redirect_stderr(io.StringIO()):
+            claims = collab.existing_pr_claims(Path("/repo"))
+        self.assertEqual(run.call_count, 2)
+        self.assertEqual([claim["number"] for claim in claims], [3])
+
+    def test_only_reads_go_through_the_helper_that_asks_again(self):
+        """A request that changes something must not be sent twice by a helper
+        that cannot know whether the first one arrived."""
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        calls = [node for node in ast.walk(ast.parse(source))
+                 if isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+                 and node.func.id == "gh_json"]
+        self.assertGreaterEqual(len(calls), 10)
+        reads = {("pr", "view"), ("pr", "list"), ("workflow", "list")}
+        asked_in_graphql = 0
+        for call in calls:
+            words = [node.value for node in ast.walk(call.args[0])
+                     if isinstance(node, ast.Constant) and isinstance(node.value, str)]
+            with self.subTest(line=call.lineno, words=words[:3]):
+                self.assertTrue(words[0] == "api" or tuple(words[:2]) in reads, words[:2])
+                fields = ("-f", "-F", "--field", "--raw-field", "graphql")
+                if words[:2] == ["api", "graphql"]:
+                    # A field makes `gh api` a POST, and GraphQL is always
+                    # one. It is a read when what it sends is a query, and
+                    # the query is a constant of the module that says so.
+                    asked_in_graphql += 1
+                    queries = [getattr(collab, node.id) for node in ast.walk(call.args[0])
+                               if isinstance(node, ast.Name) and node.id.endswith("_QUERY")]
+                    self.assertEqual(len(queries), 1)
+                    self.assertTrue(queries[0].startswith("query("), queries[0][:20])
+                    self.assertNotIn("mutation", queries[0])
+                    self.assertIn("query=", words)
+                    fields = ()
+                for word in words:
+                    self.assertNotIn(word, ("--method", "-X", "--input", *fields))
+        self.assertEqual(asked_in_graphql, 1)      # `ready_since`, and no other.
+
+    def test_fetching_main_is_as_patient(self):
+        slept = []
+        refused = collab.CommandError("git fetch failed (128): " + ON_THE_WIRE[1])
+        with patch.object(collab, "git", side_effect=[refused, refused, ""]) as git, \
+                patch.object(collab.time, "sleep", side_effect=slept.append):
+            collab.fetch_main(Path("/repo"))
+        self.assertEqual(git.call_count, 3)
+        self.assertEqual(slept, list(collab.READ_RETRY_SECONDS[:2]))
+        slept.clear()
+        with patch.object(collab, "git", side_effect=refused) as git, \
+                patch.object(collab.time, "sleep", side_effect=slept.append):
+            with self.assertRaises(collab.CommandError):
+                collab.fetch_main(Path("/repo"))
+        self.assertEqual(git.call_count, len(slept) + 1)
+        self.assertGreaterEqual(sum(slept), 30)
+        self.assertLessEqual(sum(slept), 120)
+
+
+class ACommandWithABound(unittest.TestCase):
+    def test_a_command_that_does_not_finish_is_stopped_and_is_a_failure(self):
+        slow = (sys.executable, "-c", "import time; time.sleep(60)")
+        began = time.monotonic()
+        result = collab.run(slow, check=False, timeout=1)
+        self.assertLess(time.monotonic() - began, 20)
+        self.assertEqual(result.returncode, collab.NO_ANSWER_EXIT)
+        self.assertEqual(result.stderr, "no answer in 1 s; stopped")
+        self.assertTrue(collab.failed_on_the_wire(result))
+        with self.assertRaises(collab.CommandError) as refused:
+            collab.run(slow, timeout=1)
+        self.assertIn("no answer in 1 s", str(refused.exception))
+        self.assertIn(f"failed ({collab.NO_ANSWER_EXIT})", str(refused.exception))
+
+    def test_a_command_inside_its_bound_is_as_it_was(self):
+        quick = (sys.executable, "-c", "print('here')")
+        self.assertEqual(collab.run(quick, timeout=60).stdout, "here\n")
+        self.assertEqual(collab.run(quick).stdout, "here\n")
+
+
+class ShipAsksWhatTheRequiredCheckAsks(unittest.TestCase):
+    """`collaboration-policy` refused #7500's description 80 s after `ship`
+    had marked it ready, and `ship` exited on the red check. What the check
+    asks of a description, `ship` now asks first, with the check's function."""
+
+    branch = "agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f"
+    finished = "\n## What changed\n\nThe cleanup is done.\n"
+
+    def asked(self, text, *, changed=("src/game.rs", "data/governments.json"),
+              subjects=("Fix government cleanup",), title="Fix the cleanup", draft=True, github=None):
+        def git(repo, *args, **kwargs):
+            if args[:1] == ("diff",):
+                self.assertEqual(args, ("diff", "--name-only", "-M", "origin/main...HEAD"))
+                return "\n".join(changed)
+            self.assertEqual(args, ("log", "--format=%s", "origin/main..HEAD"))
+            return "\n".join(subjects)
+
+        request = dict(pr(self.branch, text, draft=draft), state="OPEN", title=title)
+        before = dict(request)
+        with patch.object(collab, "git", side_effect=git), \
+                patch.object(collab, "what_github_knows", return_value=dict(github or {})):
+            errors = collab.ship_errors(Path("/repo"), request, self.branch)
+        self.assertEqual(request, before, "the pull request as read is not changed")
+        return errors
+
+    def test_a_finished_pull_request_is_taken(self):
+        for draft in (True, False):
+            self.assertEqual(self.asked(body(machine="m4-air") + self.finished, draft=draft), [])
+        # Nothing changed and no commits is not this check's to refuse.
+        self.assertEqual(self.asked(body(machine="m4-air") + self.finished,
+                                    changed=(), subjects=()), [])
+
+    def test_lines_another_open_pull_request_rewrites_are_refused_here(self):
+        """On a draft too: it is asked as the finished one it is about to be."""
+        shared = {"ranges": {"src/game.rs": [(10, 20)]},
+                  "other_ranges": {8346: {"src/game.rs": [(18, 30)]}}, "other_coordination": {8346: set()}}
+        errors = self.asked(body(machine="m4-air") + self.finished, github=shared)
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("edits collide with PR #8346 on the same lines of src/game.rs", errors[0])
+        self.assertIn("add '#8346' to the 'Coordinated with:' line", errors[0])
+        for text, others in ((body(machine="m4-air", coordinated="#8346"), shared),
+                             (body(machine="m4-air"), {**shared, "ranges": {"src/game.rs": [(90, 95)]}})):
+            self.assertEqual(self.asked(text + self.finished, github=others), [])
+
+    def test_a_changed_path_nobody_claimed_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            changed=("src/game.rs", "tools/unclaimed.py"))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("changed path is not claimed: tools/unclaimed.py", errors[0])
+        self.assertIn("Claimed paths:", errors[0])
+
+    def test_a_description_that_names_somebody_is_refused_here(self):
+        # Assembled from the check's own words: this file is public too.
+        lines = (body(machine="m4-air") + self.finished).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        errors = self.asked("\n".join(lines))
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("names somebody in description line 5 (`Computer`)", errors[0])
+        self.assertNotIn(check_names.GIVEN, errors[0].lower())
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            title=f"Fix what {check_names.GIVEN.capitalize()} reported")
+        self.assertEqual(len(errors), 1, errors)
+        self.assertIn("the title", errors[0])
+
+    def test_an_ownership_block_that_is_not_the_branchs_is_refused_here(self):
+        errors = self.asked(body(machine="other-host") + self.finished)
+        self.assertEqual(errors, ["Machine ID must match the branch machine component"])
+        errors = self.asked(body(machine="m4-air", agent="somebody-else") + self.finished)
+        self.assertEqual(errors, ["Agent/session ID must match the branch agent component"])
+        errors = self.asked(body(machine="m4-air", coordinated="TODO") + self.finished)
+        self.assertEqual(errors, ["PR body field 'Coordinated with' must be filled"])
+
+    def test_a_commit_the_check_forbids_is_refused_here(self):
+        errors = self.asked(body(machine="m4-air") + self.finished,
+                            subjects=("Fix government cleanup", "autosync: 3 files"))
+        self.assertEqual(errors, ["mutating autosync commit is forbidden: autosync: 3 files"])
+
+    def test_it_is_asked_as_a_ready_pull_request_and_each_reason_is_said_once(self):
+        """Still a draft when `ship` asks, and about to be made ready: a box
+        left unticked is a refusal now, and both askers know it."""
+        errors = self.asked(body(machine="m4-air", checked=False) + self.finished, draft=True)
+        self.assertTrue(errors)
+        self.assertTrue(all("checkbox" in error or "Validation" in error for error in errors),
+                        errors)
+        self.assertEqual(len(errors), len(set(errors)))
+        self.assertEqual(errors, collab.validation_errors(
+            body(machine="m4-air", checked=False) + self.finished))
+
+    def test_the_summary_is_still_asked_for(self):
+        errors = self.asked(body(machine="m4-air"))
+        self.assertEqual(errors, ["replace the draft 'What changed' text with the finished summary"])
+
+    def test_it_is_the_checks_own_function_with_this_worktrees_answers(self):
+        request = dict(pr(self.branch, body(machine="m4-air") + self.finished, draft=True),
+                       state="OPEN", title="t")
+        with patch.object(collab, "git", side_effect=["a.rs\n\nb.rs", "one\ntwo"]), \
+                patch.object(collab, "what_github_knows", return_value={"ranges": {"a.rs": None}}), \
+                patch.object(collab, "validate_pr", return_value=["said"]) as check:
+            self.assertEqual(collab.ship_policy_errors(Path("/repo"), request), ["said"])
+        (given,), named = check.call_args
+        self.assertEqual(given, dict(request, isDraft=False))
+        self.assertEqual(named, {"files": ["a.rs", "b.rs"], "commit_subjects": ["one", "two"],
+                                 "ranges": {"a.rs": None}})
+
+    def test_every_refusal_the_check_can_make_from_a_description_is_made_here(self):
+        """One body with everything wrong at once: what `ship` says is what the
+        check says of the same pull request once it is ready."""
+        lines = body(machine="other-host", agent="TBD", checked=False).split("\n")
+        lines.insert(4, f"- Computer: `{check_names.GIVEN.capitalize()}s-MacBook-Air`")
+        text = "\n".join(lines) + self.finished
+        changed = ("src/game.rs", "tools/unclaimed.py")
+        subjects = ("autosync: 3 files",)
+        said = collab.validate_pr(pr(self.branch, text, draft=False), files=list(changed),
+                                  commit_subjects=list(subjects))
+        self.assertGreaterEqual(len(said), 6, said)
+        self.assertEqual(sorted(self.asked(text, changed=changed, subjects=subjects)),
+                         sorted(set(said)))
+
+
+class WhatGitHubKnowsTests(unittest.TestCase):
+    """This branch's lines and the other open pull requests', for `ship`."""
+
+    def branch(self, directory):
+        repo = Path(directory).resolve()
+
+        def git(*args):
+            subprocess.run(["git", "-C", str(repo), *args], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+        git("init", "-q", "-b", "main")
+        git("config", "user.name", "Fixture")
+        git("config", "user.email", "fixture@example.invalid")
+        # What a person's own settings could do to the headers it reads.
+        git("config", "diff.noprefix", "true")
+        lines = [f"line {at}\n" for at in range(1, 41)]
+        (repo / "a.rs").write_text("".join(lines))
+        (repo / "gone.rs").write_text("one\n")
+        (repo / "old.rs").write_text("".join(lines))
+        (repo / "picture.png").write_bytes(b"\x89PNG\0one")
+        git("add", ".")
+        git("commit", "-q", "-m", "main")
+        git("update-ref", "refs/remotes/origin/main", "HEAD")
+        lines[19] = "diff --git a/no b/no\n"
+        (repo / "a.rs").write_text("".join(lines))
+        (repo / "gone.rs").unlink()
+        git("mv", "old.rs", "new.rs")
+        (repo / "picture.png").write_bytes(b"\x89PNG\0two")
+        (repo / "caf\u00e9.md").write_text("new\n", encoding="utf-8")
+        git("add", ".")
+        git("commit", "-q", "-m", "the task")
+        return repo
+
+    def asked(self, repo, *, token="t0ken", theirs=(), others=({}, {})):
+        note = io.StringIO()
+        real = collab.run
+
+        def run(args, **kwargs):
+            if tuple(args) == ("gh", "auth", "token"):
+                return subprocess.CompletedProcess(args, 0 if token else 1, stdout=token + "\n", stderr="")
+            return real(args, **kwargs)
+
+        with patch.object(collab, "run", side_effect=run), \
+                patch.object(collab, "pr_file_rows", return_value=list(theirs)) as own, \
+                patch.object(collab, "edits_of_other_prs", side_effect=[others]) as asked, \
+                contextlib.redirect_stderr(note):
+            known = collab.what_github_knows(repo, {"number": 9})
+        return known, own, asked, note.getvalue()
+
+    def test_the_branchs_files_are_read_as_github_lists_them(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = self.branch(directory)
+            known, own, asked, note = self.asked(repo, others=({7: {"a.rs": [(1, 2)]}}, {7: {9}}))
+        self.assertEqual(note, "")
+        # Three lines of context either side of line 20, as the check has it.
+        self.assertEqual(known["ranges"], {
+            "a.rs": [(17, 23)], "gone.rs": [(1, 1)], "new.rs": None, "picture.png": None,
+            "caf\u00e9.md": [(0, 0)]})
+        self.assertEqual(known["added_lines"]["a.rs"], ["diff --git a/no b/no"])
+        self.assertEqual((known["other_ranges"], known["other_coordination"]),
+                         ({7: {"a.rs": [(1, 2)]}}, {7: {9}}))
+        asked.assert_called_once_with(collab.REPOSITORY, 9, sorted(known["ranges"]), "t0ken")
+        own.assert_called_once_with(collab.REPOSITORY, 9, "t0ken")
+
+    def test_a_patch_github_does_not_give_is_compared_whole(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = self.branch(directory)
+            known, *_ = self.asked(repo, theirs=[{"filename": "a.rs"}, {"filename": "not here any more"},
+                                                 {"filename": "gone.rs", "patch": "@@ -1 +0,0 @@\n-one"}])
+        self.assertIsNone(known["ranges"]["a.rs"])
+        self.assertEqual(known["ranges"]["gone.rs"], [(1, 1)])
+        self.assertNotIn("not here any more", known["ranges"])
+
+    def test_when_github_cannot_be_asked_the_check_is_left_to_say_it(self):
+        with tempfile.TemporaryDirectory() as directory:
+            repo = self.branch(directory)
+            self.assertEqual(self.asked(repo, token="")[0], {})
+            known, _, _, note = self.asked(repo, others=collab.CommandError("GitHub API failed (403)"))
+            self.assertEqual(known, {})
+            self.assertIn("could not ask whose lines this task shares (GitHub API failed (403))", note)
+            self.assertNotIn("t0ken", note)
+
+
+class ShipAsksTheOverwriteGuard(unittest.TestCase):
+    """The guard's check met 13 branches red in a day, each already marked
+    ready. It reads only what the worktree has, so `ship` asks it first."""
+
+    REFUSAL = ("::error title=overwrite-guard::deletes 30 recent lines from #1109 "
+               "(Add the lens panel (#1109)). If replacing that work is intended, add "
+               "'Supersedes: #1109' to the PR body; otherwise rebuild on top of it.")
+
+    def asked(self, *, source=0, guard="GUARD = 1\n", verdict=0, said="", body_text="the description"):
+        seen = {}
+
+        def run(argv, **kwargs):
+            if argv[0] == "git":
+                seen["read"] = (tuple(argv), kwargs)
+                return subprocess.CompletedProcess(argv, source, stdout=guard, stderr="")
+            seen["ran"] = (tuple(argv), kwargs)
+            tool, described = Path(argv[1]), Path(argv[argv.index("--body-file") + 1])
+            seen["tool"] = tool.read_text(encoding="utf-8")
+            seen["described"] = described.read_text(encoding="utf-8")
+            seen["beside"] = tool.parent == described.parent
+            seen["directory"] = tool.parent
+            return subprocess.CompletedProcess(argv, verdict, stdout=said, stderr="")
+
+        note = io.StringIO()
+        with patch.object(collab, "run", side_effect=run), contextlib.redirect_stderr(note):
+            errors = collab.ship_overwrite_errors(Path("/repo"), {"number": 9, "body": body_text})
+        return errors, seen, note.getvalue()
+
+    def test_mains_copy_of_the_guard_judges_this_branch_and_this_description(self):
+        errors, seen, note = self.asked()
+        self.assertEqual((errors, note), ([], ""))
+        self.assertEqual(seen["read"], (
+            ("git", "-C", "/repo", "show", "origin/main:tools/overwrite_guard.py"),
+            {"check": False}))
+        argv, kwargs = seen["ran"]
+        self.assertEqual(argv[0], sys.executable)
+        self.assertEqual(Path(argv[1]).name, "overwrite_guard.py")
+        self.assertEqual(argv[2:7], ("--base", "origin/main", "--head", "HEAD", "--body-file"))
+        self.assertEqual(kwargs, {"cwd": Path("/repo"), "check": False,
+                                  "timeout": collab.OVERWRITE_SECONDS})
+        # What ran is what `main` has, from a directory of its own that is
+        # gone afterwards; the branch's copy is never the judge.
+        self.assertEqual(seen["tool"], "GUARD = 1\n")
+        self.assertEqual(seen["described"], "the description")
+        self.assertTrue(seen["beside"])
+        self.assertFalse(seen["directory"].exists())
+        self.assertNotEqual(Path(argv[1]).resolve(),
+                            (Path(collab.__file__).parent / "overwrite_guard.py").resolve())
+
+    def test_a_refusal_is_said_in_the_guards_words_one_for_each(self):
+        other = self.REFUSAL.replace("#1109", "#2200").replace("30", "41")
+        errors, _, note = self.asked(verdict=1, said=f"base: origin/main\n{self.REFUSAL}\n{other}\n")
+        self.assertEqual(note, "")
+        self.assertEqual(len(errors), 2)
+        self.assertEqual(errors[0], "the overwrite guard refuses this: "
+                         + self.REFUSAL.split("::", 2)[2])
+        self.assertIn("add 'Supersedes: #2200' to the PR body", errors[1])
+        # A refusal in words this does not know is still a refusal.
+        errors, _, _ = self.asked(verdict=1, said="something new\n")
+        self.assertEqual(len(errors), 1)
+        self.assertIn("the overwrite guard refuses this", errors[0])
+        self.assertIn("tools/overwrite_guard.py", errors[0])
+
+    def test_a_guard_that_cannot_judge_is_left_to_its_check(self):
+        for code in (2, 124, -9):
+            with self.subTest(code=code):
+                errors, _, note = self.asked(verdict=code, said=self.REFUSAL)
+                self.assertEqual(errors, [])
+                self.assertIn(f"could not be asked here (exit {code})", note)
+                self.assertEqual(note.count("\n"), 1)
+
+    def test_a_guard_that_cannot_be_read_is_left_to_its_check(self):
+        for changes in ({"source": 128}, {"guard": ""}, {"guard": "  \n"}):
+            with self.subTest(**changes):
+                errors, seen, note = self.asked(**changes)
+                self.assertEqual((errors, note), ([], ""))
+                self.assertNotIn("ran", seen)
+
+    def test_a_description_with_nothing_in_it_is_an_empty_file(self):
+        self.assertEqual(self.asked(body_text=None)[1]["described"], "")
+
+    def test_ship_stops_on_it_and_says_every_reason_once(self):
+        request = dict(pr("agent/m4-air/codex-47/government-cleanup-20261213T203022Z-a31f",
+                          body(machine="m4-air") + "\n## What changed\n\nDone.\n"),
+                       state="OPEN", title="t")
+        refusal = "the overwrite guard refuses this: deletes 30 recent lines from #1109"
+        with patch.object(collab, "what_github_knows", return_value={}), \
+                patch.object(collab, "git", return_value=""), \
+                patch.object(collab, "ship_overwrite_errors", return_value=[refusal, refusal]) as guard:
+            errors = collab.ship_errors(Path("/repo"), request, request["headRefName"])
+        self.assertEqual(errors, [refusal])
+        guard.assert_called_once_with(Path("/repo"), request)
+
+    @unittest.skipUnless(shutil.which("git"), "no git here")
+    def test_the_real_guard_on_a_real_branch(self):
+        """A repository made here: `main` gained forty lines in a pull request
+        a moment ago, and this branch deletes them."""
+        def git(*args):
+            done = subprocess.run(
+                ["git", "-C", str(tree), "-c", "user.name=CIVVIS", "-c",
+                 "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+                 *args], capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        with tempfile.TemporaryDirectory() as raw:
+            tree = Path(raw) / "tree"
+            (tree / "tools").mkdir(parents=True)
+            git("init", "-q", "-b", "main")
+            shutil.copy(Path(collab.__file__).parent / "overwrite_guard.py", tree / "tools")
+            (tree / "kept.txt").write_text("kept\n")
+            git("add", "-A")
+            git("commit", "-q", "-m", "Start")
+            (tree / "lens.txt").write_text("".join(f"lens line {n}\n" for n in range(40)))
+            git("add", "-A")
+            git("commit", "-q", "-m", "Add the lens panel (#1109)")
+            git("update-ref", "refs/remotes/origin/main", "HEAD")
+            git("checkout", "-q", "-b", "task")
+            (tree / "lens.txt").write_text("another design\n")
+            git("commit", "-q", "-am", "Replace the lens panel")
+
+            with contextlib.redirect_stderr(io.StringIO()) as note:
+                errors = collab.ship_overwrite_errors(tree, {"body": "## What changed\n\nA new lens.\n"})
+                self.assertEqual(len(errors), 1, errors)
+                self.assertIn("deletes 40 recent lines from #1109", errors[0])
+                self.assertIn("add 'Supersedes: #1109' to the PR body", errors[0])
+                # Saying so is what the guard asks, and then it is taken.
+                self.assertEqual(collab.ship_overwrite_errors(
+                    tree, {"body": "## What changed\n\nA new lens.\n\nSupersedes: #1109\n"}), [])
+                # A branch that deletes nothing young is taken as it is.
+                git("checkout", "-q", "-b", "other", "origin/main")
+                (tree / "kept.txt").write_text("kept\nand more\n")
+                git("commit", "-q", "-am", "Add a line")
+                self.assertEqual(collab.ship_overwrite_errors(tree, {"body": ""}), [])
+            self.assertEqual(note.getvalue(), "")
+
+
+@unittest.skipUnless(shutil.which("git"), "no git here")
+class ACloneWhoseHistoryWasCut(unittest.TestCase):
+    """One `git fetch --depth=1 origin <a commit already on main>` in a whole
+    clone, as the gate's workflows do in theirs: made here for real."""
+
+    def setUp(self):
+        self.dir = tempfile.TemporaryDirectory(prefix="civvis-cut-")
+        self.addCleanup(self.dir.cleanup)
+        self.root = Path(self.dir.name)
+        self.server = self.root / "server"
+        self.server.mkdir()
+        self.git(self.server, "init", "-q", "-b", "main")
+        self.git(self.server, "config", "uploadpack.allowAnySHA1InWant", "true")
+        for n in range(1, 9):
+            (self.server / "engine.txt").open("a").write(f"line {n}\n")
+            self.git(self.server, "add", "engine.txt")
+            self.git(self.server, "commit", "-q", "-m", f"commit {n}")
+        self.clone = self.root / "clone"
+        self.git(self.root, "clone", "-q", f"file://{self.server}", str(self.clone))
+
+    def git(self, where, *args, check=True):
+        done = subprocess.run(
+            ["git", "-C", str(where), "-c", "user.name=CIVVIS",
+             "-c", "user.email=civvis@users.noreply.github.com", "-c", "commit.gpgsign=false",
+             "-c", "protocol.file.allow=always", *args],
+            capture_output=True, text=True, timeout=120)
+        if check:
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return done.stdout.strip()
+
+    def cut_at(self, revision):
+        # Named in the server: a commit behind an earlier cut has no name here.
+        commit = self.git(self.server, "rev-parse", revision.replace("origin/", ""))
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin", commit)
+        return commit
+
+    def visible(self):
+        return int(self.git(self.clone, "rev-list", "--count", "origin/main"))
+
+    def mend(self, where=None):
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            removed = collab.mend_cut_history(where or self.clone)
+        return removed, said.getvalue()
+
+    def test_the_cut_is_what_one_depth_fetch_does(self):
+        self.assertEqual(self.visible(), 8)
+        self.cut_at("origin/main~3")
+        self.assertEqual(self.visible(), 4, "the premise: history stops at the fetched commit")
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "true")
+
+    def test_it_is_mended_and_nothing_is_fetched(self):
+        self.cut_at("origin/main~3")
+        self.cut_at("origin/main~5")      # Hidden behind the first until that one is gone.
+        self.git(self.clone, "remote", "set-url", "origin", str(self.root / "nowhere"))
+        removed, said = self.mend()
+        self.assertEqual(removed, 2)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual(self.git(self.clone, "rev-parse", "--is-shallow-repository"), "false")
+        self.assertFalse((self.clone / ".git" / "shallow").exists())
+        self.assertFalse((self.clone / ".git" / "shallow.lock").exists())
+        self.assertIn("was cut at 2 commits", said)
+        self.assertIn("whole again: 8 commits", said)
+        self.assertIn("Do not fetch with --depth", said)
+        self.assertEqual(self.git(self.clone, "fsck", "--connectivity-only"), "")
+        # Whole: nothing to do, nothing said, as in a clone that never was cut.
+        self.assertEqual(self.mend(), (0, ""))
+
+    def test_every_worktree_of_the_clone_is_mended_from_any_of_them(self):
+        other = self.root / "worktree"
+        self.git(self.clone, "worktree", "add", "-q", "-b", "task", str(other), "origin/main")
+        self.cut_at("origin/main~2")
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 3)
+        removed, _ = self.mend(other)
+        self.assertEqual(removed, 1)
+        self.assertEqual(int(self.git(other, "rev-list", "--count", "HEAD")), 8)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_tip_that_is_not_mains_keeps_its_entry(self):
+        """A pull request fetched one commit deep: its history is not here,
+        and its entry is what says so."""
+        self.git(self.server, "checkout", "-q", "-b", "side")
+        for n in (1, 2):
+            (self.server / "side.txt").open("a").write(f"side {n}\n")
+            self.git(self.server, "add", "side.txt")
+            self.git(self.server, "commit", "-q", "-m", f"side {n}")
+        side = self.git(self.server, "rev-parse", "side")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/side:refs/remotes/pr/1")
+        cut = self.cut_at("origin/main~4")
+        self.assertEqual(self.visible(), 5)
+        removed, said = self.mend()
+        self.assertEqual(removed, 1)
+        self.assertIn("was cut at 1 commit ", said)
+        self.assertEqual(self.visible(), 8)
+        self.assertEqual((self.clone / ".git" / "shallow").read_text().split(), [side])
+        self.assertNotIn(cut, (self.clone / ".git" / "shallow").read_text())
+        self.assertEqual(int(self.git(self.clone, "rev-list", "--count", "pr/1")), 1)
+
+    def test_a_clone_made_shallow_on_purpose_is_left_as_it_is(self):
+        shallow = self.root / "shallow"
+        self.git(self.root, "clone", "-q", "--depth", "3", f"file://{self.server}", str(shallow))
+        before = (shallow / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(shallow), (0, ""))
+        self.assertEqual((shallow / ".git" / "shallow").read_text(), before)
+        self.assertEqual(int(self.git(shallow, "rev-list", "--count", "origin/main")), 3)
+
+    def test_it_waits_when_git_holds_the_lock(self):
+        self.cut_at("origin/main~3")
+        lock = self.clone / ".git" / "shallow.lock"
+        lock.write_text("git is writing\n")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+        self.assertEqual(lock.read_text(), "git is writing\n", "another writer's lock is not taken")
+        lock.unlink()
+        self.assertEqual(self.mend()[0], 1)
+        self.assertEqual(self.visible(), 8)
+
+    def test_a_walk_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        # A walk that died part of the way had still listed the cut commit.
+        failed = subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal")
+        for what in ({"return_value": failed},
+                     {"side_effect": subprocess.TimeoutExpired("git", 1)},
+                     {"side_effect": OSError("no git")}):
+            with self.subTest(**what), patch.object(collab.subprocess, "run", **what) as walk:
+                with patch.object(collab, "git", return_value=str(self.clone / ".git" / "shallow")):
+                    self.assertEqual(self.mend(), (0, ""))
+                walk.assert_called_once()
+                self.assertEqual(walk.call_args.kwargs["timeout"], collab.MEND_SECONDS)
+                self.assertEqual(Path(walk.call_args.kwargs["env"]["GIT_SHALLOW_FILE"]).name, "shallow")
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_a_walk_of_the_files_that_fails_or_never_ends_mends_nothing(self):
+        self.cut_at("origin/main~3")
+        before = (self.clone / ".git" / "shallow").read_text()
+        run = subprocess.run
+        for answer in (subprocess.CompletedProcess([], 128, stdout=before, stderr="fatal"),
+                       subprocess.TimeoutExpired("git", 1)):
+            def only_the_files(command, answer=answer, **options):
+                if "--objects" not in command:
+                    return run(command, **options)
+                if isinstance(answer, Exception):
+                    raise answer
+                return answer
+            with self.subTest(answer=answer), \
+                    patch.object(collab.subprocess, "run", side_effect=only_the_files) as ran:
+                self.assertEqual(self.mend(), (0, ""))
+                self.assertEqual(sum("--objects" in call.args[0] for call in ran.call_args_list), 1)
+            self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_an_entry_that_is_not_mains_costs_no_walk_of_the_files(self):
+        """The `ledger` branch is fetched one commit deep, so its entry is in a
+        clone that reads it. Each `start` and `ship` listed every file in
+        `main`'s history for it, which ran for two minutes, to its limit, in a
+        clone that fetches files only when it needs them (2026-12-24)."""
+        self.git(self.server, "checkout", "-q", "--orphan", "ledger")
+        self.git(self.server, "commit", "-q", "-m", "ledger: a game")
+        self.git(self.clone, "fetch", "-q", "--no-tags", "--depth=1", "origin",
+                 "+refs/heads/ledger:refs/remotes/origin/ledger")
+        before = (self.clone / ".git" / "shallow").read_text()
+        self.assertEqual(before.split(), [self.git(self.server, "rev-parse", "ledger")])
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        walks = [call.args[0][3:] for call in ran.call_args_list if "rev-list" in call.args[0]]
+        self.assertEqual(walks, [["rev-list", "origin/main"]])
+        self.assertEqual((self.clone / ".git" / "shallow").read_text(), before)
+
+    def test_a_whole_clone_is_not_walked_at_all(self):
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual([call.args[0][3:5] for call in ran.call_args_list],
+                         [["rev-parse", "--git-path"]])
+        self.assertEqual(self.mend(self.root / "nowhere"), (0, ""))   # Not a repository.
+        # Nor is a clone whose file names no commit.
+        (self.clone / ".git" / "shallow").write_text("\n")
+        with patch.object(collab.subprocess, "run", wraps=subprocess.run) as ran:
+            self.assertEqual(self.mend(), (0, ""))
+        self.assertEqual(len(ran.call_args_list), 1)
+
+    def test_ship_mends_before_it_asks_what_the_branch_changes(self):
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        ship = source[source.index("def ship_task("):]
+        ship = ship[:ship.index("\ndef ", 1)]
+        self.assertLess(ship.index("fetch_main(root)"), ship.index("mend_cut_history(root)"))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index('"origin/main...HEAD"'))
+        self.assertLess(ship.index("mend_cut_history(root)"), ship.index("ship_errors(root, pr, branch)"))
+        start = source[source.index("def start_task("):]
+        start = start[:start.index("\ndef ", 1)]
+        self.assertLess(start.index("refresh_repository(root"), start.index("mend_cut_history(root)"))
+        self.assertLess(start.index("mend_cut_history(root)"), start.index('"worktree", "add"'))
+
+
 class ShipTests(unittest.TestCase):
     def test_current_pr_names_the_branch_for_repo_scoped_gh(self):
         branch = "agent/m/a/task-20260723T210500Z-a31f"
@@ -2512,9 +3978,17 @@ class ShipTests(unittest.TestCase):
             self.assertFalse(collab.rerun_required_check([], "cargo-test"))
         finally:
             collab.gh_api_write = original
+        # The jobs without a verdict, and no job that has one.
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0][0], "POST")
-        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun"))
+        self.assertTrue(calls[0][1].endswith("/actions/runs/222/rerun-failed-jobs"))
+        # The whole run where GitHub will not start those alone.
+        with mock.patch.object(collab, "gh_api_write", side_effect=[None, {}]) as write:
+            self.assertTrue(collab.rerun_required_check(rows, "cargo-test"))
+        self.assertEqual([call.args[1].rsplit("/", 1)[1] for call in write.call_args_list],
+                         ["rerun-failed-jobs", "rerun"])
+        with mock.patch.object(collab, "gh_api_write", return_value=None):
+            self.assertFalse(collab.rerun_required_check(rows, "cargo-test"))
 
     def test_a_pin_only_edit_is_not_a_real_collision(self):
         """The source-contract pin collides by construction; see SOURCE_CONTRACT_PIN."""
@@ -2611,26 +4085,33 @@ class AProgramThisMachineLacksTests(unittest.TestCase):
         )
 
 
-class MergeTypeCheckTests(unittest.TestCase):
-    """`ship` type-checks a merged `main` only when the task can reach Rust.
+class LayoutBeforeThePushTests(unittest.TestCase):
+    """`ship` passes on what the gate's own tool says about layout."""
 
-    A task that changes only documentation or tooling leaves the merged tree
-    compiling exactly what `main` compiles, and `cargo check` in a worktree
-    that never built the crate is minutes and a gigabyte to confirm it.
-    """
+    def test_the_tools_advice_is_an_error_and_its_silence_is_none(self):
+        import rust_quality
 
-    def merge(self, changed, *, listing_fails=False, advanced=True, cargo="/usr/local/bin/cargo"):
+        for advice, errors in (("run `rustfmt`", ["run `rustfmt`"]), ("", [])):
+            with mock.patch.object(rust_quality, "layout_advice", return_value=advice) as asked:
+                self.assertEqual(collab.layout_errors(Path("/repo")), errors)
+            asked.assert_called_once_with(Path("/repo"))
+
+    def test_without_the_tool_there_is_nothing_to_ask(self):
+        with mock.patch.dict(sys.modules, {"rust_quality": None}):
+            self.assertEqual(collab.layout_errors(Path("/repo")), [])
+
+
+class MergeCurrentMainTests(unittest.TestCase):
+    """`ship` merges `main` and compiles nothing: the gate does, at once."""
+
+    def merge(self, *, advanced=True):
         import contextlib
         import io
 
         ran = []
 
         def run_result(args, **kwargs):
-            ran.append((tuple(args), kwargs))
-            if "--name-only" in args:
-                return subprocess.CompletedProcess(
-                    args, 1 if listing_fails else 0,
-                    "".join(path + "\0" for path in changed), "")
+            ran.append(tuple(args))
             return subprocess.CompletedProcess(args, 0, "", "")
 
         with mock.patch.multiple(
@@ -2639,107 +4120,25 @@ class MergeTypeCheckTests(unittest.TestCase):
             ref_contains=mock.Mock(return_value=not advanced),
             git=mock.Mock(return_value=""),
             run=mock.Mock(side_effect=run_result),
-        ), mock.patch.object(
-            collab.shutil, "which", side_effect=lambda program: cargo if program == "cargo" else None
-        ), contextlib.redirect_stdout(io.StringIO()) as said:
-            merged = collab.merge_current_main(Path("/repo"))
-        checks = [kwargs for args, kwargs in ran if args[:2] == ("cargo", "check")]
-        return merged, checks, ran, said.getvalue()
+        ), contextlib.redirect_stdout(io.StringIO()):
+            return collab.merge_current_main(Path("/repo")), ran
 
-    def test_a_machine_without_cargo_merges_says_so_and_goes_on(self):
-        merged, checks, ran, said = self.merge(["src/game.rs"], cargo=None)
+    def test_it_merges_and_runs_nothing_else(self):
+        merged, ran = self.merge()
         self.assertTrue(merged)
-        self.assertEqual(checks, [])
-        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
-                      [args for args, _ in ran])
-        self.assertIn("no `cargo` on this shell's PATH", said)
-        self.assertNotIn("type-checking", said)
-
-    def test_with_cargo_it_says_it_is_type_checking(self):
-        _, checks, _, said = self.merge(["src/game.rs"])
-        self.assertEqual(len(checks), 1)
-        self.assertEqual(said.splitlines()[-1], "type-checking the merged result")
-
-    def test_a_task_that_cannot_reach_rust_does_not_look_for_cargo(self):
-        _, checks, _, said = self.merge(["docs/ROADMAP.md"], cargo=None)
-        self.assertEqual(checks, [])
-        self.assertIn("no type-check needed", said)
-        self.assertNotIn("PATH", said)
-
-    def test_a_task_of_documents_and_tooling_is_not_type_checked(self):
-        merged, checks, ran, said = self.merge(
-            ["docs/ROADMAP.md", "tools/live_status.py", "README.md"])
-        self.assertTrue(merged)
-        self.assertEqual(checks, [])
-        # It still merged, and it says why it did not build.
-        self.assertIn(("git", "-C", "/repo", "merge", "--no-edit", "origin/main"),
-                      [args for args, _ in ran])
-        self.assertIn("no type-check needed", said)
-
-    def test_a_task_that_can_reach_rust_is_type_checked(self):
-        for changed in (
-            ["src/game.rs"],
-            ["docs/ROADMAP.md", "Cargo.lock"],
-            # Embedded into the binary, so not Rust source and still an input.
-            ["web/assets/app.js"],
-            ["data/units.json"],
-            [".github/workflows/tests.yml"],
-        ):
-            with self.subTest(changed=changed):
-                merged, checks, _, _ = self.merge(changed)
-                self.assertTrue(merged)
-                self.assertEqual(len(checks), 1)
-                self.assertEqual(checks[0]["cwd"], Path("/repo"))
-
-    def test_an_unreadable_or_empty_change_list_is_type_checked(self):
-        for kwargs in ({"changed": []}, {"changed": ["docs/a.md"], "listing_fails": True}):
-            with self.subTest(**kwargs):
-                _, checks, _, _ = self.merge(**kwargs)
-                self.assertEqual(len(checks), 1)
-
-    def test_a_missing_classifier_is_type_checked(self):
-        with mock.patch.dict(sys.modules, {"ci_scope": None}):
-            _, checks, _, _ = self.merge(["docs/a.md"])
-        self.assertEqual(len(checks), 1)
+        self.assertEqual(ran, [("git", "-C", "/repo", "merge", "--no-edit", "origin/main")])
 
     def test_a_branch_that_already_holds_main_does_nothing(self):
-        merged, checks, ran, _ = self.merge(["src/game.rs"], advanced=False)
-        self.assertFalse(merged)
-        self.assertEqual((checks, ran), ([], []))
+        self.assertEqual(self.merge(advanced=False), (False, []))
 
-    def test_the_change_list_is_the_one_the_hosted_gate_reads(self):
-        """Same trees, same flags and same classifier as `tests.yml`, read
-        from a real repository: a Rust file moved under `docs/` is still a
-        change to `src/`."""
-        import ci_scope
-
-        with tempfile.TemporaryDirectory() as directory:
-            repo = Path(directory).resolve()
-
-            def git(*args):
-                subprocess.run(["git", "-C", str(repo), *args], check=True,
-                               stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-
-            git("init", "-q", "-b", "main")
-            git("config", "user.name", "Fixture")
-            git("config", "user.email", "fixture@example.invalid")
-            (repo / "src").mkdir()
-            (repo / "docs").mkdir()
-            (repo / "src" / "old.rs").write_text("fn moved() {}\n" * 40)
-            (repo / "docs" / "a.md").write_text("a\n")
-            git("add", ".")
-            git("commit", "-q", "-m", "main")
-            git("update-ref", "refs/remotes/origin/main", "HEAD")
-
-            (repo / "docs" / "a.md").write_text("b\n")
-            git("commit", "-q", "-am", "a document")
-            self.assertFalse(collab.task_changes_rust_inputs(repo))
-
-            git("mv", "src/old.rs", "docs/old.rs")
-            git("commit", "-q", "-m", "a Rust file leaves src/")
-            self.assertTrue(collab.task_changes_rust_inputs(repo))
-            self.assertTrue(ci_scope.requires_rust_gate(["src/old.rs", "docs/old.rs"]))
-            self.assertFalse(ci_scope.requires_rust_gate(["docs/old.rs"]))
+    def test_the_gate_compiles_what_ship_no_longer_does(self):
+        """The job that answers in its place, and that it can stop a merge."""
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "tests.yml").read_text(encoding="utf-8")
+        job = workflow[workflow.index("\n  rust-warnings:\n"):]
+        job = job[:re.search(r"\n  [a-z][a-z-]*:\n", job[1:]).start() + 1]
+        self.assertIn("cargo check --workspace --profile ci --locked --all-targets", job)
+        self.assertEqual(collab.FOLDED_CHECKS["rust-warnings"], "cargo-test")
+        self.assertIn("cargo-test", collab.REQUIRED_CHECKS)
 
 
 class DoomedChecksTests(unittest.TestCase):
@@ -3331,10 +4730,11 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
             self.assertEqual(collab.other_pr_file_rows("o/r", [], "token"), {})
         asked.assert_not_called()
 
-    def check(self, others, *, mine=None, draft=False):
+    def check(self, others, *, mine=None, draft=False, graphql=None):
         """Run the whole check on pull request 77 beside `others`, a map of
         number to the rows GitHub gives for that pull request's files. Returns
-        the exit code, what was printed and every path asked for."""
+        the exit code, what was printed and every path asked for. `graphql`
+        replaces GitHub's answer to the one question about every path."""
         mine = [{"filename": "docs/X.md", "patch": self.LINES_10_TO_12}] if mine is None else mine
         listing = [{"number": self.MINE, "body": ""}] + [
             {"number": number,
@@ -3357,6 +4757,17 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
                 return (mine if number == self.MINE else others[number])[window]
             return []
 
+        def paths(query, variables, token):
+            rows = [(self.MINE, mine)] + list(others.items())
+            start = int(variables["after"] or 0)
+            return {"repository": {"pullRequests": {
+                "pageInfo": {"hasNextPage": start + 100 < len(rows), "endCursor": str(start + 100)},
+                "nodes": [{"number": number, "files": {
+                    "totalCount": len(files),
+                    "nodes": [{"path": row["filename"]} for row in files[:100]]}}
+                    for number, files in rows[start:start + 100]],
+            }}}
+
         tmp = Path(tempfile.mkdtemp(prefix="civvis-policy-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         event = tmp / "event.json"
@@ -3370,6 +4781,7 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         }}))
         printed = io.StringIO()
         with mock.patch.object(collab, "github_json", side_effect=github), \
+                mock.patch.object(collab, "github_graphql", side_effect=graphql or paths), \
                 mock.patch.object(collab, "pr_commit_subjects", return_value=["work"]), \
                 mock.patch.object(collab, "machine_registry", return_value=None), \
                 contextlib.redirect_stdout(printed):
@@ -3407,15 +4819,43 @@ class WhatThePolicyCheckAsksGitHubTests(unittest.TestCase):
         self.assertEqual(given["other_ranges"], {80: {"docs/X.md": [(90, 92)]}})
         self.assertEqual(set(given["other_coordination"]), {80})
 
-    def test_each_other_pull_request_is_asked_about_once(self):
-        """Its one answer holds the names and the patches; it used to be asked
-        for twice when it shared a path."""
+    def files_asked(self, asked):
+        """The other pull requests whose files were asked for, in order."""
+        numbers = [int(found.group(1)) for found in
+                   (re.search(r"/pulls/(\d+)/files", path) for path in asked) if found]
+        return [number for number in numbers if number != self.MINE]
+
+    def test_only_the_ones_that_share_a_path_are_asked_about_and_once(self):
         _, _, asked = self.check({80: self.other(self.LINES_10_TO_12),
                                   81: self.other(self.LINES_90_TO_92, "docs/Y.md")})
-        for number in (80, 81):
-            self.assertEqual(
-                [path for path in asked if f"/pulls/{number}/files" in path],
-                [f"/repos/o/r/pulls/{number}/files?per_page=100&page=1"])
+        self.assertEqual(self.files_asked(asked), [80])
+
+    def test_every_one_is_asked_about_when_the_one_question_fails(self):
+        def refused(query, variables, token):
+            raise collab.CommandError("GitHub GraphQL failed: HTTP Error 502: Bad Gateway")
+
+        code, said, asked = self.check({80: self.other(self.LINES_10_TO_12),
+                                        81: self.other(self.LINES_90_TO_92, "docs/Y.md")},
+                                       graphql=refused)
+        self.assertEqual(sorted(self.files_asked(asked)), [80, 81])
+        self.assertEqual(code, 1, said)
+        self.assertIn("reading every open pull request in turn (GitHub GraphQL failed", said)
+        self.assertIn("edits collide with PR #80", said)
+
+    def test_one_with_more_files_than_the_answer_lists_is_read_in_full(self):
+        many = [{"filename": f"docs/{n}.md", "patch": self.LINES_90_TO_92} for n in range(120)]
+        code, said, asked = self.check({80: many + self.other(self.LINES_10_TO_12)})
+        self.assertEqual(code, 1, said)
+        self.assertIn("edits collide with PR #80", said)
+
+    def test_a_graphql_answer_that_reports_an_error_is_no_answer(self):
+        answer = io.BytesIO(json.dumps({"errors": [{"type": "RATE_LIMITED"}], "data": None}).encode())
+        with mock.patch.object(collab.urllib.request, "urlopen", return_value=answer), \
+                self.assertRaisesRegex(collab.CommandError, "RATE_LIMITED"):
+            collab.github_graphql("query {}", {}, "token")
+
+    def test_the_check_reads_its_own_files_first(self):
+        _, _, asked = self.check({})
         self.assertEqual([path for path in asked if f"/pulls/{self.MINE}/files" in path][0],
                          f"/repos/o/r/pulls/{self.MINE}/files?per_page=100&page=1")
 
@@ -3702,6 +5142,43 @@ class ImpersonalIdentityTests(unittest.TestCase):
         self.assertEqual((self.configured_name(), self.configured()), ("t", "fleet@example.com"))
 
 
+class SignInTests(unittest.TestCase):
+    """A used-up hour of REST requests is not a bad token (2026-12-24)."""
+
+    def signed_in(self, status, limits):
+        answers = {"auth": status, "api": limits}
+        with mock.patch.object(collab, "run", side_effect=lambda argv, **options: subprocess.CompletedProcess(
+                argv, answers[argv[1]], stdout="", stderr="The token in keyring is invalid.")) as asked, \
+                contextlib.redirect_stdout(io.StringIO()) as said:
+            collab.require_sign_in(Path("/repo"))
+        return [call.args[0][1:] for call in asked.call_args_list], said.getvalue()
+
+    def test_a_sign_in_github_accepts_is_asked_about_once(self):
+        self.assertEqual(self.signed_in(0, 1), ([("auth", "status")], ""))
+
+    def test_a_used_up_limit_goes_on_and_says_so(self):
+        asked, said = self.signed_in(1, 0)
+        self.assertEqual(asked, [("auth", "status"), ("api", "rate_limit")])
+        self.assertIn("the sign-in is good", said)
+
+    def test_a_bad_token_stops_with_what_gh_said(self):
+        with self.assertRaisesRegex(collab.CommandError, "gh auth status failed .*keyring is invalid"):
+            self.signed_in(1, 1)
+
+    def test_the_merge_asks_nothing_of_the_rest_side(self):
+        # `ship` waits and merges through GraphQL. One REST request on the way
+        # is enough to leave a green pull request open.
+        self.addCleanup(setattr, collab, "_MERGE_AUTHOR_EMAIL", "")
+        collab._MERGE_AUTHOR_EMAIL = None
+        replies = ["123+some-bot@users.noreply.github.com\n", "PR_node\n",
+                   json.dumps({"data": {"mergePullRequest": {"pullRequest": {"merged": True, "mergeCommit": {"oid": "f" * 40}}}}})]
+        with mock.patch.object(collab.subprocess, "run", side_effect=[
+                subprocess.CompletedProcess((), 0, stdout=reply, stderr="") for reply in replies]) as asked:
+            self.assertTrue(collab.squash_merge_with_author(7, "a" * 40)["merged"])
+        for call in asked.call_args_list:
+            self.assertTrue(call.args[0][1:3] in (("api", "graphql"), ("pr", "view")), call.args[0])
+
+
 class MergeAuthorTests(unittest.TestCase):
     """A squash merge is authored with the account's noreply address."""
 
@@ -3842,6 +5319,48 @@ class EveryManagedServiceIsRepairedOnEveryTask(unittest.TestCase):
                                 f"MANAGED_SERVICES names {function}, which does "
                                 f"not exist")
 
+    DISABLED = ('\tdisabled services = {\n\t\t"com.civvis.memguard" => disabled\n'
+                '\t\t"\ncom.example.pasted\n" => enabled\n'
+                '\t\t"com.civvis.spectator" => enabled\n\t\t"com.civvis.ladder-watchdog" => true\n\t}\n')
+
+    def test_a_service_switched_off_in_launchd_is_left_alone(self):
+        """2026-12-24: `start` rewrote two disabled services' plists to name a
+        scratch clone, then failed because launchd would not load them."""
+        called = []
+        fakes = [mock.patch.object(collab, function, side_effect=lambda _repo, f=function: called.append(f))
+                 for _name, function, _absent in collab.MANAGED_SERVICES]
+        answer = subprocess.CompletedProcess((), 0, stdout=self.DISABLED, stderr="")
+        with contextlib.ExitStack() as stack:
+            for fake in fakes:
+                stack.enter_context(fake)
+            stack.enter_context(mock.patch.object(collab.sys, "platform", "darwin"))
+            stack.enter_context(mock.patch.object(collab.os, "getuid", return_value=501, create=True))
+            stack.enter_context(mock.patch.object(collab, "run", return_value=answer))
+            stack.enter_context(mock.patch.object(collab, "repo_root", return_value=Path("/repo")))
+            stack.enter_context(mock.patch.object(collab, "freshness_service_label", return_value="com.civvis.freshness.x"))
+            self.assertEqual(collab.disabled_services(), {"com.civvis.memguard", "com.civvis.ladder-watchdog"})
+            results = collab.install_managed_services(Path("/repo"))
+        self.assertEqual(set(called), {function for _n, function, _a in collab.MANAGED_SERVICES}
+                         - {"install_memory_guard", "install_ladder_supervisor"})
+        off = {name for name, why, paths in results if "switched off" in why and not paths}
+        self.assertEqual(off, {"memory guard", "ladder service"})
+
+    def test_launchd_not_answering_switches_nothing_off(self):
+        # An empty PATH is a real missing `launchctl`, which `run` raises for.
+        with mock.patch.object(collab.sys, "platform", "darwin"), \
+                mock.patch.object(collab.os, "getuid", return_value=501, create=True), \
+                mock.patch.dict(os.environ, {"PATH": ""}):
+            self.assertEqual(collab.disabled_services(), frozenset())
+        with mock.patch.object(collab.sys, "platform", "linux"):
+            self.assertEqual(collab.disabled_services(), frozenset())
+
+    def test_every_managed_service_has_a_label_to_look_up(self):
+        with mock.patch.object(collab, "repo_root", return_value=Path("/repo")), \
+                mock.patch.object(collab, "freshness_service_label", return_value="com.civvis.freshness.x"):
+            for _name, function, _absent in collab.MANAGED_SERVICES:
+                with self.subTest(function=function):
+                    self.assertTrue(collab.managed_service_label(function, Path("/repo")).startswith("com.civvis."))
+
     def test_start_repairs_the_services_and_not_one_of_them(self):
         """`start` used to call `install_freshness_service` directly, which is
         precisely the shape that could not grow."""
@@ -3911,6 +5430,7 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
             self.pull_request_checks()
             - set(collab.REQUIRED_CHECKS)
             - set(collab.FOLDED_CHECKS)
+            - set(collab.HELD_UNLESS_RED_ON_MAIN)
             - set(collab.ADVISORY_CHECKS))
         self.assertEqual(unaccounted, [], (
             "these checks run on every pull request and nothing says whether "
@@ -3924,6 +5444,23 @@ class EveryCheckIsRequiredOrSaysWhyNot(unittest.TestCase):
         self.assertEqual(
             set(collab.FOLDED_CHECKS)
             & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)), set())
+        self.assertEqual(
+            set(collab.HELD_UNLESS_RED_ON_MAIN)
+            & (set(collab.REQUIRED_CHECKS) | set(collab.ADVISORY_CHECKS)
+               | set(collab.FOLDED_CHECKS)), set())
+
+    def test_a_check_held_unless_main_is_red_binds_through_a_required_one(self):
+        """`published-build` is in neither of the other lists: it is not
+        advisory, and its failure does not doom the check that reads it,
+        which may yet find the same failure on `main`. `test_ci_gate.py`
+        holds the workflow to the list."""
+        self.assertEqual(collab.HELD_UNLESS_RED_ON_MAIN, {"published-build": "cargo-test"})
+        found = self.pull_request_checks()
+        for name, through in collab.HELD_UNLESS_RED_ON_MAIN.items():
+            with self.subTest(check=name):
+                self.assertIn(name, found)
+                self.assertIn(through, collab.REQUIRED_CHECKS)
+                self.assertNotIn(name, collab.ADVISORY_CHECKS)
 
     def test_a_folded_check_binds_through_a_required_one(self):
         """A job is left out of `REQUIRED_CHECKS` this way only while a
@@ -4693,11 +6230,19 @@ class WhyTests(unittest.TestCase):
         fetched.assert_called_once_with("11")
 
     def test_the_first_failed_step_is_named_and_an_advisory_job_is_called_one(self):
+        job = {"name": "control-mod", "job": "14", "url": self.JOB.format(5, 14)}
+        self.assertIn("control-mod", collab.ADVISORY_CHECKS)
+        lines, _, _ = self.why([job], steps=("Compile every mod script under the game's Lua version", "Upload"))
+        self.assertEqual(lines[0], 'why control-mod failed, at "Compile every mod script under the game\'s Lua version" '
+                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+
+    def test_the_site_check_is_said_to_hold_unless_main_fails_it_too(self):
         job = {"name": "published-build", "job": "14", "url": self.JOB.format(5, 14)}
-        self.assertIn("published-build", collab.ADVISORY_CHECKS)
+        self.assertNotIn("published-build", collab.ADVISORY_CHECKS)
         lines, _, _ = self.why([job], steps=("The publish pipeline's own tests", "Upload"))
         self.assertEqual(lines[0], 'why published-build failed, at "The publish pipeline\'s own tests" '
-                                   f"(advisory: it holds nothing back) ({self.JOB.format(5, 14)}):")
+                                   "(it holds a pull request unless main's own run fails it too) "
+                                   f"({self.JOB.format(5, 14)}):")
 
     def test_what_cannot_be_read_is_said_in_a_line(self):
         job = {"name": "cargo-test", "job": "11", "url": self.JOB.format(5, 11)}
@@ -4736,12 +6281,16 @@ class WhyTests(unittest.TestCase):
         return result, out.getvalue().splitlines()
 
     def test_ship_explains_only_what_binds(self):
-        rows = [self.row("published-build", job=10), self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
+        rows = [self.row("control-mod", job=9), self.row("published-build", job=10),
+                self.row("rust-warnings", job=13), self.row("cargo-test", job=11)]
         with patch.object(collab, "why_failed", return_value=["why …", "  FAIL x"]) as why:
             _, lines = self.printed(collab.explain_failed_checks, rows)
         self.assertEqual(lines, ["why …", "  FAIL x"])
-        self.assertEqual([job["name"] for job in why.call_args.args[0]], ["rust-warnings", "cargo-test"])
-        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS):
+        # The site's check holds a pull request through `cargo-test`, so it
+        # is explained; the Lua check holds nothing and is not.
+        self.assertEqual([job["name"] for job in why.call_args.args[0]],
+                         ["published-build", "rust-warnings", "cargo-test"])
+        for name in (*collab.REQUIRED_CHECKS, *collab.FOLDED_CHECKS, *collab.HELD_UNLESS_RED_ON_MAIN):
             with self.subTest(name=name), patch.object(collab, "why_failed", return_value=[]) as why:
                 collab.explain_failed_checks([self.row(name)])
                 self.assertEqual([job["name"] for job in why.call_args.args[0]], [name])
@@ -4844,17 +6393,55 @@ class StartSharesTheCheckoutTests(unittest.TestCase):
                 mock.patch.object(collab, "configure_clone"), \
                 mock.patch.object(collab, "impersonal_identity", return_value=False), \
                 mock.patch.object(collab, "install_push_guard"), \
-                mock.patch.object(collab, "install_managed_services"), \
-                mock.patch.object(collab, "refresh_repository", return_value={}), \
+                mock.patch.object(collab, "install_managed_services",
+                                  side_effect=lambda _root: order.append("services")), \
+                mock.patch.object(collab, "refresh_repository", return_value=self.refreshed), \
                 mock.patch.object(collab, "red_on_main", return_value=["note: main is red"]), \
+                mock.patch.object(collab, "site_not_publishing", return_value=self.site), \
+                mock.patch.object(collab, "site_behind_pace", return_value=[]), \
+                mock.patch.object(collab, "site_near_budget", return_value=[]), \
+                mock.patch.object(collab, "disk_low_space", return_value=[]), \
                 mock.patch.object(collab, "populate_worktree", side_effect=populate), \
                 contextlib.redirect_stdout(out):
             code = collab.main(["start", "share-it", "--machine", "machine", "--agent", "tester",
                                 "--parent", str(self.base), *argv])
-        self.assertEqual(code, 0, out.getvalue())
+        self.assertEqual(code, self.exit_code, out.getvalue())
         return order, out.getvalue().splitlines()
 
     shared = "disk:     shared"
+    site: list = []
+    refreshed: dict = {}
+    exit_code = 0
+
+    def test_a_dirty_main_is_reported_and_the_task_starts_from_origin_main(self):
+        """2026-12-14 to 12-24: twelve uncommitted files in one computer's main
+        checkout refused every task started there."""
+        self.refreshed = {"main_update_error": "refusing to force-update dirty main management worktree: /m",
+                          "main_dirty": {"path": "/m", "files": 12}}
+        order, lines = self.start("--path", "src/game.rs")
+        self.assertIn("worktree add --no-checkout", order)
+        self.assertTrue(lines[0].startswith("note: 12 uncommitted file(s) in the main checkout, /m,"), lines[0])
+        self.assertIn("--rescue", lines[0])
+        # Services run out of the main checkout, so a stale one installs none.
+        self.assertNotIn("services", order)
+        # Nothing is done to those files, or to the checkout that holds them.
+        self.assertFalse([step for step in order if step.split()[0] in {"reset", "stash", "checkout", "clean"}], order)
+
+    def test_a_clean_main_still_repairs_the_services(self):
+        order, _ = self.start("--path", "src/game.rs")
+        self.assertIn("services", order)
+
+    def test_any_other_failed_update_of_main_still_stops_it(self):
+        self.refreshed = {"main_update_error": "cannot determine whether local main precedes origin/main"}
+        self.exit_code = collab.StartSyncError.exit_code
+        with contextlib.redirect_stderr(io.StringIO()):
+            order, _ = self.start("--path", "src/game.rs")
+        self.assertFalse([step for step in order if step.startswith("worktree")], order)
+
+    def test_start_ends_with_what_is_wrong_on_main_and_then_on_the_site(self):
+        self.site = ["note: civvis.ai is not publishing"]
+        _, lines = self.start("--path", "src/game.rs")
+        self.assertEqual(lines[-2:], ["note: main is red", "note: civvis.ai is not publishing"])
 
     def test_start_fills_an_empty_worktree_and_says_so_with_the_rest(self):
         for paths in (("--path", "src/game.rs"), ("--path", "docs/a.md", "--path", "tools/x.py")):
@@ -4887,10 +6474,10 @@ class RedOnMainTests(unittest.TestCase):
            "html_url": "https://github.test/o/r/actions/runs/77"}
     JOBS = {"jobs": [
         {"name": "scope", "conclusion": "success", "steps": []},
-        {"name": "collaboration-policy", "conclusion": "failure", "steps": [
+        {"name": "repository-ratchets", "conclusion": "failure", "steps": [
             {"name": "Run actions/checkout@v4", "conclusion": "success"},
             {"name": "Test the repository tooling", "conclusion": "failure"},
-            {"name": "Validate branch, ownership, overlap, and commits", "conclusion": "skipped"},
+            {"name": "Check generated evaluation status", "conclusion": "skipped"},
             {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
     ]}
 
@@ -4909,42 +6496,122 @@ class RedOnMainTests(unittest.TestCase):
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.red_on_main(), asked
 
+    @staticmethod
+    def gate(rust="success", **failed):
+        """The jobs of a run of `tests.yml` whose crate check concluded `rust`."""
+        jobs = [{"name": "rust-warnings", "conclusion": "failure" if rust == "failure" else "success", "steps": [
+            {"name": "Decide whether this change needs Rust validation", "conclusion": "success"},
+            {"name": "The crate compiles without warnings", "conclusion": rust}]}]
+        for name, step in failed.items():
+            jobs.append({"name": name.replace("_", "-"), "conclusion": "failure",
+                         "steps": [{"name": step, "conclusion": "failure"}]})
+        return 0, {"jobs": jobs}
+
     def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
         green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
-        lines, asked = self.ask({"/workflows/": green})
+        lines, asked = self.ask({"/workflows/": green, "/runs/77/jobs": self.gate()})
         self.assertEqual(lines, [])
-        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        # And once more for the jobs of the gate's run, which say whether it
+        # tested Rust.
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS) + 1)
+        self.assertIn("/actions/runs/77/jobs", asked.pop())
         for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
             self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
             # The newest finished run of a push to main: one still running is
             # no verdict, and a pull request's run is not main's.
-            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+            for said in ("branch=main", "event=push", "status=completed", "per_page="):
                 self.assertIn(said, path)
+
+    def gate_runs(self, *runs):
+        """`red_on_main` with `runs` of the gate, newest first, each a
+        `(conclusion, answer about its jobs)`."""
+        listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
+                  for n, (said, _) in enumerate(runs)]
+        return self.ask({
+            "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
+            **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
+
+    def test_a_green_run_that_tested_no_rust_does_not_hide_a_red_one_that_did(self):
+        """A merge that changes nothing Rust reads does not run the suite
+        again, so its run says nothing about it."""
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(rust_unit_tests_second="Run the other share of the library's unit tests",
+                           cargo_test="Every other job of this gate passed")
+        lines, _ = self.gate_runs(("success", untested), ("success", untested), ("failure", broken), ("success", passed))
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: rust-unit-tests-second at "Run the other share of the library\'s unit tests", '
+            'cargo-test at "Every other job of this gate passed" failed on 222222222 '), line)
+        self.assertIn("why --run 102` says what failed", line)
+
+    def test_the_newest_run_that_tested_rust_is_the_answer(self):
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(cargo_test="Run the library's unit tests")
+        site = self.gate("skipped", published_build="The publish pipeline's own tests")
+        for runs, read in (
+            # Repaired since: the failure before it is over.
+            ([("success", untested), ("success", passed), ("failure", broken)], 2),
+            # The site failed on a push that tested no Rust and has passed
+            # since; the run before it tested Rust and passed.
+            ([("success", untested), ("failure", site), ("success", passed)], 3),
+            # A cancelled run is no verdict either way, and is not read.
+            ([("success", untested), ("cancelled", broken), ("success", passed)], 2),
+            # Rust passed where the site failed.
+            ([("success", untested), ("failure", self.gate(published_build="The publish pipeline's own tests"))], 2),
+            # Nothing listed tested Rust, or GitHub stopped answering.
+            ([("success", untested)] * 3, 3),
+            ([("success", untested), ("failure", (1, None))], 2),
+            ([("success", (0, {"jobs": []})), ("failure", broken)], 1),
+        ):
+            with self.subTest(runs=[said for said, _ in runs], read=read):
+                lines, asked = self.gate_runs(*runs)
+                self.assertEqual(lines, [])
+                self.assertEqual(sum("/jobs" in path for path in asked), read)
+
+    def test_a_crate_that_does_not_compile_was_tested(self):
+        (line,), _ = self.gate_runs(("success", self.gate("skipped")), ("failure", self.gate("failure")))
+        self.assertIn('main is red: rust-warnings at "The crate compiles without warnings" failed on 111111111', line)
+
+    def test_the_step_that_says_rust_was_tested_is_the_gates(self):
+        """By the names the workflow gives them, and skipped exactly when
+        the change needs no Rust."""
+        workflow = (Path(collab.__file__).resolve().parent.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job, step = collab.RUST_TESTED_BY
+        body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  published-build:\n", 1)[0]
+        self.assertIn(f"      - name: {step}\n", body)
+        after = [line for line in body.split(f"      - name: {step}\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
+        self.assertEqual(after[0], "        if: steps.scope.outputs.rust_gate == 'true'")
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
-            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
-            "/runs/77/jobs": (0, self.JOBS)})
+            "/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]}), "/runs/77/jobs": (0, self.JOBS)})
         (line,) = lines
         self.assertTrue(line.startswith(
-            'note: main is red: collaboration-policy at "Test the repository tooling" '
+            'note: main is red: repository-ratchets at "Test the repository tooling" '
             "failed on 012345678 (https://github.test/o/r/actions/runs/77). "), line)
         self.assertIn("that repair is worth a task of its own", line)
         self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
         self.assertNotIn("scope", line)
-        self.assertEqual(len(asked), 3)
+        self.assertEqual(len(asked), 2)
 
-    def test_both_workflows_red_are_both_said(self):
+    def test_two_red_workflows_are_both_said(self):
         red = (0, {"workflow_runs": [self.RUN]})
-        lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
+        with patch.object(collab, "MAIN_WORKFLOWS", ("other.yml", "tests.yml")):
+            lines, _ = self.ask({"/workflows/": red, "/runs/77/jobs": (0, self.JOBS)})
         self.assertEqual(len(lines), 2)
 
+    def test_the_workflows_read_are_those_that_check_a_merge(self):
+        """Each starts on a push to `main`. One that stopped would keep its
+        last verdict there for good."""
+        workflows = Path(collab.__file__).resolve().parent.parent / ".github/workflows"
+        for name in collab.MAIN_WORKFLOWS:
+            text = (workflows / name).read_text(encoding="utf-8").split("\njobs:\n", 1)[0]
+            self.assertRegex(text, r"\n  push:\n    branches: \[main\]\n")
+
     def test_a_run_whose_jobs_cannot_be_read_is_still_said(self):
-        lines, _ = self.ask({"/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-                             "/workflows/tests.yml/": (0, {"workflow_runs": []})})
+        lines, _ = self.ask({"/workflows/tests.yml/": (0, {"workflow_runs": [self.RUN]})})
         (line,) = lines
-        self.assertIn("main is red: collaboration-policy.yml failed on 012345678", line)
+        self.assertIn("main is red: tests.yml failed on 012345678", line)
 
     def test_only_a_failure_counts_and_an_unanswered_question_is_silence(self):
         for conclusion in ("success", "cancelled", "skipped", "timed_out", None):
@@ -4962,11 +6629,1060 @@ class RedOnMainTests(unittest.TestCase):
         request, which a unit test should not."""
         source = Path(collab.__file__).read_text(encoding="utf-8")
         start = source[source.index("def start_task("):source.index("\n\n\n", source.index("def start_task("))]
-        self.assertIn("    for line in red_on_main():\n"
-                      "        print(line)\n"
-                      "    return 0", start)
-        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'),
-                        start.index("    for line in red_on_main():\n"))
+        said = ("    for line in (*red_on_main(), *site_not_publishing(), *site_behind_pace(),\n"
+                "                 *site_near_budget(), *disk_low_space(root)):\n")
+        self.assertIn(said + "        print(line)\n    return 0", start)
+        self.assertLess(start.index('    print(f"draft PR: {result.stdout.strip()}")\n'), start.index(said))
+
+
+class SiteNearBudgetTests(unittest.TestCase):
+    """`start` says when the published site is close to a size it cannot pass."""
+
+    BUDGET = 27 * 1024 * 1024
+    FILE = 25 * 1024 * 1024
+
+    def setUp(self):
+        # No test here reaches the site: a change that reads a stamp where it
+        # should not fails here instead of asking civvis.ai.
+        refused = mock.patch.object(collab.urllib.request, "urlopen", side_effect=AssertionError("a request"))
+        refused.start()
+        self.addCleanup(refused.stop)
+
+    def said(self, bundle=20_000_000, engine=17_000_000, budget=BUDGET, **more):
+        stamp = {"short": "713828be8", "bundle_bytes": bundle, "wasm_bytes": engine, **more}
+        return collab.site_near_budget(stamp, budget)
+
+    def test_it_says_nothing_until_the_bundle_is_at_97_percent(self):
+        self.assertEqual(collab.BUNDLE_SHARE_TO_SAY, 97)
+        at = -(-self.BUDGET * 97 // 100)                  # 27,462,206: the first byte count at 97%
+        self.assertEqual(at * 100 >= self.BUDGET * 97, True)
+        self.assertEqual((at - 1) * 100 >= self.BUDGET * 97, False)
+        self.assertEqual(self.said(bundle=at - 1), [])
+        self.assertEqual(self.said(bundle=26_830_522), [])         # the site on 2026-12-14: 94.8%
+        line, = self.said(bundle=at)
+        self.assertEqual(line, (
+            "note: civvis.ai's bundle is at 97.0% of its budget (27,462,206 of 28,311,552 bytes at "
+            "713828be8), 849,346 bytes under it. The publish refuses a bundle over its budget, and nothing "
+            "merged after that reaches the site. `beta/README.md`, \"Weight\", says what the budget "
+            "counts and where weight was found before."))
+
+    def test_the_share_is_rounded_down_and_the_room_is_exact(self):
+        for bundle, share, room in ((28_311_552, "100.0%", "0 bytes under it"),
+                                    (28_311_551, "99.9%", "1 bytes under it"),
+                                    (28_300_000, "99.9%", "11,552 bytes under it"),
+                                    (28_311_553, "100.0%", "1 bytes over it"),
+                                    (28_400_000, "100.3%", "88,448 bytes over it")):
+            with self.subTest(bundle=bundle):
+                line, = self.said(bundle=bundle)
+                self.assertIn(f"is at {share} of its budget ({bundle:,} of 28,311,552 bytes", line)
+                self.assertIn(f"), {room}. The publish refuses", line)
+
+    def test_the_engine_is_not_held_to_the_largest_file_the_host_serves(self):
+        """It was, until the site served the engine from its compressed
+        copies and stopped uploading the file (`beta/upload_tree.py`). A
+        note that the engine "has to shrink" is then a note about a limit
+        that is not one, at the start of every task."""
+        self.assertFalse(hasattr(collab, "PAGES_FILE_LIMIT_BYTES"))
+        for engine in (-(-self.FILE * 97 // 100), self.FILE, self.FILE + 1, 40_000_000):
+            with self.subTest(engine=engine):
+                self.assertEqual(self.said(engine=engine), [])
+        # The bundle is still said, and alone.
+        lines = self.said(bundle=27_900_000, engine=25_900_000)
+        self.assertEqual([line.split(" is at ")[0] for line in lines], ["note: civvis.ai's bundle"])
+        # And what leaves the engine out is there to do it.
+        root = Path(collab.__file__).resolve().parent.parent
+        self.assertIn("run: python3 beta/upload_tree.py site --serve-from-copies",
+                      (root / ".github/workflows/to-test-auto-30.yml").read_text(encoding="utf-8"))
+
+    def test_a_stamp_or_a_budget_that_cannot_be_read_says_nothing(self):
+        near = 27_900_000
+        for stamp in ({}, {"bundle_bytes": str(near)}, {"bundle_bytes": float(near)}, {"bundle_bytes": True},
+                      {"bundle_bytes": None}, {"bundle_bytes": [near]}, {"wasm_bytes": "25900000"},
+                      [], "x", 7):
+            with self.subTest(stamp=stamp):
+                self.assertEqual(collab.site_near_budget(stamp, self.BUDGET), [])
+        for budget in (0, -1, "28311552", 28311552.0, True):
+            with self.subTest(budget=budget):
+                self.assertEqual(self.said(bundle=near, budget=budget), [])
+        with mock.patch.object(collab, "bundle_budget", return_value=None):
+            self.assertEqual(collab.site_near_budget({"bundle_bytes": near, "wasm_bytes": 1}), [])
+        # A stamp with no commit still says the sizes.
+        line, = collab.site_near_budget({"bundle_bytes": near, "wasm_bytes": 1}, self.BUDGET)
+        self.assertIn("bytes at the published commit), ", line)
+
+    def test_a_site_that_does_not_answer_never_stops_a_task(self):
+        for error in (collab.urllib.error.URLError("down"), TimeoutError(), OSError("reset"),
+                      ValueError("not JSON"), KeyError("x"), RuntimeError("anything")):
+            with self.subTest(error=error), mock.patch.object(collab, "read_site_stamp", side_effect=error):
+                self.assertEqual(collab.site_near_budget(), [])
+        with mock.patch.object(collab, "read_site_stamp", return_value={"bundle_bytes": 27_900_000}), \
+                mock.patch.object(collab, "bundle_budget", side_effect=OSError("no script")):
+            self.assertEqual(collab.site_near_budget(), [])
+
+    def test_it_reads_the_stamp_of_the_test_lane_and_this_trees_budget(self):
+        with mock.patch.object(collab, "read_site_stamp", return_value={"bundle_bytes": 27_900_000, "short": "abc"}) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.BUDGET) as budget:
+            line, = collab.site_near_budget()
+        self.assertIn("(27,900,000 of 28,311,552 bytes at abc)", line)
+        # Then the front page's, for a pace: the same stamp twice is none.
+        self.assertEqual(read.call_args_list, [mock.call(), mock.call(collab.SITE_STABLE_STAMP)])
+        budget.assert_called_once_with()
+        self.assertEqual(collab.SITE_BUILD_STAMP, "https://civvis.ai/test/build.json")
+
+    def test_the_stamp_is_one_bounded_request_that_names_nobody(self):
+        import io
+        asked = []
+
+        def urlopen(request, timeout=None):
+            asked.append((request.full_url, dict(request.header_items()), timeout))
+            return io.BytesIO(b'{"bundle_bytes": 5, "short": "abc"}')
+
+        with mock.patch.object(collab.urllib.request, "urlopen", side_effect=urlopen):
+            self.assertEqual(collab.read_site_stamp(), {"bundle_bytes": 5, "short": "abc"})
+        (url, headers, timeout), = asked
+        self.assertEqual(url, "https://civvis.ai/test/build.json")
+        self.assertEqual(headers, {"User-agent": "civvis-collab", "Accept": "application/json"})
+        self.assertEqual(timeout, 4.0)
+        with mock.patch.object(collab.urllib.request, "urlopen", return_value=io.BytesIO(b"[1, 2]")):
+            self.assertEqual(collab.read_site_stamp(), {})
+
+    def test_the_budget_is_the_one_the_publish_script_applies(self):
+        import civvis_desktop_apps
+        self.assertEqual(collab.bundle_budget(), civvis_desktop_apps.BUNDLE_BUDGET_BYTES)
+        self.assertEqual(collab.BUNDLE_BUDGET_SCRIPT, "beta/publish.sh")
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            self.assertIsNone(collab.bundle_budget(root))                 # no script
+            (root / "beta").mkdir()
+            script = root / "beta" / "publish.sh"
+            for text, expected in (("budget=${BUNDLE_BUDGET_BYTES:-123}\n", 123),
+                                   ("x=1\nbudget=${BUNDLE_BUDGET_BYTES:-28311552}\ny=2\n", 28311552),
+                                   ("# budget=${BUNDLE_BUDGET_BYTES:-123}\n", None),
+                                   ("  budget=${BUNDLE_BUDGET_BYTES:-123}\n", None),
+                                   ("budget=${BUNDLE_BUDGET_BYTES:-123}\nbudget=${BUNDLE_BUDGET_BYTES:-456}\n", None),
+                                   ("budget=$BUNDLE_BUDGET_BYTES\n", None), ("", None)):
+                with self.subTest(text=text):
+                    script.write_text(text, encoding="utf-8")
+                    self.assertEqual(collab.bundle_budget(root), expected)
+
+    def test_the_share_it_speaks_from_is_the_share_the_publish_warns_from(self):
+        script = (Path(collab.__file__).resolve().parent.parent / "beta" / "publish.sh").read_text(encoding="utf-8")
+        self.assertIn("if [ $(( bundle_bytes * 100 )) -ge $(( budget * 97 )) ]; then", script)
+
+    # The two lanes as civvis.ai served them on 2026-12-15, the budget of that
+    # day, and what they said at 21:50Z.
+    HEAD = {"short": "a197b9430", "commit_time": "2026-12-15T13:10:28-08:00",
+            "wasm_bytes": 18919649, "bundle_bytes": 28076933}
+    STABLE = {"short": "720bfb360", "commit_time": "2026-12-15T04:26:19-08:00",
+              "wasm_bytes": 18316594, "bundle_bytes": 27463283}
+    TODAY = 34_603_008
+    NOW = dt.datetime(2026, 12, 15, 21, 50, tzinfo=dt.timezone.utc)
+    LINE = ("note: civvis.ai's bundle is at 81.1% of its budget (28,076,933 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 8 h 44 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 1.7 MB a day. At that pace it passes the budget around "
+            "2026-12-19, in about 4 days. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before.")
+    # The newer lane at 97.1% of that budget, and what the share says of it.
+    NEAR = 33_600_000
+    NEAR_LINE = ("note: civvis.ai's bundle is at 97.1% of its budget (33,600,000 of 34,603,008 bytes at "
+                 "a197b9430), 1,003,008 bytes under it. The publish refuses a bundle over its budget, and "
+                 "nothing merged after that reaches the site. `beta/README.md`, \"Weight\", says what the "
+                 "budget counts and where weight was found before.")
+    GONE = object()
+
+    def quiet(self, head, stable, now=NOW, budget=TODAY):
+        """`site_near_budget` given both stamps: it asks the site nothing."""
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")) as read:
+            lines = collab.site_near_budget(head, budget, stable, now)
+        read.assert_not_called()
+        return lines
+
+    def paced(self, head=None, stable=None, **more):
+        """The day's two stamps, each with `head` / `stable` changed in it
+        (`GONE` takes a key out)."""
+        def changed(stamp, changes):
+            merged = {**stamp, **(changes or {})}
+            return {key: value for key, value in merged.items() if value is not self.GONE}
+        return self.quiet(changed(self.HEAD, head), changed(self.STABLE, stable), **more)
+
+    def even(self, left, rate=1, until="2026-12-15T12:00:00+00:00"):
+        """Two stamps ten hours of `main` apart over which the bundle grew
+        `rate` bytes a second, the newer `left` bytes under the day's budget:
+        at that pace the budget is reached exactly `left / rate` seconds
+        after `until`."""
+        then = dt.datetime.fromisoformat(until) - dt.timedelta(hours=10)
+        head = {"short": "b1b1b1b1b", "commit_time": until,
+                "bundle_bytes": self.TODAY - left, "wasm_bytes": 19_000_000}
+        stable = {"short": "a1a1a1a1a", "commit_time": then.isoformat(),
+                  "bundle_bytes": self.TODAY - left - rate * 36_000, "wasm_bytes": 18_990_000}
+        return head, stable
+
+    def test_the_lanes_of_2026_12_15_say_the_pace_and_about_when_it_passes(self):
+        """97% of that budget was some fourteen hours of notice at that pace;
+        this says it four days out."""
+        self.assertEqual(self.paced(), [self.LINE])
+        # The share alone said nothing of the same site.
+        self.assertEqual(self.quiet(self.HEAD, None), [])
+
+    def test_the_pace_is_the_growth_from_the_front_pages_lane_to_the_test_lane(self):
+        self.assertEqual(collab.bundle_pace(self.HEAD, self.STABLE), {
+            "bytes": 613_650, "seconds": 31_449.0, "engine": 603_055, "since": "720bfb360",
+            "until": dt.datetime(2026, 12, 15, 21, 10, 28, tzinfo=dt.timezone.utc)})
+        for head, stable in ((self.STABLE, self.HEAD), (self.HEAD, self.HEAD), (self.HEAD, None),
+                             (None, self.STABLE), (self.HEAD, {**self.STABLE, "bundle_bytes": 0}),
+                             (self.HEAD, {**self.STABLE, "commit_time": "2026-12-15T10:10:29-08:00"}),
+                             (self.HEAD, {**self.STABLE, "bundle_bytes": self.HEAD["bundle_bytes"]})):
+            with self.subTest(head=head, stable=stable):
+                self.assertIsNone(collab.bundle_pace(head, stable))
+        # The smallest size is one byte.
+        self.assertEqual(collab.bundle_pace(self.HEAD, {**self.STABLE, "bundle_bytes": 1})["bytes"], 28_076_932)
+        # An engine size that cannot be read leaves the engine's part unknown.
+        for engine in (None, "18316594", 0, -1):
+            with self.subTest(engine=engine):
+                self.assertIsNone(collab.bundle_pace(self.HEAD, {**self.STABLE, "wasm_bytes": engine})["engine"])
+                self.assertIsNone(collab.bundle_pace({**self.HEAD, "wasm_bytes": engine}, self.STABLE)["engine"])
+        self.assertEqual(collab.bundle_pace(self.HEAD, {**self.STABLE, "wasm_bytes": 1})["engine"], 18_919_648)
+
+    def test_the_time_between_the_lanes_is_said_in_whole_minutes_rounded_down(self):
+        line, = self.paced(head={"commit_time": "2026-12-15T13:11:18-08:00"})       # 8 h 44 min 59 s
+        self.assertIn(" grew 613,650 bytes in the 8 h 44 min of main between ", line)
+        line, = self.paced(head={"commit_time": "2026-12-15T13:11:19-08:00"})       # 8 h 45 min
+        self.assertIn(" grew 613,650 bytes in the 8 h 45 min of main between ", line)
+
+    def test_with_no_time_given_it_is_now(self):
+        """The forecast is counted to the clock of the machine that starts the
+        task, in UTC."""
+        until = dt.datetime.now(dt.timezone.utc).replace(microsecond=0) - dt.timedelta(hours=1)
+        head, stable = self.even(73 * 3600, until=until.isoformat())
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")):
+            line, = collab.site_near_budget(head, self.TODAY, stable)
+        self.assertIn(f"passes the budget around {until + dt.timedelta(hours=73):%Y-%m-%d}, in about 3 days. ", line)
+
+    def test_the_front_page_is_the_earlier_lane_a_week_is_said_and_three_hours_make_a_pace(self):
+        self.assertEqual(collab.SITE_STABLE_STAMP, "https://civvis.ai/build.json")
+        self.assertEqual(collab.BUDGET_DAYS_TO_SAY, 7)
+        self.assertEqual(collab.PACE_HOURS_TO_READ, 3)
+
+    def test_under_three_hours_of_main_between_the_lanes_is_no_pace(self):
+        """A promotion has just made the lanes one site, or one large change
+        landed in an hour: neither is a pace."""
+        short = {"commit_time": "2026-12-15T10:10:29-08:00"}               # 2 h 59 min 59 s
+        self.assertEqual(self.paced(stable=short), [])
+        self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR}, stable=short), [self.NEAR_LINE])
+        line, = self.paced(stable={"commit_time": "2026-12-15T10:10:28-08:00"})  # 3 h
+        self.assertEqual(line, (
+            "note: civvis.ai's bundle is at 81.1% of its budget (28,076,933 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 3 h 0 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 4.9 MB a day. At that pace it passes the budget around "
+            "2026-12-17, in about 31 h. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before."))
+        # The same stamp twice, and an earlier lane newer than the later one.
+        self.assertEqual(self.quiet(self.HEAD, dict(self.HEAD)), [])
+        self.assertEqual(self.quiet(self.STABLE, self.HEAD), [])
+        self.assertEqual(self.quiet({**self.STABLE, "bundle_bytes": self.NEAR},
+                                    {**self.HEAD, "bundle_bytes": self.NEAR - 613_650}), [
+            self.NEAR_LINE.replace("a197b9430", "720bfb360")])
+
+    def test_a_bundle_that_did_not_grow_is_no_pace(self):
+        for grown in (0, -1, -613_650):
+            with self.subTest(grown=grown):
+                self.assertEqual(self.paced(stable={"bundle_bytes": self.HEAD["bundle_bytes"] - grown}), [])
+                self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR},
+                                            stable={"bundle_bytes": self.NEAR - grown}), [self.NEAR_LINE])
+        # One byte is a pace, if a slow one; and a byte under the budget is
+        # not yet 100.0% of it.
+        line, = self.paced(head={"bundle_bytes": self.TODAY - 1}, stable={"bundle_bytes": self.TODAY - 2})
+        self.assertIn("is at 99.9% of its budget (34,603,007 of 34,603,008 bytes at a197b9430) "
+                      "and grew 1 bytes in the 8 h 44 min of main ", line)
+
+    def test_a_size_or_a_time_that_cannot_be_read_is_no_pace_and_the_share_decides(self):
+        """Each stamp is JSON from a web server: a pace needs a whole count of
+        bytes above nothing and a time placed in a time zone, in both."""
+        sizes = ("27463283", 27463283.0, True, False, None, self.GONE, 0, -1, -10 ** 400, [27463283], {})
+        times = ("2026-12-15T04:26:19", "2026-12-15", "yesterday", "", None, self.GONE, 20261215,
+                 1765801579.0, True, ["2026-12-15T04:26:19-08:00"], "2026-12-15T04:26:19-08:00Z",
+                 "2026-12-15T04:26:19+24:00")
+        for key, values in (("bundle_bytes", sizes), ("commit_time", times)):
+            for value in values:
+                for lane in ("head", "stable"):
+                    with self.subTest(key=key, value=value, lane=lane):
+                        changed = {key: value}
+                        if lane == "stable":
+                            self.assertEqual(self.paced(stable=changed), [])
+                            near = self.paced(head={"bundle_bytes": self.NEAR}, stable=changed)
+                            self.assertEqual(near, [self.NEAR_LINE])
+                        elif key == "commit_time":
+                            self.assertEqual(self.paced(head=changed), [])
+                            near = self.paced(head={"bundle_bytes": self.NEAR, **changed})
+                            self.assertEqual(near, [self.NEAR_LINE])
+                        else:
+                            # The share needs the newer lane's size too.
+                            self.assertEqual(self.paced(head=changed), [])
+
+    def test_a_time_written_with_z_is_the_same_time(self):
+        self.assertEqual(self.paced(stable={"commit_time": "2026-12-15T12:26:19Z"}), [self.LINE])
+        self.assertEqual(self.paced(head={"commit_time": "2026-12-15T21:10:28Z"},
+                                    stable={"commit_time": "2026-12-15T20:26:19+08:00"}), [self.LINE])
+
+    def test_the_time_of_a_stamp_is_placed_in_utc_or_is_none(self):
+        when = collab.stamp_time({"commit_time": "2026-12-15T13:10:28-08:00"})
+        self.assertEqual(when, dt.datetime(2026, 12, 15, 21, 10, 28, tzinfo=dt.timezone.utc))
+        self.assertEqual(when.utcoffset(), dt.timedelta(0))
+        self.assertEqual(collab.stamp_time({"commit_time": "2026-12-15T21:10:28Z"}), when)
+        for stamp in ({"commit_time": "2026-12-15T13:10:28"}, {"commit_time": "junk"}, {"commit_time": None},
+                      {}, None, [], "commit_time", {"commit_time": "0001-01-01T03:00:00+05:00"},
+                      {"commit_time": "9999-12-31T20:00:00-08:00"}):
+            with self.subTest(stamp=stamp):
+                self.assertIsNone(collab.stamp_time(stamp))
+
+    def test_a_front_page_stamp_that_is_not_a_dict_is_no_pace(self):
+        for stable in ([], [self.STABLE], "x", 7, True, None, 27463283):
+            with self.subTest(stable=stable):
+                self.assertEqual(self.quiet(self.HEAD, stable), [])
+                self.assertEqual(self.quiet({**self.HEAD, "bundle_bytes": self.NEAR}, stable), [self.NEAR_LINE])
+        for head in ([], [self.HEAD], "x", 7, True):
+            with self.subTest(head=head):
+                self.assertEqual(self.quiet(head, self.STABLE), [])
+
+    def test_a_week_out_is_said_and_a_second_more_is_not(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        close = ("note: civvis.ai's bundle is at 98.2% of its budget (33,998,208 of 34,603,008 bytes at "
+                 "b1b1b1b1b), 604,800 bytes under it. The publish refuses a bundle over its budget, and nothing "
+                 "merged after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts "
+                 "and where weight was found before.")
+        for rate, day, share in ((4, "0.3 MB", []), (1, "86 KB", [close])):
+            with self.subTest(rate=rate):
+                head, stable = self.even(rate * 7 * 86400, rate=rate)
+                line, = self.quiet(head, stable, now=start)
+                self.assertIn(f" and grew {rate * 36_000:,} bytes in the 10 h 0 min of main between its two lanes "
+                              f"(since a1a1a1a1a), 10,000 of them the engine: about {day} a day. At that "
+                              "pace it passes the budget around 2026-12-22, in about 7 days. ", line)
+                # A second earlier it is more than a week out, and the share
+                # alone decides.
+                self.assertEqual(self.quiet(head, stable, now=start - dt.timedelta(seconds=1)), share)
+
+    def test_close_and_growing_is_one_line_the_pace(self):
+        lines = self.paced(head={"bundle_bytes": self.NEAR}, stable={"bundle_bytes": self.NEAR - 613_650})
+        self.assertEqual(lines, [
+            "note: civvis.ai's bundle is at 97.1% of its budget (33,600,000 of 34,603,008 bytes at a197b9430) "
+            "and grew 613,650 bytes in the 8 h 44 min of main between its two lanes (since 720bfb360), "
+            "603,055 of them the engine: about 1.7 MB a day. At that pace it passes the budget around "
+            "2026-12-16, in about 14 h. The publish refuses a bundle over its budget, and nothing merged "
+            "after that reaches the site. `beta/README.md`, \"Weight\", says what the budget counts and "
+            "where weight was found before."])
+
+    def test_at_or_over_the_budget_the_share_says_it_and_not_the_pace(self):
+        for bundle, room in ((self.TODAY, "100.0% of its budget (34,603,008 of 34,603,008 bytes at a197b9430), "
+                                          "0 bytes under it. "),
+                             (self.TODAY + 1, "100.0% of its budget (34,603,009 of 34,603,008 bytes at a197b9430), "
+                                              "1 bytes over it. "),
+                             (self.TODAY + 613_650, "101.7% of its budget (35,216,658 of 34,603,008 bytes at "
+                                                    "a197b9430), 613,650 bytes over it. ")):
+            with self.subTest(bundle=bundle):
+                line, = self.paced(head={"bundle_bytes": bundle}, stable={"bundle_bytes": bundle - 613_650})
+                self.assertEqual(line, "note: civvis.ai's bundle is at " + room + (
+                    "The publish refuses a bundle over its budget, and nothing merged after that reaches the "
+                    "site. `beta/README.md`, \"Weight\", says what the budget counts and where weight was "
+                    "found before."))
+
+    def test_a_budget_that_cannot_be_read_says_nothing_with_a_pace_either(self):
+        for budget in (None, 0, -1, "34603008", 34603008.0, True):
+            with self.subTest(budget=budget), mock.patch.object(collab, "bundle_budget", return_value=None):
+                self.assertEqual(self.paced(budget=budget), [])
+                self.assertEqual(self.paced(head={"bundle_bytes": self.NEAR}, budget=budget), [])
+
+    def test_under_two_days_it_counts_hours_and_a_moment_passed_is_said_as_passed(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        passes = "At that pace it passes the budget around "
+        passed = "At that pace it passed the budget around 2026-12-15: what has merged since may already be over it. "
+        for left, now, said in ((1, start, passes + "2026-12-15, within the hour. "),
+                                (3599, start, passes + "2026-12-15, within the hour. "),       # 59 min 59 s
+                                (3600, start, passes + "2026-12-15, in about 1 h. "),
+                                (47 * 3600, start, passes + "2026-12-17, in about 47 h. "),
+                                (48 * 3600 - 1, start, passes + "2026-12-17, in about 48 h. "),
+                                (48 * 3600, start, passes + "2026-12-17, in about 2 days. "),
+                                # Rounded to the nearest hour, and to the nearest day.
+                                (5 * 3600 + 1799, start, passes + "2026-12-15, in about 5 h. "),
+                                (5 * 3600 + 1801, start, passes + "2026-12-15, in about 6 h. "),
+                                (3 * 86400 + 12 * 3600 - 1, start, passes + "2026-12-18, in about 3 days. "),
+                                (3 * 86400 + 12 * 3600 + 1, start, passes + "2026-12-19, in about 4 days. "),
+                                (3600, start - dt.timedelta(hours=1), passes + "2026-12-15, in about 2 h. "),
+                                (3600, start + dt.timedelta(minutes=59, seconds=59),
+                                 passes + "2026-12-15, within the hour. "),
+                                (3600, start + dt.timedelta(hours=1), passed),
+                                (3600, start + dt.timedelta(days=3), passed)):
+            with self.subTest(left=left, now=now):
+                line, = self.quiet(*self.even(left), now=now)
+                self.assertIn(": about 86 KB a day. " + said + "The publish refuses", line)
+
+    def test_the_pace_is_said_in_mb_from_a_tenth_of_one_a_day_in_kb_from_one_and_else_in_bytes(self):
+        start = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        for grown, said in ((1_700_000, "1.7 MB"), (100_000, "0.1 MB"), (99_999, "100 KB"), (99_499, "99 KB"),
+                            (1000, "1 KB"),
+                            (999, "999 bytes"), (1, "1 bytes")):
+            with self.subTest(grown=grown):
+                # A day of `main` between the lanes, and a day of room at its pace.
+                head = {"short": "b1b1b1b1b", "commit_time": "2026-12-15T12:00:00+00:00",
+                        "bundle_bytes": self.TODAY - grown}
+                stable = {"commit_time": "2026-12-14T12:00:00+00:00", "bundle_bytes": self.TODAY - 2 * grown}
+                line, = self.quiet(head, stable, now=start)
+                self.assertIn(f" bytes in the 24 h 0 min of main between its two lanes: about {said} a day. "
+                              "At that pace it passes the budget around 2026-12-16, in about 24 h. ", line)
+
+    def test_a_pace_is_of_its_hours_a_week_back_or_a_day_ahead_and_no_further(self):
+        """From a site whose newest lane was built from a commit a week old,
+        or from a stamp dated ahead of the clock, the pace says nothing of
+        now: the share alone decides."""
+        until = dt.datetime(2026, 12, 15, 12, tzinfo=dt.timezone.utc)
+        week = dt.timedelta(days=collab.BUDGET_DAYS_TO_SAY)
+        for now, to_go, said in ((until + week, 8, "in about 24 h. "),
+                                 (until - dt.timedelta(days=1), 2, "in about 3 days. ")):
+            for rate, share in ((1, "98.0%" if to_go == 8 else "99.5%"), (8, None)):
+                with self.subTest(now=now, rate=rate):
+                    head, stable = self.even(rate * to_go * 86400, rate=rate)
+                    line, = self.quiet(head, stable, now=now)
+                    self.assertIn(f"At that pace it passes the budget around {until + dt.timedelta(days=to_go):%Y-%m-%d}, "
+                                  + said, line)
+                    # A second further out, and the pace is not read.
+                    further = now + (dt.timedelta(seconds=1) if now > until else -dt.timedelta(seconds=1))
+                    lines = self.quiet(head, stable, now=further)
+                    if share is None:
+                        self.assertEqual(lines, [])
+                    else:
+                        line, = lines
+                        self.assertTrue(line.startswith(f"note: civvis.ai's bundle is at {share} of its budget "), line)
+                        self.assertIn(f" bytes at b1b1b1b1b), {rate * to_go * 86400:,} bytes under it. The publish", line)
+
+    def test_a_clock_with_no_zone_is_read_as_utc(self):
+        self.assertEqual(self.paced(now=self.NOW.replace(tzinfo=None)), [self.LINE])
+        head, stable = self.even(1800)
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 12))
+        self.assertIn("passes the budget around 2026-12-15, within the hour. ", line)
+
+    def test_the_engine_is_said_only_as_a_part_of_the_growth(self):
+        part = ", 603,055 of them the engine: about 1.7 MB a day. "
+        alone = " between its two lanes (since 720bfb360): about 1.7 MB a day. "
+        for head, stable, said in (({}, {}, part),
+                                   ({}, {"wasm_bytes": 18919649 - 613_650}, part.replace("603,055", "613,650")),
+                                   ({}, {"wasm_bytes": 18919649 - 1}, part.replace("603,055", "1")),
+                                   ({}, {"wasm_bytes": 18919649}, alone),                # did not grow
+                                   ({}, {"wasm_bytes": 18919650}, alone),                # shrank
+                                   ({}, {"wasm_bytes": 18919649 - 613_651}, alone),      # more than the bundle
+                                   *(({}, {"wasm_bytes": bad}, alone) for bad in (
+                                       "18316594", 18316594.0, True, None, self.GONE, 0, -1)),
+                                   *(({"wasm_bytes": bad}, {}, alone) for bad in (
+                                       "18919649", 18919649.0, True, None, self.GONE, 0, -1))):
+            with self.subTest(head=head, stable=stable):
+                line, = self.paced(head=head, stable=stable)
+                self.assertIn(said, line)
+
+    def test_the_earlier_lanes_commit_is_said_when_its_stamp_has_one(self):
+        for short, said in (("720bfb360", " between its two lanes (since 720bfb360), 603,055 "),
+                            ("720bfb3601234567890abcdef", " between its two lanes (since 720bfb360123), 603,055 "),
+                            ("", " between its two lanes, 603,055 "), (None, " between its two lanes, 603,055 "),
+                            (self.GONE, " between its two lanes, 603,055 ")):
+            with self.subTest(short=short):
+                line, = self.paced(stable={"short": short})
+                self.assertIn(said, line)
+
+    def test_the_date_is_utcs_whatever_offset_the_commits_carry(self):
+        # 13:00 at -08:00 is 21:00Z; four hours on it is 01:00Z on the 16th
+        # and still the 15th at -08:00.
+        head, stable = self.even(4 * 3600, until="2026-12-15T13:00:00-08:00")
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 21, tzinfo=dt.timezone.utc))
+        self.assertIn("passes the budget around 2026-12-16, in about 4 h. ", line)
+        # 08:00 at +09:00 is 23:00Z on the 15th; half an hour on it is the
+        # 15th in UTC and the 16th at +09:00.
+        head, stable = self.even(1800, until="2026-12-16T08:00:00+09:00")
+        line, = self.quiet(head, stable, now=dt.datetime(2026, 12, 15, 21, 30, tzinfo=dt.timezone.utc))
+        self.assertIn("passes the budget around 2026-12-15, in about 2 h. ", line)
+
+    def test_a_pace_too_slow_for_a_date_or_a_time_out_of_the_calendar_leaves_the_share_to_decide(self):
+        """One byte in three days at 97% reaches the budget past the year
+        9999; the forecast is then no reason to lose the share's line."""
+        at = {"bundle_bytes": self.NEAR}
+        for head, stable in (({**at, "commit_time": "2026-12-15T20:00:00+00:00"},
+                              {"bundle_bytes": self.NEAR - 1, "commit_time": "2026-12-12T20:00:00+00:00"}),
+                             ({**at, "commit_time": "9999-12-31T23:00:00+00:00"}, {}),
+                             ({**at, "commit_time": "0001-01-01T03:00:00+05:00"},
+                              {"bundle_bytes": self.NEAR - 613_650, "commit_time": "0001-01-01T00:00:00+23:00"})):
+            with self.subTest(head=head, stable=stable):
+                self.assertEqual(self.paced(head=head, stable=stable), [self.NEAR_LINE])
+
+    def test_with_no_stamp_given_both_lanes_are_read_in_order_once_each(self):
+        with mock.patch.object(collab, "read_site_stamp", side_effect=[self.HEAD, self.STABLE]) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+            self.assertEqual(collab.site_near_budget(now=self.NOW), [self.LINE])
+        self.assertEqual(read.call_args_list, [mock.call(), mock.call("https://civvis.ai/build.json")])
+        # A front page's stamp given is not read again.
+        with mock.patch.object(collab, "read_site_stamp", side_effect=[self.HEAD]) as read, \
+                mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+            self.assertEqual(collab.site_near_budget(stable=self.STABLE, now=self.NOW), [self.LINE])
+        self.assertEqual(read.call_args_list, [mock.call()])
+
+    def test_the_front_page_not_answering_leaves_the_share_to_decide(self):
+        near = {**self.HEAD, "bundle_bytes": self.NEAR}
+        for error in (collab.urllib.error.URLError("down"), TimeoutError(), ValueError("not JSON"),
+                      OSError("reset"), RuntimeError("anything")):
+            for head, said in ((near, [self.NEAR_LINE]), (self.HEAD, [])):
+                with self.subTest(error=error, head=head["bundle_bytes"]), \
+                        mock.patch.object(collab, "read_site_stamp", side_effect=[head, error]) as read, \
+                        mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+                    self.assertEqual(collab.site_near_budget(now=self.NOW), said)
+                    self.assertEqual(read.call_count, 2)
+        # Nor does an answer that is no stamp.
+        for answer in ({}, {"bundle_bytes": "27463283"}):
+            with self.subTest(answer=answer), \
+                    mock.patch.object(collab, "read_site_stamp", side_effect=[near, answer]), \
+                    mock.patch.object(collab, "bundle_budget", return_value=self.TODAY):
+                self.assertEqual(collab.site_near_budget(now=self.NOW), [self.NEAR_LINE])
+
+    def test_a_stamp_given_is_all_that_is_read(self):
+        """Given the newer lane's stamp, no request is made for either."""
+        with mock.patch.object(collab, "read_site_stamp", side_effect=AssertionError("a request")) as read:
+            self.assertEqual(collab.site_near_budget(self.HEAD, self.TODAY, now=self.NOW), [])
+            self.assertEqual(collab.site_near_budget({**self.HEAD, "bundle_bytes": self.NEAR}, self.TODAY,
+                                                     now=self.NOW), [self.NEAR_LINE])
+            self.assertEqual(collab.site_near_budget(self.HEAD, self.TODAY, self.STABLE, self.NOW), [self.LINE])
+        read.assert_not_called()
+
+
+class SiteBehindPaceTests(unittest.TestCase):
+    """`start` says when civvis.ai/test does not follow `main`, by design."""
+
+    WORKFLOW = Path(collab.__file__).resolve().parents[1] / ".github" / "workflows" / "to-test-auto-30.yml"
+    RUNS = (0, {"workflow_runs": [
+        {"id": 49559861001, "event": "schedule", "status": "completed", "conclusion": "success",
+         "created_at": "2026-12-15T21:41:48Z"},
+        {"id": 49558012345, "event": "schedule", "status": "completed", "conclusion": "success",
+         "created_at": "2026-12-15T21:16:55Z"}]})
+    NOW = dt.datetime(2026, 12, 15, 22, 5, tzinfo=dt.timezone.utc)
+    JOBS = (0, {"jobs": [
+        {"id": 141000000001, "name": "gate", "conclusion": "success"},
+        {"id": 141000000002, "name": "publish", "conclusion": "skipped"}]})
+    LINE = ("note: civvis.ai has made 225 deploys this month where its pace allows 154 by now, so /test is "
+            "published only when a change under web/ or beta/, or a promotion, is waiting (and that up to 245). "
+            "A merge that changes neither is on the site with the next one that does: do not wait on /test for "
+            "a merge. `.github/workflows/to-test-auto-30.yml`, at \"Budget\", has the pace and why.")
+    STOPPED = ("note: civvis.ai has made {used} deploys this month where its pace allows 154 by now, and 245 for "
+               "a change to the site, so the half-hourly publish sends nothing, a change under web/ or beta/ "
+               "included, until that second line has passed what was used (it rises by one about every hour and "
+               "a half; a promotion still goes out): do not wait on /test for a merge. "
+               "`.github/workflows/to-test-auto-30.yml`, at \"Budget\", has the pace and why.")
+
+    def setUp(self):
+        # No test here reaches GitHub or the site, and none names a real
+        # repository.
+        for target, name, how in ((collab.urllib.request, "urlopen", {"side_effect": AssertionError("a request")}),
+                                  (collab, "REPOSITORY", {"new": "o/r"})):
+            patched = mock.patch.object(target, name, **how)
+            patched.start()
+            self.addCleanup(patched.stop)
+
+    @staticmethod
+    def pace(used, allowed=154, stretch=245):
+        """The line the gate prints, with the day of 2026-12-15."""
+        return (f"deploys used this month: {used}; pace allows: {allowed}; "
+                f"with a site change waiting: {stretch} (day 15/31)")
+
+    @classmethod
+    def log(cls, *printed):
+        """A gate job's log as GitHub serves it: every line stamped, the
+        step's own script echoed in colour (`$used` and all), then what the
+        step printed."""
+        text = cls.WORKFLOW.read_text(encoding="utf-8")
+        begin = text.index("        run: |\n", text.index("Is a scheduled deploy worth it?")) + len("        run: |\n")
+        script = text[begin:text.index("\n  publish:")].splitlines()
+        lines = ["2026-12-15T21:42:26.9183410Z Current runner version: '2.330.0'",
+                 "2026-12-15T21:42:26.9201113Z ##[group]Runner Image",
+                 "2026-12-15T21:42:26.9201920Z Image: ubuntu-24.04",
+                 "2026-12-15T21:42:26.9202301Z ##[endgroup]",
+                 "2026-12-15T21:42:27.4410002Z ##[group]Run set -euo pipefail"]
+        lines += [f"2026-12-15T21:42:27.{4410003 + index:07d}Z \x1b[36;1m{line[10:]}\x1b[0m"
+                  for index, line in enumerate(script)]
+        lines += ["2026-12-15T21:42:27.4419001Z shell: /usr/bin/bash -e {0}",
+                  "2026-12-15T21:42:27.4419002Z env:",
+                  "2026-12-15T21:42:27.4419003Z   GH_TOKEN: ***",
+                  "2026-12-15T21:42:27.4419004Z ##[endgroup]"]
+        lines += [f"2026-12-15T21:42:{30 + index:02d}.1234567Z {said}" for index, said in enumerate(printed)]
+        lines += ["2026-12-15T21:42:41.0817712Z Cleaning up orphan processes"]
+        return "\n".join(lines) + "\n"
+
+    def ask(self, runs=RUNS, jobs=JOBS, log=None, code=0, now=NOW):
+        """`site_behind_pace` against a GitHub that answers the list of runs
+        with `runs`, a run's jobs with `jobs` and a job's log with `log` (and
+        the exit code `code`); an exception given is raised instead. Returns
+        what it said and every request, in order."""
+        log = self.log(self.pace(225), "ahead of the monthly budget; the next half-hour tick will ask again") \
+            if log is None else log
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            answer = jobs if "/jobs?" in path else runs
+            if isinstance(answer, BaseException):
+                raise answer
+            return answer
+
+        def gh(args, **how):
+            asked.append(" ".join(args))
+            self.assertEqual(how, {"check": False, "timeout": 10.0})
+            if isinstance(log, BaseException):
+                raise log
+            return subprocess.CompletedProcess(args, code, stdout=log, stderr="")
+
+        with mock.patch.object(collab, "gh_api_optional", side_effect=api), \
+                mock.patch.object(collab, "run", side_effect=gh):
+            return collab.site_behind_pace(now), asked
+
+    def test_the_month_of_2026_12_15_is_said_as_it_was(self):
+        self.assertEqual(self.ask(), ([self.LINE], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5",
+            "repos/o/r/actions/runs/49559861001/jobs?per_page=50",
+            "gh api repos/o/r/actions/jobs/141000000001/logs"]))
+
+    def test_within_the_pace_nothing_is_said_after_the_same_three_requests(self):
+        for used in (0, 153):
+            with self.subTest(used=used):
+                lines, asked = self.ask(log=self.log(self.pace(used)))
+                self.assertEqual(lines, [])
+                self.assertEqual(len(asked), 3)
+
+    def test_at_the_pace_a_change_to_the_site_still_goes_out(self):
+        lines, _ = self.ask(log=self.log(self.pace(154)))
+        self.assertEqual(lines, [self.LINE.replace("made 225 deploys", "made 154 deploys")])
+        lines, _ = self.ask(log=self.log(self.pace(244)))
+        self.assertEqual(lines, [self.LINE.replace("made 225 deploys", "made 244 deploys")])
+
+    def test_at_or_past_the_stretch_nothing_goes_out(self):
+        for used in (245, 246, 400):
+            with self.subTest(used=used):
+                lines, _ = self.ask(log=self.log(self.pace(used)))
+                self.assertEqual(lines, [self.STOPPED.format(used=used)])
+
+    def test_the_last_line_printed_is_the_one_read(self):
+        lines, _ = self.ask(log=self.log(self.pace(400), self.pace(153)))
+        self.assertEqual(lines, [])
+        lines, _ = self.ask(log=self.log(self.pace(153), self.pace(400), "ahead of the monthly budget"))
+        self.assertEqual(lines, [self.STOPPED.format(used=400)])
+
+    def test_only_numbers_are_read(self):
+        """The step's own script is in the log too, with `$used` where the
+        numbers go; and the run that cannot count its deploys prints none."""
+        self.assertIn('\x1b[36;1mecho "deploys used this month: $used; pace allows: $allowed; '
+                      'with a site change waiting: $stretch (day $day/$days_in_month)"\x1b[0m', self.log())
+        for printed in ((), ("::warning::could not count this month's deployments; skipping this tick",),
+                        ("deploys used this month: ; pace allows: 154; with a site change waiting: 245 (day 15/31)",),
+                        (self.pace(-300),), (self.pace("225.0"),), (self.pace(225, allowed="1e2"),),
+                        (self.pace(225, allowed=-154),), (self.pace(225, stretch=-245),),
+                        (self.pace(225, stretch="$stretch"),)):
+            with self.subTest(printed=printed):
+                self.assertEqual(self.ask(log=self.log(*printed))[0], [])
+
+    def test_the_newest_run_that_tried_is_the_one_read(self):
+        at = {"created_at": "2026-12-15T21:41:48Z"}
+        runs = (0, {"workflow_runs": [{"id": 905, "conclusion": "cancelled", **at}, {"id": 904, "conclusion": "skipped", **at},
+                                      {"id": 903, "conclusion": "failure", **at}, {"id": 902, "conclusion": "success", **at}]})
+        lines, asked = self.ask(runs=runs)
+        self.assertEqual(lines, [self.LINE])
+        self.assertEqual(asked[1], "repos/o/r/actions/runs/903/jobs?per_page=50")
+        # None that tried is nothing, and nothing more is asked.
+        none = (0, {"workflow_runs": [{"id": 905 - index, "conclusion": conclusion} for index, conclusion in
+                                      enumerate(("cancelled", "skipped", "timed_out", None, "action_required"))]})
+        self.assertEqual(self.ask(runs=none), ([], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5"]))
+
+    def run_begun(self, created_at):
+        run = {"id": 7, "conclusion": "success"}
+        if created_at is not None:
+            run["created_at"] = created_at
+        return (0, {"workflow_runs": [run]})
+
+    def test_a_run_of_these_hours_is_read_and_an_older_one_says_nothing_of_now(self):
+        """The publish runs every half hour. Its newest run being hours old is
+        a publish that has stopped, which is another line's to say."""
+        self.assertEqual(collab.PUBLISH_PACE_HOURS, 3)
+        for begun, read in (("2026-12-15T22:05:00Z", True),      # this minute
+                            ("2026-12-15T19:05:00Z", True),      # three hours to the second
+                            ("2026-12-15T19:04:59Z", False),
+                            ("2026-12-14T22:05:00Z", False),
+                            ("2026-12-15T22:05:01Z", False),     # a run from after now
+                            ("2026-12-15T14:05:00-08:00", True),  # the same moment, said another way
+                            ("2026-12-15T11:04:59-08:00", False)):
+            with self.subTest(begun=begun):
+                lines, asked = self.ask(runs=self.run_begun(begun))
+                self.assertEqual((lines, len(asked)), ([self.LINE], 3) if read else ([], 1))
+
+    def test_a_run_of_last_month_is_not_this_month_s_count(self):
+        """Forty minutes into a month, the newest run that tried can be the
+        last of the month before, and its count is that month's."""
+        early = dt.datetime(2027, 1, 1, 0, 20, tzinfo=dt.timezone.utc)
+        lines, asked = self.ask(runs=self.run_begun("2026-12-31T23:41:00Z"), now=early)
+        self.assertEqual((lines, len(asked)), ([], 1))
+        lines, asked = self.ask(runs=self.run_begun("2027-01-01T00:11:00Z"), now=early)
+        self.assertEqual((lines, len(asked)), ([self.LINE], 3))
+        # The month is UTC's, as the workflow's count is: 16:11 on the 31st in
+        # California is the first of January.
+        lines, _ = self.ask(runs=self.run_begun("2026-12-31T16:11:00-08:00"), now=early)
+        self.assertEqual(lines, [self.LINE])
+        # And a year on, the same month of another year is not this one.
+        late = dt.datetime(2027, 12, 15, 22, 5, tzinfo=dt.timezone.utc)
+        self.assertEqual(self.ask(runs=self.run_begun("2026-12-15T21:41:48Z"), now=late)[0], [])
+
+    def test_a_run_that_does_not_say_when_it_began_is_not_read(self):
+        for begun in (None, "", "yesterday", 20261215, "2026-12-15T21:41:48"):
+            with self.subTest(begun=begun):
+                lines, asked = self.ask(runs=self.run_begun(begun))
+                self.assertEqual((lines, len(asked)), ([], 1))
+
+    def test_a_clock_with_no_zone_is_read_as_utc_and_the_default_is_the_real_one(self):
+        lines, _ = self.ask(now=dt.datetime(2026, 12, 15, 22, 5))
+        self.assertEqual(lines, [self.LINE])
+        # With no clock given it is now: a run of 2020 is long past.
+        self.assertEqual(self.ask(runs=self.run_begun("2020-06-15T21:41:48Z"), now=None), ([], [
+            "repos/o/r/actions/workflows/to-test-auto-30.yml/runs?event=schedule&status=completed&per_page=5"]))
+        recent = (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=20)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if recent[:7] == dt.datetime.now(dt.timezone.utc).strftime("%Y-%m"):   # not across a month's first minutes
+            self.assertEqual(self.ask(runs=self.run_begun(recent), now=None)[0], [self.LINE])
+
+    def test_the_log_is_waited_for_ten_seconds_and_no_longer(self):
+        self.assertEqual(collab.PUBLISH_LOG_SECONDS, 10.0)
+        # `run` answers a command that did not finish with a failed one.
+        lines, asked = self.ask(code=collab.NO_ANSWER_EXIT, log="")
+        self.assertEqual((lines, len(asked)), ([], 3))
+
+    def test_without_a_gate_that_succeeded_the_log_is_not_asked_for(self):
+        for jobs in ([{"id": 2, "name": "publish", "conclusion": "success"}],
+                     [{"id": 1, "name": "gate", "conclusion": "failure"}],
+                     [{"id": 1, "name": "gate", "conclusion": "skipped"}],
+                     [{"id": 1, "name": "gate", "conclusion": "cancelled"}],
+                     [{"id": 1, "name": "gate", "conclusion": None}],
+                     [{"id": 1, "name": "gate"}],
+                     [{"id": 1, "name": "Gate", "conclusion": "success"}],
+                     [{"id": 1, "name": "deploy / gate", "conclusion": "success"}], []):
+            with self.subTest(jobs=jobs):
+                lines, asked = self.ask(jobs=(0, {"jobs": jobs}))
+                self.assertEqual(lines, [])
+                self.assertEqual(len(asked), 2)
+        # The gate is found wherever it is listed.
+        jobs = (0, {"jobs": [{"id": 2, "name": "publish", "conclusion": "skipped"},
+                             {"id": 1, "name": "gate", "conclusion": "success"}]})
+        lines, asked = self.ask(jobs=jobs)
+        self.assertEqual((lines, asked[2]), ([self.LINE], "gh api repos/o/r/actions/jobs/1/logs"))
+
+    def test_a_log_that_cannot_be_read_says_nothing(self):
+        for log, code in ((None, 1), (None, collab.NO_ANSWER_EXIT), ("", 0), ("\n", 0)):
+            with self.subTest(log=log, code=code):
+                self.assertEqual(self.ask(log=log, code=code)[0], [])
+        lines, asked = self.ask(log=collab.CommandError("`gh` is not installed, or not on this shell's PATH"))
+        self.assertEqual((lines, len(asked)), ([], 3))
+
+        def answered(args, **how):
+            return subprocess.CompletedProcess(args, 0, stdout=None, stderr="")
+
+        with mock.patch.object(collab, "gh_api_optional", side_effect=[self.RUNS, self.JOBS]), \
+                mock.patch.object(collab, "run", side_effect=answered):
+            self.assertEqual(collab.site_behind_pace(), [])
+
+    def test_a_question_github_does_not_answer_is_silence(self):
+        for answer in ((1, None), (1, self.RUNS[1]), (0, None), (0, []), (0, "no"), (0, {}),
+                       (0, {"workflow_runs": None}), (0, {"workflow_runs": "no"}), (0, {"workflow_runs": [None]}),
+                       OSError("no gh"), json.JSONDecodeError("x", "y", 0), collab.CommandError("gh failed")):
+            with self.subTest(runs=answer):
+                lines, asked = self.ask(runs=answer)
+                self.assertEqual((lines, len(asked)), ([], 1))
+        for answer in ((1, None), (1, self.JOBS[1]), (0, None), (0, []), (0, "no"), (0, {}),
+                       (0, {"jobs": "no"}), (0, {"jobs": [None]}), OSError("no gh")):
+            with self.subTest(jobs=answer):
+                lines, asked = self.ask(jobs=answer)
+                self.assertEqual((lines, len(asked)), ([], 2))
+
+    def test_an_id_that_is_not_a_number_is_not_asked_about(self):
+        """Each id goes into the path of the next request."""
+        for ident in (None, "49559861001", "1/../2", True, 4.9e10, [1]):
+            with self.subTest(run=ident):
+                runs = (0, {"workflow_runs": [{"id": ident, "conclusion": "success",
+                                               "created_at": "2026-12-15T21:41:48Z"}]})
+                lines, asked = self.ask(runs=runs)
+                self.assertEqual((lines, len(asked)), ([], 1))
+            with self.subTest(job=ident):
+                jobs = (0, {"jobs": [{"id": ident, "name": "gate", "conclusion": "success"}]})
+                lines, asked = self.ask(jobs=jobs)
+                self.assertEqual((lines, len(asked)), ([], 2))
+        lines, asked = self.ask(runs=(0, {"workflow_runs": [{"conclusion": "success",
+                                                             "created_at": "2026-12-15T21:41:48Z"}]}))
+        self.assertEqual((lines, len(asked)), ([], 1))
+        lines, asked = self.ask(jobs=(0, {"jobs": [{"name": "gate", "conclusion": "success"}]}))
+        self.assertEqual((lines, len(asked)), ([], 2))
+
+    def test_the_workflow_prints_the_line_this_reads(self):
+        self.assertEqual((collab.PUBLISH_WORKFLOW, collab.PUBLISH_GATE_JOB), ("to-test-auto-30.yml", "gate"))
+        text = self.WORKFLOW.read_text(encoding="utf-8")
+        echo = ('echo "deploys used this month: $used; pace allows: $allowed; '
+                'with a site change waiting: $stretch (day $day/$days_in_month)"')
+        self.assertIn(f"\n          {echo}\n", text)
+        # In the gate job's step, and printed with numbers this reads in order.
+        self.assertLess(text.index("\n  gate:\n"), text.index(echo))
+        self.assertLess(text.index(echo), text.index("\n  publish:\n"))
+        self.assertIsNone(collab.PUBLISH_PACE_SAID.search(echo))
+        printed = (echo[len('echo "'):-1].replace("$used", "225").replace("$allowed", "154")
+                   .replace("$stretch", "245").replace("$days_in_month", "31").replace("$day", "15"))
+        self.assertEqual(printed, self.pace(225))
+        self.assertEqual(collab.PUBLISH_PACE_SAID.search(printed).groups(), ("225", "154", "245"))
+
+    def test_the_workflow_has_the_gate_job_and_the_budget_the_note_points_to(self):
+        lines = self.WORKFLOW.read_text(encoding="utf-8").splitlines()
+        after = lines.index("jobs:") + 1
+        end = next((index for index in range(after, len(lines))
+                    if lines[index] and not lines[index].startswith((" ", "#"))), len(lines))
+        self.assertIn("  gate:", lines[after:end])
+        self.assertTrue(any(line.strip().startswith("# Budget:") for line in lines))
+
+
+class ShipSaysAFailingPublishTests(unittest.TestCase):
+    """Merged is not published: `ship` ends with the same line `start` does."""
+
+    def finish(self, note, deleted=0):
+        printed = io.StringIO()
+        with patch.object(collab, "run", return_value=mock.Mock(returncode=deleted)), \
+                patch.object(collab, "fetch_main"), \
+                patch.object(collab, "wait_for_local_live_build", return_value=False) as waited, \
+                patch.object(collab, "site_not_publishing", return_value=note) as asked, \
+                contextlib.redirect_stdout(printed):
+            code = collab.finish_ship(Path("/nowhere"), number=7791, branch="agent/x/y/z",
+                                      merged_sha="d640610d2c", live_url="https://example.invalid/",
+                                      live_timeout_seconds=0, poll_seconds=1)
+        return code, printed.getvalue().splitlines(), asked, waited
+
+    def test_a_site_that_publishes_adds_nothing_to_a_merge(self):
+        code, lines, asked, _ = self.finish([])
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["PR #7791 squash-merged as d640610"])
+        asked.assert_called_once_with()
+
+    def test_a_failing_publish_is_the_last_thing_a_merge_says(self):
+        note = 'note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since 2026-12-15 09:20Z failed'
+        code, lines, _, waited = self.finish([note], deleted=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(lines, ["PR #7791 squash-merged as d640610",
+                                 "remote branch was already deleted or could not be deleted", note])
+        # After the wait for a local spectator, so nothing is printed below it.
+        waited.assert_called_once()
+
+    def test_it_is_asked_after_the_merge_is_settled_and_never_refuses_one(self):
+        source = Path(collab.__file__).read_text(encoding="utf-8")
+        body = source[source.index("def finish_ship("):source.index("\n_MERGE_", source.index("def finish_ship("))]
+        self.assertLess(body.index("wait_for_local_live_build("), body.index("for line in site_not_publishing():"))
+        self.assertTrue(body.rstrip().endswith("return 0"))
+        # What GitHub answers cannot turn a merge into a failure: the notice
+        # itself returns nothing when it cannot be asked.
+        with patch.object(collab, "gh_api_optional", side_effect=OSError("no gh")):
+            self.assertEqual(collab.site_not_publishing(), [])
+
+
+class SiteNotPublishingTests(unittest.TestCase):
+    """`start` says when civvis.ai has stopped publishing."""
+
+    NOW = dt.datetime(2026, 12, 14, 21, 45, tzinfo=dt.timezone.utc)
+
+    @staticmethod
+    def runs(*conclusions, first_id=900, newest="2026-12-14T20:41:36Z"):
+        """Finished runs, newest first, half an hour apart."""
+        at = dt.datetime.fromisoformat(newest.replace("Z", "+00:00"))
+        return [{"id": first_id - index, "status": "completed", "conclusion": conclusion,
+                 "created_at": f"{at - dt.timedelta(minutes=30 * index):%Y-%m-%dT%H:%M:%SZ}"}
+                for index, conclusion in enumerate(conclusions)]
+
+    #: What GitHub says of a failed run's jobs: the publish job stopped at one step.
+    STOPPED = (0, {"jobs": [
+        {"name": "gate", "conclusion": "success", "steps": [{"name": "Is a scheduled deploy worth it?", "conclusion": "success"}]},
+        {"name": "publish", "conclusion": "failure", "steps": [
+            {"name": "Build the test lane", "conclusion": "success"},
+            {"name": "Check the test lane plays", "conclusion": "failure"},
+            {"name": "Deploy to Cloudflare Pages", "conclusion": "skipped"}]}]})
+
+    def ask(self, answer, now=None, jobs=STOPPED):
+        asked = []
+
+        def api(path):
+            asked.append(path)
+            return jobs if "/jobs?" in path else answer
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            return collab.site_not_publishing(now or self.NOW), asked
+
+    def said(self, *conclusions, jobs=STOPPED, **how):
+        lines, _ = self.ask((0, {"workflow_runs": self.runs(*conclusions, **how)}), jobs=jobs)
+        return lines
+
+    def test_a_site_that_publishes_says_nothing_and_is_asked_once(self):
+        lines, asked = self.ask((0, {"workflow_runs": self.runs(*["success"] * 6)}))
+        self.assertEqual(lines, [])
+        (path,) = asked
+        self.assertIn("/actions/workflows/to-test-auto-30.yml/runs?", path)
+        # Finished runs only: one at work is no verdict.
+        self.assertIn("status=completed", path)
+        self.assertIn(f"per_page={collab.PUBLISH_RUNS_READ}", path)
+        self.assertGreaterEqual(collab.PUBLISH_RUNS_READ, 30)
+
+    def test_failures_in_a_row_are_said_with_when_it_began_where_it_stopped_and_how_to_read_why(self):
+        (line,) = self.said("failure", "failure", "failure", "success", "failure")
+        self.assertEqual(
+            line,
+            "note: civvis.ai is not publishing: all 3 runs of to-test-auto-30 since "
+            '2026-12-14 19:41Z failed (2 h 3 min), the newest at "Check the test lane plays", '
+            "so nothing merged since then is on the site. "
+            "`python3 tools/civvis_collab.py why --run 900` says what failed. "
+            "If no pull request repairs it (open, or merged within the hour: the runs "
+            "that began before a repair still fail), that repair is worth a task of its own.")
+
+    def test_two_in_a_row_are_a_site_that_is_not_publishing(self):
+        self.assertEqual(collab.PUBLISH_FAILURES_TO_SAY, 2)
+        (line,) = self.said("failure", "failure", "success", "failure", "failure", "failure")
+        self.assertIn("note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since "
+                      '2026-12-14 20:11Z failed (1 h 33 min), the newest at "Check the test lane plays"', line)
+        (line,) = self.said("failure", "failure")
+        self.assertIn("at least 2 runs of to-test-auto-30 since", line)
+
+    def test_one_failed_run_is_said_as_one_failed_run(self):
+        (line,) = self.said("failure", "success", "success")
+        self.assertEqual(
+            line,
+            'note: civvis.ai\'s newest publish failed at "Check the test lane plays" '
+            "(run 900 of to-test-auto-30, begun 2026-12-14 20:41Z, 1 h 3 min ago), so nothing "
+            "merged since the publish before it is on the site yet. One failed run can be "
+            "followed by a green one; 2 in a row are said here as a site that is not publishing. "
+            "`python3 tools/civvis_collab.py why --run 900` says what failed.")
+        # It is not called a fault, and nobody is sent to repair it yet.
+        self.assertNotIn("is not publishing:", line)
+        self.assertNotIn("worth a task", line)
+        self.assertEqual(self.said(), [])
+
+    def test_the_step_is_asked_for_only_when_there_is_a_failure_to_say(self):
+        _, asked = self.ask((0, {"workflow_runs": self.runs("success", "failure", "failure")}))
+        self.assertEqual(len(asked), 1)
+        _, asked = self.ask((0, {"workflow_runs": self.runs("cancelled", "failure", "failure", "success")}))
+        self.assertEqual(len(asked), 2)
+        # Of the newest run that failed, which is the one `why` is pointed at.
+        self.assertIn("/actions/runs/899/jobs?", asked[1])
+
+    def test_the_step_is_the_first_failed_step_of_the_job_that_failed(self):
+        jobs = (0, {"jobs": [
+            {"conclusion": "success", "steps": [{"name": "never this", "conclusion": "failure"}]},
+            {"conclusion": "failure", "steps": [
+                {"name": "Fetch what the two lanes read", "conclusion": "success"},
+                {"name": "  Build the\n  test lane ", "conclusion": "failure"},
+                {"name": "Post Run actions/checkout@v4", "conclusion": "failure"}]},
+            {"conclusion": "failure", "steps": [{"name": "nor this", "conclusion": "failure"}]}]})
+        (line,) = self.said("failure", "success", jobs=jobs)
+        self.assertIn('newest publish failed at "Build the test lane" (run 900', line)
+
+    def test_without_the_step_the_line_is_said_all_the_same(self):
+        unanswered = ((1, None), (0, None), (0, {}), (0, {"jobs": []}), (0, {"jobs": "no"}), (0, []),
+                      (0, {"jobs": [{"conclusion": "failure"}]}),
+                      (0, {"jobs": [{"conclusion": "failure", "steps": [{"name": "", "conclusion": "failure"}]}]}),
+                      (0, {"jobs": [{"conclusion": "failure", "steps": [{"name": "Deploy", "conclusion": "success"}]}]}))
+        for jobs in unanswered:
+            with self.subTest(jobs=jobs):
+                (line,) = self.said("failure", "success", jobs=jobs)
+                self.assertIn("note: civvis.ai's newest publish failed (run 900 of to-test-auto-30, begun", line)
+                (line,) = self.said("failure", "failure", "failure", "success", jobs=jobs)
+                self.assertIn("failed (2 h 3 min), so nothing merged since then is on the site.", line)
+
+        def api(path):
+            if "/jobs?" in path:
+                raise OSError("no gh")
+            return 0, {"workflow_runs": self.runs("failure", "failure", "success")}
+
+        with patch.object(collab, "gh_api_optional", side_effect=api):
+            (line,) = collab.site_not_publishing(self.NOW)
+        self.assertIn("all 2 runs of to-test-auto-30 since 2026-12-14 20:11Z failed (1 h 33 min), so nothing", line)
+
+    def test_one_success_is_the_end_of_it(self):
+        self.assertEqual(self.said("success", *["failure"] * 19), [])
+
+    def test_a_cancelled_run_says_nothing_either_way(self):
+        # Neither a break in the failures nor one of them.
+        (line,) = self.said("cancelled", "failure", "cancelled", "skipped", "failure", "failure",
+                            "success")
+        self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 18:11Z failed (3 h 33 min)", line)
+        self.assertIn("why --run 899`", line)          # The newest that failed, not the cancelled one.
+        (line,) = self.said("cancelled", "failure", "cancelled", "success", "failure")
+        self.assertIn("newest publish failed", line)
+        self.assertIn("(run 899 of to-test-auto-30, begun 2026-12-14 20:11Z, 1 h 33 min ago)", line)
+        self.assertEqual(self.said("timed_out", "cancelled", None, "success", "failure", "failure"), [])
+
+    def test_with_no_success_in_sight_it_does_not_claim_to_know_the_first(self):
+        (line,) = self.said(*["failure"] * 5)
+        self.assertIn("at least 5 runs of to-test-auto-30 since 2026-12-14 18:41Z failed", line)
+
+    def test_under_an_hour_is_said_in_minutes(self):
+        now = dt.datetime(2026, 12, 14, 20, 30, tzinfo=dt.timezone.utc)
+        runs = self.runs("failure", "failure", "failure", "success", newest="2026-12-14T20:20:00Z")
+        for run, minutes in zip(runs, (0, 10, 20, 30)):
+            run["created_at"] = f"{dt.datetime(2026, 12, 14, 20, 20, tzinfo=dt.timezone.utc) - dt.timedelta(minutes=minutes):%Y-%m-%dT%H:%M:%SZ}"
+        (line,) = self.ask((0, {"workflow_runs": runs}), now)[0]
+        self.assertIn("since 2026-12-14 20:00Z failed (30 min)", line)
+
+    def test_the_day_it_was_built_for(self):
+        """The runs of 2026-12-14 as GitHub listed them at 21:45Z: nineteen
+        failed from 09:24Z with five cancelled among them."""
+        day = (["failure"] * 2 + ["cancelled"] * 4 + ["failure"] * 12 + ["cancelled"]
+               + ["failure"] * 5 + ["success"] * 4)
+        runs = self.runs(*day)
+        runs[-5]["created_at"] = "2026-12-14T09:24:25Z"
+        (line,) = self.ask((0, {"workflow_runs": runs}))[0]
+        self.assertIn("all 19 runs of to-test-auto-30 since 2026-12-14 09:24Z failed (12 h 20 min)", line)
+        # And three runs into it, an hour and a half after it began, it was already said.
+        early = self.runs("failure", "failure", "failure", "success", newest="2026-12-14T10:18:52Z")
+        early[2]["created_at"] = "2026-12-14T09:24:25Z"
+        (line,) = self.ask((0, {"workflow_runs": early}),
+                           dt.datetime(2026, 12, 14, 11, 2, tzinfo=dt.timezone.utc))[0]
+        self.assertIn("all 3 runs of to-test-auto-30 since 2026-12-14 09:24Z failed (1 h 37 min)", line)
+
+    def test_the_day_it_was_made_to_speak_sooner_for(self):
+        """2026-12-15: a script error on `main` failed the publish's check of
+        the page in the run begun 09:20Z and in the one begun 09:43Z; the
+        repair merged at 10:00Z. Waiting for three, this said nothing at all."""
+        def listed(*runs):
+            return (0, {"workflow_runs": [
+                {"id": ident, "status": "completed", "conclusion": conclusion, "created_at": created}
+                for ident, conclusion, created in runs]})
+
+        first = (49506630142, "failure", "2026-12-15T09:20:38Z")
+        green = (49500566016, "success", "2026-12-15T08:45:39Z")
+        # 09:36Z, the first failed run a minute old as a finished one.
+        (line,), asked = self.ask(listed(first, green), dt.datetime(2026, 12, 15, 9, 36, tzinfo=dt.timezone.utc))
+        self.assertIn('note: civvis.ai\'s newest publish failed at "Check the test lane plays" '
+                      "(run 49506630142 of to-test-auto-30, begun 2026-12-15 09:20Z, 15 min ago)", line)
+        self.assertIn("/actions/runs/49506630142/jobs?", asked[1])
+        # 10:01Z, the second finished: a site that is not publishing, forty minutes in.
+        second = (49510751937, "failure", "2026-12-15T09:43:39Z")
+        (line,), _ = self.ask(listed(second, first, green), dt.datetime(2026, 12, 15, 10, 1, tzinfo=dt.timezone.utc))
+        self.assertIn("note: civvis.ai is not publishing: all 2 runs of to-test-auto-30 since "
+                      '2026-12-15 09:20Z failed (40 min), the newest at "Check the test lane plays"', line)
+        self.assertIn("why --run 49510751937`", line)
+
+    def test_a_question_github_does_not_answer_is_silence(self):
+        for answer in ((1, None), (0, None), (0, {}), (0, {"workflow_runs": []}), (0, []), (0, "no"),
+                       (1, {"workflow_runs": self.runs(*["failure"] * 5)}),
+                       (0, {"workflow_runs": [{"conclusion": "failure"}] * 3}),
+                       (0, {"workflow_runs": [{"conclusion": "failure", "id": 1, "created_at": "soon"}] * 3})):
+            with self.subTest(answer=answer):
+                self.assertEqual(self.ask(answer)[0], [])
+        with patch.object(collab, "gh_api_optional", side_effect=OSError("no gh")):
+            self.assertEqual(collab.site_not_publishing(self.NOW), [])
+        with patch.object(collab, "gh_api_optional", side_effect=json.JSONDecodeError("x", "y", 0)):
+            self.assertEqual(collab.site_not_publishing(self.NOW), [])
+
+    def test_the_workflow_it_reads_is_the_one_that_publishes(self):
+        workflow = (Path(collab.__file__).resolve().parents[1] / ".github" / "workflows"
+                    / collab.PUBLISH_WORKFLOW)
+        text = workflow.read_text(encoding="utf-8")
+        self.assertIn("schedule:", text)
+        self.assertIn("beta/publish.sh", text)
 
 
 class NameSetMergeTests(unittest.TestCase):
@@ -5987,6 +8703,335 @@ class TheLadderKeeperIsInstalledSomewhereItSurvives(unittest.TestCase):
             self.assertEqual(path.read_bytes(), before,
                              "an ephemeral bootstrap overwrote the live keeper")
 
+
+class LedgerPublishServiceTests(unittest.TestCase):
+    """Every Civ VI seat gets a periodic catch-up publisher across platforms."""
+
+    def test_macos_plist_carries_marker_interval_and_durable_main_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "civvis-civ6-runs").mkdir()
+            main_repo = home / "CIVVIS"
+            ladder = main_repo / "tools" / "civ6_ladder.py"
+            ladder.parent.mkdir(parents=True)
+            ladder.write_text("#\n", encoding="utf-8")
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=main_repo), \
+                    mock.patch.object(collab, "repo_root", return_value=home / "task-wt"), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "managed_job_is_loaded", return_value=False), \
+                    mock.patch.object(collab, "load_managed_job") as load_job:
+                installed = collab.install_ledger_publish_service(home / "task-wt")
+            plist_path = home / "Library" / "LaunchAgents" / f"{collab.LEDGER_PUBLISH_LABEL}.plist"
+            self.assertEqual(installed, [plist_path])
+            load_job.assert_called_once_with(collab.LEDGER_PUBLISH_LABEL, plist_path)
+            raw = plist_path.read_bytes()
+            self.assertIn(collab.FRESHNESS_MARKER.encode("utf-8"), raw)
+            payload = plistlib.loads(raw)
+            self.assertEqual(payload["Label"], collab.LEDGER_PUBLISH_LABEL)
+            self.assertEqual(payload["StartInterval"], collab.LEDGER_PUBLISH_INTERVAL_SECONDS)
+            self.assertTrue(payload["RunAtLoad"])
+            self.assertEqual(payload["EnvironmentVariables"]["GIT_TERMINAL_PROMPT"], "0")
+            self.assertIn("/opt/homebrew/bin", payload["EnvironmentVariables"]["PATH"])
+            self.assertEqual(
+                payload["ProgramArguments"],
+                [
+                    sys.executable,
+                    str(ladder),
+                    "publish-pending",
+                    "--all-lanes",
+                    "--limit",
+                    str(collab.LEDGER_PUBLISH_LIMIT),
+                ],
+            )
+            # An ephemeral tree never overwrites an existing durable publisher.
+            ephemeral = home / ".civvis-batch" / "repo"
+            (ephemeral / "tools").mkdir(parents=True)
+            (ephemeral / "tools" / "civ6_ladder.py").write_text("#\n", encoding="utf-8")
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=ephemeral), \
+                    mock.patch.object(collab, "repo_root", return_value=ephemeral), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "load_managed_job") as load_ephemeral:
+                kept = collab.install_ledger_publish_service(ephemeral)
+            self.assertEqual(kept, [plist_path])
+            self.assertEqual(plist_path.read_bytes(), raw)
+            load_ephemeral.assert_not_called()
+
+    def test_windows_and_linux_installers_render_managed_schedules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            (home / "civvis-civ6-runs").mkdir()
+            repo = home / "CIVVIS"
+            ladder = repo / "tools" / "civ6_ladder.py"
+            ladder.parent.mkdir(parents=True)
+            ladder.write_text("#\n", encoding="utf-8")
+            (repo / ".git").mkdir()
+
+            # Windows: hidden VBScript launcher + schtasks every 15 min.
+            win_calls = []
+
+            def fake_win_run(args, **kwargs):
+                win_calls.append(args)
+                rc = 1 if args[:2] == ("schtasks", "/Query") else 0
+                return subprocess.CompletedProcess(args, rc, "", "")
+
+            # On Python 3.9 Path() consults os.name at each call. Exercise
+            # Windows scheduling while keeping the test's real host paths.
+            with mock.patch.object(collab, "Path", type(home)), \
+                    mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab, "common_git_dir", return_value=repo / ".git"), \
+                    mock.patch.object(collab.sys, "platform", "win32"), \
+                    mock.patch.object(collab.os, "name", "nt"), \
+                    mock.patch.object(collab.shutil, "which", return_value="C:\\Windows\\wscript.exe"), \
+                    mock.patch.object(collab, "run", side_effect=fake_win_run):
+                win_paths = collab.install_ledger_publish_service(repo)
+            self.assertEqual(len(win_paths), 1)
+            vbs = win_paths[0].read_bytes().decode("utf-16")
+            self.assertIn(collab.FRESHNESS_MARKER, vbs)
+            self.assertIn("publish-pending", vbs)
+            self.assertIn("--all-lanes", vbs)
+            self.assertTrue(any(
+                args[:2] == ("schtasks", "/Create")
+                and collab.WINDOWS_LEDGER_PUBLISH_TASK in args
+                for args in win_calls
+            ))
+
+            # Linux: systemd user service + timer.
+            linux_calls = []
+
+            def fake_linux_run(args, **kwargs):
+                linux_calls.append(args)
+                rc = 1 if "is-enabled" in args else 0
+                return subprocess.CompletedProcess(args, rc, "", "")
+
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab.sys, "platform", "linux"), \
+                    mock.patch.object(collab.os, "name", "posix"), \
+                    mock.patch.object(collab.shutil, "which", return_value="/usr/bin/systemctl"), \
+                    mock.patch.object(collab, "run", side_effect=fake_linux_run):
+                linux_paths = collab.install_ledger_publish_service(repo)
+            self.assertEqual(len(linux_paths), 2)
+            svc_text = linux_paths[0].read_text(encoding="utf-8")
+            tmr_text = linux_paths[1].read_text(encoding="utf-8")
+            self.assertIn(collab.FRESHNESS_MARKER, svc_text)
+            self.assertIn("publish-pending", svc_text)
+            self.assertIn("GIT_TERMINAL_PROMPT=0", svc_text)
+            self.assertIn(f"OnUnitActiveSec={collab.LEDGER_PUBLISH_INTERVAL_SECONDS}", tmr_text)
+            self.assertTrue(any("enable" in args and "--now" in args for args in linux_calls))
+
+    def test_non_civ6_host_does_not_install_ledger_publisher(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)):
+                self.assertEqual(collab.install_ledger_publish_service(home), [])
+
+    def test_scheduled_refresh_heals_ledger_publish_service_on_civ6_hosts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin = base / "origin.git"
+            seed = base / "seed"
+            clone = base / "clone"
+            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.com"], check=True)
+            (seed / "tools").mkdir()
+            (seed / "tools" / "civ6_ladder.py").write_text("#\n", encoding="utf-8")
+            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
+            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+
+            with mock.patch.object(collab, "install_ledger_publish_service") as install_lp, \
+                    mock.patch.object(collab, "install_push_guard"):
+                collab.refresh_repository(clone, scheduled=False)
+                install_lp.assert_not_called()
+                collab.refresh_repository(clone, scheduled=True)
+                install_lp.assert_called_once()
+
+
+
+class FleetDiskHygieneTests(unittest.TestCase):
+    """Tracked cache-prune service, post-ship target cleanup, low-disk notice, and Git maintenance."""
+
+    def test_install_cache_prune_service_writes_managed_plist_and_retires_legacy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            home = Path(tmp)
+            repo = home / "main"
+            pruner = repo / "tools" / "ops" / "civvis_cache_prune.py"
+            pruner.parent.mkdir(parents=True)
+            pruner.write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            agents = home / "Library" / "LaunchAgents"
+            agents.mkdir(parents=True)
+            legacy = agents / "com.hostlocal.civvis-cache-prune.plist"
+            legacy.write_text(
+                "<plist><dict><key>Label</key><string>com.hostlocal.civvis-cache-prune</string>"
+                "<string>/usr/local/bin/civvis_cache_prune.py</string></dict></plist>",
+                encoding="utf-8",
+            )
+            unrelated = agents / "com.hostlocal.other.plist"
+            unrelated.write_text("<plist><dict><key>Label</key><string>other</string></dict></plist>", encoding="utf-8")
+
+            calls = []
+
+            def fake_run(args, **kwargs):
+                calls.append(tuple(args))
+                if args[:2] == ("launchctl", "print"):
+                    return subprocess.CompletedProcess(args, 1, "", "")
+                return subprocess.CompletedProcess(args, 0, "", "")
+
+            with mock.patch.object(collab.Path, "home", staticmethod(lambda: home)), \
+                    mock.patch.object(collab, "main_worktree", return_value=repo), \
+                    mock.patch.object(collab, "repo_root", return_value=repo), \
+                    mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "run", side_effect=fake_run), \
+                    mock.patch.object(collab, "load_managed_job") as load_job:
+                installed = collab.install_cache_prune_service(repo)
+            self.assertEqual(installed, agents / f"{collab.CACHE_PRUNE_LABEL}.plist")
+            self.assertTrue(installed.is_file())
+            text = installed.read_text(encoding="utf-8")
+            self.assertIn(collab.FRESHNESS_MARKER, text)
+            self.assertIn(str(pruner), text)
+            self.assertFalse(legacy.exists())
+            self.assertTrue(unrelated.is_file())
+            self.assertTrue(any("bootout" in c and "com.hostlocal.civvis-cache-prune" in c[-1] for c in calls))
+            load_job.assert_called_once_with(collab.CACHE_PRUNE_LABEL, installed)
+
+            # Non-darwin returns None.
+            with mock.patch.object(collab.sys, "platform", "linux"):
+                self.assertIsNone(collab.install_cache_prune_service(repo))
+
+    def test_prune_merged_worktree_target_only_touches_clean_idle_linked_task_worktree(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp).resolve()
+            primary = base / "primary"
+            main_wt = base / "main-wt"
+            task_wt = base / "task-wt"
+            primary.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main", str(primary)], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(primary), "config", "user.email", "t@example.invalid"], check=True)
+            (primary / ".gitignore").write_text("/target\n", encoding="utf-8")
+            (primary / "Cargo.toml").write_text("[package]\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(primary), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(primary), "commit", "-qm", "init"], check=True)
+            subprocess.run(["git", "-C", str(primary), "checkout", "--detach", "-q"], check=True)
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", str(main_wt), "main"], check=True)
+            subprocess.run(["git", "-C", str(primary), "worktree", "add", "-q", "-b", "agent/m/a/t-20261222T000000Z-aaaa", str(task_wt)], check=True)
+
+            for wt in (primary, main_wt, task_wt):
+                (wt / "target" / "debug").mkdir(parents=True)
+                (wt / "target" / "debug" / "bin").write_bytes(b"x")
+
+            with mock.patch.object(collab, "_target_in_use", return_value=False):
+                # Primary clone and main worktree are never pruned.
+                self.assertFalse(collab.prune_merged_worktree_target(primary))
+                self.assertFalse(collab.prune_merged_worktree_target(main_wt))
+                self.assertTrue((primary / "target").is_dir())
+                self.assertTrue((main_wt / "target").is_dir())
+
+                # Dirty task worktree is preserved.
+                (task_wt / "Cargo.toml").write_text("dirty\n", encoding="utf-8")
+                self.assertFalse(collab.prune_merged_worktree_target(task_wt))
+                self.assertTrue((task_wt / "target").is_dir())
+                subprocess.run(["git", "-C", str(task_wt), "checkout", "--", "Cargo.toml"], check=True)
+
+            # In-use target is preserved.
+            with mock.patch.object(collab, "_target_in_use", return_value=True):
+                self.assertFalse(collab.prune_merged_worktree_target(task_wt))
+                self.assertTrue((task_wt / "target").is_dir())
+
+            # Clean, idle linked task worktree drops target/ while keeping the worktree dir.
+            with mock.patch.object(collab, "_target_in_use", return_value=False):
+                self.assertTrue(collab.prune_merged_worktree_target(task_wt))
+            self.assertFalse((task_wt / "target").exists())
+            self.assertTrue(task_wt.is_dir())
+
+    def test_disk_low_space_notice_fires_only_under_threshold(self):
+        with mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=80 * 1024 ** 3)):
+            self.assertEqual(collab.disk_low_space(Path(".")), [])
+        with mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=20 * 1024 ** 3)):
+            lines = collab.disk_low_space(Path("."))
+            self.assertEqual(len(lines), 1)
+            self.assertIn("20.0 GiB free", lines[0])
+            self.assertIn("civvis_cache_prune.py", lines[0])
+        with mock.patch.object(collab.shutil, "disk_usage", side_effect=OSError("statvfs")):
+            self.assertEqual(collab.disk_low_space(Path(".")), [])
+
+    def test_maintain_repository_guards_thresholds_cooldown_headroom_and_compacts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(repo), "config", "user.email", "t@example.invalid"], check=True)
+            (repo / "a.txt").write_text("hello\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(repo), "add", "."], check=True)
+            subprocess.run(["git", "-C", str(repo), "commit", "-qm", "init"], check=True)
+
+            # Below thresholds -> skipped
+            res = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(res["ran"])
+            self.assertIn("below maintenance thresholds", res["skipped"])
+
+            # Over threshold but insufficient free disk -> skipped
+            high_stats = {"packs": 600, "loose": 50, "size_pack_bytes": 40 * 1024 ** 3, "size_loose_bytes": 0}
+            with mock.patch.object(collab, "git_object_stats", return_value=high_stats), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=20 * 1024 ** 3)):
+                low_res = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(low_res["ran"])
+            self.assertIn("insufficient free disk space", low_res["skipped"])
+
+            # Forced dry-run -> does not run git repack
+            dry = collab.maintain_repository(repo, force=True, dry_run=True)
+            self.assertFalse(dry["ran"])
+            self.assertTrue(dry["dry_run"])
+
+            # Forced live run -> compacts loose objects into a pack and writes maintenance.json
+            done = collab.maintain_repository(repo, force=True, dry_run=False)
+            self.assertTrue(done["ran"])
+            self.assertEqual(done["after"]["loose"], 0)
+            self.assertGreaterEqual(done["after"]["packs"], 1)
+            self.assertTrue(collab.maintenance_state_path(repo).is_file())
+
+            # Within cooldown window -> skipped even when over threshold
+            with mock.patch.object(collab, "git_object_stats", return_value=high_stats), \
+                    mock.patch.object(collab.shutil, "disk_usage", return_value=mock.Mock(free=200 * 1024 ** 3)):
+                cooled = collab.maintain_repository(repo, force=False, dry_run=False)
+            self.assertFalse(cooled["ran"])
+            self.assertIn("cooldown window", cooled["skipped"])
+
+    def test_scheduled_refresh_heals_cache_prune_service_on_macos(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            origin = base / "origin.git"
+            seed = base / "seed"
+            clone = base / "clone"
+            subprocess.run(["git", "init", "--bare", "-q", "-b", "main", str(origin)], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(seed)], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.name", "Test"], check=True)
+            subprocess.run(["git", "-C", str(seed), "config", "user.email", "t@example.invalid"], check=True)
+            (seed / "tools" / "ops").mkdir(parents=True)
+            (seed / "tools" / "ops" / "civvis_cache_prune.py").write_text("#!/usr/bin/env python3\n", encoding="utf-8")
+            (seed / "tools" / "civvis_collab.py").write_text(f"# {collab.FRESHNESS_MARKER}\n", encoding="utf-8")
+            subprocess.run(["git", "-C", str(seed), "add", "tools"], check=True)
+            subprocess.run(["git", "-C", str(seed), "commit", "-q", "-m", "init"], check=True)
+            subprocess.run(["git", "-C", str(seed), "push", "-q", "origin", "main"], check=True)
+            subprocess.run(["git", "clone", "-q", str(origin), str(clone)], check=True)
+
+            with mock.patch.object(collab.sys, "platform", "darwin"), \
+                    mock.patch.object(collab, "install_cache_prune_service") as install_cp, \
+                    mock.patch.object(collab, "install_push_guard"):
+                collab.refresh_repository(clone, scheduled=False)
+                install_cp.assert_not_called()
+                collab.refresh_repository(clone, scheduled=True)
+                install_cp.assert_called_once()
 
 
 if __name__ == "__main__":

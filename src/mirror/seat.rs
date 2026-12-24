@@ -114,7 +114,7 @@ pub(super) fn apply_governor_state(
             }
             continue;
         };
-        let establish_turns = game.standard_duration(spec.establish_turns);
+        let establish_turns = game.governor_establishment_turns(spec.establish_turns);
         let located_city = (observed.x >= 0 && observed.y >= 0)
             .then(|| game.city_at(crate::hex::offset_to_axial(observed.x, observed.y)))
             .flatten();
@@ -129,10 +129,7 @@ pub(super) fn apply_governor_state(
         }
         let city = located_city.filter(|cid| {
             game.cities.get(cid).is_some_and(|target| {
-                target.owner == 0
-                    || (name == "amani"
-                        && game.players[target.owner].is_minor
-                        && !game.players[target.owner].is_barbarian)
+                target.owner == 0 || (name == "amani" && game.players[target.owner].is_city_state())
             })
         });
         if located_city.is_some() && city.is_none() {
@@ -378,7 +375,7 @@ pub(super) fn apply_player_religion(
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| seat)
             .collect::<Vec<_>>();
         for seat in &foreign_seats {
@@ -431,7 +428,7 @@ pub(super) fn apply_player_religion(
             .iter()
             .enumerate()
             .skip(1)
-            .filter(|(_, player)| !player.is_minor && !player.is_barbarian)
+            .filter(|(_, player)| player.is_major())
             .map(|(seat, _)| seat)
             .collect();
         let mut translated: Vec<(String, Option<usize>, Vec<String>)> = Vec::new();

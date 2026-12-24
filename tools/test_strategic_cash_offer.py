@@ -48,7 +48,7 @@ class StrategicCashOfferTests(unittest.TestCase):
                          ["StrategicCashCeilingBid"])
 
     def test_other_experiment_does_not_bid(self):
-        self.assertFalse(self.config(civvis_with=["research-follows-the-first-capital"])
+        self.assertFalse(self.config(civvis_with=["research-building-catchup"])
                          ["StrategicCashCeilingBid"])
 
 

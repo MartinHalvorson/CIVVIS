@@ -15,7 +15,6 @@ fn plan(g: &Game) -> StrategicPlan {
         threatened_city: None,
         desired_cities: 6,
         assessed_turn: g.turn,
-        rush: false,
     }
 }
 
@@ -132,7 +131,7 @@ fn a_standing_scout_the_opening_and_a_charted_walk_need_no_claim() {
     seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
     assert_eq!(scout_heads(&g, &ours), 0, "a Scout stands");
 
-    // Before `opening-scout-comes-back` stops, the opening rule answers.
+    // Inside the opening the claim waits.
     let (mut g, ours) = board();
     g.turn = g.standard_duration(crate::ai::scout_first::OPENING_SCOUT_LOSS_TURNS) - 1;
     seat().claim_queue_for_the_missing_land_eye(&mut g, 0, &plan);
@@ -400,7 +399,7 @@ fn the_claimed_scout_survives_the_governor() {
         if !on {
             ai.disable_recon_replacement();
         }
-        ai.advanced_production(&mut g, 0, &plan, false);
+        ai.advanced_production(&mut g, 0, &plan);
         assert_eq!(
             g.cities[&capital].queue.first() == Some(&scout()),
             on,

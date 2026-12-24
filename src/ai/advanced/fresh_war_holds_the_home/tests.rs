@@ -192,6 +192,10 @@ fn the_declarers_ground_is_no_settler_site() {
 fn one_shooter_is_bought_once_per_window() {
     let mut g = world();
     g.players[0].gold = 500.0;
+    g.players[1].gold = 500.0;
+    // The declarer holds the Gold we do: a treasury counts toward military
+    // power (`MILITARY_TREASURY_SHARE`), so the armies decide who is stronger.
+    g.players[1].gold = 500.0;
     let mut ai = seat(true);
     declared_on(&mut ai, &mut g);
     assert_eq!(shooters(&g), 0);
@@ -210,6 +214,7 @@ fn one_shooter_is_bought_once_per_window() {
 
     let mut g = world();
     g.players[0].gold = 500.0;
+    g.players[1].gold = 500.0;
     let mut off = seat(false);
     declared_on(&mut off, &mut g);
     assert!(!off.fresh_war_defender_purchase(&mut g, 0));
@@ -217,6 +222,7 @@ fn one_shooter_is_bought_once_per_window() {
 
     let mut g = world();
     g.players[0].gold = 500.0;
+    g.players[1].gold = 500.0;
     for row in 6..9 {
         g.spawn_test_unit("warrior", 0, at(5, row));
     }

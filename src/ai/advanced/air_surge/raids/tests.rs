@@ -54,7 +54,6 @@ fn peace_plan() -> StrategicPlan {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: 170,
-        rush: false,
     }
 }
 
@@ -114,36 +113,6 @@ fn spare_cavalry_pillages_behind_the_wing_and_the_takers_stay() {
     assert!(g.players[0].gold > gold, "a mine's plunder is Gold");
 }
 
-#[test]
-fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
-    for case in ["peace", "legacy", "lane", "no_plan", "arm", "danger"] {
-        let (mut g, mut ai, target) = fixture();
-        mine_near(&mut g, target);
-        for pos in [(20, 12), (20, 13)] {
-            g.spawn_test_unit("cavalry", 0, pos);
-        }
-        let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
-        match case {
-            "peace" => g.at_war.clear(),
-            "legacy" => {
-                ai.disable_air_surge_2();
-                ai.air_surge = true;
-            }
-            "lane" => ai.victory_target = Some(VictoryTarget::Culture),
-            "no_plan" => ai.air_surge_plan = None,
-            "arm" => ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Arm,
-            "danger" => {
-                for pos in [(18, 11), (18, 13), (19, 11), (19, 13)] {
-                    g.spawn_test_unit("tank", 1, pos);
-                }
-            }
-            _ => unreachable!(),
-        }
-        let raiders = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
-        assert!(!raiders.contains(&raider), "{case}");
-    }
-}
-
 /// Without a surge, a Domination war's land campaign still raises raids:
 /// live game seven sat at war at 2.5x power on 25 science a turn.
 #[test]
@@ -165,7 +134,6 @@ fn a_domination_land_war_sends_spare_cavalry_raiding() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         match case {
             "campaign" => {}
@@ -225,7 +193,6 @@ fn an_investing_siege_keeps_its_cavalry_from_the_raid() {
             threatened_city: None,
             desired_cities: 4,
             assessed_turn: 170,
-            rush: false,
         };
         let raiders = ai.plan_air_surge_raids(&mut g, 0, &plan, &BTreeSet::new());
         assert_eq!(
@@ -324,7 +291,6 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
         threatened_city: None,
         desired_cities: 4,
         assessed_turn: g.turn,
-        rush: false,
     };
     let raids = ai.plan_air_surge_raids(&mut g, 0, &campaign, &BTreeSet::new());
     assert!(
@@ -339,98 +305,28 @@ fn an_urgent_other_front_holds_the_old_wings_spare_cavalry() {
 }
 
 #[test]
-fn air_surge_raid_prioritizes_spaceport_over_campus() {
-    let (mut g, mut ai, target) = fixture();
-    let pad = (19, 11);
-    {
-        let tile = g.map.tiles.get_mut(&pad).unwrap();
-        tile.owner_city = Some(target);
-        tile.district = Some(crate::name!("spaceport"));
-        tile.pillaged = false;
-        g.cities
-            .get_mut(&target)
-            .unwrap()
-            .districts
-            .insert(crate::name!("spaceport"), pad);
-        g.cities.get_mut(&target).unwrap().owned_tiles.push(pad);
+fn no_raid_outside_a_domination_surge_at_war_or_into_danger() {
+    for case in ["peace", "off", "lane", "no_plan", "arm", "danger"] {
+        let (mut g, mut ai, target) = fixture();
+        mine_near(&mut g, target);
+        for pos in [(20, 12), (20, 13)] {
+            g.spawn_test_unit("cavalry", 0, pos);
+        }
+        let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
+        match case {
+            "peace" => g.at_war.clear(),
+            "off" => ai.disable_air_surge_2(),
+            "lane" => ai.victory_target = Some(VictoryTarget::Culture),
+            "no_plan" => ai.air_surge_plan = None,
+            "arm" => ai.air_surge_plan.as_mut().unwrap().phase = AirSurgePhase::Arm,
+            "danger" => {
+                for pos in [(18, 11), (18, 13), (19, 11), (19, 13)] {
+                    g.spawn_test_unit("tank", 1, pos);
+                }
+            }
+            _ => unreachable!(),
+        }
+        let raiders = ai.plan_air_surge_raids(&mut g, 0, &peace_plan(), &BTreeSet::new());
+        assert!(!raiders.contains(&raider), "{case}");
     }
-    let campus = (19, 13);
-    {
-        let tile = g.map.tiles.get_mut(&campus).unwrap();
-        tile.owner_city = Some(target);
-        tile.district = Some(crate::name!("campus"));
-        tile.pillaged = false;
-        g.cities
-            .get_mut(&target)
-            .unwrap()
-            .districts
-            .insert(crate::name!("campus"), campus);
-        g.cities.get_mut(&target).unwrap().owned_tiles.push(campus);
-    }
-    let raider = g.spawn_test_unit("cavalry", 0, (16, 12));
-    assert_eq!(
-        ai.air_surge_best_raid(&g, 0, raider, (22, 12))
-            .map(|(_, tile, _)| tile),
-        Some(pad),
-        "Spaceport denial should outrank an equidistant Campus"
-    );
-    // Once the Spaceport is already pillaged, a science-leader Campus outranks
-    // a mine at the same distance.
-    g.map.tiles.get_mut(&pad).unwrap().pillaged = true;
-    mine_near(&mut g, target);
-    g.players[1]
-        .science_projects
-        .insert("earth_satellite".to_string());
-    assert_eq!(
-        ai.air_surge_best_raid(&g, 0, raider, (22, 12))
-            .map(|(_, tile, _)| tile),
-        Some(campus),
-        "Science leader's Campus should outrank an adjacent mine"
-    );
-    let _ = &mut ai;
-}
-
-#[test]
-fn naval_raider_executes_coastal_raid_and_positions_beside_coastal_district() {
-    let (mut g, mut ai, target) = fixture();
-    ai.victory_target = Some(VictoryTarget::Culture);
-    ai.air_surge_plan = None;
-    let coast_a = (18, 12);
-    let coast_b = (17, 12);
-    for water in [coast_a, coast_b, (16, 12)] {
-        let tile = g.map.tiles.get_mut(&water).unwrap();
-        tile.terrain = crate::name!("coast");
-    }
-    let campus = (19, 12);
-    {
-        let tile = g.map.tiles.get_mut(&campus).unwrap();
-        tile.owner_city = Some(target);
-        tile.district = Some(crate::name!("campus"));
-        tile.pillaged = false;
-        g.cities
-            .get_mut(&target)
-            .unwrap()
-            .districts
-            .insert(crate::name!("campus"), campus);
-        g.cities.get_mut(&target).unwrap().owned_tiles.push(campus);
-    }
-    // Start 2 water tiles away: privateer sails adjacent to the coastal Campus.
-    let ship = g.spawn_test_unit("privateer", 0, (16, 12));
-    let moved = ai.plan_coastal_raids(&mut g, 0, &BTreeSet::new());
-    assert_eq!(moved, BTreeSet::from([ship]));
-    assert_eq!(
-        g.wdist(g.units[&ship].pos, campus),
-        1,
-        "naval raider sails beside enemy coastal Campus"
-    );
-    // Next turn adjacent to the Campus: executes CoastalRaid immediately.
-    let unit = g.units.get_mut(&ship).unwrap();
-    unit.acted = false;
-    unit.moves_left = 4.0;
-    let raided = ai.plan_coastal_raids(&mut g, 0, &BTreeSet::new());
-    assert_eq!(raided, BTreeSet::from([ship]));
-    assert!(
-        g.map.tiles[&campus].pillaged,
-        "naval raider should coastal-raid adjacent enemy Campus"
-    );
 }

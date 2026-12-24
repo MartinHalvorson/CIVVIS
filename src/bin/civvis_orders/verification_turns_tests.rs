@@ -14,7 +14,7 @@ fn the_requested_frames_keep_the_seat_in_force_at_each_line() {
         "{\"kind\":\"combat\",\"turn\":9,\"seat\":2}\n",
     );
     std::fs::write(&file, first).unwrap();
-    let (events, states, _) = ledger_evidence_and_states(&file, &[4], false, false);
+    let (events, states, _) = ledger_evidence_and_states(&file, &[4], ReceiptNeeds::default());
     assert_eq!(events.len(), 1);
     assert_eq!(states.len(), 1);
     assert_eq!(states[0].seat.local_player, 2);
@@ -26,7 +26,8 @@ fn the_requested_frames_keep_the_seat_in_force_at_each_line() {
         "{\"kind\":\"state\",\"turn\":6,\"prior\":{\"turn\":4}}\n",
     );
     std::fs::write(&file, format!("{first}{second}")).unwrap();
-    let (events, states, _) = ledger_evidence_and_states(&file, &[4, 5, 4, 5], false, false);
+    let (events, states, _) =
+        ledger_evidence_and_states(&file, &[4, 5, 4, 5], ReceiptNeeds::default());
     std::fs::remove_file(&file).unwrap();
     let order: Vec<_> = states
         .iter()

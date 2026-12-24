@@ -312,6 +312,34 @@ def fetch_the_versions_blame_will_read(base: str, paths: list[str], oldest: int)
     return asked - len(missing)
 
 
+def edge_of_history() -> frozenset[str]:
+    """The commits at which this clone's history is cut: a shallow clone's.
+
+    ★ A LINE BLAMED ON ONE OF THESE WAS WRITTEN BY IT OR BY ANYTHING BEFORE
+    IT, AND NOBODY HERE CAN TELL WHICH. Blame gives a line to the last commit
+    it can see, so in a clone cut at a commit from this week every older line
+    of every file reads as written this week, by that commit. On 2026-12-14 a
+    clone engineers share had been cut at a commit of the day before (a
+    fetch with `--depth` of a commit already on `main` does that to a whole
+    clone, without a word): the guard, run there on the last 150 merged pull
+    requests, refused 41 of them for "deleting" hundreds of recent lines of
+    that one commit, which had written none of them. With the cut removed it
+    took all 150.
+
+    The check's own clone is never shallow (`fetch-depth: 0`), so this is
+    empty there and nothing about the check changes. It is for the guard run
+    where engineers run it, which `civvis_collab.py ship` now does before it
+    marks a pull request ready.
+    """
+    path = git("rev-parse", "--git-path", "shallow").strip()
+    if not path:
+        return frozenset()
+    try:
+        return frozenset(Path(path).read_text(encoding="utf-8").split())
+    except OSError:
+        return frozenset()
+
+
 def young_victims(base: str, head: str, now: float) -> dict[str, int]:
     """Deleted-young-line counts keyed by the commit that wrote those lines.
 
@@ -329,6 +357,8 @@ def young_victims(base: str, head: str, now: float) -> dict[str, int]:
     always were.
     """
     victims: collections.Counter[str] = collections.Counter()
+    edge = edge_of_history()
+    unknown = 0
     cutoff = now - KEEP_DAYS * 86400
     oldest = int(cutoff) - BLAME_SLACK
     deleted = {path: ranges for path, ranges in deleted_ranges(base, head).items()
@@ -355,7 +385,17 @@ def young_victims(base: str, head: str, now: float) -> dict[str, int]:
                 origin = m.group(1)
             elif row.startswith("committer-time ") and origin:
                 if int(row.split()[1]) >= cutoff:
-                    victims[origin] += 1
+                    if origin in edge:
+                        unknown += 1
+                    else:
+                        victims[origin] += 1
+    if unknown:
+        print(
+            f"note: {unknown} deleted lines end where this clone's history is cut "
+            f"(a shallow clone): how old they are cannot be known here, and they are "
+            f"not counted. The check on the pull request reads the whole history.",
+            file=sys.stderr,
+        )
     return dict(victims)
 
 

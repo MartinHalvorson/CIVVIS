@@ -1,4 +1,4 @@
-//! Price a replenishing stockpile in an existing native sale to a friend.
+//! Price a replenishing stockpile in an existing native sale.
 //! No new offers, partners or items. The host still equalizes the deal and
 //! checks the response against the exact items and the carried Gold floor.
 
@@ -20,6 +20,7 @@ pub(super) fn price_sale(
     state: &StateSnapshot,
     spares: &[BarterSpare],
     orders: &mut [Order],
+    capacity: impl Fn() -> f64,
 ) -> Option<&'static str> {
     if spares.is_empty()
         || state.turn > 120
@@ -40,21 +41,13 @@ pub(super) fn price_sale(
         }
     })?;
     let buyer = usize::try_from(orders[index].subject?).ok()?;
-    let friend = state.rivals.iter().any(|r| {
-        r.player == buyer
-            && matches!(
-                r.diplomatic_state.as_deref(),
-                Some("DIPLO_STATE_DECLARED_FRIEND" | "DIPLO_STATE_ALLIED")
-            )
-    });
-    if !friend
-        || orders.iter().enumerate().any(|(i, order)| {
-            order.kind == "war"
-                || (i != index
-                    && matches!(order.kind, "buy" | "sell")
-                    && order.verb.as_deref().is_some_and(|v| v.contains(resource)))
-        })
-    {
+    let rival = state.rivals.iter().find(|r| r.player == buyer)?;
+    if orders.iter().enumerate().any(|(i, order)| {
+        order.kind == "war"
+            || (i != index
+                && matches!(order.kind, "buy" | "sell")
+                && order.verb.as_deref().is_some_and(|v| v.contains(resource)))
+    }) {
         return None;
     }
     let stock = *state.strategic_resources.as_ref()?.get(resource)?;
@@ -69,7 +62,21 @@ pub(super) fn price_sale(
     {
         return None;
     }
-    orders[index].pos = Some((SURPLUS_FLOOR, 0));
+    let floor = match rival.diplomatic_state.as_deref()? {
+        "DIPLO_STATE_DECLARED_FRIEND" | "DIPLO_STATE_ALLIED" => SURPLUS_FLOOR,
+        "DIPLO_STATE_FRIENDLY" | "DIPLO_STATE_NEUTRAL"
+            if state.seat.players > 2 && stock == capacity() =>
+        {
+            // At capacity next turn's income otherwise goes to waste.
+            // Value at most that one turn, keeping at least three quarters
+            // of the usual price. On 20261214T175201Z t78, ten Iron drew
+            // 150 Gold with 25 in store and four more due each turn.
+            let replaced = (income / f64::from(LOT)).min(0.25);
+            (f64::from(BOOK_FLOOR) * (1.0 - replaced)).ceil() as i32
+        }
+        _ => return None,
+    };
+    orders[index].pos = Some((floor, 0));
     Some(resource)
 }
 

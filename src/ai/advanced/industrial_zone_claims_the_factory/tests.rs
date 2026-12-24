@@ -298,3 +298,51 @@ fn industrial_zone_claims_the_factory_is_off_by_default_and_reversible() {
     ai.disable_industrial_zone_claims_the_factory();
     assert!(ai.factory_claim_item(&game, 0, ranked[0], &plan).is_none());
 }
+
+#[test]
+fn plant_new_power_counts_dark_research_labs_and_claims_oil_plant_without_coal() {
+    let (mut game, ranked) = industrial_empire(94_108);
+    let host = ranked[0];
+    let lab_city = ranked[1];
+    game.cities
+        .get_mut(&host)
+        .unwrap()
+        .buildings
+        .push(crate::name!("factory"));
+    // Put a dark Research Lab within 6 tiles of the host IZ.
+    let origin = game.cities[&host].pos;
+    game.cities.get_mut(&lab_city).unwrap().pos = (origin.0 + 3, origin.1);
+    crate::game::install_test_district(&mut game, lab_city, "campus");
+    game.cities.get_mut(&lab_city).unwrap().buildings.extend([
+        crate::name!("library"),
+        crate::name!("university"),
+        crate::name!("research_lab"),
+    ]);
+    // Ensure host itself is powered so only lab_city is dark.
+    game.players[0].city_power.insert(host, 10.0);
+    assert_eq!(
+        AdvancedAi::plant_new_power(&game, 0, host),
+        1,
+        "dark Research Lab within regional range counts toward plant power demand"
+    );
+
+    game.players[0].techs.insert(crate::name!("electricity"));
+    game.players[0].techs.insert(crate::name!("refining"));
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("oil"), 10.0);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_industrial_zone_claims_the_factory();
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&game, 0);
+    let plan = ai.assess(&game, 0);
+    let (item, reach, _) = ai.factory_claim_item(&game, 0, host, &plan).expect(
+        "Oil Power Plant claimed on driving Science seat when Coal is absent and Oil is stocked",
+    );
+    assert_eq!(item, building("oil_power_plant"));
+    assert_eq!(reach, 1);
+    assert!(ai.factory_claim_holds(&game, 0, host, &plan, &item));
+    // Non-driving seats without plant-reads-the-grid still leave Oil plants alone.
+    let plain = armed();
+    assert!(!plain.factory_claim_holds(&game, 0, host, &plan, &item));
+}

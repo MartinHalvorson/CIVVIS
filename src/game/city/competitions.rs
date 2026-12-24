@@ -14,7 +14,11 @@
 
 use super::*;
 
+#[cfg(test)]
+mod aid_war_tests;
 mod station;
+mod world_games;
+mod worlds_fair;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum CompetitionTier {
@@ -79,7 +83,7 @@ impl Game {
             .as_ref()
             .filter(|running| running.kind == kind && running.ends > self.turn)
         {
-            if native.target == Some(pid) {
+            if native.target == Some(pid) || self.leaves_the_aid_request(pid, native) {
                 return None;
             }
             let ours = native.scores.get(&pid).copied().unwrap_or(0.0);
@@ -101,6 +105,52 @@ impl Game {
             .flatten()
     }
 
+    /// Whether `pid` never sends the Gold gift that takes first place on an Aid
+    /// Request's last turns (`ai/player/aid.rs`): a calibrated rival seat
+    /// ([`GameOptions::ai_leaves_the_statue`]). Live rivals score with Send Aid
+    /// projects, 200 at a time. `false` for every other seat.
+    pub fn sends_no_aid_gift(&self, pid: usize) -> bool {
+        self.ai_leaves_the_statue && self.calibrated_rival_seat(pid)
+    }
+
+    /// Whether a calibrated rival seat leaves this Aid Request alone, as the
+    /// live field leaves most of them. In 94 finished live requests (189
+    /// six-player games with the Diplomatic victory on, 2026-12-12 to 12-23)
+    /// any rival had scored in 10 of the 52 opened before turn 115 on Online
+    /// and in 19 of the 42 opened later; our seat led 64. The native chairs
+    /// play our own genome, answered all of 121 and left our seat 0.06
+    /// competition points a game (207 Deity games).
+    ///
+    /// One draw a request, at those two rates and the same for every chair, so
+    /// it holds for as long as the request runs.
+    fn leaves_the_aid_request(&self, pid: usize, running: &Competition) -> bool {
+        if !self.sends_no_aid_gift(pid)
+            // A field that contests the leader answers every request once the
+            // leader holds twelve points.
+            || self.contests_the_leader(pid, 12)
+            || !matches!(
+                running.kind.as_str(),
+                "EMERGENCY_SEND_AID" | "EMERGENCY_SEND_MILITARY_AID"
+            )
+        {
+            return false;
+        }
+        let opened = running.ends.saturating_sub(self.standard_duration(30));
+        let answered_pct = if opened < self.standard_duration(172) {
+            19
+        } else {
+            45
+        };
+        // SplitMix64's finalizer over the game and the request.
+        let mut draw = self
+            .seed
+            .wrapping_add(u64::from(running.ends))
+            .wrapping_mul(0x9e37_79b9_7f4a_7c15);
+        draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (draw ^ (draw >> 31)) % 100 >= answered_pct
+    }
+
     /// The competitions CIVVIS can seat itself, with the Diplomatic Victory
     /// Points Gathering Storm pays their winner.
     ///
@@ -114,11 +164,11 @@ impl Game {
     /// |---|---|---|---|
     /// | World's Fair | Modern only | Great Person Points per turn | 1 point, 50 Favor |
     /// | World Games | Atomic+ | athletes project, Stadiums and Aquatics Centers per turn | 1 point, 50 Favor |
-    /// | Climate Accords | Information+ | the three decommissioning projects | 2 points, 100 Favor |
+    /// | Climate Accords | Information+ | CO2 under the biggest polluter's each turn, and the three decommissioning projects | 2 points, 100 Favor |
     /// | International Space Station | Future+ | astronauts project, Spaceports and Campuses per turn | 1 point, 50 Favor |
     /// | Nobel Peace Prize | Industrial+, Sweden in the game | Diplomatic Favor per turn | 1 point |
-    /// | Send Aid | any | the aid project | 2 points, 100 Favor |
-    /// | Send Military Aid | any | the aid project | 2 points, 100 Favor |
+    /// | Send Aid | any | the aid project, Gold gifts, less 30 a turn at war with the target | 2 points, 100 Favor |
+    /// | Send Military Aid | any | the same, less 200 a turn at war with the target | 2 points, 100 Favor |
     ///
     /// ⚠ **The Nobel prizes for Literature and Physics are deliberately absent
     /// and are not a gap.** They are scored competitions like the rest, but
@@ -163,7 +213,10 @@ impl Game {
             diplomatic_victory_points: 2,
             top_tier_favor: 100.0,
             bottom_tier_favor: 50.0,
-            scoring: &[CompetitionScoreSource::Project],
+            scoring: &[
+                CompetitionScoreSource::Co2BelowThePolluter,
+                CompetitionScoreSource::Project,
+            ],
             trigger: NativeCompetitionTrigger::Congress,
             duration: 29,
             lockout: 60,
@@ -233,6 +286,7 @@ impl Game {
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
+                CompetitionScoreSource::WarWithTargetPerTurn { cost: 30.0 },
             ],
             trigger: NativeCompetitionTrigger::RandomDisasterPopulationLoss,
             duration: 30,
@@ -249,6 +303,7 @@ impl Game {
             scoring: &[
                 CompetitionScoreSource::Project,
                 CompetitionScoreSource::GoldGift,
+                CompetitionScoreSource::WarWithTargetPerTurn { cost: 200.0 },
             ],
             trigger: NativeCompetitionTrigger::WarWithGrievances,
             duration: 30,
@@ -342,6 +397,7 @@ impl Game {
         };
         competition.scoring.iter().any(|source| match source {
             CompetitionScoreSource::GoldGift => self.players[pid].gold >= 1.0,
+            CompetitionScoreSource::WarWithTargetPerTurn { .. } => false,
             // Every empire generates Great Person Points and Diplomatic Favor,
             // so there is no ground to hold and nothing to gate on.
             CompetitionScoreSource::GreatPersonPointsPerTurn
@@ -357,6 +413,10 @@ impl Game {
                 self.cities
                     .values()
                     .any(|city| city.owner == pid && city.buildings.contains(&building))
+            }
+            // A member under the biggest polluter scores the gap every turn.
+            CompetitionScoreSource::Co2BelowThePolluter => {
+                self.co2_polluter_rate() > self.players[pid].co2_this_turn
             }
             CompetitionScoreSource::Project => self.rules.projects.iter().any(|(_, spec)| {
                 if spec.competition_score <= 0.0
@@ -459,6 +519,9 @@ impl Game {
     ///
     /// The World Games awards one point per Stadium or Aquatics Center.
     /// These holdings can earn a prize even when nobody trains athletes.
+    ///
+    /// War with an Aid Request's target is charged here too, and can take a
+    /// score below zero.
     pub(in crate::game) fn score_competition_holdings(&mut self, pid: usize) {
         // ⚠ Majors only. `begin_turn` runs for every seat, and a city-state
         // holds Campuses like anyone else — but an emergency's members are the
@@ -468,12 +531,11 @@ impl Game {
             return;
         }
         let turn = self.turn;
-        let Some(spec) = self
+        let Some((spec, target)) = self
             .competition
             .as_ref()
             .filter(|running| running.ends > turn && running.target != Some(pid))
-            .and_then(|running| Self::native_competition(&running.kind))
-            .copied()
+            .and_then(|running| Some((*Self::native_competition(&running.kind)?, running.target)))
         else {
             return;
         };
@@ -499,14 +561,33 @@ impl Game {
                         .count();
                     amount * cities as f64
                 }
+                CompetitionScoreSource::Co2BelowThePolluter => {
+                    (self.co2_polluter_rate() - self.players[pid].co2_this_turn).max(0.0)
+                }
+                CompetitionScoreSource::WarWithTargetPerTurn { cost }
+                    if target.is_some_and(|target| self.is_at_war(pid, target)) =>
+                {
+                    -cost
+                }
                 _ => 0.0,
             };
-            if held > 0.0 {
+            if held != 0.0 {
                 if let Some(running) = self.competition.as_mut() {
                     *running.scores.entry(pid).or_insert(0.0) += held;
                 }
             }
         }
+    }
+
+    /// `CLIMATE_ACCORDS_SCORE_CO2`: the most CO2 any competing major emitted
+    /// on its last turn. The members are the majors still in the race; the
+    /// competition's target, if any, is one of them as for every other row.
+    pub(in crate::game) fn co2_polluter_rate(&self) -> f64 {
+        self.players
+            .iter()
+            .filter(|player| self.victory_eligible(player.id))
+            .map(|player| player.co2_this_turn)
+            .fold(0.0, f64::max)
     }
 
     /// Pay the finished native competition once. A mirrored competition
@@ -528,12 +609,22 @@ impl Game {
                     CompetitionTier::Gold | CompetitionTier::Silver => spec.top_tier_favor,
                     CompetitionTier::Bronze => spec.bottom_tier_favor,
                 };
+                if kind == "EMERGENCY_WORLDS_FAIR" {
+                    self.award_worlds_fair(pid, tier);
+                }
+                if kind == "EMERGENCY_WORLD_GAMES" {
+                    self.award_world_games_tourism(pid, tier);
+                }
                 if tier == CompetitionTier::Gold {
                     self.players[pid].dvp += spec.diplomatic_victory_points;
+                    self.tally_dvp(pid, "competition", spec.diplomatic_victory_points);
                     if kind == "EMERGENCY_SPACE_STATION" {
                         self.award_station_flight(pid);
                     }
                     self.add_historic_moment(pid, "MOMENT_PLAYER_EARNED_DIPLOMATIC_VICTORY_POINT");
+                }
+                if kind == "EMERGENCY_SPACE_STATION" {
+                    self.award_station_production(pid, tier);
                 }
             }
         }

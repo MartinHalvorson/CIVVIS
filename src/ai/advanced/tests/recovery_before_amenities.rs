@@ -31,7 +31,6 @@ fn fixture(gold: f64, income: f64) -> (Game, Vec<u32>, AdvancedAi, StrategicPlan
         threatened_city: None,
         desired_cities: ranked.len(),
         assessed_turn: game.turn,
-        rush: false,
     };
     (game, ranked, ai, plan)
 }

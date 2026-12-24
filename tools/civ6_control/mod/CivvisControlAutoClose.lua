@@ -178,9 +178,22 @@ function CivvisHarness.live()
 		if type(now) == "number" and now >= h.at and now - h.at < 3 then return h.ok; end
 		if type(now) ~= "number" and h.calls % 200 ~= 0 then return h.ok; end
 	end
+	local run = string.gsub(tostring(cfg.HarnessRun or ""), "['\\]", "");
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		local cache = nil;
+		pcall(function() cache = ExposedMembers.CivvisHarnessCache; end);
+		if type(cache) == "table" and cache.run == run and type(cache.at) == "number"
+				and now >= cache.at and now - cache.at < 3 then
+			h.ok, h.at = cache.ok == true, cache.at;
+			return h.ok;
+		end
+	end
 	h.checking, h.at = true, type(now) == "number" and now or -1;
 	local ok, live = pcall(h.read);
 	h.ok, h.checking = ok and live == true, false;
+	if type(now) == "number" and run ~= "" and type(ExposedMembers) == "table" then
+		pcall(function() ExposedMembers.CivvisHarnessCache = { run = run, at = now, ok = h.ok }; end);
+	end
 	return h.ok;
 end
 -- Whether the local player's turn is CIVVIS's: one of the installed seats (or
@@ -780,6 +793,9 @@ end
 if NAME == "DiplomacyActionView" and type(DefaultHandlers) == "table" then
     local stockApply = ApplyStatement;
     ApplyStatement = function(handler, statementType, subType, toPlayer, statement)
+        if CivvisHotseatScreen ~= nil and CivvisHotseatScreen.personTurn() then
+            return stockApply(handler, statementType, subType, toPlayer, statement);
+        end
         firstMeetChoice, firstMeetText = nil, nil;
         firstMeetAnswered = false;
         dialogueObserved, dialogueChoice, dialogueCallback, dialogueAnswered = false, nil, nil, false;
@@ -1059,7 +1075,11 @@ local dialogButtons = "";
 if NAME == "InGamePopup" and type(OnPopupOpen) == "function" then
 	local basePopupOpen = OnPopupOpen;
 	local function countingPopupOpen(id, options)
-		dialogIsAnnouncement, dialogButtons = CivvisDialogDismissable(options);
+		if CivvisHotseatScreen ~= nil and CivvisHotseatScreen.personTurn() then
+			dialogIsAnnouncement, dialogButtons = false, "";
+		else
+			dialogIsAnnouncement, dialogButtons = CivvisDialogDismissable(options);
+		end
 		return basePopupOpen(id, options);
 	end
 	local swapped = pcall(function()
@@ -1067,6 +1087,13 @@ if NAME == "InGamePopup" and type(OnPopupOpen) == "function" then
 		LuaEvents.OnRaisePopupInGame.Add(countingPopupOpen);
 	end);
 	if swapped then OnPopupOpen = countingPopupOpen; end
+	if type(OnClosePopup) == "function" then
+		local baseClosePopup = OnClosePopup;
+		OnClosePopup = function(...)
+			dialogIsAnnouncement = false;
+			return baseClosePopup(...);
+		end;
+	end
 end
 
 -- WorldCongressPopup.lua:78-88 opens voting only in the two Congress
@@ -1964,6 +1991,32 @@ elseif not haveScreen() then
 	report("autoclose_unarmed");
 else
 	if END_SCREENS[NAME] and cfg.Hotseat == true then CivvisSeatDefeat.arm(); end
+	-- ★ TURN 1 CLICK-THROUGH GUARD (ExpansionIntro, hotseat).
+	-- DLC/Expansion2/UI/Additions/ExpansionIntro.lua:102-114/164-165 shows 12
+	-- slides over the Turn 1 map while the Settler is already auto-selected
+	-- underneath, then calls `OnClose` -> `UIManager:DequeuePopup(ContextPtr)`.
+	-- Base/Assets/UI/WorldInput.lua:3904/1474 binds `MouseEvents.LButtonDoubleClick`
+	-- to `OnSelectionDoubleTap` and calls `MoveUnitToCursorPlot(UI.GetHeadSelectedUnit())`
+	-- whenever `g_isMouseDownInWorld` is false. Clicking quickly through Next ->
+	-- Continue therefore fires a stray double-click onto the hex beneath the
+	-- Continue button and marches the Turn 1 Settler off its starting tile before
+	-- the player touches the map. Deselecting units as ExpansionIntro closes on a
+	-- person's turn keeps `UI.GetHeadSelectedUnit()` nil for that trailing click;
+	-- clicking the Settler or UNIT NEEDS ORDERS selects it untouched.
+	if NAME == "ExpansionIntro" and cfg.Hotseat == true and type(OnClose) == "function" then
+		local stockClose = OnClose;
+		OnClose = function(...)
+			if CivvisHarness.live() and CivvisHotseatScreen.personTurn() then
+				pcall(function() UI.DeselectAllUnits(); end);
+			end
+			return stockClose(...);
+		end;
+		pcall(function()
+			if Controls ~= nil and Controls.Close ~= nil then
+				Controls.Close:RegisterCallback(Mouse.eLClick, OnClose);
+			end
+		end);
+	end
 	-- A popup context is hidden except while its popup is up, which is how the
 	-- shipped code itself tests for showing (ExclusivePopupManager checks
 	-- IsHidden before it unlocks). Watching that rather than a show handler
@@ -2030,8 +2083,15 @@ else
 	-- The shipped scripts install `OnShow` during their Initialize path. Preserve
 	-- it exactly and layer the accounting reset around the same context callback;
 	-- this is native lifecycle evidence, not a timer guess or a desktop action.
+	-- ExpansionIntro.lua:88-92 defines `OnShow` as a direct entry point that
+	-- calls `UIManager:QueuePopup(ContextPtr, ...)` and never registers it as a
+	-- show handler, so only reset attempt state on show for that context.
 	local shippedOnShow = OnShow;
-	if type(shippedOnShow) == "function" then
+	if NAME == "ExpansionIntro" then
+		pcall(function()
+			ContextPtr:SetShowHandler(function() resetShownAttemptState(); end);
+		end);
+	elseif type(shippedOnShow) == "function" then
 		pcall(function()
 			ContextPtr:SetShowHandler(function(...)
 				resetShownAttemptState();
@@ -2377,9 +2437,24 @@ else
 			showing = false;
 			return;
 		end
+		-- While the person's cover hides this CIVVIS popup (opaque or off-stage),
+		-- nobody can read it: skip the 0.5-8.0 s readability / wonder animation
+		-- wait and close it on the next frame instead of stalling the turn.
+		local hiddenUnderCover = false;
+		if CivvisHotseatScreen.covered() and NAME ~= "DiplomacyActionView"
+				and NAME ~= "DiplomacyDealView" then
+			if CivvisCoverQueue.off then
+				hiddenUnderCover = true;
+			else
+				pcall(function()
+					hiddenUnderCover = ExposedMembers.CivvisCoverShown == true
+						or ExposedMembers.CivvisCoverUp == true;
+				end);
+			end
+		end
 		if not showing then
 			showing = true;
-			remaining = SECONDS;
+			remaining = hiddenUnderCover and 0 or SECONDS;
 			shown = 0;
 		end
 		local dt = realDT;
@@ -2440,7 +2515,7 @@ else
 		end
 		local wonderAnimationReadyAtClose = true;
 		local wonderAnimationTimedOut = false;
-		if NAME == "WonderBuiltPopup" then
+		if NAME == "WonderBuiltPopup" and not hiddenUnderCover then
 			local ready, stateKnown = wonderAnimationReady();
 			if not ready then
 				if shown < WONDER_ANIMATION_TIMEOUT_SECONDS then
@@ -2654,8 +2729,14 @@ end
 -- .lua:139, BoostUnlockedPopup.lua:267/:288); a moment kept in Historic
 -- Moments' own list for another player (`popupData.playerID`, :147) is dropped
 -- if it would open on the person's turn.
-CivvisCoverQueue.LEFT = { HistoricMoments = true, EraReviewPopup = true,
-	BoostUnlockedPopup = true, TechCivicCompletedPopup = true };
+CivvisCoverQueue.LEFT = {
+	HistoricMoments = true, EraReviewPopup = true,
+	BoostUnlockedPopup = true, TechCivicCompletedPopup = true,
+	NaturalWonderPopup = true, NaturalDisasterPopup = true,
+	WonderBuiltPopup = true, ProjectBuiltPopup = true,
+	GreatWorkShowcase = true, EventPopup = true,
+	RockBandMoviePopup = true,
+};
 CivvisCoverQueue.left = 0;
 function CivvisCoverQueue.person(pid)
 	return CivvisCoverQueue.listed(cfg.HotseatHumanSeats, pid);
@@ -2681,6 +2762,14 @@ function CivvisCoverQueue.closeLeft()
 		CivvisCoverQueue.dropping = false;
 	elseif NAME == "EraReviewPopup" then
 		OnClose();        -- :241-243 (not Continue, which raises a dedication for whoever is local)
+	elseif NAME == "GreatWorkShowcase" and type(OnHideScreen) == "function" then
+		OnHideScreen();
+	elseif type(OnClose) == "function" then
+		OnClose();
+	elseif type(Close) == "function" then
+		Close();
+	else
+		UIManager:DequeuePopup(ContextPtr);
 	end
 end
 function CivvisCoverQueue.leftBehind()

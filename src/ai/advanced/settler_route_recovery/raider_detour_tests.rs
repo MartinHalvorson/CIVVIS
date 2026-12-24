@@ -175,10 +175,5 @@ fn a_skirmisher_or_ranger_is_checked_at_three_tiles_but_a_scout_is_separate() {
             kind != "scout",
             "{kind}"
         );
-        assert!(
-            !ai.military_raider_reach(&g, 0, HERE, REACH_SCAN_RADIUS)
-                .covers(&g, DIRECT),
-            "{kind}"
-        );
     }
 }

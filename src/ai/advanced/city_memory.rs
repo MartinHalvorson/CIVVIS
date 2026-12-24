@@ -17,6 +17,12 @@
 //! from board id 76 to 77 on the completion turn. The prepared mission read
 //! as unprepared. Chertomlyk exhibited the unit half of the problem (board id
 //! 82 to 83, city id unchanged). Carry both halves of the observation.
+//!
+//! In civvis-t12-20261220T190321Z the Spy left Norway's Liverpool without
+//! finding a Spaceport on turn 129 and searched it again on turn 131.
+//! Liverpool at (13, 35) went from board id 74 on turn 127 to 75 on 131.
+//! The cities already searched and those known to offer Disrupt Rocketry
+//! belong to the whole seat, even when the Spy who visited them is gone.
 
 use super::AdvancedAi;
 use crate::game::Game;
@@ -35,6 +41,18 @@ impl AdvancedAi {
         };
         self.commitments
             .remap_ids(|uid| units.get(&uid).copied(), city);
+        let spy_post = |cid| {
+            let post = city(cid)?;
+            (previous.cities.get(&cid)?.owner == next.cities.get(&post)?.owner).then_some(post)
+        };
+        self.racer_spy_found_pads = std::mem::take(&mut self.racer_spy_found_pads)
+            .into_iter()
+            .filter_map(spy_post)
+            .collect();
+        self.racer_spy_searched = std::mem::take(&mut self.racer_spy_searched)
+            .into_iter()
+            .filter_map(|(cid, turn)| spy_post(cid).map(|post| (post, turn)))
+            .collect();
         self.host_spy_preparations = std::mem::take(&mut self.host_spy_preparations)
             .into_iter()
             .filter_map(|(uid, (cid, ends))| {
@@ -43,25 +61,20 @@ impl AdvancedAi {
                 }
                 let spy_id = *units.get(&uid)?;
                 let native = previous.host_unit_facts.get(&uid)?.civ6_id?;
-                let post = city(cid)?;
+                let post = spy_post(cid)?;
                 let agent = next.spies.get(&spy_id)?;
                 // A new occupant of either transient id did not gain these
                 // sources. Require the same host agent, post and city owner.
                 (next.host_unit_facts.get(&spy_id)?.civ6_id == Some(native)
                     && agent.owner == crate::game::MIRRORED_SEAT
                     && agent.captured_by.is_none()
-                    && agent.city == Some(post)
-                    && previous.cities.get(&cid)?.owner == next.cities.get(&post)?.owner)
-                    .then_some((spy_id, (post, ends)))
+                    && agent.city == Some(post))
+                .then_some((spy_id, (post, ends)))
             })
             .collect();
         self.capture_stood_down = std::mem::take(&mut self.capture_stood_down)
             .into_iter()
             .filter_map(|(cid, until)| city(cid).map(|cid| (cid, until)))
-            .collect();
-        self.campaign_cities_reached = std::mem::take(&mut self.campaign_cities_reached)
-            .into_iter()
-            .filter_map(city)
             .collect();
         // A sighting carries its own position, so even a city the previous
         // board no longer held is found again.
@@ -123,9 +136,45 @@ mod tests {
             threatened_city: None,
             desired_cities: 6,
             assessed_turn: game.turn,
-            rush: false,
         });
         ai
+    }
+
+    #[test]
+    fn spy_searches_follow_two_rival_cities_that_exchange_ids() {
+        let home = (0, (6, 12));
+        let empty = (1, (14, 12));
+        let pad = (1, (17, 15));
+        let previous = board(&[home, empty, pad], 60);
+        let next = board(&[home, pad, empty], 61);
+        let old_pad = previous.city_at(pad.1).unwrap();
+        let old_empty = previous.city_at(empty.1).unwrap();
+        assert_eq!(next.city_at(empty.1), Some(old_pad));
+        assert_eq!(next.city_at(pad.1), Some(old_empty));
+        let mut ai = AdvancedAi::new();
+        ai.racer_spy_found_pads.insert(old_pad);
+        ai.racer_spy_searched.insert(old_empty, 59);
+        ai.remap_city_memory(&previous, &next, &BTreeMap::new());
+        assert_eq!(ai.racer_spy_found_pads, [old_empty].into());
+        assert_eq!(ai.racer_spy_searched, [(old_pad, 59)].into());
+    }
+
+    #[test]
+    fn spy_searches_forget_lost_posts_and_keep_the_original_visit_turn() {
+        let kept = (1, (14, 12));
+        let captured = (1, (17, 15));
+        let missing = (1, (23, 12));
+        let previous = board(&[kept, captured, missing], 60);
+        let next = board(&[kept, (2, captured.1)], 61);
+        let mut ai = AdvancedAi::new();
+        for cid in previous.cities.keys().copied() {
+            ai.racer_spy_searched.insert(cid, 50);
+            ai.racer_spy_found_pads.insert(cid);
+        }
+        ai.remap_city_memory(&previous, &next, &BTreeMap::new());
+        let retained = next.city_at(kept.1).unwrap();
+        assert_eq!(ai.racer_spy_searched, [(retained, 50)].into());
+        assert_eq!(ai.racer_spy_found_pads, [retained].into());
     }
 
     #[test]
@@ -184,88 +233,5 @@ mod tests {
                 .all(|s| next.city_at(s.pos).is_some()),
             "no sighting keeps an id another city now holds"
         );
-    }
-
-    #[test]
-    fn native_spy_preparation_follows_the_same_agent_and_post() {
-        use crate::game::{HostUnitFacts, Spy};
-        use std::sync::Arc;
-
-        let (mut previous, mut next) = boards();
-        let old_post = previous.city_at((17, 15)).unwrap();
-        let new_post = next.city_at((17, 15)).unwrap();
-        let other_post = next.city_at((14, 12)).unwrap();
-        let (old_uid, new_uid) = (82, 83);
-        let native = 5_636_123;
-        seat_spy(&mut previous, old_uid, old_post, native);
-        seat_spy(&mut next, new_uid, new_post, native);
-        let preparing = Arc::make_mut(&mut previous.host_unit_facts)
-            .get_mut(&old_uid)
-            .unwrap();
-        preparing.spy_operation = Some("gain_sources".into());
-        preparing.spy_operation_ends = Some(next.turn);
-
-        fn seat_spy(game: &mut Game, uid: u32, cid: u32, native: i64) {
-            game.spies.insert(
-                uid,
-                Spy {
-                    id: uid,
-                    owner: crate::game::MIRRORED_SEAT,
-                    city: Some(cid),
-                    level: 0,
-                    promotions: Default::default(),
-                    ready_turn: 0,
-                    mission: None,
-                    sources_city: None,
-                    sources_until: 0,
-                    captured_by: None,
-                },
-            );
-            Arc::make_mut(&mut game.host_unit_facts).insert(
-                uid,
-                HostUnitFacts {
-                    civ6_id: Some(native),
-                    ..Default::default()
-                },
-            );
-            game.host_observed = Arc::new([game.cities[&cid].pos].into_iter().collect());
-            game.difficulty = "deity".into();
-            game.game_speed = crate::setup::GameSpeed::Online;
-            game.map_script = crate::setup::MapScript::Continents;
-            game.victory_conditions.science = true;
-        }
-
-        let run = |next: &Game, units: &BTreeMap<u32, u32>| {
-            let mut ai = AdvancedAi::new();
-            ai.enable_disrupt_waits_for_the_match_point();
-            ai.enable_disrupt_waits_for_the_sources();
-            ai.enable_seen_pad_starts_the_denial();
-            ai.remember_host_spy_preparations(&previous, 0);
-            assert_eq!(
-                ai.host_spy_preparations.get(&old_uid),
-                Some(&(old_post, 61))
-            );
-            ai.remap_city_memory(&previous, next, units);
-            ai.remember_host_spy_preparations(next, 0);
-            ai.host_spy_preparations
-        };
-        let map = BTreeMap::from([(old_uid, new_uid)]);
-        assert_eq!(
-            run(&next, &map),
-            BTreeMap::from([(new_uid, (new_post, 61))])
-        );
-        assert!(run(&next, &BTreeMap::new()).is_empty());
-
-        let mut taken = next.clone();
-        taken.cities.get_mut(&new_post).unwrap().owner = 2;
-        assert!(run(&taken, &map).is_empty());
-        let mut late = next.clone();
-        late.turn += 1;
-        assert!(run(&late, &map).is_empty());
-        let mut moved = next.clone();
-        seat_spy(&mut moved, new_uid, other_post, native);
-        assert!(run(&moved, &map).is_empty());
-        seat_spy(&mut next, new_uid, new_post, native + 1);
-        assert!(run(&next, &map).is_empty());
     }
 }

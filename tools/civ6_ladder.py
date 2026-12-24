@@ -620,7 +620,8 @@ def boost_totals(events_path: Path) -> dict | None:
     the 08-30..09-01 live corpus: 13–40% of techs, 5–12% of civics.
 
     `at_t100` / `at_t150` carry the same four counts at the first frame of
-    that turn or later, so a screen can read the pace without the outcome.
+    that turn (`MARK_TURN_WINDOW`), so a screen can read the pace without the
+    outcome.
 
     `None` when no `state` frame carries a `techs` list, which is a run
     whose mod predates state export, not an empire that researched nothing.
@@ -649,7 +650,7 @@ def boost_totals(events_path: Path) -> dict | None:
         if isinstance(turn, int):
             for mark in BOOST_MARK_TURNS:
                 key = f"t{mark}"
-                if turn >= mark and key not in marks:
+                if mark <= turn <= mark + MARK_TURN_WINDOW and key not in marks:
                     marks[key] = _boost_counts(
                         techs, civics, ever_boosted_techs, ever_boosted_civics)
     if not seen_state or techs is None:
@@ -709,12 +710,14 @@ def tech_marks(events_path: Path) -> dict | None:
     marks are enough to see the pace and where it is lost, and they match
     `boost_totals`' `at_t100` / `at_t150` so the two readings share a frame.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark — the
+    The reading is the FIRST `state` frame of the mark's turn — the
     opening board of that turn, before the seat acted (docs/LIVE_TACTICS.md
     §8; a later frame of the same turn repeats the board with our own moves
-    on it). "At or after" rather than "exactly" because a frame can be
-    missing on the mark turn itself; a run stopped before the mark reads
-    nothing rather than its last board. Our count is the length of the
+    on it). A frame can be missing on the mark turn itself, so one up to
+    `MARK_TURN_WINDOW` later stands for it; a run stopped before the mark
+    reads nothing rather than its last board. (To 2026-12-24 any later frame
+    did, and a game resumed at t187 read its 49 techs there as its t100: 78
+    games, September to early November.) Our count is the length of the
     `techs` list, the rival's the maximum over rivals with a readable count
     (`_rival_tech_count`), so an unreadable seat lowers the field rather than
     turning it into -1.
@@ -734,7 +737,7 @@ def tech_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 rivals = [_rival_tech_count(r)
                           for r in event.get("rivals") or []
                           if isinstance(r, dict)]
@@ -874,7 +877,7 @@ def culture_marks(events_path: Path) -> dict | None:
     a frame with `tech_marks` and `boost_totals` so the three readings describe
     the same board.
 
-    The reading is the FIRST `state` frame whose turn is >= the mark, matching
+    The reading is the FIRST `state` frame of the mark's turn, matching
     `tech_marks`: the opening board of that turn, before the seat acted.
 
     `None` when no `state` frame carried our own `foreign_tourists` at all --
@@ -913,7 +916,7 @@ def culture_marks(events_path: Path) -> dict | None:
         if not isinstance(turn, int):
             continue
         for mark in BOOST_MARK_TURNS:
-            if turn >= mark and mark not in marks:
+            if mark <= turn <= mark + MARK_TURN_WINDOW and mark not in marks:
                 marks[mark] = _culture_race(
                     event, event.get("rivals") or [])
         if len(marks) == len(BOOST_MARK_TURNS):
@@ -1769,6 +1772,85 @@ def raid_marks(events_path: Path) -> dict | None:
     return raid_reading(events_of(events_path))
 
 
+#: The two halves of the first hundred turns `production_reading` tells apart,
+#: each under its first turn.
+PRODUCTION_SPANS = ((1, 50), (51, 100))
+#: What our Production goes to there. `other` is Traders, Scouts, Spies, the
+#: units of a religion, projects, and a city with nothing on record.
+PRODUCTION_KINDS = ("district", "building", "settler", "builder", "army", "walls", "other")
+WALL_BUILDINGS = frozenset({"BUILDING_WALLS", "BUILDING_CASTLE", "BUILDING_STAR_FORT"})
+UNARMED_UNITS = frozenset({
+    "UNIT_TRADER", "UNIT_SCOUT", "UNIT_SPY", "UNIT_MISSIONARY", "UNIT_APOSTLE", "UNIT_INQUISITOR", "UNIT_GURU",
+    "UNIT_ARCHAEOLOGIST", "UNIT_NATURALIST", "UNIT_ROCK_BAND"})
+
+
+def _production_kind(item) -> str:
+    """Which of `PRODUCTION_KINDS` a city's build is. A wonder is a building."""
+    if not isinstance(item, str) or item in UNARMED_UNITS:
+        return "other"
+    if item in ("UNIT_SETTLER", "UNIT_BUILDER"):
+        return item[5:].lower()
+    if item in WALL_BUILDINGS:
+        return "walls"
+    return {"DISTRICT": "district", "BUILDING": "building", "UNIT": "army"}.get(item.split("_")[0], "other")
+
+
+def production_reading(events) -> dict | None:
+    """What our cities' Production went to, as one run's `events` show it (see
+    `production_spent`). `None` when no board says what a city is building."""
+    opening: dict[int, dict] = {}
+    first: dict[tuple, str] = {}
+    last: dict[tuple, str] = {}
+    for event in events:
+        if (not isinstance(event, dict) or event.get("kind") != "state"
+                or not isinstance(event.get("turn"), int) or event["turn"] > PRODUCTION_SPANS[-1][1] + 1):
+            continue
+        opening.setdefault(event["turn"], event)
+        for city in event.get("cities") or []:
+            if isinstance(city, dict) and isinstance(city.get("producing"), str) and city["producing"]:
+                first.setdefault((event["turn"], city.get("id")), city["producing"])
+                last[(event["turn"], city.get("id"))] = city["producing"]
+    if not last:
+        return None
+    spans = {}
+    for start, end in PRODUCTION_SPANS:
+        spent = dict.fromkeys(PRODUCTION_KINDS, 0.0)
+        turns = [turn for turn in opening if start <= turn <= end]
+        for turn in turns:
+            for city in opening[turn].get("cities") or []:
+                if not isinstance(city, dict):
+                    continue
+                made = (city.get("yields") or {}).get("production")
+                made = _readable_rate(made if made is not None else city.get("production"))
+                at = city.get("id")
+                spent[_production_kind(last.get((turn, at)) or first.get((turn + 1, at)))] += made or 0
+        if turns:
+            spans[str(start)] = {"turns": len(turns), **{kind: round(spent[kind]) for kind in PRODUCTION_KINDS}}
+    return spans or None
+
+
+def production_spent(events_path: Path) -> dict | None:
+    """What our cities' Production went to in turns 1 to 50 and 51 to 100: under
+    each half's first turn, the `turns` on record and the Production of each
+    of `PRODUCTION_KINDS`.
+
+    A city's Production of a turn goes to what it had in hand at the end of
+    it: the opening board shows none where an item was finished that turn (one
+    city turn in six), and the order that follows fills it. Gold and Faith
+    purchases are not Production and are not here.
+
+    ⭐ WHY (2026-12-24). Nothing said what a game's Production bought. Over the
+    Deity games of the Science and Religious seats (2026-11-02 to 12-22) our
+    Production a turn at turn 100 told a win from a loss as well as our
+    districts did and better than our cities or science (a median 118 in the
+    wins, 77 in the losses). In turns 51 to 100 the losses put 23% of it into
+    soldiers and walls and the wins 14%. Of 336 such games no rival had
+    invaded by turn 100, set against those that began the span with like
+    Production, the half that put more into them won 11 points less
+    (4 to 19)."""
+    return production_reading(events_of(events_path))
+
+
 #: The wonders that pay Diplomatic Victory points (Statue of Liberty 4,
 #: Mahabodhi Temple 2, Potala Palace 1), by the live game's name for each and
 #: the name `diplo_wonder_marks` files it under.
@@ -1879,6 +1961,24 @@ THEOLOGICAL_COMBATANTS = frozenset({
 })
 
 
+def _attacker_on_our_land(event: dict, owner: dict, local_player: int | None) -> int | None:
+    """The player whose attack on us a `combat` event is, when it fell on our
+    own ground (see `invasion_reading`), or None. `owner` is who owns each
+    tile, by its `(x, y)`."""
+    attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
+    defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
+    if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
+           and side["kind"] in THEOLOGICAL_COMBATANTS
+           for side in (attacker, defender)):
+        return None
+    who = attacker.get("player")
+    if type(who) is not int or local_player is None or who == local_player:
+        return None
+    on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
+               for side in (attacker, defender)]
+    return who if defender.get("type") in ("city", "district") or any(on_ours) else None
+
+
 def invasion_reading(events) -> dict | None:
     """When another civilization first invaded us (operator 2026-11-24: "a
     chart of the win odds by the turn that a civ is first invaded by another
@@ -1920,18 +2020,8 @@ def invasion_reading(events) -> dict | None:
                 if isinstance(rival, dict) and type(rival.get("player")) is int:
                     majors.setdefault(rival["player"], rival.get("civ"))
         elif kind == "combat" and event.get("against_us") is True and type(turn) is int:
-            attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
-            defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
-            if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
-                   and side["kind"] in THEOLOGICAL_COMBATANTS
-                   for side in (attacker, defender)):
-                continue
-            who = attacker.get("player")
-            if type(who) is not int or who == local_player or who in first or local_player is None:
-                continue
-            on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
-                       for side in (attacker, defender)]
-            if defender.get("type") in ("city", "district") or any(on_ours):
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None and who not in first:
                 first[who] = turn
     if local_player is None or opened is None:
         return None
@@ -1951,6 +2041,105 @@ def invasion_reading(events) -> dict | None:
 def first_invasion(events_path: Path) -> dict | None:
     """The run's first invasion, for its summary (see `invasion_reading`)."""
     return invasion_reading(events_of(events_path))
+
+
+#: `rival_turns`: the turns each rival we had met is read on, and how many
+#: turns on from each its attacks are looked for: one span ends where the next
+#: begins, so no attack is told twice.
+RIVAL_TURNS = (20, 40, 60, 80, 100)
+RIVAL_TURNS_SPAN = 20
+
+
+def rival_turns_reading(events) -> dict | None:
+    """What each rival was to us every twenty turns, and which attacked us
+    (see `rival_turns`). `None` without a `seat` event naming us or a board
+    that carries `rivals`."""
+    local_player = width = first = through = None
+    owner: dict = {}
+    boards: dict[int, dict] = {}
+    attacks: dict[tuple[int, int], int] = {}
+    declared: dict[tuple[int, int], int] = {}
+    leaders: dict[str, str] = {}
+
+    def span(turn: int) -> int | None:
+        """The turn of `RIVAL_TURNS` whose span holds `turn`."""
+        return next((mark for mark in RIVAL_TURNS if mark < turn <= mark + RIVAL_TURNS_SPAN), None)
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind, turn = event.get("kind"), event.get("turn")
+        if kind == "seat" and type(event.get("local_player")) is int:
+            local_player = event["local_player"]
+        elif kind == "tiles":
+            for plot in event.get("plots") or []:
+                if isinstance(plot, dict) and type(plot.get("o")) is int:
+                    owner[(plot.get("x"), plot.get("y"))] = plot["o"]
+        elif kind == "tiles_done" and type(event.get("width")) is int:
+            width = event["width"]
+        elif type(turn) is not int:
+            continue
+        elif kind == "state" and "rivals" in event:
+            first = turn if first is None else first
+            through = turn if through is None else max(through, turn)
+            for rival in event["rivals"] or []:
+                if isinstance(rival, dict) and type(rival.get("player")) is int and rival.get("leader"):
+                    leaders.setdefault(str(rival["player"]), str(rival["leader"]))
+            if turn in RIVAL_TURNS:
+                boards.setdefault(turn, event)
+        elif span(turn) is None:
+            continue
+        elif kind == "combat" and event.get("against_us") is True:
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None:
+                attacks.setdefault((span(turn), who), turn)
+        elif (kind == "order_verified" and event.get("order_kind") == "war"
+                and str(event.get("verb")).startswith("DECLARE") and type(event.get("subject")) is int):
+            declared.setdefault((span(turn), event["subject"]), turn)
+    if local_player is None or first is None:
+        return None
+    read = []
+    for mark, board in sorted(boards.items()):
+        ours = _readable_metric(board.get("military"))
+        cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
+        for rival in board.get("rivals") or []:
+            if not isinstance(rival, dict) or type(rival.get("player")) is not int:
+                continue
+            who = rival["player"]
+            state = str(rival.get("diplomatic_state") or "").removeprefix("DIPLO_STATE_").lower()
+            # A map goes round the world: a neighbour across its seam is near.
+            theirs = [{**city, "x": city["x"] + across}
+                      for city in rival.get("cities") or [] if isinstance(city, dict) and type(city.get("x")) is int
+                      for across in ((0, -width, width) if width else (0,))]
+            read.append([mark, who, "war" if rival.get("at_war") is True else state or None, ours,
+                         _readable_metric(rival.get("military")),
+                         min((tiles for tiles in (_nearest(city, theirs) for city in cities) if tiles is not None), default=None),
+                         attacks.get((mark, who), 0), declared.get((mark, who), 0)])
+    return {"from": first, "through": through, "leaders": leaders, "rivals": read}
+
+
+def rival_turns(events_path: Path) -> dict | None:
+    """What each rival we had met was to us at each of `RIVAL_TURNS`, and
+    whether it attacked us in the twenty turns after: `rivals`, a row each of
+    the turn, the player, how it stood with us (its `diplomatic_state`, or
+    `war`), our military strength and its, the tiles between our nearest city
+    and the nearest of its we had seen, the turn it first attacked us on our own
+    land in the span (`first_invasion`'s rule) and the turn we declared war on
+    it, 0 for neither. A span is only whole when `through`, the last turn on
+    record, is past its end. `leaders` is the leader of each player met by
+    the record's end, which also names the winner of a game a rival won (the
+    `team` of the `outcome`): Canada attacked us in none of 128 such games and
+    Hungary in 36% of 111, and Kongo's Nzinga Mbande won 48% of 69.
+
+    ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
+    as often as one never invaded, and nothing said which rivals attack. Over
+    1,958 six-player Deity games a declared friend or an ally attacked within
+    twenty turns 0.3% of the time, an unfriendly rival 10% and one that had
+    denounced us 26%: the game gives a declared friend no war to declare on us.
+    Of the neighbours of one game on one turn that were no friends, those
+    weaker than us attacked 4.9% of the time and the rest 16.5%. At turn 40, 8%
+    of the neighbours were friends."""
+    return rival_turns_reading(events_of(events_path))
 
 
 def _conquest_reading(board: dict, local_player: int, majors: set) -> dict:
@@ -2369,7 +2558,7 @@ def policy_tech_reading(events) -> dict | None:
     """The policy cards we had slotted turn by turn, and the turn each tech
     was first ours, as one run's `events` show them: `{"first": turn,
     "last": turn, "techs": {tech: turn}, "policies": {card: [[from, to],
-    ...]}}`.
+    ...]}, "offers": {card: [[from, to], ...]}}`.
 
     ⭐ THE POLICY CARDS AND THE TECHS, PER GAME (operator 2026-12-03: "add
     a graph to civ analytics on policy cards (maybe bucketed to every 5-10
@@ -2387,13 +2576,33 @@ def policy_tech_reading(events) -> dict | None:
     whose boards never carried the slots. `techs` is each tech we had, at
     the first board that lists it: the opening board of the turn after it
     was researched (a civ's starting tech reads as the run's first turn).
-    `first` and `last` are the turns of the run's first and last boards,
-    the span the cards could have been in play. `None` for a log with no
-    board that lists our techs.
+    `first` and `last` are the turns of the run's first and last boards.
+    `None` for a log with no board that lists our techs.
+
+    ⭐ `offers` (2026-12-23) is the turns each card was ours to slot, off the
+    boards' `available_policies`, in the same runs; `None` when no board said.
+    Without it a card was read against every game still being played, and the
+    late cards led because only games going well unlock them: of 19 cards
+    clearly over par at Deity, one still was against the games that could
+    have slotted it.
     """
     techs: dict = {}
     cards: dict = {}
-    carded = False
+    offers: dict = {}
+    carded = offered = False
+
+    def seen(runs_of: dict, names: list, turn: int, before: int | None) -> None:
+        for name in names:
+            if not isinstance(name, str):
+                continue
+            runs = runs_of.setdefault(name, [])
+            if runs and runs[-1][1] >= turn:
+                continue  # already counted this turn (or a reload replaying it)
+            if runs and before is not None and runs[-1][1] >= before:
+                runs[-1][1] = turn
+            else:
+                runs.append([turn, turn])
+
     first = last = None
     for event in events:
         if not isinstance(event, dict) or event.get("kind") != "state":
@@ -2407,20 +2616,12 @@ def policy_tech_reading(events) -> dict | None:
         for tech in event["techs"]:
             if isinstance(tech, str) and tech not in techs:
                 techs[tech] = turn
-        slotted = event.get("policies")
-        if not isinstance(slotted, list):
-            continue
-        carded = True
-        for card in slotted:
-            if not isinstance(card, str):
-                continue
-            runs = cards.setdefault(card, [])
-            if runs and runs[-1][1] >= turn:
-                continue  # already in play this turn (or a reload replaying it)
-            if runs and before is not None and runs[-1][1] >= before:
-                runs[-1][1] = turn
-            else:
-                runs.append([turn, turn])
+        if isinstance(event.get("policies"), list):
+            carded = True
+            seen(cards, event["policies"], turn, before)
+        if isinstance(event.get("available_policies"), list):
+            offered = True
+            seen(offers, event["available_policies"], turn, before)
     if first is None:
         return None
     return {
@@ -2428,6 +2629,7 @@ def policy_tech_reading(events) -> dict | None:
         "last": last,
         "techs": techs,
         "policies": {card: cards[card] for card in sorted(cards)} if carded else None,
+        "offers": {card: offers[card] for card in sorted(offers)} if offered else None,
     }
 
 
@@ -2482,6 +2684,12 @@ SUMMARY_MARKS = (
     # The wonders that pay Diplomatic Victory points: offered, started, built
     # (`beta/civs_page.py`'s chart of the Statue of Liberty).
     ("diplo_wonder_marks", diplo_wonder_marks),
+    # What our cities' Production went to in each half of the first hundred
+    # turns (`beta/civs_page.py`'s chart of what it buys).
+    ("production_spent", production_spent),
+    # What each rival was to us every twenty turns, and which attacked us
+    # (`beta/rival_attacks.py`).
+    ("rival_turns", rival_turns),
 )
 
 
@@ -3829,8 +4037,9 @@ def result_entry(summary: dict) -> dict:
 #: The readings of a run's clock a result line carries, as the summary's
 #: `timing` names them: the whole run, the launch and setup of the game, and
 #: the play. What is left of the whole is the ending (the hold on the final
-#: screen, the quit, the summary).
-RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds")
+#: screen, the quit, the summary). The last is no time: how busy the computer
+#: was (`civ6_play.run_load`).
+RUN_SECONDS = ("seconds", "setup_seconds", "play_seconds", "load")
 
 
 def run_seconds(timing) -> dict:
@@ -4294,18 +4503,72 @@ LEDGER_CATCH_UP_LIMIT = 10
 LEDGER_PUBLISH_LOG = "ledger-publish.log"
 
 
+def _local_ledger_tip(repo: Path, remote: str = "origin",
+                      branch: str = LEDGER_BRANCH,
+                      env: dict | None = None) -> str | None:
+    """The remote-tracking ref already held locally, without hitting the
+    network (`None` when this clone has never fetched the ledger branch)."""
+    tracking = f"refs/remotes/{remote}/{branch}"
+    found = _git(repo, "rev-parse", "-q", "--verify", tracking,
+                 env=env, check=False)
+    return found or None
+
+
+def pending_run_dirs(runs_base: Path | None = None) -> list[Path]:
+    """Every lane directory under `runs_base` (`~/civvis-civ6-runs`) that holds
+    at least one run meant for the ledger (`summary.json` beside
+    `LEDGER_PUBLISH_LOG`), discovered rather than listed so `control`, `t13`,
+    and any future lane are all drained while `hotseat` (no publish log) is
+    left untouched."""
+    base = Path(runs_base) if runs_base is not None else Path.home() / "civvis-civ6-runs"
+    if not base.is_dir():
+        return []
+    dirs: list[Path] = []
+    for child in sorted(base.iterdir()):
+        if not child.is_dir():
+            continue
+        if any((log.parent / "summary.json").is_file()
+               for log in child.glob(f"*/{LEDGER_PUBLISH_LOG}")):
+            dirs.append(child)
+    return dirs
+
+
 def pending_runs(runs_dir: Path, repo: Path, tip: str | None,
                  env: dict | None = None) -> list[str]:
     """The runs under `runs_dir` that a publish was started for and the branch
     at `tip` does not have, oldest first (`LEDGER_CATCH_UP_LIMIT`)."""
+    runs_dir = Path(runs_dir)
+    if not runs_dir.is_dir():
+        return []
+    candidates = [summary.parent.name for summary in summaries_under(runs_dir)
+                  if (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+    if not candidates:
+        return []
     on_branch = set()
     if tip:
         # One listing for every tag; nothing is read.
         on_branch = set(_git(repo, "ls-tree", "--name-only", f"{tip}:runs",
                              env=env, check=False).splitlines())
-    return [summary.parent.name for summary in summaries_under(Path(runs_dir))
-            if summary.parent.name not in on_branch
-            and (summary.parent / LEDGER_PUBLISH_LOG).is_file()]
+    return [tag for tag in candidates if tag not in on_branch]
+
+
+def local_pending_runs(runs_dir: Path | None = None, *, remote: str = "origin",
+                       branch: str = LEDGER_BRANCH, repo: Path | None = None,
+                       env: dict | None = None, fetch: bool = False) -> list[str]:
+    """Unpublished runs under `runs_dir`, reading only the local tracking ref
+    by default (`fetch=True` refreshes from `remote` first). Because the ledger
+    branch is append-only, any tag already present in the local tracking ref is
+    guaranteed published."""
+    runs_dir = Path(runs_dir or RUNS_DEFAULT)
+    repo = Path(repo or REPO)
+    if not runs_dir.is_dir():
+        return []
+    if not any((log.parent / "summary.json").is_file()
+               for log in runs_dir.glob(f"*/{LEDGER_PUBLISH_LOG}")):
+        return []
+    tip = (ledger_tip(repo, remote, branch, env=env) if fetch
+           else _local_ledger_tip(repo, remote, branch, env=env))
+    return pending_runs(runs_dir, repo, tip, env=env)
 
 
 def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
@@ -4315,11 +4578,18 @@ def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
     """Publish up to `limit` of `pending_runs`, as `(tag, outcome)`, and note
     each outcome in that run's own publish log.
 
-    Stops at the first failure: what stopped one (no network, another
-    publish holding the fetch lock) stops the next, and the next publish
-    starts again from the oldest."""
+    Fast-paths with zero network traffic when no local run has a publish log or
+    every logged run is already present in the local ledger tracking ref. Stops
+    at the first failure: what stopped one (no network, another publish holding
+    the fetch lock) stops the next, and the next publish starts again from the
+    oldest."""
+    if limit <= 0:
+        return []
     runs_dir = Path(runs_dir or RUNS_DEFAULT)
     repo = Path(repo or REPO)
+    local_tip = _local_ledger_tip(repo, remote, branch, env=env)
+    if not pending_runs(runs_dir, repo, local_tip, env=env):
+        return []
     tip = ledger_tip(repo, remote, branch, env=env)
     done: list[tuple[str, str]] = []
     for tag in pending_runs(runs_dir, repo, tip, env=env)[:max(0, limit)]:
@@ -4332,6 +4602,29 @@ def publish_pending(runs_dir: Path | None = None, *, remote: str = "origin",
             break
         _note_publish(runs_dir / tag, f"{outcome} (caught up by a later publish)")
         done.append((tag, outcome))
+    return done
+
+
+def publish_all_pending(runs_base: Path | None = None, *,
+                        remote: str = "origin", branch: str = LEDGER_BRANCH,
+                        repo: Path | None = None, env: dict | None = None,
+                        limit: int = LEDGER_CATCH_UP_LIMIT
+                        ) -> list[tuple[str, str]]:
+    """Drain unpublished runs across every lane under `runs_base`
+    (`pending_run_dirs`), bounded by `limit` total runs and stopping at the
+    first failure."""
+    if limit <= 0:
+        return []
+    done: list[tuple[str, str]] = []
+    for lane_dir in pending_run_dirs(runs_base):
+        remaining = limit - len(done)
+        if remaining <= 0:
+            break
+        batch = publish_pending(lane_dir, remote=remote, branch=branch,
+                                repo=repo, env=env, limit=remaining)
+        done.extend(batch)
+        if any(outcome.startswith("failed") for _, outcome in batch):
+            break
     return done
 
 
@@ -5230,6 +5523,22 @@ def main(argv: list[str] | None = None) -> int:
     pen.add_argument("--remote", default="origin")
     pen.add_argument("--branch", default=LEDGER_BRANCH)
     pen.add_argument("--limit", type=int, default=LEDGER_CATCH_UP_LIMIT)
+    pen.add_argument("--all-lanes", action="store_true",
+                     help="drain every lane directory under ~/civvis-civ6-runs "
+                          "(or --runs-base) that has logged runs")
+    pen.add_argument("--runs-base", type=Path, default=None,
+                     help="parent directory of run lanes for --all-lanes")
+    chk_pen = sub.add_parser(
+        "pending",
+        help="list runs meant for the `ledger` branch that are not yet on it")
+    chk_pen.add_argument("--remote", default="origin")
+    chk_pen.add_argument("--branch", default=LEDGER_BRANCH)
+    chk_pen.add_argument("--all-lanes", action="store_true",
+                         help="list across every lane directory under "
+                              "~/civvis-civ6-runs (or --runs-base)")
+    chk_pen.add_argument("--runs-base", type=Path, default=None)
+    chk_pen.add_argument("--fetch", action="store_true",
+                         help="fetch the remote ledger tip before checking")
     res = sub.add_parser(
         "publish-results",
         help="rebuild the `ledger` branch's results.jsonl (one line per "
@@ -5275,11 +5584,27 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"caught up {tag}: {outcome}", flush=True)
         return 0
     if args.command == "publish-pending":
-        done = publish_pending(args.runs, remote=args.remote, branch=args.branch,
-                               limit=args.limit)
+        if args.all_lanes:
+            done = publish_all_pending(args.runs_base, remote=args.remote,
+                                       branch=args.branch, limit=args.limit)
+        else:
+            done = publish_pending(args.runs, remote=args.remote,
+                                   branch=args.branch, limit=args.limit)
         for tag, outcome in done:
             print(f"{tag}: {outcome}")
         return 1 if any(outcome.startswith("failed") for _, outcome in done) else 0
+    if args.command == "pending":
+        if args.all_lanes:
+            tags = [tag for lane_dir in pending_run_dirs(args.runs_base)
+                    for tag in local_pending_runs(lane_dir, remote=args.remote,
+                                                  branch=args.branch,
+                                                  fetch=args.fetch)]
+        else:
+            tags = local_pending_runs(args.runs, remote=args.remote,
+                                      branch=args.branch, fetch=args.fetch)
+        for tag in tags:
+            print(tag)
+        return 0
     if args.command == "publish-results":
         print(publish_results(ledger, remote=args.remote, branch=args.branch))
         return 0

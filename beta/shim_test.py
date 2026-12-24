@@ -82,6 +82,7 @@ window.releaseRuntime = () => {
 // what it says of its own download when it first answers: all of it arrived
 // by its address, or (`?patched`) it was made from the engine held.
 window.engineFromTold = [];
+window.engineHeldTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 // What an engine still arriving says of its download: the test reports how
@@ -93,6 +94,7 @@ window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
+    if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
     askedInOrder.push(`engine ${message.path}`);
     workerCalls.push(message.path);
     workerBodies.push([message.path, message.body]);
@@ -131,6 +133,9 @@ window.Worker = class {
       answer = { between_game_countdown_ms: window.betweenGameCountdownMs };
     } else if (message.path === "/status") {
       answer = { seed: 7, finished: window.statusFinished !== false };
+    } else if (message.path === "/play-on") {
+      answer = window.noMoreTurns ? { seed: 7, turn: 227, winner: 0, error: "no result to play on past" }
+        : { seed: 7, turn: 227, winner: null, error: null, between_game_countdown_ms: window.betweenGameCountdownMs };
     } else if (message.path === "/next-game") {
       answer = { seed: 8, turn: 1, winner: null };
     } else if (message.path === "/save") {
@@ -224,8 +229,14 @@ def check_opening_settings_match_the_viewer(here: pathlib.Path) -> None:
 
     assert constant(shim, "WATCH_PACE_KEY") == constant(viewer, "PACE_KEY"), "pace key"
     assert constant(shim, "FINALE_KEY") == constant(viewer, "BETWEEN_GAME_COUNTDOWN_KEY"), "hold key"
+    standings = (here.parent / "web" / "assets" / "app_standings.js").read_text(encoding="utf-8")
+    assert constant(shim, "ALWAYS_PLAY_ON_KEY") == constant(standings, "ALWAYS_PLAY_ON_KEY"), "always-on key"
     assert constant(shim, "PUBLISHED_SITE_PACE_MS") == constant(viewer, "PUBLISHED_SITE_PACE_MS")
     assert numbers(constant(shim, "WATCH_PACES_MS")) == offered("specspeed"), "offered paces"
+    # A pace kept from before the list changed is read the same way by both.
+    retired = "const picked = kept === 4000 ? 5000 : kept;"
+    assert retired in shim and retired in viewer, "the two read a retired pace differently"
+    assert 4000 not in offered("specspeed") and 5000 in offered("specspeed"), "the retired pace and its heir"
     assert numbers(constant(shim, "FINALE_OPTIONS_MS")) == offered("between-game-countdown")
     # The hold a full game opens on when nothing was picked by hand.
     assert "const ms = tactics ? 3_000 : 5_000;" in viewer, "the viewer's default hold moved"
@@ -447,6 +458,90 @@ def wait_for_harness(dev, url_part: str) -> None:
 BAKED_SEED = 424242
 
 
+#: What a visit leaves in the browser for the visit after it.
+KEPT_BY_A_VISIT = ("civvis-watch-pace", "civvis-between-game-countdown", "civvis-engine-seen")
+#: A page of this server that runs no shim (`main` writes it).
+NOTHING = "nothing.html"
+
+
+def forget_the_visits_before(dev, port: int) -> None:
+    """Leave the page that is up, then clear what a visit keeps
+    (`KEPT_BY_A_VISIT`): in that order, so that the next page opened is a
+    first visit.
+
+    Cleared the other way round, on the page that is up, the keys can be
+    written again before that page is gone. The stand-in engine answers on a
+    timer, and what it says of its download with its first answer
+    (`engineSays`: held) is what makes the shim note the engine as held
+    (`civvis-engine-seen`). A check that ends by letting held answers go
+    (`releaseRuntime()`) leaves that timer running, and the check after it
+    cleared the note and then opened its page: two DevTools calls, raced by
+    a timer. Lost, the next page found the engine held, drew no baked world
+    and asked for none, and `check_a_world_stands_still_until_its_engine_
+    plays_it` failed on `order.index(...)`: "x not in list". It did so on
+    2026-12-15, twice in one job, in a pull request that had touched none of
+    this, and passed when the job was run again. (With the answer made 40 ms
+    late and half a second put between the clear and the leaving, it fails
+    with that error; with the page left first, the same lateness passes.)
+
+    A page that is gone writes nothing. `NOTHING` is this server's, so the
+    keys are the same ones, and it runs no shim."""
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{NOTHING}"})
+    deadline = time.time() + 15
+    while time.time() < deadline:
+        try:
+            if dev.evaluate(f"location.pathname === '/{NOTHING}' && document.readyState === 'complete'"):
+                break
+        except Exception:
+            pass
+        time.sleep(0.05)
+    else:
+        raise AssertionError("the page before was never left")
+    dev.evaluate(f"{json.dumps(list(KEPT_BY_A_VISIT))}.forEach((key) => localStorage.removeItem(key)), true")
+
+
+def check_a_page_that_is_left_writes_nothing(dev, port: int) -> None:
+    """What `forget_the_visits_before` is for, held to it: whatever the
+    page that is up writes, as late as a page can write, is not there for
+    the visit after it."""
+    seen = "localStorage.getItem('civvis-engine-seen')"
+    left = "written as the page went"
+
+    def open_a_page_that_writes_as_it_goes(visit: str) -> None:
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&cold=1&visit={visit}"})
+        deadline = time.time() + 15
+        while time.time() < deadline:
+            try:
+                if dev.evaluate(f"location.href.includes('visit={visit}') && !!window.__civvisBeta"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.05)
+        else:
+            raise AssertionError(f"the {visit} visit never started")
+        # The last moment a page has: later than any timer of its own.
+        dev.evaluate(
+            f"addEventListener('pagehide', () => localStorage.setItem('civvis-engine-seen', {json.dumps(left)})), true")
+
+    # A page does write as it goes, and what it wrote is there afterwards:
+    # clearing before the page is left clears nothing of this.
+    forget_the_visits_before(dev, port)
+    open_a_page_that_writes_as_it_goes("goes")
+    dev.evaluate(f"localStorage.removeItem('civvis-engine-seen'), true")
+    dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/{NOTHING}?after=goes"})
+    deadline = time.time() + 15
+    while time.time() < deadline and dev.evaluate("location.search") != "?after=goes":
+        time.sleep(0.05)
+    assert dev.evaluate(seen) == left, dev.evaluate(seen)
+
+    # Left first and cleared after, it is gone.
+    forget_the_visits_before(dev, port)
+    assert dev.evaluate(seen) is None, dev.evaluate(seen)
+    open_a_page_that_writes_as_it_goes("forgotten")
+    forget_the_visits_before(dev, port)
+    assert dev.evaluate(seen) is None, f"the page before left {dev.evaluate(seen)!r} for the visit after it"
+
+
 def stage_a_baked_opening(stage: pathlib.Path) -> None:
     """A copy of the harness whose shim carries a bank of one baked opening,
     as `bake_openings.mjs` leaves a published lane."""
@@ -489,10 +584,7 @@ def check_a_first_visit_draws_a_baked_opening(dev, port: int) -> None:
     """While the engine is still on its way, a first visit's opening reads are
     answered from the baked bank, on the bank's seed, and the engine is asked
     them all the same; once this browser holds the engine, it is not."""
-    dev.evaluate(
-        "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-        ".forEach((key) => localStorage.removeItem(key)), true"
-    )
+    forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/baked.html?site=1&cold=1&visit=baked"})
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -607,10 +699,7 @@ def check_a_mode_page_draws_its_baked_world(dev, port: int) -> None:
     waiting for the one to be answered; a link that names its own settings
     has a world no build baked, and waits for the engine as before."""
     def visit(query: str, marker: str) -> None:
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true"
-        )
+        forget_the_visits_before(dev, port)
         dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/mode.html?site=1&cold=1&{query}&visit={marker}"})
         deadline = time.time() + 15
         while time.time() < deadline:
@@ -749,9 +838,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
         """A first visit to the staging `name`, its engine not yet in, and
         (`world`) the page handed its world from the bank. `more` is more of
         the address: what the harness is to do with a file (`hold`, `lose`)."""
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true")
+        forget_the_visits_before(dev, port)
         dev.call("Page.navigate", {
             "url": f"http://127.0.0.1:{port}/{name}.html?site=1&cold=1&opening=check&visit={visit}{more}"})
         deadline = time.time() + 15
@@ -893,9 +980,7 @@ def check_a_world_stands_still_until_its_engine_plays_it(dev, port: int, build: 
     # page that plays, or watches from above, is told nothing of eyes
     # (`check_a_mode_page_draws_its_baked_world`: its second request is the
     # opening settings).
-    dev.evaluate(
-        "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-        ".forEach((key) => localStorage.removeItem(key)), true")
+    forget_the_visits_before(dev, port)
     dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/eyes.html?site=1&cold=1&mode=fronts&visit=eyes"})
     deadline = time.time() + 15
     while time.time() < deadline:
@@ -948,9 +1033,7 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
     site = f"http://127.0.0.1:{port}"
 
     def visit(name: str, seen: str | None, patched: bool) -> None:
-        dev.evaluate(
-            "['civvis-watch-pace', 'civvis-between-game-countdown', 'civvis-engine-seen']"
-            ".forEach((key) => localStorage.removeItem(key)), true")
+        forget_the_visits_before(dev, port)
         if seen is not None:
             dev.evaluate(f"localStorage.setItem('civvis-engine-seen', {json.dumps(seen)}), true")
         dev.call("Page.navigate", {
@@ -987,8 +1070,11 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
             "(document.querySelector('link[rel=prefetch][as=fetch]') || {}).href || null")
         time.sleep(0.1)
     assert ahead and ahead.endswith("/civvis.wasm"), ahead
+    assert dev.evaluate("window.engineHeldTold") == []
     dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]').onload(), true")
     assert dev.evaluate("localStorage.getItem('civvis-engine-seen')") == ahead
+    # The engine's thread hears it then, to keep the code it compiled beside it.
+    assert dev.evaluate("window.engineHeldTold") == [ahead], dev.evaluate("window.engineHeldTold")
 
     # Nothing is said of an engine this build has no difference from, of one
     # held somewhere else, or when nothing is held at all.
@@ -1126,6 +1212,7 @@ def main() -> int:
     profile = fresh_profile("civvis-shim-profile-")
     shutil.copy(here / "shim.js", stage / "shim.js")
     (stage / "index.html").write_text(HARNESS, encoding="utf-8")
+    (stage / NOTHING).write_text("<!doctype html><title>nothing</title>\n", encoding="utf-8")
     build = stage / "build.json"
     build.write_text(BUILD_MANIFEST, encoding="utf-8")
 
@@ -1337,6 +1424,41 @@ def main() -> int:
         assert calls.count("/next-game") == 2, calls
         dev.evaluate("window.statusFinished = true; window.fakeNow = 0")
 
+        # One more turn left Always on: the count ends in the same world, and
+        # no new one is asked for. It is off until the page says otherwise,
+        # and every state says which it is.
+        assert armed["always_play_on"] is False, armed
+        told = dev.evaluate(post_pace % "{always_play_on:true}")
+        assert told["always_play_on"] is True, told
+        counting = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        assert counting["restart_in"] == 3 and counting["always_play_on"] is True, counting
+        assert "/play-on" not in dev.evaluate("window.workerCalls"), "it played on before the count ended"
+        dev.evaluate("window.fakeNow = 3100")
+        on = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert on["seed"] == 7 and on["winner"] is None and "restart_in" not in on, on
+        assert calls.count("/play-on") == 1 and calls.count("/next-game") == 2, calls
+        asked = [body for path, body in dev.evaluate("window.workerBodies") if path == "/play-on"]
+        assert asked == ['{"mode":"last_civ_standing"}'], asked
+        # A result with no further turn, a draw or the last civilization, is
+        # followed by the next world as ever.
+        dev.evaluate("window.noMoreTurns = true; window.fakeNow = 10000")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        dev.evaluate("window.fakeNow = 13100")
+        ended = dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert ended["seed"] == 8, ended
+        assert calls.count("/play-on") == 2 and calls.count("/next-game") == 3, calls
+        # And off again, the next count starts a new world without asking.
+        dev.evaluate(post_pace % "{always_play_on:false}")
+        dev.evaluate("window.noMoreTurns = false; window.fakeNow = 20000")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        dev.evaluate("window.fakeNow = 23100")
+        dev.evaluate("fetch('/state?have=2').then(r => r.json())")
+        calls = dev.evaluate("window.workerCalls")
+        assert calls.count("/play-on") == 2 and calls.count("/next-game") == 4, calls
+        dev.evaluate("window.fakeNow = 0")
+
         # A save from before IndexedDB moves across on first use, and the
         # listing carries what the Continue button shows without loading a
         # game. The new save is over the size localStorage could ever hold.
@@ -1410,6 +1532,17 @@ def main() -> int:
             {"ms": 1000, "between_game_countdown_ms": 5000}
         ], opening_settings(dev)
 
+        # One more turn left Always on by an earlier visit is sent with them,
+        # so the first result of this one already plays on.
+        dev.evaluate("localStorage.setItem('civvis-always-one-more-turn', '1'), true")
+        dev.call("Page.navigate", {"url": f"http://127.0.0.1:{port}/?site=1&visit=always"})
+        wait_for_harness(dev, "visit=always")
+        dev.evaluate("fetch('/machine-metrics').then(r => r.json())")
+        assert opening_settings(dev) == [
+            {"ms": 1000, "between_game_countdown_ms": 5000, "always_play_on": True}
+        ], opening_settings(dev)
+        dev.evaluate("localStorage.removeItem('civvis-always-one-more-turn'), true")
+
         # A link that configured its own world keeps the module's pace — the
         # viewer decides that one when it sees which kind of world arrived —
         # and `?ahead=0` asks for no frame early even at Lightning.
@@ -1429,6 +1562,7 @@ def main() -> int:
         calls = dev.evaluate("window.workerCalls")
         assert calls[0] == "/new", calls
         assert not [path for path in calls if "have=11:" in path], calls
+        check_a_page_that_is_left_writes_nothing(dev, port)
         check_a_first_visit_draws_a_baked_opening(dev, port)
         check_a_mode_page_draws_its_baked_world(dev, port)
         check_a_world_stands_still_until_its_engine_plays_it(dev, port, build)

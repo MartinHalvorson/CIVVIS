@@ -105,30 +105,41 @@ pub(super) fn is_queue_card(g: &Game, card: Name) -> bool {
 /// Each card is toggled on the seat's deck and put back exactly as it was,
 /// the same counterfactual the deck review itself runs.
 pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
-    let held: Vec<Name> = g.players[pid].policies.iter().copied().collect();
+    let cities: Vec<u32> = g
+        .player_city_ids(pid)
+        .into_iter()
+        .filter(|cid| g.cities.get(cid).is_some_and(|city| !city.queue.is_empty()))
+        .collect();
+    if cities.is_empty() {
+        return BTreeSet::new();
+    }
     let mut cards: Vec<Name> = g.available_policies(pid);
-    cards.extend(held.iter().copied());
+    cards.extend(g.players[pid].policies.iter().copied());
     cards.sort();
     cards.dedup();
     cards.retain(|card| is_queue_card(g, *card));
     if cards.is_empty() {
         return BTreeSet::new();
     }
-    let cities: Vec<u32> = g
-        .player_city_ids(pid)
-        .into_iter()
-        .filter(|cid| g.cities.get(cid).is_some_and(|city| !city.queue.is_empty()))
-        .collect();
-    let multipliers = |g: &Game| -> Vec<f64> {
-        cities
+    // Trace all cities' `item_prod_mult` once on the unchanged deck. A queue
+    // card that touches none of the traced policy keys leaves every city's
+    // multiplier identical, so cards relevant to no current queue head need no
+    // counterfactual toggle, `board_written`, or multiplier pass at all.
+    let (base, all_reads) = {
+        let trace = g.trace_policy_reads(pid);
+        let base: Vec<f64> = cities
             .iter()
             .map(|cid| g.item_prod_mult(pid, *cid, g.cities[cid].queue.first()))
-            .collect()
+            .collect();
+        (base, trace.finish())
     };
-    let base = multipliers(g);
-    // Each card's gain per city, measured on the rearranged decks. The
-    // Production it is weighed against is read after, on the real deck.
-    let mut gains: Vec<(Name, Vec<f64>)> = Vec::with_capacity(cards.len());
+    cards.retain(|card| !all_reads.card_is_inert(&g.rules, *card));
+    if cards.is_empty() {
+        return BTreeSet::new();
+    }
+    // Each card's positive per-city gain, measured on the rearranged decks.
+    // The Production it is weighed against is read after, on the real deck.
+    let mut gains: Vec<(Name, Vec<(usize, f64)>)> = Vec::with_capacity(cards.len());
     // Every card is put back where it was, so the yields kept before the
     // what-ifs still answer after them.
     g.keeping_yields_across(|g| {
@@ -137,45 +148,55 @@ pub(super) fn queue_card_signature(g: &mut Game, pid: usize) -> BTreeSet<Name> {
             // `board_written` on both sides of each what-if, as in
             // `policy_deck::policy_card_score`: nothing read under the rearranged
             // deck may answer for the real one.
-            let gain: Vec<f64> = if incumbent {
+            let mut card_gains = Vec::new();
+            if incumbent {
                 g.players[pid].policies.remove(&card);
                 g.board_written();
-                let without = multipliers(g);
+                for (index, &cid) in cities.iter().enumerate() {
+                    let without = g.item_prod_mult(pid, cid, g.cities[&cid].queue.first());
+                    let delta = base[index] - without;
+                    if delta > 0.0 {
+                        card_gains.push((index, delta));
+                    }
+                }
                 g.players[pid].policies.insert(card);
                 g.board_written();
-                base.iter()
-                    .zip(&without)
-                    .map(|(with, without)| with - without)
-                    .collect()
             } else {
                 g.players[pid].policies.insert(card);
                 g.board_written();
-                let with = multipliers(g);
+                for (index, &cid) in cities.iter().enumerate() {
+                    let with = g.item_prod_mult(pid, cid, g.cities[&cid].queue.first());
+                    let delta = with - base[index];
+                    if delta > 0.0 {
+                        card_gains.push((index, delta));
+                    }
+                }
                 g.players[pid].policies.remove(&card);
                 g.board_written();
-                with.iter()
-                    .zip(&base)
-                    .map(|(with, without)| with - without)
-                    .collect()
-            };
-            gains.push((card, gain));
+            }
+            if !card_gains.is_empty() {
+                gains.push((card, card_gains));
+            }
         }
     });
+    if gains.is_empty() {
+        return BTreeSet::new();
+    }
     // The deck is the real one again and the kept yields are back, so a
     // city's Production read here is the one every other reader this turn
     // gets, kept or derived; read inside the what-if it was derived again
-    // with the kept maps set aside.
+    // with the kept maps set aside. One query_memo scope shares empire-wide
+    // luxury/regional derivations across unkept cities.
+    let _memo = g.query_memo();
     let mut production: Vec<Option<f64>> = vec![None; cities.len()];
     let mut signature = BTreeSet::new();
     for (card, gain) in gains {
         let mut boost = 0.0;
-        for (index, cid) in cities.iter().enumerate() {
-            if gain[index] <= 0.0 {
-                continue;
-            }
+        for (index, delta) in gain {
+            let cid = cities[index];
             let yield_production =
-                *production[index].get_or_insert_with(|| g.city_yields(*cid).production.max(0.0));
-            boost += gain[index] * yield_production;
+                *production[index].get_or_insert_with(|| g.city_yields(cid).production.max(0.0));
+            boost += delta * yield_production;
         }
         if boost + f64::EPSILON >= DECK_QUEUE_MIN_BOOST {
             signature.insert(card);

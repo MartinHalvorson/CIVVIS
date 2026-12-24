@@ -41,7 +41,6 @@ impl AdvancedAi {
             || v.religious
             || v.diplomatic
             || !self.conquest_or_score_seat(g)
-            || plan.rush
             || plan.strategy == GrandStrategy::Recovery
             || g.max_turns as i64 - i64::from(g.turn) < RESEARCH_PAYBACK_TURNS
             || g.players[pid].gold_per_turn < 1.0
@@ -51,7 +50,7 @@ impl AdvancedAi {
         let Some(rival) = g
             .players
             .iter()
-            .find(|p| p.id != pid && p.alive && !p.is_barbarian && !p.is_minor && !p.is_free_city)
+            .find(|p| p.id != pid && p.alive && p.is_major())
         else {
             return NativeDuelFirstCampusQueues::default();
         };

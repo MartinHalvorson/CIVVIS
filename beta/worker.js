@@ -9,11 +9,27 @@
 // The protocol is the module's own: UTF-8 JSON in, UTF-8 JSON out, with the
 // answer's byte length as a little-endian `u32` in front of it.
 
+const UTF8_ENCODER = new TextEncoder();
+const UTF8_DECODER = new TextDecoder();
+
 let engine = null;
 let ready = null;
 // The compiled module. A fork is handed this rather than sent to the network
 // for it, so a fork is running the very code its engine was.
 let compiled = null;
+let memoryBuffer = null;
+let memoryView = null;
+let memoryBytes = null;
+
+function memoryViews() {
+  const buf = engine.memory.buffer;
+  if (buf !== memoryBuffer) {
+    memoryBuffer = buf;
+    memoryView = new DataView(buf);
+    memoryBytes = new Uint8Array(buf);
+  }
+  return { buf, view: memoryView, bytes: memoryBytes };
+}
 
 function boot(wasmUrl) {
   if (!ready) {
@@ -162,6 +178,8 @@ async function downloadOnce(wasmUrl, attempt) {
       // again. One that arrived whole and does not compile is.
       if (await whole) throw error;
       throw retryable(stalled ? new Error("the engine's download stopped") : error);
+    } finally {
+      counter.cancel().catch(() => {});
     }
   } finally {
     clearTimeout(timer);
@@ -174,7 +192,7 @@ async function downloadOnce(wasmUrl, attempt) {
 // build's downloaded the next build's whole: megabytes for a file that is
 // mostly the one it holds. A build is published with the differences from
 // the engines the site served before it (`beta/engine_delta.mjs`, where the
-// format is set out), about 200-250 KB each. When the page's browser holds
+// format is set out), 0.4 to 1.7 MB each. When the page's browser holds
 // one of those engines the page says so before its first request
 // (`engineFrom`: the held engine's address and the difference's), and this
 // build's engine is made here: the old one read out of the browser's cache,
@@ -185,10 +203,32 @@ async function downloadOnce(wasmUrl, attempt) {
 let engineFrom = null;
 
 // A stream's bytes, all of them; `heard` is told of each piece as it comes.
-async function gathered(stream, heard) {
+// When `expectedSize` is known and trustworthy (unencoded Content-Length),
+// write directly into one preallocated buffer to avoid retaining every chunk
+// alongside the assembled copy.
+async function gathered(stream, heard, expectedSize = 0) {
+  const reader = stream.getReader();
+  if (expectedSize > 0) {
+    let out = new Uint8Array(expectedSize);
+    let at = 0;
+    for (;;) {
+      const part = await reader.read();
+      if (part.done) break;
+      if (heard) heard();
+      const chunk = part.value;
+      const need = at + chunk.byteLength;
+      if (need > out.length) {
+        const grown = new Uint8Array(Math.max(need, out.length + Math.min(out.length, 2 * 1024 * 1024)));
+        grown.set(out.subarray(0, at));
+        out = grown;
+      }
+      out.set(chunk, at);
+      at = need;
+    }
+    return at === out.length ? out : out.slice(0, at);
+  }
   const parts = [];
   let size = 0;
-  const reader = stream.getReader();
   for (;;) {
     const part = await reader.read();
     if (part.done) break;
@@ -198,7 +238,12 @@ async function gathered(stream, heard) {
   }
   const whole = new Uint8Array(size);
   let at = 0;
-  for (const part of parts) { whole.set(part, at); at += part.byteLength; }
+  for (let i = 0; i < parts.length; i++) {
+    whole.set(parts[i], at);
+    at += parts[i].byteLength;
+    parts[i] = null;
+  }
+  parts.length = 0;
   return whole;
 }
 
@@ -214,7 +259,16 @@ async function fetchedWhole(what, url, options) {
   try {
     const response = await fetch(url, { ...options, signal: abort.signal });
     if (!response.ok) throw new Error(`${what}: ${response.status}`);
-    return await gathered(response.body, watch);
+    // Local cache reads (`only-if-cached`) already live on disk; reading via
+    // `arrayBuffer()` avoids holding streamed chunks beside the assembled copy
+    // (~20 MB peak RAM saved on the old WASM engine during delta patching).
+    if (options && options.cache === "only-if-cached") {
+      return new Uint8Array(await response.arrayBuffer());
+    }
+    const encoded = response.headers && response.headers.get("content-encoding");
+    const rawLen = !encoded && response.headers ? Number(response.headers.get("content-length")) : 0;
+    const expected = Number.isSafeInteger(rawLen) && rawLen > 0 && rawLen <= 64 * 1024 * 1024 ? rawLen : 0;
+    return await gathered(response.body, watch, expected);
   } catch (error) {
     throw new Error(`${what}: ${(error && error.message) || error}`.replace(`${what}: ${what}: `, `${what}: `));
   } finally {
@@ -287,7 +341,7 @@ async function patched(wasmUrl, from) {
     throw new Error("a patched engine could not be checked here");
   }
   tell({ attempt: 0, patching: true });
-  const [old, sent] = await Promise.all([
+  let [old, sent] = await Promise.all([
     // Out of the browser's cache or not at all: the old engine is never
     // downloaded to make the new one.
     fetchedWhole("the engine held", from.held, { cache: "only-if-cached", mode: "same-origin" }),
@@ -295,14 +349,40 @@ async function patched(wasmUrl, from) {
     fetchedWhole("the engine's difference", from.delta, { priority: "low" }),
   ]);
   // A host that served it with `Content-Encoding: gzip` has already decoded it.
-  const delta = sent[0] === 0x1f && sent[1] === 0x8b
+  let delta = sent[0] === 0x1f && sent[1] === 0x8b
     ? await gathered(new Blob([sent]).stream().pipeThrough(new DecompressionStream("gzip")))
     : sent;
+  sent = null;
   const bytes = applyEngineDelta(old, delta);
+  old = delta = null;
   const digest = new Uint8Array(await self.crypto.subtle.digest("SHA-256", bytes));
   const version = Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
   if (version !== wanted) throw new Error("the patched engine is not this build's");
   return WebAssembly.instantiate(bytes, {});
+}
+
+// ------------------------------------------- compiled code, for the next visit
+//
+// Chrome keeps the code it compiled for a module beside that module in its
+// cache, and the next visit takes it up. Only for a response out of that cache,
+// though: an engine patched here is run from its bytes, so the visit after an
+// update left nothing, and the one after that, which has the whole engine in the
+// cache, compiled all of it again.
+//
+// Once the whole engine has arrived (`keepWholeEngine` in shim.js) it is
+// compiled from the cache too. A browser process has one copy of the code of a
+// module, whoever asked for it, so this takes up what the running engine has
+// (20 ms, nothing compiled twice), and what is compiled from then on is kept
+// as well. Read out of the cache or not at all. Not in Safari or Firefox: they
+// would compile it a second time, and neither has `userAgentData`.
+let codeKept = null;
+async function keepCode(wasmUrl) {
+  if (codeKept || !compiled || !self.navigator.userAgentData) return;
+  try {
+    codeKept = await WebAssembly.compileStreaming(
+      fetch(wasmUrl, { cache: "only-if-cached", mode: "same-origin" }));
+    self.postMessage({ loading: { codeKept: true } });
+  } catch (_) {}   // The next visit compiles it, as it always did.
 }
 
 // ---------------------------------------------------------------------- forks
@@ -344,10 +424,9 @@ function adopt(module, memory) {
 
 // Read a length-prefixed answer out of the module's memory and free it.
 function take(ptr) {
-  const length = new DataView(engine.memory.buffer).getUint32(ptr, true);
-  const bytes = new Uint8Array(
-    engine.memory.buffer.slice(ptr + 4, ptr + 4 + length),
-  );
+  const { view, bytes: mem } = memoryViews();
+  const length = view.getUint32(ptr, true);
+  const bytes = mem.slice(ptr + 4, ptr + 4 + length);
   engine.civvis_free(ptr, 4 + length);
   return bytes;
 }
@@ -358,7 +437,7 @@ function take(ptr) {
 // asked for.
 function lastPanic() {
   try {
-    const text = new TextDecoder().decode(take(engine.civvis_last_panic()));
+    const text = UTF8_DECODER.decode(take(engine.civvis_last_panic()));
     return text || null;
   } catch (error) {
     return null;
@@ -366,14 +445,14 @@ function lastPanic() {
 }
 
 function request(method, path, body, seed) {
-  const encoded = new TextEncoder().encode(
+  const encoded = UTF8_ENCODER.encode(
     JSON.stringify({ method, path, body: body || "", seed }),
   );
   const inPtr = engine.civvis_alloc(encoded.length);
   // Every view is taken *after* the call that might have grown the module's
   // memory: growth detaches the old ArrayBuffer, and a view built before it
   // reads zeroes.
-  new Uint8Array(engine.memory.buffer, inPtr, encoded.length).set(encoded);
+  memoryViews().bytes.set(encoded, inPtr);
 
   // Copied out of the module's memory before it is freed, and sent on as a
   // transferable so the answer crosses to the page without a second copy.
@@ -390,11 +469,11 @@ let busyMs = 0;
 // busy the engine is from two of these.
 function metered(answer) {
   try {
-    const told = JSON.parse(new TextDecoder().decode(answer));
+    const told = JSON.parse(UTF8_DECODER.decode(answer));
     if (!told || typeof told !== "object" || Array.isArray(told)) return answer;
     told.engine_bytes = engine.memory.buffer.byteLength;
     told.engine_busy_ms = Math.round(busyMs);
-    return new TextEncoder().encode(JSON.stringify(told));
+    return UTF8_ENCODER.encode(JSON.stringify(told));
   } catch (error) {
     return answer;
   }
@@ -403,6 +482,10 @@ function metered(answer) {
 self.onmessage = async (event) => {
   if (event.data.engineFrom) {
     engineFrom = event.data.engineFrom;
+    return;
+  }
+  if (event.data.engineHeld) {
+    keepCode(event.data.engineHeld);
     return;
   }
   const { id, method, path, body, wasmUrl, seed, fork } = event.data;

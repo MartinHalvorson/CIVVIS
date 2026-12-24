@@ -28,8 +28,17 @@ impl CityIndex {
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> Option<u32> {
         match grid.index_of(pos) {
             Some(index) => self.get_index(index),
-            None => self.off_grid.get(&pos).copied(),
+            None => self.get_off_grid(pos),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn get_off_grid(&self, pos: crate::Pos) -> Option<u32> {
+        if self.off_grid.is_empty() {
+            return None;
+        }
+        self.off_grid.get(&pos).copied()
     }
 
     #[inline]
@@ -140,8 +149,17 @@ impl UnitIndex {
     pub(crate) fn get(&self, grid: &crate::world::TileGrid, pos: crate::Pos) -> &[u32] {
         match grid.index_of(pos) {
             Some(index) => self.get_index(index),
-            None => self.off_grid.get(&pos).map_or(&[], Vec::as_slice),
+            None => self.get_off_grid(pos),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn get_off_grid(&self, pos: crate::Pos) -> &[u32] {
+        if self.off_grid.is_empty() {
+            return &[];
+        }
+        self.off_grid.get(&pos).map_or(&[], Vec::as_slice)
     }
 
     #[inline]
@@ -150,11 +168,15 @@ impl UnitIndex {
             None => &[],
             Some(&slot) if slot == Self::EMPTY => &[],
             Some(slot) if *slot & Self::STACK_BIT == 0 => std::slice::from_ref(slot),
-            Some(&slot) => {
-                let stack_idx = (slot & !Self::STACK_BIT) as usize;
-                self.stacked.get(stack_idx).map_or(&[], Vec::as_slice)
-            }
+            Some(&slot) => self.get_stacked(slot),
         }
+    }
+
+    #[cold]
+    #[inline(never)]
+    fn get_stacked(&self, slot: u32) -> &[u32] {
+        let stack_idx = (slot & !Self::STACK_BIT) as usize;
+        self.stacked.get(stack_idx).map_or(&[], Vec::as_slice)
     }
 
     fn alloc_stack(stacked: &mut Vec<Vec<u32>>, initial: &[u32]) -> u32 {

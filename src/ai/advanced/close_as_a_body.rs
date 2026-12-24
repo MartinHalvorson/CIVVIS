@@ -30,22 +30,9 @@
 //!   exempt — a scout's job is to be ahead — and a unit already in contact
 //!   is left to the ordinary score, because the fight has started and the
 //!   body is wherever it is.
-//! - **`screen-the-shooters`** — the arena's own definition of *screened*
-//!   ("a friendly stands beside the shooter and closer to the nearest enemy
-//!   than it does"), paid to the shooter: a ranged or siege tile earns two
-//!   screen weights when a melee friend stands beside it and nearer the
-//!   enemy. The shipped `w.screen` term prices depth along the objective
-//!   axis and does not ask for adjacency or for the enemy's actual
-//!   direction, which is why a shooter can satisfy it and still stand alone
-//!   at the front. The melee half of the same idea — a melee tile paid for
-//!   standing in front of an unscreened shooter — was measured and dropped:
-//!   it cost −19 ± 12 a seed on the curriculum (`lake_trasimene` −99) and
-//!   added nothing to the skirmish, because a line that steps sideways to
-//!   cover its archers is a line that is not pressing.
 //!
-//! Off in `AdvancedAi::new()` and `legacy()`, `Kind::OptIn` rows in
-//! `genes.rs`, byte-identical when off: with both flags off neither helper
-//! runs and the score is the shipped score to the bit. Priced first on the
+//! Off in `AdvancedAi::new()` and `legacy()`, a `Kind::OptIn` row in
+//! `genes.rs`, byte-identical when off. Priced first on the
 //! arena (`doctrine_arena --a advanced+close-as-a-body`, the curriculum and a
 //! captured engagement file, healing off and on) and on `battle_bench`; the
 //! whole-game screen is the no-harm check afterwards. See
@@ -67,15 +54,6 @@ const BODY_PACE_PENALTY: f64 = 2.0;
 /// applies to it — the same two tiles the contact zone and the arrival
 /// profile use.
 pub(super) const CONTACT_RANGE: i32 = 2;
-/// A shooter is worth screening when an enemy stands within this many tiles
-/// of the force; beyond it there is nothing to screen against yet and the
-/// march terms decide.
-const SCREEN_BAND: i32 = 6;
-/// The screened tile, in screen weights. Two: the screened tile is usually
-/// the one a step behind the exposed one, and the shipped depth and spacing
-/// terms price that step at about five, so one screen weight would never
-/// win it and the term would be decoration.
-const SHOOTER_SCREEN_WEIGHT: f64 = 2.0;
 
 /// The pace of a force on the march, read once per unit turn.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,16 +63,6 @@ pub(super) struct BodyPace {
     pub anchor_distance: i32,
     /// The slowest member's movement — what the body can cover this turn.
     pub pace: i32,
-}
-
-/// What a shooter's tile is read against: the force's melee with their
-/// distance to the nearest enemy, and the enemies.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct ScreenFrame {
-    /// Each melee member other than the mover: its tile and its distance to
-    /// the nearest enemy.
-    pub melee: Vec<(Pos, i32)>,
-    pub enemies: Vec<Pos>,
 }
 
 fn nearest(g: &Game, from: Pos, to: &[Pos]) -> i32 {
@@ -158,68 +126,6 @@ impl AdvancedAi {
         }
         BODY_PACE_PENALTY * self.base.w.objective_progress * progress * f64::from(excess)
     }
-
-    /// The force's melee as the screen term reads them, or `None` when the
-    /// gene is off, the mover is not a shooter, the unit is alone, or no
-    /// enemy is near enough to screen against.
-    pub(super) fn screen_frame(
-        &self,
-        g: &Game,
-        uid: u32,
-        group: &ForceGroup,
-        enemies: &[Pos],
-    ) -> Option<ScreenFrame> {
-        if !self.screen_the_shooters
-            || group.units.len() < 2
-            || enemies.is_empty()
-            || !matches!(
-                Self::force_role(g, uid),
-                ForceRole::Ranged | ForceRole::Siege
-            )
-        {
-            return None;
-        }
-        let unit = g.units.get(&uid)?;
-        if nearest(g, unit.pos, enemies) > SCREEN_BAND {
-            return None;
-        }
-        let melee: Vec<(Pos, i32)> = group
-            .units
-            .iter()
-            .filter(|other| **other != uid)
-            .filter_map(|other| {
-                let stands = g.units.get(other)?;
-                matches!(
-                    Self::force_role(g, *other),
-                    ForceRole::Vanguard | ForceRole::Mobile
-                )
-                .then(|| (stands.pos, nearest(g, stands.pos, enemies)))
-            })
-            .collect();
-        if melee.is_empty() {
-            return None;
-        }
-        Some(ScreenFrame {
-            melee,
-            enemies: enemies.to_vec(),
-        })
-    }
-
-    /// The screen a shooter's tile receives: `SHOOTER_SCREEN_WEIGHT` screen
-    /// weights when a melee friend stands beside the tile and nearer the
-    /// enemy than it, else nothing.
-    pub(super) fn screen_bonus(&self, g: &Game, tile: Pos, frame: &ScreenFrame) -> f64 {
-        let reach = nearest(g, tile, &frame.enemies);
-        let covered = frame
-            .melee
-            .iter()
-            .any(|(pos, their_reach)| g.wdist(tile, *pos) == 1 && *their_reach < reach);
-        if covered {
-            SHOOTER_SCREEN_WEIGHT * self.base.w.screen
-        } else {
-            0.0
-        }
-    }
 }
 
 #[cfg(test)]
@@ -280,28 +186,6 @@ mod tests {
                 break;
             }
         }
-    }
-
-    #[test]
-    fn the_genes_ship_off_and_are_registered() {
-        let ai = AdvancedAi::new();
-        assert!(!ai.close_as_a_body, "an opt-in ships off");
-        assert!(!ai.screen_the_shooters, "an opt-in ships off");
-        for field in ["close_as_a_body", "screen_the_shooters"] {
-            assert!(
-                super::super::GENES
-                    .iter()
-                    .any(|gene| gene.opt_in() && gene.field == field),
-                "{field} is an opt-in gene"
-            );
-        }
-        let mut on = AdvancedAi::new();
-        on.enable_close_as_a_body();
-        on.enable_screen_the_shooters();
-        assert!(on.close_as_a_body && on.screen_the_shooters);
-        on.disable_close_as_a_body();
-        on.disable_screen_the_shooters();
-        assert!(!on.close_as_a_body && !on.screen_the_shooters);
     }
 
     /// A horseman already ahead of the foot: off, the march terms send it
@@ -387,78 +271,5 @@ mod tests {
         assert!(ai
             .body_pace(&g, warrior, &group, target, &[enemy])
             .is_none());
-    }
-
-    /// The screen term reads the arena's own definition from the shooter's
-    /// side: a tile beside a melee friend that stands nearer the enemy earns
-    /// the weight; a tile in front of the friend does not; a melee mover, a
-    /// force with no melee, and a distant enemy give no frame at all.
-    #[test]
-    fn the_screen_is_adjacency_behind_a_friend_toward_the_enemy() {
-        let mut ai = AdvancedAi::new();
-        ai.enable_screen_the_shooters();
-        let mut g = open_field();
-        let archer = g.spawn_unit("archer", 0, at(8, 6));
-        let warrior = g.spawn_unit("warrior", 0, at(7, 6));
-        let enemy = at(12, 6);
-        g.spawn_unit("warrior", 1, enemy);
-        let group = advancing(&g, enemy);
-        let frame = ai
-            .screen_frame(&g, archer, &group, &[enemy])
-            .expect("an enemy within the band");
-        assert_eq!(frame.melee, vec![(at(7, 6), 5)]);
-        assert_eq!(
-            ai.screen_bonus(&g, at(6, 6), &frame),
-            SHOOTER_SCREEN_WEIGHT * ai.base.w.screen
-        );
-        assert_eq!(ai.screen_bonus(&g, at(9, 6), &frame), 0.0);
-        assert!(
-            ai.screen_frame(&g, warrior, &group, &[enemy]).is_none(),
-            "a melee mover is not screened"
-        );
-        assert!(ai.screen_frame(&g, archer, &group, &[at(22, 6)]).is_none());
-        ai.disable_screen_the_shooters();
-        assert!(ai.screen_frame(&g, archer, &group, &[enemy]).is_none());
-    }
-
-    /// The shooter's side: with a warrior two tiles from the enemy, the
-    /// archer's screened tile is the one behind the warrior at three, and the
-    /// exposed tile is the one beside it at two. Off, depth and spacing take
-    /// the exposed tile; on, the archer stays behind the warrior.
-    #[test]
-    fn the_archer_stays_behind_the_warrior() {
-        let run = |gene: bool| -> (bool, Pos) {
-            let mut g = open_field();
-            let archer = g.spawn_unit("archer", 0, at(8, 5));
-            let warrior = g.spawn_unit("warrior", 0, at(10, 6));
-            let enemy = at(12, 6);
-            g.spawn_unit("warrior", 1, enemy);
-            g.spawn_unit("warrior", 1, at(13, 6));
-            let mut ai = AdvancedAi::new();
-            if gene {
-                ai.enable_screen_the_shooters();
-            }
-            let group = advancing(&g, enemy);
-            march(&mut g, &ai, archer, &group);
-            let (a, w) = (g.units[&archer].pos, g.units[&warrior].pos);
-            (
-                g.wdist(a, w) <= 1 && g.wdist(w, enemy) < g.wdist(a, enemy),
-                a,
-            )
-        };
-        let (on, where_on) = run(true);
-        assert!(
-            on,
-            "with the gene the archer ends screened (at {where_on:?})"
-        );
-        assert_eq!(
-            g_dist(where_on, at(12, 6)),
-            3,
-            "behind the warrior, at three"
-        );
-    }
-
-    fn g_dist(a: Pos, b: Pos) -> i32 {
-        hex::distance(a, b)
     }
 }

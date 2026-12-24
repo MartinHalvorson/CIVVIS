@@ -15,6 +15,11 @@ fn only_the_rivals_space_projects_are_priced() {
     assert_eq!(g.space_project_cost_scale(1, "launch_moon_landing"), 1.5);
     assert_eq!(g.space_project_cost_scale(1, "exoplanet_expedition"), 1.5);
     assert_eq!(
+        g.space_project_cost_scale(1, "lagrange_laser_station"),
+        1.5,
+        "a real rival flies at one light-year a turn half the time"
+    );
+    assert_eq!(
         g.space_project_cost_scale(0, "launch_moon_landing"),
         1.0,
         "an exempt (measured) seat pays the ordinary cost"

@@ -25,6 +25,19 @@
 //!   within `REPAIR_SAFE_TILES` of it takes the repair ahead of anything but
 //!   Walls or a head finishing this turn. A threatened city or one attacked in
 //!   the last four turns keeps its queue.
+//! - with no working Shrine left, a pillaged Shrine is repaired on the same
+//!   terms.
+//!
+//! **Why the Shrine (52 live Religion games, 2026-12-14..22).** A Missionary
+//! needs a working Shrine in a city of our faith. In 18 of the 52 games every
+//! such Shrine was pillaged at once, for 294 turns in all. The repair had 9
+//! Production left in most of them, but only the district was covered here and
+//! `pillaged-districts-repair-first` never displaces a Settler. Live Immortal
+//! civvis-t12-20261222T111250Z: the host offered the one-turn repair on turns
+//! 42 to 51, Ottawa built Settlers, the offer then lapsed, and the founder
+//! bought nothing until t73 with 1,013 Faith banked. Repairing at the first offer
+//! would have saved 82 of the 294 turns; in the rest the district was usually
+//! pillaged too and nothing was on offer.
 //!
 //! Off, or for another target, nothing changes.
 
@@ -102,9 +115,41 @@ impl AdvancedAi {
         }
     }
 
-    /// The repair of a pillaged Holy Site family district `cid` should take
-    /// now. `None` when none is on offer, every site has a hostile soldier
-    /// near it, the head is already a repair, or the city keeps its queue.
+    /// Whether a city of ours can still sell a Missionary: a working Shrine,
+    /// in a city of our faith once we have founded one.
+    fn race_guard_has_a_working_shrine(g: &Game, pid: usize) -> bool {
+        g.player_city_ids(pid).into_iter().any(|cid| {
+            let city = &g.cities[&cid];
+            Self::race_guard_shrine_serves(g, pid, city)
+                && city.buildings.iter().any(|building| {
+                    Self::race_guard_is_shrine(g, *building)
+                        && !city.pillaged_buildings.contains(building)
+                })
+        })
+    }
+
+    fn race_guard_is_shrine(g: &Game, building: Name) -> bool {
+        building == "shrine"
+            || g.rules
+                .buildings
+                .get(building)
+                .and_then(|spec| spec.replaces.as_deref())
+                == Some("shrine")
+    }
+
+    /// Whether a Shrine in `city` would serve our faith. Any city's does
+    /// before the founding, when it earns Prophet points.
+    fn race_guard_shrine_serves(g: &Game, pid: usize, city: &crate::game::City) -> bool {
+        g.players[pid]
+            .religion
+            .as_deref()
+            .is_none_or(|ours| g.city_religion(city) == Some(ours))
+    }
+
+    /// The repair of a pillaged Holy Site family district, or of a pillaged
+    /// Shrine when no other works, that `cid` should take now. `None` when
+    /// none is on offer, every site has a hostile soldier near it, the head is
+    /// already a repair, or the city keeps its queue.
     pub(super) fn race_guard_repair(
         &self,
         g: &Game,
@@ -133,16 +178,22 @@ impl AdvancedAi {
             Some(head) if Self::race_guard_finishes_this_turn(g, pid, cid, head) => return None,
             _ => {}
         }
+        let shrine_due = !city.pillaged_buildings.is_empty()
+            && Self::race_guard_shrine_serves(g, pid, city)
+            && !Self::race_guard_has_a_working_shrine(g, pid);
         g.producible_items(pid, cid).into_iter().find(|item| {
             let Item::Repair { repair, pos } = item else {
                 return false;
             };
-            *repair == "district"
-                && g.map
+            let wanted = if *repair == "district" {
+                g.map
                     .get(*pos)
                     .and_then(|tile| tile.district)
                     .is_some_and(|district| g.district_family(district) == "holy_site")
-                && !Self::repair_site_threatened(g, pid, *pos)
+            } else {
+                shrine_due && Self::race_guard_is_shrine(g, *repair)
+            };
+            wanted && !Self::repair_site_threatened(g, pid, *pos)
         })
     }
 
@@ -164,6 +215,10 @@ impl AdvancedAi {
             };
             let displaced = g.cities[&cid].queue.first().cloned();
             let name = g.cities[&cid].name.clone();
+            let what = match &repair {
+                Item::Repair { repair, .. } if *repair != "district" => "Shrine",
+                _ => "Holy Site",
+            };
             if g.apply(
                 pid,
                 &Action::Produce {
@@ -174,7 +229,7 @@ impl AdvancedAi {
             .is_ok()
             {
                 think!(self.journal(), Faith, Decision,
-                    "{name} repairs its Holy Site";
+                    "{name} repairs its {what}";
                     "religion-seat-guards-the-race: ahead of {}",
                     displaced.map_or_else(|| "an idle queue".to_string(), |head| format!(
                         "{} (it keeps its progress)", Self::plain_item(&head))));

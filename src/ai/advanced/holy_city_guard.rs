@@ -159,9 +159,11 @@ impl AdvancedAi {
         uid: u32,
         religion: &str,
     ) -> Option<bool> {
-        if !self.religious_veto_defence
+        if !self.religious_veto_defence_on()
             || !g.victory_conditions.religious
-            || (self.victory_target.is_some() && !self.religion_seat_or_domination(g))
+            || (!self.religious_veto_defence_2
+                && self.victory_target.is_some()
+                && !self.religion_seat_or_domination(g))
             || g.players[pid].religion.as_deref() != Some(religion)
         {
             return None;

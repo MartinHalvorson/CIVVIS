@@ -67,7 +67,8 @@ KNOWN_GLOBALS = {
     "CityOperationResults", "CityProductionDirectives", "CombatManager",
     "CombatResultParameters", "CombatTypes", "CombatVisType", "ComponentType",
     "DealAgreementTypes", "DealDirection", "DealItemTypes", "DealManager",
-    "DealProposalAction", "DefenseTypes", "DiplomacyResponseTypes", "DirectionTypes",
+    "DealProposalAction", "DealValidationResult", "DefenseTypes", "DiplomacyResponseTypes",
+    "DirectionTypes",
     "GameClimate", "GlobalParameters", "MilitaryFormationTypes", "Options",
     "OperationResultsTypes", "PopupPriority", "PromiseTypes", "TerrainManager", "UIManager",
     "UnitCommandResults", "UnitOperationMoveModifiers", "UnitOperationResults",
@@ -167,10 +168,16 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
     all_locals: set[str] = set()
     globals_read: set[str] = set()
     slips: list[tuple[int, str]] = []
+    # `local base = Name;` at the top of the file, and the functions the file
+    # then gives those names: see the return.
+    kept: set[tuple[int, str]] = set()
+    redefined: set[str] = set()
+    declared: set[str] = set()
 
     def declare(name: str) -> None:
         scopes[-1].add(name)
         all_locals.add(name)
+        declared.add(name)
 
     def in_scope(name: str) -> bool:
         return any(name in s for s in scopes)
@@ -193,6 +200,8 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
                 if tokens[j][0] != ",":
                     declare(tokens[j][0])
                 j += 1
+            if len(scopes) == 1 and [t for t, _ in tokens[j:j + 3:2]] == ["=", ";"]:
+                kept.add((tokens[j + 1][1], tokens[j + 1][0]))
             i = j
             continue
 
@@ -242,6 +251,7 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
             ):
                 scopes[0].add(tok)
                 all_locals.add(tok)
+                redefined.add(tok)
             i += 1
             continue
 
@@ -282,6 +292,11 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
                 slips.append((line, tok))
         i += 1
 
+    # `local base = Name; function Name() ... end` keeps a shipped screen's own
+    # function and wraps it: the first `Name` is the game's, not a slip. A name
+    # this file also declares local is still one.
+    wrapped = redefined - declared
+    slips = [slip for slip in slips if not (slip in kept and slip[1] in wrapped)]
     return slips, all_locals, globals_read
 
 

@@ -23,14 +23,21 @@
 #
 #   civvis-run-prune.sh [--dry-run]
 #   CIVVIS_RUN_PRUNE_MINUTES   age threshold, default 1440 (24 h)
+#   CIVVIS_RUN_PRUNE_UNPUBLISHED_MAX_MINUTES
+#                              hold unpublished logged runs up to this age
+#                              (default 10080 = 7 d; 0 disables the guard)
 #   CIVVIS_RUNS_ROOT           default ~/civvis-civ6-runs/control
 #   CIVVIS_DECIDER_SNAPSHOTS_ROOT  default sibling decider-snapshots directory
 #   CIVVIS_RUN_PRUNE_LOG       default ~/Library/Logs/civvis-run-prune.log
 set -u
+OPS=${0:A:h}
+REPO=${CIVVIS_REPO:-${OPS:h:h}}
+LADDER=${CIVVIS_LADDER_SCRIPT:-$REPO/tools/civ6_ladder.py}
 ROOT=${CIVVIS_RUNS_ROOT:-$HOME/civvis-civ6-runs/control}
 SNAPSHOT_ROOT=${CIVVIS_DECIDER_SNAPSHOTS_ROOT:-${ROOT:h}/decider-snapshots}
 LOG=${CIVVIS_RUN_PRUNE_LOG:-$HOME/Library/Logs/civvis-run-prune.log}
 AGE_MIN=${CIVVIS_RUN_PRUNE_MINUTES:-1440}
+UNPUBLISHED_MAX_MIN=${CIVVIS_RUN_PRUNE_UNPUBLISHED_MAX_MINUTES:-10080}
 DRY_RUN=0
 [[ "${1:-}" == --dry-run ]] && DRY_RUN=1
 
@@ -39,16 +46,58 @@ DRY_RUN=0
   print -u2 -r -- "CIVVIS_RUN_PRUNE_MINUTES must be a non-negative integer: $AGE_MIN"
   exit 64
 }
+[[ "$UNPUBLISHED_MAX_MIN" == <-> ]] || {
+  print -u2 -r -- "CIVVIS_RUN_PRUNE_UNPUBLISHED_MAX_MINUTES must be a non-negative integer: $UNPUBLISHED_MAX_MIN"
+  exit 64
+}
 mkdir -p "${LOG:h}"
 stamp() { date -u +%FT%TZ }
 
 free_kb() { df -k "$ROOT" | tail -n 1 | awk '{print $4}' }
 before=$(free_kb)
-n=0
+old_dirs=()
+has_logged=0
 while IFS= read -r -d '' d; do
+  old_dirs+=("$d")
+  [[ -f "$d/summary.json" && -f "$d/ledger-publish.log" ]] && has_logged=1
+done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mmin +"$AGE_MIN" -print0)
+
+typeset -A unpublished
+if (( has_logged && UNPUBLISHED_MAX_MIN > 0 )) && [[ -f "$LADDER" ]]; then
+  if pending_out=$(python3 "$LADDER" --runs "$ROOT" pending 2>/dev/null); then
+    for tag in ${(f)pending_out}; do
+      [[ -n "$tag" ]] && unpublished[$tag]=1
+    done
+  else
+    # Conservative fallback: if the pending query failed, hold logged runs
+    # until the cap rather than silently destroying unpublished games.
+    for d in "${old_dirs[@]}"; do
+      [[ -f "$d/summary.json" && -f "$d/ledger-publish.log" ]] && unpublished[${d:t}]=1
+    done
+  fi
+fi
+
+n=0
+for d in "${old_dirs[@]}"; do
   if [[ -n "$(lsof +D "$d" -Fn 2>/dev/null | head -n 1)" ]]; then
     print -r -- "$(stamp) skip in-use $d" >> "$LOG"
     continue
+  fi
+  tag=${d:t}
+  if (( ${+unpublished[$tag]} )); then
+    if [[ -z "$(find "$d" -maxdepth 0 -mmin +"$UNPUBLISHED_MAX_MIN" -print)" ]]; then
+      if (( DRY_RUN )); then
+        print -r -- "would keep unpublished $d"
+        continue
+      fi
+      if ! python3 "$LADDER" --runs "$ROOT" publish-run "$tag" --catch-up 0 >/dev/null 2>&1; then
+        print -r -- "$(stamp) skip unpublished $d" >> "$LOG"
+        continue
+      fi
+      print -r -- "$(stamp) published before prune $d" >> "$LOG"
+    elif (( ! DRY_RUN )); then
+      print -r -- "$(stamp) pruning expired unpublished $d (>${UNPUBLISHED_MAX_MIN}m)" >> "$LOG"
+    fi
   fi
   if (( DRY_RUN )); then
     print -r -- "would prune $d"
@@ -56,7 +105,7 @@ while IFS= read -r -d '' d; do
     continue
   fi
   rm -rf -- "$d" && (( n += 1 ))
-done < <(find "$ROOT" -mindepth 1 -maxdepth 1 -type d -mmin +"$AGE_MIN" -print0)
+done
 snapshots=0
 if [[ -d "$SNAPSHOT_ROOT" ]]; then
   while IFS= read -r -d '' d; do

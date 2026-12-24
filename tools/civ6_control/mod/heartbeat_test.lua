@@ -392,6 +392,7 @@ local function seatHost(cfg, before)
         IsTurnActive = function() return h.active end,
         CanUnreadyTurn = function() return h.can_unready == true end,
         GetUnits = function() return { GetFirstReadyUnit = function()
+            h.walks = (h.walks or 0) + 1
             if h.ready == nil then return nil end
             return { GetUnitType = function() return h.ready end }
         end } end } end })
@@ -404,7 +405,7 @@ local function seatHost(cfg, before)
     env.UI = {
         HasSentTurnComplete = function() return h.sent end,
         CanEndTurn = function() return true end,
-        IsGameCoreBusy = function() return false end,
+        IsGameCoreBusy = function() return h.core_busy == true end,
         IsProcessingMessages = function() return h.processing == true end,
         RequestAction = function(action, parameters)
             h.requests[#h.requests + 1] = { action = action, reason = parameters and parameters.REASON }
@@ -413,7 +414,9 @@ local function seatHost(cfg, before)
     env.ActionTypes = { ACTION_ENDTURN = "ACTION_ENDTURN", ACTION_UNREADYTURN = "ACTION_UNREADYTURN" }
     env.GameConfiguration = { IsPaused = function() return h.game_paused == true end }
     env.EndTurnBlockingTypes = { NO_ENDTURN_BLOCKING = 0, ENDTURN_BLOCKING_UNITS = 7 }
-    env.NotificationManager = { GetFirstEndTurnBlocking = function() return h.blocker end }
+    env.NotificationManager = { GetFirstEndTurnBlocking = function()
+        h.walks = (h.walks or 0) + 1
+        return h.blocker end }
     env.ExposedMembers = { CivvisSeatBeat = {} }
     -- Every listener an event is given, called in the order added.
     h.listeners = {}
@@ -466,6 +469,8 @@ do
     assert(#h.requests == 0 and #h.kinds("seat_quiet") == 0, "a playing seat is never ended")
     -- The controller stops: 44 quiet seconds are nothing, the 45th is a stall.
     for _ = 1, 44 do h.second(false) end
+    -- Civ VI died in one of these walks through the game core's lists.
+    assert(h.walks == nil, "the core's lists are walked for a report only, not " .. tostring(h.walks) .. " times")
     assert(#h.requests == 0 and #h.kinds("seat_quiet") == 0, "44 quiet seconds are not a stall")
     h.second(false)
     assert(#h.kinds("seat_quiet") == 1, "45 quiet seconds are reported")
@@ -501,6 +506,15 @@ do
     for _ = 1, 47 do h.second(false) end
     assert(h.kinds("seat_quiet")[#h.kinds("seat_quiet")]:find('"blocker":"ENDTURN_BLOCKING_UNITS"', 1, true),
         "the standing blocker is named")
+end
+do
+    -- And not even for a report while the core is at work: the report says that instead.
+    local h = seatHost(HOTSEAT)
+    h.blocker, h.ready, h.core_busy = 7, "UNIT_SCOUT", true
+    for _ = 1, 2 do h.second(true) end
+    for _ = 1, 45 do h.second(false) end
+    local quiet = h.kinds("seat_quiet")[1]
+    assert(h.walks == nil and quiet:find('"busy":true', 1, true) and quiet:find('"blocker":null', 1, true), quiet)
 end
 do
     -- A turn already sent complete, and a seat no controller ever ran on,

@@ -18,20 +18,23 @@ end
 assert(loadfile(here .. "/CivvisControlAgent.lua"))()
 
 local trade = CivvisTrade
-local turn, now, open, asks, sends, outgoing, incoming, caps, cash
+local turn, now, open, closing, asks, sends, outgoing, incoming, caps, cash
 CivvisClock.now = function() return now end
 Game = {
 	GetLocalPlayer = function() return 0 end,
 	GetCurrentGameTurn = function() return turn end,
 }
 DealDirection = { OUTGOING = "outgoing", INCOMING = "incoming" }
-DealItemTypes = { FAVOR = "favor", GOLD = "gold" }
+DealItemTypes = { FAVOR = "favor", GOLD = "gold", RESOURCES = "resources" }
 DealProposalAction = { EQUALIZE = "equalize", ACCEPTED = "accepted",
 	ADJUSTED = "adjusted", REJECTED = "rejected" }
 DiplomacyResponseTypes = { INITIAL = 1, ACKNOWLEDGE = 2 }
 DiplomacyManager = {
 	GetKeyName = function(key) return key end,
-	FindOpenSessionID = function(_, other) return open and open.target == other and open.id or nil end,
+	FindOpenSessionID = function(_, other)
+		local visible = open or closing
+		return visible and visible.target == other and visible.id or nil
+	end,
 	RequestSession = function(_, other, kind)
 		assert(open == nil and kind == "MAKE_DEAL", "one session at a time")
 		asks[#asks + 1] = other
@@ -43,17 +46,18 @@ DiplomacyManager = {
 	end,
 }
 
-local function item(kind, owner, amount, duration)
+local function item(kind, owner, amount, duration, value)
 	return {
+		GetValueType = function() return value end,
 		GetFromPlayerID = function() return owner end,
 		GetType = function() return kind end,
 		GetAmount = function() return amount end,
 		GetDuration = function() return duration end,
 	}
 end
-local function quote(buy, other, amount, gold, duration, extra)
+local function quote(buy, other, amount, gold, duration, extra, asset)
 	local payer, owner = buy and 0 or other, buy and other or 0
-	local list = { item("favor", owner, amount, 0), item("gold", payer, gold, duration) }
+	local list = { asset or item("favor", owner, amount, 0), item("gold", payer, gold, duration) }
 	if extra then list[3] = item("luxury", payer, 1, 30) end
 	return { Items = function()
 		local i = 0
@@ -70,9 +74,10 @@ DealManager = {
 			IsValid = function() return true end,
 			Validate = function() end,
 			AddItemOfType = function(self, kind, owner)
-				assert(kind == "favor")
+				assert(kind == "favor" or kind == "resources")
 				self.owner = owner
 				return {
+					SetValueType = function(_, value) self.value = value end,
 					SetDuration = function(_, value) self.duration = value end,
 					GetMaxAmount = function()
 						assert(self.duration == 0, "read the lot maximum with lump duration")
@@ -113,11 +118,15 @@ for _, id in ipairs({ 1, 2, 3 }) do
 		IsHuman = function() return id == 3 end }
 end
 
-local function start(kind, limit, others)
+local function reset()
 	turn, now, cash = 70, 100, 500
+	closing = nil
 	open, asks, sends, outgoing, incoming, caps = nil, {}, {}, {}, nil, {}
 	trade.pending, trade.asked, trade.sessions = {}, {}, {}
-	trade.favorMarket, trade.favorProbeAsked = nil, nil
+	trade.favorMarket, trade.favorProbeAsked, trade.luxuryProbeAsked = nil, nil, nil
+end
+local function start(kind, limit, others)
+	reset()
 	local ok, reason = CivvisApplyOrder(Players[0], 0,
 		{ kind = "favor_market", subject = 1, verb = kind .. ":FAVOR=20;" .. (others or "2"), x = limit }, turn)
 	assert(ok and reason == "favor_market_started")
@@ -158,6 +167,46 @@ reply(2, quote(false, 2, 20, 3, 30))
 assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2)
 trade.favorMarketTick()
 assert(trade.favorMarket == nil)
+
+-- T123133Z turn 63. The last rival pays six per turn against three for
+-- 20 Favor. The engine can still expose its session after CloseSession.
+local function lastBid()
+	start("sell", 30)
+	ask(1, 20)
+	reply(1, quote(false, 1, 20, 3, 30))
+	ask(2, 20)
+	closing = open
+	reply(2, quote(false, 2, 20, 6, 30))
+	trade.favorMarketTick()
+end
+lastBid()
+assert(trade.favorMarket and trade.holdsEndTurn(turn), "keep the best bid while its probe closes")
+trade.favorMarketTick()
+local _, waits = table.concat(lines, "\n"):gsub("quote_closing", "")
+assert(waits == 1, "report the handoff once")
+assert(next(trade.pending) == nil and next(trade.asked) == nil and next(trade.sessions) == nil)
+assert(#asks == 2 and #sends == 2 and not open, "no duplicate ask or early acceptance")
+closing = nil
+ask(2, 20)
+reply(2, quote(false, 2, 20, 6, 30))
+assert(#asks == 3 and #sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2)
+
+lastBid()
+now = now + 6
+assert(not trade.holdsEndTurn(turn), "the original deadline still bounds the handoff")
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2)
+lastBid()
+turn = turn + 1
+closing = nil
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2, "do not carry an offer into a new turn")
+lastBid()
+closing = { target = 2, id = 90 }
+trade.favorMarketTick()
+closing = nil
+trade.favorMarketTick()
+assert(not trade.favorMarket and #asks == 2 and #sends == 2, "leave another session alone")
 
 -- A favorable quote that deteriorates at commit is not a fill.
 start("buy", 120)
@@ -205,4 +254,198 @@ turn = turn + 1
 CivvisOnDiplomacyStatement(0, 1, { SessionID = id, StatementType = "MAKE_DEAL" })
 trade.favorMarketTick()
 assert(#sends == 0 and #asks == 1 and open == nil and trade.favorMarket == nil)
+
+-- The same serial session owner can sell one spare for 30 turns. The
+-- catalogue and net holdings can each change between bids.
+local silk = { ResourceClassType = "RESOURCECLASS_LUXURY", ResourceType = "RESOURCE_SILK", Index = 17 }
+GameInfo = { Resources = { [17] = silk, RESOURCE_SILK = silk,
+	RESOURCE_IRON = { ResourceClassType = "RESOURCECLASS_STRATEGIC", Index = 18 } } }
+local copies, available
+Players[0].GetResources = function()
+	return { GetResourceAmount = function(_, id) assert(id == 17); return copies end }
+end
+DealManager.GetPossibleDealItems = function(from, other, kind, draft)
+	assert(from == 0 and kind == "resources" and draft == outgoing[other])
+	return { { ForType = 17, IsValid = true, MaxAmount = available } }
+end
+do
+	-- Read the real exporter with no luxury on the rival's side.
+	local file = assert(io.open(here .. "/CivvisControlAgent.lua"))
+	local source = file:read("*a"); file:close()
+	local expression = assert(source:match("our_tradeable_resources = (try%(function%(%).-end, nil%)),"))
+	local read = assert(loadstring("return " .. expression))
+	local env = setmetatable({
+		cfg = CivvisControlConfig, player = Players[0], pid = 0, otherId = 2, theirLuxuries = {},
+		turn = 71, frame = 0, try = function(f) return f() end,
+	}, { __index = _G })
+	setfenv(read, env)
+	reset()
+	available = 1
+	assert(read().RESOURCE_SILK == 1 and #asks == 0)
+	env.frame = 1
+	assert(read() == nil, "combat replans do not read another catalogue")
+	env.frame, env.turn = 0, 70
+	assert(read() == nil, "preserve the swap window")
+	env.turn = 68
+	assert(read().RESOURCE_SILK == 1, "the strategics' own market turn")
+end
+local function sale(others, stock, resource)
+	reset()
+	turn, copies, available = 71, stock or 2, 1
+	trade.favorProbeAsked = { [1] = 69, [2] = 69 }
+	return CivvisApplyOrder(Players[0], 0, { kind = "luxury_market", subject = 1,
+		verb = (resource or "RESOURCE_SILK") .. ";" .. others, x = 50 }, turn)
+end
+local function bid(other, gold, duration, asset)
+	reply(other, quote(false, other, 1, gold, duration, false, asset or item("resources", 0, 1, 30, 17)))
+end
+-- T113524Z turn 47. The final bidder offers 5 Gold per turn for Silk.
+assert(sale("2"))
+ask(1, 1)
+bid(1, 2, 0)
+ask(2, 1)
+closing = open
+bid(2, 5, 30)
+trade.favorMarketTick()
+assert(trade.favorMarket and not open and #asks == 2)
+closing = nil
+ask(2, 1)
+bid(2, 4, 30)
+assert(#sends == 3, "even after a delay, a lower re-quote is refused")
+
+assert(not sale("2", 1), "keep the last copy")
+assert(not sale("2", 3, "RESOURCE_IRON"), "a strategic names its lot")
+assert(sale("2,3"))
+ask(1, 1)
+assert(outgoing[1].value == 17 and outgoing[1].owner == 0 and outgoing[1].duration == 30)
+bid(1, 3, 30)
+ask(2, 1)
+bid(2, 80, 0)
+trade.favorMarketTick()
+assert(not open and #asks == 2, "never open the AI auction with a human seat")
+ask(2, 1)
+bid(2, 80, 0)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2,
+	"80 now beats three per turn at the resource discount")
+assert(table.concat(lines, "\n"):find("RESOURCE_SILK=1x30", 1, true))
+assert(trade.favorProbeAsked[1] == 69, "luxury quotes leave the favor market alone")
+for _, asset in ipairs({ item("resources", 0, 1, 30, 18), item("resources", 0, 2, 30, 17),
+		item("resources", 0, 1, 0, 17), item("favor", 0, 1, 0), item("resources", 1, 1, 30, 17) }) do
+	assert(sale(""))
+	ask(1, 1)
+	bid(1, 500, 0, asset)
+	trade.favorMarketTick()
+	assert(#asks == 1 and #sends == 1 and not trade.favorMarket, "reject substituted terms")
+end
+assert(sale(""))
+ask(1, 1)
+bid(1, 1, 30)
+trade.favorMarketTick()
+assert(#sends == 1 and not trade.favorMarket, "do not undersell")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+available = 0
+trade.favorMarketTick()
+assert(#sends == 1 and not open, "the re-quote needs a transferable copy")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+ask(1, 1)
+copies = 1
+bid(1, 4, 30)
+assert(#sends == 2, "check stock a final time before accepting")
+assert(sale(""))
+ask(1, 1)
+bid(1, 4, 30)
+ask(1, 1)
+bid(1, 3, 30)
+assert(#sends == 2, "reject a deteriorated bid even if still above the floor")
+
+-- civvis-t12-20261222T130815Z t178-179: rivals 5, 3 and 1 were asked to sell a
+-- luxury, and the next turn's sale of three spare Silk priced none of them,
+-- because the ask had put all three on the retry wait. Here rivals 1 and 2.
+local function waiting(at, luxuryAt)
+	trade.asked = { [1] = at, [2] = at, ["luxury:1"] = luxuryAt, ["luxury:2"] = luxuryAt }
+end
+assert(sale("2", 3))
+waiting(70, 70)
+ask(1, 1)
+bid(1, 2, 0)
+ask(2, 1)
+bid(2, 5, 30)
+ask(2, 1)
+bid(2, 5, 30)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2,
+	"yesterday's luxury ask does not hold up today's sale")
+for name, case in pairs({
+	["a Favor sale two turns ago"] = { 69, nil },
+	["a Favor sale after an older luxury ask"] = { 70, 64 },
+	["a luxury ask of this very turn"] = { 71, 71 },
+}) do
+	assert(sale("2", 3))
+	waiting(case[1], case[2])
+	trade.favorMarketTick()
+	trade.favorMarketTick()
+	assert(#asks == 0, name .. " still holds the rival")
+end
+
+-- A strategic lot leaves the stockpile at once, all ten or none, and only
+-- above the ten units kept back.
+local iron = GameInfo.Resources.RESOURCE_IRON
+iron.ResourceType, GameInfo.Resources[18] = "RESOURCE_IRON", iron
+GameInfo.Resource_Consumption = { RESOURCE_IRON = { Accumulate = true } }
+local stock, room = 30, { [1] = 40, [2] = 40 }
+Players[0].GetResources = function()
+	return { GetResourceAmount = function(_, id) assert(id == 18); return stock end }
+end
+DealManager.GetPossibleDealItems = function(_, other)
+	return { { ForType = 18, IsValid = true, MaxAmount = room[other] } }
+end
+local function lot(verb, held)
+	reset()
+	turn, stock, room = 71, held or 30, { [1] = 40, [2] = 40 }
+	return CivvisApplyOrder(Players[0], 0,
+		{ kind = "luxury_market", subject = 1, verb = verb, x = 100 }, turn)
+end
+local function offered(other, gold, duration, asset)
+	reply(other, quote(false, other, 10, gold, duration, false, asset or item("resources", 0, 10, 0, 18)))
+end
+assert(not lot("RESOURCE_IRON=10;2", 19), "ten stay home")
+assert(not lot("RESOURCE_IRON=9;2"), "never a part lot")
+assert(not lot("RESOURCE_SILK=2;2"), "one luxury at a time")
+assert(lot("RESOURCE_IRON=10;2"))
+ask(1, 10)
+assert(outgoing[1].value == 18 and outgoing[1].owner == 0 and outgoing[1].duration == 0)
+offered(1, 120, 0)
+ask(2, 10)
+offered(2, 8, 30)
+ask(2, 10)
+offered(2, 8, 30)
+assert(#sends == 4 and sends[4][1] == "accepted" and sends[4][2] == 2, "200 over 30 turns beats 120")
+local said = table.concat(lines, "\n")
+assert(said:find("RESOURCE_IRON=10x0", 1, true) and said:find("strategic_market_quote", 1, true))
+assert(lot("RESOURCE_IRON=10;"))
+ask(1, 10)
+offered(1, 99, 0)
+trade.favorMarketTick()
+assert(#sends == 1 and not trade.favorMarket, "not under the floor")
+for _, asset in ipairs({ item("resources", 0, 11, 0, 18), item("resources", 0, 10, 30, 18),
+		item("resources", 0, 10, 0, 17), item("resources", 1, 10, 0, 18) }) do
+	assert(lot("RESOURCE_IRON=10;"))
+	ask(1, 10)
+	offered(1, 900, 0, asset)
+	trade.favorMarketTick()
+	assert(#sends == 1 and not trade.favorMarket, "reject substituted strategic terms")
+end
+assert(lot("RESOURCE_IRON=10;2"))
+room[1] = 9
+trade.favorMarketTick()
+assert(#asks == 0, "no room for the lot, no session")
+ask(2, 10)
+offered(2, 150, 0)
+ask(2, 10)
+stock = 19
+offered(2, 150, 0)
+assert(#sends == 2, "the stock is read a last time before accepting")
 realPrint("quick_deals_favor_test: ok")

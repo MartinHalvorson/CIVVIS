@@ -115,6 +115,8 @@ person-facing install" in docs/CIV6_COMPUTER_CONTROL.md).
 from __future__ import annotations
 
 import argparse
+import codecs
+import hashlib
 import json
 import math
 import os
@@ -128,7 +130,7 @@ import sys
 import threading
 import time
 import io
-from contextlib import closing, redirect_stdout
+from contextlib import closing, nullcontext, redirect_stdout
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -150,7 +152,7 @@ from hotseat_rating_profiles import ratings_for_setup  # noqa: E402
 import lane_force  # noqa: E402
 from civ6_control import gamelock, launcher, operator_presence, popup_clear, watch  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
-from civ6_control import rival_mods  # noqa: E402
+from civ6_control import player_mods, rival_mods  # noqa: E402
 from civ6_control import screen_free  # noqa: E402
 from civ6_control import workshop  # noqa: E402
 from civ6_control.orders import reset_orders_db  # noqa: E402
@@ -510,6 +512,13 @@ def strongest_for_game(args: argparse.Namespace) -> str:
 def checkout_revision(checkout: Path = HERE.parent) -> str | None:
     """The revision this checkout is at: the harness's, and the decider's when
     it is this checkout's own build."""
+    if FROZEN:
+        bundle_info = Path(getattr(sys, "_MEIPASS", HERE)) / "bundle.json"
+        try:
+            rev = json.loads(bundle_info.read_text(encoding="utf-8")).get("revision")
+            return str(rev)[:8] if rev else None
+        except (OSError, ValueError):
+            return None
     try:
         shown = subprocess.run(["git", "-C", str(checkout), "rev-parse", "--short=8", "HEAD"],
                                capture_output=True, text=True, check=False, timeout=10)
@@ -539,6 +548,24 @@ def record_person_game(run_dir: Path, log, resigned: bool = False) -> None:
             f"`{' '.join(['tools/people_elo.py', *command[2:]])}` tries again")
 
 
+def record_hotseat_testing_game(run_dir: Path, log) -> None:
+    """A finished unattended hotseat table goes on the automated hotseat
+    testing record (`tools/hotseat_testing_ledger.py record`), which the
+    website counts as Firaxis Hotseat Testing. In its own process so a
+    failed push never blocks cleanup."""
+    command = [sys.executable, str(HERE / "hotseat_testing_ledger.py"), "record", str(run_dir)]
+    try:
+        done = subprocess.run(command, capture_output=True, text=True, check=False, timeout=300)
+    except (OSError, subprocess.SubprocessError) as error:
+        log(f"the game was NOT put on the hotseat testing record: {error}")
+        return
+    for line in (done.stdout + done.stderr).strip().splitlines():
+        log(f"[hotseat-testing] {line}")
+    if done.returncode != 0:
+        log(f"the game was NOT put on the hotseat testing record (exit {done.returncode}); "
+            f"`{' '.join(['tools/hotseat_testing_ledger.py', *command[2:]])}` tries again")
+
+
 def read_people_flags(args: argparse.Namespace) -> str | None:
     """`--name` checked and `--agents` read into roster agents, for a launched
     table and a `--manual-lobby` one alike; what is wrong, if anything. Before
@@ -560,9 +587,47 @@ def read_people_flags(args: argparse.Namespace) -> str | None:
 
 
 def read_front_seats(args: argparse.Namespace) -> str | None:
-    """`--front-seats` checked and read into seat numbers; what is wrong, if anything."""
+    """`--front-seats` and `--quick-*` checked; what is wrong, if anything."""
     if getattr(args, "quick_game", False) and not getattr(args, "front_lobby", False):
         return "--quick-game is the front lobby pressing its two buttons: give --front-lobby too"
+    quick_overrides = [flag for flag, attr in (
+        ("--quick-leader", "quick_leader"),
+        ("--quick-difficulty", "quick_difficulty"),
+        ("--quick-speed", "quick_speed"),
+        ("--quick-map", "quick_map"),
+        ("--quick-map-size", "quick_map_size"),
+        ("--quick-players", "quick_players"),
+        ("--quick-seat-difficulties", "quick_seat_difficulties"),
+    ) if getattr(args, attr, None) is not None]
+    if quick_overrides and not getattr(args, "quick_game", False):
+        return f"{', '.join(quick_overrides)} sets the quick game's table: give --quick-game too"
+    leader = getattr(args, "quick_leader", None)
+    if leader is not None:
+        raw = str(leader).strip()
+        if raw.lower() == play.RANDOM_LEADER or raw == "":
+            args.quick_leader = None
+        else:
+            upper = raw.upper()
+            if not re.fullmatch(r"LEADER_[A-Z0-9_]+", upper):
+                return f"--quick-leader: {leader!r} must be 'random' or a LEADER_* type"
+            args.quick_leader = upper
+    map_script = getattr(args, "quick_map", None)
+    if map_script is not None:
+        raw = str(map_script).strip()
+        if not re.fullmatch(r"[A-Za-z0-9_./-]+\.(?:lua|Civ6Map)", raw) or ".." in raw:
+            return f"--quick-map: {map_script!r} must be a Civ VI map script filename"
+        args.quick_map = raw
+    quick_players = getattr(args, "quick_players", None)
+    if quick_players is not None:
+        if isinstance(quick_players, bool) or not isinstance(quick_players, int) or not (
+                2 <= quick_players <= MAX_QUICK_PLAYERS):
+            return f"--quick-players: must be an integer from 2 to {MAX_QUICK_PLAYERS}"
+    seat_diffs_raw = getattr(args, "quick_seat_difficulties", None)
+    if seat_diffs_raw is not None:
+        parsed_diffs, err = parse_quick_seat_difficulties(seat_diffs_raw)
+        if err is not None:
+            return err
+        args.quick_seat_difficulties = parsed_diffs
     given = getattr(args, "front_seats", None)
     if given is None or isinstance(given, list):
         return None
@@ -616,17 +681,72 @@ def default_max_turns(speed: str) -> int:
     return SPEED_TURNS.get(speed, 500)
 
 
-def mod_path(path: Path) -> str:
+def mod_path(path: Path | str, *, windows: bool | None = None) -> str:
     """A path as the mod will put it into SQL (`OrdersDb`, its ATTACH target).
 
     ⚠ The mod's `sqlSafe` (CivvisControlAgent.lua) strips every apostrophe and
     every backslash, so a Windows path would reach ATTACH as
     `C:Usersnamecivvis-civ6-runs...` and the mod would open some other file.
-    Windows and SQLite both accept forward slashes, so on Windows it goes in
-    with those; elsewhere it is `str(path)`, as it always was. A path holding an
-    apostrophe cannot be attached on any system (`civvis_hotseat_app` doctor).
+    Windows and SQLite both accept forward slashes (including paths with spaces
+    such as `C:/Temp/civvis runs/orders.sqlite`, quoted inside `ATTACH DATABASE
+    '...' AS civvis`), so on Windows every backslash becomes a forward slash;
+    elsewhere it is `str(path)`, as it always was. A path holding an apostrophe
+    cannot be attached on any system (`orders_db_path_error`, `doctor`).
     """
-    return path.as_posix() if os.name == "nt" else str(path)
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    return raw.replace("\\", "/") if on_win else raw
+
+
+def orders_db_path_error(path: Path | str, *, windows: bool | None = None) -> str | None:
+    """Return an explicit warning/error when `path` cannot survive the mod's
+    SQLite `ATTACH DATABASE '...'` path handling, or None when it is safe.
+
+    Spaces (e.g. `C:\\Temp\\civvis runs`) are safe because the mod quotes the
+    path in single quotes and converts Windows backslashes to forward slashes.
+    Apostrophes (`'`) are stripped by `sqlSafe` in `CivvisControlAgent.lua` and
+    must be rejected with clear `CIVVIS_HOTSEAT_RUNS` guidance.
+    """
+    on_win = (os.name == "nt") if windows is None else windows
+    raw = str(path)
+    normalized = mod_path(path, windows=on_win)
+    example = r"C:\Temp\civvis-runs" if on_win else "~/civvis-runs"
+    if "'" in raw:
+        return (f"{raw} contains an apostrophe ('), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a path without "
+                f"apostrophes (for example {example})")
+    if "\\" in normalized:
+        return (f"{raw} contains a backslash (\\), which Civ VI's SQLite ATTACH "
+                f"strips from the path: set CIVVIS_HOTSEAT_RUNS to a plain path "
+                f"(for example {example})")
+    return None
+
+
+def shipped_mod_genes(args: argparse.Namespace, settings: argparse.Namespace) -> list[str]:
+    """Switch on, in `settings`, the mod keys of the genes the live seats'
+    decider ships in its deployment genome; return those genes.
+
+    A mod-key gene (`civ6_play.MOD_KEY_GENES`: the agent reads it, the decider
+    does not) acts only through its key. The keys were read from the `--with`
+    list alone, and a gene the deployment genome ships is never on that list
+    (`civvis_orders` refuses it), so the decider played it and the mod did
+    not. The ladder asks the decider since 2026-12-12
+    (`civ6_play.apply_shipped_mod_genes`); the hotseat table did not. Hotseat
+    rhai5-match-20261217T100113Z (three CIVVIS seats against three RHAI v5.2
+    rivals, Prince): its decider ships `culture-and-religion-race-the-congress`,
+    and the mod ran with `LaneCongressRacer` false. HolyRoller, the Religious
+    seat, skipped the World Games, the Climate Accords and every Aid Request
+    as `not_this_lane`, banked 584 Favor by turn 220, and stood on 19 of 20
+    Diplomatic Victory points when the Ottomans won on Technology at turn 236.
+
+    Asked of the frozen decider `live_genome` armed (`args.decider_binary`),
+    in a live genome only: `--genome stock` arms no live key, and a table with
+    no decider asks nothing."""
+    binary = getattr(args, "decider_binary", None)
+    if getattr(args, "genome", None) != "live" or binary is None:
+        return []
+    settings.civvis_bin = str(binary)
+    return play.apply_shipped_mod_genes(settings)
 
 
 def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -658,6 +778,9 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
     for tag in dict.fromkeys(tag for tags in lanes.values() for tag in tags if tag not in every):
         flags += ["--civvis-with", tag]
     settings = play.build_parser().parse_args(flags)
+    # ...and the mod keys of the genes the decider's deployment genome ships,
+    # which no `--civvis-with` names (`shipped_mod_genes`).
+    shipped_mod_genes(args, settings)
     if getattr(args, "genome", None) == "live":
         # ...and the mod arms the ladder's tree lists (`deploy/live-mod-arms.txt`,
         # `civ6_play.apply_tree_mod_arms`: the release of a stalled move, the
@@ -799,6 +922,17 @@ def hotseat_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> 
         })
         config.pop("HotseatFastAnimations", None)
         config.pop("HotseatFastRollover", None)
+    if getattr(args, "free_for_all", False):
+        # Keep the controller list for turn routing. No CIVVIS civilization is
+        # protected in the host or marked as a fellow seat on the board.
+        config.update({
+            "HotseatFreeForAll": True,
+            "HotseatSeatsNeverWar": False,
+            "HotseatFellowSeats": False,
+            "HotseatSpiesSpareSeats": False,
+            "HotseatSparesSeatFaith": False,
+            "HotseatBuysSeatFaith": False,
+        })
     # `--person-board` (off unless asked): the person's own board, for a mirror
     # of the game as their seat sees it (CivvisPersonBoard.lua). Read by the
     # installer (`install.hotseat_person_board_wanted`) and by that script.
@@ -960,6 +1094,42 @@ def resolve_orders_bin(requested: str | None) -> Path | None:
     return None
 
 
+def engine_blocked(binary: Path, run=None) -> str | None:
+    """Why this computer does not run the decider, for a person; None when it does.
+
+    macOS and Windows can refuse a downloaded program, or kill it as it starts. The
+    harness went on without one: every CIVVIS seat then waited for an answer on every
+    turn and played on the mod's few own rules, and nothing said so. Started with no
+    arguments the decider prints its usage and exits (4 ms). A slow start is no
+    refusal, and neither is an exit code of its own.
+
+    ⚠ The window shows the last line, and reads "permission denied" and its like as
+    Civ VI's folder being locked (`civvis_play_app.failure_kind`): not in these words.
+    """
+    extra = {"creationflags": subprocess.CREATE_NO_WINDOW} if os.name == "nt" else {}
+    try:
+        code = (run or subprocess.run)([str(binary)], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                                       stderr=subprocess.DEVNULL, timeout=WARM_TIMEOUT_S, **extra).returncode
+    except subprocess.TimeoutExpired:
+        return None
+    except OSError as error:
+        why = f"error {getattr(error, 'winerror', None) or error.errno}"
+    else:
+        # Killed by a signal, or a Windows status like 0xC0000022.
+        if 0 <= code < 0xC0000000:
+            return None
+        why = f"stopped at once, signal {-code}" if code < 0 else f"stopped at once, 0x{code:08X}"
+    if sys.platform == "darwin":
+        ask = ("Open System Settings, Privacy & Security, and allow CIVVIS there if it is listed. "
+               "If not, download CIVVIS again.")
+    elif os.name == "nt":
+        ask = ("Open Windows Security, Virus & threat protection, Protection history, and allow "
+               f"{binary.name} there if it is listed. If not, download CIVVIS again.")
+    else:
+        ask = f"Try it by hand: {binary}"
+    return f"This computer did not run {binary.name}, the program that decides CIVVIS's moves ({why}). {ask}"
+
+
 #: Seconds a warm-up launch (`warm_binary`) may take before it is given up.
 WARM_TIMEOUT_S = 120.0
 
@@ -1002,10 +1172,24 @@ def warm_binary(binary: Path) -> threading.Thread | None:
 
 def freeze_binary(source: Path, run_dir: Path) -> Path:
     target = run_dir / ORDERS_NAME
+    linked = False
     if target.resolve() != source.resolve():
-        shutil.copy2(source, target)
-        warm_binary(target)
-    provenance = {"source": str(source), "frozen": str(target), "utc": utc()}
+        # In a frozen bundle `BUNDLED_BIN` is immutable: hard-linking avoids
+        # copying ~34 MB and triggering a fresh OS/antivirus scan on every run.
+        # If hard-linking fails (e.g., cross-volume / App Translocation), use
+        # the immutable bundled binary directly rather than copying 34 MB.
+        if FROZEN and BUNDLED_BIN is not None and source.resolve() == BUNDLED_BIN.resolve():
+            try:
+                if target.exists() or target.is_symlink():
+                    target.unlink()
+                os.link(source, target)
+                linked = True
+            except OSError:
+                linked = False
+        if not linked:
+            shutil.copy2(source, target)
+            warm_binary(target)
+    provenance = {"source": str(source), "frozen": str(target), "linked": linked, "utc": utc()}
     snapshot = source.with_name(source.name + ".provenance.json")
     if snapshot.is_file():
         try:
@@ -1056,6 +1240,10 @@ LOCAL_FORCE_FILE = Path.home() / ".civvis-live-force-on"
 MOD_ARMS_FILE = DEPLOY_DIR / "live-mod-arms.txt" if FROZEN else play.TREE_MOD_ARMS_FILE
 #: In the run directory: what the seats were armed with, for `--attach`.
 GENOME_RECORD = "genome.json"
+#: Beside the run directories (`RUN_ROOT`): verified probe cache keyed by the
+#: decider's fingerprint and gene lists, so repeat plays of the same bundle skip
+#: spawning `civvis_orders` synchronously before launching Civilization VI.
+GENOME_PROBE_CACHE = ".genome-probe-cache.json"
 
 
 def force_tags(text: str) -> list[str]:
@@ -1159,8 +1347,9 @@ def armed_treatments(binary: Path, wanted: list[str], scratch: Path, run=None) -
             command += ["--with", tag]
         try:
             # Never the harness's own stdin: the empty board is all it is given.
+            extra = {"creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0)} if os.name == "nt" else {}
             done = run(command, capture_output=True, text=True, timeout=60, check=False,
-                       stdin=subprocess.DEVNULL)
+                       stdin=subprocess.DEVNULL, **extra)
         except (OSError, subprocess.SubprocessError) as error:
             return {"with": [], "forced": [], "dropped": dropped + tags,
                     "note": f"the decider could not be asked ({error}); its stock genome plays"}
@@ -1185,10 +1374,93 @@ def armed_treatments(binary: Path, wanted: list[str], scratch: Path, run=None) -
                     + "); its stock genome plays"}
 
 
+def _binary_fingerprint(binary: Path) -> dict | None:
+    """Fast fingerprint for caching verified `live_genome` probes: source path,
+    size, mtime_ns, and head/tail sample of the binary (under 0.1 ms)."""
+    try:
+        st = binary.stat()
+        with binary.open("rb") as handle:
+            head = handle.read(4096)
+            tail = b""
+            if st.st_size > 4096:
+                handle.seek(max(0, st.st_size - 4096))
+                tail = handle.read(4096)
+    except OSError:
+        return None
+    source = str(binary.resolve())
+    prov = binary.with_name(binary.name + ".provenance.json")
+    if prov.is_file():
+        try:
+            recorded = json.loads(prov.read_text(encoding="utf-8")).get("source")
+            if isinstance(recorded, str) and recorded:
+                source = recorded
+        except (OSError, ValueError):
+            pass
+    sample = hashlib.sha256(head + b"\0" + tail).hexdigest()
+    return {"source": source, "size": st.st_size, "mtime_ns": st.st_mtime_ns, "sample": sample}
+
+
+def _genome_probe_key(binary: Path, wanted: list[str], *,
+                      lane_directory: Path | None = None,
+                      environ=None, policy_path: Path | None = None) -> str | None:
+    fingerprint = _binary_fingerprint(binary)
+    if fingerprint is None:
+        return None
+    files = lane_force.lane_files(LANE_FORCE_DIR if lane_directory is None else lane_directory)
+    off = lane_force.switched_off(environ, play.read_policy_value(lane_force.SWITCH, policy_path))
+    lanes = [(lane, lane_force.read(lane, path.parent)) for lane, path in sorted(files.items())]
+    payload = {
+        "v": 1,
+        "binary": fingerprint,
+        "wanted": list(wanted),
+        "lane_off": off,
+        "lanes": lanes,
+    }
+    return hashlib.sha256(json.dumps(payload, sort_keys=True).encode("utf-8")).hexdigest()
+
+
+def _read_genome_cache(cache_path: Path, key: str) -> dict | None:
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    entry = data.get(key)
+    if not isinstance(entry, dict):
+        return None
+    if not (isinstance(entry.get("with"), list) and isinstance(entry.get("forced"), list)
+            and isinstance(entry.get("lane_forced"), dict)):
+        return None
+    return entry
+
+
+def _write_genome_cache(cache_path: Path, key: str, entry: dict) -> None:
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            data = {}
+    except (OSError, ValueError):
+        data = {}
+    data[key] = entry
+    # Keep only the most recent few bundle/list keys.
+    if len(data) > 8:
+        for stale in list(data)[:-8]:
+            del data[stale]
+    try:
+        cache_path.parent.mkdir(parents=True, exist_ok=True)
+        cache_path.write_text(json.dumps(data, indent=2, sort_keys=True), encoding="utf-8")
+    except OSError:
+        pass
+
+
 def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> dict:
     """What the CIVVIS seats are armed with, decided once per run, said in the
     log and kept in the run directory (`GENOME_RECORD`); `args.treatments` is
     then the `--with` list for every seat's worker and the mod's keys."""
+    cached: dict | None = None
+    cache_path = run_dir.parent / GENOME_PROBE_CACHE
+    cache_key: str | None = None
     if getattr(args, "genome", "live") == "stock":
         record = {"genome": "stock", "source": "--genome stock", "listed": 0, "hotseat": [],
                   "with": [], "forced": [], "dropped": [], "note": ""}
@@ -1199,8 +1471,17 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         if extra:
             wanted = wanted + extra
             source = f"{source} + deploy/hotseat-force-on.txt ({len(extra)})"
-        record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
-                  **armed_treatments(binary, wanted, run_dir)}
+        cache_key = _genome_probe_key(binary, wanted)
+        if cache_key is not None:
+            cached = _read_genome_cache(cache_path, cache_key)
+        if cached is not None:
+            record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
+                      "with": list(cached["with"]), "forced": list(cached["forced"]),
+                      "dropped": list(cached.get("dropped") or []),
+                      "note": str(cached.get("note") or "")}
+        else:
+            record = {"genome": "live", "source": source, "listed": len(wanted), "hotseat": extra,
+                      **armed_treatments(binary, wanted, run_dir)}
     if record["genome"] == "stock":
         log("decider genome: stock (--genome stock): the deployment genome with no live genes "
             "and no live mod arms")
@@ -1208,9 +1489,10 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         log(f"decider genome: no live genes ({source}): the deployment genome, with the live "
             "mod arms this install lists")
     else:
+        hit = " (cached)" if cached is not None else ""
         log(f"decider genome: the live ladder's, from {source}: {len(record['with'])} of "
             f"{record['listed']} listed genes armed, {len(record['forced'])} of them beyond this "
-            f"decider's deployment genome; and the live mod arms")
+            f"decider's deployment genome{hit}; and the live mod arms")
     if record["dropped"]:
         log(f"⚠ this decider cannot play {len(record['dropped'])} listed gene(s), so they are off: "
             + ", ".join(record["dropped"][:12]) + (" ..." if len(record["dropped"]) > 12 else ""))
@@ -1218,11 +1500,35 @@ def live_genome(args: argparse.Namespace, binary: Path, run_dir: Path, log) -> d
         log(f"⚠ {record['note']}")
     # On top of every seat's list, the genes of the seat's own lane (a
     # `moonshot` seat's `science.txt`); the stock genome plays none.
-    record["lane_forced"] = ({} if record["genome"] == "stock"
-                             else lane_genome(binary, record["with"], log))
+    if record["genome"] == "stock":
+        record["lane_forced"] = {}
+    elif cached is not None:
+        record["lane_forced"] = {str(k): list(v) for k, v in cached["lane_forced"].items()}
+        for line in cached.get("lane_logs") or []:
+            log(line)
+    else:
+        lane_logs: list[str] = []
+
+        def record_lane_log(line: str) -> None:
+            lane_logs.append(line)
+            log(line)
+
+        record["lane_forced"] = lane_genome(binary, record["with"], record_lane_log)
+        if cache_key is not None and not record["note"]:
+            _write_genome_cache(cache_path, cache_key, {
+                "with": record["with"],
+                "forced": record["forced"],
+                "dropped": record["dropped"],
+                "note": record["note"],
+                "lane_forced": record["lane_forced"],
+                "lane_logs": lane_logs,
+            })
     args.treatments = record["with"]
     args.lane_treatments = record["lane_forced"]
     args.genome_record = {key: record[key] for key in GENOME_RECORD_KEYS}
+    # The decider these seats play, for `hotseat_config` to ask which mod-key
+    # genes its deployment genome ships (`shipped_mod_genes`).
+    args.decider_binary = binary
     (run_dir / GENOME_RECORD).write_text(json.dumps(record, indent=2))
     return record
 
@@ -1283,7 +1589,9 @@ def kept_genome(args: argparse.Namespace, run_dir: Path) -> None:
 
 
 def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
-                  treatments: list[str] | None = None, poll_s: float | None = None) -> list[str]:
+                  treatments: list[str] | None = None, poll_s: float | None = None,
+                  *, wake_stdin: bool = False, prewarm: bool = False,
+                  explain: bool = True) -> list[str]:
     """One jack seat's decision worker: the live seat's brain, pinned binary,
     with the live genes it is armed with (`--with`, as the ladder's
     `civ6_play.civvis_brain_command` passes them).
@@ -1305,6 +1613,12 @@ def brain_command(seat_dir: Path, orders_db: Path, binary: Path, victory: str,
     # `--fast-turns`: the worker reads its journal every `FAST_POLL_S`.
     if poll_s:
         command += ["--poll-seconds", f"{poll_s:g}"]
+    if wake_stdin:
+        command.append("--wake-stdin")
+    if prewarm:
+        command.append("--prewarm")
+    if not explain:
+        command.append("--no-explain")
     return command
 
 
@@ -1351,9 +1665,10 @@ def stop_stale_worker(seat_dir: Path, *, grace_s: float = 5.0) -> int | None:
 
 def worker_session() -> dict:
     """A worker outside the terminal's Ctrl-C: its own session on POSIX, its
-    own process group on Windows (where `start_new_session` is ignored)."""
+    own process group (with no console flash) on Windows."""
     if os.name == "nt":
-        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+        flags = subprocess.CREATE_NEW_PROCESS_GROUP | getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        return {"creationflags": flags}
     return {"start_new_session": True}
 
 
@@ -1380,13 +1695,17 @@ class Brains:
 
     def __init__(self, run_dir: Path, tag: str, seats: list[int], orders_db: Path,
                  binary: Path, victory: str, log: Log, treatments: list[str] | None = None,
-                 poll_s: float | None = None):
+                 poll_s: float | None = None, *, wake_stdin: bool = False,
+                 prewarm: bool = False, explain: bool = True):
         self.run_dir, self.tag, self.seats = run_dir, tag, seats
         self.orders_db, self.binary, self.victory, self.log = orders_db, binary, victory, log
         self.treatments = list(treatments or [])
         # Lane -> the genes a seat playing that lane adds (`lane_genome`).
         self.lane_treatments: dict[str, list[str]] = {}
         self.poll_s = poll_s
+        self.wake_stdin = wake_stdin
+        self.prewarm = prewarm
+        self.explain = explain
         self.procs: dict[int, subprocess.Popen] = {}
         self.restarts: dict[int, int] = {seat: 0 for seat in seats}
         self.retry_at: dict[int, float] = {}
@@ -1408,26 +1727,39 @@ class Brains:
         if stopped:
             self.log(f"seat {seat}: stopped a decision worker left running (pid {stopped})")
         out = (seat_dir / "brain.log").open("a", buffering=1)
+        stdin_pipe = subprocess.PIPE if self.wake_stdin else subprocess.DEVNULL
         self.procs[seat] = subprocess.Popen(
             brain_command(seat_dir, self.orders_db, self.binary, self.lane(seat),
                           seat_treatments(self.treatments, self.lane_treatments, self.lane(seat)),
-                          self.poll_s),
-            cwd=str(HERE.parent), stdout=out, stderr=subprocess.STDOUT, text=True,
-            **worker_session())
+                          self.poll_s, wake_stdin=self.wake_stdin, prewarm=self.prewarm,
+                          explain=self.explain),
+            cwd=str(HERE.parent), stdin=stdin_pipe, stdout=out,
+            stderr=subprocess.STDOUT, text=True, **worker_session())
         out.close()
         (seat_dir / "brain.pid").write_text(f"{self.procs[seat].pid}\n")
 
+    def wake(self, seat: int) -> None:
+        """Immediately wake `seat`'s worker when a new board is relayed."""
+        proc = self.procs.get(seat)
+        if proc is None or proc.poll() is not None or proc.stdin is None:
+            return
+        try:
+            proc.stdin.write("\n")
+            proc.stdin.flush()
+        except OSError:
+            pass
+
     def start_all(self) -> None:
-        # Create the shared database, WAL and all, before three workers race to:
-        # concurrent `PRAGMA journal_mode=WAL` calls fail "database is locked"
-        # (measured: two of three workers died on their first line).
+        # Create the shared database, WAL and all, before workers connect:
+        # concurrent `PRAGMA journal_mode=WAL` calls can fail "database is locked"
+        # when the DB does not exist yet. Once initialized with busy_timeout,
+        # all seat workers can start immediately without a 0.3 s * N sleep.
         import civ6_brain
         civ6_brain.connect(self.orders_db).close()
         for seat in self.seats:
             if seat in self.retired:
                 continue
             self.start(seat)
-            time.sleep(0.3)
         self.log(f"decision workers up for seats {self.seats} "
                  f"(strategy {STRATEGY}, victory {self.victory}, bin {self.binary}, "
                  f"{len(self.treatments)} live genes"
@@ -2124,7 +2456,7 @@ def press_start_again(run_dir: Path, log: Log, waited_s: float) -> bool:
 #: resume is copied here under one constant name and dated as the newest save
 #: (`stage_save`), so the Load Game list, sorted by Last Modified, shows it at
 #: the top, where the screen reader finds it without scrolling or filters.
-HOTSEAT_SAVES = play.AUTOSAVE_DIR.parent.parent / "Hotseat"
+HOTSEAT_SAVES = env.saves_dir() / "Hotseat"
 RESUME_STEM = "civvis-hotseat-resume"
 
 
@@ -2158,7 +2490,7 @@ TABLE = "table.json"
 #: person's games passes `--players 2 --map-size MAPSIZE_DUEL` before every
 #: command, `--resume` too, so a flag here is not always a person's choice.
 SAVE_OWN = ("players", "map", "map_size", "speed", "difficulty", "leader", "victories_off",
-            "agent_cheat_level", "firaxis_cheat_level", "rival_mods")
+            "agent_cheat_level", "firaxis_cheat_level", "rival_mods", "free_for_all")
 #: What the first run chose for the game: brought back unless asked again.
 CHOICES = ("name", "agents", "civvis_seats", "firaxis_seats", "auto_human", "victory", "max_turns",
            "save_every", "no_cover", "keep_handover", "cover_sound", "no_cover_timer",
@@ -2207,6 +2539,7 @@ def settings_from_config(config: dict) -> dict:
         "leader": config.get("Leader") or None,
         "victories_off": list(config.get("VictoriesOff") or []),
         "rival_mods": list(config.get("RivalMods") or []),
+        "free_for_all": bool(config.get("HotseatFreeForAll")),
         "name": config.get("HotseatPersonName") or None,
         "agents": [agents[seat] for seat in sorted(agents, key=int)] or None,
         "victory": config.get("VictoryLane"),
@@ -2684,23 +3017,39 @@ def set_up_game(run_dir: Path, args: argparse.Namespace, log: Log) -> bool:
 # ------------------------------------------------------------- the turn loop
 
 class Journal:
-    """New complete lines of one events.jsonl."""
+    """New complete lines of one events.jsonl (skips idle open and 100 KB `state` parses)."""
 
-    def __init__(self, path: Path):
+    def __init__(self, path: Path, *, skip_state: bool = True):
         self.path, self.offset, self.partial = path, 0, ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
+        self.skip_state = skip_state
 
     def read(self) -> list[dict]:
         try:
-            with self.path.open("r", errors="replace") as handle:
-                handle.seek(self.offset)
-                chunk = handle.read()
-                self.offset = handle.tell()
+            size = self.path.stat().st_size
         except OSError:
             return []
+        if size < self.offset:
+            self.offset, self.partial = 0, ""
+            self._decoder.reset()
+        if size == self.offset:
+            return []
+        try:
+            with self.path.open("rb") as handle:
+                handle.seek(self.offset)
+                raw = handle.read()
+                self.offset += len(raw)
+        except OSError:
+            return []
+        chunk = self._decoder.decode(raw, final=False)
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
         out = []
-        for line in lines:
+        for raw_line in lines:
+            line = raw_line.rstrip("\r")
+            if self.skip_state and ('"kind":"state"' in line or '"kind": "state"' in line
+                                    or '"kind":"tiles"' in line or '"kind": "tiles"' in line):
+                continue
             try:
                 event = json.loads(line)
             except ValueError:
@@ -2859,6 +3208,8 @@ def quit_civ(run_dir: Path, log: Log, timeout_s: float = QUIT_SECONDS) -> bool:
 
 def notify(title: str, message: str) -> None:
     """A macOS notification: on screen, touching no window."""
+    if sys.platform != "darwin":
+        return
     script = (f"display notification {json.dumps(message)} "
               f"with title {json.dumps(title)} sound name \"Glass\"")
     try:
@@ -2980,7 +3331,8 @@ class Monitor:
         self.names = {seat: seat_name(i, getattr(args, "agents", None) and agent)
                       for i, (seat, agent) in enumerate(seat_agents(args, seats).items(), 1)}
         self.unattended = bool(getattr(args, "civvis_seats", None))
-        watched = list(seats) if self.unattended else agent_seats(len(seats) + 1, args.auto_human)
+        watched = (list(seats) if self.unattended
+                   else list(seats) + ([HUMAN_SEAT] if args.auto_human and HUMAN_SEAT not in seats else []))
         # The game's ending, for an unattended table: each CIVVIS seat's own
         # `seat` event (civ, leader, team, the host's victory table), the
         # victory event, and which of our seats were eliminated.
@@ -3004,6 +3356,7 @@ class Monitor:
         self.active_human = False
         self.active_since = time.monotonic()
         self.last_event = time.monotonic()
+        self.last_progress = time.monotonic()
         self.turn = -1
         self.started = False
         self.stats: dict[int, dict] = {seat: {"turns": 0, "orders_applied": 0, "found": 0,
@@ -3069,14 +3422,71 @@ class Monitor:
             return f"{person} (you, seat 0)" if person else "you (Player 1)"
         return f"{self.names.get(player, f'seat {player}')} (seat {player})"
 
+    #: Diagnostic-only event kinds that should not reset the stall clock.
+    _DIAGNOSTIC_KINDS = frozenset({
+        "seat_quiet", "seat_stuck", "seat_between", "frame_rate",
+        "controller_wake", "stand_in_stuck", "cover_flush",
+        # The AI reports a stall about 30 s after the local turn ends.
+        # A second activation for Congress can still be waiting on NEXT TURN.
+        "ai_phase_stall", "ai_phase_stall_flush",
+    })
+
+    def note_progress(self) -> None:
+        now = time.monotonic()
+        self.last_event = now
+        self.last_progress = now
+
+    def feed_base(self, event: dict) -> None:
+        now = time.monotonic()
+        self.last_event = now
+        if event.get("kind") not in self._DIAGNOSTIC_KINDS:
+            self.last_progress = now
+        self.on_base(event)
+
+    def feed_seat(self, seat: int, event: dict) -> None:
+        now = time.monotonic()
+        self.last_event = now
+        if event.get("kind") not in self._DIAGNOSTIC_KINDS:
+            self.last_progress = now
+        self.on_seat(seat, event)
+
+    def reset_for_lobby(self) -> None:
+        """Reset per-game runtime state when the player reloads a save or starts
+        a new Hot Seat game without quitting Civ VI."""
+        now = time.monotonic()
+        self.active = None
+        self.active_human = False
+        self.active_since = now
+        self.last_event = now
+        self.last_progress = now
+        self.turn = -1
+        self.started = False
+        self.notified_turn = -1
+        self.seat_info.clear()
+        self.defeated.clear()
+        self.result = None
+        self.victories = None
+        self.setup_fault = None
+        self.seat_stalls = 0
+        self.stall_noted_at = None
+        self.cover_up = False
+        self.cover_since = now
+        self.cover_yields = 0
+        self.round_seats.clear()
+        self.seats_checked = False
+        self.unseated.clear()
+        self.foreign_said.clear()
+        self.handicap_heard.clear()
+        for seat in self.stats:
+            self.stats[seat] = {"turns": 0, "orders_applied": 0, "found": 0,
+                                "last": {}, "errors": 0}
+
     def poll(self) -> None:
         for event in self.base.read():
-            self.last_event = time.monotonic()
-            self.on_base(event)
+            self.feed_base(event)
         for seat, journal in self.seat_journals.items():
             for event in journal.read():
-                self.last_event = time.monotonic()
-                self.on_seat(seat, event)
+                self.feed_seat(seat, event)
 
     def say(self, message: str) -> None:
         if not self.quiet:
@@ -3480,6 +3890,18 @@ class Monitor:
                                      "size", "speed", "victory_types", "players")}
             self.read_back_victories(seat, event)
             self.read_back_rival_mods(seat, event)
+            if getattr(self.args, "free_for_all", False):
+                teams = event.get("free_for_all_teams")
+                self.seat_info[seat].update(free_for_all=event.get("free_for_all"), teams=teams)
+                if (event.get("free_for_all") is not True or not isinstance(teams, list)
+                        or len(teams) != self.args.players
+                        or not all(type(t) is int and t >= 0 for t in teams)
+                        or len(set(teams)) != len(teams)):
+                    if self.setup_fault is None:
+                        self.setup_fault = "free-for-all requires independent CIVVIS seats and distinct game teams"
+                        self.log(f"⚠ {self.name(seat)}: {self.setup_fault}")
+                else:
+                    self.say(f"{self.name(seat)}: free-for-all verified, native teams {teams}")
         if kind == "hotseat_seat":
             self.say(f"seat {seat} is {event.get('shown')!r} "
                      f"(asked {event.get('name')!r}, applied {event.get('applied')})")
@@ -3563,7 +3985,7 @@ class Monitor:
 
     def stalled(self, seconds: float) -> bool:
         return (self.active is not None and not self.active_human
-                and time.monotonic() - self.last_event > seconds)
+                and time.monotonic() - self.last_progress > seconds)
 
     #: The longest a cover is believed up with a seat stalled under it. The
     #: mod's cover stands aside after 90 s of a quiet seat (and says so, flush
@@ -3679,6 +4101,7 @@ def table_record(monitor: Monitor, args: argparse.Namespace, seats: list[int],
         # The Firaxis AI seats' AI mods: asked for, and what the game said.
         "rival_mods": sorted(getattr(args, "rival_mods", None) or []),
         "rival_mods_active": monitor.rival_mods_active,
+        "free_for_all": bool(getattr(args, "free_for_all", False)),
         "setup_fault": monitor.setup_fault,
         "seat_stalls": monitor.seat_stalls,
         # What the CIVVIS seats played: the live ladder's genes or the stock
@@ -4085,25 +4508,135 @@ Civ VI and your game alone.
 #: Prince), and the game modes, which persist from the last game set up on the
 #: install (see `civ6_play.GAME_MODES`). Every other setting has one default
 #: for both (2026-12-08, every SetupParameters row with a `SupportsSinglePlayer`
-#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game sets this table on the setup page
-#: before it confirms and puts every row at its Difficulty
-#: (mod/CivvisFrontLobby.lua `Table`). The opponents are the other half of a
-#: single-player game: there each is a Deity AI, so each CIVVIS row plays with
-#: the bonuses Civ VI gives its own AI at its row's Difficulty
-#: (`QUICK_AI_BONUSES`, CivvisHotseatHandicap.lua "row"; docs/CIV6_HOTSEAT_HANDICAP.md).
-#: `--quick-game` names it; a game the player sets up by hand is theirs.
+#: or `SupportsHotSeat` of 0, the expansions' and DLCs' included). A quick game
+#: sets this table on the setup page before it confirms and puts every row at
+#: its Difficulty (mod/CivvisFrontLobby.lua `Table`; at Settler, Chieftain, or
+#: Warlord, CIVVIS Human rows are clamped to Prince so Civ VI's
+#: `PLAYER_IS_LOW_DIFFICULTY_HUMAN` modifiers never grant CIVVIS combat or XP
+#: bonuses). CIVVIS seats play fairly with no AI cheats or difficulty bonuses
+#: by default (`docs/CIV6_HOTSEAT_HANDICAP.md`; explicit `--agent-cheat-level`
+#: still opts in). `--quick-game` names it; a game the player sets up by hand
+#: is theirs.
 QUICK_TABLE = {"Map": "Continents.lua", "MapSize": "MAPSIZE_SMALL", "StartPosition": 2,
                "GameSpeed": "GAMESPEED_ONLINE", "Difficulty": "DIFFICULTY_DEITY",
                "ModesOff": True}
+#: Difficulties below Prince where Civ VI gives Human slots combat and XP
+#: bonuses (`Base/Assets/Gameplay/Data/Leaders.xml:1468-1481, 5950-5955`).
+LOW_HUMAN_BONUS_DIFFICULTIES = frozenset({
+    "DIFFICULTY_SETTLER", "DIFFICULTY_CHIEFTAIN", "DIFFICULTY_WARLORD",
+})
 #: The game modes a quick game switches off: every one the ladder clears.
 QUICK_MODES = tuple(play.GAME_MODES)
-#: Each CIVVIS row's AI bonus level in a quick game: its row's own Difficulty
-#: (`modinstall.ROW_LEVEL`, which the installer drops when the quick game
-#: itself cannot be installed).
+#: Row-level AI bonus sentinel (`modinstall.ROW_LEVEL`), retained for explicit
+#: handicap tooling and tests; quick games do not attach AI cheats by default.
 QUICK_AI_BONUSES = modinstall.ROW_LEVEL
+#: Civ VI's standard map sizes (`Base/Assets/Configuration/Data/MapSizes.xml`)
+#: and each size's `DefaultPlayers`.
+MAP_SIZE_PLAYERS = {
+    "MAPSIZE_DUEL": 2,
+    "MAPSIZE_TINY": 4,
+    "MAPSIZE_SMALL": 6,
+    "MAPSIZE_STANDARD": 8,
+    "MAPSIZE_LARGE": 10,
+    "MAPSIZE_HUGE": 12,
+}
+#: Maximum total major players in Civ VI multiplayer/Hot Seat staging room
+#: (`Base/Assets/UI/FrontEnd/Multiplayer/StagingRoom.lua:127`, `MAX_EVER_PLAYERS`).
+MAX_QUICK_PLAYERS = 12
 #: The table as the player reads it (the CIVVIS window's `QUICK_NOTE` too).
 QUICK_TABLE_WORDS = ("6 players on a Small Continents map at Online speed, every row at "
                      "Deity, no game modes")
+
+
+def parse_quick_seat_difficulties(raw) -> tuple[dict[str, str] | None, str | None]:
+    """Parse `--quick-seat-difficulties` (`SEAT=DIFFICULTY_*,...`, 0-indexed seats)."""
+    if isinstance(raw, dict):
+        items = list(raw.items())
+    else:
+        text = str(raw).strip()
+        if not text:
+            return None, "--quick-seat-difficulties: expected SEAT=DIFFICULTY_*, comma separated"
+        items = []
+        for entry in text.split(","):
+            part = entry.strip()
+            if not part:
+                continue
+            sep = "=" if "=" in part else ":" if ":" in part else ""
+            if not sep:
+                return None, f"--quick-seat-difficulties: {part!r} must be SEAT=DIFFICULTY_*"
+            k, v = part.split(sep, 1)
+            items.append((k.strip(), v.strip()))
+    if not items:
+        return None, "--quick-seat-difficulties: expected at least one SEAT=DIFFICULTY_* entry"
+    parsed: dict[str, str] = {}
+    valid = set(play.LADDER)
+    for k, v in items:
+        try:
+            seat = int(k)
+        except (TypeError, ValueError):
+            return None, f"--quick-seat-difficulties: seat {k!r} must be 0..{MAX_QUICK_PLAYERS - 1}"
+        if isinstance(k, bool) or not (0 <= seat < MAX_QUICK_PLAYERS):
+            return None, f"--quick-seat-difficulties: seat {seat} must be 0..{MAX_QUICK_PLAYERS - 1}"
+        diff = str(v).strip().upper()
+        if diff not in valid:
+            return None, f"--quick-seat-difficulties: {v!r} is not one of {', '.join(play.LADDER)}"
+        parsed[str(seat)] = diff
+    return parsed, None
+
+
+def quick_table_for(args: argparse.Namespace) -> dict:
+    """The quick game's table: `QUICK_TABLE` with any `--quick-*` overrides."""
+    table = dict(QUICK_TABLE)
+    if getattr(args, "quick_map", None):
+        table["Map"] = args.quick_map
+    if getattr(args, "quick_map_size", None):
+        table["MapSize"] = args.quick_map_size
+    if getattr(args, "quick_speed", None):
+        table["GameSpeed"] = args.quick_speed
+    if getattr(args, "quick_difficulty", None):
+        table["Difficulty"] = args.quick_difficulty
+    if getattr(args, "quick_players", None):
+        table["Players"] = int(args.quick_players)
+    seat_diffs = getattr(args, "quick_seat_difficulties", None)
+    if seat_diffs:
+        if isinstance(seat_diffs, str):
+            parsed, err = parse_quick_seat_difficulties(seat_diffs)
+            if err is None and parsed:
+                seat_diffs = parsed
+        if isinstance(seat_diffs, dict) and seat_diffs:
+            table["SeatDifficulties"] = {str(k): str(v) for k, v in seat_diffs.items()}
+    leader = getattr(args, "quick_leader", None)
+    if leader and str(leader).lower() != play.RANDOM_LEADER:
+        table["Leader"] = str(leader)
+    return table
+
+
+def quick_table_words(table: dict) -> str:
+    """A quick-game table as one readable phrase (`QUICK_TABLE_WORDS` for `QUICK_TABLE`)."""
+    size = table.get("MapSize") or QUICK_TABLE["MapSize"]
+    players = table.get("Players") or MAP_SIZE_PLAYERS.get(size, 6)
+    size_word = size.removeprefix("MAPSIZE_").title()
+    map_raw = Path(str(table.get("Map") or QUICK_TABLE["Map"])).stem
+    map_word = {
+        "Continents_Islands": "Continents and Islands",
+        "InlandSea": "Inland Sea",
+        "Archipelago_XP2": "Archipelago",
+    }.get(map_raw, map_raw.replace("_XP2", "").replace("_", " "))
+    map_desc = (map_word if map_word.lower().startswith(size_word.lower() + " ")
+                else f"{size_word} {map_word}")
+    speed = (table.get("GameSpeed") or QUICK_TABLE["GameSpeed"]).removeprefix("GAMESPEED_").title()
+    base_diff = table.get("Difficulty") or QUICK_TABLE["Difficulty"]
+    diff = base_diff.removeprefix("DIFFICULTY_").title()
+    seat_diffs = table.get("SeatDifficulties") or {}
+    if any(v != base_diff for v in seat_diffs.values()):
+        diff_phrase = f"mixed difficulties (base {diff})"
+    else:
+        diff_phrase = f"every row at {diff}"
+    words = (f"{players} players on a {map_desc} map at {speed} speed, "
+             f"{diff_phrase}, no game modes")
+    if table.get("Leader"):
+        words += f", leader {table['Leader']}"
+    return words
 #: The same with `--quick-game` installed (`modinstall.front_scripts`): the game
 #: also sets our single-player table, confirms it and starts.
 QUICK_STEPS = """\
@@ -4111,7 +4644,7 @@ CIVVIS is installed. Now:
   1. {start}
   2. Nothing else. Civ VI opens its Hot Seat setup page, sets it to our
      single-player game ({table}), confirms it, seats the rows named CIVVIS
-     (up to {most}, each with the bonuses Civ VI gives its own AI at Deity)
+     (up to {most}, playing fairly with no AI cheats or difficulty bonuses)
      and starts the game by itself.
 If it stops on the setup page or in the staging room, press Confirm Settings
 or Start Game yourself: whatever CIVVIS could not press is left to you.
@@ -4119,6 +4652,20 @@ CIVVIS plays its seats from the first turn. Keep this window open while you
 play: Ctrl-C here (or `tools/civ6_hotseat.py --stop`) stops CIVVIS and leaves
 Civ VI and your game alone.
 """
+
+
+def requested_player_mods(args: argparse.Namespace) -> list[str]:
+    """The player companion mods requested for `--manual-lobby`
+    (`--standard-mods`, `--bbs`, `--player-mods`), validated and in order."""
+    names: list[str] = []
+    if getattr(args, "standard_mods", False):
+        names.extend(player_mods.STANDARD_UI_NAMES)
+    if getattr(args, "bbs", False):
+        names.append(player_mods.BBS_NAME)
+    raw = getattr(args, "player_mods", None)
+    if raw:
+        names.extend(player_mods.parse_names(raw))
+    return player_mods.parse_names(names)
 
 
 def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path) -> dict:
@@ -4162,13 +4709,34 @@ def manual_lobby_config(args: argparse.Namespace, run_dir: Path, orders_db: Path
             # (`modinstall.front_scripts`: all three scripts, or the plain
             # front lobby).
             config["FrontLobbyQuick"] = True
-            # Our single-player table (`QUICK_TABLE`), and the CIVVIS rows'
-            # AI bonuses at their rows' Difficulty: a row the player gave to
-            # Civ VI's own AI gets that AI's own, so it is not listed.
-            config["FrontLobbyTable"] = {**QUICK_TABLE, "Modes": list(QUICK_MODES)}
-            config["HotseatAgentCheatLevels"] = {
-                str(seat): QUICK_AI_BONUSES for seat in (seats or MANUAL_SEATS)}
-            config["HotseatAgentCheatNewGame"] = True
+            # Our single-player table (`QUICK_TABLE`), with any `--quick-*`
+            # overrides from the initial screen. CIVVIS seats play fairly with
+            # no AI cheats by default (only an explicit `--agent-cheat-level`,
+            # already populated by `hotseat_config` above, attaches bonuses).
+            table_cfg = quick_table_for(args)
+            config["FrontLobbyTable"] = {**table_cfg, "Modes": list(QUICK_MODES)}
+            # Duel (2) and Tiny (4) tables have fewer rows than `MANUAL_SEATS`
+            # unless `--quick-players` overrides the player count; ask the staging
+            # room to seat only the rows that exist on this table so Start Game is
+            # not declined for absent seats.
+            table_players = (table_cfg.get("Players")
+                             or MAP_SIZE_PLAYERS.get(table_cfg["MapSize"], len(MANUAL_SEATS) + 1))
+            requested = seats or list(MANUAL_SEATS)
+            fitted = [seat for seat in requested if seat < table_players]
+            if fitted and fitted != requested:
+                config["FrontLobbySeats"] = fitted
+            if config.get("HotseatAgentCheatLevels"):
+                active_seats = {str(seat) for seat in (fitted or requested)}
+                kept = {k: v for k, v in config["HotseatAgentCheatLevels"].items()
+                        if k in active_seats}
+                if kept:
+                    config["HotseatAgentCheatLevels"] = kept
+                else:
+                    config.pop("HotseatAgentCheatLevels", None)
+                    config.pop("HotseatAgentCheatNewGame", None)
+    wanted_mods = requested_player_mods(args)
+    if wanted_mods:
+        config["PlayerMods"] = wanted_mods
     return config
 
 
@@ -4200,19 +4768,45 @@ class HarnessBeat:
                  clock=time.monotonic):
         self.path, self.run, self.every_s, self.clock = Path(path), run, every_s, clock
         self.last: float | None = None
+        self._conn: sqlite3.Connection | None = None
+        self._schema_ready = False
+
+    def _connect(self) -> sqlite3.Connection:
+        if self._conn is None:
+            conn = sqlite3.connect(str(self.path), timeout=2.0)
+            conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA synchronous=NORMAL")
+            conn.execute("PRAGMA busy_timeout=5000")
+            self._conn = conn
+            self._schema_ready = False
+        if not self._schema_ready:
+            with self._conn:
+                self._conn.execute(self.SCHEMA)
+            self._schema_ready = True
+        return self._conn
+
+    def close(self) -> None:
+        if self._conn is not None:
+            try:
+                self._conn.close()
+            except sqlite3.Error:
+                pass
+            self._conn = None
+            self._schema_ready = False
 
     def beat(self) -> bool:
         now = self.clock()
         if self.last is not None and now - self.last < self.every_s:
             return True
-        self.last = now
         try:
-            with closing(sqlite3.connect(str(self.path), timeout=2.0)) as db, db:
-                db.execute(self.SCHEMA)
+            db = self._connect()
+            with db:
                 db.execute("INSERT OR REPLACE INTO harness (run, beat, pid) VALUES (?, ?, ?)",
                            (self.run, int(time.time()), os.getpid()))
+            self.last = now
             return True
         except sqlite3.Error:
+            self.close()
             return False
 
     def age(self) -> int | None:
@@ -4228,11 +4822,13 @@ class HarnessBeat:
 
     def clear(self) -> None:
         try:
-            with closing(sqlite3.connect(str(self.path), timeout=2.0)) as db, db:
-                db.execute(self.SCHEMA)
+            db = self._connect()
+            with db:
                 db.execute("DELETE FROM harness WHERE run = ?", (self.run,))
         except sqlite3.Error:
             pass
+        finally:
+            self.close()
 
 
 class ModdingLog:
@@ -4245,6 +4841,13 @@ class ModdingLog:
     Players:`, then one `Applying Component - <id> (<action>)` line per mod
     action applied (`CivvisControlAgentUI` is ours), and closed by the next
     `Stage:` line (`Initializing a new game`).
+
+    A block with no closing line is given up after `settle_s` seconds in which
+    the log said nothing more, not `settle_s` after it opened: on a Windows
+    laptop with 4 GB (2026-12-16) our component was applied 34.6 s into the
+    block, after a steady stream of other lines (the longest pause 6.5 s), and
+    a clock started at the opening line told the player to quit a game CIVVIS
+    was in.
     """
 
     LINE = re.compile(r"^\[[\d.]+\]\s?(.*)$")
@@ -4256,7 +4859,11 @@ class ModdingLog:
         self.path = Path(path) if path else env.logs_dir() / "Modding.log"
         self.clock, self.settle_s = clock, settle_s
         self.offset, self.inode = self._stat()
+        # Until the game writes something here (`watch.LogFollower`).
+        self.follower = None if path else watch.LogFollower(self.path)
+        self.opened_wall = time.time()
         self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.block: dict | None = None
 
     def _stat(self) -> tuple[int, int | None]:
@@ -4268,23 +4875,40 @@ class ModdingLog:
 
     def poll(self) -> list[dict]:
         """The games set up since the last poll, each once."""
+        moved = self.follower.moved() if self.follower is not None else None
+        if moved is not None:
+            self.path, self.partial = moved, ""
+            self._decoder.reset()
+            self.offset, self.inode = self._stat()
+            try:
+                if self.path.stat().st_mtime >= self.opened_wall:
+                    self.offset = 0  # this start's log, all of it news
+            except OSError:
+                pass
         size, inode = self._stat()
         if inode != self.inode or size < self.offset:
             # Civ VI starts a fresh log each launch.
             self.offset, self.inode, self.partial = 0, inode, ""
+            self._decoder.reset()
         chunk = ""
         if size > self.offset:
             try:
-                with self.path.open("r", errors="replace") as handle:
+                with self.path.open("rb") as handle:
                     handle.seek(self.offset)
-                    chunk = handle.read()
-                    self.offset = handle.tell()
+                    raw = handle.read()
+                    self.offset += len(raw)
+                chunk = self._decoder.decode(raw, final=False)
             except OSError:
                 chunk = ""
+        if chunk:
+            self.follower = None
         lines = (self.partial + chunk).split("\n")
         self.partial = lines.pop()
+        if chunk and self.block is not None:
+            self.block["at"] = self.clock()  # still being written
         done = []
-        for raw in lines:
+        for raw_line in lines:
+            raw = raw_line.rstrip("\r")
             match = self.LINE.match(raw.strip())
             text = (match.group(1) if match else raw).strip()
             if text == "Stage: Configure Content":
@@ -4389,26 +5013,47 @@ def describe_lobby(lobby: dict, civvis: list[int], stub: bool = False,
             + "; ".join(seats))
 
 
-def quick_table_read_back(lobby: dict) -> list[str]:
-    """What of `QUICK_TABLE` the started game does not hold, from its own
-    record (`hotseat_lobby`): the map, size, start position, speed and every
-    row's Difficulty as the game reports them. [] when the game is the quick
-    game's table. The
-    game modes are not in the record; the setup page's own line says what it
-    switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
+def quick_table_read_back(lobby: dict, table: dict | None = None) -> list[str]:
+    """What of `table` (default `QUICK_TABLE`) the started game does not hold,
+    from its own record (`hotseat_lobby`): the map, size, start position, speed,
+    every row's Difficulty, and row 1's Leader when requested. [] when the game
+    matches. The game modes are not in the record; the setup page's own line
+    says what it switched off (`CIVVIS_FRONT_LOBBY table ...` in Automation.log)."""
+    want = table or QUICK_TABLE
     differs = []
     script = str(lobby.get("map") or "")
-    if not script.endswith(QUICK_TABLE["Map"]):
-        differs.append(f"map {script or '?'} (ours {QUICK_TABLE['Map']})")
+    if not script.endswith(want["Map"]):
+        differs.append(f"map {script or '?'} (ours {want['Map']})")
     for key, field in (("MapSize", "size"), ("StartPosition", "start"), ("GameSpeed", "speed")):
-        if lobby.get(field) != QUICK_TABLE[key]:
-            differs.append(f"{field} {lobby.get(field) or '?'} (ours {QUICK_TABLE[key]})")
+        if lobby.get(field) != want[key]:
+            differs.append(f"{field} {lobby.get(field) or '?'} (ours {want[key]})")
     players = [p for p in lobby.get("players") or [] if isinstance(p, dict)]
-    off = sorted(int(p.get("id", -1)) + 1 for p in players
-                 if p.get("difficulty") != QUICK_TABLE["Difficulty"])
+    wanted_players = want.get("Players")
+    if wanted_players is not None and len(players) != wanted_players:
+        differs.append(f"players {len(players)} (ours {wanted_players})")
+    seat_diffs = want.get("SeatDifficulties") or {}
+    off = []
+    for p in players:
+        pid = int(p.get("id", -1))
+        expected = seat_diffs.get(str(pid)) or seat_diffs.get(pid) or want["Difficulty"]
+        if expected in LOW_HUMAN_BONUS_DIFFICULTIES and pid != HUMAN_SEAT and p.get("slot") == "human":
+            expected = "DIFFICULTY_PRINCE"
+        if p.get("difficulty") != expected:
+            off.append((pid + 1, expected))
+    off.sort()
     if off:
-        differs.append(f"row{'s' if len(off) > 1 else ''} {', '.join(map(str, off))} not at "
-                       f"{QUICK_TABLE['Difficulty']}")
+        if seat_diffs:
+            details = ", ".join(f"row {row} expected {exp}" for row, exp in off)
+            differs.append(f"difficulty mismatch ({details})")
+        else:
+            rows = [row for row, _exp in off]
+            differs.append(f"row{'s' if len(rows) > 1 else ''} {', '.join(map(str, rows))} not at "
+                           f"{want['Difficulty']}")
+    wanted_leader = want.get("Leader")
+    if wanted_leader:
+        person = next((p for p in players if p.get("id") == HUMAN_SEAT), {})
+        if person.get("leader") != wanted_leader:
+            differs.append(f"leader {person.get('leader') or '?'} (ours {wanted_leader})")
     return differs
 
 
@@ -4481,6 +5126,8 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
             config[key] = False
             log(f"the Workshop copy of the mod has no {what}")
     config.pop("FrontLobbyAt", None)
+    if config.pop("PlayerMods", None):
+        log("the Workshop copy of the mod does not manage companion UI/BBS mods")
     workshop.publish(config)
     if modinstall.mod_present():
         try:
@@ -4492,6 +5139,53 @@ def publish_to_workshop(config: dict, copy: Path, log: Log) -> Path:
                 "nothing without its own run, but remove it when you can: "
                 "python3 tools/civ6_control/install.py --uninstall")
     return copy
+
+
+def _reset_session_storage(orders_db: Path, run_dir: Path, tag: str,
+                           seats: list[int], generation: int) -> None:
+    """Clear prior-game orders/ready rows in-place (preserving the orders.sqlite
+    inode Civ VI has ATTACHed) and archive old seat journal rows before the
+    latest `loaded` record so a reloaded save or 2nd game starts cleanly."""
+    try:
+        with closing(sqlite3.connect(str(orders_db), timeout=5.0)) as db, db:
+            db.execute("PRAGMA synchronous=NORMAL")
+            db.execute("DELETE FROM ready")
+            db.execute("DELETE FROM orders WHERE frame < 990")
+    except sqlite3.Error:
+        pass
+    for seat in seats:
+        seat_dir = run_dir / modinstall.hotseat_seat_tag(tag, seat)
+        events_path = seat_dir / "events.jsonl"
+        if not events_path.is_file():
+            continue
+        try:
+            lines = events_path.read_text(encoding="utf-8", errors="replace").splitlines()
+        except OSError:
+            continue
+        if not lines:
+            continue
+        loaded_indices = [
+            idx for idx, line in enumerate(lines)
+            if '"kind":"loaded"' in line or '"kind": "loaded"' in line
+        ]
+        if len(loaded_indices) >= 2:
+            cut = loaded_indices[-1]
+            archive, keep = lines[:cut], lines[cut:]
+        elif len(loaded_indices) == 1 and loaded_indices[0] > 0:
+            cut = loaded_indices[0]
+            archive, keep = lines[:cut], lines[cut:]
+        else:
+            archive, keep = lines, []
+        if archive:
+            try:
+                (seat_dir / f"events.session-{generation}.jsonl").write_text(
+                    "\n".join(archive) + "\n", encoding="utf-8")
+            except OSError:
+                pass
+        try:
+            events_path.write_text(("\n".join(keep) + "\n") if keep else "", encoding="utf-8")
+        except OSError:
+            pass
 
 
 def run_manual(args: argparse.Namespace) -> int:
@@ -4510,9 +5204,8 @@ def run_manual(args: argparse.Namespace) -> int:
     run_dir = RUN_ROOT / args.tag
     orders_db = run_dir / "orders.sqlite"
     # The path as the mod is handed it (`mod_path`): forward slashes on Windows.
-    if "'" in str(orders_db) or "\\" in mod_path(orders_db):
-        print(f"{run_dir} has a quote or a backslash in it, which the game cannot open its "
-              "orders database through: set CIVVIS_HOTSEAT_RUNS to a plain path", file=sys.stderr)
+    if path_error := orders_db_path_error(orders_db):
+        print(path_error, file=sys.stderr)
         return 2
     run_dir.mkdir(parents=True, exist_ok=True)
     (run_dir / "stop.json").unlink(missing_ok=True)
@@ -4526,11 +5219,14 @@ def run_manual(args: argparse.Namespace) -> int:
     beat = HarnessBeat(orders_db, args.tag)
     brains: Brains | None = None
     monitor: Monitor | None = None
-    bridges: list[watch.EventLogBridge] = []
+    bridges: list = []
+    demux: watch.HotseatLogDemux | None = None
+    record_thread: threading.Thread | None = None
     stop_reason = "finished"
     civvis: list[int] = []
     lobby: dict | None = None
-    installed = False
+    session_gen = 0
+    mod_installed = False
     # The Workshop copy reads this run's settings (`publish_to_workshop`).
     published = False
     # When the game began (the HUD's clock as it read the game back) and the
@@ -4552,6 +5248,9 @@ def run_manual(args: argparse.Namespace) -> int:
         if binary is None:
             log("no civvis_orders binary found; pass --orders-bin or build one "
                 "(cargo build --release --locked --bin civvis_orders)")
+            return 4
+        if (blocked := engine_blocked(binary)) is not None:
+            log(blocked)
             return 4
         binary = freeze_binary(binary, run_dir)
         live_genome(args, binary, run_dir, log)
@@ -4576,8 +5275,23 @@ def run_manual(args: argparse.Namespace) -> int:
             target = publish_to_workshop(config, copy, log)
             published = True
         else:
+            wanted_mods = list(config.get("PlayerMods") or [])
+            if wanted_mods:
+                summary = player_mods.status_summary(wanted_mods)
+                if summary["missing"]:
+                    log(f"player mods: fetching {summary['missing']} of {summary['total']} "
+                        "requested mod(s) through Steam (no subscription)...")
+                ready_mods, mod_errors = player_mods.ensure_fetched(
+                    wanted_mods, lock=nullcontext)
+                config["PlayerMods"] = ready_mods
+                if ready_mods:
+                    titles = ", ".join(player_mods.REGISTRY[m].short_title for m in ready_mods)
+                    log(f"player mods: {len(ready_mods)}/{len(wanted_mods)} ready ({titles})")
+                for mod_name, err in mod_errors.items():
+                    log(f"⚠ player mod {player_mods.REGISTRY[mod_name].title} unavailable "
+                        f"(continuing without it): {err}")
             target = modinstall.install(config)
-            installed = True
+            mod_installed = True
             # A Workshop copy gone since an earlier run: leave it no run to name.
             try:
                 workshop.withdraw()
@@ -4600,21 +5314,44 @@ def run_manual(args: argparse.Namespace) -> int:
                 "seated" if front else
                 "front lobby: not installed (this Civ VI's main menu script was not found or "
                 "is not the one CIVVIS knows); the game is set up by hand")
+        table_words = quick_table_words(config.get("FrontLobbyTable") or QUICK_TABLE)
         if config.get("FrontLobbyQuick"):
-            log(f"quick game: Civ VI will set our single-player game ({QUICK_TABLE_WORDS}), "
+            log(f"quick game: Civ VI will set {table_words}, "
                 "confirm it and start the game by itself" if quick else
                 "quick game: not installed (this Civ VI's setup or staging room script was not "
                 "found or is not the one CIVVIS knows); Confirm Settings and Start Game are "
                 "yours")
         steps = QUICK_STEPS if quick else FRONT_STEPS if front else MANUAL_STEPS
         print("\n" + steps.format(start=RESTART_CIV if restart_wanted else START_CIV,
-                                  most=len(MANUAL_SEATS), table=QUICK_TABLE_WORDS), flush=True)
-        bridges = [watch.EventLogBridge(run_dir, tag=args.tag)]
-        for seat in agents:
-            bridges.append(watch.EventLogBridge(
-                run_dir / modinstall.hotseat_seat_tag(args.tag, seat),
-                tag=modinstall.hotseat_seat_tag(args.tag, seat)))
+                                  most=len(MANUAL_SEATS), table=table_words), flush=True)
         monitor = Monitor(run_dir, args.tag, MANUAL_SEATS, args, log)
+        seat_by_tag = {modinstall.hotseat_seat_tag(args.tag, seat): seat for seat in agents}
+
+        def _on_wake(tag: str) -> None:
+            monitor.note_progress()
+            seat = seat_by_tag.get(tag)
+            if seat is not None and brains is not None:
+                wake = getattr(brains, "wake", None)
+                if wake is not None:
+                    wake(seat)
+
+        def _on_event(tag: str, event: dict) -> None:
+            if tag == args.tag:
+                monitor.feed_base(event)
+                if demux is not None:
+                    demux.idle_read_s = 0.10 if monitor.active_human else None
+            else:
+                seat = seat_by_tag.get(tag)
+                if seat is not None and seat in monitor.seat_journals:
+                    monitor.feed_seat(seat, event)
+
+        targets = {args.tag: run_dir,
+                   **{seat_tag: run_dir / seat_tag for seat_tag in seat_by_tag}}
+        demux = watch.HotseatLogDemux(
+            targets, on_wake=_on_wake, on_event=_on_event,
+            on_move=lambda before, now: log(
+                f"Civ VI writes its log in {now.parent}, not in {before.parent}: reading it there"))
+        bridges = [demux]
         installed = modinstall.without_unseated_row_bonuses(config)
         monitor.row_bonus_seats = sorted(
             int(seat) for seat, level in (installed.get("HotseatAgentCheatLevels") or {}).items()
@@ -4633,7 +5370,6 @@ def run_manual(args: argparse.Namespace) -> int:
                 raise Stop("stop requested")  # `--stop` sends no SIGTERM on Windows
             for bridge in bridges:
                 bridge.pump()
-            monitor.poll()
             now = time.monotonic()
             for block in modding.poll():
                 log(f"Civ VI set up a game: {block.get('mode')}, {block.get('humans')} human and "
@@ -4647,11 +5383,23 @@ def run_manual(args: argparse.Namespace) -> int:
             while monitor.lobbies:
                 event = monitor.lobbies.pop(0)
                 if brains is not None:
-                    stop_reason = "another game"
-                    log("Civ VI started another game while CIVVIS was playing this one, so CIVVIS "
-                        "stops here (its orders belong to the first game). To play the new one "
-                        f"with CIVVIS, run `tools/civ6_hotseat.py {SCREEN_FREE_FLAG}` again.")
-                    raise Stop("another game")
+                    if not event.get("hotseat"):
+                        stop_reason = "another game"
+                        log("Civ VI started another game (not Hot Seat) while CIVVIS was "
+                            "playing this one, so CIVVIS stops here. To play a Hot Seat game "
+                            f"with CIVVIS, run `tools/civ6_hotseat.py {SCREEN_FREE_FLAG}` again.")
+                        raise Stop("another game")
+                    session_gen += 1
+                    log(f"Civ VI reloaded or started another Hot Seat game (turn "
+                        f"{event.get('turn', '?')}): resetting CIVVIS workers and continuing.")
+                    brains.stop()
+                    brains = None
+                    if demux is not None:
+                        demux.close()
+                    prev_seats = list(civvis) + ([HUMAN_SEAT] if stub and HUMAN_SEAT not in civvis else [])
+                    _reset_session_storage(orders_db, run_dir, args.tag, prev_seats, session_gen)
+                    monitor.reset_for_lobby()
+                    posted = False
                 lobby, loaded_at = event, None
                 began["started"] = ended_at(event).get("at") or utc()
                 if isinstance(event.get("max_turns"), int) and event["max_turns"] > 0:
@@ -4662,10 +5410,10 @@ def run_manual(args: argparse.Namespace) -> int:
                                    manual_seat_agents(args, civvis)))
                 if quick and config.get("FrontLobbyTable"):
                     # The quick game's table, read back from the game itself.
-                    differs = quick_table_read_back(event)
-                    log(f"quick game: our single-player game, as the game reports it "
-                        f"({QUICK_TABLE_WORDS})" if not differs else
-                        "⚠ quick game: the game is not our single-player game in "
+                    differs = quick_table_read_back(event, config["FrontLobbyTable"])
+                    log(f"quick game: table verified as the game reports it "
+                        f"({table_words})" if not differs else
+                        "⚠ quick game: the game differs from the requested table in "
                         + "; ".join(differs) + " (set up by hand, or the setup page took "
                         "only part of it: Automation.log's CIVVIS_FRONT_LOBBY lines say which)")
                 for problem in problems:
@@ -4673,13 +5421,16 @@ def run_manual(args: argparse.Namespace) -> int:
                 if civvis:
                     monitor.seats = civvis
                     # Each seat plays its own agent's lane, as its install names it.
-                    agents = manual_seat_agents(args, civvis)
-                    lanes = ({seat: AGENT_LANES[agent] for seat, agent in agents.items()}
-                             if agents else args.victory)
+                    seat_agent_map = manual_seat_agents(args, civvis)
+                    lanes = ({seat: AGENT_LANES[agent] for seat, agent in seat_agent_map.items()}
+                             if seat_agent_map else args.victory)
                     brains = Brains(run_dir, args.tag, civvis, orders_db, binary, lanes, log,
                                     treatments=args.treatments)
                     brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})
                     brains.poll_s = poll_seconds(args)
+                    brains.wake_stdin = True
+                    brains.prewarm = True
+                    brains.explain = bool(os.environ.get("CIVVIS_HOTSEAT_EXPLAIN"))
                     brains.start_all()
                     log(f"CIVVIS plays {_rows(civvis)}"
                         + (" and the test stub row 1" if stub else "")
@@ -4698,15 +5449,17 @@ def run_manual(args: argparse.Namespace) -> int:
                 brains.keep_alive()
             if (monitor.result is not None and not posted and lobby is not None and civvis
                     and person_name(args)):
-                # The person's game is decided: on the record now, as `run`
-                # posts it, not when they get round to closing Civ VI (the
-                # Victory screen offers "one more turn").
+                # The person's game is decided: record asynchronously so a slow
+                # push never blocks HarnessBeat if the player clicks "One More Turn".
                 posted = True
                 (run_dir / "summary.json").write_text(json.dumps(
                     {"tag": args.tag, "utc": utc(), "reason": "game over", "manual_lobby": True,
                      "lobby": lobby, **manual_table_record(monitor, args, civvis, lobby, began)},
                     indent=2))
-                record_person_game(run_dir, log)
+                record_thread = threading.Thread(
+                    target=record_person_game, args=(run_dir, log),
+                    name="record-person-game", daemon=True)
+                record_thread.start()
             pids = set(liveness.known) if liveness.alive() else set()
             if pids and not civ_up:
                 civ_up = True
@@ -4715,6 +5468,7 @@ def run_manual(args: argparse.Namespace) -> int:
                     log("Civ VI started again with the CIVVIS mod: set up the Hot Seat game now.")
             elif not pids and civ_up:
                 civ_up = False
+                loaded_at = None
                 if brains is not None:
                     stop_reason = "Civ VI closed"
                     log("Civ VI has closed")
@@ -4728,6 +5482,8 @@ def run_manual(args: argparse.Namespace) -> int:
                 break
             if brains is not None and monitor.stalled(args.stall_seconds):
                 manual_stall_note(monitor, log, now)
+            if demux is not None:
+                demux.idle_read_s = 0.10 if monitor.active_human else None
             relay_for(bridges, read_s=relay_seconds(args))
     except Stop as stop:
         if stop_reason == "finished":
@@ -4746,10 +5502,13 @@ def run_manual(args: argparse.Namespace) -> int:
                 bridge.pump()
             except OSError:
                 pass
+        if demux is not None:
+            demux.close()
+        if record_thread is not None:
+            record_thread.join(timeout=30.0)
         summary = {"tag": args.tag, "utc": utc(), "reason": stop_reason, "manual_lobby": True,
                    "civvis_seats": civvis, "lobby": lobby}
         if monitor is not None:
-            monitor.poll()
             # The seats this game had, not every seat the install could play.
             monitor.stats = {seat: stats for seat, stats in monitor.stats.items()
                              if seat in civvis or (stub and seat == HUMAN_SEAT)}
@@ -4771,11 +5530,11 @@ def run_manual(args: argparse.Namespace) -> int:
                 "people's record" if lobby is not None and civvis else
                 "no Hot Seat game with a CIVVIS seat had started, so there is nothing to resign")
         keep_persons_autosave(run_dir, args.tag, log)
-        if installed and env.game_pids():
+        if mod_installed and env.game_pids():
             log("Civ VI is still running, so the CIVVIS mod stays installed; it does nothing "
                 "without this harness. To remove it after you quit Civ VI: "
                 "python3 tools/civ6_control/install.py --uninstall")
-        elif installed:
+        elif mod_installed:
             try:
                 if modinstall.uninstall():
                     log("removed the CIVVIS mod")
@@ -4898,12 +5657,41 @@ def main(argv: list[str] | None = None) -> int:
                          "install")
     ap.add_argument("--quick-game", action="store_true",
                     help="with --front-lobby: Civ VI also sets our single-player game "
-                         f"({QUICK_TABLE_WORDS}; each CIVVIS row with the bonuses Civ VI gives "
-                         "its own AI at its row's Difficulty), presses Confirm Settings and "
+                         f"({QUICK_TABLE_WORDS}; CIVVIS rows play fairly with no AI cheats or "
+                         "difficulty bonuses), presses Confirm Settings and "
                          "Start Game by itself, so nothing is set up by hand. Each is pressed "
                          "once and only when the button is enabled; what could not be pressed "
                          "is left to you. It rides on copies of this install's own setup page "
                          "and staging room scripts")
+    ap.add_argument("--quick-leader", default=None, metavar="LEADER",
+                    help="with --quick-game: your leader (row 1), e.g. LEADER_TRAJAN, or 'random'")
+    ap.add_argument("--quick-difficulty", default=None, choices=play.LADDER,
+                    help="with --quick-game: every row's Difficulty (default DIFFICULTY_DEITY)")
+    ap.add_argument("--quick-speed", default=None, choices=sorted(SPEED_TURNS),
+                    help="with --quick-game: Game Speed (default GAMESPEED_ONLINE)")
+    ap.add_argument("--quick-map", default=None, metavar="SCRIPT",
+                    help="with --quick-game: Map script, e.g. Continents.lua or Pangaea.lua")
+    ap.add_argument("--quick-map-size", default=None, choices=list(MAP_SIZE_PLAYERS),
+                    help="with --quick-game: Map Size (default MAPSIZE_SMALL)")
+    ap.add_argument("--quick-players", type=int, default=None, metavar="N",
+                    help=f"with --quick-game: total major players (2-{MAX_QUICK_PLAYERS}), "
+                         "overriding the map size's default (e.g. 7 on MAPSIZE_TINY for "
+                         "Crowded 7/4P Pangaea)")
+    ap.add_argument("--quick-seat-difficulties", default=None, metavar="SEAT=DIFF,...",
+                    help="with --quick-game: per-seat Difficulty overrides (0-indexed seats), "
+                         "e.g. 4=DIFFICULTY_DEITY,5=DIFFICULTY_DEITY,6=DIFFICULTY_PRINCE; "
+                         "unlisted seats use --quick-difficulty")
+    ap.add_argument("--standard-mods", action="store_true",
+                    help="with --manual-lobby: ensure the 7 standard Civ VI UI mods are active "
+                         "(Quick Deals, Detailed Map Tacks, Extended Policy Cards, Better Report "
+                         "Screen, Better Trade Screen, Better Builder Charges Tracking, "
+                         "Sukritact's Simple UI Adjustments)")
+    ap.add_argument("--bbs", action="store_true",
+                    help="with --manual-lobby: enable Better Balanced Starts (BBS) for fairer "
+                         "starting locations and balanced maps")
+    ap.add_argument("--player-mods", default=None, metavar="NAME[,NAME...]",
+                    help="with --manual-lobby: comma-separated companion mods from "
+                         f"player_mods.py ({', '.join(player_mods.REGISTRY)})")
     ap.add_argument("--front-seats", default=None, metavar="ROWS",
                     help="with --front-lobby: the rows CIVVIS takes, as seat numbers 1-5 "
                          "(the second row is 1), comma separated; the rows left out stay Civ "
@@ -4977,6 +5765,9 @@ def main(argv: list[str] | None = None) -> int:
                          "(the host policy's CIVVIS_VICTORIES_OFF is not read here); each "
                          "is read back from the started game, and an unattended table "
                          "whose game still has one on stops without a result")
+    ap.add_argument("--free-for-all", action="store_true",
+                    help="let CIVVIS seats compete as independent rivals, including wars, "
+                         "espionage, religious pressure and peace decisions. A save keeps its format.")
     ap.add_argument("--rival-mods", default="", metavar="NAME[,...]",
                     help="unattended tables only: the AI mods the Firaxis AI seats play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; tools/civ6_control/"
@@ -5085,6 +5876,11 @@ def main(argv: list[str] | None = None) -> int:
                   file=sys.stderr)
             return 2
         wrong = read_people_flags(args) or read_front_seats(args)
+        if not wrong:
+            try:
+                requested_player_mods(args)
+            except ValueError as error:
+                wrong = str(error)
         if wrong:
             print(wrong, file=sys.stderr)
             return 2
@@ -5107,6 +5903,9 @@ def main(argv: list[str] | None = None) -> int:
                   f"{current.get('tag')}); `--stop` it first", file=sys.stderr)
             return 6
         return run_manual(args)
+    if getattr(args, "standard_mods", False) or getattr(args, "bbs", False) or getattr(args, "player_mods", None):
+        print("--standard-mods, --bbs and --player-mods go with --manual-lobby", file=sys.stderr)
+        return 2
     # `--resume`: the save's game, as the run that played it set it up (a
     # resumed run is a fresh harness: before 2026-11-28 a bare `--resume` of
     # the person's six-player game would have played it as a duel of jack
@@ -5270,6 +6069,7 @@ def run(args: argparse.Namespace) -> int:
         args.agents = [seat_agent_map[k] for k in sorted(seat_agent_map, key=int)] or None
         args.victories_off = list(attach_config.get("VictoriesOff") or [])
         args.rival_mods = list(attach_config.get("RivalMods") or [])
+        args.free_for_all = bool(attach_config.get("HotseatFreeForAll"))
         args.agent_cheat_level = settings_from_config(attach_config)["agent_cheat_level"]
         args.firaxis_cheat_level = settings_from_config(attach_config).get("firaxis_cheat_level")
         # The installed game's own: an install from before these keys had neither.
@@ -5297,6 +6097,9 @@ def run(args: argparse.Namespace) -> int:
     log = Log(run_dir / "hotseat.log")
     orders_db = (Path(attach_config["OrdersDb"]) if attach_config
                  else run_dir / "orders.sqlite")
+    if path_error := orders_db_path_error(orders_db):
+        log(path_error)
+        return 2
     if not gamelock.acquire(args.tag, require_verification_intent=False,
                             honour_operator_halt=False):
         log(f"another run holds Civ VI: {gamelock.foreign_run(args.tag) or gamelock.describe()}")
@@ -5333,6 +6136,9 @@ def run(args: argparse.Namespace) -> int:
                 "(heavy.sh 4 cargo build --release --locked --bin civvis_orders)")
             return 4
         if not args.attach:
+            if (blocked := engine_blocked(binary)) is not None:
+                log(blocked)
+                return 4
             binary = freeze_binary(binary, run_dir)
         elif (run_dir / ORDERS_NAME).is_file():
             binary = run_dir / ORDERS_NAME
@@ -5540,6 +6346,10 @@ def run(args: argparse.Namespace) -> int:
         elif request.get("resign") and not summary.get("person"):
             log("the game was played under no --name, so the resignation is not put on the "
                 "people's record")
+        elif (monitor is not None and monitor.unattended and summary.get("result")
+              and not summary.get("person") and not summary.get("setup_fault")
+              and not args.auto_human):
+            record_hotseat_testing_game(run_dir, log)
         keep_persons_autosave(run_dir, args.tag, log)
         # An unattended table always closes Civ VI: the next table starts clean.
         quit_game = launched and (bool(request.get("quit_game"))

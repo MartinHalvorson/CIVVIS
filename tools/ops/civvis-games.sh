@@ -22,14 +22,16 @@
 # ★ TERMINAL CONTROL. A host whose policy file (~/.civvis-verification-policy)
 # says CIVVIS_CONTROL=terminal runs the ladder loop in its Terminal window and
 # nowhere else by default. A host can provide an executable
-# ~/.config/civvis/terminal-ladder-start to use an existing authorized context.
-# There `on` records the intent `terminal` instead of `running`, starts one
-# explicit ladder session, and loads no service. The loop's own chain accepts
-# `terminal`; the ladder keeper, `ensure`, the windowless relaunch and the
-# spectator league all ask for the exact value `running`, so none of them can
-# start or recover a game, and a window the operator closed stays closed until
-# the next `on`. Asked for on 2026-11-12 after `ensure` reopened a loop 47
-# seconds after the operator had quit Terminal to stop it.
+# ~/.config/civvis/terminal-ladder-start to start the loop in an existing
+# authorized background context without opening a Terminal window — in either
+# terminal or unattended mode. Under terminal control, `on` records the intent
+# `terminal` instead of `running`, starts one explicit ladder session, and loads
+# no service. The loop's own chain accepts `terminal`; the ladder keeper,
+# `ensure`, the windowless relaunch and the spectator league all ask for the
+# exact value `running`, so none of them can start or recover a game, and a
+# stopped session stays stopped until the next `on`. Asked for on 2026-11-12
+# after `ensure` reopened a loop 47 seconds after the operator had quit Terminal
+# to stop it.
 #
 # ⚠⚠ WHY `off` IS MORE THAN `gamelock.py --halt`. The halt marker is honoured at
 # every *boundary* — the watchdog won't start a loop, the interactive host exits,
@@ -60,6 +62,7 @@ WRAPPER=${CIVVIS_LADDER_WRAPPER:-$HOME/civvis-verification-launch.command}
 TERMINAL_STARTER=${CIVVIS_TERMINAL_STARTER:-$HOME/.config/civvis/terminal-ladder-start}
 UID_N=$(id -u)
 LADDER_JOB=com.civvis.ladder-watchdog
+LEDGER_PUBLISH_JOB=com.civvis.ledger-publish
 SPECTATOR_JOB=com.civvis.spectator
 INTENTFILE=${CIVVIS_OPERATOR_INTENT_FILE:-${CIVVIS_INTENTFILE:-$HOME/.civvis-operator-intent}}
 POLICY=${CIVVIS_VERIFICATION_POLICY:-$HOME/.civvis-verification-policy}
@@ -344,7 +347,7 @@ intent_report() {
 relaunch_ladder() {
   if [[ -n $(pids_for 'civvis-interactive-hos[t]\.sh') ]]; then
     say "  ladder: an interactive host is already up"
-  elif intent_is_terminal && terminal_starter_configured; then
+  elif terminal_starter_configured; then
     if [[ ! -f "$TERMINAL_STARTER" || ! -x "$TERMINAL_STARTER" ]]; then
       say "  ladder: configured terminal starter is not executable: $TERMINAL_STARTER"
       return 1
@@ -356,6 +359,20 @@ relaunch_ladder() {
     # opens the document without activating Terminal.
     open -g -a Terminal "$(launcher)" && say "  ladder: asked Terminal to start the loop via ${$(launcher):t}"
   fi
+}
+
+# Every game waits at a locked screen and only a person can open it. The games
+# were turned on at 2026-12-17 19:22Z with the screen locked and played nothing
+# for 42 hours, because nothing here said so.
+locked_report() {
+  ioreg -n Root -d1 2>/dev/null | grep -q 'CGSSessionScreenIsLocked"=Yes' || return 0
+  say "  ⛔ SCREEN LOCKED: no game starts until somebody unlocks this Mac"
+}
+
+# What the games compare (docs/LIVE_SCREEN.md), or loudly that they do not.
+screen_report() {
+  python3 "$REPO/tools/live_screen.py" check 2>/dev/null | sed 's/^/  live screen: /'
+  return 0
 }
 
 terminal_starter_configured() {
@@ -425,9 +442,15 @@ on)
     say "  services:"
     ensure_job "$LADDER_JOB"
     ensure_job "$SPECTATOR_JOB"
-    relaunch_ladder
+    if terminal_starter_configured; then
+      relaunch_ladder || exit $?
+    else
+      relaunch_ladder
+    fi
     say "  spectator: KeepAlive brings it back within ~60s"
   fi
+  screen_report
+  locked_report
   say ""
   say "watch it:  tail -f ~/Library/Logs/civvis-ladder.log"
   say "retire one game: civvis-games retire"
@@ -537,12 +560,22 @@ status)
   else
     say "switch:    ON — no operator halt"
   fi
+  screen_report
+  locked_report
   # A host fault holds the ladder whatever the switch says (civ6_control/host_health.py).
   if host_fault=$(python3 "$REPO/tools/civ6_control/host_health.py" --show 2>/dev/null); then
     say "host:      NEEDS AN OPERATOR — ${host_fault}"
   fi
   say "services:  ${LADDER_JOB}: $(job_state $LADDER_JOB)"
+  say "           ${LEDGER_PUBLISH_JOB}: $(job_state $LEDGER_PUBLISH_JOB)"
   say "           ${SPECTATOR_JOB}: $(job_state $SPECTATOR_JOB)"
+  pending_tags=$(python3 "$REPO/tools/civ6_ladder.py" pending --all-lanes 2>/dev/null || true)
+  if [[ -n "$pending_tags" ]]; then
+    pending_count=$(print -r -- "$pending_tags" | wc -l | tr -d ' ')
+    say "ledger:    ${pending_count} unpublished run(s) pending catch-up"
+  else
+    say "ledger:    all logged runs published"
+  fi
   if [[ -x "$WRAPPER" ]]; then
     say "entry:     ${WRAPPER/#$HOME/~} -> $(readlink "$WRAPPER" 2>/dev/null || print -r -- '(a file of its own)')"
   else

@@ -61,6 +61,7 @@ struct PricedShot {
     action: Action,
     target: Pos,
     kills: usize,
+    wall_siege: bool,
     damage: i32,
     /// The board after the shot, for the reply on the shooter's tile.
     after: Game,
@@ -119,45 +120,90 @@ impl AdvancedAi {
         })
     }
 
-    /// The best shot on offer: most kills, then most damage, then the lowest
-    /// tile so the choice does not turn on enumeration order.
+    /// The best shot on offer: most kills, then siege engines pressing our
+    /// walled cities, then most damage, then the lowest tile so the choice
+    /// does not turn on enumeration order.
     fn best_free_shot(g: &Game, pid: usize, shots: Vec<Action>) -> Option<PricedShot> {
-        shots
+        let mut best: Option<PricedShot> = None;
+        let walled_cities: Vec<Pos> = g
+            .player_city_ids(pid)
             .into_iter()
-            .filter_map(|action| {
-                let Action::Ranged { target, .. } = action else {
-                    return None;
-                };
-                let before: Vec<(u32, i32)> = Self::at_war_units_at(g, pid, target)
-                    .map(|other| (other, g.units[&other].hp))
-                    .collect();
-                let mut after = g.speculative_clone();
-                after.apply(pid, &action).ok()?;
-                let mut kills = 0;
-                let mut damage = 0;
-                for (other, hp) in before {
-                    match after.units.get(&other) {
-                        Some(unit) => damage += (hp - unit.hp).max(0),
-                        None => {
-                            kills += 1;
-                            damage += hp;
-                        }
+            .filter_map(|cid| {
+                let city = &g.cities[&cid];
+                (city.wall_hp > 0).then_some(city.pos)
+            })
+            .collect();
+        for action in shots {
+            let Action::Ranged { target, .. } = action else {
+                continue;
+            };
+            let mut before_stack = [(0u32, 0i32); 8];
+            let mut before_len = 0usize;
+            let mut before_overflow: Vec<(u32, i32)> = Vec::new();
+            let mut wall_siege = false;
+            for other in Self::at_war_units_at(g, pid, target) {
+                let unit = &g.units[&other];
+                if g.rules.units[unit.kind].siege
+                    && walled_cities.iter().any(|&pos| g.wdist(pos, unit.pos) <= 3)
+                {
+                    wall_siege = true;
+                }
+                let entry = (other, unit.hp);
+                if before_overflow.is_empty() && before_len < before_stack.len() {
+                    before_stack[before_len] = entry;
+                    before_len += 1;
+                } else {
+                    if before_overflow.is_empty() {
+                        before_overflow.extend_from_slice(&before_stack[..before_len]);
+                    }
+                    before_overflow.push(entry);
+                }
+            }
+            let mut after = g.speculative_clone();
+            if after.apply(pid, &action).is_err() {
+                continue;
+            }
+            let mut kills = 0;
+            let mut damage = 0;
+            let before_slice: &[(u32, i32)] = if !before_overflow.is_empty() {
+                before_overflow.as_slice()
+            } else {
+                &before_stack[..before_len]
+            };
+            for &(other, hp) in before_slice {
+                match after.units.get(&other) {
+                    Some(unit) => damage += (hp - unit.hp).max(0),
+                    None => {
+                        kills += 1;
+                        damage += hp;
                     }
                 }
-                (damage > 0).then_some(PricedShot {
-                    action,
-                    target,
-                    kills,
-                    damage,
-                    after,
-                })
-            })
-            .max_by(|left, right| {
-                left.kills
-                    .cmp(&right.kills)
-                    .then_with(|| left.damage.cmp(&right.damage))
-                    .then_with(|| right.target.cmp(&left.target))
-            })
+            }
+            if damage <= 0 {
+                continue;
+            }
+            let candidate = PricedShot {
+                action,
+                target,
+                kills,
+                wall_siege,
+                damage,
+                after,
+            };
+            let better = best.as_ref().is_none_or(|cur| {
+                candidate
+                    .kills
+                    .cmp(&cur.kills)
+                    .then_with(|| candidate.wall_siege.cmp(&cur.wall_siege))
+                    .then_with(|| candidate.damage.cmp(&cur.damage))
+                    .then_with(|| cur.target.cmp(&candidate.target))
+                    .is_gt()
+            });
+            if better {
+                best = Some(candidate);
+            }
+        }
+        best
     }
 
     /// `free-shot-is-taken`, before one ladder pass of `uid`. `None` with the
@@ -180,6 +226,7 @@ impl AdvancedAi {
             || spec.domain.as_deref() == Some("air")
             || unit.attacks_left <= 0
             || unit.moves_left <= 0.0
+            || g.war_mask_cached(pid) == Some(0)
         {
             return None;
         }
@@ -189,10 +236,82 @@ impl AdvancedAi {
         if shots.is_empty() {
             return None;
         }
+        // A wounded, rested shooter (`hp < FREE_SHOT_RESTING_HP && rested`)
+        // only passes `free_shot_verdict` when its best shot kills; checking
+        // the shot first avoids cloning `self` and rehearsing the full ladder
+        // when no shot can kill.
+        let mut precomputed_shot: Option<PricedShot> = None;
+        if hp < FREE_SHOT_RESTING_HP && rested {
+            let shot = Self::best_free_shot(g, pid, shots)?;
+            if shot.kills == 0 {
+                return None;
+            }
+            precomputed_shot = Some(shot);
+            // Re-collect is unnecessary because we hold `precomputed_shot`.
+            // A ranged unit's tactical rehearsal never settles, so omit the
+            // settlement atlases from the clone.
+            let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+            let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+            let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
+            let mut rehearsal = self.clone();
+            self.settlement_atlas = saved_settlement_atlas;
+            self.settlement_prefilter = saved_settlement_prefilter;
+            self.narrows_atlas = saved_narrows_atlas;
+            rehearsal.free_shot_is_taken = false;
+            let mut board = g.speculative_clone();
+            let intent =
+                rehearsal.plan_general_unit_turn(&mut board, pid, uid, plan, decline_settlers);
+            let strikes = intent.actions.iter().any(|action| {
+                matches!(
+                    action,
+                    Action::Attack { unit, .. }
+                        | Action::Ranged { unit, .. }
+                        | Action::PriorityTarget { unit, .. }
+                        if *unit == uid
+                )
+            });
+            if strikes {
+                return None;
+            }
+            let holds = board.units.get(&uid).is_some_and(|unit| unit.pos == stood);
+            let shot = precomputed_shot.take()?;
+            let survives = self.finisher_survives_reach(&shot.after, pid, uid);
+            let bound = siege
+                || intent.step == OrderStep::CivilianCapture
+                || self.base.recovering_units.contains(&uid)
+                || self.builder_guard_reserved(uid)
+                || self.guard_is_bound_to_any_settler(uid);
+            if !free_shot_verdict(Standing {
+                kills: shot.kills > 0,
+                survives,
+                holds,
+                hp,
+                rested,
+                bound,
+                damage: shot.damage,
+            }) {
+                return None;
+            }
+            g.apply(pid, &shot.action).ok()?;
+            self.force_groups_dirty = true;
+            self.ordering(OrderStep::TacticalAttack);
+            think!(self.journal(), Military, Detail,
+                   "Free shot: {kind} {uid} at {:?} fires on {:?} for {} ({})",
+                   stood, shot.target, shot.damage,
+                   if shot.kills > 0 { "a kill" } else if holds { "it would have held here" } else { "before its walk" };
+                   "free-shot-is-taken: the ladder would have left this shot unfired");
+            return Some(true);
+        }
         // The ladder's own turn for this unit, with the gene off so the
         // rehearsal does not ask this question again. A clone's journal is
         // silent (`reasoning::Journal::clone`).
+        let saved_settlement_atlas = std::mem::take(&mut self.settlement_atlas);
+        let saved_settlement_prefilter = std::mem::take(&mut self.settlement_prefilter);
+        let saved_narrows_atlas = std::mem::take(&mut self.narrows_atlas);
         let mut rehearsal = self.clone();
+        self.settlement_atlas = saved_settlement_atlas;
+        self.settlement_prefilter = saved_settlement_prefilter;
+        self.narrows_atlas = saved_narrows_atlas;
         rehearsal.free_shot_is_taken = false;
         let mut board = g.speculative_clone();
         let intent = rehearsal.plan_general_unit_turn(&mut board, pid, uid, plan, decline_settlers);
@@ -209,7 +328,7 @@ impl AdvancedAi {
             return None;
         }
         let holds = board.units.get(&uid).is_some_and(|unit| unit.pos == stood);
-        let shot = Self::best_free_shot(g, pid, shots)?;
+        let shot = precomputed_shot.or_else(|| Self::best_free_shot(g, pid, shots))?;
         let survives = self.finisher_survives_reach(&shot.after, pid, uid);
         let bound = siege
             || intent.step == OrderStep::CivilianCapture
