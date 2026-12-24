@@ -2420,6 +2420,85 @@ def live_standings_block() -> str:
 
 
 @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+class ALostCapitalWearsItsCrossInTheMasthead(unittest.TestCase):
+    """Operator, 2026-12-23: "we should use the X notation in the player hud for
+    when players lose their capital", the final standings' red cross."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.app = (ASSETS / "app.js").read_text(encoding="utf-8")
+        cls.standings = (ASSETS / "app_standings.js").read_text(encoding="utf-8")
+        cls.page = (REPO / "web" / "index.html").read_text(encoding="utf-8")
+
+    def rule(self, selector: str) -> str:
+        self.assertEqual(self.page.count(selector), 1, selector)
+        body = self.page[self.page.index(selector) + len(selector):]
+        return body[:body.index("}")]
+
+    @unittest.skipUnless(NODE, "no node on this host; CI runners have one")
+    def test_the_count_of_a_civilization_without_its_capital_wears_it(self):
+        index = self.app[self.app.index("function capitalIndex() {"):]
+        index = index[:index.index("\n}\n") + 3]
+        shared = self.standings[self.standings.index("function lostItsCapital("):]
+        shared = shared[:shared.index("\n}\n") + 3]
+        cell = self.app[self.app.index('        if (kind === "cities") {'):]
+        cell = cell[:cell.index('        if (kind === "p10_happiness")')]
+        script = r"""
+const escapeAttr = text => String(text), ribbonStat = String, kind = "cities", isLeader = false;
+let hudOpenCityList = null, state = null;
+__INDEX__
+__SHARED__
+const draw = (p, capitals, value = 3, label = `Cities controlled: ${value}`) => { __CELL__ };
+const check = (ok, note) => { if (!ok) throw new Error(note); };
+const city = (owner, original_owner, is_capital = true) => ({owner, original_owner, is_capital});
+const civ = (id, name) => ({id, civ:name});
+// Rome took Egypt's capital, Egypt holds Nubia's, and China has founded none.
+state = {cities:[city(0, 0), city(0, 1), city(1, 2), city(1, 1, false)]};
+let capitals = capitalIndex();
+for (const [id, name] of [[1, "Egypt"], [2, "Nubia"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(html.includes('<b>3</b><span class="lost-capital-marker" aria-hidden="true">✕</span></button>'), `${name} wears the cross after its count`);
+  check(!html.includes("hud-city-caret"), `${name}'s cross has the caret's place`);
+  check(html.includes("· ✕ Lost its capital ·") && html.includes("; lost its capital;"), `${name}'s cell says so in words`);
+  check(html.includes('data-hud-action="cities"') && html.includes("List the cities of"), `${name}'s count still opens its cities`);
+}
+for (const [id, name] of [[0, "Rome"], [3, "China"]]) {
+  const html = draw(civ(id, name), capitals);
+  check(!html.includes("lost-capital-marker") && !/lost its capital/i.test(html), `${name} lost none`);
+  check(html.includes('<span class="hud-city-caret" aria-hidden="true">▸</span></button>'), `${name} keeps the caret`);
+}
+// Retaken, the cross goes.
+state.cities[1].owner = 1;
+check(!draw(civ(1, "Egypt"), capitalIndex()).includes("lost-capital-marker"), "a capital retaken");
+console.log("masthead cross checks passed");
+""".replace("__INDEX__", index).replace("__SHARED__", shared).replace("__CELL__", cell)
+        done = subprocess.run([NODE, "-e", script], capture_output=True, text=True, timeout=60)
+        self.assertEqual(done.returncode, 0, done.stderr.strip())
+        self.assertIn("masthead cross checks passed", done.stdout)
+
+    def test_it_is_the_final_standings_cross(self):
+        masthead = self.rule("  #playerhud .lost-capital-marker {")
+        table = self.rule("  .final-stat .lost-capital-marker {")
+        for shared in ("color: #ff5148;", "font-weight: 900;"):
+            self.assertIn(shared, masthead)
+            self.assertIn(shared, table)
+        # One rule says who lost a capital, and one line explains the mark at
+        # the head of both columns.
+        self.assertIn("lostItsCapital({founded, seat}, player.id)", self.standings)
+        self.assertIn("lostItsCapital(capitals, p.id)", self.app)
+        self.assertEqual(self.standings.count("✕ means it lost its capital."), 1)
+
+    def test_the_count_keeps_its_line(self):
+        # Out of flow, with a spring at the left as wide as the extra room at
+        # the right: one digit stands where the other rows' do.
+        self.assertIn("position: absolute; inset-inline-end: 1px;",
+                      self.rule("  #playerhud .lost-capital-marker {"))
+        self.assertIn("padding-inline: 3px 12px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker) {"))
+        self.assertIn("flex: 0 1 9px;",
+                      self.rule("  #playerhud .hud-city-toggle:has(.lost-capital-marker)::before {"))
+
+
 class ALiveGameShowsItsStandings(unittest.TestCase):
     """Operator, 2026-12-11: "please show player hud and victory tracker by
     default in testing mode". The window beside a live game on the M4 Max

@@ -7,6 +7,7 @@ import datetime as dt
 import io
 import json
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -882,6 +883,26 @@ class TheCheckAlwaysReportsAVerdict(unittest.TestCase):
         for path in skips:
             with self.subTest(skips=path):
                 self.assertIsNone(pattern.search(path))
+
+    def test_the_site_s_own_records_are_not_measured(self):
+        """`tools/ci_scope.py` lists the records under `data/` that only the
+        site reads, and `tools/test_ci_scope_site.py` fails when a Rust source
+        names one. The step leaves out those and no others."""
+        sys.path.insert(0, str(REPO / "tools"))
+        import ci_scope  # noqa: PLC0415
+
+        left_out = re.compile(re.search(r"site='(?P<p>[^']+)'", self.scope).group("p"))
+        self.assertIn('grep -vE "$site"', self.scope)
+        tracked = subprocess.run(["git", "ls-files", "data"], cwd=REPO, check=True, capture_output=True, text=True).stdout.split()
+        self.assertGreater(len(tracked), 50)
+        invented = [prefix + "new.json" for prefix in ci_scope.SITE_DATA] + [prefix + "deep/new.json" for prefix in ci_scope.SITE_DATA] + [
+            "data/research.json", "data/research/new.txt", "data/new.json", "data/void_games.json", "data/tournaments.json.txt",
+            "docs/data/research/new.json", "src/data/tournaments.json", *ci_scope.SITE_DATA_FILES]
+        for path in tracked + [path for path in invented if path.startswith("data/")]:
+            with self.subTest(path=path):
+                self.assertEqual(bool(left_out.search(path)), ci_scope.is_fast_path(path))
+        for path in ("docs/data/research/new.json", "src/data/tournaments.json"):
+            self.assertIsNone(left_out.search(path))
 
     def test_an_empty_diff_takes_the_no_op_path(self):
         """The empty claim commit that opens every task pull request. `grep`

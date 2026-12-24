@@ -1295,62 +1295,6 @@ function claimPulse(c) {
   if (at >= 0) anim.claims.splice(at, 1);   // restart it, never double it
   anim.claims.push(c);
 }
-// How long a detonation owns the frame. Everything else on this board is a
-// tenth of a second; a device is allowed three, because the map is supposed to
-// stop and look at it.
-const BLAST_MS = 3000;
-// The delivery ahead of it. The ledger names the launch platform and where it
-// fired from, so the picture can show the arc instead of a city detonating
-// out of nowhere. Flight rides the same record: its t0 is the *arrival*, so
-// every blast painter stays oblivious to the missile phase. 824ms is the
-// original 1400ms delivery sped up by 70%: a strike should arrive like a
-// strike, and the blast is the part worth three seconds, not the commute.
-const MISSILE_FLIGHT_MS = 824;
-// Start a detonation for every strike that appeared between these two frames.
-//
-// Read from the strike ledger rather than from the board, because the board
-// cannot answer the questions the picture needs: a halved city and a ring of
-// fallout do not say which tile was ground zero, how wide the blast was, or
-// whether it was a nuclear or a thermonuclear device.
-//
-// "New" means new *relative to the previous frame*, which is the only rule that
-// gets both cases right. A first-visit test on the id set instead would have
-// treated the first detonation of a game as history and shown nothing, since a
-// game's opening strike is always the one that finds the set empty; and this
-// runs from `animateDiff`, which does nothing without a previous frame, so a
-// reloaded tab adopts the whole ledger silently rather than re-enacting a
-// nuclear war it missed.
-function detonate(prev, next) {
-  const strikes = Array.isArray(next.nuclear_strikes) ? next.nuclear_strikes : [];
-  if (!strikes.length) return;
-  const before = new Set();
-  if (Array.isArray(prev.nuclear_strikes)) for (const s of prev.nuclear_strikes) before.add(s.id);
-  for (const strike of strikes) {
-    if (before.has(strike.id)) continue;
-    // The engine keeps a bounded tail of strikes, so a state that jumps several
-    // turns can introduce an id that is already history.
-    if ((next.turn - strike.turn) > 2) { seenBlasts.add(strike.id); continue; }
-    if (seenBlasts.has(strike.id)) continue;
-    seenBlasts.add(strike.id);
-    const flight = SHOW_ROCKET_ANIMATIONS && !REDUCED_MOTION_QUERY.matches &&
-      Array.isArray(strike.launched_from) ? MISSILE_FLIGHT_MS : 0;
-    anim.blasts.push({
-      pos: strike.target,
-      from: flight ? strike.launched_from : null,
-      platform: strike.platform || "city",
-      flight,
-      t0: performance.now() + flight,
-      dur: BLAST_MS,
-      thermo: !!strike.thermonuclear,
-      radius: Math.max(1, strike.blast_radius || 1),
-      attacker: strike.attacker,
-      kicked: false,
-      seeded: false,
-    });
-  }
-  // Two devices at once is a fine thing to render; twenty is a slideshow.
-  if (anim.blasts.length > 4) anim.blasts.splice(0, anim.blasts.length - 4);
-}
 // Authoritative route walked into `to`, indexed once per snapshot trails array.
 function ledgerRouteBetween(st, unitId, from, to) {
   const trails = st && st.unit_move_trails;
@@ -10579,10 +10523,6 @@ function drawFeatureEffects(t, x, y) {
     cx.beginPath(); cx.arc(x, y, 10, -.7, 4.5); cx.stroke();
     cx.beginPath(); cx.arc(x + 2, y, 5, 2.4, 6.0); cx.stroke();
   }
-  if (t.fallout_until > (state?.turn || 0)) {
-    cx.fillStyle = "#d8c941"; cx.font = "bold 13px sans-serif";
-    cx.fillText("☢", x, y);
-  }
   if (t.drought) {
     cx.strokeStyle = "#4c2f18aa"; cx.lineWidth = 1.6;
     for (let i = -1; i <= 1; i++) {
@@ -16239,8 +16179,8 @@ function planetGpuMapPaintGround(entries, frame) {
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     drawPlanetStrategicCliffs(entries, visible, spectator);
     drawPlanetStrategicRivers(entries, visible, spectator);
-    drawPlanetFallout(entries, visible, spectator);
   }
+  drawPlanetFallout(entries, visible, spectator);
 }
 
 function planetGpuMapFaceSize(radius) {
@@ -16286,6 +16226,11 @@ function planetGpuMapDirtyCells(map, bake, frame) {
     dirty.add(index);
     for (const neighbour of map.cells[index].nbrs) if (planetGpuMapFoundShows(tile, TMAP.get(neighbour))) dirty.add(map.cellIndex.get(neighbour));
   };
+  // A missile landed, or left, since this was painted: its ground shows, or waits.
+  if (bake.held !== falloutHeld) {
+    for (const tileKey of bake.held || []) if (!falloutHeld.has(tileKey)) touch(tileKey);
+    for (const tileKey of falloutHeld) if (!bake.held?.has(tileKey)) touch(tileKey);
+  }
   // A player's own view lists only the tiles it knows, so the list grows as
   // it explores: a list that is not a patch of the last is matched by position.
   const lined = tilesBefore(bake.tiles, tiles);
@@ -16478,7 +16423,7 @@ function planetGpuMapMarkKeys(frame, prevKeys = null) {
     const disaster = disasters.size ? disasters.get(tileKey) || "" : "";
     if (!own.marked && !camp && !disaster) return null;
     const resource = resourceMarkerVisible(tile);
-    const fallout = tile.fallout_until > turn;
+    const fallout = tile.fallout_until > turn && !falloutHeld.has(tileKey);
     if (!(tile.terrain === "mountain" || planetGpuMapMarkFeature(tile) || tile.hills ||
           tile.improvement ||
           camp || resource || tile.district || tile.wonder || tile.storm || tile.drought ||
@@ -16526,7 +16471,7 @@ function planetGpuMapMarkKeys(frame, prevKeys = null) {
     };
     for (const [k, v] of districtBuildings) if (!sameList(prevBuildings.get(k), v)) markKeyDirty(k);
     for (const k of prevBuildings.keys()) if (!districtBuildings.has(k)) markKeyDirty(k);
-    if (turn !== prevKeys.turn) {
+    if (turn !== prevKeys.turn || prevKeys.held !== falloutHeld) {
       for (const idx of falloutIndices) dirty.add(idx);
     }
     for (const idx of dirty) {
@@ -16542,7 +16487,7 @@ function planetGpuMapMarkKeys(frame, prevKeys = null) {
     const wanted = [];
     for (let i = 0; i < byIndex.length; i++) if (byIndex[i]) wanted.push(byIndex[i]);
     return {wanted, context:{campSet, cityTiles, districtBuildings},
-            tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+            tiles, turn, held:falloutHeld, disasters, byIndex, indexByKey, falloutIndices};
   }
   const byIndex = new Array(tiles.length);
   const indexByKey = new Map();
@@ -16558,7 +16503,7 @@ function planetGpuMapMarkKeys(frame, prevKeys = null) {
     if (item) wanted.push(item);
   }
   return {wanted, context:{campSet, cityTiles, districtBuildings},
-          tiles, turn, disasters, byIndex, indexByKey, falloutIndices};
+          tiles, turn, held:falloutHeld, disasters, byIndex, indexByKey, falloutIndices};
 }
 
 function planetGpuMapPaintMark(marks, item, context, x0, y0) {
@@ -16631,13 +16576,13 @@ function planetGpuMapMarks(gl, map, frame) {
   // Keep sprites while zooming until camera settles; key by requested size so crowded maps don't thrash.
   if (marks && marks.signature === signature && planetGpuMapSettling(map)) slot = marks.asked;
   if (marks && marks.signature === signature && marks.asked === slot &&
-      marks.state === state && marks.visible === frame.visible &&
+      marks.state === state && marks.visible === frame.visible && marks.held === falloutHeld &&
       (!marks.stage || planetGpuMapStageHolds(marks.stage, frame))) return "";
   const started = performance.now();
   // Every mark on the map, worked out once per state.
   let keys = map.markKeys;
   if (!keys || keys.state !== state || keys.visible !== frame.visible ||
-      keys.about !== seenBy) {
+      keys.about !== seenBy || keys.held !== falloutHeld) {
     const prevKeys = keys && keys.about === seenBy ? keys : null;
     keys = map.markKeys = {state, visible:frame.visible, about:seenBy,
                            ...planetGpuMapMarkKeys(frame, prevKeys)};
@@ -16742,7 +16687,7 @@ function planetGpuMapMarks(gl, map, frame) {
     marks.fresh = false;
   }
   marks.state = waits ? null : state;
-  marks.visible = frame.visible;
+  marks.visible = frame.visible; marks.held = falloutHeld;
   PLANET_GPU_MAP_STATS.markPaints += painted;
   const spent = performance.now() - started;
   PLANET_GPU_MAP_STATS.bakeMs += spent;
@@ -23563,11 +23508,11 @@ function drawPlanetStrategicTerrain(cells, visible, spectator) {
 function drawPlanetStrategicMark(t, tileKey, cityTiles, campSet, districtBuildings) {
   if (t.feature === "volcano") {
     drawStrategicMountainIcon(0, 0, true, .78);
-    drawFeatureEffects(t, 0, 0);
+    drawFeatureEffects(t, 0, 0); drawFalloutSign(t, 0, 0);
     return;
   }
   if (t.terrain === "mountain") {
-    drawStrategicMountainIcon(0, 0, false, .78);
+    drawStrategicMountainIcon(0, 0, false, .78); drawFalloutSign(t, 0, 0);
     return;
   }
   const hillSeated = hillSeatsLow(t, tileKey, cityTiles);
@@ -23583,6 +23528,7 @@ function drawPlanetStrategicMark(t, tileKey, cityTiles, campSet, districtBuildin
   const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
   if (t.district) drawDistrict(t, 0, -built, districtBuildings.get(tileKey));
   if (t.wonder) drawWorldWonderMarker(t.wonder, 0, -built);
+  drawFalloutSign(t, 0, 0);
 }
 
 // The GPU globe leaves natural wonders, which span several cells, to Canvas.
@@ -25491,7 +25437,7 @@ function drawPlanetMap() {
   if (scale > PLANET_STRATEGIC_DETAIL_SCALE) {
     if (gpuInk) drawPlanetNaturalWonders(cells, turnVisible, spectator);
     else drawPlanetStrategicTerrain(cells, turnVisible, spectator);
-  }
+  } else if (!gpuInk) drawPlanetFallout(cells, turnVisible, spectator);
 
   const highlighted = new Map();
   if (sel) {
@@ -26200,6 +26146,7 @@ function drawFlatGround(now0) {
     if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
     if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
   }
+  for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
   // geometry and controls alone. Empire goes first because Settler's site
   // marks are meant to sit over terrain, never over another lens.
@@ -26634,417 +26581,10 @@ function drawFlatOverGround(ground, now0) {
 function draw() {
   if (!state) return;
   const started = performance.now();
+  if (anim.blasts.length || falloutHeld.size) settleBlasts(started);
   drawScene();
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
-}
-
-// ------------------------------------------------------- nuclear detonation
-//
-// A command-map detonation shows how far the blast reached.
-//
-// Fallout, the scorched ring and the halved city are the engine's business and
-// outlive this animation; everything here is the three seconds of the event.
-function blastGeometry(b, e) {
-  const [x, y] = worldXY(b.pos);
-  // The radius the engine actually irradiated, in world units, plus a little:
-  // the wave is the edge of the damage, not a decoration sized by eye.
-  const reach = S * SQ3 * (b.radius + 0.5);
-  const ee = 1 - (1 - e) * (1 - e);
-  return { x, y, reach, ee };
-}
-// The explosion itself, shared by both projections. The hatched disk and the
-// wave fronts are the *diagram* of the blast; this is the blast: a fireball
-// that bursts out of ground zero to the edge of the tiles the device actually
-// hit — `reach` is the damage radius, so covering it is reporting, not
-// decoration — then cools from white heart through orange to soot and burns
-// out, leaving the diagram to finish the three seconds. `squashY` is the flat
-// board's dimetric squash (1 on the globe, whose tilt lives in the
-// transform); `seed` keeps simultaneous strikes from roiling in unison.
-function drawBlastFireball(x, y, reach, e, squashY, seed) {
-  if (e >= 0.88) return;
-  // The burst is over in the first fifth — a shockwave is not a slow bloom —
-  // and the front roils unevenly so it reads as fire, not a surveyed circle.
-  const grow = Math.min(1, e / 0.2);
-  const swell = 1 - (1 - grow) * (1 - grow) * (1 - grow);
-  const roil = 1 + 0.05 * Math.sin(e * 21 + seed) + 0.04 * Math.sin(e * 34 + seed * 2.7);
-  const r = reach * (0.12 + 0.85 * swell) * roil;
-  // Cooling walks every colour stop inward while the whole ball fades, so the
-  // centre dims last, the way the heat actually leaves.
-  const cool = Math.max(0, Math.min(1, (e - 0.2) / 0.68));
-  const fade = e < 0.55 ? 1 : Math.max(0, 1 - (e - 0.55) / 0.33);
-  cx.save();
-  // Scale the frame, not the path: a circular gradient clipped by a squashed
-  // ellipse would cut its own rim off at the top and bottom.
-  cx.translate(x, y); cx.scale(1, squashY);
-  const ball = cx.createRadialGradient(0, 0, 0, 0, 0, r);
-  ball.addColorStop(0, `rgba(255,${244 - Math.round(cool * 90)},${214 - Math.round(cool * 150)},${(0.96 * fade).toFixed(3)})`);
-  ball.addColorStop(0.35 + cool * 0.25, `rgba(255,${170 - Math.round(cool * 60)},60,${(0.8 * fade).toFixed(3)})`);
-  ball.addColorStop(0.8, `rgba(${200 - Math.round(cool * 90)},${70 - Math.round(cool * 30)},30,${(0.55 * fade).toFixed(3)})`);
-  ball.addColorStop(1, "rgba(40,20,12,0)");
-  cx.globalAlpha = 1;
-  cx.fillStyle = ball;
-  cx.beginPath(); cx.arc(0, 0, r, 0, 7); cx.fill();
-  cx.restore();
-}
-function drawNuclearBlasts(now) {
-  for (let i = anim.blasts.length - 1; i >= 0; i--) {
-    const b = anim.blasts[i];
-    const e = (now - b.t0) / b.dur;
-    if (e < 0) continue;
-    if (e >= 1) { anim.blasts.splice(i, 1); continue; }
-    const { x, y, reach, ee } = blastGeometry(b, e);
-    // Remember where this landed on the glass. The screen-space bloom has to
-    // sit on the fireball, and reading it off the live transform is exact —
-    // recomputing it from `cam` would silently duplicate draw()'s arithmetic,
-    // shake included.
-    if (cx.getTransform) {
-      const m = cx.getTransform();
-      b.screen = [m.a * x + m.c * y + m.e, m.b * x + m.d * y + m.f];
-      b.screenScale = m.a;
-    }
-    if (!b.kicked) b.kicked = true;
-    cx.save();
-    drawStrategicBlast(b, x, y, reach, e, ee);
-    cx.restore();
-  }
-}
-function drawStrategicBlast(b, x, y, reach, e, ee) {
-  const fade = 1 - e;
-  // The disk the device denied, hatched rather than filled so the terrain and
-  // the borders under it stay readable.
-  cx.globalAlpha = 0.55 * fade + 0.12;
-  cx.strokeStyle = "#ff8b3d";
-  cx.lineWidth = 1.6;
-  cx.beginPath();
-  cx.ellipse(x, y, reach, reach * YS, 0, 0, 7);
-  cx.stroke();
-  cx.save();
-  cx.beginPath(); cx.ellipse(x, y, reach, reach * YS, 0, 0, 7); cx.clip();
-  cx.globalAlpha = 0.34 * fade + 0.1;
-  for (let h = -reach; h <= reach; h += 7) {
-    cx.beginPath();
-    cx.moveTo(x + h - reach, y - reach * YS);
-    cx.lineTo(x + h + reach, y + reach * YS);
-    cx.stroke();
-  }
-  cx.restore();
-  // Two hard wave fronts. A diagram wants edges, not gradients.
-  for (const [delay, alpha] of [[0, 1], [0.12, 0.6]]) {
-    const re = (e - delay) / (0.6 - delay);
-    if (re <= 0 || re >= 1) continue;
-    const rr = reach * (0.1 + (1 - (1 - re) * (1 - re)) * 1.8);
-    cx.globalAlpha = alpha * (1 - re);
-    cx.strokeStyle = "#ffd35e";
-    cx.lineWidth = 3.2 * (1 - re) + 1;
-    cx.beginPath(); cx.ellipse(x, y, rr, rr * YS, 0, 0, 7); cx.stroke();
-  }
-  // The explosion, grown out to the edge of the damage. It replaces the old
-  // ground-zero pip: the fireball's white heart marks the tile, and its rim
-  // says how far the engine actually reached.
-  drawBlastFireball(x, y, reach, e, YS, x * 0.013 + y * 0.007);
-  // The symbol, rising clear of the disk and holding for most of the animation:
-  // on a flat map this is what says "nuclear" rather than "a big battle". It
-  // starts above the city nameplate rather than climbing through it — struck
-  // cities are exactly the tiles that have one.
-  const lift = 52 + ee * 34;
-  cx.globalAlpha = e < 0.75 ? 1 : Math.max(0, (1 - e) / 0.25);
-  cx.font = `bold ${Math.round(18 + reach * 0.2)}px sans-serif`;
-  cx.textAlign = "center";
-  cx.lineWidth = 4;
-  cx.strokeStyle = "#170d05";
-  cx.strokeText("\u2622", x, y - lift);
-  cx.fillStyle = b.thermo ? "#ff7a4a" : "#ffcf5a";
-  cx.fillText("\u2622", x, y - lift);
-  cx.globalAlpha = 1;
-}
-// Screen space, and last of all: a bloom sitting on the fireball and only a few
-// blast radii across. It stops there on purpose. A device used to bleach the
-// whole frame for its opening moments as well, which in a game watched for hours
-// is a flash grenade every time anyone fires one, and a full-frame tint flattens
-// the map instead of making the blast stand out of it.
-function drawNuclearFlash(now) {
-  if (!anim.blasts.length) return;
-  const scale = 0.25;
-  cx.save();
-  cx.setTransform(1, 0, 0, 1, 0, 0);
-  for (const b of anim.blasts) {
-    const e = (now - b.t0) / b.dur;
-    if (e < 0 || e >= 0.62 || !b.screen) continue;
-    const [sx, sy] = b.screen;
-    const strength = (1 - e / 0.62) * (b.thermo ? 1 : 0.82);
-    const reach = b.screenReach != null ? b.screenReach
-      : (b.screenScale || 1) * S * SQ3 * (b.radius + 0.5);
-    const r = Math.max(60, reach * (1.6 + (1 - strength) * 1.2));
-    const glow = cx.createRadialGradient(sx, sy, 0, sx, sy, r);
-    glow.addColorStop(0, `rgba(255,226,168,${(0.5 * strength * scale).toFixed(3)})`);
-    glow.addColorStop(0.45, `rgba(255,152,58,${(0.24 * strength * scale).toFixed(3)})`);
-    glow.addColorStop(1, "rgba(255,120,40,0)");
-    cx.globalAlpha = 1;
-    cx.fillStyle = glow;
-    cx.fillRect(sx - r, sy - r, r * 2, r * 2);
-  }
-  cx.restore();
-  cx.globalAlpha = 1;
-}
-
-// ------------------------------------------------------------------ fallout
-// How contaminated a tile still is, normalized to a fission crater's whole
-// ten-turn life. A fusion crater simply spends its first ten turns saturated.
-// Zero once the recovery turn arrives, which is what lets the ground heal on
-// screen the moment the engine says it has.
-function falloutStrength(t, turn = state?.turn || 0) {
-  const remaining = (t.fallout_until || 0) - turn;
-  if (remaining <= 0) return 0;
-  return Math.min(1, remaining / 10);
-}
-// The ☢ glyph in drawFeatureEffects still marks the tile at every zoom; this
-// is the ground it stands on. Bucketed by strength so the fills stay a
-// handful of calls, and chunked because a canvas fill is superlinear in the
-// subpaths of one path.
-function drawFlatFallout(tiles, now) {
-  const buckets = new Map();
-  for (const t of tiles) {
-    const strength = falloutStrength(t);
-    if (!strength) continue;
-    const bucket = Math.min(3, Math.floor(strength * 3.999));
-    let group = buckets.get(bucket);
-    if (!group) { group = []; buckets.set(bucket, group); }
-    group.push(t);
-  }
-  if (!buckets.size) return;
-  // A slow breath, sampled per frame rather than animated on its own: the
-  // exhibition repaints every turn anyway, and contaminated ground that
-  // shimmers on its own schedule would keep the animation pump awake for
-  // twenty turns.
-  const breathe = 0.92 + 0.08 * Math.sin(now / 640);
-  for (const [bucket, group] of buckets) {
-    const presence = (0.35 + 0.65 * (bucket + 1) / 4) * breathe;
-    for (let start = 0; start < group.length; start += 48) {
-      cx.beginPath();
-      for (let i = start; i < Math.min(group.length, start + 48); i++) {
-        const t = group[i];
-        const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-        appendHexPath(x, y0 - elev(t), S - 0.4);
-      }
-      // Charred base, acid tint, then the same diagonal denial hatch the
-      // blast disk uses, so contaminated ground keeps speaking the blast's
-      // language after the rings are gone. The clip pins the hatch to the
-      // chunk's own hexes.
-      cx.fillStyle = "#1c220a"; cx.globalAlpha = 0.55 * presence; cx.fill();
-      cx.fillStyle = "#b8d838"; cx.globalAlpha = 0.30 * presence; cx.fill();
-      cx.save();
-      cx.clip();
-      cx.strokeStyle = "#d6ef55";
-      cx.globalAlpha = 0.34 * presence;
-      cx.lineWidth = 1.1;
-      const box = group.slice(start, start + 48).reduce((acc, t) => {
-        const [x, y0] = hexXY(t.pos[0], t.pos[1]);
-        const y = y0 - elev(t);
-        return [Math.min(acc[0], x - S), Math.min(acc[1], y - S),
-                Math.max(acc[2], x + S), Math.max(acc[3], y + S)];
-      }, [Infinity, Infinity, -Infinity, -Infinity]);
-      const spanY = box[3] - box[1];
-      for (let h = box[0] - spanY; h <= box[2]; h += 9) {
-        cx.beginPath();
-        cx.moveTo(h, box[1]);
-        cx.lineTo(h + spanY, box[3]);
-        cx.stroke();
-      }
-      cx.restore();
-    }
-  }
-  cx.globalAlpha = 1;
-}
-// The same stain on the globe: one wash per contaminated cell, under every
-// landmark standing on it, faded by the same fog term the other strategic
-// marks use so a remembered crater reads as memory.
-function drawPlanetFallout(cells, visible, spectator) {
-  for (const entry of cells) {
-    const strength = falloutStrength(entry.tile);
-    if (!strength) continue;
-    const presence = planetStrategicAlpha(entry, visible, spectator) *
-      (0.35 + 0.65 * strength);
-    cx.save();
-    planetPath(cx, entry.points);
-    cx.fillStyle = "#1c220a"; cx.globalAlpha = 0.55 * presence; cx.fill();
-    cx.fillStyle = "#b8d838"; cx.globalAlpha = 0.30 * presence; cx.fill();
-    // The same denial hatch as the flat wash, clipped to the cell.
-    cx.clip();
-    const r = planetCellInradius(entry) + 2;
-    const {x, y} = entry.center;
-    cx.strokeStyle = "#d6ef55";
-    cx.globalAlpha = 0.34 * presence;
-    cx.lineWidth = 1;
-    for (let h = -r * 2; h <= r * 2; h += 7) {
-      cx.beginPath();
-      cx.moveTo(x + h - r, y - r);
-      cx.lineTo(x + h + r, y + r);
-      cx.stroke();
-    }
-    cx.restore();
-  }
-}
-
-// ----------------------------------------------------------- missile flight
-// One arc vocabulary for both projections. `squashY` is the flat board's
-// dimetric squash (1 on the globe, whose tilt lives in the transform), and
-// `px` scales the strokes so a delivery over a coin-sized globe is not drawn
-// with the flat board's line weights.
-function drawMissileArc(start, end, progress, thermo, squashY, px) {
-  const bend = thermo ? 1.5 : 1.2;
-  const at = skyLaunchPoint(start, end, progress, bend);
-  const ahead = skyLaunchPoint(start, end, Math.min(1, progress + 0.01), bend);
-  cx.save();
-  cx.lineCap = "round";
-  // The travelled exhaust: a wide soft halo under a hot core, brightest just
-  // behind the warhead. A missile over a busy board has to read at survey
-  // zoom — one thin warm line does not.
-  const steps = Math.max(1, Math.ceil(progress * 22));
-  for (const [halo, width, gain] of [[true, 7, 0.22], [false, 2.4, 0.85]]) {
-    cx.strokeStyle = halo ? "#ff7a35" : thermo ? "#ffb168" : "#ffd35e";
-    let prev = null;
-    for (let step = 0; step <= steps; step++) {
-      const point = skyLaunchPoint(start, end, progress * step / steps, bend);
-      if (prev) {
-        const along = step / steps;
-        cx.globalAlpha = gain * along * along + 0.03;
-        cx.lineWidth = (width * (0.5 + 0.5 * along)) * px;
-        cx.beginPath(); cx.moveTo(prev.x, prev.y); cx.lineTo(point.x, point.y);
-        cx.stroke();
-      }
-      prev = point;
-    }
-  }
-  // The launch announces itself: a ring widening off the platform for the
-  // first beats of the flight.
-  if (progress < 0.3) {
-    cx.globalAlpha = (1 - progress / 0.3) * 0.7;
-    cx.strokeStyle = "#ffd35e";
-    cx.lineWidth = 1.8 * px;
-    const ring = (8 + progress * 52) * px;
-    cx.beginPath();
-    cx.ellipse(start.x, start.y, ring, ring * squashY, 0, 0, 7);
-    cx.stroke();
-  }
-  // The warhead itself: a hot glow around a sliver pointed along the flight.
-  const glow = cx.createRadialGradient(at.x, at.y, 0, at.x, at.y, 11 * px);
-  glow.addColorStop(0, "rgba(255,240,205,0.9)");
-  glow.addColorStop(0.4, "rgba(255,170,80,0.45)");
-  glow.addColorStop(1, "rgba(255,140,50,0)");
-  cx.globalAlpha = 1;
-  cx.fillStyle = glow;
-  cx.beginPath(); cx.arc(at.x, at.y, 11 * px, 0, 7); cx.fill();
-  cx.translate(at.x, at.y);
-  cx.rotate(Math.atan2(ahead.y - at.y, ahead.x - at.x));
-  cx.fillStyle = "#fff3d8";
-  cx.beginPath();
-  cx.moveTo(6.5 * px, 0); cx.lineTo(-4.5 * px, -2.6 * px);
-  cx.lineTo(-2.8 * px, 0); cx.lineTo(-4.5 * px, 2.6 * px);
-  cx.closePath(); cx.fill();
-  cx.restore();
-  cx.globalAlpha = 1;
-}
-// The flat board's delivery pass: every stocked blast whose arrival is still
-// ahead is a missile in the air. The origin is drawn beside the target's
-// nearest copy so an arc never spans the long way around a seam.
-function drawMissileStrikes(now) {
-  for (const b of anim.blasts) {
-    if (!b.from || !b.flight || now >= b.t0) continue;
-    const progress = Math.max(0, 1 - (b.t0 - now) / b.flight);
-    const impact = unitMapPoint(b.pos);
-    const origin = unitMapPoint(b.from, impact.x, impact.y);
-    const [sx, sy] = mapPointToView(origin);
-    const [ex, ey] = mapPointToView(impact);
-    // Hold a screen weight as the camera pulls back: a delivery is exactly
-    // the event a survey zoom is watching for.
-    const px = Math.max(1, Math.min(2.5, 1 / cam.scale));
-    drawMissileArc({x: sx, y: sy}, {x: ex, y: ey}, progress, b.thermo, YS, px);
-  }
-}
-
-// --------------------------------------------------- detonation, globe view
-// The same three seconds on the globe. Everything here draws inside the
-// planet's ground transform so the rings ride the tilt with their tile; the
-// screen-space flash is shared with the flat board and reads `b.screen` the
-// same way. This painter also owns record expiry on planet worlds, where
-// drawNuclearBlasts never runs.
-function drawPlanetBlasts(cells, now, onSheet) {
-  if (!anim.blasts.length) return;
-  const floor = onSheet ?? 0.02;
-  const cellByPos = new Map(cells.map(cell => [key(cell.tile.pos), cell]));
-  for (let i = anim.blasts.length - 1; i >= 0; i--) {
-    const b = anim.blasts[i];
-    const e = (now - b.t0) / b.dur;
-    if (e >= 1) { anim.blasts.splice(i, 1); continue; }
-    const cell = cellByPos.get(key(b.pos));
-    const facing = cell && cell.center.z >= floor;
-    if (e < 0) {
-      // Still in the air. Both ends have to face the camera: an arc with one
-      // foot behind the horizon would cut straight through the planet.
-      const origin = b.from && cellByPos.get(key(b.from));
-      if (!facing || !origin || origin.center.z < floor) continue;
-      const px = Math.max(0.5, Math.min(1.4, planetCellInradius(cell) / 8));
-      drawMissileArc(origin.center, cell.center, 1 - (b.t0 - now) / b.flight,
-                     b.thermo, 1, px);
-      continue;
-    }
-    if (!facing) { b.screen = null; b.screenReach = null; continue; }
-    const reach = 2 * planetCellInradius(cell) * (b.radius + 0.5);
-    if (cx.getTransform) {
-      const m = cx.getTransform();
-      b.screen = [m.a * cell.center.x + m.c * cell.center.y + m.e,
-                  m.b * cell.center.x + m.d * cell.center.y + m.f];
-      b.screenReach = Math.hypot(m.a, m.b) * reach;
-    }
-    if (!b.kicked) b.kicked = true;
-    cx.save();
-    drawPlanetStrategicBlast(b, cell.center.x, cell.center.y, reach, e,
-                             planetCellInradius(cell));
-    cx.restore();
-  }
-}
-function drawPlanetStrategicBlast(b, x, y, reach, e, inradius) {
-  const fade = 1 - e;
-  const ee = 1 - (1 - e) * (1 - e);
-  // The denied disk, hatched like the flat board's so the ground stays
-  // readable under it. Circles, not ellipses: the tilt is the transform's.
-  cx.globalAlpha = 0.5 * fade + 0.12;
-  cx.strokeStyle = "#ff8b3d";
-  cx.lineWidth = 1.4;
-  cx.beginPath(); cx.arc(x, y, reach, 0, 7); cx.stroke();
-  cx.save();
-  cx.beginPath(); cx.arc(x, y, reach, 0, 7); cx.clip();
-  cx.globalAlpha = 0.3 * fade + 0.08;
-  for (let h = -reach; h <= reach; h += 6) {
-    cx.beginPath();
-    cx.moveTo(x + h - reach, y - reach);
-    cx.lineTo(x + h + reach, y + reach);
-    cx.stroke();
-  }
-  cx.restore();
-  for (const [delay, alpha] of [[0, 1], [0.12, 0.6]]) {
-    const re = (e - delay) / (0.6 - delay);
-    if (re <= 0 || re >= 1) continue;
-    const rr = reach * (0.1 + (1 - (1 - re) * (1 - re)) * 1.8);
-    cx.globalAlpha = alpha * (1 - re);
-    cx.strokeStyle = "#ffd35e";
-    cx.lineWidth = 3.2 * (1 - re) + 1;
-    cx.beginPath(); cx.arc(x, y, rr, 0, 7); cx.stroke();
-  }
-  // The explosion; the tilt lives in the transform, so no squash here.
-  drawBlastFireball(x, y, reach, e, 1, x * 0.013 + y * 0.007);
-  // The symbol, sized to the cell rather than the flat board's fixed type.
-  const lift = inradius * (2.2 + ee * 1.4);
-  cx.globalAlpha = e < 0.75 ? 1 : Math.max(0, (1 - e) / 0.25);
-  cx.font = `bold ${Math.round(Math.max(11, inradius * 1.7))}px sans-serif`;
-  cx.textAlign = "center";
-  cx.lineWidth = 3;
-  cx.strokeStyle = "#170d05";
-  cx.strokeText("☢", x, y - lift);
-  cx.fillStyle = b.thermo ? "#ff7a4a" : "#ffcf5a";
-  cx.fillText("☢", x, y - lift);
-  cx.globalAlpha = 1;
 }
 
 // ---------------------------------------------------------------- minimap
@@ -27517,6 +27057,10 @@ function drawPlanetMini() {
   else if (canCacheBg) mx2.drawImage(PLANET_MINI_BG.canvas, 0, 0, projection.width, projection.height);
   mx2.save();
   planetMiniClipPath(projection); mx2.clip();
+  drawMiniFallout(pos => {
+    const cell = PLANET.cells.get(key(pos)), point = cell && planetMiniScreenPoint(cell.center, projection);
+    return point && planetMiniContains(point, projection, 2) ? point : null;
+  }, Math.max(.9, 1.9 / Math.sqrt(PLANET.cells.size) * projection.half / (projection.kind === "globe" ? 1 : AZIMUTHAL_MINI_SQUARE_HALF)));
   drawPlanetMiniViewportFootprint(projection);
   for (const city of state.cities) {
     const cell = PLANET.cells.get(key(city.pos));
@@ -27750,6 +27294,7 @@ function drawMini() {
       mx2.translate(-miniWidth / 2, -miniHeight / 2);
     }
   }
+  drawMiniFallout(pos => miniHexCenter(pos, layout), layout.size * .95);
   if (mobiusMainIsStrip()) mobiusMiniMeridian(layout);
   else drawFlatMiniViewportFootprint(layout);
   for (const c of state.cities) {
@@ -29248,11 +28793,13 @@ function drawPlayerHud() {
         // more rows rather than with a change of view.
         if (kind === "cities") {
           const open = hudOpenCityList === p.id;
+          const lost = lostItsCapital(capitals, p.id); // app_standings.js
           return `<button class="ribbon-stat cities hud-city-toggle${isLeader ? " category-leader" : ""}" data-hud-col="cities" ` +
             `data-hud-action="cities" data-hud-civ="${p.id}" aria-expanded="${open}" ` +
-            `title="${label}${isLeader ? " · Category leader" : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
-            `aria-label="${label}; ${open ? "hide" : "list"} the cities of ${escapeAttr(p.civ)}">` +
-            `<b>${ribbonStat(value)}</b><span class="hud-city-caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>`;
+            `title="${label}${lost ? " · ✕ Lost its capital" : ""}${isLeader ? " · Category leader" : ""} · ${open ? "Hide" : "List"} the cities of ${escapeAttr(p.civ)}" ` +
+            `aria-label="${label}${lost ? "; lost its capital" : ""}; ${open ? "hide" : "list"} the cities of ${escapeAttr(p.civ)}">` +
+            `<b>${ribbonStat(value)}</b>` + (lost ? `<span class="lost-capital-marker" aria-hidden="true">✕</span></button>`
+              : `<span class="hud-city-caret" aria-hidden="true">${open ? "▾" : "▸"}</span></button>`);
         }
         if (kind === "p10_happiness") return p10HappinessCell(p, value, label, isLeader); // app_standings.js
         // The marker is a sibling of the figure, not a child of it: inside

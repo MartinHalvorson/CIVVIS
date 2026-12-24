@@ -302,12 +302,7 @@ impl AdvancedAi {
             return false;
         }
         let turn = g.turn;
-        let kind_taken = |who: usize, kind: &str| {
-            g.players[who]
-                .alliances
-                .values()
-                .any(|alliance| alliance.ends > turn && alliance.kind == kind)
-        };
+        let kind_taken = |who: usize, kind: &str| g.alliance_kind_taken(pid, who, kind);
         let military_taken = |who: usize| kind_taken(who, "military");
         // One alliance ask in flight at a time (the coalition's, say): the
         // live host would hold a second (`hold_deals_beside_an_alliance`),
@@ -368,7 +363,7 @@ impl AdvancedAi {
                 || !g.has_met(pid, id)
                 || g.is_at_war(pid, id)
                 || Some(id) == denied_partner
-                || !other.civics.contains(&crate::name!("civil_service"))
+                || !g.can_ally(pid, id)
                 || g.alliance_with(pid, id).is_some()
                 || (!v2 && military_taken(id))
                 || pending_with(id)
