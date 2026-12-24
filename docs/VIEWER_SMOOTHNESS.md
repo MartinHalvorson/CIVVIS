@@ -4253,3 +4253,27 @@ are fetched after the first turn that could use them; `index.html` does not name
 other, and the turn to its order. Checked live too, in Chromium: the ground read back from the
 graphics card every second or so, on the globe and zoomed in, against one painted afresh, is as
 true with the worker as without. Not measured: a real slow computer.
+
+## The canvas was asked for its scale for every city and bar (2026-12-24)
+
+A city's badge and a unit's health bar have to know how many device pixels a unit of the canvas
+is. `cityBadgeStamp` and `healthFigureLegible` asked it (`getTransform`), once a badge and once a
+bar, on every picture. The answer is always `DPR`: the globe and the minimap set that outright at
+the start of their paint, and all that comes after is a chart's tilt, which changes heights only,
+or a turn. Now they hand it on, and a painter that does not know its scale still asks
+(`canvasScale`).
+
+Counted in Node on a lean page watching a game (turns 60 to 90 before, 60 to 72 after):
+
+| `getTransform` calls | before | after |
+| --- | --- | --- |
+| a turn | 134 | 0 |
+| a picture of the globe turned a little | 58 | 0 |
+
+An ask took 1.6 to 2.3 us in Edge on a Snapdragon laptop with 4 GB, so this is about a tenth of
+a millisecond a picture. What it leaves behind is the larger part: each answer is an object in
+the browser's own heap, 0.9 KB measured with 60,000 of them kept, so about 50 KB a picture.
+
+Not measured: the page's memory with and without it. A bare page asking 40 times a frame was
+cleared up at about 7 MB, so this alone does not explain a tab whose browser heap was seen at
+233 MB.

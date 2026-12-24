@@ -932,7 +932,7 @@ def patch_base_ranges(patch: str) -> List[Tuple[int, int]]:
 #: (`settled_rules_pin`). So a hunk that does nothing but re-pin is left out
 #: of the ranges two pull requests are compared on. Anything else in the file,
 #: and any re-pin that also rewrites an older entry, is compared as before.
-RULES_PIN_FILE = "src/rules/tests.rs"
+RULES_PIN_FILE = "crates/civvis-rules/src/rules/tests.rs"
 RULES_PIN_ASSERTED = "Rules::shipped().source_fingerprint(),"
 RULES_PIN_VALUE = re.compile(r'"fnv1a64:[0-9a-f]{16}"')
 
@@ -5800,7 +5800,8 @@ def exclude_ledger_from_default_fetch(root: Path) -> None:
 PACK_GRACE_SECONDS = 3600
 SYNC_RESERVE_BYTES = 2 * 1024 ** 3
 #: Foreground Git maintenance thresholds. CIVVIS runs git with `gc.auto=0` to
-#: avoid background auto-gc fork crashes on macOS, so packs and loose objects
+#: avoid background auto-gc fork crashes on macOS, and every refresh sets it in
+#: the clone (`switch_off_automatic_maintenance`), so packs and loose objects
 #: accumulate unless compacted explicitly in the foreground under FreshnessLock.
 MAINTAIN_PACK_THRESHOLD = 500
 MAINTAIN_LOOSE_THRESHOLD = 20_000
@@ -5812,6 +5813,33 @@ MAINTAIN_HEADROOM_BYTES = 10 * 1024 ** 3
 #: New packs that make a scheduled refresh rewrite the combined index.
 INDEX_AFTER_NEW_PACKS = 50
 INDEX_LOCK_GRACE_SECONDS = 3600
+
+
+#: What keeps git from compacting a clone by itself, after any fetch or commit.
+NO_AUTOMATIC_MAINTENANCE = (("maintenance.auto", "false"), ("gc.auto", "0"))
+
+
+def switch_off_automatic_maintenance(common: Path) -> List[str]:
+    """Leave compaction to `maintain`, which one process does at a time and
+    only with room for it. Returns the settings this call made.
+
+    Git's own has neither guard, and every worktree shares the clone it works
+    on. On 2026-12-24 one Mac had three `git repack` start within two seconds,
+    each writing its own copy of a 1.5 GB store. The disk was full from 13:43
+    to 14:14 and again at 14:19, and each run that failed left its pack behind.
+    A value somebody already chose for the clone stays.
+    """
+    made: List[str] = []
+    for key, value in NO_AUTOMATIC_MAINTENANCE:
+        config = ("git", "--git-dir", str(common), "config", "--local")
+        try:
+            if run((*config, "--get", key), check=False).stdout.strip():
+                continue
+            run((*config, key, value))
+        except CommandError:
+            continue  # a full disk or another writer: the next refresh asks again
+        made.append(key)
+    return made
 
 
 def index_packs(common: Path) -> Dict[str, Any]:
@@ -6153,6 +6181,7 @@ def refresh_repository(repo: Path, *, wait_seconds: float = 0.0,
     # asking for a new file, and even when the server is unreachable.
     common = common_git_dir(root)
     reclaimed = clean_stale_packs(common)
+    switch_off_automatic_maintenance(common)
     if scheduled and shutil.disk_usage(common).free < SYNC_RESERVE_BYTES:
         return {"fetch_error": "less than 2 GiB free after cleanup; scheduled fetch deferred",
                 "reclaimed_pack_bytes": reclaimed, "attempted_at": utc_now()}

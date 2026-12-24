@@ -50,17 +50,18 @@ class DealTest(unittest.TestCase):
         keys = Counter((d.test.name, d.victories_off, d.second) for d in deals)
         # VICTORY_MIX names Diplomatic off twice: half the games.
         self.assertEqual(set(keys.values()) | {1}, {1, 2})
-        self.assertEqual(sum(keys.values()), 60)
+        self.assertEqual(sum(keys.values()), 84)
 
     def test_the_mix_is_a_quarter_a_half_and_a_quarter(self) -> None:
         mix = Counter(d.victories_off for d in t13.cycle())
-        self.assertEqual(mix[()], 15)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 30)
-        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 15)
+        self.assertEqual(mix[()], 21)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC",)], 42)
+        self.assertEqual(mix[("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS")], 21)
 
     def test_the_test_rotates_every_game_and_each_test_meets_every_second(self) -> None:
         deals = t13.cycle()
-        self.assertEqual([d.test.name for d in deals[:5]], ["stock", "real-strategy", "rhai", "ai-plus", "rhai-5"])
+        self.assertEqual([d.test.name for d in deals[:7]],
+                         ["stock", "real-strategy", "rhai", "ai-plus", "rhai-5", "rhai-fair", "rhai-5-fair"])
         self.assertEqual(len({d.second for d in deals[:3]}), 3, "the #2 rotates game by game")
         pairs = Counter((d.test.name, d.second) for d in deals)
         self.assertEqual(set(pairs.values()), {4})
@@ -85,6 +86,8 @@ class DealTest(unittest.TestCase):
         # few weeks".
         mods = {m for t in t13.TESTS for m in t.mods}
         self.assertTrue({"rhai", "rhai-5"} <= mods)
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table".
+        self.assertTrue({"rhai-fair", "rhai-5-fair"} <= mods)
         self.assertEqual(rival_mods.REGISTRY["rhai-5"].workshop_id, 3840533557)
 
     def test_the_agents_are_the_harness_agents(self) -> None:
@@ -176,7 +179,8 @@ class RecordTest(unittest.TestCase):
         self.assertEqual({test.name: test.label for test in t13.TESTS},
                          {"stock": "Firaxis AI", "real-strategy": "Real Strategy v2.3.1",
                           "rhai": "RHAI v3.2.8", "ai-plus": "AI+ (2019-03-15)",
-                          "rhai-5": "RHAI v5.222 Beta (Settler discount)"})
+                          "rhai-5": "RHAI v5.222 Beta (Settler discount)",
+                          "rhai-fair": "RHAI v3.2.8 Fair", "rhai-5-fair": "RHAI v5.222 Fair"})
 
     def test_a_firaxis_ai_win_is_the_tests(self) -> None:
         result = {"kind": "victory", "team": 4, "victory": 0, "turn": 230, "ours": False,
