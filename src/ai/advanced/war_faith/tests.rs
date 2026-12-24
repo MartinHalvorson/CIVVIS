@@ -1,7 +1,7 @@
 use super::super::*;
 use crate::game::HostPurchaseEntry;
 
-/// Two majors at war, seat 0 in Theocracy with `bank` Faith and a host quote
+/// Two majors at war, seat 0 with the Chapel, `bank` Faith and a host quote
 /// of `price` Faith for an Archer in its capital; a Conquest plan on seat 1.
 fn war_bank(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let mut game = Game::new_full(2, 24, 16, 600_433, 200, 0, false);
@@ -16,6 +16,7 @@ fn war_bank(bank: f64, price: f64) -> (Game, AdvancedAi, StrategicPlan) {
     let home = game.player_city_ids(0)[0];
     game.players[0].techs.insert(crate::name!("archery"));
     game.players[0].government = Some("theocracy".into());
+    game.raise_test_chapel(home);
     game.players[0].faith = bank;
     game.players[0].gold = 100.0;
     game.players[0].gold_per_turn = 20.0;

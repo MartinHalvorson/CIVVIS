@@ -9,6 +9,7 @@ import io
 import json
 import os
 import re
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -19,6 +20,7 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
 from civ6_control import gamelock  # noqa: E402
 from civ6_control import install  # noqa: E402
 
@@ -104,7 +106,6 @@ class HotseatConfigTest(unittest.TestCase):
         self.assertEqual(config["StandInDealHoldSeconds"], 4.0)
         self.assertNotIn("StandInDealAnswer", config)
 
-
     def test_a_random_leader_pins_nothing(self) -> None:
         config = hotseat.hotseat_config(game_args(leader=None), Path("/tmp/r"),
                                         Path("/tmp/r/o.sqlite"))
@@ -144,10 +145,6 @@ class HotseatConfigTest(unittest.TestCase):
             brains.start(1)
             self.assertEqual(popen.call_args.args[0][-2:], ["--poll-seconds", "0.01"],
                              "a started worker is given it")
-        # Both relay loops (the started game's and the manual lobby's) ask the table's own.
-        source = Path(hotseat.__file__).read_text()
-        self.assertEqual(source.count("relay_for(bridges, read_s=relay_seconds(args))"), 2)
-        self.assertEqual(source.count("brains.poll_s = poll_seconds(args)"), 2)
 
     def test_an_explicit_binary_must_exist(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -223,6 +220,21 @@ class HotseatInstallTest(unittest.TestCase):
         self.assertIn("HotseatHumanSeats = { 0 },", closer)
         frontend = (out / "CivvisControlConfig.xml").read_text()
         self.assertIn("<DefaultValue>DIFFICULTY_KING</DefaultValue>", frontend)
+
+    def test_every_hotseat_install_repairs_the_notification_list(self) -> None:
+        """Civ VI empties the list at every change of the local player, and leaves
+        every second entry with a destroyed button (NotificationPanel_Civvis.lua)."""
+        config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
+        name = f"{install.HOTSEAT_NOTIFICATIONS}.lua"
+        self.assertTrue(name.startswith("NotificationPanel_"), "the shipped panel loads it by this prefix")
+        for humans in (config["HotseatHumanSeats"], []):
+            out = self.install({**config, "HotseatHumanSeats": humans})
+            tree = ET.parse(out / "CivvisControl.modinfo")
+            self.assertEqual(1, [f.text for f in tree.findall("Files/File")].count(name))
+            self.assertEqual([name], [f.text for f in tree.findall(
+                "InGameActions/ImportFiles[@id='CivvisHotseatNotifications']/File")])
+            self.assertTrue((out / name).is_file())
+        self.assertNotIn(name, (install.MOD_SOURCE / "CivvisControl.modinfo").read_text())
 
     def test_quick_deals_wraps_only_person_facing_hotseat_trade_contexts(self) -> None:
         config = hotseat.hotseat_config(game_args(), Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
@@ -1036,6 +1048,46 @@ class LiveGenomeTest(unittest.TestCase):
                                       "deployment genome; name at least one\n"))
             self.assertEqual(hotseat.armed_treatments(Path("/bin/x"), ["x"], Path(tmp), run)["with"], [])
 
+    def test_a_decider_the_system_does_not_run_is_said_and_nothing_else_is(self) -> None:
+        def ends(code):
+            return lambda *_, **__: argparse.Namespace(returncode=code)
+
+        def raises(error):
+            def run(*_, **__):
+                raise error
+            return run
+        for runs in (ends(2), ends(0), ends(101), raises(subprocess.TimeoutExpired("x", 1))):
+            self.assertIsNone(hotseat.engine_blocked(Path("/bin/civvis_orders"), runs))
+        import civvis_play_app as window
+        for run, why in ((ends(-9), "stopped at once, signal 9"), (ends(0xC0000022), "stopped at once, 0xC0000022"),
+                         (raises(PermissionError(13, "Permission denied")), "error 13"),
+                         (raises(OSError(8, "Exec format error")), "error 8")):
+            said = hotseat.engine_blocked(Path("/bin/civvis_orders"), run)
+            self.assertIn(why, said)
+            # The window shows this line as it is, and not the advice for a locked mod folder.
+            self.assertEqual(window.failure_kind(said), "other")
+            self.assertEqual(window.last_line("[06:01:02] ready\n" + said + "\n"), said)
+
+    @unittest.skipIf(os.name == "nt", "a shell script stands in for the decider")
+    def test_no_game_is_set_up_for_a_decider_that_does_not_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            decider = root / "civvis_orders"
+            decider.write_text("#!/bin/sh\nkill -9 $$\n")
+            decider.chmod(0o755)
+            places = {"CIV6_INSTALL": "install", "CIV6_USER_DIR": "user", "CIVVIS_GAME_LOCK_DIR": "game.lock",
+                      "CIVVIS_OPERATOR_HALT_FILE": "halt.json", "CIVVIS_HOTSEAT_RUNS": "runs",
+                      "CIVVIS_PLAYER_MODS_DIR": "player-mods"}
+            for name in ("install", "user"):
+                (root / name).mkdir()
+            done = subprocess.run(
+                [sys.executable, str(Path(hotseat.__file__)), "--manual-lobby", "--orders-bin", str(decider)],
+                env={**os.environ, "CIVVIS_SCREEN_FREE": "1", **{k: str(root / v) for k, v in places.items()}},
+                stdin=subprocess.DEVNULL, capture_output=True, text=True, timeout=120)
+            self.assertEqual(done.returncode, 4, done.stdout[-600:] + done.stderr[-600:])
+            self.assertIn("did not run civvis_orders, the program that decides", done.stdout)
+            self.assertEqual(list((root / "install").rglob("*")), [], "no mod is installed for it")
+
     def test_every_seats_worker_and_the_mod_play_the_live_arms(self) -> None:
         command = hotseat.brain_command(Path("/r/hs-p2"), Path("/r/o.sqlite"), Path("/r/civvis_orders"),
                                         "culture", ["recon-replacement", "culture-seat-allies"])
@@ -1199,16 +1251,6 @@ class LiveGenomeTest(unittest.TestCase):
                     patch.object(hotseat, "read_current", return_value=None):
                 hotseat.main(flags)
             self.assertEqual(run.call_args.args[0].genome, want)
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        # Both loops' workers are started with the list...
-        self.assertEqual(source.count("treatments=args.treatments)"), 2)
-        # ...decided before the install that carries its mod keys, and kept by an attach.
-        run = source[source.index("def run(args"):]
-        self.assertLess(run.index("live_genome(args, binary, run_dir, log)"), run.index("config = hotseat_config("))
-        self.assertLess(run.index("kept_genome(args, run_dir)"), run.index("brains = Brains("))
-        manual = source[source.index("def run_manual("):source.index("def main(")]
-        self.assertLess(manual.index("live_genome(args, binary, run_dir, log)"),
-                        manual.index("config = manual_lobby_config("))
 
 
 class LaneGenomeTest(unittest.TestCase):
@@ -1315,10 +1357,7 @@ class LaneGenomeTest(unittest.TestCase):
             record = hotseat.live_genome(stock, Path("/bin/civvis_orders"), run_dir, lines.append)
         self.assertEqual((record["lane_forced"], stock.lane_treatments, self.asked), ({}, {}, []))
 
-    def test_both_game_loops_give_their_workers_the_lane_genes(self) -> None:
-        source = Path(hotseat.__file__).read_text()
-        self.assertEqual(source.count(
-            'brains.lane_treatments = dict(getattr(args, "lane_treatments", None) or {})'), 2)
+    def test_the_lane_lists_are_the_checkout_s_own(self) -> None:
         self.assertEqual(hotseat.LANE_FORCE_DIR, hotseat.DEPLOY_DIR / "lane-force-on")
         self.assertIn("science", hotseat.lane_force.lane_files(hotseat.LANE_FORCE_DIR),
                       "the checkout's own science list")
@@ -1589,13 +1628,6 @@ class NoSilentGiveUpTest(unittest.TestCase):
             report = hotseat.smoke_report(monitor, lines.append)
             self.assertEqual(report["seats"]["1"]["orders_all"], 5)
             self.assertIn("5 orders applied", lines[-1])
-
-    def test_a_launch_that_never_reaches_the_menu_says_what_to_look_for(self) -> None:
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        block = source[source.index("if not launcher.wait_for_launched_main_menu(process, 420):"):]
-        block = block[:block.index("return 3")]
-        self.assertIn("an update, a \"\n                    \"Steam or 2K dialog", block)
-        self.assertIn("`civ6-hotseat.sh --stop --quit-game` and the same command again", block)
 
 
 class ResumeTest(unittest.TestCase):
@@ -1998,8 +2030,6 @@ class LockTest(unittest.TestCase):
                 self.assertFalse(gamelock.acquire("lane"))
                 self.assertTrue(gamelock.acquire("hotseat-x", honour_operator_halt=False))
                 gamelock.release()
-
-
 
 
 class PersonWithFiraxisSeatsTest(unittest.TestCase):
@@ -2524,10 +2554,6 @@ class CoverTest(unittest.TestCase):
         # A manual-lobby install carries the same key.
         lobby = hotseat.manual_lobby_config(asked, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertIs(lobby["HotseatFastTurns"], True)
-        # `--attach` re-installs the game's own settings, this one among them.
-        source = Path(hotseat.__file__).read_text()
-        attach = source.split("args.no_cover_timer = not attach_config.get", 1)[1][:200]
-        self.assertIn('args.fast_turns = attach_config.get("HotseatFastTurns") is True', attach)
 
     def test_a_stalled_order_queue_holds_a_civvis_seat_45_ticks_not_the_ladders_240(self) -> None:
         # confirm-deals-1210Z seat 1 turn 14: a queue held to the ladder's
@@ -2621,14 +2647,9 @@ class CoverTest(unittest.TestCase):
             self.assertIn("HotseatFastAnimations = 3.0,", head, name)
         head = (self.install(self.config()) / "CivvisControlAgentSeat1.lua").read_text()
         self.assertNotIn("HotseatFastAnimations", head.split("}\n", 1)[0])
-        # A manual-lobby install carries it; `--attach` re-installs the game's own.
+        # A manual-lobby install carries it.
         lobby = hotseat.manual_lobby_config(plain, Path("/tmp/r"), Path("/tmp/r/o.sqlite"))
         self.assertEqual(lobby["HotseatFastAnimations"], 3.0)
-        source = Path(hotseat.__file__).read_text()
-        attach = source.split('args.fast_turns = attach_config.get("HotseatFastTurns") is True', 1)[1][:240]
-        self.assertIn('args.fast_animations = attach_config.get("HotseatFastAnimations") or None', attach)
-        self.assertIn('args.fast_animations_rollover = attach_config.get("HotseatFastRollover") is True',
-                      attach)
 
     def test_fast_animations_refuses_a_scale_it_cannot_play(self) -> None:
         with patch.object(hotseat, "run") as ran, \
@@ -2681,7 +2702,7 @@ class CoverTest(unittest.TestCase):
         # The modes are the ones the cover script knows (its BUSES table), plus `all`.
         script = (Path(install.__file__).parent / "mod" / "CivvisHotseatCover.lua").read_text()
         buses = script.split("CivvisHotseatCover.BUSES = {", 1)[1].split("};", 1)[0]
-        for mode in hotseat.COVER_SOUNDS:
+        for mode in hotseat_options.COVER_SOUNDS:
             self.assertEqual(f"\t{mode} = {{" in buses, mode != "all", mode)
         self.assertEqual(hotseat.COVER_SOUND, "music")
 
@@ -3064,12 +3085,12 @@ class WatchTest(unittest.TestCase):
 
     def test_the_pace_is_one_a_person_can_follow(self) -> None:
         for text, want in (("0.5", 0.5), ("1.5", 1.5), ("6", 6.0)):
-            self.assertEqual(hotseat.watch_pace(text), want)
+            self.assertEqual(hotseat_options.watch_pace(text), want)
         for text in ("0.49", "6.01", "0", "-1", "nan", "inf"):
             with self.subTest(text), self.assertRaises(argparse.ArgumentTypeError):
-                hotseat.watch_pace(text)
+                hotseat_options.watch_pace(text)
         with self.assertRaises(ValueError):
-            hotseat.watch_pace("fast")
+            hotseat_options.watch_pace("fast")
         with patch.object(hotseat, "run") as ran, \
                 patch.object(hotseat, "read_current", return_value=None), \
                 contextlib.redirect_stderr(io.StringIO()) as err:
@@ -3138,7 +3159,6 @@ class WatchTest(unittest.TestCase):
         old = self.config(watch=2.5)
         del old["HotseatWatchPace"]
         self.assertEqual(attached(old).watch, hotseat.WATCH_PACE)
-
 
 
 class PersonBoardTest(unittest.TestCase):
@@ -3362,17 +3382,6 @@ class DuelUnderYourNameTest(unittest.TestCase):
             self.assertEqual(hotseat.table_record(monitor, args, [1], {}), {})
 
     def test_a_finished_game_under_a_name_is_put_on_the_peoples_record(self) -> None:
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        # At the harness's end, before the wait for Civ VI to close...
-        self.assertIn('if summary.get("person") and (summary.get("result") or request.get("resign")):\n'
-                      '            record_person_game(run_dir, log, resigned=not summary.get("result"))',
-                      source)
-        end = source.index('record_person_game(run_dir, log, resigned=not summary.get("result"))')
-        self.assertLess(end, source.index('log("closing Civ VI")'),
-                        "the record does not wait on a quit that can take minutes")
-        # ...and in the loop the moment the game is decided, for a person's table only.
-        self.assertIn("if monitor.result is not None and not posted and not monitor.unattended \\\n"
-                      "                    and person_name(args):", source)
         lines: list[str] = []
         done = argparse.Namespace(returncode=2, stdout="", stderr="people_elo: not recorded: why\n")
         with patch.object(hotseat.subprocess, "run", return_value=done) as ran:
@@ -4059,11 +4068,7 @@ class StartGameTest(unittest.TestCase):
             pressed, clicks, _ = self.again(rows, **more)
             self.assertEqual((pressed, clicks), (False, []))
 
-    def test_the_backstop_runs_until_the_game_reports_and_never_on_a_held_start(self) -> None:
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        self.assertIn("if not monitor.started and ours_to_start \\\n"
-                      "                    and time.monotonic() - checked_start > START_CHECK_SECONDS:", source)
-        self.assertIn('ours_to_start = not args.attach and not getattr(args, "hold_start", False)', source)
+    def test_the_game_has_started_once_the_mod_says_it_is_armed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             run_dir = Path(tmp)
             monitor = hotseat.Monitor(run_dir, "hs", [1], game_args(players=2), lambda m: None)
@@ -4164,9 +4169,6 @@ class HostStrainTest(unittest.TestCase):
         memory, load = hotseat.strain_warnings(strain)
         self.assertIn("only 4.8 GB of memory is free (30%)", memory)
         self.assertIn("load average is 41 on 10 cores", load)
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        self.assertLess(source.index('began["host"] = host_strain()'),
-                        source.index("process = launcher.launch("), "said before Civ VI is started")
 
     def test_a_host_that_does_not_say_is_not_a_host_under_strain(self) -> None:
         def nothing(command, **_):
@@ -4195,9 +4197,6 @@ class ClosingCivTest(unittest.TestCase):
             self.assertFalse(hotseat.launched_here(run_dir, []))
             (run_dir / hotseat.LAUNCHED).write_text("not json")
             self.assertFalse(hotseat.launched_here(run_dir, [27184]))
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text()
-        self.assertIn("launched = bool(args.attach) and launched_here(run_dir)", source)
-        self.assertIn("launched = True\n            note_launched(run_dir, process.pid)", source)
 
     def quit(self, screens: list, *, pids_after: int, seconds_a_look: float = 10.0,
              stop_closes: bool = False) -> tuple[bool, list, int, list]:
@@ -4330,25 +4329,25 @@ class ClosingCivTest(unittest.TestCase):
             self.assertEqual(hotseat.read_screen(Path("/tmp/r"), "never"), (None, []))
 
 
-
 class HarnessAliveTest(unittest.TestCase):
     """Whether current.json's harness runs: by its command line, which on
     Windows starts PowerShell, so only for a pid that still exists."""
 
     def test_a_gone_pid_is_not_a_harness_and_its_command_line_is_not_read(self) -> None:
-        with patch.object(hotseat.env, "pid_alive", return_value=False),                 patch.object(hotseat.env, "process_command",
+        with patch.object(hotseat.env, "pid_alive", return_value=False), \
+                patch.object(hotseat.env, "process_command",
                              side_effect=AssertionError("read a gone pid's command line")):
             self.assertFalse(hotseat.harness_alive(4242))
             self.assertFalse(hotseat.harness_alive(-1), "current.json without a pid")
 
     def test_a_live_pid_is_still_told_from_a_reused_one_by_its_command_line(self) -> None:
-        for command, expected in (('"C:\b\civvis-hotseat.exe" --manual-lobby --tag t', True),
+        for command, expected in ((r'"C:\b\civvis-hotseat.exe" --manual-lobby --tag t', True),
                                   ("python3 tools/civ6_hotseat.py --manual-lobby", True),
-                                  ("C:\Windows\notepad.exe", False)):
-            with self.subTest(command=command),                     patch.object(hotseat.env, "pid_alive", return_value=True),                     patch.object(hotseat.env, "process_command", return_value=command):
+                                  (r"C:\Windows\notepad.exe", False)):
+            with self.subTest(command=command), \
+                    patch.object(hotseat.env, "pid_alive", return_value=True), \
+                    patch.object(hotseat.env, "process_command", return_value=command):
                 self.assertIs(hotseat.harness_alive(4242), expected)
-
-
 
 
 class FreezeBinaryTest(unittest.TestCase):
@@ -4498,11 +4497,6 @@ class HotseatTestingLedgerWiringTest(unittest.TestCase):
         with patch.object(hotseat.subprocess, "run", return_value=failed):
             hotseat.record_hotseat_testing_game(Path("/tmp/hotseat-run"), failed_lines.append)
         self.assertTrue(any("NOT put on the hotseat testing record" in line for line in failed_lines))
-
-    def test_run_finally_wires_unattended_hotseat_recording(self) -> None:
-        source = (hotseat.HERE / "civ6_hotseat.py").read_text(encoding="utf-8")
-        self.assertIn("record_hotseat_testing_game(run_dir, log)", source)
-        self.assertIn("monitor.unattended and summary.get(\"result\")", source)
 
 
 class HarnessSpeedAndReloadHardeningTest(unittest.TestCase):

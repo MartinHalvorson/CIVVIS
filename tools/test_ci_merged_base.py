@@ -21,6 +21,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import ci_merged_base  # noqa: E402
 import ci_scope  # noqa: E402
+import engine_change  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[1]
 RUST_SCOPE = REPO / ".github/actions/rust-gate-scope/action.yml"
@@ -284,8 +285,11 @@ class TheRunSaysWhichMainItTested(Fixture):
 class TheScopeAction(Fixture):
     """The scope action's own script, run in the shallow clone."""
 
-    def decide(self, limited, event_base, event_head, before=""):
+    def decide(self, limited, event_base, event_head, green=""):
+        """`green` stands in for what GitHub would name as the last commit of
+        `main` whose gate passed; a pull request does not ask."""
         (limited / "tools").mkdir(exist_ok=True)
+        (limited / "tools/ci_last_green_main.py").write_text(f"print({green!r})\n" if green else "")
         for tool in ("ci_merged_base.py", "ci_scope.py"):
             (limited / "tools" / tool).write_text(
                 (REPO / "tools" / tool).read_text(encoding="utf-8"),
@@ -295,7 +299,7 @@ class TheScopeAction(Fixture):
         ran = subprocess.run(
             ["bash", "-c", script_of(RUST_SCOPE, "scope")], cwd=limited,
             env=dict(os.environ, BASE_SHA=event_base, HEAD_SHA=event_head,
-                     BEFORE_SHA=before, GITHUB_OUTPUT=str(output)),
+                     GITHUB_OUTPUT=str(output)),
             text=True, capture_output=True)
         self.assertEqual(ran.returncode, 0, ran.stderr)
         return output.read_text().strip()
@@ -340,9 +344,10 @@ class TheRustGateAsksAboutThisPullRequestOnly(TheScopeAction):
                          f"merged_main={self.old_main}\nrust_gate=true")
 
 
-class APushAsksWhatItChanged(TheScopeAction):
+class ARunOnMainAsksWhatChangedSinceTheLastGreenOne(TheScopeAction):
     """The same script on a push to `main`, where the payload has no pull
-    request and names the commit the branch was at before."""
+    request. The commit it compares with is the last whose gate passed, and
+    not the push before, which may have had no run."""
 
     def setUp(self):
         super().setUp()
@@ -350,16 +355,16 @@ class APushAsksWhatItChanged(TheScopeAction):
         (self.full / "src/reads.rs").write_text(
             '// see docs/only-mentioned.md\nconst T: &str = include_str!("../docs/compiled-in.md");\n')
         (self.full / "docs").mkdir(exist_ok=True)
-        self.before = self.commit("Rust that reads a document")
+        self.green = self.commit("Rust that reads a document")
 
-    def push(self, *paths, before=None):
-        """The answer for a push that writes `paths` on the commit before it."""
+    def push(self, *paths, green=None):
+        """The answer for a push that writes `paths` on what is there."""
         for path in paths:
             (self.full / path).parent.mkdir(parents=True, exist_ok=True)
             (self.full / path).write_text(f"changed {path}\n")
         after = self.commit("the push")
         limited = self.shallow(after, "push-" + "-".join(path.replace("/", "-") for path in paths))
-        return self.decide(limited, "", "", before=self.before if before is None else before)
+        return self.decide(limited, "", "", green=self.green if green is None else green)
 
     def test_a_push_that_changes_nothing_rust_reads_does_not_run_the_suite(self):
         self.assertEqual(self.push("docs/plain.md", "tools/x.py", "beta/page.html"), "rust_gate=false")
@@ -376,16 +381,26 @@ class APushAsksWhatItChanged(TheScopeAction):
         self.assertFalse(ci_scope.requires_rust_gate(["docs/compiled-in.md"]))
         self.assertEqual(self.push("docs/compiled-in.md", "docs/plain.md"), "rust_gate=true")
 
-    def test_every_commit_of_the_push_counts(self):
+    def test_rust_merged_since_counts_though_the_push_itself_has_none(self):
+        """★ The fault this comparison is for. The merge of Rust came while
+        another run was at work, and the merge of a document took its place
+        before it had started: this run is the first to have that Rust."""
         (self.full / "src/first.rs").write_text("first\n")
-        self.commit("the first of two")
+        self.commit("a merge of Rust, whose run was replaced")
         self.assertEqual(self.push("docs/second.md"), "rust_gate=true")
 
+    def test_rust_that_came_and_went_since_does_not(self):
+        """Two trees are compared, and Rust has the one that passed."""
+        (self.full / "src/first.rs").write_text("first\n")
+        self.commit("a merge of Rust")
+        (self.full / "src/first.rs").unlink()
+        self.commit("and its revert")
+        self.assertEqual(self.push("docs/third.md"), "rust_gate=false")
+
     def test_without_a_commit_to_compare_with_the_suite_runs(self):
-        for name, before in (("a new branch", "0" * 40), ("no such field", ""),
-                             ("not a commit", "main"), ("one the server will not give", "1" * 40)):
+        for name, green in (("none has passed", ""), ("one the server will not give", "1" * 40)):
             with self.subTest(name):
-                self.assertEqual(self.push(f"docs/{name.replace(' ', '-')}.md", before=before), "rust_gate=true")
+                self.assertEqual(self.push(f"docs/{name.replace(' ', '-')}.md", green=green), "rust_gate=true")
 
 
 class BothGatesAskThroughTheTool(unittest.TestCase):
@@ -400,11 +415,10 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
         self.assertIn('baseline="$(python3 tools/ci_merged_base.py', cost)
         self.assertIn('git fetch --no-tags --depth=1 --filter=blob:none origin "$baseline"', cost)
         self.assertIn('echo "sha=$baseline" >> "$GITHUB_OUTPUT"', cost)
-        measure = script_of(COST_SCOPE, "scope")
-        self.assertIn('git diff --name-only --no-renames "$BASELINE" HEAD', measure)
+        measure = COST_SCOPE.read_text(encoding="utf-8").split("      id: scope\n", 1)[1].split("\n    - ", 1)[0]
+        self.assertIn('run: python3 tools/engine_change.py "$BASELINE" >> "$GITHUB_OUTPUT"\n', measure)
         self.assertNotIn("CIVVIS_BASE_SHA", measure)
-        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}",
-                      COST_SCOPE.read_text(encoding="utf-8"))
+        self.assertIn("BASELINE: ${{ steps.base.outputs.sha }}", measure)
 
     def test_a_failed_lookup_stops_the_step(self):
         """`base="$(...)"` must not carry on with an empty base.
@@ -468,8 +482,7 @@ class BothGatesAskThroughTheTool(unittest.TestCase):
 
     def test_a_change_to_the_tool_is_measured(self):
         """It picks the baseline, so it is part of the harness."""
-        self.assertIn(r"tools/ci_merged_base\.py$",
-                      script_of(COST_SCOPE, "scope"))
+        self.assertTrue(engine_change.is_measured("tools/ci_merged_base.py"))
 
 
 if __name__ == "__main__":

@@ -110,9 +110,7 @@ impl AdvancedAi {
         };
         g.players
             .iter()
-            .filter(|owner| {
-                owner.id != pid && owner.alive && !owner.is_minor && !owner.is_barbarian
-            })
+            .filter(|owner| owner.id != pid && owner.alive && owner.is_major())
             .map(|owner| {
                 let known = g.player_city_ids(owner.id);
                 let known_left = known

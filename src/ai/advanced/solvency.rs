@@ -177,7 +177,7 @@ impl AdvancedAi {
         {
             return 0.0;
         }
-        let now = g.policy_effect(pid, "unit_maintenance_discount");
+        let now = g.unit_maintenance_discount(pid);
         let slotted = g.players[pid]
             .policies
             .iter()
@@ -188,16 +188,13 @@ impl AdvancedAi {
             .map(|uid| &g.units[&uid])
             .filter(|unit| unit.levied_from.is_none())
             .map(|unit| {
-                let formation = match unit.formation {
-                    1 => 1.5,
-                    2.. => 2.0,
-                    _ => 1.0,
-                };
                 let bill = g
                     .host_unit_facts
                     .get(&unit.id)
                     .and_then(|facts| facts.maintenance)
-                    .unwrap_or(g.rules.units[unit.kind].maintenance * formation);
+                    .unwrap_or_else(|| {
+                        Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation)
+                    });
                 (bill - without).max(0.0) - (bill - without - off).max(0.0)
             })
             .sum()
@@ -246,19 +243,14 @@ impl AdvancedAi {
         if g.is_arena() {
             return 0.0;
         }
-        let formation = match unit.formation {
-            1 => 1.5,
-            2.. => 2.0,
-            _ => 1.0,
-        };
         let old = g
             .host_unit_facts
             .get(&uid)
             .and_then(|facts| facts.maintenance)
-            .unwrap_or(g.rules.units[unit.kind].maintenance * formation)
+            .unwrap_or_else(|| Game::formation_upkeep(&g.rules.units[unit.kind], unit.formation))
             .max(0.0);
-        let new = successor.maintenance * formation;
-        let discount = g.policy_effect(unit.owner, "unit_maintenance_discount");
+        let new = Game::formation_upkeep(successor, unit.formation);
+        let discount = g.unit_maintenance_discount(unit.owner);
         // The zero floor applies to EACH bill. Subtracting gross maintenance
         // first overprices upgrades from units already covered by the card.
         // Both units are military, so their per-unit surcharge cancels.
@@ -428,11 +420,6 @@ impl AdvancedAi {
             .filter_map(|uid| {
                 let unit = &g.units[&uid];
                 let spec = &g.rules.units[unit.kind];
-                let formation = match unit.formation {
-                    1 => 1.5,
-                    2.. => 2.0,
-                    _ => 1.0,
-                };
                 // ReportScreen.lua:306,314-341 charges the per-type/formation
                 // bill, then subtracts GetMaintDiscountPerUnit with a zero
                 // floor. The native bill already includes formation. Price
@@ -442,9 +429,9 @@ impl AdvancedAi {
                     .host_unit_facts
                     .get(&uid)
                     .and_then(|facts| facts.maintenance)
-                    .unwrap_or(spec.maintenance * formation)
+                    .unwrap_or_else(|| Game::formation_upkeep(spec, unit.formation))
                     .max(0.0);
-                let discount = g.policy_effect(pid, "unit_maintenance_discount");
+                let discount = g.unit_maintenance_discount(pid);
                 let surcharge = if spec.class == "military" {
                     g.policy_effect(pid, "unit_maintenance_surcharge")
                 } else {

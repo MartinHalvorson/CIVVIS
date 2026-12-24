@@ -6,6 +6,9 @@
 //! units, cities producing nothing, treasuries nobody spends - which are the
 //! shape most engine and AI defects actually take from the outside.
 //!
+//! `audit/turns.rs` also compares the board before and after each player's
+//! turn, which is where a rule about who may do what to whom shows.
+//!
 //! Usage: audit [--games N] [--start-seed N] [--players N] [--turns N]
 //!              [--width N] [--height N] [--city-states N] [--speed ID]
 //!              [--genome deployment|stock] [--quiet]
@@ -77,6 +80,12 @@ use civvis::game::{default_speed, Action, Game, GameOptions, WarRecord};
 use civvis::rules::Rules;
 use civvis::setup::MapSize;
 
+#[path = "audit/standing.rs"]
+mod standing;
+#[path = "audit/turns.rs"]
+mod turns;
+use turns::{audit_player_turn, Before, Reported};
+
 fn number(args: &[String], flag: &str, default: i64) -> i64 {
     args.iter()
         .position(|arg| arg == flag)
@@ -95,6 +104,8 @@ fn text(args: &[String], flag: &str, default: &str) -> String {
 
 /// How long a unit or city may sit doing nothing before it is worth reporting.
 const IDLE_TURNS: u32 = 25;
+/// How often every city's menu is asked again, item by item.
+const MENU_CHECK_TURNS: u32 = 10;
 const WAR_MIN_TURNS: u32 = 10;
 
 /// A unit walking in a circle looks busy from the outside and is invisible to
@@ -595,10 +606,7 @@ fn stalled_settler_context(g: &Game, id: u32) -> String {
             !g.rules.is_water(tile)
                 && g.rules.is_passable(tile)
                 && !g.tile_is_natural_wonder(tile)
-                && !g
-                    .cities
-                    .values()
-                    .any(|city| g.wdist(city.pos, **position) < 4)
+                && !g.within_city_range(**position)
                 && tile
                     .owner_city
                     .is_none_or(|city| g.cities[&city].owner == pid)
@@ -881,6 +889,20 @@ fn audit_turn(g: &Game, history: &mut History, found: &mut Findings, motion: &mu
             );
         }
 
+        // A city may start whatever it is offered. An AI that picks an item the
+        // engine then refuses builds nothing that turn, too short for the idle
+        // check below.
+        if g.turn.is_multiple_of(MENU_CHECK_TURNS) {
+            for item in g.producible_items(city.owner, *id) {
+                if !g.can_produce(city.owner, *id, &item) {
+                    found.violation(
+                        "city offered an item it may not build",
+                        format!("city {id} ({}): {item:?}", city.name),
+                    );
+                }
+            }
+        }
+
         // An empty queue is a city converting Production into nothing.
         if city.queue.is_empty() {
             let producible = g.producible_items(city.owner, *id);
@@ -1123,11 +1145,7 @@ fn tourism_trade_route(g: &Game, source: usize, target: usize) -> bool {
 /// `stalled`, one past the ETA it was priced at is `late`.
 fn commitment_totals(g: &Game, ais: &[AdvancedAi]) -> CommitmentCensus {
     let mut census = CommitmentCensus::default();
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         if let Some(ai) = ais.get(player.id) {
             census.absorb(&ai.commitment_census());
         }
@@ -1145,11 +1163,7 @@ fn audit_strategy_mix(g: &Game, ais: &[AdvancedAi], found: &mut Findings) {
         ("conquest", 0),
         ("recovery", 0),
     ];
-    for player in g
-        .players
-        .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
-    {
+    for player in g.players.iter().filter(|player| player.is_major()) {
         let Some(census) = ais.get(player.id).map(|ai| ai.strategy_census()) else {
             continue;
         };
@@ -1194,7 +1208,7 @@ fn audit_tourism(g: &Game, found: &mut Findings) {
     let majors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.alive && !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.alive && p.is_major())
         .map(|p| p.id)
         .collect();
     if majors.len() < 2 {
@@ -1329,12 +1343,15 @@ fn main() {
         let mut found = Findings::default();
         let mut motion = MotionBreakdown::default();
         let mut last_turn = g.turn;
+        let mut reported = Reported::default();
         while g.winner.is_none() {
             let pid = g.current;
+            let before = Before::read(&g, pid);
             ais[pid].take_turn(&mut g, pid);
             if g.winner.is_none() && g.current == pid {
                 let _ = g.apply(pid, &Action::EndTurn);
             }
+            audit_player_turn(&g, &before, &mut reported, &mut found);
             if g.turn != last_turn {
                 last_turn = g.turn;
                 audit_turn(&g, &mut history, &mut found, &mut motion);
@@ -1627,7 +1644,7 @@ mod tests {
         let minor = g
             .players
             .iter()
-            .find(|player| player.is_minor && !player.is_barbarian)
+            .find(|player| player.is_city_state())
             .map(|player| player.id)
             .unwrap();
         let units = vec![

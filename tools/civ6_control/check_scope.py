@@ -49,7 +49,7 @@ KNOWN_GLOBALS = {
     # Civilization VI
     "Automation", "CityCommandTypes", "CityManager", "CityOperationTypes",
     "Controls", "DB", "DiplomacyManager", "Events", "ExposedMembers", "Game",
-    "GameConfiguration", "GameEffects", "GameInfo", "GameplayEvents", "Input",
+    "GameConfiguration", "GameEffects", "GameEvents", "GameInfo", "GameplayEvents", "Input",
     "Locale", "LuaEvents", "Map", "MapConfiguration", "MapLayers", "ModUserData",
     "NotificationManager", "PlayerConfigurations", "PlayerManager", "Players",
     "PlayersVisibility",
@@ -72,7 +72,7 @@ KNOWN_GLOBALS = {
     "GameClimate", "GlobalParameters", "MilitaryFormationTypes", "Options",
     "OperationResultsTypes", "PopupPriority", "PromiseTypes", "TerrainManager", "UIManager",
     "UnitCommandResults", "UnitOperationMoveModifiers", "UnitOperationResults",
-    "UserConfiguration",
+    "UserConfiguration", "WarTypes", "DiplomacyActionTypes",
 }
 
 # Globals of the shipped screens `CivvisControlAutoClose.lua` is loaded into.
@@ -168,10 +168,16 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
     all_locals: set[str] = set()
     globals_read: set[str] = set()
     slips: list[tuple[int, str]] = []
+    # `local base = Name;` at the top of the file, and the functions the file
+    # then gives those names: see the return.
+    kept: set[tuple[int, str]] = set()
+    redefined: set[str] = set()
+    declared: set[str] = set()
 
     def declare(name: str) -> None:
         scopes[-1].add(name)
         all_locals.add(name)
+        declared.add(name)
 
     def in_scope(name: str) -> bool:
         return any(name in s for s in scopes)
@@ -194,6 +200,8 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
                 if tokens[j][0] != ",":
                     declare(tokens[j][0])
                 j += 1
+            if len(scopes) == 1 and [t for t, _ in tokens[j:j + 3:2]] == ["=", ";"]:
+                kept.add((tokens[j + 1][1], tokens[j + 1][0]))
             i = j
             continue
 
@@ -243,6 +251,7 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
             ):
                 scopes[0].add(tok)
                 all_locals.add(tok)
+                redefined.add(tok)
             i += 1
             continue
 
@@ -283,6 +292,11 @@ def analyse(text: str) -> tuple[list[tuple[int, str]], set[str], set[str]]:
                 slips.append((line, tok))
         i += 1
 
+    # `local base = Name; function Name() ... end` keeps a shipped screen's own
+    # function and wraps it: the first `Name` is the game's, not a slip. A name
+    # this file also declares local is still one.
+    wrapped = redefined - declared
+    slips = [slip for slip in slips if not (slip in kept and slip[1] in wrapped)]
     return slips, all_locals, globals_read
 
 
@@ -295,8 +309,10 @@ def defined_globals(text: str) -> set[str]:
 
 
 def included_modules(text: str) -> set[str]:
-    """Stems this script pulls in with `include("X")`."""
-    return set(re.findall(r"""\binclude\s*\(\s*["']([\w.]+)["']\s*\)""", text))
+    """Stems this script pulls in with `include("X")`, or ships in one file with
+    (a comment line of its own: `-- Ships in one file with X.lua`)."""
+    return (set(re.findall(r"""\binclude\s*\(\s*["']([\w.]+)["']\s*\)""", text))
+            | set(re.findall(r"^-- Ships in one file with (\w+)\.lua", text, re.M)))
 
 
 def unexplained_globals(text: str, siblings: dict[str, str] | None = None) -> set[str]:

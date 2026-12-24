@@ -40,6 +40,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "civ6_control"))
 import civ6_env as env  # noqa: E402
+import civ6_switches  # noqa: E402
 import window_layout  # noqa: E402
 from civ6_control import install as modinstall  # noqa: E402
 from civ6_control import rival_mods  # noqa: E402
@@ -2546,6 +2547,10 @@ def build_config(args: argparse.Namespace) -> dict:
         # ALL the known ones are active (`RivalModIds`), so a stock-AI game
         # with one left on is caught as surely as a modded game without it.
         "RivalMods": list(getattr(args, "rival_mods", None) or []),
+        **({"SoloSeats": sorted({int(seat) for seat in args.solo_seats.split(",")}),
+            "SoloSettings": (json.loads(args.solo_settings.read_text())
+                             if getattr(args, "solo_settings", None) else {})}
+           if getattr(args, "solo_seats", None) else {}),
         "RivalModIds": rival_mods.known_ids(),
         # Our own Workshop mod, CIVVIS AI fix: which seats play with it. None
         # in a game of ours, whatever this host's Steam account subscribes to,
@@ -2860,66 +2865,7 @@ def build_config(args: argparse.Namespace) -> dict:
         # `CivvisTrade.peaceQuarantinedUntil`.
         "DealSessionPeaceQuarantine": ",".join(
             getattr(args, "deal_session_peace_quarantine", None) or []),
-        # A peace or alliance question put on the next tick instead of inside
-        # the statement that opened its session (`CivvisTrade.askDeferred`):
-        # the lost counters behind every hung rival turn after a refused
-        # proposal were queued during that statement. Off unless set.
-        "DealAskOnTick": bool(getattr(args, "deal_ask_on_tick", False)),
-        # When a refused peace or alliance ask's counter hold runs out with the
-        # refusal left on the deal screen (no refusal dialogue), decline it with
-        # REJECTED and let the game close the session (`CivvisTrade.onHoldExpired`)
-        # instead of a bare close: every hung rival turn after such a refusal
-        # followed the bare close. Off unless set.
-        "DealCounterRefuse": bool(getattr(args, "deal_counter_refuse", False)),
-        # A luxury ask the rival answers REJECTED with its own price on our side
-        # is proposed back once, as a Great Work or Open Borders quote is
-        # (`CivvisTrade.luxuryQuote`): 140 such answers inside our ceiling were
-        # walked away from in 58 Lv 8 games on 2026-11-19. Off unless set.
-        "LuxuryQuoteProposals": bool(getattr(args, "luxury_quote_proposals", False)),
-        # An ask we sent whose session closed unanswered is withdrawn (REJECTED,
-        # open session closed, working deal cleared) when its turn hold releases,
-        # before the turn ends (`CivvisTrade.withdraw`): all three such asks on
-        # 2026-11-20 04:00-08:20Z hung that rival's turn. Off unless set.
-        "UnansweredProposalWithdraw": bool(getattr(args, "unanswered_proposal_withdraw", False)),
-        # The Diplomatic Victory ballot reads who takes the +2 from each rival's
-        # Favor spent this session (GetFavorEnteringCongress - GetFavor, always
-        # recorded as `wc_ballot_context.dv_prediction`); armed, a bank that
-        # cannot outvote that rival casts the free vote A on it instead of a
-        # token B or a losing claim (`CivvisDvJoinWinner`). Off unless set.
-        "DvJoinWinner": bool(getattr(args, "dv_join_winner", False)),
-        # A racer's Migration Treaty, World Ideology and Mercenary Companies
-        # vote with the block predicted to carry them: the free vote with the
-        # top self-voter when our claim is smaller than its block (each
-        # rival's Favor spent this session), the spend-weighted government,
-        # the last winning yield (`CivvisWcJoinPlurality`; the reading is
-        # always recorded as `wc_ballot_context.wc_prediction`). Off unless set.
-        "WcJoinPlurality": bool(getattr(args, "wc_join_plurality", False)),
-        # Every regular resolution: where the review already shows the rivals'
-        # cast votes, our vote moves onto the option and target they carry with
-        # it (same outcome, fewest of our votes), for the point a matching vote
-        # earns (`CivvisWcJoinCast`; the reading is always recorded as
-        # `wc_ballot_context.wc_cast_join`). Off unless set.
-        "WcJoinCast": bool(getattr(args, "wc_join_cast", False)),
-        # The Diplomatic Victory resolution joins the same way (its +/-2 left
-        # where it goes; `CivvisWcJoinCast` with `dv`). Off unless set.
-        "DvJoinCast": bool(getattr(args, "dv_join_cast", False)),
-        # A regular resolution our own target ties for the most votes buys the
-        # one vote that carries it (`CivvisWcJoinCast`, `carry`). Off unless set.
-        "WcCarryTie": bool(getattr(args, "wc_carry_tie", False)),
-        # A regular resolution our vote would miss buys the fewest votes that
-        # carry a target the ballot offers (`CivvisWcJoinCast`, `offer`).
-        "WcCarryOffered": bool(getattr(args, "wc_carry_offered", False)),
-        # A Science, Culture or Religious seat votes itself into every scored
-        # competition while the Diplomatic victory is on, and any other seat
-        # into the Aid Requests (`CivvisCongressJoin`).
-        "WcJoinCompetitions": bool(getattr(args, "wc_join_competitions", False)),
-        # The Diplomatic Victory resolution claims A on us with the fewest
-        # votes the rivals' cast votes leave winning, when the bank pays it
-        # (`CivvisWcJoinCast`, `claim`). Off unless set.
-        "DvClaimCast": bool(getattr(args, "dv_claim_cast", False)),
-        # In a two-major game, Military Advisory takes 5 from the rival's own
-        # class, or gives 5 to ours (`CivvisWcJoinCast`, `edge`). Off unless set.
-        "WcMilitaryEdge": bool(getattr(args, "wc_military_edge", False)),
+        **civ6_switches.config(args),
         # ⚠ The victory/defeat screen is the only one that states the OUTCOME, and
         # it had no clock of its own — so it took the general announcement one,
         # which the climb sets to 0.05s so popups never sit on the map the operator
@@ -2959,6 +2905,42 @@ def build_config(args: argparse.Namespace) -> dict:
             config["AiFixLevers"] = args.ai_fix_levers
         config["Play"] = False
     return config
+
+
+def mod_arms(args: argparse.Namespace) -> dict:
+    """The mod's switches a run played with, for its summary: a row that does
+    not say which were on cannot be compared with one that does. Add a switch
+    here when it becomes A/B-able (an opt-in one is a row of `civ6_switches`).
+    The whole of `build_config` is not embedded because most of it is the game
+    setup, which the summary already records field by field."""
+    return {
+        "PeaceDeterrence": getattr(args, "peace_deterrence", None),
+        "PeacetimeWarFloors": getattr(args, "peacetime_war_floors", None),
+        "CounterResolutions": getattr(args, "counter_resolutions", None),
+        "EnvoyPlace": getattr(args, "envoy_place", None),
+        "EnvoyLevy": getattr(args, "envoy_levy", None),
+        "EnvoyConsider": getattr(args, "envoy_consider", None),
+        "ProbeCitizens": getattr(args, "probe_citizens", None),
+        "CampusSpecialist": getattr(args, "campus_specialist", None),
+        # The live-tactics program's (docs/LIVE_TACTICS.md §9).
+        "OrderQueue": getattr(args, "order_queue", None),
+        "CapMovesToReach": getattr(args, "cap_moves_to_reach", None),
+        "SettlerEscortCapSync": getattr(args, "settler_escort_cap_sync", None),
+        "CancelQueuedPaths": getattr(args, "cancel_queued_paths", None),
+        "CombatFrames": getattr(args, "combat_frames", None),
+        "StrikePreview": getattr(args, "strike_preview", None),
+        "MoveFallback": args.move_fallback,
+        "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
+        "DebugTimeScale": getattr(args, "debug_timescale", None),
+        "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
+        "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
+        "ReplanFrames": getattr(args, "replan_frames", None),
+        "ActionTransitions": getattr(args, "action_transitions", False),
+        "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
+        "TileDelta": getattr(args, "tile_delta", None),
+        **civ6_switches.config(args),
+        **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
+    }
 
 
 # Main-menu items as fractions of the *game window*, not the screen. The menu
@@ -8300,49 +8282,7 @@ def attached_summary(args: argparse.Namespace, config: dict, state: dict,
         "lane_forced": (sorted(getattr(args, "civvis_lane_with", []) or [])
                          if getattr(args, "civvis_decides", False) else None),
         **screen_record(args),
-        "mod_arms": {
-            "PeaceDeterrence": getattr(args, "peace_deterrence", None),
-            "PeacetimeWarFloors": getattr(args, "peacetime_war_floors", None),
-            "CounterResolutions": getattr(args, "counter_resolutions", None),
-            "EnvoyPlace": getattr(args, "envoy_place", None),
-            "EnvoyLevy": getattr(args, "envoy_levy", None),
-            "EnvoyConsider": getattr(args, "envoy_consider", None),
-            "ProbeCitizens": getattr(args, "probe_citizens", None),
-            "CampusSpecialist": getattr(args, "campus_specialist", None),
-            "OrderQueue": getattr(args, "order_queue", None),
-            "CapMovesToReach": getattr(args, "cap_moves_to_reach", None),
-            "SettlerEscortCapSync": getattr(args, "settler_escort_cap_sync", None),
-            "CancelQueuedPaths": getattr(args, "cancel_queued_paths", None),
-            "CombatFrames": getattr(args, "combat_frames", None),
-            "StrikePreview": getattr(args, "strike_preview", None),
-            "MoveFallback": args.move_fallback,
-            "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
-            "DebugTimeScale": getattr(args, "debug_timescale", None),
-            "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
-            "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
-            "ReplanFrames": getattr(args, "replan_frames", None),
-            "ActionTransitions": getattr(args, "action_transitions", False),
-            "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
-            "TileDelta": getattr(args, "tile_delta", None),
-            "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
-            "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
-            # The two deal switches the live policy turns on beside it
-            # (`deploy/live-policy.txt`): without them here a ledger summary
-            # cannot say which runs declined a refusal left on the deal screen
-            # or asked on the next tick, so neither can be measured.
-            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
-            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
-            "DvJoinWinner": getattr(args, "dv_join_winner", False),
-            "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
-            "WcJoinCast": getattr(args, "wc_join_cast", False),
-            "DvJoinCast": getattr(args, "dv_join_cast", False),
-            "WcCarryTie": getattr(args, "wc_carry_tie", False),
-            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
-            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
-            "DvClaimCast": getattr(args, "dv_claim_cast", False),
-            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
-            **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
-        },
+        "mod_arms": mod_arms(args),
         "city_two_turn": (sorted(state.get("founds") or [])[1]
                           if len(state.get("founds") or []) >= 2 else None),
         "cities_at_60": state.get("cities_at_60"),
@@ -8666,7 +8606,8 @@ def _play(args: argparse.Namespace) -> int:
         print("the game did not reach the main menu", file=sys.stderr)
         return 3
 
-    tail = watch.LogTail()
+    # The rivals' seat copies of a `--solo-seats` game write to the same log.
+    tail = watch.LogTail(needle=watch.run_needle(args.tag) if getattr(args, "solo_seats", None) else None)
     if handoff is not None:
         # The parked game keeps writing the same Automation.log: start after
         # everything the previous run left in it.
@@ -9936,55 +9877,8 @@ def _play(args: argparse.Namespace) -> int:
         **screen_record(args),
         # And the MOD side of the same question. The fallback ladder decides a
         # real share of production, so an arm is only fully described when both
-        # halves are recorded. Add a switch here when it becomes A/B-able —
-        # `config` itself is not embedded because most of it is the game setup,
-        # which the summary already records field by field.
-        "mod_arms": {
-            "PeaceDeterrence": args.peace_deterrence,
-            "PeacetimeWarFloors": args.peacetime_war_floors,
-            "CounterResolutions": args.counter_resolutions,
-            "EnvoyPlace": args.envoy_place,
-            "EnvoyLevy": args.envoy_levy,
-            "EnvoyConsider": args.envoy_consider,
-            "ProbeCitizens": args.probe_citizens,
-            "CampusSpecialist": args.campus_specialist,
-            # The live-tactics program's mod-side switches (docs/LIVE_TACTICS.md
-            # §9). Each is an A/B axis: a row that does not say which were on
-            # cannot be compared with one that does.
-            "OrderQueue": args.order_queue,
-            "CapMovesToReach": args.cap_moves_to_reach,
-            "SettlerEscortCapSync": args.settler_escort_cap_sync,
-            "CancelQueuedPaths": args.cancel_queued_paths,
-            "CombatFrames": args.combat_frames,
-            "StrikePreview": args.strike_preview,
-            "MoveFallback": args.move_fallback,
-            "StalledOperationRelease": getattr(args, "stalled_operation_release", False),
-            "DebugTimeScale": getattr(args, "debug_timescale", None),
-            "DebugTimeScaleAB": getattr(args, "debug_timescale_ab", None),
-            "OrdersPeekSeconds": 0.02 if getattr(args, "poll_20ms", False) else None,
-            "ReplanFrames": args.replan_frames,
-            "ActionTransitions": getattr(args, "action_transitions", False),
-            "IsolatedActionProbes": getattr(args, "isolated_action_probes", False),
-            "TileDelta": args.tile_delta,
-            "LuxuryQuoteProposals": getattr(args, "luxury_quote_proposals", False),
-            "UnansweredProposalWithdraw": getattr(args, "unanswered_proposal_withdraw", False),
-            # The two deal switches the live policy turns on beside it
-            # (`deploy/live-policy.txt`): without them here a ledger summary
-            # cannot say which runs declined a refusal left on the deal screen
-            # or asked on the next tick, so neither can be measured.
-            "DealAskOnTick": getattr(args, "deal_ask_on_tick", False),
-            "DealCounterRefuse": getattr(args, "deal_counter_refuse", False),
-            "DvJoinWinner": getattr(args, "dv_join_winner", False),
-            "WcJoinPlurality": getattr(args, "wc_join_plurality", False),
-            "WcJoinCast": getattr(args, "wc_join_cast", False),
-            "DvJoinCast": getattr(args, "dv_join_cast", False),
-            "WcCarryTie": getattr(args, "wc_carry_tie", False),
-            "WcCarryOffered": getattr(args, "wc_carry_offered", False),
-            "WcJoinCompetitions": getattr(args, "wc_join_competitions", False),
-            "DvClaimCast": getattr(args, "dv_claim_cast", False),
-            "WcMilitaryEdge": getattr(args, "wc_military_edge", False),
-            **{key: getattr(args, attr, None) for attr, key, _ in ORDER_QUEUE_TIMINGS},
-        },
+        # halves are recorded.
+        "mod_arms": mod_arms(args),
         # See `state["founds"]`: the opening tempo, recorded per run so the
         # ladder's strongest correlate is watched instead of reconstructed.
         # `None` on a run that never reached the turn or never founded twice.
@@ -10550,6 +10444,11 @@ def build_parser() -> argparse.ArgumentParser:
                          "size's own, Duel 2 ... Huge 12); from 2 to the size's MaxPlayers")
     # Operator 2026-12-06: "we should test our top strategies against the
     # existing mods too. real strategy or whatever else is best."
+    ap.add_argument("--solo-seats", default=None, metavar="1,2,3",
+                    help="computer rivals' seats the CIVVIS engine plays in this Single Player "
+                         "game (tools/civ6_solo.py runs their engines)")
+    ap.add_argument("--solo-settings", type=Path, default=None, metavar="JSON",
+                    help="the mod settings those seats run with (tools/civ6_solo.py writes it)")
     ap.add_argument("--rival-mods", default=None,
                     help="comma-separated AI mods the rival civilizations play with "
                          f"({', '.join(sorted(rival_mods.REGISTRY))}; default none = "
@@ -10953,49 +10852,7 @@ def build_parser() -> argparse.ArgumentParser:
                     help="send no peace ask to this rival through this game turn "
                          "(repeatable), in place of --deal-session-quarantine for "
                          "peace asks only")
-    ap.add_argument("--deal-ask-on-tick", dest="deal_ask_on_tick", action="store_true",
-                    help="put a peace or alliance question on the next tick, not "
-                         "inside the statement that opened its session (opt-in)")
-    ap.add_argument("--deal-counter-refuse", dest="deal_counter_refuse", action="store_true",
-                    help="decline a refused peace or alliance ask left on the deal "
-                         "screen with REJECTED when its counter hold runs out (opt-in)")
-    ap.add_argument("--luxury-quote-proposals", dest="luxury_quote_proposals",
-                    action="store_true",
-                    help="take the rival's own price for a luxury it refused at "
-                         "ours, when that is inside our ceiling (opt-in)")
-    ap.add_argument("--unanswered-proposal-withdraw", dest="unanswered_proposal_withdraw",
-                    action="store_true",
-                    help="withdraw an ask whose session closed unanswered before the "
-                         "turn ends, when its turn hold releases (opt-in)")
-    ap.add_argument("--dv-join-winner", dest="dv_join_winner", action="store_true",
-                    help="on the Diplomatic Victory resolution, vote A on the rival "
-                         "predicted to take the +2 when our bank cannot outvote it (opt-in)")
-    ap.add_argument("--wc-join-plurality", dest="wc_join_plurality", action="store_true",
-                    help="on the Migration Treaty, World Ideology and Mercenary Companies "
-                         "resolutions, vote with the block predicted to carry them (opt-in)")
-    ap.add_argument("--wc-carry-tie", dest="wc_carry_tie", action="store_true",
-                    help="a regular resolution our own target ties for the most votes buys "
-                         "the one vote that carries it (opt-in)")
-    ap.add_argument("--wc-carry-offered", dest="wc_carry_offered", action="store_true",
-                    help="a regular resolution our vote would miss buys the fewest votes that "
-                         "carry a target the ballot offers (opt-in)")
-    ap.add_argument("--wc-join-competitions", dest="wc_join_competitions", action="store_true",
-                    help="a Science, Culture or Religious seat votes itself into every scored "
-                         "competition while the Diplomatic victory is on, and any other seat "
-                         "into the Aid Requests (opt-in)")
-    ap.add_argument("--wc-military-edge", dest="wc_military_edge", action="store_true",
-                    help="in a two-major game, Military Advisory votes B on the rival's own "
-                         "class (or A on ours) with the votes that carry it (opt-in)")
-    ap.add_argument("--dv-claim-cast", dest="dv_claim_cast", action="store_true",
-                    help="the Diplomatic Victory resolution claims option A on us with the "
-                         "fewest votes the rivals' cast votes leave winning, when the bank "
-                         "pays it (opt-in)")
-    ap.add_argument("--dv-join-cast", dest="dv_join_cast", action="store_true",
-                    help="the Diplomatic Victory resolution moves our vote onto the option "
-                         "and target the rivals' cast votes already carry (opt-in)")
-    ap.add_argument("--wc-join-cast", dest="wc_join_cast", action="store_true",
-                    help="on every regular resolution, move our vote onto the option and "
-                         "target the rivals' cast votes already carry (opt-in)")
+    civ6_switches.add_flags(ap)
     # Eligible wins finish the native movie regardless of this minimum.
     ap.add_argument("--end-game-seconds", type=float, default=10.0,
                     help="minimum end-of-game presentation time; wins normally finish "

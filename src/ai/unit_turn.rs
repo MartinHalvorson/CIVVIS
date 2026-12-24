@@ -55,47 +55,6 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
     })
 }
 
-/// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
-/// and topology dispatch per pair.
-#[derive(Clone, Copy)]
-enum ExploreDist {
-    Cylinder(i32),
-    Rectangle,
-    General,
-}
-
-impl ExploreDist {
-    #[inline]
-    fn of(map: &crate::world::WorldMap) -> Self {
-        if map.sphere().is_none() {
-            match map.topology {
-                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
-                crate::world::Topology::Rectangle => return Self::Rectangle,
-                _ => {}
-            }
-        }
-        Self::General
-    }
-
-    #[inline]
-    fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist(a, b),
-        }
-    }
-
-    #[inline]
-    fn capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist_capped(a, b, cap),
-        }
-    }
-}
-
 impl SafeHealingTargets {
     pub(super) fn build_blocked_bits(
         g: &Game,
@@ -1630,8 +1589,7 @@ impl BasicAi {
         if !any_special && players_fit_mask {
             for (owner, p) in g.players.iter().enumerate() {
                 let own_ok = any_own
-                    && (owner == pid
-                        || (p.is_minor && !p.is_barbarian && g.suzerain_of(owner) == Some(pid)));
+                    && (owner == pid || (p.is_city_state() && g.suzerain_of(owner) == Some(pid)));
                 let foreign_ok = any_foreign
                     && owner != pid
                     && !g.is_at_war(pid, owner)
@@ -2317,17 +2275,16 @@ impl BasicAi {
                     return Some(home);
                 }
             }
-            if let Some(target) = Self::barbarian_assigned_target(g, uid)
-                .filter(|target| Self::barbarian_target_allowed(g, uid, *target))
-            {
-                if g.city_at(target)
+            let target = Self::barbarian_assigned_target(g, uid)?;
+            if Self::barbarian_target_allowed(g, uid, target)
+                && (g
+                    .city_at(target)
                     .is_some_and(|cid| is_enemy(g.cities[&cid].owner))
                     || g.unit_ids_at(target)
                         .iter()
-                        .any(|other| is_enemy(g.units[other].owner))
-                {
-                    return Some(target);
-                }
+                        .any(|other| is_enemy(g.units[other].owner)))
+            {
+                return Some(target);
             }
         }
         let check_minor_home = self.minor && !(self.barb && self.barbarian_tactics);
@@ -2434,6 +2391,10 @@ impl BasicAi {
         // Fog-honest, as in `nearest_enemy`.
         let honest = self.fog_honest_targets && !self.barb;
         let visible = honest.then(|| g.rival_unit_sight(pid)).flatten();
+        // A raider's sea is its raid's, as in `nearest_enemy`.
+        if self.barb && self.barbarian_tactics {
+            Self::barbarian_assigned_target(g, uid)?;
+        }
         let mut best: Option<(i32, u8, Pos)> = None;
         for enemy in g.units.values() {
             if !is_enemy(enemy.owner) || !Self::waterborne(g, enemy.id) {
@@ -2691,7 +2652,7 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        let explore_dist = ExploreDist::of(&g.map);
+        let explore_dist = advanced::FlatDist::of(&g.map);
         let mut own_city_count = 0usize;
         let mut home: Option<(bool, u32, Pos)> = None;
         g.cities.with_ids_for_owner(pid, |cids| {
@@ -2768,7 +2729,7 @@ impl BasicAi {
         let threatened = |pos: Pos| {
             has_threats
                 && threats.iter().any(|t| {
-                    explore_dist.capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                    explore_dist.dist_capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
@@ -2908,7 +2869,7 @@ impl BasicAi {
                 && (!dry_only || !movement_tables.is_water(tile))
                 && (!has_reserved
                     || !reserved.iter().any(|held| {
-                        explore_dist.capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
+                        explore_dist.dist_capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
@@ -4125,8 +4086,16 @@ impl BasicAi {
                 return self.fortify_or_stop(g, pid, uid);
             }
         }
-        if let Some(acted) = self.healing_step(g, pid, uid) {
-            return acted;
+        // A raiding party fights on: the shipped operation asks for no
+        // advantage before it attacks (`Barbarian Raid`, `StrengthAdvantage`
+        // -1) and has no step that sends a wounded raider away.
+        let raiding = self.barb
+            && self.barbarian_tactics
+            && Self::barbarian_assigned_target(g, uid).is_some();
+        if !raiding {
+            if let Some(acted) = self.healing_step(g, pid, uid) {
+                return acted;
+            }
         }
         // `healing_step` already runs `retreat_step` whenever
         // `self.precise_evacuation && !g.is_arena()` and leaves `g` and
@@ -4336,8 +4305,10 @@ impl BasicAi {
                     }
                 }
             }
-            if let Some((utility, _, action)) = best {
-                if utility > 0.0 && g.apply(pid, &action).is_ok() {
+            if let Some((utility, at, action)) = best {
+                let worth_it = utility > 0.0
+                    || (raiding && (g.barbarians_assault_cities() || g.city_at(at).is_none()));
+                if worth_it && g.apply(pid, &action).is_ok() {
                     return true;
                 }
             }

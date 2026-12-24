@@ -323,6 +323,16 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
         config = civ6_play.build_config(civ6_play.build_parser().parse_args(["--tag", "civvis-1"]))
         self.assertEqual((config["AiFixSeats"], config["AiFixId"]), ("", self.OWN))
 
+    def test_nothing_else_touches_the_list_that_keeps_it_out(self) -> None:
+        # The agent writes it once, as the game loads, and AI fix reads it. If another
+        # script clears it, a subscribed copy plays every computer seat of our own games
+        # and nothing records that. A script that wants to leave seats to AI fix needs a
+        # list with a name of its own.
+        scripts = [path for path in Path(rivals.__file__).parents[1].rglob("*.lua") if not path.name.endswith("_test.lua")]
+        self.assertGreater(len(scripts), 20)
+        self.assertEqual({path.name for path in scripts if "CivvisAiFixOnly" in path.read_text(encoding="utf-8")},
+                         {"CivvisControlAgent.lua", "Observe.lua"})
+
     def test_only_the_opponent_playing_every_computer_gets_a_leader_vote(self) -> None:
         # The gameplay database is shared, including by the autoplay player.
         # Load both builds as on a subscribed Mac testing a trial. A Lua seat
@@ -452,11 +462,12 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
                 self.assertFalse(rival_mods.sync(dlc, [], own=True), "two copies of one mod")
 
     def test_the_stamp_names_the_files(self) -> None:
-        payload = rivals.files()
+        payload = rivals.own_ai()  # not the app's half: the benchmarks never run it
         stamp = rivals.build_id(payload)
         self.assertRegex(stamp, r"^[0-9a-f]{12}$")
         self.assertTrue(payload["CivvisRivals.lua"].startswith(f'local build = "{stamp}"\n'))
         self.assertNotEqual(stamp, rivals.build_id({**payload, "CivvisSetup.sql": "changed"}))
+        self.assertEqual(rivals.files()["CivvisRivals.lua"], payload["CivvisRivals.lua"])
 
 
 if __name__ == "__main__":

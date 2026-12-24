@@ -1,0 +1,421 @@
+#!/usr/bin/env python3
+"""Play a Single Player game in which the CIVVIS engine IS the computer rivals.
+
+`civ6_play.py` sets up and supervises the game exactly as it does any live one,
+and plays seat 0. This adds what the rivals need: the mod's seat copies
+(`--solo-seats`, `civ6_control/install.py` `SoloSeats`), one decision worker per
+rival seat (`civ6_hotseat.Brains`), and the relay that brings each seat's boards
+from the game's log to its worker.
+
+    python3 tools/civ6_solo.py --seats 1,3,5 --difficulty DIFFICULTY_DEITY --max-turns 40
+
+Seats left out stay Firaxis' own AI, so one map holds both sides of a
+comparison with the same difficulty bonuses. Seat 0 plays the mod's built-in
+ladder unless `--seat0-engine` gives it an engine of its own.
+
+    python3 tools/civ6_solo.py --person
+
+is the other way round: a person sets up and plays an ordinary Single Player
+game, and while this runs beside it CIVVIS plays the computer players that
+"Choose AI" gives it. It starts nothing, presses nothing and changes no setting;
+the mod's half is `civ6_control/solo.py`.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import random
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+
+if "--person" in sys.argv:
+    # Beside a person's own game: nothing here may look at or press their screen
+    # (`civ6_hotseat.py --manual-lobby` is the same).
+    os.environ["CIVVIS_SCREEN_FREE"] = "1"
+
+import civ6_hotseat as hotseat  # noqa: E402
+import hotseat_options  # noqa: E402
+import civ6_play as play  # noqa: E402
+import civ6_env as env  # noqa: E402
+from civ6_control import gamelock, install, solo, watch  # noqa: E402
+
+READ_S = 0.02
+#: `Status`, in the run's folder.
+STATUS = "single-player.json"
+#: Between two looks at the process table.
+GAME_LOOK_S = 3.0
+#: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
+#: other choice plays `--victory`, by default a goal for each seat (`share_out`).
+LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science",
+                "siege": "domination", "swing": "diplomatic"}
+#: The game's names of the victories a rival can race for -> their lanes.
+RACES = {"diplomatic": "diplomatic", "religious": "religious", "culture": "culture",
+         "technology": "science"}
+
+
+def share_out(seats: list[int], event: dict) -> dict[int, str]:
+    """A goal for each rival. Left to itself, every engine at a Civ VI table takes the
+    others for strangers and opens on Diplomacy, where several only take each other's
+    votes (docs/CIV6_WORKSHOP.md). One seat each plays for Culture, Religion and
+    Diplomacy and the others for Science, the one race where a second seat takes nothing
+    from the first: two Culture seats held each other up for ten turns and more, for each
+    needs more visitors than the other keeps tourists at home (single-20261224T214233Z
+    t121-t131). Which seat has which is drawn from the game's seed: another game differs,
+    a loaded save does not."""
+    if len(seats) < 2:
+        return {seat: "civvis" for seat in seats}
+    races = {RACES[name] for name in event.get("open", RACES) if name in RACES}
+    left = sorted(seats)
+    random.Random(f"races {event.get('seed')}").shuffle(left)
+    goals: dict[int, str] = {}
+    # By how often a seat alone in its race won, so a short table has the strongest.
+    for lane in ("culture", "religious", "science", "diplomatic"):
+        # One faith cannot carry a table where Firaxis' own players found theirs.
+        if lane not in races or lane == "religious" and event.get("lineup") == "split":
+            continue
+        able = [seat for seat in left if lane != "religious" or seat not in event.get("no_religion", ())]
+        if able:
+            goals[able[0]] = lane
+            left.remove(able[0])
+    rest = next((lane for lane in ("science", "culture") if lane in races), "civvis")
+    goals.update({seat: rest for seat in left})
+    return dict(sorted(goals.items()))
+
+
+def parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--seats", default="1,2,3,4,5", help="the rivals' seats CIVVIS plays")
+    ap.add_argument("--difficulty", default="DIFFICULTY_DEITY")
+    ap.add_argument("--max-turns", type=int, default=250)
+    ap.add_argument("--victory", default="civvis", help="the lane every engine seat plays; civvis shares the races out")
+    ap.add_argument("--bin", type=Path, default=None, help="the civvis_orders binary")
+    ap.add_argument("--tag", default=None)
+    ap.add_argument("--with", dest="treatments", action="append", default=[], metavar="GENE")
+    ap.add_argument("--genome", choices=hotseat_options.GENOMES, default="live")
+    ap.add_argument("--diag", action="store_true", help="log each seat's yields as a person's and as a computer's")
+    ap.add_argument("--extra-lua", type=Path, default=None,
+                    help="a developer's Lua file, put after both turn scripts")
+    ap.add_argument("--seat0-engine", action="store_true", help="an engine for seat 0 too")
+    ap.add_argument("--person", action="store_true",
+                    help="play the computer rivals of the Single Player games a person starts")
+    ap.add_argument("--with-game", action="store_true",
+                    help="with --person: stop when Civ VI is closed again")
+    ap.add_argument("play", nargs="*", help="further civ6_play.py arguments, after --")
+    return ap
+
+
+def engine(asked: Path | None) -> Path:
+    """The one asked for, the download's own, or this checkout's build."""
+    for path in (asked, hotseat.BUNDLED_BIN, HERE.parent / "target" / "release" / "civvis_orders"):
+        if path is not None and path.is_file():
+            return path.resolve()
+    # "no civvis_orders binary" is what the window reads as a broken download.
+    raise SystemExit("no civvis_orders binary: build target/release/civvis_orders or name one with --bin")
+
+
+def seat_settings(args: argparse.Namespace, tag: str, orders_db: Path, binary: Path,
+                  run_dir: Path, log) -> tuple[dict, list[str], dict[str, list[str]]]:
+    """The mod settings of a seat the engine plays, its decider's genes, and those
+    a seat of each lane adds: the live ladder's, exactly as a Hot Seat seat gets
+    them (`hotseat_config`)."""
+    table = argparse.Namespace(genome=args.genome)
+    hotseat.live_genome(table, binary, run_dir, log)
+    genes = list(dict.fromkeys(table.treatments + args.treatments))
+    flags = ["--tag", tag, "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
+             "--civvis-decides", "--civvis-victory", args.victory, "--orders-db", str(orders_db)]
+    for gene in genes:
+        flags += ["--civvis-with", gene]
+    settings = play.build_parser().parse_args(flags)
+    hotseat.shipped_mod_genes(table, settings)
+    if args.genome == "live":
+        play.apply_tree_mod_arms(settings, hotseat.MOD_ARMS_FILE)
+    config = play.build_config(settings)
+    # The clock and the picture are the person's.
+    config.update({"DebugTimeScale": None, "DebugTimeScaleAB": None, "VSyncABTurns": None,
+                   "SoloDiag": args.diag,
+                   **({"SoloExtraLua": str(args.extra_lua.resolve())} if args.extra_lua else {})})
+    return config, genes, dict(getattr(table, "lane_treatments", None) or {})
+
+
+def off_the_record(run_dir: Path) -> None:
+    """Keep this game out of the ladder and every page read from it: it measures the
+    rivals, and nobody (or a stand-in) plays our seat. Written before the game starts,
+    so neither the run's own record nor a later `civ6_ladder.py sync` can file it
+    (`civ6_ladder.with_diagnostic`)."""
+    (run_dir / "native-diagnostic.json").write_text(json.dumps(
+        {"label": "CIVVIS engine in the computer rivals' seats (civ6_solo.py)"}))
+
+
+def play_command(args: argparse.Namespace, tag: str, orders_db: Path, genes: list[str] = ()) -> list[str]:
+    command = [sys.executable, str(HERE / "civ6_play.py"), "--tag", tag, "--solo-seats", args.seats,
+               "--solo-settings", str(orders_db.with_name("solo-settings.json")),
+               "--difficulty", args.difficulty, "--max-turns", str(args.max_turns),
+               "--orders-db", str(orders_db)]
+    if args.seat0_engine:
+        # The rivals' own rules, or the seat without a bonus is also the weaker player
+        # (12 forced genes against 453, solo-20261224T083032Z).
+        command += ["--civvis-decides", "--civvis-bin", str(engine(args.bin))]
+        for gene in genes:
+            command += ["--civvis-with", gene]
+    return command + list(args.play)
+
+
+def subscriptions() -> Path | None:
+    """Where Steam keeps the Workshop items of this game: beside `common`, in the
+    library the game itself is in."""
+    if not env.on_windows():
+        return env.macos_workshop_dir()
+    try:
+        return env.install_dir().parent.parent / "workshop" / "content" / env.STEAM_APP_ID
+    except SystemExit:
+        return None
+
+
+def _contents(folder: Path) -> dict[str, bytes]:
+    return {path.name: path.read_bytes() for path in folder.iterdir() if path.is_file()} if folder.is_dir() else {}
+
+
+def mod_in_place(log) -> tuple[Path, bool]:
+    """The folder whose files play, and whether it changed just now (Civ VI looks for
+    mods only as it starts): a CIVVIS AI fix that carries them, subscribed or put in the
+    folder Civ VI reads a player's mods from, else a mod of their own in that folder. Never
+    both: two copies would each open every rival's turn."""
+    own = solo.own_folder()
+    for root in (subscriptions(), own.parent):
+        for found in sorted(root.glob(f"*/{solo.BODY}.lua")) if root is not None and root.is_dir() else ():
+            if found.parent == own:
+                continue
+            spare = own.is_dir()
+            if spare:
+                install._remove(own)
+            log(f"CIVVIS AI fix plays: {found.parent}")
+            return found.parent, spare
+    before = _contents(own)
+    solo.build(own)
+    log(f"the CIVVIS Single Player mod is at {own}")
+    return own, _contents(own) != before
+
+
+class Status:
+    """What this program is doing, for the window (`tools/civvis_play_app.py`): one small
+    file in the run's folder, written whole when something in it changed.
+
+    `phase`: "restart" (Civ VI was open when the mod was added), "ready", "playing" or
+    "ended" (`reason`); `seats`, `lineup` and `turn` of the game that is loaded."""
+
+    def __init__(self, run_dir: Path):
+        self.path = run_dir / STATUS
+        self.now: dict = {}
+
+    def say(self, **said) -> None:
+        now = {**self.now, **said}
+        if now == self.now:
+            return
+        self.now = now
+        draft = self.path.with_suffix(".tmp")
+        draft.write_text(json.dumps(now), encoding="utf-8")
+        draft.replace(self.path)
+
+    def hear(self, event: dict) -> None:
+        turn = event.get("turn")
+        if self.now.get("seats") and isinstance(turn, int) and turn > (self.now.get("turn") or 0):
+            self.say(turn=turn)
+
+
+class Table:
+    """The seats of the game that is loaded now, and their workers."""
+
+    def __init__(self, run_dir: Path, tag: str, orders_db: Path, binary: Path, genes: list[str],
+                 lanes: dict[str, list[str]], log, victory: str = "civvis"):
+        self.run_dir, self.tag, self.orders_db, self.binary = run_dir, tag, orders_db, binary
+        self.genes, self.lanes, self.log, self.victory = genes, lanes, log, victory
+        self.brains: hotseat.Brains | None = None
+        self.games = 0
+
+    def seat(self, event: dict, relay) -> list[int]:
+        """A game was loaded (`solo_game`): new workers for its seats. The boards of
+        the game before it, or of the turns a reload undid, are put away first."""
+        self.stop()
+        seats = [int(seat) for seat in event.get("seats") or []]
+        self.games += 1
+        if self.games > 1:
+            relay.close()
+            hotseat._reset_session_storage(self.orders_db, self.run_dir, self.tag,
+                                           list(solo.SEATS), self.games)
+        if not seats:
+            self.log("this game has no computer player for CIVVIS (Choose AI: "
+                     f"{event.get('lineup') or 'not set'})")
+            return seats
+        lane = LINEUP_LANES.get(str(event.get("lineup")), self.victory)
+        goals = share_out(seats, event) if lane == "civvis" else lane
+        self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
+                                     goals, self.log, self.genes, 0.01, wake_stdin=True,
+                                     prewarm=True, explain=False)
+        self.brains.lane_treatments = self.lanes
+        self.brains.start_all()
+        self.log(f"CIVVIS plays {len(seats)} rival{'s' if len(seats) != 1 else ''} from turn "
+                 f"{event.get('turn')} (seats {', '.join(map(str, seats))})")
+        return seats
+
+    def stop(self) -> None:
+        if self.brains is not None:
+            self.brains.stop()
+            self.brains = None
+
+
+def persons_own(settings: dict) -> dict:
+    """The seats' settings without what a person's own setup decides. The lists of seats
+    AI fix may play belong to our test games: an empty one would keep it from going on
+    when this program stops."""
+    return {**settings, "VictoriesOff": [], **{key: None for key in (
+        "MaxTurns", "Difficulty", "PlayerDifficulty", "GameSpeed", "MapScript", "MapSize", "Leader",
+        "HumanPlayers", "AiFixSeats", "AiFixTrial", "AiFixRest", "AiFixLevers")}}
+
+
+def person(args: argparse.Namespace) -> int:
+    """`--person`: be there for the Single Player games a person starts."""
+    tag = args.tag or f"single-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    # Beside the Hot Seat runs, where `civvis-hotseat --stop` and the window look.
+    run_dir = hotseat.RUN_ROOT / tag
+    run_dir.mkdir(parents=True, exist_ok=True)
+    off_the_record(run_dir)
+    orders_db = run_dir / "orders.sqlite"
+    log = hotseat.Log(run_dir / "hotseat.log")
+    if "'" in str(orders_db) or "\\" in hotseat.mod_path(orders_db):
+        log(f"{run_dir} has a quote or a backslash in it, which the game cannot open")
+        return 2
+    if not gamelock.acquire(tag, require_verification_intent=False, honour_operator_halt=False):
+        log(f"another run holds Civ VI: {gamelock.foreign_run(tag) or gamelock.describe()}")
+        return 6
+    beat = hotseat.HarnessBeat(orders_db, tag)
+    table: Table | None = None
+    relay: watch.HotseatLogDemux | None = None
+    stopped = threading.Event()
+    status, reason = Status(run_dir), "stopped"
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, lambda *_: stopped.set())
+    try:
+        binary = hotseat.freeze_binary(engine(args.bin), run_dir)
+        settings, genes, lanes = seat_settings(args, tag, orders_db, binary, run_dir, log)
+        settings = persons_own(settings)
+        import civ6_brain  # noqa: PLC0415 - only a playing run pays for it
+        civ6_brain.connect(orders_db).close()
+        beat.beat()
+        _folder, changed = mod_in_place(log)
+        config = dict(settings, RunTag=tag, HarnessRun=tag, OrdersDb=hotseat.mod_path(orders_db),
+                      HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
+                      AgentBodySha256=solo.body_sha256())
+        solo.publish(config, settings)
+        table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
+        games: list[dict] = []
+        seat_of = {install.hotseat_seat_tag(tag, seat): seat for seat in solo.SEATS}
+
+        def heard(run: str, event: dict) -> None:
+            if run == tag and event.get("kind") == "solo_game":
+                games.append(event)
+            elif run in seat_of:
+                status.hear(event)
+
+        def wake(run: str) -> None:
+            if run in seat_of and table.brains is not None:
+                table.brains.wake(seat_of[run])
+
+        relay = watch.HotseatLogDemux({tag: run_dir, **{name: run_dir / name for name in seat_of}},
+                                      on_wake=wake, on_event=heard)
+        (run_dir / "config.json").write_text(json.dumps(config, indent=1, default=str), encoding="utf-8")
+        hotseat.write_current({"tag": tag, "pid": os.getpid(), "run_dir": str(run_dir), "mode": "single-player"})
+        # A game that was open when its mod folder changed has not read it.
+        blind = set(env.game_pids()) if changed else set()
+        status.say(phase="restart" if blind else "ready", seats=[], lineup=None, turn=None)
+        log("ready: start or load a Single Player game in Civ VI" if not blind else
+            "quit Civ VI and start it again, so that it sees the mod")
+        seen, looked = False, 0.0
+        while not stopped.is_set() and not (run_dir / "stop.json").is_file():
+            beat.beat()
+            watch.relay_for([relay], 0.5, READ_S)
+            while games:
+                event = games.pop(0)
+                seats = table.seat(event, relay)
+                status.say(phase="playing", seats=seats, lineup=event.get("lineup"), turn=event.get("turn"))
+            if table.brains is not None:
+                table.brains.keep_alive()
+            if time.monotonic() - looked >= GAME_LOOK_S:
+                looked = time.monotonic()
+                pids = set(env.game_pids())
+                if blind and not blind & pids:
+                    blind = set()
+                    status.say(phase="ready")
+                if args.with_game and seen and not pids:
+                    reason = "Civ VI closed"
+                    break
+                seen = seen or bool(pids - blind)
+    finally:
+        # The mod reads the missing beat within seconds and stands down.
+        beat.clear()
+        if table is not None:
+            table.stop()
+        if relay is not None:
+            relay.close()
+        gamelock.release()
+        current = hotseat.read_current()
+        if current and current.get("pid") == os.getpid():
+            hotseat.CURRENT.unlink(missing_ok=True)
+        status.say(phase="ended", reason=reason)
+        log("stopped: Civ VI plays its computer players itself from here")
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = parser().parse_args(argv)
+    if args.person:
+        return person(args)
+    seats = sorted({int(seat) for seat in args.seats.split(",")})
+    tag = args.tag or f"solo-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
+    run_dir = play.RUN_ROOT / tag
+    run_dir.mkdir(parents=True, exist_ok=True)
+    off_the_record(run_dir)
+    orders_db = run_dir / "orders.sqlite"
+    binary = hotseat.freeze_binary(engine(args.bin), run_dir)
+    log = hotseat.Log(run_dir / "solo.log")
+    settings, genes, lanes = seat_settings(args, tag, orders_db, binary, run_dir, log)
+    orders_db.with_name("solo-settings.json").write_text(json.dumps(settings, indent=1, default=str))
+    goals = share_out(seats, {"seed": tag}) if args.victory == "civvis" else args.victory
+    brains = hotseat.Brains(run_dir, tag, seats, orders_db, binary, goals, log,
+                            genes, 0.01, prewarm=True, explain=False)
+    brains.lane_treatments = lanes
+    child = subprocess.Popen(play_command(args, tag, orders_db, genes), cwd=HERE.parent)
+
+    def stop(_signum, _frame):
+        child.terminate()
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    bridges = []
+    for seat in seats:
+        name = install.hotseat_seat_tag(tag, seat)
+        (run_dir / name).mkdir(exist_ok=True)
+        bridges.append(watch.EventLogBridge(run_dir / name, tag=name))
+    brains.start_all()
+    try:
+        while child.poll() is None:
+            watch.relay_for(bridges, 0.5, READ_S)
+            brains.keep_alive()
+    finally:
+        for bridge in bridges:
+            bridge.pump()
+        brains.stop()
+    return child.returncode
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

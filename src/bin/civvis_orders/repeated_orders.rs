@@ -1,0 +1,96 @@
+//! What a later frame of one host turn does not send again.
+//!
+//! These come last of all, after every writer and every other filter, so each
+//! memory holds exactly what the reply carries. With its gene off a filter
+//! reads nothing and keeps nothing. The rules and the records behind them are
+//! in `asks_once_a_turn`, `attack_once_a_turn`,
+//! `purchases_and_founds_once_a_turn` and `advanced/fortify_waits_a_turn.rs`.
+
+use super::*;
+
+/// Drop from `orders` what the host has had this turn or cannot take, and say
+/// in `note` what went.
+pub(super) fn drop_repeated_orders(
+    ai: &civvis::ai::AdvancedAi,
+    state: &mirror::StateSnapshot,
+    refusals: &mut HostMoveRefusals,
+    orders: &mut Vec<Order>,
+    note: &mut Vec<String>,
+) {
+    let mut dropped = |label: &str, what: Vec<String>, separator: &str| {
+        if !what.is_empty() {
+            note.push(format!("{label}={} [{}]", what.len(), what.join(separator)));
+        }
+    };
+    if ai.asks_go_once_a_turn_enabled() {
+        let asks = refusals.asks.keep_once(orders, state.turn);
+        dropped("asks_sent_this_turn", asks, "; ");
+    }
+    if ai.fortify_waits_a_turn_enabled() {
+        let units = drop_fortify_after_a_move(state, &refusals.same_turn_moved_units, orders);
+        dropped("fortify_after_move_dropped", units, ", ");
+    }
+    if ai.attack_goes_once_a_turn_enabled() {
+        let attacks = refusals
+            .attacks
+            .keep_once(orders, state.turn, state.frame, |unit| {
+                state
+                    .units
+                    .iter()
+                    .find(|own| own.id == unit)
+                    .and_then(|own| own.attacks_remaining)
+            });
+        dropped("attack_sent_this_turn", attacks, "; ");
+    }
+    if ai.purchases_and_founds_go_once_a_turn_enabled() {
+        let (purchases, founds) = refusals.purchases_and_founds.keep(orders, state);
+        dropped("purchase_on_unpaid_board", purchases, "; ");
+        dropped("found_sent_this_turn", founds, "; ");
+    }
+}
+
+/// Drop every FORTIFY for a unit that has moved this turn, and return those
+/// units. Checks same-frame orders, earlier-frame moves recorded in
+/// `same_turn_moved_units` (handling intermediate frames where `moves` still
+/// reads full while `activity` is `operation`), and the board's `moves` when
+/// the seat trusts it.
+fn drop_fortify_after_a_move(
+    state: &mirror::StateSnapshot,
+    same_turn_moved_units: &std::collections::BTreeMap<i64, u32>,
+    orders: &mut Vec<Order>,
+) -> Vec<String> {
+    let mut short_of_moves: std::collections::BTreeSet<i64> = state
+        .units
+        .iter()
+        .filter(|_| state.seat.moves_at_turn_start)
+        .filter(|unit| unit.max_moves.is_some_and(|full| unit.moves + 1e-9 < full))
+        .map(|unit| unit.id)
+        .collect();
+    short_of_moves.extend(
+        same_turn_moved_units
+            .iter()
+            .filter_map(|(&unit, &first_frame)| (first_frame < state.frame).then_some(unit)),
+    );
+    let (places, rows): (Vec<usize>, Vec<(i64, &str)>) = orders
+        .iter()
+        .enumerate()
+        .filter(|(_, order)| order.kind == "unit")
+        .filter_map(|(place, order)| Some((place, (order.subject?, order.verb.as_deref()?))))
+        .unzip();
+    let dropped: std::collections::BTreeSet<usize> =
+        civvis::ai::AdvancedAi::fortify_after_a_move(&rows, &short_of_moves)
+            .into_iter()
+            .map(|row| places[row])
+            .collect();
+    let units = dropped
+        .iter()
+        .filter_map(|place| orders[*place].subject.map(|unit| unit.to_string()))
+        .collect();
+    let mut place = 0;
+    orders.retain(|_| {
+        let keep = !dropped.contains(&place);
+        place += 1;
+        keep
+    });
+    units
+}

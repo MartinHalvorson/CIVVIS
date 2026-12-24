@@ -300,6 +300,7 @@ impl AdvancedAi {
         self.claim_frontier_walls_before_the_surprise(g, pid);
         // `border-cities-wall-against-the-stronger`: no-op with the gene off.
         self.claim_border_cities_wall_against_the_stronger(g, pid);
+        self.claim_post_peace_defense_hold(g, pid);
         // `walls-for-the-war-front`: no-op with the gene off.
         self.claim_walls_for_the_war_front(g, pid);
         // `raided-city-builds-its-walls`: no-op with the gene off.

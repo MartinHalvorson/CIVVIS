@@ -95,7 +95,7 @@ impl AdvancedAi {
         let living: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         let domestic: BTreeMap<usize, i64> = living
@@ -316,7 +316,7 @@ impl AdvancedAi {
         let living: Vec<usize> = g
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         let next = living

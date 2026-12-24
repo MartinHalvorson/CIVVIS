@@ -132,18 +132,19 @@ there.
 from __future__ import annotations
 
 import datetime
+import functools
 import json
 import math
 import pathlib
 import re
 import sys
 
+import elo_page
 import home_rankings as ranks
+import page_slot
 import research_page
 
-SLOT = re.compile(
-    r'(<script type="application/json" id="tournaments-data">)(.*?)(</script>)', re.S
-)
+SLOT = page_slot.named("tournaments-data")
 
 #: A result video is a video on YouTube, named by its eleven-character id in
 #: either of the two addresses YouTube gives for one.
@@ -363,10 +364,19 @@ def by_player(played: list, seated: dict) -> dict | None:
     summaries names its players. `seated` answers each run's `by_player`
     block (who sat at the table: a name, its kind and its seats; and who
     won), asked of the run a game ended in and, where that one does not say,
-    of its first. Each player's tables, seats, wins, and wins per seat in
-    percent, most wins first, then the better rate, then by name."""
-    rows: dict[str, dict] = {}
+    of its first. Each player, named in full (`elo_page.player_name`), with
+    its tables, seats, wins, and wins per seat in percent, most wins first,
+    then the better rate, then by name."""
+    rows: dict[tuple, dict] = {}
     read = 0
+
+    def sat(player: dict, result: dict) -> tuple:
+        """Who the player is on the page: the level whose AI bonuses it got,
+        a CIVVIS agent's its own (`cheat`), and its maker and AI."""
+        if player.get("kind") == "civvis":
+            return elo_page.BASELINE_LEVEL + int(player.get("cheat") or 0), "CIVVIS " + player["name"]
+        return ranks.level(result.get("difficulty")), "Firaxis" if player["name"] == "Firaxis AI" else player["name"]
+
     for key, result in played:
         block = seated.get(result.get("tag") or key) or seated.get(key)
         if not isinstance(block, dict) or not isinstance(block.get("players"), list):
@@ -376,15 +386,22 @@ def by_player(played: list, seated: dict) -> dict | None:
             if not isinstance(player, dict) or not isinstance(player.get("name"), str) or not player["name"]:
                 continue
             seats = player.get("seats")
-            row = rows.setdefault(player["name"], {"name": player["name"], "kind": player.get("kind") or "",
-                                                   "games": 0, "seats": 0, "wins": 0})
+            row = rows.setdefault(sat(player, result), {"kind": player.get("kind") or "", "last": "",
+                                                        "games": 0, "seats": 0, "wins": 0})
+            row["last"] = max(row["last"], str(result.get("utc") or ""))
             row["games"] += 1
             row["seats"] += seats if isinstance(seats, int) and seats > 0 else 1
-        if block.get("winner") in rows:
-            rows[block["winner"]]["wins"] += 1
+        won = next((player for player in block["players"] if isinstance(player, dict) and player.get("name")
+                    and player["name"] == block.get("winner")), None)
+        if won:
+            rows[sat(won, result)]["wins"] += 1
     if not rows:
         return None
-    for row in rows.values():
+    for (level, who), row in rows.items():
+        # A CIVVIS agent's version is the day of the newest game it sat at.
+        last = row.pop("last")
+        dated = elo_page.version(last) if row["kind"] == "civvis" else None
+        row["name"] = elo_page.player_name(level, who, dated) if level else who
         row["share"] = round(100 * row["wins"] / row["seats"], 1) if row["seats"] else None
     ordered = sorted(rows.values(), key=lambda row: (-row["wins"], -(row["share"] or 0), row["name"]))
     return {"games": read, "players": ordered}
@@ -730,12 +747,8 @@ def tournaments(source: pathlib.Path) -> dict | None:
         return None
 
 
-def fill(page: str, data: dict | None) -> str | None:
-    """The page with its slot filled, or `None` when it has no slot."""
-    # `<` is escaped so no name or sentence can close the script element.
-    text = json.dumps(data, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
-    filled, count = SLOT.subn(lambda m: m[1] + text + m[3], page, count=1)
-    return filled if count else None
+#: The page with its slot filled, or `None` when it has no slot.
+fill = functools.partial(page_slot.fill, SLOT)
 
 
 def main(argv: list[str]) -> int:

@@ -918,7 +918,7 @@ fn every_requested_city_state_is_seated_once() {
         let minors: Vec<&str> = g
             .players
             .iter()
-            .filter(|p| p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_city_state())
             .map(|p| p.civ.as_str())
             .collect();
         assert_eq!(minors.len(), 12, "seed {seed} seated {minors:?}");
@@ -940,7 +940,7 @@ fn city_states_stay_single() {
     let minors: Vec<usize> = g
         .players
         .iter()
-        .filter(|p| p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_city_state())
         .map(|p| p.id)
         .collect();
     assert!(!minors.is_empty());
@@ -1918,7 +1918,7 @@ fn trade_routes_and_envoys() {
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .expect("city-state")
         .id;
     match g.players[minor].civ.as_str() {
@@ -2163,7 +2163,8 @@ fn great_people() {
         .collect();
     g.retired_great_people.extend(classical_bench);
     let hypatia_cost = g.gp_cost(0, "scientist");
-    assert_eq!(hypatia_cost, 78.0);
+    // An Ancient world charges nobody for being ahead of it.
+    assert_eq!(hypatia_cost, 60.0);
     // Reaching the threshold auto-claims Hypatia. Because this Campus
     // already has a Library, her instant building is a no-op while her
     // permanent +1 Science to Libraries still applies.
@@ -2177,15 +2178,15 @@ fn great_people() {
     assert_eq!(g.players[0].boosted_techs, boosts_before);
     assert!((g.city_yields(cid).science - science_before - 1.0).abs() < 1e-9);
     // The global market advances to the next named Scientist rather than
-    // fabricating a generic doubled threshold, and prices them in their own
-    // era. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
+    // fabricating a generic doubled threshold, at the next Scientist's own
+    // base price. Abu al-Qasim al-Zahrawi is the first Medieval Scientist the
     // shipped game offers; before the era chain was filled in the market
     // skipped an era to Newton.
     assert_eq!(
         g.current_great_person("scientist").unwrap().0,
         "abu_al_qasim_al_zahrawi"
     );
-    assert_eq!(g.gp_cost(0, "scientist"), 307.0);
+    assert_eq!(g.gp_cost(0, "scientist"), 120.0);
 }
 
 #[test]
@@ -2222,11 +2223,11 @@ fn eras_and_culture_victory() {
         }
     };
     // An era is held open for its shipped 40-turn minimum (Eras_XP1
-    // GameEraMinimumTurns), so the Classical era cannot arrive on turn one.
-    g.turn = 29;
+    // GameEraMinimumTurns), counted from turn 1 and announced ten turns ahead.
+    g.turn = 30;
     round(&mut g);
     assert_eq!(g.world_era, 0);
-    g.turn = 39;
+    g.turn = 40;
     round(&mut g);
     assert_eq!(g.world_era, 1);
     assert_eq!(g.players[0].age, "golden");
@@ -2385,13 +2386,13 @@ fn loyalty_governors_congress() {
         }
     };
     // World Congress: a Medieval session opens on turn 30, accepts
-    // outcome-and-target ballots for five rounds, then enacts the result.
+    // outcome-and-target ballots for that round, then enacts the result.
     g.world_era = 2;
     g.turn = 29; // wraps to 30 after a full round
     let minor = g
         .players
         .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
+        .find(|p| p.is_city_state())
         .map(|p| p.id)
         .unwrap();
     g.players[0].envoys = vec![(minor, 3)];
@@ -2410,9 +2411,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.players[0].dvp, 1);
     // At the Modern-era World Leader resolution, 20 points wins.
     g.players[0].dvp = 18;
@@ -2428,9 +2427,7 @@ fn loyalty_governors_congress() {
         },
     )
     .unwrap();
-    for _ in 0..5 {
-        round(&mut g);
-    }
+    round(&mut g);
     assert_eq!(g.winner, Some(0));
     assert_eq!(g.victory_type.as_deref(), Some("diplomatic"));
 }

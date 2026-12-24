@@ -73,18 +73,28 @@ impl Game {
                             && self.city_religion(c) == Some(faith)
                     })
                     .count() as i64;
-                10 + 2 * followers
+                // `LINE_ITEM_RELIGION`: 5 for every belief of the religion. In
+                // 92 live turns that added one the host's score rose a median
+                // 6, against 1 in 12,608 turns that did not.
+                5 * self.religion_belief_count(pid) as i64 + 2 * followers
             }
             None => 0,
         };
+        // Future Tech and Future Civic "can be completed multiple times,
+        // increasing your points towards the Score Victory".
+        let repeats = |node: &str| {
+            p.counters
+                .get(&format!("tree_completions:{node}"))
+                .map_or(0, |&completions| (completions - 1).max(0))
+        };
         [
-            3 * p.civics.len() as i64,
+            3 * (p.civics.len() as i64 + repeats("future_civic")),
             5 * city_count,
             districts + buildings,
             pop,
             5 * p.great_people.len() as i64,
             religion,
-            2 * p.techs.len() as i64,
+            2 * (p.techs.len() as i64 + repeats("future_tech")),
             15 * wonders,
             p.era_score,
         ]
@@ -270,7 +280,7 @@ impl Game {
         let all_majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|candidate| !candidate.is_minor && !candidate.is_barbarian)
+            .filter(|candidate| candidate.is_major())
             .map(|candidate| candidate.id)
             .collect();
         let living_majors: Vec<usize> = all_majors
@@ -477,7 +487,7 @@ impl Game {
         let leading_score = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| self.team_score_rank_key(p.id).0)
             .max()
             .unwrap_or(0);
@@ -525,7 +535,7 @@ impl Game {
     pub(super) fn victory_eligible(&self, pid: usize) -> bool {
         self.players
             .get(pid)
-            .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| p.alive && p.is_major())
     }
 
     /// Whether this world can be won this way at all.
@@ -652,7 +662,7 @@ impl Game {
     /// them had not ended after 400 (seed 112, 2026-12-24).
     pub(super) fn stays_out(&self, pid: usize) -> bool {
         let player = &self.players[pid];
-        self.plays_to_the_last_civ() && !player.alive && !player.is_minor && !player.is_barbarian
+        self.plays_to_the_last_civ() && !player.alive && player.is_major()
     }
 
     /// Retire every civilization a world played to its last one has left
@@ -668,13 +678,26 @@ impl Game {
             if self.is_finished() {
                 return;
             }
-            if !self.players[pid].is_minor && !self.players[pid].is_barbarian {
+            if self.players[pid].is_major() {
                 self.check_elimination(pid);
             }
         }
     }
 
+    /// Whether `pid` is out, asked after a unit of it is gone. A seat that has
+    /// not founded yet stays in with its Settler.
     pub(super) fn check_elimination(&mut self, pid: usize) {
+        self.retire_if_out(pid, true);
+    }
+
+    /// Whether `pid` is out, asked after it lost a city. With the last one it
+    /// is, and a Settler elsewhere does not save it: it vanishes in the second
+    /// of the defeat (docs/FIDELITY.md, "The last city is the end").
+    pub(super) fn check_last_city(&mut self, pid: usize) {
+        self.retire_if_out(pid, false);
+    }
+
+    fn retire_if_out(&mut self, pid: usize, a_settler_counts: bool) {
         // The camp-based Barbarian seat is permanently alive. The separate
         // Free Cities seat becomes dormant again after its last city joins a
         // civilization, so it must pass through ordinary elimination here.
@@ -708,6 +731,10 @@ impl Game {
                 return;
             }
             self.players[pid].alive = false;
+            self.active_trade_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
+            self.pending_deals
+                .retain(|deal| deal.from != pid && deal.to != pid);
             self.sync_war_log();
             self.check_last_civ_standing();
             return;
@@ -718,12 +745,12 @@ impl Game {
         if self.cities.values().any(|c| c.owner == pid) {
             return;
         }
-        // A Settler can found the next city, so it keeps a civilization in the
-        // game. A world played to its last civilization is past founding: there
-        // the last city is the end. One Settler adrift at sea used to hold such
-        // a world open for 37 turns with nothing else to its name, in sight of
-        // five enemies (seed 5, 2026-12-24).
-        if !self.plays_to_the_last_civ()
+        // A world played to its last civilization is past founding. One Settler
+        // adrift at sea used to hold such a world open for 37 turns with
+        // nothing else to its name, in sight of five enemies (seed 5,
+        // 2026-12-24).
+        if a_settler_counts
+            && !self.plays_to_the_last_civ()
             && self
                 .units
                 .values()
@@ -732,6 +759,10 @@ impl Game {
             return;
         }
         self.players[pid].alive = false;
+        self.active_trade_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
+        self.pending_deals
+            .retain(|deal| deal.from != pid && deal.to != pid);
         for city in self.cities.values_mut() {
             if city.occupied_from == Some(pid) {
                 city.occupied_from = None;
@@ -757,7 +788,7 @@ impl Game {
         let majors: Vec<usize> = self
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.is_major())
             .map(|p| p.id)
             .collect();
         if majors.len() < 2 {
@@ -997,7 +1028,7 @@ impl Game {
         let mut living = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id);
         let first = living.next()?;
         living
@@ -1011,7 +1042,7 @@ impl Game {
         let civs: Vec<usize> = self
             .players
             .iter()
-            .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.alive && player.is_major())
             .map(|player| player.id)
             .collect();
         for (index, first) in civs.iter().copied().enumerate() {

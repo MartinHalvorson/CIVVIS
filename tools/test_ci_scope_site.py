@@ -78,6 +78,7 @@ class TheSiteInTheFastLane(unittest.TestCase):
         told = {name for record in records for name in (Path(record).name, record[len("data/"):-len(".json")])}
         told |= {folder.rstrip("/") for folder in ci_scope.SITE_DATA}
         named = re.compile(rb'"[^"\\\n]*(?:' + b"|".join(re.escape(name.encode()) for name in sorted(told) if "/" in name or "." in name) + rb')[^"\\\n]*"')
+        embedded: set[bytes] = set()
         for source in [
             root / "build.rs",
             *sorted((root / "src").rglob("*.rs")),
@@ -87,23 +88,27 @@ class TheSiteInTheFastLane(unittest.TestCase):
             text = source.read_bytes()
             self.assertIsNone(named.search(text), source.relative_to(root))
             if source.name == "build.rs":
-                embedded = set(re.findall(rb'^    "([a-z_]+)",$', text, re.M))
-                self.assertGreater(len(embedded), 25)
-                self.assertFalse(embedded & {name.encode() for name in told})
+                embedded |= set(re.findall(rb'^    "([a-z_]+)",$', text, re.M))
+        self.assertGreater(len(embedded), 25)
+        self.assertFalse(embedded & {name.encode() for name in told})
 
     def test_the_sites_tests_run_whatever_lane_a_pull_request_takes(self):
-        """What makes the lane safe for a page: the step that tests the pages
-        does not wait on this script's answer. (The job does ask it, for the
-        browser's build of the library: `tools/test_ci_gate.py`.)"""
+        """What makes the lane safe for a page: whatever this script answers,
+        one job tests the pages. `published-build` does where Rust is needed
+        and on every push, `cargo-test` where it is not
+        (`tools/test_ci_gate.py` holds the two conditions to each other), and
+        nothing in the checks themselves asks."""
         root = Path(__file__).resolve().parent.parent
         workflow = (root / ".github/workflows/tests.yml").read_text(encoding="utf-8")
         job = workflow.split("\n  published-build:\n", 1)[1].split("\n  control-mod:\n", 1)[0]
-        self.assertIn("run: python3 beta/run_tests.py\n", job)
-        [tests] = [step for step in job.split("\n      - ") if "run: python3 beta/run_tests.py\n" in step]
+        self.assertIn("uses: ./.github/actions/site-checks\n", job)
+        checks = (root / ".github/actions/site-checks/action.yml").read_text(encoding="utf-8")
+        [tests] = [step for step in checks.split("\n    - ") if "run: python3 beta/run_tests.py " in step]
         said = "\n".join(line.partition("#")[0] for line in tests.splitlines())
         self.assertNotIn("rust_gate", said)
         self.assertNotIn(" if:", said)
-        self.assertNotIn("continue-on-error", job)
+        self.assertNotIn("rust_gate", checks)
+        self.assertNotIn("continue-on-error", job + checks)
 
 
 if __name__ == "__main__":

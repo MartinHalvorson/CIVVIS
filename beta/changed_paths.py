@@ -20,24 +20,24 @@ whether any of it is its own:
         raise unittest.SkipTest("this pull request changes none of it")
 
 The gate writes the changed paths, one to a line, to a file and names the
-file in `CIVVIS_CHANGED_PATHS` (`published-build` in
-`.github/workflows/tests.yml`, on pull requests only).
+file in `CIVVIS_CHANGED_PATHS` (`.github/actions/site-checks`, on pull
+requests only).
 
 `untouched` answers True only when it KNOWS. With no such variable, as on a
 developer's machine, on a push to `main` and on a scheduled run, or with a
 file that cannot be read, nothing is known and every test runs. A test may
 be skipped because its subject is unchanged, never because the question
-could not be asked; and `main` runs it on every push, so a dependency nobody
+could not be asked; and `main` runs it in every run, so a dependency nobody
 listed still shows there within minutes of landing.
 
-The two tests that take minutes ask with `on_a_push_too=True`. A push to
-`main` has a list as well, `CIVVIS_PUSHED_PATHS`, and they stand down on it
-too, but for one push in sixteen, which has none: there a dependency nobody
-listed shows within hours. It is a second name so that no other test stands
-down on a push by accident. The README is edited on `main` with no pull
-request, and an engine that no longer draws an older world is a warning on a
-pull request: both count on `main` to fail, on every push, until it is
-repaired.
+The two tests that take minutes ask with `on_a_push_too=True`. A run on
+`main` has a list as well, `CIVVIS_PUSHED_PATHS`, of what has changed since the
+last commit whose gate passed, and they stand down on it too, but for one run
+in sixteen, which has none: there a dependency nobody listed shows within
+hours. It is a second name so that no other test stands down on a push by
+accident. The README is edited on `main` with no pull request, and an engine
+that no longer draws an older world is a warning on a pull request: both count
+on `main` to fail, in every run, until it is repaired.
 """
 
 from __future__ import annotations

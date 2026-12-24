@@ -510,9 +510,16 @@ fn live_policy_counterfactuals_replay_serially_on_workers() {
 /// exactly the set of paths the board happens to open.
 #[test]
 fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
-    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_018);
+    let seed = crate::rng::fixture_seed("INERTCARD", 7_320_019);
     let mut game = Game::new_full(4, 44, 30, seed, 300, 6, true);
     game.set_fog_memory(false);
+    // Two seats play with the runtime bundles of a RHAI rival, which require
+    // technologies and no card.
+    for pid in [2, 3] {
+        for bundle in ["rhai5", "rhai5_maintenance_2", "rhai5_maintenance_4"] {
+            game.attach_modifier_to_player(pid, bundle).unwrap();
+        }
+    }
     let mut ais: Vec<AdvancedAi> = game.players.iter().map(|_| AdvancedAi::new()).collect();
     while game.winner.is_none() && game.turn <= 110 {
         let pid = game.current;
@@ -560,7 +567,7 @@ fn a_reading_inert_policy_card_moves_the_empire_reading_by_exactly_zero() {
                 reading_with_policy_trace(&game, pid, &weights, net_maintenance, false);
             assert!(
                 !reads.is_opaque(),
-                "an ordinary seat carries no runtime attachment"
+                "no seat carries an attachment that requires a card"
             );
             let mut inert: Vec<&str> = Vec::new();
             let mut live: Vec<&str> = Vec::new();
@@ -1093,7 +1100,7 @@ fn baseline_envoys_skip_an_unmet_city_state_and_reach_a_known_one() {
     let city_states: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_city_state())
         .map(|player| player.id)
         .collect();
     assert_eq!(city_states.len(), 2);
@@ -3555,7 +3562,7 @@ fn city_states_keep_a_bounded_force_that_scales_with_local_threat() {
     let minor = g
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .unwrap();
     assert_eq!(BasicAi::minor_military_budget(&g, minor), 3);
@@ -5929,7 +5936,7 @@ fn an_unmet_city_state_sends_a_scout_on_a_long_contact_sweep() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("fixture has one city-state");
     let minor_city = game.player_city_ids(minor)[0];
@@ -6551,6 +6558,7 @@ fn pending_prophet_after_preferred_beliefs_are_taken() -> Game {
         .unwrap()
         .districts
         .insert(crate::name!("holy_site"), holy_site);
+    game.players[2].pantheon = Some("god_of_the_open_sky".into());
     game.players[2].prophet_pending = true;
     game.current = 2;
     game
@@ -7319,7 +7327,7 @@ fn safe_healing_targets_share_clones_and_refresh_every_board_input() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .map(|player| player.id)
         .expect("the fixture seats one city-state");
     // Keep the identical table on every board below. That makes every
@@ -8310,7 +8318,7 @@ fn explore_commit_sweeps_more_ground() {
                             minors_met[slot] += game
                                 .players
                                 .iter()
-                                .filter(|p| p.is_minor && !p.is_barbarian && game.has_met(0, p.id))
+                                .filter(|p| p.is_city_state() && game.has_met(0, p.id))
                                 .count() as f64;
                             majors_met[slot] += game
                                 .players
@@ -8478,9 +8486,7 @@ fn a_developed_empire_with_most_city_states_unmet_adds_exactly_one_third_scout()
     let minors = game
         .players
         .iter()
-        .filter(|player| {
-            player.alive && player.is_minor && !player.is_barbarian && !player.is_free_city
-        })
+        .filter(|player| player.alive && player.is_city_state())
         .map(|player| player.id)
         .collect::<Vec<_>>();
     assert_eq!(minors.len(), 6, "the fixture needs six city-states");
@@ -11239,6 +11245,26 @@ fn city_states_invest_surplus_gold_without_abandoning_their_reserve() {
     assert!(g.cities[&cid].buildings.iter().any(|b| b == "monument"));
 }
 
+/// A land tile and five land neighbours of it, all walkable and empty.
+pub(crate) fn six_open_tiles(g: &Game) -> Vec<Pos> {
+    let open = |pos: &Pos| {
+        g.map
+            .get(*pos)
+            .is_some_and(|tile| g.rules.is_passable(tile) && !g.rules.is_water(tile))
+            && g.unit_ids_at(*pos).is_empty()
+    };
+    g.map
+        .tiles
+        .keys()
+        .filter(|pos| open(pos))
+        .find_map(|pos| {
+            let mut tiles = vec![*pos];
+            tiles.extend(g.nbrs(*pos).into_iter().filter(open));
+            (tiles.len() >= 6).then(|| tiles[..6].to_vec())
+        })
+        .expect("a map with six open tiles together")
+}
+
 #[test]
 fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     let mut g = Game::new_full(1, 20, 14, 33, 30, 0, false);
@@ -11259,16 +11285,7 @@ fn headless_ai_spends_promotions_and_forms_unlocked_corps() {
     assert_eq!(g.units[&veteran].level, 2);
     assert_eq!(g.units[&veteran].promotions.len(), 1);
 
-    let pos = g
-        .map
-        .tiles
-        .iter()
-        .find(|(pos, tile)| {
-            g.rules.is_passable(tile) && !g.rules.is_water(tile) && g.unit_ids_at(**pos).is_empty()
-        })
-        .map(|(pos, _)| *pos)
-        .unwrap();
-    for _ in 0..6 {
+    for pos in six_open_tiles(&g) {
         g.spawn_test_unit("warrior", 0, pos);
     }
     g.players[0].civics.insert(crate::name!("nationalism"));

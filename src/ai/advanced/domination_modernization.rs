@@ -27,13 +27,14 @@ impl AdvancedAi {
             || !(plan.target_player.is_some_and(|target| {
                 g.players.get(target).is_some_and(|p| {
                     p.alive
-                        && !p.is_minor
-                        && !p.is_barbarian
+                        && p.is_major()
                         && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
                 })
-            }) || g.players.iter().enumerate().any(|(target, p)| {
-                p.alive && !p.is_minor && !p.is_barbarian && g.is_at_war(pid, target)
-            }))
+            }) || g
+                .players
+                .iter()
+                .enumerate()
+                .any(|(target, p)| p.alive && p.is_major() && g.is_at_war(pid, target)))
         {
             return None;
         }
@@ -255,7 +256,7 @@ impl AdvancedAi {
     /// the same emergency floor used by the actual purchase pass. A host's
     /// price takes precedence, but never grants permission to upgrade here.
     pub(super) fn domination_upgrade_funding_shortfall(&self, g: &Game, pid: usize) -> bool {
-        let discount = g.policy_effect(pid, "unit_maintenance_discount");
+        let discount = g.unit_maintenance_discount(pid);
         let saves_upkeep = g.player_unit_ids(pid).into_iter().any(|uid| {
             let unit = &g.units[&uid];
             let bill = g
@@ -357,9 +358,9 @@ impl AdvancedAi {
             return false;
         }
         let wartime_plan = plan.target_player.is_some_and(|enemy| {
-            g.players.get(enemy).is_some_and(|rival| {
-                rival.alive && !rival.is_minor && !rival.is_barbarian && g.is_at_war(pid, enemy)
-            })
+            g.players
+                .get(enemy)
+                .is_some_and(|rival| rival.alive && rival.is_major() && g.is_at_war(pid, enemy))
         });
         use super::capital_crossbow_watch::CapitalCrossbowThreat;
         let capital_column = self
@@ -505,8 +506,7 @@ impl AdvancedAi {
         if !plan.target_player.is_some_and(|target| {
             g.players.get(target).is_some_and(|p| {
                 p.alive
-                    && !p.is_minor
-                    && !p.is_barbarian
+                    && p.is_major()
                     && (plan.strategy == GrandStrategy::Conquest || g.is_at_war(pid, target))
             })
         }) {

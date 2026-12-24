@@ -164,6 +164,24 @@ for (let n = 0; n < 3; n++) {
 }
 """)
 
+    def test_a_list_holds_the_one_before_it_and_not_the_whole_game(self):
+        self.check_js("""
+world.tiles = [at(1), at(2), at(3)];
+const lists = [(await orderAnswer("/action", {})).map.tiles];
+for (let n = 0; n < 6; n++) {
+  world.tiles[n % 3].owner = n;
+  if (n % 2) world.tiles.push(at(10 + n));
+  lists.push((await orderAnswer("/action", {})).map.tiles);
+  const now = lists.at(-1), before = lists.at(-2);
+  assert.ok(tilesBefore(before, now), "it can still be compared with the last");
+  assert.deepEqual(plain(now), world.tiles);
+}
+let held = 0;
+for (let list = lists.at(-1); list; list = list._prevTiles) held++;
+assert.ok(held <= 3, `${held} lists are held by the last`);
+assert.equal(tilesBefore(undefined, lists[2]), null, "a list let go of is compared with nothing");
+""")
+
     def test_every_order_the_page_gives_is_asked_this_way(self):
         for path in sorted(ASSETS.glob("*.js")):
             text = path.read_text(encoding="utf-8")

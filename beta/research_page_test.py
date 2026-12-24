@@ -57,6 +57,44 @@ def run(tag: str, outcome: str, turns: int, victory: str | None = None, **more) 
 FULL = ("GAMESPEED_ONLINE", 250)
 
 
+class GamesAgainstMods(unittest.TestCase):
+    """The games whose rivals played an AI mod, which stand apart."""
+
+    RUNS = [("10", "win", "VICTORY_DIPLOMATIC", ["rhai"], []), ("11", "rival_victory", "VICTORY_TECHNOLOGY", [], ["rhai-5"]), ("12", "defeat", None, ["ai-plus"], ["ai-plus"]),
+            ("13", "win", "VICTORY_CULTURE", [], []), ("14", "win", "VICTORY_CULTURE", ["rhai", "ai-plus"], []), ("15", "win", "VICTORY_CULTURE", ["civvis-fix"], [])]
+
+    def played(self):
+        rows, told = [], {}
+        for hour, outcome, victory, row, summary in self.RUNS:
+            tag = f"civvis-20261220T{hour}0000Z"
+            rows.append(run(tag, outcome, 170, victory, **({"rival_mods": row} if row else {})))
+            told[tag] = {"speed": "GAMESPEED_ONLINE", "max_turns": 250, "seat": {"victories": {"diplomatic": True, "religious": True}}, "rival_mods": summary}
+        return rows, mock.patch.object(research_page, "summaries", side_effect=lambda _s, tags, fn: {tag: fn(told[tag]) for tag in tags if tag in told})
+
+    def test_a_game_against_one_rated_mod_is_counted_by_its_row_or_its_summary(self):
+        rows, summaries = self.played()
+        with summaries:
+            kept = research_page.against_mods(pathlib.Path("."), rows)
+        # Not one against the game's own AI, two mods at once, or an unrated one.
+        self.assertEqual([row["tag"][16:18] for row in kept], ["10", "11", "12"])
+        self.assertFalse(any("rival_mods" in row for row in kept))
+        self.assertEqual(sum("rival_mods" in row for row in rows), 4, "the rows handed in are left as they were")
+
+    def test_the_two_sides_share_no_game(self):
+        rows, summaries = self.played()
+        with summaries:
+            count = lambda held, **more: {level: (one["windows"]["all"]["games"], one["windows"]["all"].get("other_losses", 0), sorted(one["allowed"]))  # noqa: E731
+                                          for level, one in research_page.levels_played(pathlib.Path("."), held, "{}", lambda tags: research_page.limits(pathlib.Path("."), tags) if more else research_page.unmodded_limits(pathlib.Path("."), tags), **more).items()}
+            self.assertEqual(count(research_page.against_mods(pathlib.Path("."), rows), mods=True), {"8": (2, 1, ["none"])})
+            self.assertEqual(count(rows), {"8": (1, 0, ["none"])})
+            self.assertEqual(research_page.against_mods(pathlib.Path("."), []), [])
+
+    def test_a_page_without_the_pick_is_not_sent_them(self):
+        data = {"levels": {}, "modded_levels": {"8": {}}}
+        self.assertIn("modded_levels", research_page.for_page(PAGE, data))
+        self.assertNotIn("modded_levels", research_page.for_page(PAGE.replace(research_page.MODS_PICK, ""), data))
+
+
 class GamesAgainstTheAI(unittest.TestCase):
     def test_a_game_counts_once_by_its_victory_and_turn(self):
         rows = [
@@ -1312,12 +1350,12 @@ class SelfPlayRules(unittest.TestCase):
     """How self-play's games end, apart for the victories they allowed."""
 
     @staticmethod
-    def report(day: str, mask: str = "cycle:none,diplomatic", kinds: dict | None = None, dealt: dict | None = None, **profile) -> tuple[str, dict]:
+    def report(day: str, mask: str = "cycle:none,diplomatic", kinds: dict | None = None, dealt: dict | None = None, at: str = "0100", **profile) -> tuple[str, dict]:
         endings = {"by_kind": {v: {"games": n} for v, n in (kinds or {}).items()}}
         if dealt:
             # Two kinds of seat, whose wins between them are the set's games.
             endings["by_mask_target"] = {off: {"science": {"won_by": won}, "score": {"won_by": {"score": 1}}} for off, won in dealt.items()}
-        return (f"{day}-standard-continuous-60-total-seats-{day.replace('-', '')}T010000Z-abcd.json",
+        return (f"{day}-standard-continuous-60-total-seats-{day.replace('-', '')}T{at}00Z-abcd.json",
                 {"profile": {**research_page.BATCH_TABLE, "victory_mask": mask, **profile}, "endings": endings})
 
     def test_a_day_s_batches_are_added_up_within_each_set_of_victories(self):
@@ -1393,11 +1431,12 @@ class SelfPlayRules(unittest.TestCase):
         with tempfile.TemporaryDirectory() as scratch:
             page = pathlib.Path(scratch) / "index.html"
             for days, told, count in (
-                    (held, " Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory.", 2),
-                    (held[2:], " Until Dec 25, the dashed line, every seat moved its World Congress votes to the winning side, and 100% ended in a Diplomatic victory.", 1),
+                    (held, " Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 2),
+                    (held[2:], " Until Dec 25, the dashed line, every seat moved its World Congress votes to the winning side, and 90% ended in a Diplomatic victory; 30% do now.", 1),
                     (held[3:], "", 0)):
                 page.write_text(research_page.fill(PAGE, {**record, "self_play_rules": [["none", days], ["diplomatic", [day("2026-12-26", 100, 0)]]],
-                                                          "congress_votes": {"since": "2026-12-15", "until": "2026-12-25", "moving": [140, 160], "still": [53, 160]}}), encoding="utf-8")
+                                                          "congress_votes": {"since": "2026-12-15", "until": "2026-12-25", "between": [180, 200],
+                                                                             "moving": [140, 160], "still": [53, 160]}}), encoding="utf-8")
                 opened(dev, f"{page.as_uri()}?{count}", 1280)
                 says, marks = json.loads(dev.evaluate("""JSON.stringify([document.getElementById("res-say-rules").textContent,
                     [...document.querySelectorAll("#res-rules > div")].map((box) => box.querySelectorAll(".res-since").length)])"""))
@@ -1407,13 +1446,48 @@ class SelfPlayRules(unittest.TestCase):
                 if count == 2:
                     self.assertTrue(says.startswith("With every victory allowed, 70% now end in a Science victory"), says)
 
+    def test_now_is_the_newest_batch_and_a_change_within_a_day_is_a_line_across_it(self):
+        """On December 24, 2026 four of five batches were from before the
+        votes stopped moving, and the page said 76% "now" end by Diplomacy."""
+        day = lambda date, science, diplomatic: [date, science, 0, diplomatic, 0, 0, 0]
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {}, "self_play": {"name": "CIVVIS self-play", "windows": {"7": {
+            "games": 100, "from": "2026-12-24", "to": "2026-12-24", "victories": {
+                v: {"games": 100 if v == "science" else 0, "won": 0, "turns": [0] * 199 + [100] if v == "science" else []} for v in research_page.VICTORIES}}}},
+            "self_play_rules": [["none", [day("2026-12-01", 60, 40), day("2026-12-15", 20, 80), day("2026-12-24", 24, 76)]], ["diplomatic", [day("2026-12-24", 100, 0)]]],
+            "self_play_newest": {"none": [67, 0, 33, 0, 0, 0], "diplomatic": [90, 10, 0, 0, 0, 0]},
+            "congress_votes": {"since": "2026-12-15", "until": "2026-12-24 12:00", "between": [178, 200], "moving": [140, 160], "still": [53, 160]}}
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            says, across = json.loads(dev.evaluate("""JSON.stringify([document.getElementById("res-say-rules").textContent, (() => {
+                const box = document.querySelector("#res-rules > div"), lines = box.querySelectorAll(".res-since"), columns = box.querySelectorAll("rect[fill=transparent]"),
+                    last = columns[columns.length - 1].getBoundingClientRect(), line = lines[lines.length - 1].getBoundingClientRect();
+                return [lines.length, ((line.left + line.right) / 2 - last.left) / last.width]; })()])"""))
+        self.assertEqual(says, "With every victory allowed, 67% now end in a Science victory. Between the dashed lines, Dec 15\u201324, every seat moved its World Congress votes "
+                               "to the winning side, and 89% ended in a Diplomatic victory; 33% do now. With Diplomatic off, 90% end in Science.")
+        self.assertEqual(across[0], 2)
+        self.assertAlmostEqual(across[1], 0.5, delta=0.06)
+
+    def test_the_newest_batch_is_the_one_begun_last_with_enough_games(self):
+        ends = lambda science, culture: {"none": {"science": science, "culture": culture}, "diplomatic": {"culture": 1200}}
+        found = [self.report("2026-12-24", at="0905", dealt=ends(500, 700)), self.report("2026-12-24", at="0402", dealt=ends(1100, 100)),
+                 self.report("2026-12-24", at="1100", dealt=ends(20, 20))]
+        # The score win is the helper's other seat's.
+        self.assertEqual(research_page.newest_rules(found), {"none": [500, 700, 0, 0, 0, 1], "diplomatic": [0, 1200, 0, 0, 0, 1]})
+        self.assertIsNone(research_page.newest_rules(found[2:]))
+
     def test_the_first_day_the_votes_stay_put_is_read_off_the_batches(self):
         ends = lambda diplomatic: {"none": {"diplomatic": diplomatic, "science": 100 - diplomatic}, "diplomatic": {"science": 100}}
-        found = [self.report(date, dealt=ends(n)) for date, n in (("2026-12-20", 90), ("2026-12-24", 88), ("2026-12-25", 34))]
-        for reports, until in ((found[:2], None), (found, "2026-12-25")):
+        found = [self.report(date, at=at, dealt=ends(n)) for date, at, n in (
+            ("2026-12-10", "0100", 30), ("2026-12-20", "0100", 90), ("2026-12-24", "0402", 88), ("2026-12-24", "0905", 34), ("2026-12-25", "0100", 33))]
+        # The third batch's games ended with their votes moving and the
+        # fourth's not, on one day. 100 games and the helper's score win each.
+        for reports, until, between in ((found[:3], None, None), (found[::-1], "2026-12-24 09:05", [178, 202])):
             with mock.patch.object(research_page.self_play_page, "reports", return_value=reports):
                 told = research_page.research(BETA.parent)["congress_votes"]
-            self.assertEqual((told["since"], told.get("until")), ("2026-12-15", until))
+            self.assertEqual((told["since"], told.get("until"), told.get("between")), ("2026-12-15", until, between))
 
     def test_the_turn_to_culture_is_counted_from_the_batches_of_the_week_before_and_since(self):
         dealt = lambda culture: {"none": {"diplomatic": 9, "culture": 1}, "diplomatic": {"science": 10 - culture, "culture": culture}}
@@ -1983,9 +2057,10 @@ class Page(unittest.TestCase):
 
     def worded(self, text: str, level: int = research_page.OPENING_LEVEL) -> str:
         """A sentence of the page for one level, as its script's `worded`
-        writes it: `{level}` is "Lv 8 Deity" and `{rung}` is "Deity"."""
+        writes it: `{level}` is "Lv 8 Deity", `{rung}` is "Deity" and both
+        `{ais}` and `{ai}` are "AI", its rivals being the game's own."""
         rung = home_rankings.CIV6_RUNGS[level - 1].title()
-        return text.replace("{level}", f"Lv {level} {rung}").replace("{rung}", rung)
+        return text.replace("{ais}", "AI").replace("{ai}", "AI").replace("{level}", f"Lv {level} {rung}").replace("{rung}", rung)
 
     def test_the_games_against_the_ai_are_drawn_by_every_victory_then_by_each_sides_wins(self):
         # Operator 2026-11-21: "on civvis vs deity ai, start with all
@@ -1998,9 +2073,9 @@ class Page(unittest.TestCase):
         self.assertEqual(
             charts,
             [
-                ("ai", "ai", "all", "CIVVIS vs {level} AI: all games"),
-                ("ai-rival", "ai", "rival", "CIVVIS vs {level} AI: {rung} AI wins"),
-                ("ai-civvis", "ai", "civvis", "CIVVIS vs {level} AI: CIVVIS wins"),
+                ("ai", "ai", "all", "CIVVIS vs {level} {ais}: all games"),
+                ("ai-rival", "ai", "rival", "CIVVIS vs {level} {ais}: {rung} {ai} wins"),
+                ("ai-civvis", "ai", "civvis", "CIVVIS vs {level} {ais}: CIVVIS wins"),
                 ("self_play", "self_play", "all", "CIVVIS self-play"),
             ],
         )
@@ -2016,8 +2091,8 @@ class Page(unittest.TestCase):
             heads,
             [
                 ("ai", "Turn Length and Victory Type Histogram of All Games"),
-                ("ai-rival", "{rung} AI wins"),
-                ("ai-civvis", "CIVVIS wins against {rung} AI"),
+                ("ai-rival", "{rung} {ai} wins"),
+                ("ai-civvis", "CIVVIS wins against {rung} {ais}"),
                 ("self_play", "When they end"),
             ],
         )
@@ -2291,6 +2366,71 @@ class Page(unittest.TestCase):
                                            " (28 hours ago: the 4 games since were of other kinds)"])
         self.assertIn('document.getElementById("res-counted-tourney").textContent += stalled(BENCH.to, Date.now(), BENCH.since);', PAGE)
 
+    def test_the_win_rate_over_the_charts_counts_every_loss(self):
+        # 2026-12-24: it counted the games that ended in a victory alone, so
+        # "Every game" at Lv 5 King read 50% where CIVVIS had won 28%.
+        late = lambda n: [0] * 179 + [n]  # noqa: E731
+        held = {"games": 60, "from": "2026-12-01", "to": "2026-12-20", "victories": {
+            v: {"games": 0, "won": 0, "turns": []} for v in research_page.VICTORIES}}
+        held["victories"]["science"] = {"games": 50, "won": 10, "turns": late(50), "won_turns": late(10)}
+        held["victories"]["religious"] = {"games": 10, "won": 5, "turns": late(10), "won_turns": late(5)}
+        windows = {"7": held, "30": {**held, "other_losses": 40}, "all": {**held, "other_losses": 1}}
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {"8": {"name": "CIVVIS vs Lv 8 Deity AI", "windows": windows}}}
+        read = """((days) => { document.querySelector(`#res-window-ai [data-window="${days}"]`).click();
+          return [document.getElementById("res-counted-ai").textContent, ...["ai", "ai-rival", "ai-civvis"].map((id) => document.querySelector(`#res-kind-${id} [data-count]`).textContent.split(" · ").filter((s) => !/^(Dec|med)/.test(s)).join(" · "))]; })(%s)"""
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            for days, said in (("30", "CIVVIS won 15 of 100 games (15%) · Deity AI won 45 · 40 lost by elimination or conceded"),
+                               ("all", "CIVVIS won 15 of 61 games (25%) · Deity AI won 45 · 1 lost by elimination or conceded"),
+                               ("7", "CIVVIS won 15 of 60 games (25%) · Deity AI won 45")):
+                with self.subTest(days=days):
+                    self.assertEqual(dev.evaluate(read % json.dumps(days)), [
+                        said, "60 games ended in a victory", "45 of 60 games", "15 of 60 games · on its own scale"])
+
+    def test_the_games_against_ai_mods_are_a_pick_of_their_own(self):
+        """2026-12-24: nearly every game in Civilization VI had been against
+        an AI mod since December 13, and these charts had none of them."""
+        def level(victory, won, lost, to, others=0, **more):
+            turns = lambda n: [0] * 169 + [n]  # noqa: E731
+            held = {v: {"games": 0, "won": 0, "turns": []} for v in research_page.VICTORIES}
+            held[victory] = {"games": won + lost, "won": won, "turns": turns(won + lost), "won_turns": turns(won)}
+            one = {"games": won + lost, "from": "2026-12-06", "to": to, "victories": held, **({"other_losses": others} if others else {})}
+            return {"name": "", "windows": {days: one for days in ("7", "30", "all")}, **more}
+        off = level("culture", 1, 1, "2026-12-24")["windows"]
+        record = {"turns": 250, "victories": research_page.VICTORIES, "levels": {"8": level("science", 15, 45, "2026-12-22"), "4": level("science", 9, 1, "2026-12-16")},
+                  "modded_levels": {"8": level("diplomatic", 30, 76, "2026-12-24", 42, allowed={"none": off, "diplomatic": off})}}
+        read = """(() => { const said = (id) => document.getElementById(id).textContent.replace(/\\s+/g, " ").trim();
+          return { title: said("res-title-ai"), rate: said("res-counted-ai"), say: said("res-say-ai"), pick: [...document.querySelectorAll("#res-rivals button")].map((b) => [b.textContent.replace(/\\s+/g, " "), b.getAttribute("aria-pressed"), b.title]),
+            heads: ["ai", "ai-rival", "ai-civvis"].map((id) => document.querySelector(`#res-kind-${id} [data-title]`).textContent), empty: [...document.querySelectorAll("#res-level-stops [data-empty]")].map((n) => n.dataset.level),
+            sets: !document.getElementById("res-allowed-ai-control").hidden, wide: document.documentElement.scrollWidth - document.documentElement.clientWidth }; })()"""
+        press = """document.querySelector('#res-rivals [data-rivals="%s"]').click()"""
+        dev = browser(self)
+        with tempfile.TemporaryDirectory() as scratch:
+            page = pathlib.Path(scratch) / "index.html"
+            page.write_text(research_page.fill(PAGE, record), encoding="utf-8")
+            for width in (1280, 320):
+                opened(dev, page.as_uri(), width)
+                own = dev.evaluate(read)
+                self.assertEqual((own["title"], own["rate"]), ("CIVVIS vs Lv 8 Deity AI", "CIVVIS won 15 of 60 games (25%) \u00b7 Deity AI won 45"))
+                self.assertEqual(own["pick"], [["Civilization VI\u2019s AI to Dec 22", "true", "60 games \u00b7 Dec 6\u201322"], ["AI mods to Dec 24", "false", "148 games \u00b7 Dec 6\u201324"]])
+                self.assertEqual((own["empty"], own["sets"]), (["5", "6", "7"], False))
+                dev.evaluate(press % "mods")
+                mods = dev.evaluate(read)
+                self.assertEqual((mods["title"], mods["rate"]), ("CIVVIS vs Lv 8 Deity AI mods", "CIVVIS won 30 of 148 games (20%) \u00b7 Deity AI mods won 76 \u00b7 42 lost by elimination or conceded"))
+                self.assertEqual(mods["say"], "The Deity AI mods win by Diplomatic (100%). CIVVIS wins by Diplomatic (100%).")
+                self.assertEqual(mods["heads"], ["Turn Length and Victory Type Histogram of All Games", "Deity AI mod wins", "CIVVIS wins against Deity AI mods"])
+                self.assertEqual((mods["empty"], mods["sets"], [one[1] for one in mods["pick"]]), (["4", "5", "6", "7"], True, ["false", "true"]))
+                self.assertLessEqual(max(own["wide"], mods["wide"]), 0)
+                dev.evaluate(press % "own")
+                self.assertEqual(dev.evaluate(read), own)
+            # A record with none has nothing to pick.
+            page.write_text(research_page.fill(PAGE, {**record, "modded_levels": {}}), encoding="utf-8")
+            opened(dev, page.as_uri(), 1280)
+            self.assertTrue(dev.evaluate('document.getElementById("res-rivals-control").offsetHeight === 0'))
+
     def test_civvis_wins_are_drawn_on_their_own_scale_and_say_so(self):
         # Operator 2026-12-23, asked which change would help the three charts
         # against the AI: "Own scale for CIVVIS wins". On the shared scale
@@ -2461,7 +2601,7 @@ class Page(unittest.TestCase):
             self.assertIn("<tbody></tbody>", table)
         # The windows stand side by side, so there is none to choose.
         self.assertNotIn("res-window-tourney", PAGE)
-        self.assertIn('const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5,', PAGE)
+        self.assertIn('const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", rivals: "own", span: 5,', PAGE)
         # The script draws every table off the record's `tournament_rates`,
         # in the record's order of rows, Lv 8 Deity first: a cell is the wins
         # as a share of its games and then the games in brackets, "14% (181)".
@@ -2644,9 +2784,9 @@ class Page(unittest.TestCase):
             self.assertNotIn(gone, PAGE)
         # The level chosen is the kind drawn wherever the games against the
         # AI are: the record holds a kind per level under `levels`.
-        self.assertIn('const games = kind === "ai" ? LEVELS[state.level] : data[kind];', PAGE)
+        self.assertIn('const games = kind === "ai" ? levels()[state.level] : data[kind];', PAGE)
         self.assertIn(
-            'const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };',
+            'const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", rivals: "own", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };',
             PAGE,
         )
         self.assertIn('const RUNGS = Object.fromEntries(levelStops.map((stop) => [stop.dataset.level, stop.dataset.rung]));', PAGE)
@@ -2661,22 +2801,23 @@ class Page(unittest.TestCase):
         said = re.findall(r'data-say="([^"]+)">([^<]+)<', PAGE)
         self.assertEqual(
             [template for template, _ in said],
-            ["CIVVIS vs {level} AI"],
+            ["CIVVIS vs {level} {ais}"],
         )
         for template, text in said:
             self.assertEqual(text, self.worded(template))
-        self.assertEqual(self.worded("CIVVIS vs {level} AI: {rung} AI wins", 4), "CIVVIS vs Lv 4 Prince AI: Prince AI wins")
+        self.assertEqual(self.worded("CIVVIS vs {level} {ais}: {rung} {ai} wins", 4), "CIVVIS vs Lv 4 Prince AI: Prince AI wins")
         self.assertIn(
-            'String(text).replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level])'
+            '.replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level])'
             '.replaceAll("{rung}", RUNGS[state.level]);',
             PAGE,
         )
         self.assertIn('for (const node of document.querySelectorAll("[data-say]")) node.textContent = worded(node.dataset.say);', PAGE)
-        # The win rate: CIVVIS's wins as a share of the level's games, on the
-        # line under the side's name.
-        self.assertIn('<h2 class="res-side-title" id="res-title-ai" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</h2>', PAGE)
+        # The win rate: CIVVIS's wins as a share of the level's finished
+        # games, the ones that ended in no victory too, on the line under the
+        # side's name (`test_the_win_rate_over_the_charts_counts_every_loss`).
+        self.assertIn('<h2 class="res-side-title" id="res-title-ai" data-say="CIVVIS vs {level} {ais}">CIVVIS vs Lv 8 Deity AI</h2>', PAGE)
         self.assertIn('const rate = document.getElementById("res-counted-ai"), w = win("ai");', PAGE)
-        self.assertIn('el("b", "", "CIVVIS won " + fmt(won) + " (" + pct(won / w.games) + ")")', PAGE)
+        self.assertNotIn("pct(won / w.games)", PAGE)
         # No name of one level is left where the level chosen belongs: the
         # charts' script names Deity only in the operator's own words. (The
         # script of the two lists, after it, is not about a level chosen.)

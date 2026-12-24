@@ -189,12 +189,10 @@ fn no_claim_without_a_stranded_bank_a_plaza_or_a_free_head() {
     }];
     unchanged(queued, &plan, "a Plaza building is already at the head");
 
+    // Theocracy sells no soldiers for Faith, so it is no reason to wait.
     let mut theocracy = g.clone();
     theocracy.players[0].government = Some("theocracy".to_string());
-    let ai = armed(true);
-    if ai.faith_buys_a_soldier(&theocracy, 0) {
-        unchanged(theocracy, &plan, "the Faith menu already sells a soldier");
-    }
+    assert!(!armed(true).faith_buys_a_soldier(&theocracy, 0));
 
     let mut bare = g.clone();
     let plaza = bare.cities[&cid]

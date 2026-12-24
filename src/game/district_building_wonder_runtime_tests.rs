@@ -164,6 +164,7 @@ fn formations_can_be_bought_directly_for_full_constituent_cost() {
     game.relocate(bought, open_land);
 
     game.players[0].government = Some("theocracy".to_string());
+    game.raise_test_chapel(city);
     // 40 * 3 * 2 * 0.85 = 204, rounded down to PURCHASE_DIVISOR = 5 -> 200.
     assert_eq!(
         game.unit_purchase_cost_for_formation(0, city, "warrior", 2, "faith"),
@@ -328,6 +329,7 @@ fn stonehenge_is_a_holy_site_for_founding_and_alhambra_is_a_fort() {
         .insert(crate::name!("stonehenge"), position);
     game.map.tiles.get_mut(&position).unwrap().wonder = Some(crate::name!("stonehenge"));
     game.players[0].prophet_pending = true;
+    game.players[0].pantheon = Some("divine_spark".to_string());
     let follower = *game.rules.beliefs.follower.keys().next().unwrap();
     let founder = *game.rules.beliefs.founder.keys().next().unwrap();
     game.do_found_religion(0, &follower, &founder).unwrap();
@@ -1027,6 +1029,72 @@ fn flooded_district_and_building_repairs_wait_for_dry_ground() {
     }
 }
 
+/// The menu offered a sunk tile and the check behind it refused the order, so
+/// a city that chose the Sydney Opera House or the Golden Gate Bridge built
+/// nothing that turn (eight turns in four live games of 2026-12-24).
+#[test]
+fn a_tile_the_sea_has_taken_holds_a_harbor_and_a_water_wonder() {
+    let (mut game, city, _) = one_city(774_409);
+    let center = game.cities[&city].pos;
+    let ring: Vec<Pos> = game.cities[&city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|position| *position != center)
+        .collect();
+    let sunk = ring[0];
+    let beside = *ring[1..]
+        .iter()
+        .find(|position| game.wdist(**position, sunk) == 1)
+        .unwrap();
+    for position in &ring {
+        let tile = game.map.tiles.get_mut(position).unwrap();
+        tile.terrain = crate::name!("grassland");
+        tile.feature = None;
+        tile.hills = false;
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    for position in [sunk, beside] {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("coast");
+        tile.submerged = true;
+    }
+    for tech in ["celestial_navigation", "shipbuilding"] {
+        game.players[0].techs.insert(Name::new(tech));
+    }
+    let on_menu_and_legal = |game: &Game, item: &Item| {
+        // Direct fixture mutation bypasses normal action/turn invalidation.
+        game.query_memo.producible.borrow_mut().clear();
+        (
+            game.producible_items(0, city).contains(item),
+            game.can_produce(0, city, item),
+        )
+    };
+
+    let harbor = Item::District {
+        district: crate::name!("harbor"),
+        pos: sunk,
+    };
+    assert_eq!(on_menu_and_legal(&game, &harbor), (true, true));
+
+    install_district(&mut game, city, sunk, "harbor");
+    let colossus = Item::Wonder {
+        wonder: crate::name!("colossus"),
+        pos: beside,
+    };
+    assert_eq!(on_menu_and_legal(&game, &colossus), (true, true));
+    game.apply(
+        0,
+        &Action::Produce {
+            city,
+            item: colossus.clone(),
+        },
+    )
+    .unwrap();
+    assert_eq!(game.cities[&city].queue, vec![colossus]);
+}
+
 #[test]
 fn a_pillaged_prerequisite_is_repaired_before_the_building_that_needs_it() {
     let (mut game, city, position) = one_city(144_0205);
@@ -1576,6 +1644,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         .map(Name::new),
     );
 
+    let gold = game.players[0].gold;
     game.apply(0, &Action::PerformConcert { unit: band })
         .unwrap();
     let host_tourism = game.players[0].targeted_tourism[&host_rival];
@@ -1584,7 +1653,7 @@ fn concert_promotions_apply_gold_loyalty_religion_and_nearby_tourism() {
         game.players[0].targeted_tourism[&nearby_rival],
         host_tourism * 0.5
     );
-    assert_eq!(game.players[0].gold, host_tourism * 0.25);
+    assert_eq!(game.players[0].gold, gold + host_tourism * 0.25);
     assert_eq!(game.cities[&host_city].loyalty, 60.0);
     assert_eq!(
         game.city_religion(&game.cities[&host_city]),
@@ -2016,10 +2085,13 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     install_district(&mut game, city, position, "industrial_zone");
     game.cities.get_mut(&city).unwrap().buildings =
         vec![crate::name!("factory"), crate::name!("nuclear_power_plant")];
+    game.game_speed = GameSpeed::Standard;
     game.cities.get_mut(&city).unwrap().reactor_age = 10;
     game.process_reactors(0);
     assert_eq!(game.cities[&city].reactor_age, 11);
-    assert_eq!(game.reactor_accident_risk(city), 0.0005);
+    // Eleven turns old: past the 10 of the mildest accident alone, which is
+    // expected once in the game's 120 turns.
+    assert!((game.reactor_accident_risk(city) - 1.0 / 120.0).abs() < 1e-12);
 
     let recommission = Item::Project {
         project: crate::name!("recommission_reactor"),
@@ -2040,8 +2112,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
     assert!(game.cities[&city]
         .pillaged_buildings
         .contains(&Name::new("nuclear_power_plant")));
-    assert_eq!(game.cities[&city].pop, 4);
-    assert!(game.map.tiles[&position].fallout_until >= game.turn + 20);
+    assert_eq!(game.cities[&city].pop, 5, "only a meltdown kills citizens");
+    assert_eq!(game.map.tiles[&position].fallout_until, game.turn + 10);
     assert_eq!(
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         Yields::default()
@@ -2051,7 +2123,8 @@ fn nuclear_plants_age_recommission_and_resolve_all_accident_state() {
         game.player_tile_yields(0, fallout_tile, &game.map.tiles[&fallout_tile]),
         restored_yields
     );
-    assert_eq!(game.units[&worker].hp, 60);
+    // `UNIT_KILLED_CIVILIAN` 50: the Builder is gone or unharmed.
+    assert!(game.units.get(&worker).is_none_or(|unit| unit.hp == 100));
     assert_eq!(game.players[0].counters["reactor_accident:2"], 1);
 }
 
@@ -2127,6 +2200,7 @@ fn climate_accords_projects_consume_the_exact_host_power_plant() {
         ends: game.turn + 30,
         ours: 0.0,
         leader: 100.0,
+        rival: None,
     }]);
     assert!(
         !game.can_produce(0, city, &coal),
@@ -2471,4 +2545,105 @@ fn a_moderate_flood_takes_the_buildings_and_spares_the_district_and_the_army() {
         .pillaged_buildings
         .contains(&Name::new("shrine")));
     assert_eq!(game.units[&warrior].hp, hp, "and wounds no one");
+}
+
+fn finish_wonder(game: &mut Game, city: u32, position: Pos, wonder: &str) {
+    let spec = game.rules.wonders[wonder].clone();
+    game.apply_wonder_completion_effects(0, city, wonder, position, &spec);
+}
+
+fn units_of(game: &Game, kind: &str) -> Vec<Option<String>> {
+    game.units
+        .values()
+        .filter(|unit| unit.owner == 0 && unit.kind == kind)
+        .map(|unit| unit.religion.clone())
+        .collect()
+}
+
+#[test]
+fn stonehenge_sends_an_apostle_once_no_prophet_can_be_earned() {
+    // A Prophet still to be earned and no religion to preach: the Prophet alone.
+    let (mut game, city, position) = one_city(774_409);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    assert!(units_of(&game, "apostle").is_empty());
+
+    // The city follows somebody's religion: the Prophet, and then an Apostle.
+    let (mut game, city, position) = one_city(774_409);
+    let pressure = &mut game.cities.get_mut(&city).unwrap().pressure;
+    pressure.insert("Adopted Faith".to_string(), 10_000.0);
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(game.players[0].prophet_pending);
+    let adopted = Some("Adopted Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [adopted]);
+
+    // A founder earns no second Prophet: an Apostle of the religion founded.
+    let (mut game, city, position) = one_city(774_409);
+    game.players[0].religion = Some("Own Faith".to_string());
+    finish_wonder(&mut game, city, position, "stonehenge");
+    assert!(!game.players[0].prophet_pending);
+    let own = Some("Own Faith".to_string());
+    assert_eq!(units_of(&game, "apostle"), [own]);
+}
+
+#[test]
+fn the_statue_of_liberty_brings_no_settlers() {
+    let (mut game, city, position) = one_city(774_410);
+    let before = units_of(&game, "settler").len();
+    finish_wonder(&mut game, city, position, "statue_of_liberty");
+    assert_eq!(units_of(&game, "settler").len(), before);
+}
+
+#[test]
+fn forts_and_the_wonders_like_them_fortify_whoever_stands_there() {
+    let (mut game, city, position) = one_city(774_411);
+    let center = game.cities[&city].pos;
+    let open_ground = |game: &mut Game| {
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.terrain = crate::name!("plains");
+        tile.hills = false;
+        tile.feature = None;
+        tile.wonder = None;
+        tile.improvement = None;
+        tile.pillaged = false;
+    };
+    let warrior = game.spawn_unit("warrior", 0, center);
+    let stand_on = |game: &mut Game| {
+        game.relocate(warrior, center);
+        game.units.get_mut(&warrior).unwrap().fortify_turns = 0;
+        game.relocate(warrior, position);
+        let turns = game.units[&warrior].fortify_turns;
+        (game.tile_defense_bonus(position), turns)
+    };
+
+    open_ground(&mut game);
+    assert_eq!(stand_on(&mut game), (0.0, 0));
+    for (wonder, defense) in [("alhambra", 4.0), ("mont_st_michel", 6.0), ("petra", 0.0)] {
+        open_ground(&mut game);
+        game.map.tiles.get_mut(&position).unwrap().wonder = Some(Name::new(wonder));
+        let turns = if defense > 0.0 { 2 } else { 0 };
+        assert_eq!(stand_on(&mut game), (defense, turns), "{wonder}");
+    }
+    for improvement in ["fort", "great_wall", "roman_fort"] {
+        open_ground(&mut game);
+        let tile = game.map.tiles.get_mut(&position).unwrap();
+        tile.improvement = Some(Name::new(improvement));
+        assert_eq!(stand_on(&mut game), (4.0, 2), "{improvement}");
+        game.map.tiles.get_mut(&position).unwrap().pillaged = true;
+        assert_eq!(stand_on(&mut game), (0.0, 0), "pillaged {improvement}");
+    }
+}
+
+#[test]
+fn a_chancery_adds_no_spy_defense_to_its_consulate() {
+    let (mut game, city, position) = one_city(774_412);
+    let center = game.cities[&city].pos;
+    install_district(&mut game, city, position, "diplomatic_quarter");
+    let build = |game: &mut Game, building: &str| {
+        let owned = &mut game.cities.get_mut(&city).unwrap().buildings;
+        owned.push(Name::new(building));
+        game.spy_defense_level(city, center)
+    };
+    let with_consulate = build(&mut game, "consulate");
+    assert_eq!(build(&mut game, "chancery"), with_consulate);
 }

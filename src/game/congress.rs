@@ -39,20 +39,37 @@ impl Game {
         }
     }
 
+    /// Drop cards until the rest fit the player's slots. A card goes only if
+    /// that frees a place: a wildcard card first, then one of a kind that is
+    /// over its own slots. An Economic card stays when a Military slot is lost.
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
+        let slots = self.gov_slots(pid);
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
+            let own_slots = |card: &Name| {
+                let kind = self.rules.policies.get(card).map(|p| p.slot.as_str());
+                match kind {
+                    Some("military") => Some(("military", slots.military)),
+                    Some("economic") => Some(("economic", slots.economic)),
+                    Some("diplomatic") => Some(("diplomatic", slots.diplomatic)),
+                    _ => None,
+                }
+            };
+            let over = |card: &Name| {
+                own_slots(card).is_some_and(|(kind, room)| {
+                    let held = cards
+                        .iter()
+                        .filter(|other| own_slots(other).is_some_and(|(k, _)| k == kind))
+                        .count();
+                    held as i64 > room
+                })
+            };
             let removable = cards
                 .iter()
                 .rev()
-                .find(|card| {
-                    self.rules
-                        .policies
-                        .get(card)
-                        .is_none_or(|policy| policy.slot == "wildcard")
-                })
-                .cloned()
-                .or_else(|| cards.iter().next_back().cloned());
+                .find(|card| own_slots(card).is_none())
+                .or_else(|| cards.iter().rev().find(|card| over(card)))
+                .copied();
             let Some(removable) = removable else {
                 break;
             };
@@ -229,24 +246,22 @@ impl Game {
             ));
         }
         if self.world_era <= 5 {
-            // The Online ballot offers the MinorCivBonuses roster in
-            // database order, including types with no known city-state.
-            // Preserve the established draw pool at other speeds.
-            if self.game_speed == GameSpeed::Online {
-                push(Self::congress_resolution(
-                    "sovereignty",
-                    "Sovereignty",
-                    [
-                        "scientific",
-                        "religious",
-                        "trade",
-                        "cultural",
-                        "militaristic",
-                        "industrial",
-                    ]
-                    .map(str::to_string),
-                ));
-            }
+            // The ballot offers the MinorCivBonuses roster in database order,
+            // including types with no known city-state. Its row names a last
+            // era and no speed.
+            push(Self::congress_resolution(
+                "sovereignty",
+                "Sovereignty",
+                [
+                    "scientific",
+                    "religious",
+                    "trade",
+                    "cultural",
+                    "militaristic",
+                    "industrial",
+                ]
+                .map(str::to_string),
+            ));
             let mut districts: BTreeSet<String> = self
                 .rules
                 .districts
@@ -613,11 +628,9 @@ impl Game {
                 resolution: resolution.id,
                 outcome: winning_outcome,
                 target: winning_target,
-                // Online laws take effect at the result, one turn after
-                // opening. They still apply on the next voting turn.
-                expires: session.convened
-                    + self.standard_duration(30)
-                    + u32::from(self.online_congress()),
+                // Laws take effect at the result, one turn after opening. They
+                // still apply on the next voting turn.
+                expires: session.convened + self.standard_duration(30) + 1,
             });
             if let Some(government) = world_ideology_target {
                 let affected: Vec<usize> = self
@@ -878,9 +891,28 @@ impl Game {
         (strict, tally)
     }
 
-    pub(super) fn convene_congress(&mut self) {
+    /// Drop the resolutions that have run out. A World Ideology's extra place
+    /// goes with it, and so does the card in it.
+    pub(super) fn expire_congress_effects(&mut self) {
+        let turn = self.turn;
+        let ideology = self
+            .active_congress_effects
+            .iter()
+            .find(|effect| effect.expires <= turn && effect.resolution == "world_ideology")
+            .map(|effect| effect.target.clone());
         self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+            .retain(|effect| effect.expires > turn);
+        if let Some(government) = ideology {
+            for pid in 0..self.players.len() {
+                if self.players[pid].government.as_deref() == Some(&government) {
+                    self.trim_policies_to_slots(pid);
+                }
+            }
+        }
+    }
+
+    pub(super) fn convene_congress(&mut self) {
+        self.expire_congress_effects();
         let mut candidates = self.regular_congress_candidates();
         if candidates.is_empty() {
             return;
@@ -892,9 +924,7 @@ impl Game {
         }
         // WC_RES_DIPLOVICTORY is injected after the two ordinary draws.
         // Disabling this victory leaves the pool and draw order intact.
-        if self.world_era >= 5
-            && (self.game_speed != GameSpeed::Online || self.victory_conditions.diplomatic)
-        {
+        if self.world_era >= 5 && self.victory_conditions.diplomatic {
             let players = self
                 .players
                 .iter()
@@ -911,16 +941,14 @@ impl Game {
             closes: self.congress_vote_deadline(),
             resolutions,
         });
-        if self.online_congress() {
-            self.next_regular_congress = Some(self.turn + self.standard_duration(30));
-        }
+        self.next_regular_congress = Some(self.turn + self.standard_duration(30));
         // Gathering Storm seats a scored competition from the congress
         // (`EMERGENCY_TRIGGER_WORLD_CONGRESS`), not on its own clock.
         self.open_native_competition();
     }
 
-    /// Process the results before opening another vote. Online uses one
-    /// full player round. Other speeds keep the scaled five-turn window.
+    /// Process the results before opening another vote, which is one full
+    /// round of the players at every speed.
     pub(super) fn process_congress(&mut self) {
         if self.is_finished() {
             return;
@@ -940,18 +968,15 @@ impl Game {
         if self.is_finished() {
             return;
         }
-        if self.online_congress() {
-            self.initialize_online_congress();
-        }
-        self.active_congress_effects
-            .retain(|effect| effect.expires > self.turn);
+        self.initialize_congress_calendar();
+        self.expire_congress_effects();
         if self
             .congress
             .as_ref()
             .is_some_and(|session| self.turn >= session.closes)
         {
             self.resolve_congress();
-            if self.online_congress() && self.is_finished() {
+            if self.is_finished() {
                 return;
             }
         }
@@ -964,14 +989,7 @@ impl Game {
         // queue that emptied without seating anybody has displaced nothing.
         // Testing the queue instead cost the world its Congress for a full
         // thirty turns over an emergency that never happened.
-        if self.online_congress() {
-            self.open_online_congress_if_due();
-        } else if self.congress.is_none()
-            && self.world_era >= 2
-            && self.turn.is_multiple_of(self.standard_duration(30))
-        {
-            self.convene_congress();
-        }
+        self.open_congress_if_due();
     }
 
     fn resolve_emergency_session(&mut self, resolution: &CongressResolution) {

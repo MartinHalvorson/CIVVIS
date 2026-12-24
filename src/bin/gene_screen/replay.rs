@@ -1,5 +1,8 @@
 //! Replay one original draw without producing a second batch of evidence.
-use super::{present, text, Header, Row, VictoryTarget};
+use super::gene_draw::GeneDraw;
+use super::options::Run;
+use super::{pinned_seats, present, rival_offset, text, Header, Profile, Row};
+use civvis::ai::player::SeatPlan;
 use civvis::game::VictoryConditions;
 use serde::Serialize;
 use std::io::Write;
@@ -7,6 +10,18 @@ use std::io::Write;
 #[path = "replay/family.rs"]
 mod family;
 pub(super) use family::Family;
+
+const FLAGS: [&str; 4] = [
+    "--replay-game",
+    "--replay-flip",
+    "--replay-target",
+    "--replay-family",
+];
+
+/// Whether the command line asks for a replay instead of a batch.
+pub(super) fn asked(args: &[String]) -> bool {
+    FLAGS.iter().any(|flag| present(args, flag))
+}
 
 /// The index on a row is zero-based and local to one worker. A typo here
 /// would silently select a different map or draw.
@@ -23,15 +38,10 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
             return Err(format!("--replay-game cannot be used with {flag}"));
         }
     }
-    for flag in [
-        "--replay-game",
-        "--replay-flip",
-        "--replay-target",
-        "--replay-family",
-        "--games",
-        "--start-seed",
-        "--out",
-    ] {
+    for flag in FLAGS
+        .into_iter()
+        .chain(["--games", "--start-seed", "--out"])
+    {
         if args.iter().filter(|a| *a == flag).count() > 1 {
             return Err(format!("provide a single {flag} for a replay"));
         }
@@ -60,6 +70,82 @@ pub(super) fn index(args: &[String], games: usize) -> Result<usize, String> {
         ));
     }
     Ok(game)
+}
+
+/// The game to play again, and at most one change to it: [`index`] refuses a
+/// second.
+pub(super) struct Request {
+    pub(super) game: usize,
+    pub(super) edit: Option<Edit>,
+    pub(super) target: Option<Target>,
+}
+
+/// A change to one measured seat's genome.
+pub(super) enum Edit {
+    Flip(Flip),
+    Family(Family),
+}
+
+impl Edit {
+    pub(super) fn apply(self, genomes: &mut [Vec<bool>]) -> Change {
+        match self {
+            Edit::Flip(flip) => flip.apply(genomes),
+            Edit::Family(family) => family.apply(genomes),
+        }
+    }
+}
+
+impl Request {
+    /// The request for game `game`, checked against the seats the batch
+    /// measures in it: the field and the rivals rotate with the game's index.
+    pub(super) fn from_args(
+        args: &[String],
+        game: usize,
+        run: &Run,
+        profile: &Profile,
+        draw: &GeneDraw,
+    ) -> Result<Request, String> {
+        let players = profile.players;
+        let pinned = pinned_seats(players, game, &profile.field);
+        let measured = |seat: usize| {
+            seat < players
+                && pinned[seat].is_none()
+                && !(profile.rivals
+                    && rival_offset(players, game, profile.rival_chairs, seat).is_some())
+        };
+        let edit = if let Some(value) = text(args, "--replay-flip") {
+            let flip = Flip::parse(&value, &draw.tags, &draw.families, measured)?;
+            Some(Edit::Flip(flip))
+        } else if let Some(value) = text(args, "--replay-family") {
+            let family = Family::parse(&value, &draw.tags, &draw.families, measured)?;
+            Some(Edit::Family(family))
+        } else {
+            None
+        };
+        let target = text(args, "--replay-target")
+            .map(|value| {
+                let seed = run.seed(game);
+                let victories = profile.victories;
+                let enabled = profile
+                    .victory_mask
+                    .as_ref()
+                    .map_or(victories, |mask| mask.apply(seed, victories));
+                Target::parse(&value, seed, &profile.target_mix, enabled, measured)
+            })
+            .transpose()?;
+        Ok(Request { game, edit, target })
+    }
+
+    /// Where the replay is written when `--out` does not say.
+    pub(super) fn default_path(&self, start_seed: u64) -> String {
+        let change = match (&self.edit, &self.target) {
+            (Some(Edit::Flip(_)), _) => "-flip",
+            (Some(Edit::Family(_)), _) => "-family",
+            (None, Some(_)) => "-target",
+            (None, None) => "",
+        };
+        format!("gene_screen-replay-{start_seed}-{}{change}.json", self.game)
+    }
 }
 
 /// A column in the original draw. Changing the draw probabilities instead
@@ -141,23 +227,20 @@ impl Flip {
 pub(super) struct Target {
     seat: usize,
     #[serde(serialize_with = "write_lane")]
-    before: Option<VictoryTarget>,
+    before: SeatPlan,
     #[serde(serialize_with = "write_lane")]
-    after: Option<VictoryTarget>,
+    after: SeatPlan,
 }
 
-fn write_lane<S: serde::Serializer>(
-    lane: &Option<VictoryTarget>,
-    serializer: S,
-) -> Result<S::Ok, S::Error> {
-    serializer.serialize_str(lane.map_or("civvis", VictoryTarget::as_str))
+fn write_lane<S: serde::Serializer>(lane: &SeatPlan, serializer: S) -> Result<S::Ok, S::Error> {
+    serializer.serialize_str(lane.as_str())
 }
 
 impl Target {
     pub(super) fn parse(
         value: &str,
         seed: u64,
-        mix: &[Option<VictoryTarget>],
+        mix: &[SeatPlan],
         enabled: VictoryConditions,
         measured: impl FnOnce(usize) -> bool,
     ) -> Result<Self, String> {
@@ -169,15 +252,12 @@ impl Target {
                 "--replay-target seat {seat} is not a measured seat in this game"
             ));
         }
-        let after = if lane == "civvis" {
-            None
-        } else {
-            let target = lane.parse::<VictoryTarget>()?;
+        let after = lane.parse::<SeatPlan>()?;
+        if let SeatPlan::Lane(target) = after {
             if !enabled.is_enabled(target.as_str()) {
                 return Err(format!("--replay-target {lane} is disabled in this game"));
             }
-            Some(target)
-        };
+        }
         Ok(Self {
             seat,
             before: civvis::ai::player::target_for(seed, seat, mix),
@@ -189,9 +269,9 @@ impl Target {
 pub(super) fn target_for(
     seed: u64,
     seat: usize,
-    mix: &[Option<VictoryTarget>],
+    mix: &[SeatPlan],
     change: Option<&Target>,
-) -> Option<VictoryTarget> {
+) -> SeatPlan {
     match change {
         Some(target) if target.seat == seat => target.after,
         _ => civvis::ai::player::target_for(seed, seat, mix),
@@ -247,6 +327,7 @@ pub(super) fn write(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use civvis::ai::VictoryTarget;
 
     #[test]
     fn replay_uses_the_worker_index_and_never_appends_to_a_screen() {
@@ -296,7 +377,7 @@ mod tests {
 
     #[test]
     fn replay_target_changes_only_the_measured_chair_and_respects_the_game_mask() {
-        let original = Some(VictoryTarget::Science);
+        let original = SeatPlan::Lane(VictoryTarget::Science);
         let mix = [original];
         let mask = super::super::VictoryMask::parse("cycle:none,diplomatic").unwrap();
         let enabled = mask.apply(1, VictoryConditions::default());
@@ -317,8 +398,9 @@ mod tests {
             assert!(parse(bad).is_err(), "{bad}");
         }
         for (lane, expected) in [
-            ("civvis", None),
-            ("religion", Some(VictoryTarget::Religion)),
+            ("civvis", SeatPlan::Open),
+            ("religion", SeatPlan::Lane(VictoryTarget::Religion)),
+            ("production", SeatPlan::Production),
             ("science", original),
         ] {
             let change = parse(&format!("2:{lane}")).unwrap();

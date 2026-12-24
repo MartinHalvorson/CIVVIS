@@ -12,8 +12,11 @@
 
 use super::*;
 
+mod errands;
 mod gifts;
 mod great_library;
+#[cfg(test)]
+mod market_price_tests;
 #[cfg(test)]
 mod space_race;
 
@@ -76,6 +79,7 @@ impl GpActivationReqs {
             }
             match (s.len(), s.as_bytes()[0]) {
                 (17, b'w') if s == "wonder_production" => reqs.flags |= GP_REQ_WONDER_PROD,
+                (15, b'w') if s == "wonder_purchase" => reqs.flags |= GP_REQ_WONDER_PROD,
                 (14, b'c') if s == "campus_tourism" => reqs.flags |= GP_REQ_CAMPUS_TOURISM,
                 (23, b'i') if s == "industrial_zone_tourism" => reqs.flags |= GP_REQ_IZ_TOURISM,
                 (11, b'f') if s == "free_trader" => reqs.flags |= GP_REQ_TRADE_CITY,
@@ -579,7 +583,7 @@ impl GpActivationBlocker<'_> {
 
 /// What a Great Person leaves on the whole empire for good, and the counter
 /// that keeps it.
-const LASTING_EFFECTS: [(&str, &str); 18] = [
+const LASTING_EFFECTS: [(&str, &str); 22] = [
     ("campus_tourism", "great_person:campus_tourism"),
     (
         "industrial_zone_tourism",
@@ -609,12 +613,22 @@ const LASTING_EFFECTS: [(&str, &str); 18] = [
     ("factories_production", "great_person:factory_production"),
     ("coal_per_turn", "great_person:coal_per_turn"),
     (
-        "military_unit_production_pct",
-        "great_person:military_unit_production_pct",
-    ),
-    (
         "naval_raider_production_pct",
         "great_person:naval_raider_production_pct",
+    ),
+    (
+        "industrial_zone_culture_bomb",
+        "great_person:industrial_zone_culture_bomb",
+    ),
+    (
+        "land_flanking_bonus_pct",
+        "great_person:land_flanking_bonus_pct",
+    ),
+    ("naval_ocean_access", "great_person:naval_ocean_access"),
+    ("naval_sight", "great_person:naval_sight"),
+    (
+        "naval_combat_strength",
+        "great_person:naval_combat_strength",
     ),
     (
         "war_weariness_reduction_pct",
@@ -799,6 +813,7 @@ impl Game {
     pub(super) fn receive_great_prophet(&mut self, pid: usize) {
         self.players[pid].prophet_pending = true;
         self.retire_class_policies("prophet");
+        self.send_last_prophet();
     }
 
     fn retire_class_policies(&mut self, kind: &str) {
@@ -816,26 +831,27 @@ impl Game {
         }
     }
 
-    /// Standard-speed base price plus the stock ahead-of-era surcharge. Art
-    /// people and Prophets use their listed price without that surcharge.
+    /// What a named person asks on entering the market: the price of their era
+    /// at the game's speed, and for one `n` eras ahead of the world
+    /// `(1 + 0.3 n)^n` times that, rounded down to a multiple of 5 after the
+    /// speed. Two offers go without the surcharge: a Prophet, and everybody
+    /// while the world is in the Ancient era, so a game opens with its Medieval
+    /// Engineer at 60 points Online and its Industrial Musician at 210.
+    ///
+    /// Read from 240 live games (docs/FIDELITY.md, "What a Great Person costs
+    /// ahead of the era"): all 906 offers made ahead of a later world era stood
+    /// at this price, 107 Writers, Artists and Musicians among them, and all 31
+    /// made in the Ancient era at the bare one.
     fn great_person_market_cost(&self, person: &crate::rules::GreatPersonSpec) -> f64 {
-        let standard = if matches!(
-            person.kind.as_str(),
-            "writer" | "artist" | "musician" | "prophet"
-        ) {
-            person.cost
-        } else {
-            let difference = person.era.saturating_sub(self.world_era);
-            if difference == 0 {
-                person.cost
-            } else {
-                (person.cost
-                    * (1.0 + 0.3 * difference as f64)
-                        .powi(difference.try_into().unwrap_or(i32::MAX)))
-                .floor()
-            }
-        };
-        self.game_speed.scale(standard)
+        let ahead = person.era.saturating_sub(self.world_era);
+        if ahead == 0 || self.world_era == 0 || person.kind == "prophet" {
+            return self.game_speed.scale(person.cost);
+        }
+        let step = 1.0 + 0.3 * ahead as f64;
+        let surcharged = person.cost * step.powi(ahead.try_into().unwrap_or(i32::MAX));
+        // The nudge keeps a price that is a whole multiple of 5 from falling
+        // to the one below it.
+        (self.game_speed.scale(surcharged) / 5.0 + 1e-9).floor() * 5.0
     }
 
     /// Record the price of every currently exposed class offer. Existing
@@ -1116,6 +1132,22 @@ impl Game {
         earn
     }
 
+    /// The Oracle has one row for each district, with one class each: the
+    /// Theater Square's is `ORACLE_GREATWRITERPOINTS`, not its Artist or
+    /// Musician.
+    fn oracle_adds_to(&self, district: Name, kind: &str) -> bool {
+        matches!(
+            (self.district_family(district).as_str(), kind),
+            ("campus", "scientist")
+                | ("commercial_hub", "merchant")
+                | ("encampment", "general")
+                | ("harbor", "admiral")
+                | ("holy_site", "prophet")
+                | ("industrial_zone", "engineer")
+                | ("theater_square", "writer")
+        )
+    }
+
     fn great_person_points_per_turn_slots(
         &self,
         pid: usize,
@@ -1156,6 +1188,7 @@ impl Game {
         let fast_policies_ok =
             has_policies && player.attached_modifiers.is_empty() && !trace_policy_reads;
         let has_governors = !player.governor_roster.is_empty();
+        let prize = self.prize_points(pid);
         let oracle_district_gpp = if self.cities.player_has_any_wonder(pid) {
             self.rules
                 .wonders
@@ -1226,6 +1259,13 @@ impl Game {
                         city_extra.push((kind.to_string(), amount));
                     }
                 };
+                if let Some(prize) = prize {
+                    for (slot, earned) in self.city_prize_points(prize, c) {
+                        if earned {
+                            add_city(Some(slot), "", 1.0);
+                        }
+                    }
+                }
                 if monopolies {
                     let industry_gpp = self.rules.improvements[industry_name]
                         .effects
@@ -1308,7 +1348,7 @@ impl Game {
                                 if cultural_route {
                                     add_city(slot_opt, kind.as_str(), 1.0);
                                 }
-                                if has_oracle {
+                                if has_oracle && self.oracle_adds_to(*d, kind.as_str()) {
                                     add_city(slot_opt, kind.as_str(), oracle_district_gpp);
                                 }
                             }
@@ -1339,7 +1379,7 @@ impl Game {
                                 if cultural_route {
                                     add_city(None, kind.as_str(), 1.0);
                                 }
-                                if has_oracle {
+                                if has_oracle && self.oracle_adds_to(*d, kind.as_str()) {
                                     add_city(None, kind.as_str(), oracle_district_gpp);
                                 }
                             }
@@ -1692,6 +1732,7 @@ impl Game {
         if self.players[pid].is_minor {
             return;
         }
+        self.send_waiting_great_people(pid);
         let earn = self.great_person_points_per_turn(pid);
         let anarchy = self.in_anarchy(pid);
         // The World's Fair scores the points as they are generated, not the
@@ -1824,7 +1865,11 @@ impl Game {
         // Where a person with gifts may retire is written with the gifts and
         // replaces the class-wide Campus and Industrial Zone rules.
         let gifts = spec.gifts.as_deref().filter(|_| !live_named_offer);
-        if let Some(district) = gifts.and_then(|gifts| gifts.district) {
+        // One who can wait for a district is recruited without it.
+        if let Some(district) = gifts
+            .filter(|gifts| gifts.errand.is_none())
+            .and_then(|gifts| gifts.district)
+        {
             if !self.has_great_person_district(pid, district) {
                 return Err(GpActivationBlocker::NeedsDistrict(district));
             }
@@ -2043,7 +2088,7 @@ impl Game {
         }
         self.retire_great_person(id.clone(), kind);
         self.note(pid, "People", format!("recruited {}", spec.name), None);
-        self.players[pid].great_people.push(id);
+        self.players[pid].great_people.push(id.clone());
         *self.players[pid]
             .gp_claimed
             .entry(kind.to_string())
@@ -2062,6 +2107,7 @@ impl Game {
         );
         self.dedication_trigger(pid, "great_person", 1);
         bump(&mut self.players[pid], "great_people");
+        self.award_nobel_favor(pid);
         let activations = spec.charges
             + if kind == "engineer" {
                 self.empire_wonder_effect(pid, crate::name!("great_engineer_charges")) as usize
@@ -2069,8 +2115,7 @@ impl Game {
                 0
             };
         for _ in 0..activations {
-            self.named_great_person_effect(pid, &spec);
-            self.vatican_great_person_pressure(pid);
+            self.use_great_person(pid, &id, &spec);
         }
         self.apply_great_person_district_effects(pid);
         self.rivals_learn_of_great_person(pid, kind);
@@ -2239,6 +2284,14 @@ impl Game {
         if let Some(amount) = spec.effects.get("modern_atomic_tech_boosts") {
             self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 6]);
         }
+        if let Some(amount) = spec.effects.get("great_person_points") {
+            // Alfred Nobel, `GREATPERSON_GREAT_PERSON_FREE_POINTS`: toward
+            // every class, and `ScaleByGameSpeed`.
+            let points = self.one_time_yield(*amount);
+            for kind in GP_KIND_NAMES {
+                *self.players[pid].gpp.entry(kind.to_string()).or_insert(0.0) += points;
+            }
+        }
         if let Some(amount) = spec.effects.get("modern_tech_boosts") {
             self.grant_boosts_in_eras(pid, *amount as usize, true, [5, 5]);
         }
@@ -2284,6 +2337,9 @@ impl Game {
                     self.note_building_completed_moments(pid, &building);
                 }
             }
+        }
+        if spec.effects.contains_key("wonder_purchase") {
+            self.buy_wonder_production(pid);
         }
         if let Some(amount) = spec.effects.get("wonder_production") {
             let target = self
@@ -2344,6 +2400,34 @@ impl Game {
         {
             self.great_person_effect(pid, &spec.kind);
         }
+    }
+
+    /// Shah Jahan, `EFFECT_PURCHASE_PRODUCTION_IN_CITY`: Production toward the
+    /// Wonder under construction at 2 Gold each, no more than it needs or the
+    /// treasury pays for.
+    fn buy_wonder_production(&mut self, pid: usize) {
+        const GOLD_EACH: f64 = 2.0;
+        let target = self
+            .player_city_ids(pid)
+            .into_iter()
+            .filter_map(|city| {
+                let item = self.cities[&city].queue.first()?;
+                matches!(item, Item::Wonder { .. }).then(|| {
+                    let left =
+                        self.item_cost_for_city(pid, city, item) - self.cities[&city].production;
+                    (left, city)
+                })
+            })
+            .max_by(|(a, a_id), (b, b_id)| a.total_cmp(b).then(b_id.cmp(a_id)));
+        let Some((left, city)) = target else {
+            return;
+        };
+        let bought = left
+            .min(self.players[pid].gold / GOLD_EACH)
+            .floor()
+            .max(0.0);
+        self.players[pid].gold -= bought * GOLD_EACH;
+        self.cities.get_mut(&city).unwrap().production += bought;
     }
 
     fn great_person_trade_city(&self, pid: usize, kind: &str) -> Option<u32> {
@@ -2576,6 +2660,12 @@ impl Game {
         if !self.owns_civ_unique(city.owner, "Scotland") {
             return 0.0;
         }
+        self.happiness_scale(city)
+    }
+
+    /// Civ VI's bonuses for a happy city are twice as large in an ecstatic
+    /// one, and there are none below.
+    pub(super) fn happiness_scale(&self, city: &City) -> f64 {
         match self.city_happiness(city) {
             "ecstatic" => 2.0,
             "happy" => 1.0,

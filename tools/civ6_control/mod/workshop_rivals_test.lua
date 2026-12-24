@@ -67,10 +67,13 @@ local function world(mode, multiplayer, hotseat)
         configs[id] = {GetLeaderTypeName=constant("L"..id), GetCivilizationTypeName=constant("C"..id),
             GetCivilizationDescription=constant("Known empire "..id), GetLeaderName=constant("Leader "..id)}
     end
-    local gc = {IsAnyMultiplayer=constant(multiplayer), IsHotseat=constant(hotseat),
+    -- The gameplay context has the mode value. Only the UI has IsHotseat.
+    h.hotseat = hotseat
+    local gc = {IsAnyMultiplayer=constant(multiplayer),
         GetStartTurn=constant(1), GetGameSpeedType=constant(1)}
     function gc.GetValue(key)
         if key == "CIVVIS_LINEUP" then return h.mode end
+        if key == "GAME_MODE" then return hotseat and 208129763 or multiplayer and -1 or 3915931367 end
         if key == "CIVVIS_OPEN_BOOK" then return h.open end
         if key == "GAME_HANDICAP" then return h.difficulty end
         return 0
@@ -154,6 +157,28 @@ assert(seen.FOUND and seen.STAGE and seen.ENVOYS and seen.CAMPUS and seen.MUSTER
 assert(not world("holy",true,false):active(1,"FOUND"), "never network play")
 assert(world("holy",true,true):active(1,"FOUND"), "local Hot Seat AI")
 assert(world("holy"):active(1,"FOUND"))
+-- Hot Seat starts with two people and four computers. A mode switch must
+-- never turn on decisions for a person, a Firaxis seat or a network game.
+local function checkHotSeat()
+    for _, mode in ipairs({"mixed", "split", "firaxis"}) do
+        for _, hotseat in ipairs({true, false}) do
+            local row = world(mode, true, hotseat)
+            row.players[1].IsHuman = constant(true)
+            for id = 0, 5 do
+                row:start(id)
+                local expected = hotseat and id >= 2 and (mode == "mixed" or (mode == "split" and id % 2 == 0))
+                assert(row:active(id, "WORKS") == expected)
+                assert((next(row.players[id].properties) ~= nil) == expected)
+            end
+        end
+    end
+    local unknown = world("mixed", true, false)
+    unknown.env.GameConfiguration.GetValue = function() return nil end
+    unknown:load()
+    unknown:start(1)
+    assert(not unknown:active(1, "WORKS") and next(unknown.p.properties) == nil)
+end
+checkHotSeat()
 -- The same Computer seats play at every native difficulty. Neither choosing
 -- a strategy nor switching it off may write the game's handicap or slot type.
 local function checkPicker()
@@ -195,6 +220,7 @@ local function checkPicker()
     local row = world("split",true,true)
     local p = row.players
     p[1].IsHuman = constant(true)
+    row.env.ExposedMembers.CivvisSoloSeats = {[1]=true} -- No leftover Single Player mark counts in Hot Seat.
     row.env.PlayerManager.GetWasEverAliveMajors = constant({p[4],p[0],p[2],p[1],p[5]})
     row.env.PlayerManager.GetAliveMajors = row.env.PlayerManager.GetWasEverAliveMajors
     for _, id in ipairs({1,2,4,5}) do row:start(id) end
@@ -218,6 +244,78 @@ local function checkPicker()
     assert(next(p[4].properties)==nil)
 end
 checkPicker()
+
+-- A game saved inside an app turn can load without the app. A query
+-- before the interface removes the mark must not lock in the wrong lineup.
+for _, mode in ipairs({"mixed", "split"}) do
+    local row, fresh = world(mode), world(mode)
+    row.players[1].IsHuman = constant(true)
+    for id=1,5 do assert(not row:active(id, "WORKS")) end
+    row.players[1].IsHuman = constant(false)
+    row.env.ExposedMembers.CivvisSoloSeats = {}
+    for id=1,5 do
+        row:start(id)
+        fresh:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1 == fresh.players[id].properties.CivvisRivalsMemory1)
+    end
+end
+
+-- If only some rivals have an agent, a rival left to the mod can ask
+-- for a strategy first. Save each agent's place in the opening rotation.
+for _, mode in ipairs({"mixed", "split"}) do
+    local row, fresh = world(mode), world(mode)
+    local shared = row.env.ExposedMembers
+    shared.CivvisSoloSeats = {[1]=true, [3]=true}
+    if mode=="mixed" then shared.CivvisSoloSeats[2] = true end
+    shared.CivvisAiFixRest = mode=="mixed" and ",4,5," or ",2,4,5,"
+    row.players[1].IsHuman = constant(true)
+    for id=1,5 do
+        row:start(id)
+        if shared.CivvisSoloSeats[id] then
+            assert(next(row.players[id].properties)==nil)
+        else
+            fresh:start(id)
+        end
+    end
+    row.players[1].IsHuman = constant(false)
+    shared.CivvisAiFixRest = nil
+    row.turn, fresh.turn = 2, 2
+    for id=1,5 do
+        row:start(id)
+        fresh:start(id)
+        assert(row.players[id].properties.CivvisRivalsMemory1 == fresh.players[id].properties.CivvisRivalsMemory1)
+    end
+end
+
+-- The app marks a computer as human for its turn. Ask the first strategy
+-- question while the mark is on, then continue without the app.
+for _, marked in ipairs({1,3,5}) do
+    local row = world("split")
+    local shared = row.env.ExposedMembers
+    row.players[marked].IsHuman = constant(true)
+    if marked==3 then
+        -- An early query on load can precede the app's seat list.
+        assert(not row:active(2,"WORKS"))
+    end
+    shared.CivvisSoloSeats = {[1]=true, [3]=true, [5]=true}
+    shared.CivvisAiFixRest = ",2,4,"
+    for id=1,5 do
+        assert(not row:active(id,"WORKS"), "neither the app's turn nor a Firaxis turn belongs to the mod")
+    end
+    row.players[marked].IsHuman = constant(false)
+    row.turn = row.turn+1
+    for id=1,5 do
+        row:start(id)
+        assert(next(row.players[id].properties)==nil)
+    end
+    shared.CivvisAiFixRest = nil
+    row.turn = row.turn+1
+    for id=0,6 do
+        row:start(id)
+        local expected = id==1 or id==3 or id==5
+        assert((row.players[id].properties.CivvisRivalsMemory1~=nil)==expected, "split changed on fallback")
+    end
+end
 
 -- A leader who cannot earn a Prophet should not turn five different
 -- specialties into two copies of one opening and no religion opponent.
@@ -534,6 +632,8 @@ local function spaceMilestones()
     row.info.Projects.PROJECT_LAUNCH_EARTH_SATELLITE = {Index=8}
     row.info.Projects.PROJECT_LAUNCH_MARS_BASE = {Index=10}
     row.info.Projects.PROJECT_LAUNCH_EXOPLANET_EXPEDITION = {Index=11}
+    local cards
+    row.env.ExposedMembers.CivvisRivalsCards = function(id, job) if id == 1 then cards = job end end
     row.info.Districts[4] = {DistrictType="DISTRICT_SPACEPORT"}
     row.p.districts = {{GetType=constant(4)}}
     row:addCity()
@@ -543,10 +643,12 @@ local function spaceMilestones()
         row.tech, row.project = i-1,i
         row:next()
         assert(row:active(1,"RESEARCH") and not row:active(1,"DENY_SPACE"))
+        assert(cards == "RESEARCH")
         assert(not row:active(1,"LASER") and not row:active(1,"LAUNCH"))
         row.tech = i
         row:next()
         assert(row:active(1,i==11 and "LASER" or "LAUNCH") and not row:active(1,"RESEARCH"))
+        assert(cards == (i==11 and "LASER" or "LAUNCH"))
     end
     row.p.stats.GetDiplomaticVictoryPoints=constant(18)
     row:addCity(202)
@@ -1275,6 +1377,7 @@ local function reportUI(row)
         PartialScreenHooks_CloseReportsList=signal()}
     local ui=setmetatable({ContextPtr=ctx,Controls=controls,Events=events,LuaEvents=lua,Mouse={eLClick=1},
         Locale={Lookup=function(s) return s end},KeyEvents={KeyUp=1},Keys={VK_ESCAPE=27}}, {__index=row.env})
+    ui.GameConfiguration=setmetatable({IsHotseat=constant(row.hotseat)}, {__index=row.env.GameConfiguration})
     setfenv(assert(loadstring(report,"CivvisReport.lua")),ui)()
     assert(row.env.ExposedMembers.CivvisRivalsObserve)
     assert(controls.RivalsButton.parent)
@@ -1438,6 +1541,57 @@ local function splitReport()
 end
 splitReport()
 
+-- The app keeps its roster after it stops. Only the live assignment takes
+-- these seats away from AI fix. It can change while the report is closed.
+local function appReport(mode, prefix)
+    local row = world(mode)
+    local shared = row.env.ExposedMembers
+    local seats = {[1]=true, [3]=true, [5]=true}
+    if mode == "mixed" then seats[2], seats[4] = true, true end
+    shared.CivvisSoloSeats = seats
+    shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
+    row.open, row.players[0].met[1] = true, true
+    row.players[1].IsHuman = constant(true) -- first query during the app's turn
+    local buttons, controls = reportUI(row)
+    local function expect(label)
+        buttons.RivalsButton()
+        assert(controls.Connection.text == label, controls.Connection.text)
+        buttons.Close()
+    end
+    for _, marked in ipairs({true, false}) do
+        row.players[1].IsHuman = constant(marked)
+        expect(prefix .. " / CIVVIS app")
+        assert(controls.Connection.tip:find("close") and controls.Connection.tip:find("AI fix"))
+        assert(controls.Page.text == "1  /  6", "no old decisions for a rival the app plays")
+    end
+    shared.CivvisAiFixOnly = ",,"
+    expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
+    shared.CivvisAiFixOnly = nil
+    shared.CivvisAiFixRest = ",5,"
+    expect(prefix .. "   /   Waiting") -- a computer is still using the mod
+    shared.CivvisAiFixRest = nil
+    expect(prefix .. "   /   Waiting")
+    row:start(1)
+    for key in pairs(ids) do row:active(1,key) end
+    expect(prefix .. "   /   Connected")
+    shared.CivvisAiFixRest = mode == "split" and ",2,4," or ","
+    expect(prefix .. " / CIVVIS app")
+    for id in pairs(seats) do row.players[id].IsAlive = constant(false) end
+    expect(mode == "split" and "No CIVVIS opponents" or "No computer opponents")
+end
+appReport("mixed", "Mixed AI Strategies")
+appReport("split", "CIVVIS + Firaxis")
+
+-- A stale Single Player roster is never evidence that an app plays Hot Seat.
+do
+    local row = world("mixed", true, true)
+    row.env.ExposedMembers.CivvisSoloSeats = {[1]=true}
+    row.env.ExposedMembers.CivvisAiFixRest = ","
+    local buttons, controls = reportUI(row)
+    buttons.RivalsButton()
+    assert(not controls.Connection.text:find("CIVVIS app"))
+end
+
 -- Two humans have met different opponents. Neither the screen nor a read of
 -- the previous player's history should survive a pass between their seats.
 local function handoff()
@@ -1445,6 +1599,8 @@ local function handoff()
     local seat,reads=0,0
     row.env.Game.GetLocalPlayer=function() return seat end
     row.players[4].IsHuman=constant(true)
+    row:start(1)
+    assert(row:active(1,"WORKS"))
     row.players[0].met[1],row.players[4].met[3]=true,true
     for id=0,5 do
         row.players[id].GetProperty=function(p,key)
@@ -1461,6 +1617,7 @@ local function handoff()
         assert(ctx.hidden and controls.Report.hidden)
         row.open=true
         buttons.RivalsButton()
+        assert(controls.Connection.text=="Mixed AI Strategies   /   Connected")
         assert(controls.Title.text==(id==0 and "Known empire 1" or "Known empire 3"))
         assert(controls.History.text:find(id==0 and "Accelerate the expedition" or "Reinforce defenses"))
         buttons.Next()

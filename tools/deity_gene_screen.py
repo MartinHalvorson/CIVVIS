@@ -23,6 +23,9 @@ Examples:
   python3 tools/deity_gene_screen.py profiles
   python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired \\
       --genes battle-planner,culture-building-debt,settle-sooner --games 48 --jobs 4
+  python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired \\
+      --genes battle-planner,culture-building-debt,settle-sooner \\
+      --games 64 --confirm-blocks 2 --block-stride 100000 --jobs 4
   python3 tools/deity_gene_screen.py run --profile deity-no-diplo-religion --mode bundle \\
       --with settle-sooner --without raids-cut-tourism --games 40 --jobs 4
   python3 tools/deity_gene_screen.py analyze --manifest /tmp/deity_run/manifest.json
@@ -31,7 +34,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, field as dataclass_field
 import datetime as dt
 import json
 import math
@@ -50,6 +53,13 @@ DEFAULT_LEDGER = ROOT / "docs" / "gene_ledger.json"
 DEFAULT_RANKING = ROOT / "GENE_HEURISTIC_RANKING.md"
 DEFAULT_BOOTSTRAP_SAMPLES = 2000
 DEFAULT_START_SEED = 92_000_000
+DEFAULT_CONFIRM_BLOCKS = 1
+DEFAULT_BLOCK_STRIDE = 100_000
+BUTTERFLY_SAME_SIGN_THRESHOLD = 0.80
+BUTTERFLY_MIN_ARMS = 3
+BUTTERFLY_STRONG_FLIP_COMP_Z = 1.0
+BUTTERFLY_STRONG_FLIP_METRIC_Z = 1.5
+BASELINE_BLOCK_DRIFT_Z = 2.5
 
 
 @dataclass(frozen=True)
@@ -186,6 +196,30 @@ ALL_METRIC_KEYS: tuple[str, ...] = (
 
 
 @dataclass(frozen=True)
+class LiveMark:
+    """One thing the live games a field stands for do, a game: mean, spread, games."""
+
+    label: str
+    mean: float
+    sd: float
+    games: int
+
+
+#: The baseline is off the live record when it is this many standard errors away.
+FIELD_DRIFT_Z = 2.5
+
+#: 36 live Deity games against RHAI v5.222 followed from turn 1 (2026-12-20..23,
+#: 6P Continents, Online), read off the seat's own event log.
+RHAI_LIVE_MARKS = {
+    "wars_100": LiveMark("wars opened on us by t100", 1.97, 1.23, 36),
+    "war_by_45": LiveMark("at war by t45", 0.42, 0.50, 36),
+    "met_100": LiveMark("rivals met by t100", 3.72, 0.94, 36),
+    "friends_90": LiveMark("turns at peace as friends to t90", 0.052, 0.126, 36),
+    "alive_100": LiveMark("alive at t100", 0.67, 0.48, 36),
+}
+
+
+@dataclass(frozen=True)
 class Profile:
     """Named Deity-calibrated `gene_screen` evaluation profile."""
 
@@ -195,6 +229,7 @@ class Profile:
     primary_metrics: tuple[str, ...]
     default_turns: int
     reference_note: str
+    live_reference: dict[str, LiveMark] | None = None
 
 
 PROFILES: dict[str, Profile] = {
@@ -211,7 +246,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-chairs", "5",
             "--rival-host-tactics",
             "--rival-mod", "rhai-5-live",
-            "--rival-war-pace", "1200",
+            "--rival-war-pace", "525",
             "--turns", "120",
             "--trace",
         ),
@@ -224,9 +259,10 @@ PROFILES: dict[str, Profile] = {
         ),
         default_turns=120,
         reference_note=(
-            "Matches live RHAI v5.222 survival at turn 100 (61-62% sim vs 64% live; "
-            "docs/CHEAT_SCALE.md)."
+            "War and friendship rates refitted 2026-12-24 to 36 live games against RHAI v5.222 "
+            "(docs/CHEAT_SCALE.md)."
         ),
+        live_reference=RHAI_LIVE_MARKS,
     ),
     "deity-no-diplo-religion": Profile(
         name="deity-no-diplo-religion",
@@ -244,7 +280,7 @@ PROFILES: dict[str, Profile] = {
             "--rival-live-yields",
             "--rival-space-floor", "57",
             "--rival-victory-pace", "700",
-            "--rival-lanes", "science:85,culture:5,own-choice:10",
+            "--rival-lanes", "science:100",
             "--rival-host-tactics",
             "--rival-war-pace", "100",
             "--victories", "domination,science,culture,score",
@@ -336,6 +372,8 @@ class GameRecord:
     rival_win_turn: int | None
     death_turn: int | None
     metrics: dict[str, float]
+    #: The marks of `Profile.live_reference` this game has a reading for.
+    field: dict[str, float] = dataclass_field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -677,6 +715,46 @@ def _t100_production(row: dict[str, Any]) -> float:
     return 0.0
 
 
+def _field_marks(row: dict[str, Any], recorded: set[str]) -> dict[str, float]:
+    """What the field did to the measured seat, for `field_check`. A game with
+    no war on us, or no rival met, leaves the list out of its row, so a list is
+    missing only when no row of the file carries it (`recorded`)."""
+    marks = {"alive_100": 1.0 if _alive_at_turn(row, 100) else 0.0}
+    if "war_starts" in recorded:
+        wars = row.get("war_starts") or []
+        marks["wars_100"] = float(sum(1 for turn in wars if turn <= 100))
+        marks["war_by_45"] = 1.0 if any(turn <= 45 for turn in wars) else 0.0
+    if "rival_contacts" in recorded:
+        marks["met_100"] = float(sum(1 for c in row.get("rival_contacts") or [] if c["turn"] <= 100))
+    # Chair-turns met and at peace, and those as friends, by band of 30 turns.
+    census = (row.get("rival_friend_census") or [])[:3]
+    if peace := sum(turns for turns, _ in census):
+        marks["friends_90"] = sum(friends for _, friends in census) / peace
+    return marks
+
+
+def field_check(profile: Profile, records: Sequence[GameRecord]) -> list[dict[str, Any]]:
+    """The baseline's games beside the live games its field stands for.
+
+    A rule can only be judged on a field that treats the seat as live rivals
+    do, and a change to how the chairs play moves the field without touching
+    the profile: between the builds of 2026-12-23 and 12-24, which gave them
+    Scouts among other changes, seats at war by turn 45 went from 64% to 89% on
+    the same maps, against 42% live."""
+    out = []
+    for key, live in (profile.live_reference or {}).items():
+        values = [record.field[key] for record in records if key in record.field]
+        if not values:
+            continue
+        mean = math.fsum(values) / len(values)
+        error = math.sqrt(_sample_variance(values, mean) / len(values) + live.sd ** 2 / live.games)
+        z = (mean - live.mean) / error if error > 0 else 0.0
+        out.append({"mark": key, "label": live.label, "field": mean, "live": live.mean,
+                    "games": len(values), "live_games": live.games, "z": z,
+                    "off": abs(z) >= FIELD_DRIFT_Z})
+    return out
+
+
 def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     """Read a `gene_screen` JSONL file and extract per-game `GameRecord`s for measured seats."""
     header: dict[str, Any] | None = None
@@ -697,6 +775,8 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
     if header is None:
         raise ValueError(f"missing header record in {path}")
     turn_limit = int(header.get("turns", 250))
+    recorded = {key for rows in grouped.values() for row in rows if row.get("kind") == "game"
+                for key in ("war_starts", "rival_contacts") if key in row}
     records: list[GameRecord] = []
     for (seed, arm) in sorted(grouped):
         rows = grouped[(seed, arm)]
@@ -765,6 +845,7 @@ def extract_game_records(path: Path) -> tuple[dict[str, Any], list[GameRecord]]:
                     rival_win_turn=rival_win_turn,
                     death_turn=death,
                     metrics=metric_values,
+                    field=_field_marks(m, recorded),
                 )
             )
     return header, records
@@ -915,8 +996,9 @@ def unpaired_metric_delta(
     )
 
 
-def summarize_records(records: Sequence[GameRecord]) -> dict[str, Any]:
-    """Aggregate summary stats for one arm (baseline or treated)."""
+def summarize_records(records: Sequence[GameRecord], profile: Profile | None = None) -> dict[str, Any]:
+    """Aggregate summary stats for one arm (baseline or treated); with its
+    `profile`, also how the field compares with live games."""
     n = len(records)
     if n == 0:
         return {"games": 0}
@@ -951,6 +1033,7 @@ def summarize_records(records: Sequence[GameRecord]) -> dict[str, Any]:
         "rival_science_turn_median": _median_int(rival_sci_turns),
         "our_wins_by_victory": dict(sorted(our_by_vic.items())),
         "rival_wins_by_victory": dict(sorted(rival_by_vic.items())),
+        "field_check": field_check(profile, records) if profile else [],
     }
 
 
@@ -1062,6 +1145,40 @@ def _average_ranks(values: Sequence[float]) -> list[float]:
     return ranks
 
 
+def _record_changed(a: GameRecord, b: GameRecord) -> bool:
+    """Return True when two paired records on the same seed diverged."""
+    return (
+        a.win != b.win
+        or a.alive != b.alive
+        or a.turn != b.turn
+        or a.victory != b.victory
+        or a.metrics != b.metrics
+    )
+
+
+def _two_sided_sign_binom_p(majority: int, total: int) -> float:
+    """Exact two-sided binomial p-value for observing >= majority of total symmetric signs."""
+    if total <= 0:
+        return 1.0
+    tail = sum(math.comb(total, k) for k in range(majority, total + 1)) / (2 ** total)
+    return min(1.0, 2.0 * tail)
+
+
+def _welch_z(xs: Sequence[float], ys: Sequence[float]) -> tuple[float, float, float, float]:
+    """Return (mean_x, mean_y, mean_x - mean_y, welch_z) for two non-empty samples."""
+    mx = math.fsum(xs) / len(xs)
+    my = math.fsum(ys) / len(ys)
+    vx = _sample_variance(xs, mx)
+    vy = _sample_variance(ys, my)
+    se = math.sqrt(
+        (vx / len(xs) if len(xs) >= 2 else 0.0)
+        + (vy / len(ys) if len(ys) >= 2 else 0.0)
+    )
+    delta = mx - my
+    z = (delta / se) if se > 0.0 else 0.0
+    return mx, my, delta, z
+
+
 def evaluate_paired_arm(
     profile: Profile,
     tag: str,
@@ -1082,6 +1199,7 @@ def evaluate_paired_arm(
 
     on_map = base_by_seed if baseline_was_on else arm_by_seed
     off_map = arm_by_seed if baseline_was_on else base_by_seed
+    changed_pairs = sum(1 for s in common_seeds if _record_changed(on_map[s], off_map[s]))
 
     deltas: dict[str, MetricDelta] = {}
     for idx, key in enumerate(ALL_METRIC_KEYS):
@@ -1094,19 +1212,404 @@ def evaluate_paired_arm(
         )
 
     verdict = summarize_gene_verdict(profile, deltas, prince)
+    arm_vs_base_comp_z = -verdict["composite_z"] if baseline_was_on else verdict["composite_z"]
     return {
         "tag": tag,
         "mode": "paired",
         "baseline_default_on": baseline_was_on,
         "replaced_siblings": list(replaced_siblings),
         "pairs": len(common_seeds),
+        "changed_pairs": changed_pairs,
         "seed_first": common_seeds[0],
         "seed_last": common_seeds[-1],
+        "arm_vs_base_composite_z": arm_vs_base_comp_z,
         "on_summary": summarize_records([on_map[s] for s in common_seeds]),
         "off_summary": summarize_records([off_map[s] for s in common_seeds]),
         "metrics": {k: v.to_dict() for k, v in deltas.items()},
         "prince": _prince_dict(prince),
         "verdict": verdict,
+    }
+
+
+def evaluate_multi_block_arm(
+    profile: Profile,
+    tag: str,
+    block_runs: Sequence[dict[str, Any]],
+    baseline_was_on: bool,
+    replaced_siblings: Sequence[str],
+    prince: PrinceRankingEntry | None,
+    bootstrap_samples: int = DEFAULT_BOOTSTRAP_SAMPLES,
+    bootstrap_seed: int = 20261222,
+) -> dict[str, Any]:
+    """Evaluate one arm across K >= 1 disjoint seed blocks with independent baselines, plus pooled."""
+    if not block_runs:
+        raise ValueError(f"no confirmation blocks provided for arm {tag}")
+
+    seen_base_seeds: set[int] = set()
+    seen_arm_seeds: set[int] = set()
+    all_base_recs: list[GameRecord] = []
+    all_arm_recs: list[GameRecord] = []
+    block_evals: list[dict[str, Any]] = []
+
+    for blk_pos, blk in enumerate(block_runs):
+        b_recs: Sequence[GameRecord] = blk["baseline_records"]
+        a_recs: Sequence[GameRecord] = blk["arm_records"]
+        b_seeds = {r.seed for r in b_recs}
+        a_seeds = {r.seed for r in a_recs}
+        overlap_b = seen_base_seeds & b_seeds
+        overlap_a = seen_arm_seeds & a_seeds
+        if overlap_b or overlap_a:
+            overlap = sorted(overlap_b | overlap_a)[:5]
+            raise ValueError(
+                f"confirmation blocks for `{tag}` share overlapping seeds: {overlap}"
+            )
+        seen_base_seeds.update(b_seeds)
+        seen_arm_seeds.update(a_seeds)
+        all_base_recs.extend(b_recs)
+        all_arm_recs.extend(a_recs)
+
+        ev = evaluate_paired_arm(
+            profile=profile,
+            tag=tag,
+            baseline_records=b_recs,
+            arm_records=a_recs,
+            baseline_was_on=baseline_was_on,
+            replaced_siblings=replaced_siblings,
+            prince=prince,
+            bootstrap_samples=bootstrap_samples,
+            bootstrap_seed=bootstrap_seed + (blk_pos + 1) * 31337,
+        )
+        block_evals.append(
+            {
+                "block": int(blk.get("block", blk_pos)),
+                "start_seed": int(blk.get("start_seed", ev["seed_first"])),
+                "seed_first": ev["seed_first"],
+                "seed_last": ev["seed_last"],
+                "pairs": ev["pairs"],
+                "changed_pairs": ev["changed_pairs"],
+                "composite_z": ev["verdict"]["composite_z"],
+                "arm_vs_base_composite_z": ev["arm_vs_base_composite_z"],
+                "best_metric": ev["verdict"]["best_metric"],
+                "best_signed_z": ev["verdict"]["best_signed_z"],
+                "deity_signal": ev["verdict"]["deity_signal"],
+                "primary_metrics": {
+                    k: {
+                        "delta": ev["metrics"][k]["delta"],
+                        "z": ev["metrics"][k]["z"],
+                        "signed_z": ev["metrics"][k]["signed_z"],
+                        "ci95": ev["metrics"][k]["ci95"],
+                        "p_beneficial": ev["metrics"][k]["p_beneficial"],
+                    }
+                    for k in profile.primary_metrics
+                    if k in ev["metrics"]
+                },
+            }
+        )
+
+    pooled = evaluate_paired_arm(
+        profile=profile,
+        tag=tag,
+        baseline_records=all_base_recs,
+        arm_records=all_arm_recs,
+        baseline_was_on=baseline_was_on,
+        replaced_siblings=replaced_siblings,
+        prince=prince,
+        bootstrap_samples=bootstrap_samples,
+        bootstrap_seed=bootstrap_seed,
+    )
+
+    zs = [b["composite_z"] for b in block_evals]
+    arm_zs = [b["arm_vs_base_composite_z"] for b in block_evals]
+    pos_blocks = sum(1 for z in zs if z > 0.0)
+    neg_blocks = sum(1 for z in zs if z < 0.0)
+    zero_blocks = sum(1 for z in zs if z == 0.0)
+    num_blocks = len(block_evals)
+    sign_consistent = (pos_blocks == num_blocks) or (neg_blocks == num_blocks)
+    sign_flip = (pos_blocks > 0) and (neg_blocks > 0)
+
+    primary_metric_flips: list[dict[str, Any]] = []
+    for mkey in profile.primary_metrics:
+        m_szs = [
+            b["primary_metrics"][mkey]["signed_z"]
+            for b in block_evals
+            if mkey in b["primary_metrics"]
+        ]
+        if any(z > 0.0 for z in m_szs) and any(z < 0.0 for z in m_szs):
+            max_abs = max(abs(z) for z in m_szs)
+            if max_abs >= BUTTERFLY_STRONG_FLIP_METRIC_Z:
+                primary_metric_flips.append(
+                    {
+                        "metric": mkey,
+                        "block_signed_zs": m_szs,
+                        "max_abs_signed_z": max_abs,
+                    }
+                )
+
+    max_abs_comp = max((abs(z) for z in zs), default=0.0)
+    strong_sign_flip = (
+        sign_flip and max_abs_comp >= BUTTERFLY_STRONG_FLIP_COMP_Z
+    ) or bool(primary_metric_flips)
+
+    if zero_blocks == num_blocks:
+        status = "inert"
+    elif sign_flip:
+        status = "sign-flip"
+    elif sign_consistent:
+        sig = pooled["verdict"]["deity_signal"]
+        if sig in ("helps", "leans-helps"):
+            status = "confirmed-helps"
+        elif sig in ("hurts", "leans-hurts"):
+            status = "confirmed-hurts"
+        else:
+            status = "consistent-weak"
+    else:
+        status = "partial-inert"
+
+    pooled["block_confirmation"] = {
+        "num_blocks": num_blocks,
+        "block_composite_zs": zs,
+        "arm_vs_base_composite_zs": arm_zs,
+        "positive_blocks": pos_blocks,
+        "negative_blocks": neg_blocks,
+        "zero_blocks": zero_blocks,
+        "sign_consistent": sign_consistent,
+        "sign_flip": sign_flip,
+        "strong_sign_flip": strong_sign_flip,
+        "primary_metric_flips": primary_metric_flips,
+        "max_block_spread": (max(zs) - min(zs)) if zs else 0.0,
+        "status": status,
+        "blocks": block_evals,
+    }
+    return pooled
+
+
+def _same_sign_skew(
+    arm_vs_base_zs: Sequence[float],
+    *,
+    threshold: float = BUTTERFLY_SAME_SIGN_THRESHOLD,
+    min_arms: int = BUTTERFLY_MIN_ARMS,
+) -> dict[str, Any]:
+    """Measure whether active arms shift predominantly in one direction vs a shared baseline."""
+    n_arms = len(arm_vs_base_zs)
+    active = [float(z) for z in arm_vs_base_zs if z != 0.0]
+    n_active = len(active)
+    n_better = sum(1 for z in active if z > 0.0)
+    n_worse = sum(1 for z in active if z < 0.0)
+    majority = max(n_better, n_worse)
+    frac = (majority / n_active) if n_active > 0 else 0.0
+    if n_worse > n_better:
+        direction = "worse-than-baseline"
+    elif n_better > n_worse:
+        direction = "better-than-baseline"
+    else:
+        direction = "balanced"
+    mean_z = (math.fsum(active) / n_active) if n_active > 0 else 0.0
+    binom_p = _two_sided_sign_binom_p(majority, n_active)
+    flagged = (n_active >= min_arms) and (frac >= threshold)
+    return {
+        "n_arms": n_arms,
+        "n_active": n_active,
+        "n_better_than_baseline": n_better,
+        "n_worse_than_baseline": n_worse,
+        "same_sign_fraction": frac,
+        "majority_direction": direction,
+        "mean_arm_vs_base_z": mean_z,
+        "binom_p": binom_p,
+        "flagged": flagged,
+    }
+
+
+def _baseline_block_drift(
+    profile: Profile,
+    block_baseline_records: Sequence[tuple[int, Sequence[GameRecord]]],
+    *,
+    z_threshold: float = BASELINE_BLOCK_DRIFT_Z,
+) -> list[dict[str, Any]]:
+    """Flag primary metrics where independent block baselines differ by |Welch z| >= z_threshold."""
+    drifts: list[dict[str, Any]] = []
+    if len(block_baseline_records) < 2:
+        return drifts
+    for i in range(len(block_baseline_records)):
+        bi, recs_i = block_baseline_records[i]
+        if not recs_i:
+            continue
+        for j in range(i + 1, len(block_baseline_records)):
+            bj, recs_j = block_baseline_records[j]
+            if not recs_j:
+                continue
+            for mkey in profile.primary_metrics:
+                xs = [r.metrics[mkey] for r in recs_i]
+                ys = [r.metrics[mkey] for r in recs_j]
+                mx, my, delta, z = _welch_z(xs, ys)
+                if abs(z) >= z_threshold:
+                    drifts.append(
+                        {
+                            "block_a": bi,
+                            "block_b": bj,
+                            "metric": mkey,
+                            "mean_a": mx,
+                            "mean_b": my,
+                            "delta": delta,
+                            "z": z,
+                        }
+                    )
+    return drifts
+
+
+def diagnose_butterfly_bias(
+    profile: Profile,
+    results: Sequence[dict[str, Any]],
+    block_baseline_records: Sequence[tuple[int, Sequence[GameRecord]]] | None = None,
+    *,
+    same_sign_threshold: float = BUTTERFLY_SAME_SIGN_THRESHOLD,
+    min_arms: int = BUTTERFLY_MIN_ARMS,
+) -> dict[str, Any]:
+    """Detect shared-baseline butterfly regression-to-the-mean and cross-block sign flips.
+
+    Checks three signatures observed when a single shared baseline draws a lucky or
+    unlucky trajectory (e.g. #9045 `rhai-5-live` Block 1):
+      1. `>= same_sign_threshold` (default 80%) of active arms (with at least `min_arms`)
+         shift in the same direction in `arm - baseline` coordinates within any block or pooled.
+      2. Any arm flips `composite_z` sign between confirmation blocks (or flips a primary
+         metric that reached `|signed_z| >= 1.5` in one block).
+      3. Independent block baselines drift apart by `|Welch z| >= 2.5` on a primary metric.
+    """
+    multi_items = [r for r in results if r.get("block_confirmation")]
+    num_blocks = (
+        int(multi_items[0]["block_confirmation"]["num_blocks"]) if multi_items else 1
+    )
+
+    block_skews: list[dict[str, Any]] = []
+    if multi_items and num_blocks > 1:
+        for b_idx in range(num_blocks):
+            b_zs = [
+                r["block_confirmation"]["arm_vs_base_composite_zs"][b_idx]
+                for r in multi_items
+                if b_idx < len(r["block_confirmation"]["arm_vs_base_composite_zs"])
+            ]
+            block_num = int(multi_items[0]["block_confirmation"]["blocks"][b_idx]["block"])
+            block_skews.append(
+                {
+                    "block": block_num,
+                    **_same_sign_skew(
+                        b_zs, threshold=same_sign_threshold, min_arms=min_arms
+                    ),
+                }
+            )
+    else:
+        arm_zs = [
+            float(
+                r.get(
+                    "arm_vs_base_composite_z",
+                    -r["verdict"]["composite_z"]
+                    if r.get("baseline_default_on")
+                    else r["verdict"]["composite_z"],
+                )
+            )
+            for r in results
+        ]
+        block_skews.append(
+            {
+                "block": 0,
+                **_same_sign_skew(
+                    arm_zs, threshold=same_sign_threshold, min_arms=min_arms
+                ),
+            }
+        )
+
+    pooled_zs = [
+        float(
+            r.get(
+                "arm_vs_base_composite_z",
+                -r["verdict"]["composite_z"]
+                if r.get("baseline_default_on")
+                else r["verdict"]["composite_z"],
+            )
+        )
+        for r in results
+    ]
+    pooled_same_sign = _same_sign_skew(
+        pooled_zs, threshold=same_sign_threshold, min_arms=min_arms
+    )
+
+    sign_flip_arms: list[dict[str, Any]] = []
+    strong_sign_flip_arms: list[dict[str, Any]] = []
+    for r in multi_items:
+        bc = r["block_confirmation"]
+        zs = bc["block_composite_zs"]
+        entry = {
+            "tag": r["tag"],
+            "block_composite_zs": zs,
+            "max_abs_block_z": max((abs(z) for z in zs), default=0.0),
+            "strong": bool(bc["strong_sign_flip"]),
+            "primary_metric_flips": bc["primary_metric_flips"],
+        }
+        if bc["sign_flip"]:
+            sign_flip_arms.append(entry)
+        if bc["strong_sign_flip"]:
+            strong_sign_flip_arms.append(entry)
+
+    baseline_drift = _baseline_block_drift(profile, block_baseline_records or ())
+
+    reasons: list[str] = []
+    for bs in block_skews:
+        if bs["flagged"]:
+            maj = max(bs["n_better_than_baseline"], bs["n_worse_than_baseline"])
+            hint = (
+                "lucky shared baseline"
+                if bs["majority_direction"] == "worse-than-baseline"
+                else "unlucky shared baseline"
+            )
+            reasons.append(
+                f"Block {bs['block']}: {maj}/{bs['n_active']} "
+                f"({100.0 * bs['same_sign_fraction']:.0f}%) active arms shifted "
+                f"{bs['majority_direction']} (mean arm−base comp_z={bs['mean_arm_vs_base_z']:+.2f}, "
+                f"p={bs['binom_p']:.3f}; possible {hint})"
+            )
+    if num_blocks > 1 and pooled_same_sign["flagged"]:
+        maj = max(
+            pooled_same_sign["n_better_than_baseline"],
+            pooled_same_sign["n_worse_than_baseline"],
+        )
+        reasons.append(
+            f"Pooled across {num_blocks} blocks: {maj}/{pooled_same_sign['n_active']} "
+            f"({100.0 * pooled_same_sign['same_sign_fraction']:.0f}%) active arms shifted "
+            f"{pooled_same_sign['majority_direction']} "
+            f"(mean arm−base comp_z={pooled_same_sign['mean_arm_vs_base_z']:+.2f}, "
+            f"p={pooled_same_sign['binom_p']:.3f})"
+        )
+    flipped_tags: set[str] = set()
+    for sf in sign_flip_arms:
+        flipped_tags.add(sf["tag"])
+        zs_txt = ", ".join(f"B{i}={z:+.2f}" for i, z in enumerate(sf["block_composite_zs"]))
+        label = "Strong cross-block sign flip" if sf["strong"] else "Cross-block sign flip"
+        reasons.append(f"{label} on `{sf['tag']}` ({zs_txt})")
+    for ssf in strong_sign_flip_arms:
+        if ssf["tag"] not in flipped_tags and ssf["primary_metric_flips"]:
+            bits = ", ".join(
+                f"{mf['metric']} ({'/'.join(f'{z:+.2f}' for z in mf['block_signed_zs'])})"
+                for mf in ssf["primary_metric_flips"]
+            )
+            reasons.append(f"Primary-metric cross-block sign flip on `{ssf['tag']}`: {bits}")
+    for dr in baseline_drift:
+        spec = METRICS[dr["metric"]]
+        prec = spec.precision
+        reasons.append(
+            f"Baseline drift between Block {dr['block_a']} and Block {dr['block_b']} on "
+            f"`{dr['metric']}` ({dr['mean_a']:.{prec}f}{spec.unit} vs "
+            f"{dr['mean_b']:.{prec}f}{spec.unit}, Welch z={dr['z']:+.2f})"
+        )
+
+    return {
+        "flagged": bool(reasons),
+        "reasons": reasons,
+        "same_sign_threshold": same_sign_threshold,
+        "min_arms": min_arms,
+        "blocks": block_skews,
+        "pooled_same_sign": pooled_same_sign,
+        "sign_flip_arms": sign_flip_arms,
+        "strong_sign_flip_arms": strong_sign_flip_arms,
+        "baseline_block_drift": baseline_drift,
     }
 
 
@@ -1478,6 +1981,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"genes sha `{b.get('genes_sha256', '?')[:12]}` · "
             f"binary sha `{b.get('binary_sha256', '?')[:12]}`"
         )
+    confirm_blocks = int(meta.get("confirm_blocks") or 1)
+    block_seeds = meta.get("block_seeds") or []
     if meta.get("games"):
         lines.append(
             f"- **Sample:** {meta['games']} paired maps per arm "
@@ -1485,6 +1990,15 @@ def render_markdown(report: dict[str, Any]) -> str:
             if meta["mode"] != "random"
             else f"- **Sample:** {meta['games']} games (start seed `{meta.get('start_seed')}`)"
         )
+        if confirm_blocks > 1 and block_seeds:
+            total_pairs = int(meta["games"]) * confirm_blocks
+            seed_ranges = ", ".join(
+                f"`{int(s)}..{int(s) + int(meta['games']) - 1}`" for s in block_seeds
+            )
+            lines[-1] = (
+                f"- **Sample:** {total_pairs} paired maps per arm across {confirm_blocks} "
+                f"independent blocks ({meta['games']}/block; seeds {seed_ranges})"
+            )
     if report.get("baseline_summary") and report["baseline_summary"].get("games"):
         bs = report["baseline_summary"]
         bm = bs["means"]
@@ -1493,6 +2007,8 @@ def render_markdown(report: dict[str, Any]) -> str:
             if meta["mode"] == "paired-random"
             else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline (`deployment_genome`)")
         )
+        if confirm_blocks > 1 and meta["mode"] in ("paired", "bundle"):
+            summary_label = f"Pooled baseline ({confirm_blocks} independent blocks)"
         lines.append(
             f"- **{summary_label}:** "
             f"win {bm['win_pp']:.1f}% ({bs['wins']}/{bs['games']}), "
@@ -1502,6 +2018,46 @@ def render_markdown(report: dict[str, Any]) -> str:
             f"turn margin {bm['turn_margin']:+.1f}t, "
             f"captures {bm['cities_taken']:.2f}, t100 prod {bm['t100_production']:.1f}"
         )
+    for blk_base in report.get("block_baselines") or []:
+        bbs = blk_base.get("summary") or {}
+        if not bbs.get("games"):
+            continue
+        bbm = bbs["means"]
+        lines.append(
+            f"  - **Block {blk_base['block']} baseline** "
+            f"(seeds `{blk_base['start_seed']}..{int(blk_base['start_seed']) + int(bbs['games']) - 1}`, "
+            f"n={bbs['games']}): win {bbm['win_pp']:.1f}% ({bbs['wins']}/{bbs['games']}), "
+            f"alive t80 {bbm['alive_t80_pp']:.1f}%, alive t100 {bbm['alive_t100_pp']:.1f}%, "
+            f"cities lost t100 {bbm['cities_lost_100']:.2f}, "
+            f"score ratio {bbm['score_ratio']:.3f}x, "
+            f"turn margin {bbm['turn_margin']:+.1f}t, t100 prod {bbm['t100_production']:.1f}"
+        )
+    checks = (report.get("baseline_summary") or {}).get("field_check") or []
+    if checks:
+        lines.append("- **Field v live games:** " + ", ".join(
+            f"{c['label']} {c['field']:.2f} (live {c['live']:.2f}{', **off**' if c['off'] else ''})" for c in checks))
+        if any(c["off"] for c in checks):
+            lines.append("- ⚠ **This field no longer treats the seat as live rivals do.** Refit it before "
+                         "arming or dropping a rule on these numbers (docs/CHEAT_SCALE.md).")
+    bb = report.get("butterfly_bias")
+    if bb:
+        if bb.get("flagged"):
+            lines.append("- ⚠ **Shared-baseline butterfly-bias warning:**")
+            for reason in bb.get("reasons") or []:
+                lines.append(f"  - {reason}")
+        elif len(bb.get("blocks") or []) > 1 or any(
+            int(b.get("n_active", 0)) >= int(bb.get("min_arms", BUTTERFLY_MIN_ARMS))
+            for b in bb.get("blocks") or []
+        ):
+            blk_bits = ", ".join(
+                f"Block {b['block']}: {b['n_better_than_baseline']} better / "
+                f"{b['n_worse_than_baseline']} worse vs baseline"
+                for b in bb.get("blocks") or []
+            )
+            lines.append(
+                f"- **Shared-baseline butterfly-bias check:** clean "
+                f"({blk_bits}; 0 cross-block sign flips)"
+            )
     if meta.get("design"):
         lines.append(f"- **Block design:** `{meta['design']}`")
     rho = report["summary"].get("spearman_rho_prince_vs_deity")
@@ -1515,16 +2071,22 @@ def render_markdown(report: dict[str, Any]) -> str:
 
     # Primary comparison table
     primary = list(profile.primary_metrics)
+    has_blocks = any(item.get("block_confirmation") for item in report["results"])
     header_cols = [
         "Deity Rank",
         "Gene",
         "Prince Rank / Default / Diff",
         *(METRICS[k].label for k in primary),
         "Comp z",
+        *(("Block Comp z", "Blocks") if has_blocks else ()),
         "Prince vs Deity",
     ]
     lines.append("| " + " | ".join(header_cols) + " |")
-    lines.append("|---:|---|---|" + "---:|" * (len(primary) + 1) + "---|")
+    align_cols = ["---:", "---", "---", *("---:" for _ in primary), "---:"]
+    if has_blocks:
+        align_cols.extend(["---", "---"])
+    align_cols.append("---")
+    lines.append("|" + "|".join(align_cols) + "|")
 
     for item in report["results"]:
         v = item["verdict"]
@@ -1544,8 +2106,26 @@ def render_markdown(report: dict[str, Any]) -> str:
             p_cell,
             *(_fmt_short_delta(item["metrics"][k]) for k in primary),
             f"{v['composite_z']:+.2f}",
-            f"**{v['prince_vs_deity']}**" if v.get("inverted") else v["prince_vs_deity"],
         ]
+        if has_blocks:
+            bc = item.get("block_confirmation")
+            if bc:
+                b_zs_txt = " / ".join(
+                    f"B{b['block']}:{b['composite_z']:+.2f}" for b in bc["blocks"]
+                )
+                status = bc["status"]
+                if bc["sign_flip"]:
+                    status_cell = f"**{status}** ({bc['positive_blocks']}+/{bc['negative_blocks']}-)"
+                elif bc["sign_consistent"]:
+                    status_cell = f"{status} ({bc['num_blocks']}/{bc['num_blocks']})"
+                else:
+                    status_cell = status
+                row_cells.extend([b_zs_txt, status_cell])
+            else:
+                row_cells.extend(["—", "—"])
+        row_cells.append(
+            f"**{v['prince_vs_deity']}**" if v.get("inverted") else v["prince_vs_deity"]
+        )
         lines.append("| " + " | ".join(row_cells) + " |")
 
     lines.extend(["", "## Detailed Graded Deltas (ON minus OFF, 95% Bootstrap CI)", ""])
@@ -1562,6 +2142,42 @@ def render_markdown(report: dict[str, Any]) -> str:
             note = f" — replaces default-on sibling(s): {', '.join(item['replaced_siblings'])}"
         lines.append(f"### `{item['tag']}` ({v['deity_signal']} · {v['prince_vs_deity']}){note}")
         lines.append("")
+        bc = item.get("block_confirmation")
+        if bc:
+            lines.append(
+                f"Per-block confirmation (`{bc['status']}`, "
+                f"sign_consistent={bc['sign_consistent']}, "
+                f"changed_pairs={item.get('changed_pairs', '?')}/{item['pairs']}):"
+            )
+            lines.append("")
+            b_headers = [
+                "Block",
+                "Seeds",
+                "Changed",
+                "Comp z",
+                "arm−base z",
+                *(METRICS[k].label for k in primary),
+                "Signal",
+            ]
+            lines.append("| " + " | ".join(b_headers) + " |")
+            lines.append("|---:|---|---:|---:|---:|" + "---:|" * len(primary) + "---|")
+            for b in bc["blocks"]:
+                b_cells = [
+                    str(b["block"]),
+                    f"`{b['seed_first']}..{b['seed_last']}`",
+                    f"{b['changed_pairs']}/{b['pairs']}",
+                    f"{b['composite_z']:+.2f}",
+                    f"{b['arm_vs_base_composite_z']:+.2f}",
+                    *(
+                        _fmt_short_delta(
+                            {"metric": k, **b["primary_metrics"][k]}
+                        )
+                        for k in primary
+                    ),
+                    b["deity_signal"],
+                ]
+                lines.append("| " + " | ".join(b_cells) + " |")
+            lines.append("")
         lines.append("| Metric | ON mean | OFF mean | Δ (ON − OFF) [95% CI] (z) | P(beneficial) |")
         lines.append("|---|---:|---:|---:|---:|")
         for key in detail_metrics:
@@ -1577,9 +2193,273 @@ def render_markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines).rstrip() + "\n"
 
 
+def _run_multi_block_paired(
+    *,
+    binary: Path,
+    p_args: Sequence[str],
+    work_dir: Path,
+    baseline: Sequence[str],
+    candidates: Sequence[str],
+    families: dict[str, tuple[str, ...]],
+    args: argparse.Namespace,
+    confirm_blocks: int,
+    block_stride: int,
+    planned_cmds: list[list[str]],
+) -> list[dict[str, Any]]:
+    """Run K disjoint confirmation blocks for `--mode paired`, each with its own baseline."""
+    base_genome_file = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
+    arm_specs: list[tuple[str, str, Path, bool, list[str]]] = []
+    for tag in candidates:
+        toggled, baseline_was_on, replaced = toggle_gene_in_genome(baseline, tag, families)
+        slug = _safe_slug(tag)
+        gfile = _write_tag_file(work_dir / f"genome_{slug}.txt", toggled)
+        arm_specs.append((tag, slug, gfile, baseline_was_on, replaced))
+
+    confirm_runs: list[dict[str, Any]] = []
+    for blk_idx in range(confirm_blocks):
+        blk_seed = args.start_seed + blk_idx * block_stride
+        base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
+        base_cmd_args = [
+            *p_args,
+            "--deployment-genome",
+            "--live-genome", str(base_genome_file),
+            "--games", str(args.games),
+            "--start-seed", str(blk_seed),
+            "--jobs", str(args.jobs),
+            "--out", str(base_jsonl),
+            "--quiet",
+        ]
+        if not (args.resume and _jsonl_has_seeds(base_jsonl, blk_seed, args.games)):
+            planned_cmds.append(
+                _run_gene_screen_cmd(
+                    binary, base_cmd_args, args.nice, args.dry_run,
+                    label=(
+                        f"block {blk_idx + 1}/{confirm_blocks} baseline "
+                        f"(0/{len(candidates)}, {args.games} games, "
+                        f"seeds {blk_seed}..{blk_seed + args.games - 1})"
+                    ),
+                )
+            )
+        blk_arms: list[dict[str, Any]] = []
+        for arm_i, (tag, slug, gfile, baseline_was_on, replaced) in enumerate(arm_specs, start=1):
+            arm_jsonl = work_dir / f"block_{blk_idx:02d}_arm_{slug}.jsonl"
+            arm_cmd_args = [
+                *p_args,
+                "--deployment-genome",
+                "--live-genome", str(gfile),
+                "--games", str(args.games),
+                "--start-seed", str(blk_seed),
+                "--jobs", str(args.jobs),
+                "--out", str(arm_jsonl),
+                "--quiet",
+            ]
+            if not (args.resume and _jsonl_has_seeds(arm_jsonl, blk_seed, args.games)):
+                planned_cmds.append(
+                    _run_gene_screen_cmd(
+                        binary, arm_cmd_args, args.nice, args.dry_run,
+                        label=(
+                            f"block {blk_idx + 1}/{confirm_blocks} "
+                            f"arm {arm_i}/{len(candidates)} `{tag}` ({args.games} games, "
+                            f"seeds {blk_seed}..{blk_seed + args.games - 1})"
+                        ),
+                    )
+                )
+            blk_arms.append(
+                {
+                    "tag": tag,
+                    "jsonl": str(arm_jsonl),
+                    "baseline_was_on": baseline_was_on,
+                    "replaced_siblings": replaced,
+                }
+            )
+        confirm_runs.append(
+            {
+                "block": blk_idx,
+                "start_seed": blk_seed,
+                "games": args.games,
+                "baseline_jsonl": str(base_jsonl),
+                "arms": blk_arms,
+            }
+        )
+    return confirm_runs
+
+
+def _run_multi_block_bundle(
+    *,
+    binary: Path,
+    p_args: Sequence[str],
+    work_dir: Path,
+    baseline: Sequence[str],
+    treated: Sequence[str],
+    label: str,
+    with_tags: Sequence[str],
+    without_tags: Sequence[str],
+    replaced: Sequence[str],
+    args: argparse.Namespace,
+    confirm_blocks: int,
+    block_stride: int,
+    planned_cmds: list[list[str]],
+) -> list[dict[str, Any]]:
+    """Run K disjoint confirmation blocks for `--mode bundle`, each with its own baseline."""
+    base_gfile = _write_tag_file(work_dir / "genome_baseline.txt", baseline)
+    trt_gfile = _write_tag_file(work_dir / "genome_treated.txt", treated)
+    confirm_runs: list[dict[str, Any]] = []
+    for blk_idx in range(confirm_blocks):
+        blk_seed = args.start_seed + blk_idx * block_stride
+        base_jsonl = work_dir / f"block_{blk_idx:02d}_baseline.jsonl"
+        trt_jsonl = work_dir / f"block_{blk_idx:02d}_arm_treated.jsonl"
+        for arm_lbl, gfile, out_jsonl in (
+            ("baseline", base_gfile, base_jsonl),
+            (f"bundle `{label}`", trt_gfile, trt_jsonl),
+        ):
+            cmd_args = [
+                *p_args,
+                "--deployment-genome",
+                "--live-genome", str(gfile),
+                "--games", str(args.games),
+                "--start-seed", str(blk_seed),
+                "--jobs", str(args.jobs),
+                "--out", str(out_jsonl),
+                "--quiet",
+            ]
+            if not (args.resume and _jsonl_has_seeds(out_jsonl, blk_seed, args.games)):
+                planned_cmds.append(
+                    _run_gene_screen_cmd(
+                        binary, cmd_args, args.nice, args.dry_run,
+                        label=(
+                            f"block {blk_idx + 1}/{confirm_blocks} {arm_lbl} "
+                            f"({args.games} games, seeds {blk_seed}..{blk_seed + args.games - 1})"
+                        ),
+                    )
+                )
+        confirm_runs.append(
+            {
+                "block": blk_idx,
+                "start_seed": blk_seed,
+                "games": args.games,
+                "baseline_jsonl": str(base_jsonl),
+                "arms": [
+                    {
+                        "tag": label,
+                        "jsonl": str(trt_jsonl),
+                        "baseline_was_on": False,
+                        "replaced_siblings": list(replaced),
+                        "with_tags": list(with_tags),
+                        "without_tags": list(without_tags),
+                    }
+                ],
+            }
+        )
+    return confirm_runs
+
+
+def _analyze_confirm_runs(
+    *,
+    profile: Profile,
+    confirm_runs: Sequence[dict[str, Any]],
+    prince_map: dict[str, PrinceRankingEntry],
+    bootstrap_samples: int,
+    bootstrap_seed: int,
+) -> tuple[
+    dict[str, Any] | None,
+    dict[str, Any],
+    list[dict[str, Any]],
+    list[int],
+    list[dict[str, Any]],
+    dict[str, Any],
+]:
+    """Analyze multi-block independent confirmation runs and diagnose butterfly bias."""
+    build_info: dict[str, Any] | None = None
+    all_base_recs: list[GameRecord] = []
+    block_base_pairs: list[tuple[int, Sequence[GameRecord]]] = []
+    block_baselines: list[dict[str, Any]] = []
+    block_seeds: list[int] = []
+    arms_by_tag: dict[str, list[dict[str, Any]]] = {}
+    arm_meta: dict[str, tuple[bool, Sequence[str]]] = {}
+    arm_order: list[str] = []
+
+    for blk_pos, blk in enumerate(confirm_runs):
+        blk_idx = int(blk.get("block", blk_pos))
+        base_header, base_records = extract_game_records(Path(blk["baseline_jsonl"]))
+        if build_info is None:
+            build_info = base_header.get("build")
+        start_seed = int(
+            blk.get("start_seed", min((r.seed for r in base_records), default=0))
+        )
+        block_seeds.append(start_seed)
+        all_base_recs.extend(base_records)
+        block_base_pairs.append((blk_idx, base_records))
+        block_baselines.append(
+            {
+                "block": blk_idx,
+                "start_seed": start_seed,
+                "games": len(base_records),
+                "summary": summarize_records(base_records, profile),
+            }
+        )
+        for arm in blk["arms"]:
+            tag = arm["tag"]
+            _, arm_records = extract_game_records(Path(arm["jsonl"]))
+            if tag not in arms_by_tag:
+                arms_by_tag[tag] = []
+                arm_order.append(tag)
+                arm_meta[tag] = (
+                    bool(arm.get("baseline_was_on", False)),
+                    arm.get("replaced_siblings") or (),
+                )
+            arms_by_tag[tag].append(
+                {
+                    "block": blk_idx,
+                    "start_seed": start_seed,
+                    "baseline_records": base_records,
+                    "arm_records": arm_records,
+                }
+            )
+
+    baseline_summary = summarize_records(all_base_recs, profile)
+    results: list[dict[str, Any]] = []
+    for idx, tag in enumerate(arm_order):
+        was_on, replaced = arm_meta[tag]
+        results.append(
+            evaluate_multi_block_arm(
+                profile=profile,
+                tag=tag,
+                block_runs=arms_by_tag[tag],
+                baseline_was_on=was_on,
+                replaced_siblings=replaced,
+                prince=prince_map.get(tag),
+                bootstrap_samples=bootstrap_samples,
+                bootstrap_seed=bootstrap_seed + idx * 100003,
+            )
+        )
+    butterfly_bias = diagnose_butterfly_bias(
+        profile, results, block_baseline_records=block_base_pairs
+    )
+    return (
+        build_info,
+        baseline_summary,
+        block_baselines,
+        block_seeds,
+        results,
+        butterfly_bias,
+    )
+
+
 def run_screen(args: argparse.Namespace) -> dict[str, Any]:
     """Execute a Deity / rhai-5-live gene screen and produce a full report."""
     profile = PROFILES[args.profile]
+    confirm_blocks = int(getattr(args, "confirm_blocks", DEFAULT_CONFIRM_BLOCKS))
+    block_stride = int(getattr(args, "block_stride", DEFAULT_BLOCK_STRIDE))
+    if confirm_blocks < 1:
+        raise SystemExit("--confirm-blocks must be >= 1")
+    if confirm_blocks > 1 and args.mode not in ("paired", "bundle"):
+        raise SystemExit("--confirm-blocks > 1 is only supported in --mode paired and --mode bundle")
+    if confirm_blocks > 1 and block_stride < args.games:
+        raise SystemExit(
+            f"--block-stride ({block_stride}) must be >= --games ({args.games}) "
+            "so confirmation blocks use disjoint map seeds"
+        )
+
     binary = discover_gene_screen_binary(Path(args.binary) if args.binary else None)
     baseline = load_baseline_genome(Path(args.baseline_genome) if args.baseline_genome else None)
     all_tags = load_screenable_tags()
@@ -1609,12 +2489,63 @@ def run_screen(args: argparse.Namespace) -> dict[str, Any]:
             "mode": args.mode,
             "games": args.games,
             "start_seed": args.start_seed,
+            "confirm_blocks": confirm_blocks,
+            "block_stride": block_stride,
             "jobs": args.jobs,
             "binary": str(binary),
             "profile_args": p_args,
         }
 
-        if args.mode == "paired":
+        if args.mode == "paired" and confirm_blocks > 1:
+            candidates = parse_tag_list(args.genes)
+            if not candidates:
+                raise SystemExit("--mode paired requires --genes TAG[,TAG,...]")
+            unknown = [t for t in candidates if t not in set(all_tags)]
+            if unknown:
+                raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
+            manifest["confirm_runs"] = _run_multi_block_paired(
+                binary=binary,
+                p_args=p_args,
+                work_dir=work_dir,
+                baseline=baseline,
+                candidates=candidates,
+                families=families,
+                args=args,
+                confirm_blocks=confirm_blocks,
+                block_stride=block_stride,
+                planned_cmds=planned_cmds,
+            )
+
+        elif args.mode == "bundle" and confirm_blocks > 1:
+            with_tags = parse_tag_list(args.with_genes)
+            without_tags = parse_tag_list(args.without_genes)
+            if not with_tags and not without_tags:
+                raise SystemExit("--mode bundle requires --with and/or --without")
+            known = set(all_tags)
+            unknown = [t for t in (*with_tags, *without_tags) if t not in known]
+            if unknown:
+                raise SystemExit(f"unknown screenable gene tag(s): {', '.join(unknown)}")
+            treated, replaced = apply_genome_bundle(baseline, with_tags, without_tags, families)
+            label = args.label or "+".join(
+                [*(f"+{t}" for t in with_tags), *(f"-{t}" for t in without_tags)]
+            )
+            manifest["confirm_runs"] = _run_multi_block_bundle(
+                binary=binary,
+                p_args=p_args,
+                work_dir=work_dir,
+                baseline=baseline,
+                treated=treated,
+                label=label,
+                with_tags=with_tags,
+                without_tags=without_tags,
+                replaced=replaced,
+                args=args,
+                confirm_blocks=confirm_blocks,
+                block_stride=block_stride,
+                planned_cmds=planned_cmds,
+            )
+
+        elif args.mode == "paired":
             candidates = parse_tag_list(args.genes)
             if not candidates:
                 raise SystemExit("--mode paired requires --genes TAG[,TAG,...]")
@@ -1879,12 +2810,30 @@ def analyze_manifest(
     mode = manifest["mode"]
     build_info: dict[str, Any] | None = None
     baseline_summary: dict[str, Any] | None = None
+    block_baselines: list[dict[str, Any]] = []
+    butterfly_bias: dict[str, Any] | None = None
+    block_seeds: list[int] = []
     results: list[dict[str, Any]] = []
 
-    if mode in ("paired", "bundle"):
+    if mode in ("paired", "bundle") and manifest.get("confirm_runs"):
+        (
+            build_info,
+            baseline_summary,
+            block_baselines,
+            block_seeds,
+            results,
+            butterfly_bias,
+        ) = _analyze_confirm_runs(
+            profile=profile,
+            confirm_runs=manifest["confirm_runs"],
+            prince_map=prince_map,
+            bootstrap_samples=bootstrap_samples,
+            bootstrap_seed=bootstrap_seed,
+        )
+    elif mode in ("paired", "bundle"):
         base_header, base_records = extract_game_records(Path(manifest["baseline_jsonl"]))
         build_info = base_header.get("build")
-        baseline_summary = summarize_records(base_records)
+        baseline_summary = summarize_records(base_records, profile)
         for idx, arm in enumerate(manifest["arms"]):
             _, arm_records = extract_game_records(Path(arm["jsonl"]))
             results.append(
@@ -1900,6 +2849,7 @@ def analyze_manifest(
                     bootstrap_seed=bootstrap_seed + idx * 100003,
                 )
             )
+        butterfly_bias = diagnose_butterfly_bias(profile, results)
     elif mode == "paired-random":
         block_pairs = []
         all_recs: list[GameRecord] = []
@@ -1911,7 +2861,7 @@ def analyze_manifest(
             all_recs.extend(recs_a)
             all_recs.extend(recs_b)
             block_pairs.append((set(blk["genome_a"]), recs_a, set(blk["genome_b"]), recs_b))
-        baseline_summary = summarize_records(all_recs)
+        baseline_summary = summarize_records(all_recs, profile)
         results = evaluate_paired_random_blocks(
             profile=profile,
             tags=manifest["genes"],
@@ -1925,7 +2875,7 @@ def analyze_manifest(
     elif mode == "random":
         hdr, recs = extract_game_records(Path(manifest["random_jsonl"]))
         build_info = hdr.get("build")
-        baseline_summary = summarize_records(recs)
+        baseline_summary = summarize_records(recs, profile)
         results = evaluate_random_screen(
             profile=profile,
             header=hdr,
@@ -1939,7 +2889,12 @@ def analyze_manifest(
         raise ValueError(f"unsupported manifest mode: {mode}")
 
     summary = rank_and_correlate(results)
-    return {
+    confirm_blocks = (
+        len(manifest["confirm_runs"])
+        if manifest.get("confirm_runs")
+        else int(manifest.get("confirm_blocks") or 1)
+    )
+    report: dict[str, Any] = {
         "kind": "deity_gene_screen_report",
         "profile": profile.name,
         "meta": {
@@ -1948,6 +2903,9 @@ def analyze_manifest(
             "design": manifest.get("design"),
             "games": manifest.get("games"),
             "start_seed": manifest.get("start_seed"),
+            "confirm_blocks": confirm_blocks,
+            "block_stride": manifest.get("block_stride"),
+            "block_seeds": block_seeds or ([manifest["start_seed"]] if manifest.get("start_seed") is not None else []),
             "profile_args": manifest.get("profile_args"),
             "build": build_info,
         },
@@ -1959,6 +2917,11 @@ def analyze_manifest(
         },
         "results": summary["ranked_results"],
     }
+    if block_baselines:
+        report["block_baselines"] = block_baselines
+    if butterfly_bias is not None:
+        report["butterfly_bias"] = butterfly_bias
+    return report
 
 
 def _cmd_profiles(_args: argparse.Namespace) -> int:
@@ -2026,7 +2989,7 @@ def _cmd_analyze(args: argparse.Namespace) -> int:
                 "start_seed": hdr.get("start_seed"),
                 "build": hdr.get("build"),
             },
-            "baseline_summary": summarize_records(all_recs),
+            "baseline_summary": summarize_records(all_recs, profile),
             "summary": {
                 "spearman_rho_prince_vs_deity": summary["spearman_rho_prince_vs_deity"],
                 "inversion_count": summary["inversion_count"],
@@ -2103,8 +3066,20 @@ def build_parser() -> argparse.ArgumentParser:
     p_run.add_argument("--with", dest="with_genes", help="Comma-separated gene tags to turn ON (bundle mode).")
     p_run.add_argument("--without", dest="without_genes", help="Comma-separated gene tags to turn OFF (bundle mode).")
     p_run.add_argument("--label", help="Human label for a bundle arm.")
-    p_run.add_argument("--games", type=int, default=48, help="Games (or paired maps) per arm (default: 48).")
+    p_run.add_argument("--games", type=int, default=48, help="Games (or paired maps) per arm per block (default: 48).")
     p_run.add_argument("--start-seed", type=int, default=DEFAULT_START_SEED, help="Starting map seed.")
+    p_run.add_argument(
+        "--confirm-blocks",
+        type=int,
+        default=DEFAULT_CONFIRM_BLOCKS,
+        help="Independent disjoint seed blocks per arm in paired/bundle modes (default: 1).",
+    )
+    p_run.add_argument(
+        "--block-stride",
+        type=int,
+        default=DEFAULT_BLOCK_STRIDE,
+        help="Seed offset between consecutive --confirm-blocks (default: 100000).",
+    )
     p_run.add_argument("--jobs", type=int, default=4, help="Parallel worker threads for gene_screen (default: 4).")
     p_run.add_argument("--nice", type=int, default=10, help="POSIX niceness offset (default: 10).")
     p_run.add_argument("--blocks", type=int, default=8, help="Foldover blocks for --mode paired-random (default: 8).")

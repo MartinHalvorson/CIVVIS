@@ -32,6 +32,7 @@ from __future__ import annotations
 
 import json
 import pathlib
+import re
 import shutil
 import subprocess
 import unittest
@@ -40,6 +41,7 @@ ASSETS = pathlib.Path(__file__).resolve().parent.parent / "web" / "assets"
 
 GLOW = "// ---- A city's glow is drawn once, not on every frame"
 HEALTH = "// ---- A health figure too small to read is not drawn"
+CANVAS_SCALE = "function canvasScale(context)"
 STAGE = "// ---- The stage is measured a few times a second, not eighteen times a frame"
 MAP_AREA = "// ---- A fitted map does not follow every pixel the standings move"
 TEXT_RULES = "// ---- The text fitter asks each panel only for the rules that can be in it"
@@ -180,9 +182,42 @@ class HealthFigure(unittest.TestCase):
         # The exhibition's own zoom drew them at 0.3-2.7 px.
         self.assertFalse(self.legible(1, 2.7))
 
+    def test_a_canvas_whose_scale_is_known_is_not_asked_for_it(self):
+        out = node(cut("app_setup.js", HEALTH, STAGE) +
+                   "\nconst g = {getTransform() { throw new Error('asked'); }};"
+                   "\nconsole.log(JSON.stringify([[1, 5.9], [1, 6], [2, 2.9], [2, 3]].map(([scale, size]) => healthFigureLegible(g, size, scale))));\n")
+        self.assertEqual(out, [False, True, False, True])
+
+    def test_the_globe_and_the_minimaps_hand_on_the_scale_they_set(self):
+        # Each paints at DPR: set outright at its start, and nothing after it but a
+        # chart's tilt (heights only) and a turn, neither of which `canvasScale` sees.
+        for name, g, ends, calls in (("drawPlanetMap", "cx", ", DPR)", ("drawPlanetCityStamp(", "healthFigureLegible(", "drawStrategicUnitHealth(")),
+                               ("drawPlanetMini", "mx2", ", true, DPR)", ("drawPlanetMiniCityStamp(",)), ("drawMini", "mx2", ", false, DPR)", ("drawPlanetMiniCityStamp(",))):
+            body = function("app.js", name)
+            for call in calls:
+                self.assertEqual(body.count(call), 1, (name, call))
+                at = body.index(call)
+                depth, end = 1, at + len(call)
+                while depth:
+                    depth += {"(": 1, ")": -1}.get(body[end], 0)
+                    end += 1
+                self.assertTrue(body[at:end].endswith(ends), body[at:end])
+                sets = [line for line in body[:at].splitlines() if f"{g}.setTransform(" in line]
+                self.assertIn(f"{g}.setTransform(DPR, 0, 0, DPR, 0, 0);", sets[-1])
+            self.assertNotIn(f"{g}.scale(", body)
+            self.assertNotIn(f"{g}.transform(", body)
+        self.assertEqual([line.strip() for line in function("app.js", "applyPlanetGroundTilt").splitlines() if ".scale(" in line], ["cx.scale(1, projection);"])
+
+    def test_a_bar_hands_its_scale_on_to_the_painter_of_figures(self):
+        out = node("const told = [], cx = {getTransform() { throw new Error('asked'); }}, leanEffects = () => true, planetGpuOverlayActive = () => false;\n"
+                   "let drawStrategicUnitHealth = (...a) => told.push(a.at(-1));\n" + cut("app_setup.js", HEALTH, STAGE) + cut("app_setup.js", LEAN_HEALTH_WONDERS, "  let wonderEdgeCache = null;") + "}\n"
+                   "drawStrategicUnitHealth(0, 0, 9, 50, 0, null, 3); drawStrategicUnitHealth(0, 0, 20, 50, 0, null, 1.25); drawStrategicUnitHealth(0, 0, 9, NaN, 0, null, 2);\n"
+                   "console.log(JSON.stringify(told));\n")
+        self.assertEqual(out, [3, 1.25, 2])
+
     def test_the_bar_is_drawn_whatever_and_only_the_figure_waits(self):
         renderer = function("app.js", "drawStrategicUnitHealth")
-        gate = renderer.index("if (healthFigureLegible(cx, bh * .76)) {")
+        gate = renderer.index("if (healthFigureLegible(cx, bh * .76, scale)) {")
         self.assertLess(renderer.index("cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);"), gate)
         self.assertLess(gate, renderer.index("cx.strokeText(String(health), x, by + bh / 2);"))
         self.assertLess(gate, renderer.index("cx.fillText(String(health), x, by + bh / 2); }"))
@@ -541,7 +576,8 @@ class StageReveal(unittest.TestCase):
 
     def test_only_the_exhibition_holds_its_stage_back(self):
         index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
-        head = index[:index.index("</script>")]
+        # The first script but one: beta/lost_script_test.py has the first.
+        head = index[:index.index("</script>", index.index("<script>"))]
         # CIVVIS: Three Fronts is a watched game too, and holds its stage
         # back the same way (2026-12-02).
         self.assertIn('if (!window.CIVVIS_PAGE_MODE || window.CIVVIS_PAGE_MODE === "watch" || window.CIVVIS_PAGE_MODE === "fronts")', head)
@@ -1202,7 +1238,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const screen = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            stand_in + cut("app_setup.js", CANVAS_SCALE, STAGE) +
+            cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
             cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const a = drawPlanetCityStamp(screen, 100, 80, 6.6, '#c03030', '#ffe08a', false, true);\n"
             "const b = drawPlanetCityStamp(screen, 140, 90, 6.6, '#c03030', '#ffe08a', false, true);\n"
@@ -1280,7 +1317,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
 
     def test_draw_planet_map_guards_zero_radius_and_exact_hex_clips(self):
         frame = function("app.js", "drawPlanetMap")
-        self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital))", frame)
+        self.assertIn("if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR))", frame)
         self.assertIn("if (!(r > 0)) continue;", frame)
         self.assertIn("Math.hypot(stack.x, stack.y) + r + outline / 2 > inradius;", frame)
 
@@ -1306,7 +1343,8 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const mx = makeCtx(null);\n"
         )
         out = node(
-            stand_in + cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
+            stand_in + cut("app_setup.js", CANVAS_SCALE, STAGE) +
+            cut("app_setup.js", "const PICTURE_SHEET_DIRTY", "// Whether a full sheet has to wait") +
             cut("app_setup.js", CITY_BADGE, WONDER_PICTURES) + "\n"
             "const ok1 = drawPlanetMiniCityStamp(mx, 40, 50, 2.35, '#c03030', '#f8edca', false, true);\n"
             "const ok2 = drawPlanetMiniCityStamp(mx, 60, 70, 2.35, '#c03030', '#f8edca', false, true);\n"
@@ -2363,7 +2401,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             clock_src.index("function restoreLiveClock(")
         ]
         frame_block = clock_src[
-            clock_src.index("let liveClockFramePaintedAt ="):
+            clock_src.index("const LIVE_CLOCK_POST_MS ="):
         ]
         cam_src = (ASSETS / "app_camera.js").read_text(encoding="utf-8")
         land_block = cam_src[
@@ -2371,7 +2409,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             cam_src.index("function mainLandmassAnchor(")
         ]
         out = node(
-            # 1. app_clock.js: throttled sessionStorage writes + lean ~10Hz sub-second clock paints
+            # 1. app_clock.js: throttled sessionStorage writes + sub-second clock paints, ~10 Hz lean and ~20 Hz full
             "let nowWall = 10000, clockMs = 5000, storeWrites = 0, clockPaints = 0, lean = true;\n"
             "Date.now = () => nowWall;\n"
             "const LIVE_CLOCK_STORE = 'test-clock';\n"
@@ -2401,8 +2439,10 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const leanAfter100ms = clockPaints;\n"
             "clockMs = 2005; paintLiveClockWithFrame();\n"
             "const leanOnSecondCross = clockPaints;\n"
-            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2020; paintLiveClockWithFrame();\n"
-            "const fullUnthrottled = clockPaints;\n"
+            "lean = false; clockMs = 2010; paintLiveClockWithFrame(); clockMs = 2040; paintLiveClockWithFrame();\n"
+            "const fullSubSecond = clockPaints;\n"
+            "clockMs = 2055; paintLiveClockWithFrame();\n"
+            "const fullAfter50ms = clockPaints;\n"
             # 2. app_camera.js: activeAreaCenter WeakSet per track
             "const ACTIVE_AREA = {radius:3, frame:8, reaimTiles:4, reaimMargin:1.25, holdMs:4000, memoryTurns:4};\n"
             "let activeAreaTrack = null, remembers = 0;\n"
@@ -2469,7 +2509,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const m3 = mainLandmassTiles();\n"
             "const canon3 = canonCalls;\n"
             "console.log(JSON.stringify({writesThrottled, writesForced, writesOnPause, writesAfterWindow,\n"
-            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullUnthrottled,\n"
+            "  leanSubSecond, leanAfter100ms, leanOnSecondCross, fullSubSecond, fullAfter50ms,\n"
             "  remSamePlayer, trackHasWeakSet, remSwitchPlayer, subjIds, subjDistCalls, fitOk,\n"
             "  m1Len: m1.length, m2Len: m2.length, m2FreshRefs, m3Len: m3.length, canon1, canon2, canon3}));\n"
         )
@@ -2480,7 +2520,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
         self.assertEqual(out["leanSubSecond"], 1)
         self.assertEqual(out["leanAfter100ms"], 2)
         self.assertEqual(out["leanOnSecondCross"], 3)
-        self.assertEqual(out["fullUnthrottled"], 5)
+        self.assertEqual((out["fullSubSecond"], out["fullAfter50ms"]), (3, 4))
         self.assertIn('window.addEventListener("pagehide"', clock_src)
         self.assertEqual(out["remSamePlayer"], 1)
         self.assertTrue(out["trackHasWeakSet"])
@@ -2861,6 +2901,7 @@ class GlobeOverlayFastPaths(unittest.TestCase):
             "const absorbReasoning = () => {}, syncReasonOptions = () => {}, syncEventOptions = () => {};\n"
             "const livePause = { available: false };\n"
             "const reasoningLog = { cursor: 1, thoughts: [{id: 10, turn: 1, headline: 'A'}], dropped: 0, truncatedTurns: 0 };\n"
+            "const reasoningAwaited = null;\n"
             "const reasonFilters = { level: 'all', topic: 'all' }, eventFilters = { player: 'all', kind: 'all' };\n"
             "let reasonRenderLimit = 50;\n"
             "const reasonFilteredThoughts = () => ({ thoughts: reasoningLog.thoughts, hasMore: false, player: 0 });\n"
@@ -2996,6 +3037,7 @@ const cam = {x: 0, y: 0, scale: 1, rot: 0, tilt: 0}, DPR = 1, S = 36, YS = 1, CO
 const wrapX = x => wraps ? x + Math.round((cam.x - x) / circumference) * circumference : x, wrapY = y => y;
 const mapWrapsX = () => wraps, mapWrapsY = () => false, WW = () => circumference, WH = () => 1e9;
 const anim = {moves: new Map(), slotMoves: new Map()}, cameraTiltProjection = () => 1, hash2 = () => 0;
+let marksDropped = 0; const dropFlatMarks = () => { marksDropped++; };
 const falloutStrength = (tile, turn) => { if (turn !== undefined) throw Error("a turn nobody meant"); return fallout; };
 const drawFlatFogBatch = () => { paints.veil++; painted.push(["veil", cx.canvas.name, MAPW, MAPH]); };
 const drawFlatGround = () => {
@@ -3033,7 +3075,7 @@ mapLens = "settler"; count("lens", () => frames(3));
 fallout = 1; state = {...state}; count("fallout", () => frames(3)); fallout = 0;
 // A computer that paints the ground in time has no use for a softer picture.
 paintCost = 2; state = {...state}; draw(); draw(); count("quick", () => frames(3)); paintCost = 20;
-draw(); draw(); out.held = !!flatGround.picture; globe = true; frames(1); out.heldByAGlobe = !!flatGround.picture;
+draw(); draw(); out.held = [!!flatGround.picture, marksDropped]; globe = true; frames(1); out.heldByAGlobe = [!!flatGround.picture, marksDropped];
 console.log(JSON.stringify(out));
 """)
         self.assertEqual((out["still"], out["sheetsWhenStill"]), ([1, 1], 0))
@@ -3064,8 +3106,8 @@ console.log(JSON.stringify(out));
             self.assertEqual(out[change], [1, 3], change)
         self.assertEqual(out["fallout"], [3, 3])
         self.assertEqual(out["quick"], [3, 3])
-        self.assertTrue(out["held"])
-        self.assertFalse(out["heldByAGlobe"])
+        self.assertEqual(out["held"], [True, 0])
+        self.assertEqual(out["heldByAGlobe"], [False, 1])
         # The animation loop is the only caller that may be shown an old sheet.
         tick = function("app.js", "animTick")
         self.assertIn("drawAnimationFrame(cameraMoving);", tick)
@@ -3268,7 +3310,9 @@ const planetMap = () => planet, key = p => p[0] + "," + p[1];
 const DIRS = [[1, 0], [1, -1], [0, -1], [-1, 0], [-1, 1], [0, 1]];
 """ + "\n}\n".join([function("app.js", name) for name in (
             "worldWrapsX", "mapWrapsX", "mapWrapsY", "offsetColumn", "canonicalOffsetPos", "canonPos")])
-            + "\n}\nlet tileGrid = null;\n" + function("app.js", "nbrTile") + "\n}\n"
+            + "\n}\nlet tileGrid = null;\n" + "\n}\n".join(function("app.js", name) for name in (
+            "tileCells", "knowsCell", "mapRow", "mapColumn", "nbrTile", "hiddenMapCellAt", "veilDrawsGroundAt",
+            "wrapNear", "wrapX", "wrapY")) + "\n}\n"
             + function("app_palette.js", "tilesByCell") + """
 }
 const world = (width, height, wrap_x, known) => {
@@ -3303,7 +3347,40 @@ const over = nbrTile([10, 0], DIRS[0]); FLAT_MAP_WRAP_X = false; const wall = nb
 // A tile off the sheet has no cell, so that world is asked by key.
 indexedTiles = [...next, {pos: [40, 2]}]; TMAP.set("40,2", indexedTiles.at(-1)); state = {map: {...state.map, tiles: indexedTiles}};
 const strayed = nbrTile([39, 2], DIRS[0]) === indexedTiles.at(-1) && tileGrid.cells === null;
-console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed}));
+// Whether a hex is unknown, and whether this copy of it is the one that is drawn: as the
+// words said it, for every hex in and round a frame, wherever the camera stands.
+const S = 24, SQ3 = Math.sqrt(3), cam = {x: 0, y: 0};
+const WW = () => S * SQ3 * state.map.width, WH = () => S * 1.5 * state.map.height;
+let edge = true, unknown = 0, drawn = 0, looked = 0, astray = 0;
+const chartIsOpen = () => false, mapEdgeVeiled = () => edge;
+const inWords = (q, r) => {
+  const pos = canonPos([q, r]), col = offsetColumn(pos);
+  const off = pos[1] < 0 || pos[1] >= state.map.height || col < 0 || col >= state.map.width;
+  const x = S * SQ3 * (q + r / 2), y = S * 1.5 * r;
+  const here = Math.abs(wrapX(x) - x) <= 1e-6 && Math.abs(wrapY(y) - y) <= 1e-6;
+  return [off ? edge : !TMAP.has(key(pos)), here && !off && TMAP.has(key(pos))];
+};
+const look = () => {
+  for (const veiled of [true, false]) for (const at of [[0, 0], [310, 90], [-900, 260]]) {
+    edge = veiled; [cam.x, cam.y] = at;
+    for (let r = -11; r < state.map.height + 11; r++) for (let q = -20; q < state.map.width + 20; q++) {
+      const [hidden, ground] = inWords(q, r); looked++;
+      if (hidden) unknown++; if (ground) drawn++;
+      if (hiddenMapCellAt(q, r) !== hidden || veilDrawsGroundAt(q, r) !== ground) astray++;
+    }
+  }
+};
+look();   // the tile off the sheet still in it
+for (const wraps of [true, false]) for (const across of [true, false]) for (const down of [true, false])
+  for (const known of [() => true, () => false, (col, row) => (col * 7 + row * 5) % 3 > 0]) {
+    FLAT_MAP_WRAP_X = across; FLAT_MAP_WRAP_Y = down;
+    world(11, 8, wraps, known); look();
+  }
+// The veil builds no word for a hex: it asks some thousands of them at every drawing.
+let words = 0; const has = TMAP.has; TMAP.has = function (...given) { words++; return has.apply(this, given); };
+for (let q = -20; q < 30; q++) { hiddenMapCellAt(q, 3); veilDrawsGroundAt(q, 3); }
+const veil = {looked, astray, words, both: unknown > 1000 && drawn > 1000};
+console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, strayed, veil}));
 """)
         self.assertGreater(said["everyWorld"]["asked"], 20000)
         self.assertTrue(said["everyWorld"]["found"])
@@ -3311,6 +3388,50 @@ console.log(JSON.stringify({everyWorld, wrong, followed, over: over.pos, wall, s
         self.assertTrue(said["followed"])
         self.assertEqual((said["over"], said["wall"]), ([0, 0], True))
         self.assertTrue(said["strayed"])
+        self.assertGreater(said["veil"]["looked"], 100000)
+        self.assertTrue(said["veil"]["both"])
+        self.assertEqual((said["veil"]["astray"], said["veil"]["words"]), (0, 0))
+
+
+class PanelsArePaintedInOnePass(unittest.TestCase):
+    """The standings and the tracker change every turn, so nothing in them may ask for a sheet of its own.
+
+    Text under an `opacity`, a blurred inner shadow and a rounded cut inside a rounded cut are each painted
+    off the screen and laid over the panel, every time a number beside them changes.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        index = (ASSETS.parent / "index.html").read_text(encoding="utf-8")
+        sheet = re.sub(r"/\*.*?\*/", "", re.search(r"<style[^>]*>(.*?)</style>", index, re.S).group(1), flags=re.S)
+        cls.rules = [(" ".join(names.split()), body) for names, body in re.findall(r"([^{}]+)\{([^{}]*)\}", sheet)]
+
+    def said(self, part: str, about: str) -> list[tuple[str, str]]:
+        """The values `about` is given by the rules that have a selector ending in `part`."""
+        return [(names, value.strip()) for names, body in self.rules
+                if any(re.search(part + r"(?::[\w-]+(?:\([^)]*\))?|\.[\w-]+)*$", name.strip()) for name in names.split(","))
+                for value in re.findall(rf"(?:^|;)\s*{about}\s*:([^;]+)", body)]
+
+    def test_text_that_changes_is_dimmed_in_its_colour(self):
+        for part in (r"\.odds-start", r"\.odds-now", r"\.odds-move", r"\.hud-city-caret", r"\.hud-city-stat b"):
+            self.assertEqual(self.said(part, "opacity"), [], part)
+        for part in (r"\.odds-start", r"\.hud-city-caret"):
+            self.assertTrue(self.said(part, "color"), part)
+
+    def test_a_meter_has_no_inner_shadow(self):
+        self.assertTrue(self.said(r"\.victory-meter", "background"))
+        for part in (r"\.victory-meter", r"\.victory-half"):
+            self.assertEqual(self.said(part, "box-shadow"), [], part)
+
+    def test_the_tracker_is_cut_by_its_rail_alone(self):
+        self.assertEqual(self.said("#victoryhud", "overflow"), [])
+        self.assertEqual([value for _, value in self.said(r"\.victory-region", "overflow")], ["visible"])
+        self.assertTrue(self.said(r"#victoryhud \.hud-rail", "overflow-y"))
+
+    def test_a_name_is_not_cut_round_while_it_rests(self):
+        rest = [value for names, value in self.said(r"#playerhud \.diplomacy-identity", "border-radius")
+                if ":hover" not in names]
+        self.assertEqual(rest, ["0"])
 
 
 class HandOnTheCamera(unittest.TestCase):

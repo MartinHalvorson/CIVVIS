@@ -248,7 +248,7 @@ where
     let seats: Vec<usize> = game
         .players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| p.id)
         .collect();
     let mut odds = BTreeMap::new();
@@ -366,12 +366,11 @@ where
 pub fn mercy_leader(game: &Game, threshold: f64) -> Option<usize> {
     // A partial view cannot establish that an unobserved empire has lost.
     // Missing city evidence must never end a rollout or a player's game.
-    if game.players.iter().any(|player| {
-        player.alive
-            && !player.is_minor
-            && !player.is_barbarian
-            && city_status_unknown(game, player.id)
-    }) {
+    if game
+        .players
+        .iter()
+        .any(|player| player.alive && player.is_major() && city_status_unknown(game, player.id))
+    {
         return None;
     }
     let odds = table(game, |_pid| 1500.0f64);
@@ -396,7 +395,7 @@ fn handicap_elo(game: &Game, pid: usize) -> f64 {
     let Some(player) = game.players.get(pid) else {
         return 0.0;
     };
-    if player.is_minor || player.is_barbarian {
+    if !player.is_major() {
         return 0.0;
     }
     // A seat dealt its own cheat level is priced on that level's AI bonuses,
@@ -544,7 +543,7 @@ fn standing_elo(game: &Game, living: &[usize], public_standings: bool) -> Vec<St
     let leading_score = game
         .players
         .iter()
-        .filter(|p| !p.is_minor && !p.is_barbarian)
+        .filter(|p| p.is_major())
         .map(|p| game.team_score_rank_key(p.id).0)
         .max()
         .unwrap_or(0);
@@ -657,7 +656,7 @@ fn closest_victory(game: &Game, pid: usize, leading_score: i64) -> ClosestVictor
         let total: f64 = game
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian && player.alive)
+            .filter(|player| player.is_major() && player.alive)
             .map(|player| weight(player.id))
             .sum();
         let pct = if total <= 0.0 {

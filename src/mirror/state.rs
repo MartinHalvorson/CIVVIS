@@ -217,6 +217,10 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// `GetCO2FootprintModifier`: the percentage by which lost Woods,
+    /// Rainforest and Marsh lift the world's total, and nobody's own.
+    #[serde(default)]
+    pub co2_surcharge_pct: Option<f64>,
     /// What the rest of the world emitted a turn since the turn before. Not
     /// exported: `climate_history` reads it off two boards.
     #[serde(skip)]
@@ -2581,6 +2585,10 @@ pub struct StateSnapshot {
     #[serde(default)]
     pub refused_builder_sites:
         std::collections::BTreeSet<(i64, crate::Pos, super::BuilderWorkVerb)>,
+    /// Capture-risk holds issued earlier this turn, keyed by native Builder
+    /// id and requested destination. The reader checks origin and movement.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub held_builder_steps: std::collections::BTreeSet<(i64, crate::Pos)>,
     /// The host's answers to this turn's `preview` orders, keyed
     /// `(unit, x, y, verb)` in Civilization VI ids and offset plots. Per turn:
     /// a simulation is a reading of the board as it stood when it was asked.

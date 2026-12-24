@@ -462,6 +462,21 @@ fn passage_already_held_is_not_asked_and_passage_already_granted_is_not_offered(
 }
 
 #[test]
+fn passage_is_not_asked_of_a_seat_whose_borders_are_not_closed_yet() {
+    let seat = ottoman_culture();
+    let mut partner = seen(OTTOMAN_T32, 3);
+    let mut asked = |enforces: Option<bool>| {
+        partner.enforces_borders = enforces;
+        candidates(&seat, &partner, &History::default())
+            .iter()
+            .any(|terms| terms.get.contains(&passage()))
+    };
+    assert!(!asked(Some(false)), "anyone may walk in without a treaty");
+    assert!(asked(Some(true)));
+    assert!(asked(None), "an older board does not say");
+}
+
+#[test]
 fn a_refused_passage_is_asked_again_for_more_gold() {
     let seat = ottoman_culture();
     let partner = seen(OTTOMAN_T32, 3);

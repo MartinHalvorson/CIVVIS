@@ -441,6 +441,10 @@ impl AdvancedAi {
         /// `advanced/deity_culture_lane_takes_science.rs`.
         deity_culture_lane_takes_science => enable_deity_culture_lane_takes_science, disable_deity_culture_lane_takes_science;
         // ---- append: e-f --------------------------------------------
+        /// Opt-in gene `friend-gift-grants-borders`: the gift that warms a
+        /// cold rival grants our Open Borders too; see
+        /// `bin/civvis_orders/friend_price.rs`.
+        friend_gift_grants_borders => enable_friend_gift_grants_borders, disable_friend_gift_grants_borders;
         /// Opt-in gene `friendship-asks-the-neutral`: a rival the host reads
         /// as Neutral is asked for a friendship too; see
         /// `advanced/friendship_asks_the_neutral.rs`.
@@ -561,6 +565,10 @@ impl AdvancedAi {
         /// `advanced/holdable_land_outwaits_the_queue.rs`.
         holdable_land_outwaits_the_queue => enable_holdable_land_outwaits_the_queue, disable_holdable_land_outwaits_the_queue;
         // ---- append: l-o --------------------------------------------
+        /// Opt-in gene `luxury-asks-twice-a-week`: a second Gold round for a
+        /// luxury three turns after the first; see
+        /// `bin/civvis_orders/luxury_second_round.rs`.
+        luxury_asks_twice_a_week => enable_luxury_asks_twice_a_week, disable_luxury_asks_twice_a_week;
         /// Opt-in gene `medina-spares-the-lane-multipliers`; see
         /// `advanced/medina_quarter.rs`.
         medina_spares_the_lane_multipliers => enable_medina_spares_the_lane_multipliers, disable_medina_spares_the_lane_multipliers;
@@ -1543,9 +1551,8 @@ impl AdvancedAi {
         base.quest_camp_errand => enable_quest_camp_errand, disable_quest_camp_errand;
         /// Buy the plot a Barbarian Outpost stands on for the city inside whose
         /// three rings it sits, when being rid of the outpost is worth more than
-        /// the plot's quote. The outpost must be one we can see and one a soldier
-        /// of ours can reach and disperse — Civilization VI removes an outpost on
-        /// entry, never because the ground changed hands. See
+        /// the plot's quote. The outpost must be one we can see, with a soldier
+        /// of ours in reach. The purchase removes it. See
         /// [`AdvancedAi::camp_buyout_clearance`]. Opt-in gene `camp-tile-buyout`.
         /// Filed above the markers: the append-point check reads a method line's
         /// first identifier.

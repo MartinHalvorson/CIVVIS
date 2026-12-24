@@ -1,0 +1,392 @@
+use super::*;
+
+/// Two seats on flat grass of one continent, a city each: seat 0's at (10, 12)
+/// and seat 1's at (30, 12). Nobody has a unit.
+fn board(civ: &str, leader: Option<&str>) -> (Game, u32) {
+    let mut g = Game::new_full(2, 60, 24, 77_310, 200, 0, false);
+    for pid in 0..2 {
+        for unit in g.player_unit_ids(pid) {
+            g.remove_unit(unit);
+        }
+    }
+    let everywhere: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in everywhere {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        tile.continent = Some(1);
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    g.players[0].civ = civ.to_string();
+    g.players[1].civ = "Egypt".to_string();
+    if let Some(leader) = leader {
+        Arc::make_mut(&mut Arc::make_mut(&mut g.host).observed_leader_types)
+            .insert(0, leader.to_string());
+    }
+    let capital = g.place_city(0, (10, 12), None);
+    g.place_city(1, (30, 12), None);
+    (g, capital)
+}
+
+fn give_district(g: &mut Game, cid: u32, district: &str, step: usize) {
+    let pos = g.nbrs(g.cities[&cid].pos)[step];
+    g.map.tiles.get_mut(&pos).unwrap().district = Some(Name::new(district));
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.districts.insert(Name::new(district), pos);
+}
+
+fn give_building(g: &mut Game, cid: u32, building: &str) {
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.buildings.push(Name::new(building));
+}
+
+fn points(g: &Game, kind: &str) -> f64 {
+    let earned = g.great_person_points_per_turn(0);
+    earned.get(kind).copied().unwrap_or(0.0)
+}
+
+#[test]
+fn a_wonder_teaches_china_something_of_its_own_era() {
+    let taught = |civ: &str| {
+        let (mut g, _) = board(civ, None);
+        g.players[0].boosted_techs.clear();
+        g.players[0].boosted_civics.clear();
+        g.wonder_teaches_china(0, "pyramids");
+        let era = g.wonder_era("pyramids");
+        let player = &g.players[0];
+        assert!(player
+            .boosted_techs
+            .iter()
+            .all(|tech| g.rules.techs[tech].era == era));
+        assert!(player
+            .boosted_civics
+            .iter()
+            .all(|civic| g.rules.civics[civic].era == era));
+        (player.boosted_techs.len(), player.boosted_civics.len())
+    };
+    assert_eq!(taught("China"), (1, 1));
+    assert_eq!(taught("Rome"), (0, 0));
+}
+
+#[test]
+fn phoenicia_starts_with_the_eureka_of_writing() {
+    let knows = |civ: &str| {
+        let (g, _) = board(civ, None);
+        let writing = crate::name!("writing");
+        g.players[0].boosted_techs.contains(&writing)
+    };
+    assert!(knows("Phoenicia"));
+    assert!(!knows("Rome"));
+}
+
+#[test]
+fn a_phoenician_colony_on_the_home_coast_is_always_loyal() {
+    let site = (20, 12);
+    let loyal = |civ: &str, water: bool, continent: usize, founder: usize| {
+        let (mut g, _) = board(civ, None);
+        g.map.tiles.get_mut(&site).unwrap().continent = Some(continent);
+        if water {
+            let shore = g.nbrs(site)[0];
+            g.map.tiles.get_mut(&shore).unwrap().terrain = crate::name!("coast");
+        }
+        g.is_loyal_colony(0, founder, site)
+    };
+    assert!(loyal("Phoenicia", true, 1, 0));
+    assert!(!loyal("Phoenicia", false, 1, 0), "inland");
+    assert!(!loyal("Phoenicia", true, 2, 0), "another continent");
+    assert!(!loyal("Phoenicia", true, 1, 1), "somebody else founded it");
+    assert!(!loyal("Rome", true, 1, 0));
+}
+
+#[test]
+fn didos_plaza_and_each_building_in_it_bring_a_trade_route() {
+    let routes = |civ: &str, leader: Option<&str>| {
+        let (mut g, capital) = board(civ, leader);
+        let none = g.founder_of_carthage_trade_routes(0);
+        give_district(&mut g, capital, "government_plaza", 0);
+        let plaza = g.founder_of_carthage_trade_routes(0);
+        give_building(&mut g, capital, "ancestral_hall");
+        (none, plaza, g.founder_of_carthage_trade_routes(0))
+    };
+    assert_eq!(routes("Phoenicia", None), (0, 1, 2));
+    assert_eq!(routes("Phoenicia", Some("LEADER_AHIRAM")), (0, 0, 0));
+    assert_eq!(routes("Rome", None), (0, 0, 0));
+}
+
+#[test]
+fn sweden_and_byzantium_earn_their_own_great_person_points() {
+    let earned = |civ: &str| {
+        let (mut g, capital) = board(civ, None);
+        for (step, district) in ["campus", "industrial_zone", "holy_site"]
+            .iter()
+            .enumerate()
+        {
+            give_district(&mut g, capital, district, step);
+        }
+        give_building(&mut g, capital, "university");
+        give_building(&mut g, capital, "factory");
+        ["scientist", "engineer", "prophet"].map(|kind| points(&g, kind))
+    };
+    let [scientist, engineer, prophet] = earned("Rome");
+    assert_eq!(earned("Sweden"), [scientist + 1.0, engineer + 1.0, prophet]);
+    assert_eq!(earned("Byzantium"), [scientist, engineer, prophet + 1.0]);
+}
+
+#[test]
+fn a_great_person_brings_sweden_favor_by_the_games_speed() {
+    let favor = |civ: &str| {
+        let (mut g, _) = board(civ, None);
+        let before = g.players[0].diplomatic_favor;
+        g.award_nobel_favor(0);
+        (
+            g.players[0].diplomatic_favor - before,
+            g.one_time_yield(50.0),
+        )
+    };
+    let (paid, due) = favor("Sweden");
+    assert_eq!(paid, due);
+    assert!(due > 0.0);
+    assert_eq!(favor("Rome").0, 0.0);
+}
+
+#[test]
+fn lincolns_industrial_zone_is_loyal_and_raises_a_melee_unit() {
+    let run = |civ: &str, leader: Option<&str>, district: &str| {
+        let (mut g, capital) = board(civ, leader);
+        give_district(&mut g, capital, district, 0);
+        g.emancipation_raises_a_unit(0, capital, Name::new(district));
+        let raised: Vec<String> = g
+            .player_unit_ids(0)
+            .into_iter()
+            .map(|uid| {
+                g.rules.units[g.units[&uid].kind]
+                    .promotion_class
+                    .to_string()
+            })
+            .collect();
+        (g.industrial_zone_loyalty(0, &g.cities[&capital]), raised)
+    };
+    let melee = vec!["melee".to_string()];
+    assert_eq!(run("America", None, "industrial_zone"), (3.0, melee));
+    assert_eq!(run("America", None, "campus"), (0.0, vec![]));
+    assert_eq!(
+        run("America", Some("LEADER_T_ROOSEVELT"), "industrial_zone"),
+        (0.0, vec![])
+    );
+    assert_eq!(run("Rome", None, "industrial_zone"), (0.0, vec![]));
+}
+
+/// Builders standing in or beside the city at `pos`.
+fn builders_at(g: &Game, pos: Pos) -> usize {
+    g.units
+        .values()
+        .filter(|unit| unit.kind == "builder" && g.wdist(unit.pos, pos) <= 1)
+        .count()
+}
+
+#[test]
+fn six_sky_and_philip_find_a_builder_in_the_cities_their_rows_name() {
+    // Five tiles from the Capital, then ten; both on its continent.
+    for (civ, near, far) in [("Maya", 1, 0), ("Spain", 0, 0), ("Egypt", 0, 0)] {
+        let (mut g, _) = board(civ, None);
+        for (pos, expected) in [((15, 12), near), ((20, 12), far)] {
+            let city = g.place_city(0, pos, None);
+            g.new_city_gifts(0, city);
+            assert_eq!(builders_at(&g, pos), expected, "{civ} at {pos:?}");
+        }
+        // The same land as another continent.
+        for tile in g.map.tiles.values_mut() {
+            if tile.pos.0 >= 22 {
+                tile.continent = Some(2);
+            }
+        }
+        let city = g.place_city(0, (24, 12), None);
+        g.new_city_gifts(0, city);
+        assert_eq!(
+            builders_at(&g, (24, 12)),
+            usize::from(civ == "Spain"),
+            "{civ} overseas"
+        );
+    }
+}
+
+#[test]
+fn romes_new_cities_have_a_road_to_the_capital() {
+    for (civ, road) in [("Rome", true), ("Egypt", false)] {
+        let (mut g, _) = board(civ, None);
+        let near = g.place_city(0, (15, 12), None);
+        g.new_city_gifts(0, near);
+        for x in 11..15 {
+            assert_eq!(g.map.tiles[&(x, 12)].road > 0, road, "{civ} at {x}");
+        }
+        // Sixteen tiles away is beyond a Trade Route.
+        let beyond = g.place_city(0, (26, 12), None);
+        g.new_city_gifts(0, beyond);
+        assert_eq!(g.map.tiles[&(20, 12)].road, 0, "{civ}");
+    }
+}
+
+#[test]
+fn the_oracle_adds_to_one_class_in_each_district() {
+    let (mut g, cid) = board("Egypt", None);
+    for (step, district) in ["theater_square", "campus"].into_iter().enumerate() {
+        give_district(&mut g, cid, district, step);
+    }
+    let kinds = ["writer", "artist", "musician", "scientist"];
+    let before = kinds.map(|kind| points(&g, kind));
+    let site = g.nbrs((10, 12))[3];
+    let oracle = crate::name!("oracle");
+    g.map.tiles.get_mut(&site).unwrap().wonder = Some(oracle);
+    let city = g.cities.get_mut(&cid).unwrap();
+    city.wonders.insert(oracle, site);
+    let after = kinds.map(|kind| points(&g, kind));
+    for (at, (kind, more)) in kinds.into_iter().zip([2.0, 0.0, 0.0, 2.0]).enumerate() {
+        assert_eq!(after[at] - before[at], more, "{kind}");
+    }
+}
+
+/// Four Faces of Peace: in 27 live games of Canada the host refused every war
+/// on a rival nobody had denounced, 17,059 turns of 17,059, and in the games
+/// against Canada 1,400 of 1,400.
+#[test]
+fn canada_declares_no_surprise_war_and_suffers_none() {
+    for (canada, victim) in [(0, 1), (1, 0)] {
+        let (mut g, _) = board("Rome", None);
+        g.players[canada].civ = "Canada".to_string();
+        g.record_contact(0, 1);
+        assert!(g.apply(0, &Action::DeclareWar { player: 1 }).is_err());
+        assert!(!g
+            .legal_actions(0)
+            .contains(&Action::DeclareWar { player: 1 }));
+        assert!(!g.is_at_war(canada, victim));
+    }
+    let (mut g, _) = board("Rome", None);
+    g.record_contact(0, 1);
+    g.apply(0, &Action::DeclareWar { player: 1 }).unwrap();
+
+    // A denouncement five turns old gives the reason a formal war needs.
+    let (mut g, _) = board("Canada", None);
+    g.record_contact(0, 1);
+    g.apply(0, &Action::Denounce { player: 1 }).unwrap();
+    g.turn += 10;
+    let formal = Action::DeclareWarWithCasusBelli {
+        player: 1,
+        casus_belli: "formal_war".into(),
+    };
+    assert!(g.legal_actions(0).contains(&formal));
+}
+
+#[test]
+fn canada_is_paid_double_for_an_emergency() {
+    for (civ, favor) in [("Canada", 200.0), ("Rome", 100.0)] {
+        assert_eq!(board(civ, None).0.emergency_favor(0, 100.0), favor, "{civ}");
+    }
+}
+
+/// Live, 76 of 81 rivals stood at one level on the turn Catherine met them, and
+/// 103 of 131 at none on the turn Eleanor's France did.
+#[test]
+fn catherine_sees_one_level_more_of_everybody_she_has_met() {
+    for (leader, levels) in [
+        (None, 1.0),
+        (Some("LEADER_CATHERINE_DE_MEDICI"), 1.0),
+        (Some("LEADER_ELEANOR_FRANCE"), 0.0),
+        (Some("LEADER_CATHERINE_DE_MEDICI_ALT"), 0.0),
+    ] {
+        let (mut g, _) = board("France", leader);
+        assert_eq!(g.diplomatic_visibility(0, 1), 0.0, "nobody met");
+        g.record_contact(0, 1);
+        assert_eq!(g.diplomatic_visibility(0, 1), levels, "{leader:?}");
+        assert_eq!(g.diplomatic_visibility(1, 0), 0.0, "{leader:?}");
+    }
+}
+
+/// Live, the place came on the turn of Castles in five of five games, the Spy
+/// too in the two that had none yet, and the first Spy of all five had a
+/// promotion to choose on its first turn.
+#[test]
+fn castles_bring_catherine_a_spy_with_a_promotion_to_choose() {
+    for (leader, spies) in [
+        ("LEADER_CATHERINE_DE_MEDICI", 1),
+        ("LEADER_ELEANOR_FRANCE", 0),
+    ] {
+        let (mut g, capital) = board("France", Some(leader));
+        g.grant_free_technology(0, crate::name!("castles"));
+        assert_eq!(g.spy_capacity(0), spies, "{leader}");
+        assert_eq!(g.spy_agents(0) as i64, spies, "{leader}");
+        for (id, spy) in &g.spies {
+            assert_eq!(spy.city, Some(capital));
+            assert_eq!(g.available_spy_promotions(*id).len(), 3);
+        }
+    }
+}
+
+#[test]
+fn a_suguba_makes_districts_cheaper_too() {
+    let (mut g, capital) = board("Mali", None);
+    let price = |g: &Game, currency: &str| g.district_purchase_cost(0, capital, "campus", currency);
+    let (gold, faith) = (price(&g, "gold"), price(&g, "faith"));
+    give_district(&mut g, capital, "suguba", 0);
+    for (before, after) in [(gold, price(&g, "gold")), (faith, price(&g, "faith"))] {
+        // Every price ends on a multiple of 5.
+        assert!((after - before * 0.8).abs() < 5.0, "{before} {after}");
+        assert!(after < before);
+    }
+}
+
+/// `BuildOnFrontier` and `BuildInLine`.
+#[test]
+fn the_great_wall_runs_in_a_line_along_the_border() {
+    let (mut g, capital) = board("China", None);
+    g.players[0].techs.insert(crate::name!("masonry"));
+    let center = g.cities[&capital].pos;
+    let own = |g: &mut Game, pos: Pos| {
+        g.map.tiles.get_mut(&pos).unwrap().owner_city = Some(capital);
+        let tiles = &mut g.cities.get_mut(&capital).unwrap().owned_tiles;
+        if !tiles.contains(&pos) {
+            tiles.push(pos);
+        }
+    };
+    for pos in g.wdisk(center, 2) {
+        own(&mut g, pos);
+    }
+    let offered = |g: &Game, pos: Pos| {
+        g.valid_improvements(0, pos)
+            .iter()
+            .any(|name| name == "great_wall")
+    };
+    let wall = |g: &mut Game, pos: Pos| {
+        g.map.tiles.get_mut(&pos).unwrap().improvement = Some(crate::name!("great_wall"));
+    };
+    let inner = g.nbrs(center)[0];
+    assert!(!offered(&g, inner), "an inner tile is no frontier");
+
+    // Three tiles of the outer ring in a row, and one outside it that touches
+    // the first two.
+    let ring = g.wring(center, 2);
+    let first = ring[0];
+    let second = *ring.iter().find(|pos| g.wdist(**pos, first) == 1).unwrap();
+    let third = *ring
+        .iter()
+        .find(|pos| g.wdist(**pos, second) == 1 && g.wdist(**pos, first) == 2)
+        .unwrap();
+    let corner = g
+        .nbrs(first)
+        .into_iter()
+        .find(|pos| g.wdist(*pos, second) == 1 && g.wdist(*pos, center) == 3)
+        .unwrap();
+    own(&mut g, corner);
+    assert!(offered(&g, first));
+    wall(&mut g, first);
+    assert!(offered(&g, second) && offered(&g, corner));
+    wall(&mut g, second);
+    assert!(offered(&g, third), "the line goes on");
+    assert!(!offered(&g, corner), "three in a triangle are no line");
+    wall(&mut g, third);
+    let branch = g
+        .nbrs(second)
+        .into_iter()
+        .find(|pos| g.wdist(*pos, center) == 3 && g.wdist(*pos, first) == 2)
+        .unwrap();
+    own(&mut g, branch);
+    assert!(!offered(&g, branch), "the second segment has its two");
+}

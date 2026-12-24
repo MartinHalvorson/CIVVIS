@@ -15,8 +15,14 @@
 use super::*;
 
 mod operation_odds;
+use operation_odds::{Escape, Outcome};
 
 const GAIN_SOURCES_TURNS: u32 = 8;
+
+/// `Districts.TravelTime` of the City Center, the way out that every city has.
+/// The escape popup shows it whatever the game speed, and 426 of 510 escaped
+/// live Spies were home after exactly these turns.
+const ESCAPE_ON_FOOT_TURNS: u32 = 4;
 
 impl Game {
     /// Production, offensive duration, offensive level, defensive level, stolen-boost
@@ -69,7 +75,7 @@ impl Game {
             }
         }
         (self.tree_effect(pid, "spy_capacity")
-            + self.civ_contextual_modifier_effect(pid, "spy_capacity")
+            + self.leader_spy_capacity(pid)
             + self.player_modifier_effect(pid, "spy_capacity")
             + self.empire_building_sum(pid, |building| {
                 building.effects.get("spy_capacity").copied().unwrap_or(0.0)
@@ -267,11 +273,24 @@ impl Game {
         self.spy_promotion_effect(spy, &format!("mission_level_{kind}")) as i64
     }
 
-    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+    /// The Eurekas a Spy of `owner` can take from `target`: technologies the
+    /// target has and the owner has neither learned nor boosted. The host
+    /// refuses the mission without one ("No Tech Boost to steal").
+    fn stealable_tech_boosts(
+        &self,
+        owner: usize,
+        target: usize,
+    ) -> impl Iterator<Item = Name> + '_ {
+        let thief = &self.players[owner];
         self.players[target]
             .techs
             .iter()
-            .any(|tech| !self.players[owner].techs.contains(tech))
+            .filter(|tech| !thief.techs.contains(*tech) && !thief.boosted_techs.contains(*tech))
+            .copied()
+    }
+
+    fn spy_city_has_stealable_tech(&self, owner: usize, target: usize) -> bool {
+        self.stealable_tech_boosts(owner, target).next().is_some()
     }
 
     pub(super) fn spy_city_has_stealable_work(&self, owner: usize, cid: u32) -> bool {
@@ -540,13 +559,16 @@ impl Game {
         level
     }
 
+    /// The levels a detected Spy brings to its escape: those it has gained,
+    /// and the four of Ace Driver's `ESCAPE_BOOST`.
+    fn spy_escape_levels(&self, spy: &Spy) -> i64 {
+        spy.level.max(0) + self.spy_promotion_effect(spy, "escape_level") as i64
+    }
+
     /// The odds a detected Spy gets out of the city it was caught in.
-    ///
-    /// Civ VI's Ace Driver is an `ESCAPE_BOOST` worth four, and it enters here
-    /// exactly where the agent's own level does.
+    #[cfg(test)]
     pub(crate) fn spy_escape_chance(&self, spy: &Spy) -> f64 {
-        let ace = self.spy_promotion_effect(spy, "escape_level");
-        (0.35 + 0.10 * (spy.level.max(0) as f64 + ace)).min(0.95)
+        operation_odds::escape_chance(self.spy_escape_levels(spy))
     }
 
     /// The strongest value of one effect carried by an active Counterspy of
@@ -634,12 +656,13 @@ impl Game {
             .map(|city| city.id)
     }
 
-    fn spy_return_home(&mut self, spy_id: u32, delay: u32) {
+    /// Send a Spy to its capital, to be ready again after `turns` turns.
+    fn spy_return_home(&mut self, spy_id: u32, turns: u32) {
         let Some(owner) = self.spies.get(&spy_id).map(|spy| spy.owner) else {
             return;
         };
         let home = self.spy_home_city(owner);
-        let ready_turn = self.turn + self.standard_duration(delay);
+        let ready_turn = self.turn + turns;
         if let Some(spy) = self.spies.get_mut(&spy_id) {
             spy.city = home;
             spy.ready_turn = ready_turn;
@@ -648,6 +671,33 @@ impl Game {
             spy.sources_until = 0;
             spy.captured_by = None;
         }
+    }
+
+    /// Turns a Spy takes to reach `city` and settle in.
+    ///
+    /// Distance does not matter. The destination's best way in does, by the
+    /// shipped `Districts.TravelTime`: Aerodrome 1, Harbor 2, Commercial Hub 3,
+    /// City Center 4. Game speed shortens that, and settling in abroad takes one
+    /// turn more. 1,246 live Online trips took 3 turns to a city with none of
+    /// the three, 2 with a Commercial Hub or a Harbor, 1 with an Aerodrome.
+    fn spy_travel_turns(&self, spy: &Spy, city: &City) -> u32 {
+        let way_in = [
+            (crate::name!("aerodrome"), 1.0),
+            (crate::name!("harbor"), 2.0),
+            (crate::name!("commercial_hub"), 3.0),
+        ]
+        .into_iter()
+        .find(|(family, _)| self.city_has_active_district_family(city, *family))
+        .map_or(4.0, |(_, turns)| turns);
+        let journey = self.game_speed.scale(way_in) as u32;
+        if city.owner == spy.owner {
+            return journey.max(1);
+        }
+        let disguise = self.spy_promotion_effect(spy, "travel_turns_max");
+        if disguise > 0.0 {
+            return (journey + 1).min(disguise as u32);
+        }
+        journey + 1
     }
 
     pub(super) fn do_assign_spy(
@@ -664,18 +714,7 @@ impl Game {
             return Err("Spy cannot be assigned to that city".into());
         }
         let spy = self.spies[&spy_id].clone();
-        let destination = &self.cities[&cid];
-        let distance = spy
-            .city
-            .and_then(|old| self.cities.get(&old))
-            .map(|old| self.wdist(old.pos, destination.pos).max(0) as u32)
-            .unwrap_or(0);
-        let mut travel = (1 + distance / 6).min(5);
-        let disguise = self.spy_promotion_effect(&spy, "travel_turns_max");
-        if destination.owner != pid && disguise > 0.0 {
-            travel = travel.min(disguise as u32);
-        }
-        let ready_turn = self.turn + self.standard_duration(travel);
+        let ready_turn = self.turn + self.spy_travel_turns(&spy, &self.cities[&cid]);
         let spy = self.spies.get_mut(&spy_id).unwrap();
         spy.city = Some(cid);
         spy.ready_turn = ready_turn;
@@ -739,8 +778,16 @@ impl Game {
     /// gives 4 turns for an 8-turn mission and 8 for a 16-turn Counterspy.
     pub(crate) fn spy_mission_duration(&self, spy: &Spy, kind: &str) -> Option<u32> {
         let (base_duration, _) = Self::spy_mission_spec(kind)?;
-        // EspionagePopup.lua:72 shows the complete, already discounted
-        // duration. Only trust this Spy's current offer. After a turn in a
+        let base = self.game_speed.scale(f64::from(base_duration));
+        // Counterspy is a fixed posting. GetTimeToComplete can quote six
+        // turns for a Linguist on Online, but GetSpyOperationEndTurn still
+        // schedules eight. The seven SPY_LINGUIST modifiers each name an
+        // operation, and none names UNITOPERATION_SPY_COUNTERSPY.
+        if kind == "counterspy" {
+            return Some(base as u32);
+        }
+        // EspionagePopup.lua:72 shows the already discounted duration for
+        // operations abroad. Only trust this Spy's current offer. After a turn in a
         // rollout, or with an older export, fall through to the rules.
         if let Some(turns) = self
             .current_spy_offer(spy.id, kind)
@@ -749,12 +796,13 @@ impl Game {
         {
             return Some(turns);
         }
-        let base = self.game_speed.scale(f64::from(base_duration));
-        if kind == "counterspy" {
-            return Some(base as u32);
-        }
-        // The host also shortens Listening Post, despite Offensive=0 in
-        // UnitOperations. The reductions add up before the one-turn floor.
+        Some(self.discounted_mission_turns(spy, base).max(1))
+    }
+
+    /// What the reductions leave of `base` turns, before the one-turn floor.
+    /// The host also shortens Listening Post, despite Offensive=0 in
+    /// UnitOperations. The reductions add up, so nothing may be left.
+    fn discounted_mission_turns(&self, spy: &Spy, base: f64) -> u32 {
         let mut pct = 100.0
             + self.offensive_spy_time_pct(spy.owner)
             + self.spy_promotion_effect(spy, "mission_time_pct");
@@ -762,7 +810,19 @@ impl Game {
             // Expansion2_GlobalParameters: ESPIONAGE_MISSION_LENGTH_REDUCTION_CULTURAL_DOMINANCE.
             pct -= 50.0;
         }
-        Some(((base * pct / 100.0) as u32).max(1))
+        (base * pct / 100.0) as u32
+    }
+
+    /// The turns of income a siphoning mission brings home: those it took. One
+    /// cut to nothing still takes a turn and brings nothing, as all 15 such
+    /// live missions did.
+    fn siphoned_turns(&self, spy: &Spy, mission: &SpyMission) -> u32 {
+        let taken = mission.ends.saturating_sub(mission.started);
+        if taken > 1 {
+            return taken;
+        }
+        let base = Self::spy_mission_spec(&mission.kind).map_or(0, |(turns, _)| turns);
+        taken.min(self.discounted_mission_turns(spy, self.game_speed.scale(f64::from(base))))
     }
 
     pub(super) fn do_spy_mission(
@@ -820,15 +880,9 @@ impl Game {
     }
 
     fn steal_tech_boosts(&mut self, attacker: usize, defender: usize, count: usize) {
-        let candidates: Vec<Name> = self.players[defender]
-            .techs
-            .iter()
-            .filter(|tech| {
-                !self.players[attacker].techs.contains(*tech)
-                    && !self.players[attacker].boosted_techs.contains(*tech)
-            })
+        let candidates: Vec<Name> = self
+            .stealable_tech_boosts(attacker, defender)
             .take(count)
-            .cloned()
             .collect();
         for tech in candidates {
             self.grant_eureka(attacker, tech);
@@ -913,7 +967,10 @@ impl Game {
                 spy.sources_until = sources_until;
             }
             "siphon_funds" => {
-                let amount = (self.city_yields(city.id).gold * 8.0)
+                // What the city earns over the turns the mission took: 506 of
+                // 511 live hauls divide by them exactly.
+                let turns = f64::from(self.siphoned_turns(&spy, mission));
+                let amount = (self.city_yields(city.id).gold.floor() * turns)
                     .max(0.0)
                     .min(self.players[defender].gold.max(0.0));
                 self.players[defender].gold -= amount;
@@ -962,33 +1019,27 @@ impl Game {
                 // Every mission whose effect scales with the Spy's level has
                 // its own _LEVEL_ parameter beside the base — Foment Unrest and
                 // Fabricate Scandal both do; this one has no such row, so the
-                // level term was invention.
-                let until = self.turn + self.standard_duration(6);
+                // level term was invention. It runs on the cost scale, 3 turns
+                // at Online. He loses his seat with it: recorded Governors read
+                // `city` -1 while they are out, and have to be sent back and
+                // establish all over again.
+                let turns = self.game_speed.scale(6.0).floor() as u32;
+                let until = self.turn + turns;
                 for state in self.players[defender]
                     .governor_roster
                     .values_mut()
                     .filter(|state| state.city == Some(city.id))
                 {
                     state.disabled_until = state.disabled_until.max(until);
+                    state.city = None;
                 }
+                self.sync_governor_cities(defender);
             }
+            // "Pillaging of the enemy Spaceport district", and nothing else: a
+            // project stops with the district and keeps its Production, as it
+            // does after an ordinary pillage.
             "disrupt_rocketry" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
-                let city = self.cities.get_mut(&city.id).unwrap();
-                if city.queue.first().is_some_and(|item| {
-                    matches!(item, Item::Project { project } if self.rules.projects.get(project.as_str()).is_some_and(|spec| spec.district == Some(crate::name!("spaceport"))))
-                }) {
-                    city.production = 0.0;
-                }
-                city.production_progress.retain(|key, _| {
-                    let Some(project) = key.strip_prefix("project:") else {
-                        return true;
-                    };
-                    self.rules
-                        .projects
-                        .get(project)
-                        .is_none_or(|spec| spec.district != Some(crate::name!("spaceport")))
-                });
             }
             "breach_dam" => {
                 self.map.tiles.get_mut(&mission.target).unwrap().pillaged = true;
@@ -1014,12 +1065,7 @@ impl Game {
                 let victim = self
                     .players
                     .iter()
-                    .filter(|player| {
-                        player.id != spy.owner
-                            && player.alive
-                            && !player.is_minor
-                            && !player.is_barbarian
-                    })
+                    .filter(|player| player.id != spy.owner && player.alive && player.is_major())
                     .map(|player| (self.envoys_at(player.id, defender), player.id))
                     .filter(|(envoys, _)| *envoys > 0)
                     .max_by_key(|(envoys, player)| (*envoys, std::cmp::Reverse(*player)))
@@ -1087,31 +1133,45 @@ impl Game {
             self.spy_return_home(spy_id, 1);
             return;
         }
-        let success = self.rng.chance(self.spy_success_chance(spy_id, &mission));
-        let detected = self.rng.chance(if success { 0.25 } else { 0.70 });
-        if success {
-            self.apply_spy_mission_effect(spy_id, &mission, !detected);
+        let base = Self::spy_mission_spec(&mission.kind).map_or(i64::MAX, |(_, base)| base);
+        let level = self.spy_effective_level(spy_id, &mission);
+        let outcome = operation_odds::outcome(base, level, self.roll_three_dice());
+        if matches!(
+            outcome,
+            Outcome::SuccessUndetected | Outcome::SuccessMustEscape
+        ) {
+            self.apply_spy_mission_effect(spy_id, &mission, outcome == Outcome::SuccessUndetected);
             self.level_up_spy(spy_id);
             // Bodyguard of Lies pays for offensive work only — a counterspy
             // succeeding at home is not a Historic Moment.
-            if defender != spy.owner {
-                self.dedication_trigger(spy.owner, "spy_success", 1);
-            }
+            self.dedication_trigger(spy.owner, "spy_success", 1);
         }
-        if !detected {
-            if let Some(spy) = self.spies.get_mut(&spy_id) {
-                spy.mission = None;
+        let captured = match outcome {
+            Outcome::SuccessUndetected | Outcome::FailUndetected => {
+                if let Some(spy) = self.spies.get_mut(&spy_id) {
+                    spy.mission = None;
+                }
+                return;
             }
-            return;
+            Outcome::SuccessMustEscape | Outcome::FailMustEscape => {
+                let roll = self.roll_three_dice();
+                match operation_odds::escape(self.spy_escape_levels(&spy), roll) {
+                    Escape::Escaped => {
+                        self.spy_return_home(spy_id, ESCAPE_ON_FOOT_TURNS);
+                        return;
+                    }
+                    Escape::Captured => true,
+                    Escape::Killed => false,
+                }
+            }
+            Outcome::Captured => true,
+            Outcome::Killed => false,
+        };
+        // A Spy that gets away costs nothing, and neither does one lost in a war.
+        if !self.is_at_war(defender, spy.owner) {
+            self.add_grievances(defender, spy.owner, 25.0);
         }
-        self.add_grievances(defender, spy.owner, 25.0);
         let counterspy = self.defending_counterspy(defender, mission.city, mission.target);
-        let escape = self.spy_escape_chance(&spy);
-        if self.rng.chance(escape) {
-            self.spy_return_home(spy_id, 2);
-            return;
-        }
-        let captured = counterspy.is_some() || self.rng.chance(0.55);
         self.reward_defending_spy(defender, counterspy, spy.level);
         if captured {
             if let Some(spy) = self.spies.get_mut(&spy_id) {
@@ -1125,6 +1185,10 @@ impl Game {
         } else {
             self.spies.remove(&spy_id);
         }
+    }
+
+    fn roll_three_dice(&mut self) -> i64 {
+        (0..3).map(|_| i64::from(self.rng.randint(1, 6))).sum()
     }
 
     pub(crate) fn can_house_additional_great_work(&self, pid: usize, kind: &str) -> bool {

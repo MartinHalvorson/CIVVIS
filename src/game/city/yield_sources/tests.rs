@@ -112,8 +112,8 @@ fn building_adjacency_pays_each_effect_on_the_placed_district_above_its_base() {
             let mut custom = spec.clone();
             custom
                 .effects
-                .insert("science_equal_harbor_adjacency".into(), 0.5);
-            expected.science = 0.5 * gold;
+                .insert("culture_equal_commercial_adjacency".into(), 0.5);
+            expected.culture = 0.5 * gold;
             let mut both = Yields::default();
             game.add_building_adjacency(&game.cities[&id], &custom, &mut both);
             assert_eq!(both, expected);
