@@ -1,0 +1,95 @@
+name: exp-engine-inclusive-profile
+# Not for merge: where a tournament game's time goes, by function and by what
+# each function calls, on today's main.
+on:
+  pull_request:
+    paths: [".github/workflows/exp-engine-inclusive-profile.yml"]
+concurrency:
+  group: exp-engine-inclusive-profile
+  cancel-in-progress: true
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CARGO_INCREMENTAL: 0
+      # Frame pointers, so that perf can walk the stack without copying it.
+      RUSTFLAGS: -C force-frame-pointers=yes
+      CARGO_PROFILE_CI_DEBUG: "0"
+      CARGO_PROFILE_CI_DEBUG_ASSERTIONS: "false"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: perf
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq linux-tools-common linux-tools-$(uname -r) linux-tools-generic || sudo apt-get install -y -qq linux-tools-generic linux-tools-azure
+          sudo sysctl kernel.perf_event_paranoid=-1 kernel.kptr_restrict=0
+          perf --version || ls /usr/lib/linux-tools*/
+      - name: build
+        run: cargo build --profile ci --locked --features developer-tools --bin gene_screen
+      - name: play and record
+        run: |
+          mkdir out
+          for i in 0 1 2; do
+            perf record -F 499 -g --call-graph fp -e cpu-clock -o out/$i.data -- \
+              target/ci/gene_screen --games 3 --target-games 3 --start-seed 2027110100${i}000 --jobs 1 \
+              --out out/$i.jsonl --victory-mask cycle:none,diplomatic,diplomatic+religious > out/$i.log 2>&1 &
+          done
+          wait
+          ls -la out
+      - name: fold
+        run: |
+          python3 - <<'PY'
+          import collections, glob, re, subprocess
+          inc = collections.Counter(); own = collections.Counter(); edge = collections.Counter(); total = 0
+          strip = re.compile(r'\+0x[0-9a-f]+$|::h[0-9a-f]{16}$')
+          folded = collections.Counter()
+          for f in sorted(glob.glob('out/*.data')):
+              p = subprocess.Popen(['perf', 'script', '-i', f, '-F', 'comm,ip,sym'], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, errors='replace')
+              stack = []
+              def end(stack):
+                  global total
+                  if not stack: return
+                  total += 1
+                  own[stack[0]] += 1
+                  seen = set()
+                  for i, s in enumerate(stack):
+                      if s not in seen: inc[s] += 1; seen.add(s)
+                      if i + 1 < len(stack) and stack[i + 1] != s: edge[(stack[i + 1], s)] += 1
+                  folded[';'.join(reversed(stack))] += 1
+              for line in p.stdout:
+                  if not line.strip():
+                      end(stack); stack = []; continue
+                  if line[0] not in ' \t': continue
+                  parts = line.split(None, 1)
+                  if len(parts) == 2: stack.append(strip.sub('', strip.sub('', parts[1].strip())))
+              end(stack)
+          out = open('out/report.txt', 'w')
+          print('samples', total, file=out)
+          print('== inclusive', file=out)
+          for s, n in inc.most_common(500): print(f'{100*n/total:6.2f} {100*own[s]/total:6.2f} {s}', file=out)
+          print('== self', file=out)
+          for s, n in own.most_common(150): print(f'{100*n/total:6.2f} {s}', file=out)
+          print('== edges', file=out)
+          for (a, b), n in edge.most_common(1500): print(f'{100*n/total:6.2f} {a} -> {b}', file=out)
+          with open('out/folded.txt', 'w') as g:
+              for s, n in folded.most_common(): print(s, n, file=g)
+          PY
+          head -60 out/report.txt; rm -f out/*.data; xz -T4 out/folded.txt; ls -la out
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: engine-profile
+          path: |
+            out/report.txt
+            out/folded.txt.xz
+            out/*.log
+            out/*.jsonl
