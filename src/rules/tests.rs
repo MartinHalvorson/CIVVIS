@@ -476,17 +476,22 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/trade_routes/nihithaw.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
     // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
     // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
+    // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
+    // and war now do; the rules are in `game/leader_india.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3d60601842b43936"
+        "fnv1a64:ef3c70fe0c30b53a"
     );
 }
 

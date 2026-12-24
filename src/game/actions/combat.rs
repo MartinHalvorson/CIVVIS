@@ -1087,7 +1087,7 @@ impl Game {
         if self.is_embarked(&u) {
             return Err("cannot attack while embarked".into());
         }
-        if spec.siege && u.moved && !self.siege_may_attack_after_moving(&u) {
+        if spec.sets_up() && u.moved && !self.siege_may_attack_after_moving(&u) {
             return Err("siege units cannot move and attack in the same turn".into());
         }
         if self.shooter_stacked_in_city(uid) {
