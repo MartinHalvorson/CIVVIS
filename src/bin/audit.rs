@@ -1554,6 +1554,7 @@ mod tests {
             losses: BTreeMap::new(),
             participants: Vec::new(),
             peace_terms: Vec::new(),
+            capture_refunds: Vec::new(),
             highlights: vec![
                 WarHighlight {
                     turn: 20,
