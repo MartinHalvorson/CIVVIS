@@ -120,7 +120,9 @@ import re
 import subprocess
 import sys
 
+import ai_mods
 import carried_over
+import elo_page
 import home_rankings as ranks
 import research_page
 import science_rules
@@ -2104,7 +2106,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None, "ai_mods": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -2167,11 +2169,46 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
         print(f"civs_page: self-play not set against Civilization VI ({error})", file=sys.stderr)
     try:
+        out["ai_mods"] = ai_mods.compare(mod_games(source, rows), elo_page.MODS) if rows else None
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError) as error:
+        print(f"civs_page: the AI mods not set against Civilization VI's own AI ({error})", file=sys.stderr)
+    try:
         out["science_rules"] = science_rules.science_rules(source)
     except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
         print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
+    return out
+
+
+def mod_games(source: pathlib.Path, rows: list[dict]) -> list[dict]:
+    """Every finished game with Firaxis's own AI or one of the rated AI mods
+    (`elo_page.MODS`) in the rival seats, as `ai_mods.compare` takes them. A
+    game with several mods in, or one the ratings leave out, is not told."""
+    games = finished_games([{key: value for key, value in row.items() if key != "rival_mods"} for row in rows])
+    ended: dict[str, list[str]] = {}
+    for row in rows:
+        ended.setdefault(ranks.game_key(row), []).append(str(row.get("outcome")))
+    said = research_page.summaries(source, sorted({tag for game in games for tag in game[1]}), lambda summary: (
+        summary.get("rival_mods"), _progress_told(summary), research_page.rate_table(summary),
+        ((summary.get("economy_marks") or {}).get("100") or {}).get("rival_military")))
+    invaded = summary_invasions(source, games)
+    figures = progress(source, games, {tag: told[1] for tag, told in said.items()})
+    out = []
+    for key, tags, won, day, level in games:
+        runs = [said[tag] for tag in tags if tag in said]
+        mods = {mod for run in runs for mod in run[0] or []}
+        if not runs or len(mods) > 1 or not mods <= set(elo_page.MODS):
+            continue
+        at = figures.get(key) or {}
+        known = lambda field: at[field] if at.get(field, -1) >= 0 else None  # noqa: E731
+        out.append({
+            "mod": next(iter(mods), ""), "day": day, "kind": (level, runs[-1][2], at.get("victory", 0)),
+            "won": 100 * won, "eliminated": 100 * (not won and "defeat" in ended.get(key, [])),
+            "invaded": 100 * (0 < invaded[key] <= 100) if key in invaded else None,
+            "cities": known("rival_cities50"), "techs": known("rival_techs100"),
+            "army": next((_count(run[3]) for run in runs if _count(run[3]) > 0), None),
+        })
     return out
 
 
@@ -2215,7 +2252,7 @@ def for_page(data: dict | None, page: str) -> dict | None:
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    unread = [k for k in ("carried", "science_rules") if k in data and f".{k}" not in page]
+    unread = [k for k in ("carried", "science_rules", "ai_mods") if k in data and f".{k}" not in page]
     if unread:
         data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
