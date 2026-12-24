@@ -59,8 +59,17 @@ class Named(unittest.TestCase):
         names = {address: name for name, address in SIMULATOR.items()}
         for address, title in titles.items():
             self.assertEqual(title.replace(" · CIVVIS.ai", ""), names[address])
-        # Set before the page is drawn, in the head's first script.
-        self.assertLess(VIEWER.index("document.title = PAGE_TITLES[page]"), VIEWER.index("</script>"))
+        # Set before the page is drawn, in the head's first script after the
+        # one that hears of a lost script (beta/lost_script_test.py).
+        first = VIEWER.index("<script>")
+        self.assertIn("document.title = PAGE_TITLES[page]", VIEWER[first:VIEWER.index("</script>", first)])
+        self.assertLess(first, VIEWER.index("</head>"))
+
+    def test_every_page_names_its_language(self):
+        # A screen reader picks its voice by it. The viewer had none until 2026-12-24.
+        for name, page in {"web/index.html": VIEWER, **PAGES}.items():
+            with self.subTest(page=name):
+                self.assertIn('<html lang="en">', page[:200])
 
 
 if __name__ == "__main__":

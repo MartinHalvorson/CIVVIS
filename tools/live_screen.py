@@ -7,6 +7,9 @@ up to `MAX_RULES`, each dealt on or off by its own hash of the game's tag
 
     python3 tools/live_screen.py check             # what this host's slot deals; exit 1 when a rule is idle
     python3 tools/live_screen.py check a,b,c       # the same for a list you are thinking of setting
+    python3 tools/live_screen.py health [--json]   # read-only slot occupancy, queue depth, idle streak, top candidates
+    python3 tools/live_screen.py refill --dry-run  # preview safe slot replenishment without mutating host files
+    python3 tools/live_screen.py refill --apply    # explicitly refill slot atomically up to MAX_RULES
     python3 tools/live_screen.py read --since 2026-12-22        # every rule dealt since then
     python3 tools/live_screen.py read a b --since 2026-12-11    # these rules only
     python3 tools/live_screen.py power --since 2026-12-01       # games the grade needs against wins
@@ -40,13 +43,17 @@ is worth on differences the ledger already holds. A rule that only acts late
 from __future__ import annotations
 
 import argparse
+from collections.abc import Iterable
 import datetime as dt
 import itertools
+import json
 import math
 import os
 import random
 import re
+import subprocess
 import sys
+import tempfile
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -148,26 +155,35 @@ def idle_line(tag: str, reason: str) -> str:
     return f"⛔ {IDLE}: {tag} is dealt to no game: {reason}"
 
 
-def host_slot(environ=None) -> tuple[list[str], list[str], str | None]:
+def host_slot(
+    environ=None,
+    *,
+    slot_path: Path | None = None,
+    local_force_path: Path | None = None,
+    repo_force_path: Path | None = None,
+) -> tuple[list[str], list[str], str | None]:
     """This host's slot, the force list its next batch plays, and why the slot
     deals nothing at all (None when it names a rule): the reading of
     `resolve_screen_gene` in `tools/ops/civvis-game-supervisor.sh`."""
     environ = os.environ if environ is None else environ
-    text = SLOT.read_text().rstrip("\n") if SLOT.is_file() else ""
+    slot_file = SLOT if slot_path is None else Path(slot_path).expanduser()
+    local_force = LOCAL_FORCE if local_force_path is None else Path(local_force_path).expanduser()
+    repo_force = REPO_FORCE if repo_force_path is None else Path(repo_force_path).expanduser()
+    text = slot_file.read_text(encoding="utf-8").rstrip("\n") if slot_file.is_file() else ""
     named = environ.get("CIVVIS_SCREEN_GENE", "")
     trouble = None
     if re.search(r"\s", text):
-        trouble = f"{SLOT} holds a space or a second line; the slot is one line of tags with commas between"
+        trouble = f"{slot_file} holds a space or a second line; the slot is one line of tags with commas between"
     elif text and named and text != named:
-        trouble = f"{SLOT} and CIVVIS_SCREEN_GENE name different rules"
+        trouble = f"{slot_file} and CIVVIS_SCREEN_GENE name different rules"
     elif not text and not named:
-        trouble = f"{SLOT} names no rule"
+        trouble = f"{slot_file} names no rule"
     text = "" if trouble else text or named
     forced = environ.get("CIVVIS_WITH", "")
     for path in (Path(environ["CIVVIS_WITH_FILE"]) if environ.get("CIVVIS_WITH_FILE") else None,
-                 LOCAL_FORCE, REPO_FORCE):
+                 local_force, repo_force):
         if not forced and path is not None and path.is_file():
-            forced = path.read_text().strip()
+            forced = path.read_text(encoding="utf-8").strip()
     return split(text), split(forced), trouble
 
 
@@ -182,6 +198,644 @@ def check(tags: list[str] | None = None, environ=None) -> tuple[list[str], list[
     kept, idle = deal(tags, forced)
     loud = [idle_line(tag, reason) for tag, reason in idle.items()]
     return [f"dealt: {tag}" for tag in kept] + loud, loud
+
+
+# ─── Health & opt-in auto-replenishment ──────────────────────────────────────
+
+#: Default number of newest finished games inspected for idle-streak health.
+HEALTH_WINDOW = 20
+#: Consecutive newest games dealt no rule that flips health into `"idle"`.
+IDLE_STREAK_ALERT = 5
+#: Valid one-line registry tag token for slot writes.
+_TAG_RE = re.compile(r"^[a-z0-9][a-z0-9-]*$")
+
+
+def _git_readonly(repo: Path, *args: str, timeout: float = 30.0) -> bytes | None:
+    try:
+        completed = subprocess.run(
+            ["git", "-C", str(repo), *args],
+            capture_output=True,
+            timeout=timeout,
+            check=False,
+            env={**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0"},
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return completed.stdout if completed.returncode == 0 else None
+
+
+def recent_screen_activity(
+    *,
+    cache: Path | None = None,
+    ref: str | None = None,
+    repo: Path = REPO,
+    window: int = HEALTH_WINDOW,
+    since: str | None = None,
+) -> dict:
+    """Read-only idle-streak and arm-count diagnostics over the newest finished games.
+
+    Never pulls from the network. Reads either a local pulled runs cache
+    (`cache`) or a local git ledger ref (`ref`, e.g. `refs/remotes/origin/ledger`).
+    """
+    out: dict = {
+        "available": False,
+        "source": None,
+        "window": max(1, int(window)),
+        "games": 0,
+        "undealt_games": 0,
+        "idle_streak": 0,
+        "dealt_rules": {},
+        "reported_idle": {},
+    }
+    records: list[dict] = []
+    if cache is not None:
+        cache_path = Path(cache).expanduser()
+        if cache_path.is_dir():
+            loaded = read_games(cache_path, since=since)
+            records = [
+                {"tag": game["tag"], "arms": dict(game.get("arms") or {}), "idle": {}}
+                for game in reversed(loaded)
+            ][: out["window"]]
+            out["available"] = True
+            out["source"] = f"cache:{cache_path}"
+    elif ref:
+        results_blob = _git_readonly(repo, "show", f"{ref}:results.jsonl")
+        if results_blob is not None:
+            import live_status  # noqa: PLC0415
+
+            rows = live_status.parse_rows(results_blob.decode("utf-8", "replace"))
+            counted = live_status.games(rows)
+            newest = sorted(
+                counted,
+                key=lambda game: str(live_status.last_segment(game).get("utc") or ""),
+                reverse=True,
+            )[: out["window"]]
+            for game in newest:
+                last = live_status.last_segment(game)
+                tag = str(last.get("tag") or game["key"])
+                summary_blob = _git_readonly(repo, "show", f"{ref}:runs/{tag}/summary.json")
+                if summary_blob is None:
+                    continue
+                try:
+                    summary = json.loads(summary_blob.decode("utf-8", "replace"))
+                except ValueError:
+                    continue
+                arms = summary.get("screen_arms") or (
+                    {summary["screen_gene"]: summary.get("screen_arm")} if summary.get("screen_gene") else {}
+                )
+                clean_arms = {str(k): str(v) for k, v in arms.items() if k and v in ("on", "off")}
+                clean_idle = {str(k): str(v) for k, v in (summary.get("screen_idle") or {}).items()}
+                records.append({"tag": game["key"], "arms": clean_arms, "idle": clean_idle})
+            out["available"] = True
+            out["source"] = f"ref:{ref}"
+
+    if not out["available"]:
+        return out
+
+    dealt_rules: dict[str, dict[str, int]] = {}
+    reported_idle: dict[str, str] = {}
+    undealt = 0
+    streak = 0
+    streak_open = True
+    for rec in records:
+        arms = rec["arms"]
+        if not arms:
+            undealt += 1
+            if streak_open:
+                streak += 1
+        else:
+            streak_open = False
+            for rule, arm in arms.items():
+                dealt_rules.setdefault(rule, {"on": 0, "off": 0})[arm] += 1
+        for rule, reason in rec["idle"].items():
+            reported_idle.setdefault(rule, reason)
+
+    out["games"] = len(records)
+    out["undealt_games"] = undealt
+    out["idle_streak"] = streak
+    out["dealt_rules"] = dealt_rules
+    out["reported_idle"] = reported_idle
+    return out
+
+
+def ranking_candidates(
+    *,
+    repo: Path = REPO,
+    excluded: Iterable[str] = (),
+    with_: Iterable[str] = (),
+    without: Iterable[str] = (),
+    menu_rules: dict[str, tuple[str, ...]] | None = None,
+    live_arm=None,
+    limit: int = 10,
+    skip_family_collisions: bool = True,
+) -> list[dict]:
+    """Top eligible unarmed default-OFF candidates from `GENE_HEURISTIC_RANKING.md` / `genome_audit.py`.
+
+    Skips candidates whose version family already has a default-ON or force-armed
+    sibling (`skip_family_collisions=True`) so recommendations never suggest
+    superseded or clobbering versions.
+    """
+    import genes  # noqa: PLC0415
+    import genome_audit  # noqa: PLC0415
+
+    probe_arm = live_arm or genes.live_arm
+    rules_map = menu() if menu_rules is None else menu_rules
+    skip_tags = set(excluded) | set(with_) | set(without)
+
+    raw_opportunities: list[dict] = []
+    try:
+        audit = genome_audit.audit_repo(repo)
+        raw_opportunities = list(audit.get("unarmed_opportunities") or ())
+    except OSError:
+        raw_opportunities = []
+
+    if not raw_opportunities:
+        ranking_file = Path(repo) / genome_audit.RANKING_MD
+        if ranking_file.is_file():
+            rows = genome_audit.parse_ranking(ranking_file.read_text(encoding="utf-8"))
+            for tag, row in sorted(
+                rows.items(),
+                key=lambda item: (
+                    -(item[1].diff_pp if item[1].diff_pp is not None else -999.0),
+                    -(item[1].p_gt_0 if item[1].p_gt_0 is not None else 0.0),
+                    item[0],
+                ),
+            ):
+                if row.default_on or row.diff_pp is None or row.diff_pp <= 0.0:
+                    continue
+                raw_opportunities.append({
+                    "tag": tag,
+                    "rank": row.rank,
+                    "diff_pp": row.diff_pp,
+                    "p_gt_0": row.p_gt_0,
+                    "batches": list(row.batches),
+                    "kind": "opt_in",
+                    "family_default_on": [],
+                    "family_armed": [],
+                })
+
+    candidates: list[dict] = []
+    for item in raw_opportunities:
+        tag = str(item.get("tag") or "")
+        if not tag or tag in skip_tags:
+            continue
+        fam_def = list(item.get("family_default_on") or ())
+        fam_armed = list(item.get("family_armed") or ())
+        if skip_family_collisions and (fam_def or fam_armed):
+            continue
+        info = probe_arm(tag)
+        if info.get("arm_flag") is None:
+            continue
+        on_menu = tag in rules_map
+        candidates.append({
+            "tag": tag,
+            "rank": item.get("rank"),
+            "diff_pp": item.get("diff_pp"),
+            "p_gt_0": item.get("p_gt_0"),
+            "batches": list(item.get("batches") or ()),
+            "kind": item.get("kind"),
+            "on_menu": on_menu,
+            "decisions": list(rules_map[tag]) if on_menu else [],
+            "needs_menu_entry": not on_menu,
+            "family_default_on": fam_def,
+            "family_armed": fam_armed,
+        })
+        if len(candidates) >= max(1, int(limit)):
+            break
+    return candidates
+
+
+def _ranking_diff_map(repo: Path) -> dict[str, float]:
+    import genome_audit  # noqa: PLC0415
+
+    ranking_file = Path(repo) / genome_audit.RANKING_MD
+    if not ranking_file.is_file():
+        return {}
+    try:
+        rows = genome_audit.parse_ranking(ranking_file.read_text(encoding="utf-8"))
+    except OSError:
+        return {}
+    return {tag: row.diff_pp for tag, row in rows.items() if row.diff_pp is not None}
+
+
+def health(
+    *,
+    slot_path: Path | None = None,
+    local_force_path: Path | None = None,
+    repo_force_path: Path | None = None,
+    menu_path: Path | None = None,
+    repo: Path = REPO,
+    environ=None,
+    cache: Path | None = None,
+    ref: str | None = None,
+    window: int = HEALTH_WINDOW,
+    since: str | None = None,
+    idle_streak_alert: int = IDLE_STREAK_ALERT,
+    candidate_limit: int = 10,
+    strict: bool = False,
+    live_arm=None,
+    rules: dict[str, tuple[str, ...]] | None = None,
+) -> dict:
+    """Deterministic, read-only health & queue-depth diagnostics for the live screen slot."""
+    env_map = os.environ if environ is None else environ
+    resolved_slot = SLOT if slot_path is None else Path(slot_path).expanduser()
+    slot_tags, forced_tags, trouble = host_slot(
+        env_map,
+        slot_path=resolved_slot,
+        local_force_path=local_force_path,
+        repo_force_path=repo_force_path,
+    )
+    withheld_tags = split(env_map.get("CIVVIS_WITHOUT", ""))
+    rules_map = menu(MENU if menu_path is None else Path(menu_path)) if rules is None else rules
+
+    dealt, idle = deal(
+        slot_tags,
+        with_=forced_tags,
+        without=withheld_tags,
+        rules=rules_map,
+        live_arm=live_arm,
+    ) if not trouble else ([], {})
+
+    open_slots = max(0, MAX_RULES - len(dealt))
+    menu_active = [tag for tag in rules_map if tag in dealt]
+    menu_eligible: list[dict] = []
+    menu_blocked: dict[str, str] = {}
+
+    for tag, decisions in rules_map.items():
+        if tag in dealt:
+            continue
+        trial_kept, trial_idle = deal(
+            [*dealt, tag],
+            with_=forced_tags,
+            without=withheld_tags,
+            rules=rules_map,
+            live_arm=live_arm,
+        )
+        if tag in trial_kept:
+            menu_eligible.append({"tag": tag, "decisions": list(decisions)})
+        else:
+            menu_blocked[tag] = trial_idle.get(tag, "ineligible")
+
+    # Greedy orthogonal refill batch from the menu that fits inside open_slots.
+    refill_kept, _ = deal(
+        [*dealt, *(item["tag"] for item in menu_eligible)],
+        with_=forced_tags,
+        without=withheld_tags,
+        rules=rules_map,
+        live_arm=live_arm,
+    )
+    menu_refill_plan = [
+        {"tag": tag, "decisions": list(rules_map[tag])}
+        for tag in refill_kept
+        if tag not in dealt
+    ]
+
+    recent = recent_screen_activity(cache=cache, ref=ref, repo=repo, window=window, since=since)
+    top_ranking = ranking_candidates(
+        repo=repo,
+        excluded=dealt,
+        with_=forced_tags,
+        without=withheld_tags,
+        menu_rules=rules_map,
+        live_arm=live_arm,
+        limit=candidate_limit,
+    )
+
+    next_candidate: dict | None = None
+    if menu_refill_plan:
+        first_menu = menu_refill_plan[0]
+        next_candidate = {"source": "menu", **first_menu}
+    elif top_ranking:
+        next_candidate = {"source": "ranking", **top_ranking[0]}
+
+    alerts: list[str] = []
+    if trouble:
+        alerts.append(f"⛔ {IDLE}: {trouble}, so live games compare nothing")
+    elif not dealt:
+        alerts.append(f"⛔ {IDLE}: slot deals 0 of {MAX_RULES} rules")
+    for tag, reason in idle.items():
+        alerts.append(idle_line(tag, reason))
+    if recent["available"] and recent["games"] > 0 and recent["undealt_games"] > 0:
+        alerts.append(
+            f"⛔ {IDLE}: {recent['undealt_games']} of the newest {recent['games']} games "
+            f"were dealt no rule (current idle streak: {recent['idle_streak']})"
+        )
+    for tag, reason in recent["reported_idle"].items():
+        alerts.append(f"recent ledger: {idle_line(tag, reason)}")
+
+    streak_breached = (
+        recent["available"]
+        and recent["games"] > 0
+        and recent["idle_streak"] >= max(1, int(idle_streak_alert))
+    )
+    if trouble or not dealt or streak_breached:
+        status = "idle"
+    elif idle or (recent["available"] and recent["undealt_games"] > 0):
+        status = "degraded"
+    elif open_slots > 0 and (menu_refill_plan or top_ranking):
+        status = "underfilled"
+    else:
+        status = "healthy"
+
+    unhealthy = status == "idle" or bool(idle) or (strict and status in ("degraded", "underfilled"))
+    return {
+        "status": status,
+        "exit_code": 1 if unhealthy else 0,
+        "slot": {
+            "path": str(resolved_slot),
+            "tags": slot_tags,
+            "dealt": dealt,
+            "idle": idle,
+            "trouble": trouble,
+            "active_count": len(dealt),
+            "capacity": MAX_RULES,
+            "open_slots": open_slots,
+            "forced_count": len(forced_tags),
+            "withheld": withheld_tags,
+        },
+        "queue": {
+            "menu_total": len(rules_map),
+            "menu_active": menu_active,
+            "menu_eligible": menu_eligible,
+            "menu_refill_plan": menu_refill_plan,
+            "menu_blocked": menu_blocked,
+            "remaining_eligible_count": len(menu_eligible),
+        },
+        "recent": recent,
+        "ranking_candidates": top_ranking,
+        "next_candidate": next_candidate,
+        "alerts": alerts,
+    }
+
+
+def format_health(report: dict) -> str:
+    """Human-readable diagnostics for `live_screen.py health`."""
+    slot = report["slot"]
+    queue = report["queue"]
+    recent = report["recent"]
+    lines = list(report["alerts"])
+    lines.append(
+        f"live screen health: {report['status'].upper()} — "
+        f"{slot['active_count']}/{slot['capacity']} active slot(s) "
+        f"({slot['open_slots']} open), {queue['remaining_eligible_count']} eligible queued menu rule(s)"
+    )
+    if slot["dealt"]:
+        lines.append("  dealt: " + ", ".join(slot["dealt"]))
+    if queue["menu_refill_plan"]:
+        lines.append(
+            "  ready to refill from menu: "
+            + ", ".join(
+                f"{item['tag']} ({'/'.join(item['decisions'])})"
+                for item in queue["menu_refill_plan"]
+            )
+        )
+    if recent["available"]:
+        lines.append(
+            f"  recent ({recent['source']}): {recent['games']} newest games, "
+            f"{recent['undealt_games']} undealt, idle_streak={recent['idle_streak']}"
+        )
+    if report["next_candidate"]:
+        nxt = report["next_candidate"]
+        extra = ""
+        if nxt["source"] == "ranking" and nxt.get("diff_pp") is not None:
+            extra = f" (rank #{nxt.get('rank')}, diff {nxt['diff_pp']:+.2f} pp, P>0 {nxt.get('p_gt_0')}%)"
+        elif nxt.get("decisions"):
+            extra = f" ({', '.join(nxt['decisions'])})"
+        lines.append(f"  next top candidate [{nxt['source']}]: {nxt['tag']}{extra}")
+    if report["ranking_candidates"]:
+        top3 = ", ".join(
+            f"{c['tag']} ({c['diff_pp']:+.2f}pp)" if c.get("diff_pp") is not None else c["tag"]
+            for c in report["ranking_candidates"][:3]
+        )
+        lines.append(f"  top ranking unarmed candidates: {top3}")
+    return "\n".join(lines)
+
+
+def plan_refill(
+    *,
+    slot_path: Path | None = None,
+    local_force_path: Path | None = None,
+    repo_force_path: Path | None = None,
+    menu_path: Path | None = None,
+    repo: Path = REPO,
+    environ=None,
+    max_rules: int = MAX_RULES,
+    prefer: str = "menu",
+    allow_ranking_fallback: bool = False,
+    ignore_env: bool = False,
+    live_arm=None,
+    rules: dict[str, tuple[str, ...]] | None = None,
+) -> dict:
+    """Compute a safe, validated slot-replenishment plan without mutating disk."""
+    if max_rules < 1 or max_rules > MAX_RULES:
+        raise ValueError(f"max_rules must be between 1 and {MAX_RULES}")
+    if prefer not in ("menu", "ranking"):
+        raise ValueError("prefer must be 'menu' or 'ranking'")
+
+    env_map = os.environ if environ is None else environ
+    resolved_slot = SLOT if slot_path is None else Path(slot_path).expanduser()
+    slot_tags, forced_tags, trouble = host_slot(
+        env_map,
+        slot_path=resolved_slot,
+        local_force_path=local_force_path,
+        repo_force_path=repo_force_path,
+    )
+    withheld_tags = split(env_map.get("CIVVIS_WITHOUT", ""))
+    rules_map = menu(MENU if menu_path is None else Path(menu_path)) if rules is None else rules
+
+    env_named = split(env_map.get("CIVVIS_SCREEN_GENE", ""))
+    raw_before = (
+        split(resolved_slot.read_text(encoding="utf-8").strip())
+        if resolved_slot.is_file() and not re.search(r"\s", resolved_slot.read_text(encoding="utf-8").rstrip("\n"))
+        else []
+    )
+
+    warnings: list[str] = []
+    if trouble and "holds a space" in trouble:
+        warnings.append(f"existing slot file had malformed whitespace ({resolved_slot}); rebuilding clean slot")
+    elif env_named and not ignore_env:
+        # Supervisor rejects slot files that disagree with CIVVIS_SCREEN_GENE env var.
+        return {
+            "slot_path": str(resolved_slot),
+            "before": raw_before,
+            "after": raw_before,
+            "kept": [],
+            "removed": {},
+            "added": [],
+            "source_by_tag": {},
+            "changed": False,
+            "open_slots_after": max(0, max_rules - len(raw_before)),
+            "warnings": warnings,
+            "error": (
+                f"CIVVIS_SCREEN_GENE={','.join(env_named)} is set in environment; "
+                "refusing to write a conflicting slot file (unset env or pass --ignore-env)"
+            ),
+        }
+
+    kept, idle_existing = deal(
+        raw_before,
+        with_=forced_tags,
+        without=withheld_tags,
+        rules=rules_map,
+        live_arm=live_arm,
+    )
+    kept = kept[:max_rules]
+    removed = dict(idle_existing)
+
+    # Order menu candidates either by curated menu order or by GENE_HEURISTIC_RANKING.md diff_pp.
+    menu_order = list(rules_map)
+    if prefer == "ranking":
+        diffs = _ranking_diff_map(repo)
+        menu_order.sort(key=lambda tag: (-(diffs.get(tag, -999.0)), menu_order.index(tag)))
+
+    proposed = list(kept)
+    source_by_tag = {tag: "existing" for tag in kept}
+    for tag in menu_order:
+        if len(proposed) >= max_rules:
+            break
+        if tag in proposed:
+            continue
+        trial_kept, _ = deal(
+            [*proposed, tag],
+            with_=forced_tags,
+            without=withheld_tags,
+            rules=rules_map,
+            live_arm=live_arm,
+        )
+        if tag in trial_kept:
+            proposed.append(tag)
+            source_by_tag[tag] = "menu"
+
+    if not proposed and allow_ranking_fallback:
+        fallback = ranking_candidates(
+            repo=repo,
+            with_=forced_tags,
+            without=withheld_tags,
+            menu_rules=rules_map,
+            live_arm=live_arm,
+            limit=5,
+        )
+        for cand in fallback:
+            tag = cand["tag"]
+            trial_kept, trial_idle = deal(
+                [tag],
+                with_=forced_tags,
+                without=withheld_tags,
+                rules=rules_map,
+                live_arm=live_arm,
+            )
+            if trial_kept == [tag] and not trial_idle:
+                proposed = [tag]
+                source_by_tag[tag] = "ranking"
+                warnings.append(
+                    f"selected single unlisted ranking fallback '{tag}'; add it to "
+                    f"deploy/{MENU.name} with its decision(s) to share slots with other rules"
+                )
+                break
+
+    if proposed:
+        verify_kept, verify_idle = deal(
+            proposed,
+            with_=forced_tags,
+            without=withheld_tags,
+            rules=rules_map,
+            live_arm=live_arm,
+        )
+        if verify_kept != proposed or verify_idle:
+            return {
+                "slot_path": str(resolved_slot),
+                "before": raw_before,
+                "after": raw_before,
+                "kept": kept,
+                "removed": removed,
+                "added": [],
+                "source_by_tag": source_by_tag,
+                "changed": False,
+                "open_slots_after": max(0, max_rules - len(raw_before)),
+                "warnings": warnings,
+                "error": f"refill validation failed: {verify_idle}",
+            }
+
+    added = [tag for tag in proposed if tag not in kept]
+    changed = (proposed != raw_before) or (
+        resolved_slot.is_file() and bool(re.search(r"\s", resolved_slot.read_text(encoding="utf-8").rstrip("\n")))
+    )
+    error = None
+    if not proposed:
+        error = (
+            "no eligible menu rules available to fill an empty slot "
+            "(add rules to deploy/live-screen-rules.txt or pass --allow-ranking-fallback)"
+        )
+
+    return {
+        "slot_path": str(resolved_slot),
+        "before": raw_before,
+        "after": proposed,
+        "kept": kept,
+        "removed": removed,
+        "added": added,
+        "source_by_tag": source_by_tag,
+        "changed": changed,
+        "open_slots_after": max(0, max_rules - len(proposed)),
+        "warnings": warnings,
+        "error": error,
+    }
+
+
+def apply_refill(plan: dict, *, slot_path: Path | None = None) -> Path:
+    """Atomically write a validated refill plan to `slot_path`."""
+    if plan.get("error"):
+        raise ValueError(str(plan["error"]))
+    tags = list(plan.get("after") or ())
+    if not tags:
+        raise ValueError("refusing to write an empty live-screen slot")
+    for tag in tags:
+        if not isinstance(tag, str) or not _TAG_RE.fullmatch(tag):
+            raise ValueError(f"invalid live-screen tag {tag!r}")
+    line = ",".join(tags) + "\n"
+    if re.search(r"\s", line.rstrip("\n")):
+        raise ValueError("serialized slot contains whitespace")
+
+    target = Path(slot_path if slot_path is not None else plan["slot_path"]).expanduser()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w",
+            encoding="utf-8",
+            dir=target.parent,
+            prefix=f".{target.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            temporary = handle.name
+            handle.write(line)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except OSError:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)
+        raise
+    return target
+
+
+def format_refill(plan: dict, *, applied: bool) -> str:
+    mode = "APPLIED" if applied else "DRY-RUN"
+    lines = [f"live screen refill [{mode}]: {plan['slot_path']}"]
+    lines.append(f"  before: {','.join(plan['before']) or '<empty>'}")
+    lines.append(f"  after:  {','.join(plan['after']) or '<empty>'}")
+    if plan["added"]:
+        lines.append("  added:  " + ", ".join(plan["added"]))
+    if plan["removed"]:
+        lines.append("  pruned: " + ", ".join(f"{k} ({v})" for k, v in plan["removed"].items()))
+    for warning in plan["warnings"]:
+        lines.append(f"  note:   {warning}")
+    if plan["error"]:
+        lines.append(f"  error:  {plan['error']}")
+    elif not applied and plan["changed"]:
+        lines.append("  (dry-run only; re-run with --apply to write atomically)")
+    return "\n".join(lines)
 
 
 # ─── The games ───────────────────────────────────────────────────────────────
@@ -500,6 +1154,34 @@ def main(argv: list[str] | None = None) -> int:
     sub = ap.add_subparsers(dest="command", required=True)
     ck = sub.add_parser("check", help="what the slot deals on this host; exit 1 when a rule is idle")
     ck.add_argument("rules", nargs="?", default=None, help="a comma-separated list to try instead of the slot's")
+
+    hl = sub.add_parser("health", help="read-only slot occupancy, queue depth, idle streak, and top candidates")
+    hl.add_argument("--slot", type=Path, default=None, help="override slot file path (default: ~/.civvis-live-screen-gene)")
+    hl.add_argument("--menu", type=Path, default=None, help="override menu file path (default: deploy/live-screen-rules.txt)")
+    hl.add_argument("--cache", type=Path, default=None, help="optional local pulled runs cache for idle-streak check (no network)")
+    hl.add_argument("--ref", default=None, help="optional local git ledger ref (e.g. refs/remotes/origin/ledger) for idle-streak check")
+    hl.add_argument("--window", type=int, default=HEALTH_WINDOW, help=f"newest finished games to inspect (default: {HEALTH_WINDOW})")
+    hl.add_argument("--since", default=None, help="optional UTC day floor when reading --cache")
+    hl.add_argument("--idle-streak-alert", type=int, default=IDLE_STREAK_ALERT,
+                    help=f"idle streak threshold that marks health as idle (default: {IDLE_STREAK_ALERT})")
+    hl.add_argument("--top", type=int, default=10, help="number of ranking candidates to include (default: 10)")
+    hl.add_argument("--strict", action="store_true", help="also exit 1 when slot is degraded or underfilled")
+    hl.add_argument("--json", action="store_true", help="emit machine-readable JSON diagnostics")
+
+    rf = sub.add_parser("refill", help="safely preview or apply opt-in replenishment of the live-screen slot")
+    rf_mode = rf.add_mutually_exclusive_group()
+    rf_mode.add_argument("--dry-run", action="store_true", help="preview replenishment plan without writing (default)")
+    rf_mode.add_argument("--apply", action="store_true", help="explicitly write the validated slot file atomically")
+    rf.add_argument("--slot", type=Path, default=None, help="override slot file path (default: ~/.civvis-live-screen-gene)")
+    rf.add_argument("--menu", type=Path, default=None, help="override menu file path (default: deploy/live-screen-rules.txt)")
+    rf.add_argument("--max-rules", type=int, default=MAX_RULES, help=f"target active rules up to {MAX_RULES} (default: {MAX_RULES})")
+    rf.add_argument("--prefer", choices=("menu", "ranking"), default="menu",
+                    help="order eligible menu rules by menu order or GENE_HEURISTIC_RANKING.md diff (default: menu)")
+    rf.add_argument("--allow-ranking-fallback", action="store_true",
+                    help="if slot is empty and no menu rules are eligible, select 1 top-ranked unarmed gene")
+    rf.add_argument("--ignore-env", action="store_true", help="ignore CIVVIS_SCREEN_GENE env conflict check")
+    rf.add_argument("--json", action="store_true", help="emit JSON output")
+
     for name, words in (("read", "each dealt rule's effect"), ("power", "games the grade needs against wins")):
         each = sub.add_parser(name, help=words)
         if name == "read":
@@ -515,6 +1197,52 @@ def main(argv: list[str] | None = None) -> int:
         lines, loud = check(split(args.rules) if args.rules else None)
         print("\n".join(lines))
         return 1 if loud else 0
+    if args.command == "health":
+        report = health(
+            slot_path=args.slot,
+            menu_path=args.menu,
+            cache=args.cache,
+            ref=args.ref,
+            window=args.window,
+            since=args.since,
+            idle_streak_alert=args.idle_streak_alert,
+            candidate_limit=args.top,
+            strict=args.strict,
+        )
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(format_health(report))
+        return int(report["exit_code"])
+    if args.command == "refill":
+        try:
+            plan = plan_refill(
+                slot_path=args.slot,
+                menu_path=args.menu,
+                max_rules=args.max_rules,
+                prefer=args.prefer,
+                allow_ranking_fallback=args.allow_ranking_fallback,
+                ignore_env=args.ignore_env,
+            )
+        except ValueError as error:
+            print(f"live_screen: {error}", file=sys.stderr)
+            return 2
+        applied = False
+        if args.apply:
+            if plan["error"]:
+                if args.json:
+                    print(json.dumps({**plan, "applied": False}, indent=2, sort_keys=True))
+                else:
+                    print(format_refill(plan, applied=False), file=sys.stderr)
+                return 2
+            if plan["changed"] or not Path(plan["slot_path"]).exists():
+                apply_refill(plan)
+            applied = True
+        if args.json:
+            print(json.dumps({**plan, "applied": applied}, indent=2, sort_keys=True))
+        else:
+            print(format_refill(plan, applied=applied))
+        return 2 if (plan["error"] and not args.dry_run) else 0
     import live_ledger  # noqa: PLC0415
     cache = args.cache or live_ledger.CACHE_DEFAULT
     since = args.since or days_before(None)

@@ -98,6 +98,26 @@ local function lowland(plot)
     local band = TerrainManager.GetCoastalLowlandType(plot)
     if band and band >= 0 and TerrainManager.IsProtected(plot) == false then return band end
 end
+-- Government Plaza has no adjacency yield of its own; it grants +1 major
+-- adjacency to adjacent specialty districts (Expansion1_Districts.xml:47-58,
+-- 69-73). Prefer tiles next to existing specialty districts, then open owned
+-- land tiles that can host future ones.
+local function plazaWorth(plot)
+    if not (DirectionTypes and Map.GetAdjacentPlot) then return 0 end
+    local score = 0
+    for direction = 0, DirectionTypes.NUM_DIRECTION_TYPES - 1 do
+        local side = Map.GetAdjacentPlot(plot:GetX(), plot:GetY(), direction)
+        if side and side:GetOwner() == plot:GetOwner() then
+            local kind = side:GetDistrictType()
+            if kind >= 0 and neighborYield[districtBase[kind]] then
+                score = score + 4
+            elseif kind < 0 and not read(side, "IsWater", false) and not read(side, "IsImpassable", false) then
+                score = score + 1
+            end
+        end
+    end
+    return score
+end
 local function districtOrder(player, city, row, yield, fits)
     local offer = CityManager.GetOperationTargets(city, CityOperationTypes.BUILD, {[CityOperationTypes.PARAM_DISTRICT_TYPE] = row.Hash})
     local yieldRow = yield and GameInfo.Yields and GameInfo.Yields[yield]
@@ -105,7 +125,8 @@ local function districtOrder(player, city, row, yield, fits)
     for _, index in pairs(offer and offer[CityOperationResults.PLOTS] or {}) do
         local plot = Map.GetPlotByIndex(index)
         if plot and (not fits or fits(plot)) then
-            local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index) or 0
+            local worth = yieldRow and read(plot, "GetAdjacencyYield", 0, player:GetID(), city:GetID(), row.Index, yieldRow.Index)
+                or row.DistrictType == "DISTRICT_GOVERNMENT" and plazaWorth(plot) or 0
             local height = row.DistrictType == "DISTRICT_SPACEPORT" and lowland(plot) or math.huge
             if not best or height > highest or height == highest and (worth > most or worth == most and index < best:GetIndex()) then
                 best, highest, most = plot, height, worth
@@ -421,6 +442,124 @@ local function firstTemple(player, taken, atWar, lane)
     end
 end
 
+-- Government Plaza (1 per empire, unlocked at CIVIC_STATE_WORKFORCE;
+-- Expansion1_Districts.xml:19) and its mutually exclusive Tier 1-3 buildings
+-- (Expansion1_Buildings.xml:27-35,97-114,123-142; Expansion2_Buildings_Major.xml:27,46-62).
+-- Absent in Base Game (`RULESET_STANDARD`), where `DISTRICT_GOVERNMENT` is nil.
+local plazaTiers = {
+    {"BUILDING_GOV_WIDE", "BUILDING_GOV_TALL", "BUILDING_GOV_CONQUEST"},
+    {"BUILDING_QUEENS_BIBLIOTHEQUE", "BUILDING_GOV_FAITH", "BUILDING_GOV_CITYSTATES", "BUILDING_GOV_SPIES"},
+    {"BUILDING_GOV_SCIENCE", "BUILDING_GOV_CULTURE", "BUILDING_GOV_MILITARY"},
+}
+local plazaPlans = {
+    moonshot = {{"BUILDING_GOV_WIDE"}, {"BUILDING_GOV_SPIES"}, {"BUILDING_GOV_SCIENCE"}},
+    tourist = {{"BUILDING_GOV_WIDE"}, {"BUILDING_QUEENS_BIBLIOTHEQUE", "BUILDING_GOV_SPIES"}, {"BUILDING_GOV_CULTURE"}},
+    holy = {{"BUILDING_GOV_TALL"}, {"BUILDING_GOV_FAITH"}, {"BUILDING_GOV_CULTURE"}},
+    swing = {{"BUILDING_GOV_WIDE"}, {"BUILDING_GOV_CITYSTATES"}, {"BUILDING_GOV_SCIENCE"}},
+    siege = {{"BUILDING_GOV_CONQUEST"}, {"BUILDING_GOV_SPIES"}, {"BUILDING_GOV_MILITARY"}},
+    score = {{"BUILDING_GOV_WIDE"}, {"BUILDING_QUEENS_BIBLIOTHEQUE", "BUILDING_GOV_SPIES"}, {"BUILDING_GOV_CULTURE"}},
+}
+local function governmentPlaza(player, taken, ports, atWar, lane)
+    local plaza = GameInfo.Districts and GameInfo.Districts.DISTRICT_GOVERNMENT
+    if not plaza then return end
+    local plazaCity, plazaComplete, placedCity
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        if queue:GetCurrentProductionTypeHash() == plaza.Hash then
+            taken[city:GetID()] = true
+            return
+        end
+        for _, district in city:GetDistricts():Members() do
+            if districtBase[district:GetType()] == "DISTRICT_GOVERNMENT" then
+                plazaCity = city
+                plazaComplete = read(district, "IsComplete", true)
+                break
+            end
+        end
+        if not plazaCity and read(queue, "HasBeenPlaced", false, plaza.Hash) then placedCity = city end
+    end
+    local function canOrder(city, queue, current)
+        local id = city:GetID()
+        return not taken[id] and not (ports[id] and portBarrier(ports[id], queue))
+            and (not current or current == 0 or canWait(current, atWar, lane))
+    end
+    -- Resume a placed but unfinished Plaza on its existing plot; never place a second one.
+    local pending = not plazaComplete and (plazaCity or placedCity) or nil
+    if pending then
+        local queue = pending:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        if canOrder(pending, queue, current) and canMake(queue, plaza) then
+            local order = read(queue, "HasBeenPlaced", false, plaza.Hash) and buildOrder(plaza, "DISTRICT")
+                or districtOrder(player, pending, plaza)
+            if order then
+                taken[pending:GetID()] = true
+                CityManager.RequestOperation(pending, CityOperationTypes.BUILD, order)
+            end
+        end
+        return
+    end
+    -- Completed Plaza: build the next lane-appropriate Tier 1, 2, or 3 building.
+    if plazaCity then
+        local queue, buildings = plazaCity:GetBuildQueue(), plazaCity:GetBuildings()
+        local current = queue:GetCurrentProductionTypeHash()
+        for _, tier in ipairs(plazaTiers) do
+            for _, name in ipairs(tier) do
+                local row = GameInfo.Buildings[name]
+                if row and current == row.Hash then
+                    taken[plazaCity:GetID()] = true
+                    return
+                end
+            end
+        end
+        if not canOrder(plazaCity, queue, current) then return end
+        local plan = plazaPlans[lane] or plazaPlans.moonshot
+        local wideEnough = player:GetCities():GetCount() >= 8
+        for tierIndex, tier in ipairs(plazaTiers) do
+            local built = false
+            for _, name in ipairs(tier) do
+                local row = GameInfo.Buildings[name]
+                if row and read(buildings, "HasBuilding", false, row.Index) then
+                    built = true
+                    break
+                end
+            end
+            if not built then
+                local wants = tierIndex == 1 and wideEnough and lane ~= "siege" and lane ~= "holy"
+                    and {"BUILDING_GOV_TALL"} or plan[tierIndex]
+                for _, name in ipairs(wants) do
+                    local row = GameInfo.Buildings[name]
+                    if row and canMake(queue, row) then
+                        taken[plazaCity:GetID()] = true
+                        CityManager.RequestOperation(plazaCity, CityOperationTypes.BUILD, buildOrder(row, "BUILDING"))
+                        return
+                    end
+                end
+                return
+            end
+        end
+        return
+    end
+    -- No Government Plaza yet: place it in the capital or strongest free production city.
+    local palace = GameInfo.Buildings and GameInfo.Buildings.BUILDING_PALACE
+    local best, bestOrder, bestScore = nil, nil, -1
+    for _, city in player:GetCities():Members() do
+        local queue = city:GetBuildQueue()
+        local current = queue:GetCurrentProductionTypeHash()
+        if canOrder(city, queue, current) and canMake(queue, plaza) then
+            local score = read(city, "GetYield", 0, GameInfo.Yields.YIELD_PRODUCTION.Index)
+            if palace and read(city:GetBuildings(), "HasBuilding", false, palace.Index) then score = score * 1.25 end
+            if not best or score > bestScore or (score == bestScore and city:GetID() < best:GetID()) then
+                local order = districtOrder(player, city, plaza)
+                if order then best, bestOrder, bestScore = city, order, score end
+            end
+        end
+    end
+    if best then
+        taken[best:GetID()] = true
+        CityManager.RequestOperation(best, CityOperationTypes.BUILD, bestOrder)
+    end
+end
+
 -- First place in one of the World Congress competitions is worth Diplomatic points.
 -- A leader short of a few can win the game with one that nobody else enters. From
 -- eight points before that, work that can wait gives way to the project that scores,
@@ -585,6 +724,7 @@ local function directCities(id, lane, job, support)
         if (behind and short <= 12) or swingRace then claimStatue(player, taken, atWar, lane) end
         if short <= 8 or swingRace then compete(player, taken, atWar, lane) end
         firstTemple(player, taken, atWar, lane)
+        governmentPlaza(player, taken, ports, atWar, lane)
         sendBuilders(player, taken, atWar, lane, site)
     end
     local campus, zone = GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_CAMPUS, GameInfo.Projects.PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE
