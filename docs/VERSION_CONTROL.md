@@ -1002,6 +1002,21 @@ The spectator supervisor already follows the right shape: it builds canonical
 `origin/main` in a private worktree and preserves active developer checkouts.
 Keep runtime files and generated outputs ignored and local.
 
+### The checkouts that follow `main`
+
+`tools/civvis_sync.sh` moves `~/CIVVIS` and `~/civvis-spectator-src` to
+`origin/main`, then checks whether this disk holds work GitHub lacks. The checks
+take 20 to 50 minutes on a busy computer and launchd starts no second sweep
+beside a running one, so the job goes on following `main` every fifteen minutes
+until its checks are done. A checkout with uncommitted files, or one a live game
+runs from, is left where it is.
+
+To refresh `origin/main` by hand use `git fetch origin main`. ⚠ Never write
+`git fetch origin main:refs/remotes/origin/main`: these clones set `fetch.prune`,
+and git then takes the short name for a branch GitHub no longer has and deletes
+`origin/main` in every worktree at once (2026-12-23). With a destination, the
+source has to be `refs/heads/main`.
+
 ### The worktree audit
 
 `tools/civvis_worktree_audit.py` is the one automated service that exists to

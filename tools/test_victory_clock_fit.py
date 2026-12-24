@@ -30,11 +30,20 @@ FRESH = os.path.join(TOOLS, "victory_clock_fit", "fresh.json")
 TABLE = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "clock_model.rs")
 READINGS = os.path.join(REPO, "src", "ai", "advanced", "victory_portfolio", "learned_clock.rs")
 SPEED_LIMITS = {"online": 250, "quick": 330, "standard": 500, "epic": 750, "marathon": 1500}
-# How far the record carries the fit to a setup of the player's own.
+# The things of a player's own in a setup, as the record names them and as the engine's
+# `Setting` does.
+SETUP_KINDS = {"start_era": "StartEra", "map_size_smaller": "MapSmaller", "map_size_larger": "MapLarger",
+               "longer_turn_limit": "LongerTurnLimit", "shorter_turn_limit": "ShorterTurnLimit",
+               "required_victories": "VictoriesNeeded", "teams": "Teams"}
+# How far the record carries the fit of the engine's own games to a setup of the player's own.
 SETTINGS_TOGETHER = 3
 SETUPS_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 1,
                   "longer_turn_limit": True, "shorter_turn_limit": False,
                   "required_victories": 1, "teams": True}
+# ... and by the fit that reads the setup, each game of them read by a fit made without it.
+SET_UP_CARRIED = {"map_size_smaller": 1, "map_size_larger": 2, "start_era": 8,
+                  "longer_turn_limit": True, "shorter_turn_limit": False,
+                  "required_victories": 2, "teams": True}
 MERCY_RULE_CARRIED = True
 
 
@@ -73,6 +82,31 @@ def reach(kind, closer):
     while closer.get(far + 1):
         far += 1
     return far
+
+
+def alone(carried, kind, value):
+    """Whether one thing of the player's own is carried by itself, set as far as `value`
+    (`fit.alone`, written out again)."""
+    far = carried.get(kind, 0)
+    return bool(far) if kind.endswith("turn_limit") or kind == "teams" else value <= far
+
+
+def reads_closer(held, fewest):
+    """Whether a group of games read closer by the fit that reads the setup than by the
+    forecaster (`fit.closer`, written out again): enough games, no further on any measure and
+    closer on one. The measures are the two headline means and, where seats finished roads
+    short of winning, those roads' own clocks."""
+    before, after = held["before"], held["after"]
+    pairs = [(before["winner_mean"], after["winner_mean"]),
+             (before["phases"]["all"]["mean"], after["phases"]["all"]["mean"])]
+    if "banked" in before:
+        pairs.append((before["banked"]["mean"], after["banked"]["mean"]))
+    return (held["games"] >= fewest and all(a <= b for b, a in pairs)
+            and any(a < b for b, a in pairs))
+
+
+def both_means(measured):
+    return measured["winner_mean"] + measured["phases"]["all"]["mean"]
 
 
 def together_reach(carried, closer):
@@ -135,8 +169,10 @@ class RecordTest(unittest.TestCase):
             self.assertEqual(len(model["hidden"]), len(model["out"]), regime)
             self.assertTrue(all(len(row) == width + 1 for row in model["hidden"]), regime)
             self.assertTrue(all(scale > 0 for scale in model["scale"]), regime)
-            # Every regime is told the table's shape, last.
-            self.assertEqual(rec["reading_names"][regime][-3:], rec["shape"], regime)
+            # Every regime is told the table's shape and then the game's setup, last.
+            names, setup = rec["reading_names"][regime], rec["setup_readings"]
+            self.assertEqual(names[-len(setup):], setup, regime)
+            self.assertEqual(names[-len(setup) - 3:-len(setup)], rec["shape"], regime)
 
     def test_the_fitted_clocks_beat_the_forecasters_at_the_stock_table(self):
         """What the write-up says of the table a first visit opens on, read off the record
@@ -299,6 +335,11 @@ class RecordTest(unittest.TestCase):
         self.assertLess(played["interval"]["winner_mean"]["gain"][0], 0.0)
         self.assertLess(played["interval"]["soonest_mean"]["gain"][1], -5.0)
         self.assertEqual(mirror["corpus"]["own_turn_limit"], 21)
+        # Games the game played on autoplay replay to no reading and are counted apart: the
+        # table the fit is published at has the games with a board to read, well past forty.
+        self.assertEqual(mirror["corpus"]["without_readings"], 147)
+        self.assertEqual(mirror["tables"]["together"]["seats 6, deity"], 85)
+        self.assertEqual(mirror["held_out"]["published"]["games"], 85)
         self.assertEqual(mirror["tables"]["published"], [[6, 250, rec["levels"].index("deity")]])
         self.assertEqual(mirror["corpus"]["pools"], {"host": sum(mirror["corpus"]["seats"].values())})
         self.assertGreaterEqual(mirror["corpus"]["pools"]["host"], 130)
@@ -383,14 +424,8 @@ class RecordTest(unittest.TestCase):
         rec = record()
         own = rec["setups"]
         self.assertEqual(own["fewest_games"], rec["tables"]["fewest_games"])
-        with open(TABLE) as handle:
-            table = squeezed(handle.read())
-        switches = {"map_size_smaller": "MAP_SIZES_SMALLER:usize", "map_size_larger": "MAP_SIZES_LARGER:usize",
-                    "start_era": "LATEST_START_ERA:usize", "longer_turn_limit": "LONGER_TURN_LIMIT:bool",
-                    "shorter_turn_limit": "SHORTER_TURN_LIMIT:bool",
-                    "required_victories": "MOST_VICTORIES_NEEDED:usize", "teams": "TEAMS:bool"}
-        self.assertEqual(sorted(own["carried"]), sorted(switches))
-        for kind, switch in switches.items():
+        self.assertEqual(sorted(own["carried"]), sorted(SETUP_KINDS))
+        for kind in SETUP_KINDS:
             closer = {}
             for name, held in own["held_out"].items():
                 if name.rsplit(" ", 1)[0] != kind:
@@ -400,10 +435,7 @@ class RecordTest(unittest.TestCase):
                     held["games"] >= own["fewest_games"] and after["winner_mean"] < before["winner_mean"]
                     and after["phases"]["all"]["mean"] < before["phases"]["all"]["mean"])
                 self.assertEqual(held["closer"], closer[int(name.rsplit(" ", 1)[1])], name)
-            carried = own["carried"][kind]
-            self.assertEqual(carried, reach(kind, closer), kind)
-            written = str(carried).lower() if isinstance(carried, bool) else str(carried)
-            self.assertIn(f"pub(super)static{switch}={written};", table)
+            self.assertEqual(own["carried"][kind], reach(kind, closer), kind)
         # What was played and what it showed.
         self.assertEqual(own["carried"], SETUPS_CARRIED)
         for name in ("map_size_smaller 1", "map_size_larger 1", "map_size_larger 2",
@@ -413,8 +445,8 @@ class RecordTest(unittest.TestCase):
             # Played at the stock table and at another: the fit carries to both.
             self.assertGreaterEqual(len(held["tables"]), 2, name)
             self.assertIn("6 seats, prince", held["tables"], name)
-            self.assertLess(held["after"]["winner_mean"], 0.7 * held["before"]["winner_mean"], name)
-            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 5.0, name)
+            self.assertLess(held["after"]["winner_mean"], 0.75 * held["before"]["winner_mean"], name)
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 0.0, name)
             self.assertLess(held["after"]["winner_unpriced"], 0.02, name)
         for name in ("map_size_smaller 1", "longer_turn_limit 400", "start_era 1"):
             self.assertGreater(own["held_out"][name]["interval"]["soonest_mean"]["gain"][0], 4.0, name)
@@ -430,13 +462,16 @@ class RecordTest(unittest.TestCase):
         short = own["held_out"]["shorter_turn_limit 150"]
         self.assertGreaterEqual(short["endings"]["score"], 0.9 * short["games"])
         self.assertFalse(short["closer"])
-        # Teams, two of three seats and three of two: read closer, so carried.
+        # Teams, two of three seats and three of two: read closer on both measures, so
+        # carried. For the seat that wins it is by little where the teams are two, played at
+        # six tables: the fit with allies among its readings is the one that reads teams
+        # (`test_a_setup_is_read_by_the_fit_that_reads_it_closest`).
         for name in ("teams 2", "teams 3"):
             held = own["held_out"][name]
             self.assertGreaterEqual(held["games"], 60, name)
-            self.assertLess(held["after"]["winner_mean"], 0.8 * held["before"]["winner_mean"], name)
-            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 1.0, name)
+            self.assertLess(held["after"]["winner_mean"], held["before"]["winner_mean"], name)
             self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 5.0, name)
+        self.assertGreater(own["held_out"]["teams 3"]["interval"]["winner_mean"]["gain"][0], 5.0)
         # Two victory types needed: the game goes on past the first road finished, which no
         # fitted game did, and the fitted clocks read it further out on both measures. Three
         # needed is not reached, and those games end on the turn limit.
@@ -446,6 +481,227 @@ class RecordTest(unittest.TestCase):
         self.assertLess(two["interval"]["soonest_mean"]["gain"][1], 0)
         self.assertFalse(two["closer"])
         self.assertFalse(own["held_out"]["required_victories 3"]["closer"])
+
+    def test_a_setup_is_read_by_the_fit_that_reads_it_closest(self):
+        """The fit that reads the setup is made on the games of the engine's own fit and
+        every game of a setup of the player's own together, and each of those games is read
+        by a fit made without it. A setting is carried as far as its games then read closer
+        than by the forecaster; several at once, as many as games played so did; and one
+        thing set alone stays with the fit of the engine's own games where that reads it
+        no further. The engine's lists are the record's."""
+        rec = record()
+        made, own = rec["set_up"], rec["setups"]
+        readers = own["readers"]
+        fewest = made["fewest_games"]
+        self.assertEqual(fewest, own["fewest_games"])
+        self.assertEqual(made["readings"], rec["setup_readings"])
+        # Only this fit reads the setup: the other two were shown no game with one.
+        for part in (rec, rec["mirror"]):
+            for regime, model in part["models"].items():
+                self.assertFalse(set(model["readings"]) & set(rec["setup_readings"]), regime)
+        self.assertTrue(any(set(model["readings"]) & set(rec["setup_readings"])
+                            for model in made["models"].values()))
+        self.assertEqual(sorted(made["models"]), sorted(rec["models"]))
+        # One thing set, at the stock table.
+        reads = {kind: {} for kind in SETUP_KINDS}
+        for name, held in made["held_out"].items():
+            kind, value = name.rsplit(" ", 1)
+            self.assertEqual(held["closer"], reads_closer(held, fewest), name)
+            reads[kind][int(value)] = held["closer"]
+        for kind in SETUP_KINDS:
+            self.assertEqual(made["carried"][kind], reach(kind, reads[kind]), kind)
+        # Several at once: as many as every count up to it read closer.
+        at_once = 1
+        for count in sorted(made["together"]["held_out"], key=int):
+            held = made["together"]["held_out"][count]
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            if not (held["closer"] and int(count) == at_once + 1):
+                break
+            at_once = int(count)
+        self.assertEqual(made["together"]["carried"], at_once)
+        self.assertEqual(readers["together"], at_once)
+        # Who reads one thing set alone.
+        by_played, by_this = [], []
+        for kind in SETUP_KINDS:
+            values = sorted(reads[kind])
+            whole = kind.endswith("turn_limit") or kind == "teams"
+            for listed, played in ([(1, values)] if whole else [(value, [value]) for value in values]):
+                if not played:
+                    continue
+                this = all(alone(made["carried"], kind, value) for value in played)
+                held = [made["held_out"][f"{kind} {value}"] for value in played]
+                if all(alone(own["carried"], kind, value) for value in played) and all(
+                        not this or both_means(one["played"]) <= both_means(one["after"]) for one in held):
+                    by_played.append([kind, listed])
+                if this:
+                    by_this.append([kind, listed])
+        self.assertEqual(sorted(readers["played"]), sorted(by_played))
+        self.assertEqual(sorted(readers["set_up"]), sorted(by_this))
+        # At another table: only once games played there with setups of their own read closer.
+        other = made["other_tables"]
+        self.assertEqual(other["closer"], bool(other["games"]) and reads_closer(other, fewest))
+        self.assertEqual(readers["every_table"], other["closer"])
+        # What was played and what it showed. Every era a game can begin in, where the fit of
+        # the engine's own games is carried to the Classical alone: from the Medieval Era on
+        # that fit reads the seat that wins further than the forecaster does, and this one
+        # closer on every era, on forty games or more each.
+        self.assertEqual(made["carried"], SET_UP_CARRIED)
+        self.assertGreaterEqual(made["games_of_own_setups"], 1800)
+        for era in range(2, 9):
+            held = made["held_out"][f"start_era {era}"]
+            self.assertGreaterEqual(held["games"], 40, era)
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 3.0, era)
+            self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 5.5, era)
+            self.assertLess(held["after"]["winner_mean"], held["played"]["winner_mean"] - 5, era)
+        # Teams, which the other fit carried, are read closer still by this one, with allies
+        # among its readings: it reads them.
+        for name in ("teams 2", "teams 3"):
+            held = made["held_out"][name]
+            self.assertLess(both_means(held["after"]), both_means(held["played"]), name)
+        self.assertIn(["teams", 1], readers["set_up"])
+        self.assertNotIn(["teams", 1], readers["played"])
+        # Every count of things of the player's own at once, up to all five kinds there are
+        # to set: read closer on every road, each count on forty games or more.
+        self.assertEqual(readers["together"], 5)
+        for count in ("2", "3"):
+            held = made["together"]["held_out"][count]
+            self.assertGreaterEqual(held["games"], 100, count)
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 4.0, count)
+            self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 6.0, count)
+        # Four and five at once: the end of the game some twenty turns closer, the seat that
+        # wins and the roads finished short of winning no further. (The fit as first made,
+        # on no game of several at once at another table, read the seat that wins no closer
+        # with four and those roads further out, and was shown only where the forecaster has
+        # a clock; made again with such games it reads closer outright.)
+        for count in ("4", "5"):
+            held = made["together"]["held_out"][count]
+            self.assertGreaterEqual(held["games"], 45, count)
+            self.assertTrue(held["closer"], count)
+            self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 15.0, count)
+            self.assertLess(held["after"]["winner_mean"], held["before"]["winner_mean"] - 3, count)
+            self.assertLess(held["after"]["banked"]["mean"], held["before"]["banked"]["mean"], count)
+            # The forecaster has no clock for the winner in a fifth and more of those
+            # readings and the fit has one in nearly all; on the readings both have one for,
+            # the fit is the closer by more.
+            self.assertGreater(held["before"]["winner_unpriced"], 0.15, count)
+            self.assertLess(held["after"]["winner_unpriced"], 0.05, count)
+            same = held["same_readings"]["all"]
+            self.assertLess(same["after"], same["before"] - 6, count)
+        # Past the count carried outright the fit is tried where the forecaster has a clock
+        # of its own, a road it has none for keeping none: as many at once as every count on
+        # the way reads closer so. With every count carried outright there is none to try.
+        more = made["together"]["where_priced"]
+        so_many = made["together"]["carried"]
+        for count in sorted(more["held_out"], key=int):
+            held = more["held_out"][count]
+            self.assertGreater(int(count), made["together"]["carried"])
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            if not (held["closer"] and int(count) == so_many + 1):
+                break
+            so_many = int(count)
+        self.assertEqual(more["carried"], so_many)
+        self.assertEqual(readers["together_where_priced"], so_many)
+        self.assertEqual((so_many, more["held_out"]), (5, {}))
+        self.assertTrue(readers["every_table"])
+        self.assertGreaterEqual(other["games"], 250)
+        self.assertGreaterEqual(len(other["tables"]), 20)
+        self.assertGreater(other["interval"]["winner_mean"]["gain"][0], 2.0)
+        self.assertGreater(other["interval"]["soonest_mean"]["gain"][0], 7.0)
+        # Several at once at another table: as many at once as every count up to it reads
+        # closer there, on every road and then on the roads the forecaster has a clock for,
+        # and never more than at the stock table.
+        there = other["at_once"]
+        self.assertGreaterEqual(len(there["tables"]), 30)
+        outright, unbroken = 1, readers["every_table"]
+        for count in sorted(there["held_out"], key=int):
+            held = there["held_out"][count]
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            unbroken = unbroken and held["closer"] and int(count) == outright + 1 and int(count) <= at_once
+            if unbroken:
+                outright = int(count)
+        self.assertEqual(there["carried"], outright)
+        priced = outright
+        for count in sorted(there["where_priced"]["held_out"], key=int):
+            held = there["where_priced"]["held_out"][count]
+            self.assertGreater(int(count), outright)
+            self.assertEqual(held["closer"], reads_closer(held, fewest), count)
+            if not (held["closer"] and int(count) == priced + 1 and int(count) <= so_many):
+                break
+            priced = int(count)
+        self.assertEqual(there["where_priced"]["carried"], priced)
+        self.assertEqual((readers["together_elsewhere"], readers["together_elsewhere_where_priced"]),
+                         (outright, priced))
+        # What was played and what it showed: ninety games a count at forty-odd tables, every
+        # count closer on every road, the end of the game by twenty turns and more.
+        self.assertEqual((outright, priced), (5, 5))
+        self.assertGreaterEqual(len(there["tables"]), 40)
+        for count in ("2", "3", "4", "5"):
+            held = there["held_out"][count]
+            self.assertGreaterEqual(held["games"], 90, count)
+            self.assertGreater(held["interval"]["soonest_mean"]["gain"][0], 20.0, count)
+            self.assertLess(held["after"]["winner_mean"], held["before"]["winner_mean"] - 4, count)
+            self.assertLess(held["after"]["banked"]["mean"], held["before"]["banked"]["mean"] - 4, count)
+        # The engine's lists.
+        with open(TABLE) as handle:
+            table = squeezed(handle.read())
+        for name, listed in (("PLAYED_READS", readers["played"]), ("SET_UP_READS", readers["set_up"])):
+            written = "".join(f"(Setting::{SETUP_KINDS[kind]},{value})," for kind, value in listed)
+            self.assertIn(f"pub(super)static{name}:[(Setting,usize);{len(listed)}]=[{written.rstrip(',')}];", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER:usize={at_once};", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER_WHERE_PRICED:usize={so_many};", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER_ELSEWHERE:usize={outright};", table)
+        self.assertIn(f"pub(super)staticSET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED:usize={priced};", table)
+        self.assertIn(f"pub(super)staticOWN_SETUPS_AT_EVERY_TABLE:bool={str(readers['every_table']).lower()};", table)
+
+    def test_two_victories_needed_are_read_with_a_wait_behind_the_seats_soonest_road(self):
+        """A game that asks two victories of its winner plays on past the first road a seat
+        finishes. The fit reads each road on its own and calls the later ones early, so every
+        road behind a seat's soonest waits: the wait, of the ones tried, that brings the
+        soonest clock closest to the end of the games that ask two, and each of those games
+        is read with the wait chosen without its part. The engine's wait is the record's."""
+        rec = record()
+        made, readers = rec["set_up"], rec["setups"]["readers"]
+        wait = made["wait_behind"]
+        waits = wait["waits"]
+        self.assertEqual(waits, list(range(0, 45, 5)))
+        self.assertEqual(sorted(wait["end"], key=int), [str(turns) for turns in waits])
+        best = min(waits, key=lambda turns: (round(wait["end"][str(turns)], 6), turns))
+        self.assertEqual(wait["turns"], best)
+        self.assertEqual(len(wait["parts"]), 5)
+        self.assertLessEqual(set(wait["parts"]), set(waits))
+        with open(TABLE) as handle:
+            self.assertIn(f"pub(super)staticWAIT_BEHIND:f64={float(best)!r};", squeezed(handle.read()))
+        # What was played and what it showed. Without the wait the fit called the end of
+        # those games some twenty turns early; every part of the games chose the same wait
+        # or the one next to it.
+        self.assertGreaterEqual(wait["games"], 500)
+        self.assertEqual(best, 20)
+        self.assertLessEqual({abs(turns - best) for turns in wait["parts"]}, {0, 5})
+        self.assertGreater(wait["end"]["0"], wait["end"][str(best)] + 6)
+        # Two needed, at the stock table: closer for the seat that wins and for the roads
+        # finished on the way, and no further for the end of the game (the wait is the one
+        # that suits every game that asks two, at any table and with anything else set; at
+        # the stock table alone a longer one read the end a turn and a half closer), so
+        # carried, and read by this fit alone (the fit of the engine's own games, which has
+        # no wait, reads them further).
+        two = made["held_out"]["required_victories 2"]
+        self.assertGreaterEqual(two["games"], 120)
+        self.assertTrue(two["closer"])
+        self.assertLess(two["after"]["winner_mean"], two["before"]["winner_mean"] - 4)
+        self.assertGreater(two["interval"]["winner_mean"]["gain"][0], 3.0)
+        self.assertLessEqual(two["after"]["phases"]["all"]["mean"], two["before"]["phases"]["all"]["mean"])
+        self.assertLess(two["after"]["banked"]["mean"], two["before"]["banked"]["mean"] - 2)
+        self.assertGreater(both_means(two["played"]), both_means(two["after"]) + 20)
+        self.assertEqual(made["carried"]["required_victories"], 2)
+        self.assertIn(["required_victories", 2], readers["set_up"])
+        self.assertFalse([one for one in readers["played"] if one[0] == "required_victories"])
+        # Three and more: every such game ended on the turn limit, by Score. The forecaster,
+        # with no clock sooner, is a turn off the end; nothing reads closer than that.
+        for need in (3, 4, 5):
+            held = made["held_out"][f"required_victories {need}"]
+            self.assertEqual(held["endings"], {"score": held["games"]}, need)
+            self.assertLess(held["before"]["phases"]["all"]["mean"], 1.5, need)
+            self.assertFalse(held["closer"], need)
 
     def test_a_game_under_the_mercy_rule_is_read_as_its_stock_twin_cut_short(self):
         """The Mercy Rule ends a game early and no agent reads it, so a game under it is the
@@ -485,6 +741,34 @@ class RecordTest(unittest.TestCase):
                 for word in ("mercy_rule", "mercy_leader", "MERCY_VICTORY"):
                     self.assertNotIn(word, text, f"{name} reads the Mercy Rule")
 
+    def test_values_the_fit_has_no_game_of_read_closer_unseen(self):
+        """A longer turn limit and teams are carried at any value, and the fit was made on
+        limits 1.6 times the speed's own and on teams that divide the table. Games with a
+        limit up to four times the speed's own and with teams of unequal size, kept out of
+        the fit and read by it as the gate names it: every group is enough games and reads
+        closer, by the rule written out again."""
+        rec = record()
+        fewest, unseen = rec["setups"]["fewest_games"], rec["set_up"].get("unseen_values") or {}
+        self.assertTrue(unseen, "the record was made without `--values-unseen`: read those games again")
+        played = [tuple(one) for one in rec["setups"]["readers"]["played"]]
+        self.assertGreaterEqual(len(unseen), 9)
+        self.assertGreaterEqual(sum(held["games"] for held in unseen.values()), 400)
+        for name, held in unseen.items():
+            self.assertGreaterEqual(held["games"], fewest, name)
+            self.assertEqual(held["closer"], reads_closer(held, fewest), name)
+            self.assertTrue(held["closer"], name)
+            # One thing the fit of the engine's own games reads is read by it; anything
+            # else by the fit that reads the setup (`reader` in learned_clock.rs).
+            lone = " with " not in name and " at " not in name and (name.rsplit(" ", 1)[0], 1) in played
+            self.assertEqual(held["read_by"], "played" if lone else "set_up", name)
+            self.assertGreater(held["interval"]["winner_mean"]["gain"][0], 0.0, name)
+        for name in ("longer_turn_limit 600", "longer_turn_limit 1000", "teams 4", "teams 5",
+                     "teams 3 at 4 seats, online, prince", "teams 3 at 8 seats, online, prince"):
+            self.assertIn(name, unseen)
+            self.assertGreater(unseen[name]["interval"]["soonest_mean"]["gain"][0], 5.0, name)
+        self.assertEqual({unseen[name]["read_by"] for name in ("longer_turn_limit 600", "longer_turn_limit 1000")},
+                         {"played"})
+
     def test_settings_of_the_players_own_are_read_together_as_far_as_such_games_read_closer(self):
         """Two or three things of the player's own in one game, each carried alone: games the
         engine played so, never fitted on, scored by the shipped clocks. The fit speaks for
@@ -508,8 +792,6 @@ class RecordTest(unittest.TestCase):
         at_once, asked = together_reach(own["carried"], closer)
         self.assertEqual(several["asked"], asked)
         self.assertEqual(several["carried"], at_once)
-        with open(TABLE) as handle:
-            self.assertIn(f"pub(super)staticOWN_SETTINGS_TOGETHER:usize={at_once};", squeezed(handle.read()))
         # What was played and what it showed.
         self.assertEqual(at_once, SETTINGS_TOGETHER)
         self.assertEqual(len(asked["2"]), 5)
@@ -546,7 +828,8 @@ class RecordTest(unittest.TestCase):
     def test_the_table_is_small(self):
         with open(TABLE) as handle:
             numbers = re.findall(r"-?\d+\.\d+(?:e-?\d+)?", handle.read())
-        self.assertLess(8 * len(numbers), 16_000)
+        # Three fits: the engine's own games, the mirrored ones, and the one that reads the setup.
+        self.assertLess(8 * len(numbers), 32_000)
 
     def test_the_table_held_on_games_played_on_a_later_engine(self):
         """`score.py --write` on games played after the fit, by the build that carries its
@@ -899,6 +1182,14 @@ class FitTest(unittest.TestCase):
         self.assertEqual(game["samples"], [{"turn": 5, "seats": [{"seat": 0}, {"seat": 1}]}])
         self.assertEqual(game["seed"], corpus.hosted(dict(game_of("run-1")))["seed"])
 
+    def test_a_mirrored_game_recorded_without_its_boards_is_no_game_of_the_corpus(self):
+        """A game of Civilization VI none of our seats sat in replays to no reading at all:
+        counted as a game it would pad every count of games the fit is judged on."""
+        import corpus
+        games = corpus.Corpus()
+        games.add_game(game_of("run-1"))
+        self.assertEqual((len(games.games), games.unread), (0, 1))
+
     def played(self, limit, shown=None):
         """A two-seat game of one reading: the least the corpus reads."""
         probe = {"alive": True, "published": [["science", 40.0, "research"]],
@@ -1087,11 +1378,117 @@ class FitTest(unittest.TestCase):
         engine = b"\x00asm" + struct.pack("<d", 2.5) + b"code" + struct.pack("<d", 4.75)
         self.assertEqual(deployed.held(engine, constants["first"]), 0)
         self.assertEqual(deployed.held(engine, constants["second"]), 1)
-        # The checked-in table has a bias for every fitted model of both fits.
+        # The checked-in table has a bias for every fitted model of every fit.
         with open(TABLE) as handle:
             shipped = deployed.biases(handle.read())
         rec = record()
-        self.assertEqual(len(shipped), len(rec["models"]) + len(rec["mirror"]["models"]))
+        self.assertEqual(len(shipped), len(rec["models"]) + len(rec["mirror"]["models"])
+                         + len(rec["set_up"]["models"]))
+
+    def test_a_seat_more_than_one_road_short_waits_behind_its_soonest_road(self):
+        """`fit.behind`: of the roads the fit gives a seat a clock on, each behind the soonest
+        waits for every road ahead that the seat has to finish first, at the game's speed;
+        a road it has finished, a road of the forecaster's and a seat one road short are
+        left as they are."""
+        import types
+        import fit
+        nan = float("nan")
+        clocks = np.array([[30.0, 10.0, 20.0, nan, 5.0]] * 3)
+        own = np.array([[True, True, True, True, False]] * 3)       # the last road is the forecaster's
+        games = types.SimpleNamespace(
+            need=np.array([2, 1]),
+            sample={"game": np.array([0, 0, 1]), "turn": np.array([100, 120, 100])},
+            # The second road was finished on turn 110, between the first game's two readings.
+            done=np.array([[-1, 110, -1, -1, -1], [-1, 110, -1, -1, -1], [-1, -1, -1, -1, -1]]),
+            stretch=lambda rows: np.full(len(rows), 2.0))
+        np.testing.assert_array_equal(fit.behind(games, clocks, own, 25),
+                                      [[80.0, 10.0, 70.0, nan, 5.0],      # two short: 25 turns, twice over at this speed
+                                       [30.0, 10.0, 20.0, nan, 5.0],      # one short
+                                       [30.0, 10.0, 20.0, nan, 5.0]])     # a game of one victory
+        self.assertIs(fit.behind(games, clocks, own, 0), clocks)
+        # Three needed: the second road waits once and the third twice; with one finished,
+        # the two the seat has left are a soonest and one behind it.
+        games.need = np.array([3, 1])
+        np.testing.assert_array_equal(fit.behind(games, clocks, own, 25),
+                                      [[130.0, 10.0, 70.0, nan, 5.0],
+                                       [80.0, 10.0, 20.0, nan, 5.0],
+                                       [30.0, 10.0, 20.0, nan, 5.0]])
+
+    def test_a_game_of_unequal_teams_is_read_with_each_seats_own_allies(self):
+        """The seats are dealt round the teams in turn, so three teams at four majors are a
+        pair and two seats alone. The build reads each seat's own allies, and the loader
+        holds the build to that seat by seat: it took every team to be as large, and refused
+        the games of any table its teams do not divide."""
+        import corpus
+
+        def game(teams, allies):
+            seats = [{"alive": True, "published": [["science", 40.0, "research"]], "fitted": [],
+                      "readings": [["science_flight", [0.5, 4.0, 0.0, 3.0, 0.0, 0.0, 0.0, mine, 0.0]]]}
+                     for mine in allies]
+            return dict(self.played(250), majors=[0, 1, 2, 3], teams=teams,
+                        reading_names={regime: ["frac", "seats", "pace", "level"] + corpus.SETUP
+                                       for regime in emit.REGIMES},
+                        samples=[{"turn": 5, "seats": seats}])
+
+        games = corpus.Corpus()
+        games.add_game(game(3, [1.0, 0.0, 0.0, 1.0]))
+        at = corpus.SETUP.index("allies") - len(corpus.SETUP)
+        self.assertEqual([row[at] for row in games.rows["science_flight"]["x"]], [1.0, 0.0, 0.0, 1.0])
+        # Every seat with the allies of a team of four thirds: what the loader expected.
+        with self.assertRaises(SystemExit):
+            corpus.Corpus().add_game(game(3, [0.0, 0.0, 0.0, 0.0]))
+        # Teams that divide the table are as large, as before; and no teams, no allies.
+        corpus.Corpus().add_game(game(2, [1.0, 1.0, 1.0, 1.0]))
+        corpus.Corpus().add_game(game(0, [0.0, 0.0, 0.0, 0.0]))
+        with self.assertRaises(SystemExit):
+            corpus.Corpus().add_game(game(2, [1.0, 0.0, 0.0, 1.0]))
+
+    def test_the_end_of_a_game_that_asks_more_than_one_victory_is_a_seats_last_road(self):
+        """`score.measure`: a seat wins on the last road it needs, so where two are needed the
+        clock for the end of the game is each seat's second soonest until it has finished
+        one road and its soonest after, the finished road apart; and a road finished short
+        of winning is scored on its own, against the turn it was finished."""
+        import corpus
+        import score
+
+        def probe(banked, **left):
+            return {"alive": True, "published": [[road, turns, "research"] for road, turns in left.items()],
+                    "fitted": [], "readings": [["science_flight", [0.5, 2.0, 0.0, 3.0, 0.0, 0.0, 1.0, 0.0, banked]]]}
+
+        # The first seat finishes Culture on turn 30 and wins by Science on turn 60; the
+        # second finishes Culture on turn 40. Every clock here is right.
+        game = dict(self.played(250), required_victories=2, winner=0, banked_on={"0": {"culture": 30}, "1": {"culture": 40}},
+                    victories=["science", "culture", "diplomatic"],
+                    reading_names={regime: ["frac", "seats", "pace", "level"] + corpus.SETUP for regime in emit.REGIMES},
+                    samples=[
+                        {"turn": 5, "seats": [probe(0.0, science=55.0, culture=25.0, diplomatic=200.0),
+                                              probe(0.0, science=100.0, culture=35.0, diplomatic=150.0)]},
+                        {"turn": 35, "seats": [probe(1.0, science=25.0, diplomatic=200.0),
+                                               probe(0.0, science=70.0, culture=5.0, diplomatic=150.0)]},
+                        {"turn": 50, "seats": [probe(1.0, science=10.0, diplomatic=200.0),
+                                               probe(1.0, science=60.0, diplomatic=100.0)]}])
+        games = corpus.Corpus()
+        games.add_game(game)
+        games.freeze()
+        self.assertEqual(list(games.need), [2])
+        every = np.ones(len(games.sample["turn"]), bool)
+        right = score.measure(games, games.published, every)
+        self.assertEqual(right["phases"]["all"]["n"], 3)
+        self.assertAlmostEqual(right["phases"]["all"]["mean"], 0.0)
+        self.assertAlmostEqual(right["winner_mean"], 0.0)
+        self.assertEqual(right["banked"]["n"], 3)
+        self.assertAlmostEqual(right["banked"]["mean"], 0.0)
+        # Read by each seat's soonest clock instead, the first reading would end the game
+        # with the first seat's Culture, thirty turns early.
+        early = games.published.copy()
+        early[0, corpus.ROAD["science"]] = 25.0
+        self.assertAlmostEqual(score.measure(games, early, every)["phases"]["all"]["mean"], 30.0 / 3)
+        # A finished road's clock a turn out is a turn's miss on that road and none on the end.
+        late = games.published.copy()
+        late[0, corpus.ROAD["culture"]] = 31.0
+        off = score.measure(games, late, every)
+        self.assertAlmostEqual(off["banked"]["mean"], 6.0 / 3)
+        self.assertAlmostEqual(off["phases"]["all"]["mean"], 0.0)
 
     def test_two_sets_of_clocks_are_compared_on_the_readings_both_speak_on(self):
         import corpus

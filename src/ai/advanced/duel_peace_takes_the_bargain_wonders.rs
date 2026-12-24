@@ -53,11 +53,15 @@
 //! and 1.10 cities lost to 1.55. Opening the rule to every target at the old
 //! limits was worth +1.5 points on 200 maps, within chance.
 //!
-//! **What the gene does.** With the seat targeting Domination, or any target
-//! in a lobby only Conquest or Score can win, exactly one other living
-//! major, no war with it, and `live-wonder-race` on (the
-//! bargain does not need `cheapest-wonder-first`, which the live controller
-//! deals at random as part of a trial bundle):
+//! **What the gene does.** In a lobby only Conquest or Score can win, once
+//! the seat has entered its victory-specialization half
+//! (`phase_specialization_active`), is no longer actively targeting Domination
+//! (e.g. after `stalled-conquest-takes-science` or `hopeless-duel-plays-for-score`
+//! shifts it to Score, or when dealt an untargeted seat), is not on a
+//! `Conquest` or `Recovery` plan, has no threatened city or active campaign
+//! target, faces exactly one other living major at peace, and has
+//! `live-wonder-race` on (the bargain does not need `cheapest-wonder-first`,
+//! which the live controller deals at random as part of a trial bundle):
 //! - **The claim** (`claim_duel_bargain_wonder`, after the Diplomatic-point
 //!   wonder claim in `run_idle_queue_claims`). One city a turn starts the
 //!   wonder it finishes soonest, within [`DUEL_WONDER_TURNS`]. The city
@@ -102,18 +106,28 @@ const DUEL_WONDER_CITY_SHARE: f64 = 0.3;
 impl AdvancedAi {
     /// Whether only Conquest or the tally can end this game. Every seat then
     /// needs the tally, whatever lane it was dealt.
-    fn conquest_or_tally_only(g: &Game) -> bool {
+    pub(super) fn conquest_or_tally_only(g: &Game) -> bool {
         let lobby = &g.victory_conditions;
         lobby.score && !lobby.science && !lobby.culture && !lobby.religious && !lobby.diplomatic
     }
 
     /// Whether the bargain wonder race opens for this seat: the gene is on,
-    /// the seat targets Domination or only Conquest and the tally can end the
-    /// game, exactly one other major is alive, and we are at peace with it.
+    /// only Conquest and the tally can end this game, the seat is no longer
+    /// actively pursuing Domination (or Conquest / Recovery / active threat),
+    /// the empire has entered its victory-specialization half, exactly one
+    /// other major is alive, and we are at peace with it.
     pub(super) fn duel_peace_bargain_wonders(&self, g: &Game, pid: usize) -> bool {
         if !self.duel_peace_takes_the_bargain_wonders
-            || !(self.victory_target == Some(VictoryTarget::Domination)
-                || Self::conquest_or_tally_only(g))
+            || self.victory_target == Some(VictoryTarget::Domination)
+            || !Self::conquest_or_tally_only(g)
+            || !self.phase_specialization_active(g)
+            || self.campaign_target(g, pid).is_some()
+            || self.plan.as_ref().is_some_and(|plan| {
+                matches!(
+                    plan.strategy,
+                    GrandStrategy::Conquest | GrandStrategy::Recovery
+                ) || plan.threatened_city.is_some()
+            })
         {
             return false;
         }
@@ -158,7 +172,11 @@ impl AdvancedAi {
         // Athens with three wonders at 7-9 turns at turn 66) dealt it off and
         // the claim never ran. The bargain's guards are this module's own.
         if !self.live_wonder_race
-            || plan.strategy == GrandStrategy::Recovery
+            || matches!(
+                plan.strategy,
+                GrandStrategy::Conquest | GrandStrategy::Recovery
+            )
+            || plan.threatened_city.is_some()
             || !self.duel_peace_bargain_wonders(g, pid)
         {
             return None;

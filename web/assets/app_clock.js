@@ -49,8 +49,8 @@ function liveClockReading() {
     hundredths: two(Math.floor(ms / 10) % 100),
   };
 }
-// The time a finished game took, for the second line of its result card
-// (operator 2026-12-23: "Turn N (dot symbol) 9.86s"): the clock's own reading,
+// The time a finished game took, for the first line of its result card
+// (operator 2026-12-23: "maybe have turn|time on top"): the clock's own reading,
 // so the card and the plate never disagree, with the unit a bare number under a
 // minute needs. Null when this page did not time the whole game.
 function liveClockResult() {

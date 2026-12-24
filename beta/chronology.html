@@ -807,9 +807,15 @@
     }
     const searchInput = document.getElementById("chr-search");
     if (searchInput) {
+      let searchTimer = 0;
       searchInput.addEventListener("input", () => {
-        state.query = searchInput.value.trim().toLowerCase();
-        draw();
+        clearTimeout(searchTimer);
+        searchTimer = setTimeout(() => {
+          const next = searchInput.value.trim().toLowerCase();
+          if (next === state.query) return;
+          state.query = next;
+          draw();
+        }, 120);
       });
     }
 
@@ -954,9 +960,14 @@
       chart.setAttribute("viewBox", `0 0 ${W} ${H}`);
     }
 
+    let activeMark = null;
+    function setActiveMark(mark) {
+      if (activeMark && activeMark !== mark) activeMark.classList.remove("is-on");
+      activeMark = mark || null;
+      if (activeMark) activeMark.classList.add("is-on");
+    }
     function show(mark, dot, category) {
-      for (const other of chart.querySelectorAll(".chr-mark.is-on")) other.classList.remove("is-on");
-      mark.classList.add("is-on");
+      setActiveMark(mark);
       tip.textContent = "";
       const meta = el("p", "chr-tip-meta");
       meta.append(swatch(category.key), el("span", "", `${dot.milestone.date} · ${category.name}`));
@@ -970,11 +981,26 @@
     }
     function hide() {
       tip.hidden = true;
-      for (const other of chart.querySelectorAll(".chr-mark.is-on")) other.classList.remove("is-on");
+      setActiveMark(null);
     }
 
-    // ---- The list.
+    // ---- The list (delegated pointer highlight onto the timeline).
     const months = document.getElementById("chr-months");
+    let hoveredItem = null;
+    months.addEventListener("pointerover", (event) => {
+      const item = event.target.closest(".chr-item");
+      if (!item || item === hoveredItem) return;
+      hoveredItem = item;
+      const m = chart._markByAt && chart._markByAt.get(Number(item.dataset.at));
+      setActiveMark(m ? m.mark : null);
+    });
+    months.addEventListener("pointerout", (event) => {
+      if (!hoveredItem) return;
+      const next = event.relatedTarget && event.relatedTarget.closest ? event.relatedTarget.closest(".chr-item") : null;
+      if (next === hoveredItem) return;
+      hoveredItem = null;
+      if (tip.hidden) setActiveMark(null);
+    });
     function resetFilters() {
       state.category = "all";
       state.major = false;
@@ -1009,14 +1035,7 @@
         }
         const item = el("li", "chr-item");
         item.id = `chr-m-${milestone.at}`;
-        item.addEventListener("pointerenter", () => {
-          const m = chart._markByAt && chart._markByAt.get(milestone.at);
-          if (m) m.mark.classList.add("is-on");
-        });
-        item.addEventListener("pointerleave", () => {
-          const m = chart._markByAt && chart._markByAt.get(milestone.at);
-          if (m) m.mark.classList.remove("is-on");
-        });
+        item.dataset.at = String(milestone.at);
         const when = el("time", "chr-item-date", short(milestone.date));
         when.dateTime = milestone.date;
         const body = el("div", "chr-item-body");

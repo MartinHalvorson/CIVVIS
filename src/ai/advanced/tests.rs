@@ -21995,6 +21995,11 @@ fn the_oldguard_chair_is_the_anchor_with_its_civilians_guarded() {
         chair.expansion_pantheon && chair.base.expansion_pantheon,
         "a live rival takes Religious Settlements first"
     );
+    assert!(!anchor.base.fertility_rites_last && !current.base.fertility_rites_last);
+    assert!(
+        chair.base.fertility_rites_last,
+        "a live rival leaves Fertility Rites to us"
+    );
     // Everything it plans stays the anchor's.
     assert_eq!(chair.victory_target(), anchor.victory_target());
     assert_eq!(chair.plan_city_target, anchor.plan_city_target);

@@ -561,6 +561,10 @@ mod great_commanders;
 pub use great_commanders::{GreatCommander, Leads};
 /// Leaders' own Combat Strength. See `game/leader_combat.rs`.
 mod leader_combat;
+/// Civilizations' own Housing and Amenities. See `game/leader_comforts.rs`.
+mod leader_comforts;
+/// What leaders add toward one kind of build. See `game/leader_production.rs`.
+mod leader_production;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;
@@ -1769,7 +1773,7 @@ struct VisionFrameCache {
     /// key of what that reads (`Game::standing_sight`).
     standing: std::cell::RefCell<Vec<Option<StandingSight>>>,
     /// Per seat: branch-local memo of tiles already checked for unmet contacts
-    /// while no foreign unit or city moved (`Game::record_contacts_in_sight_bounded`).
+    /// while no foreign unit or border moved (`Game::record_contacts_in_sight_bounded`).
     contacts: std::cell::RefCell<Vec<Option<ContactsMemo>>>,
     /// Memoized content hash of the diplomatic/suzerainty/alliance fields
     /// visibility actually reads, keyed on `(players.epoch_beyond_sight, turn,
@@ -1778,17 +1782,17 @@ struct VisionFrameCache {
     diplomacy_content: std::cell::RefCell<Option<(u64, u32, u64, u64)>>,
 }
 
-/// One seat's contact-scan coverage while all unmet units and cities stay put.
+/// One seat's contact-scan coverage while all unmet units and borders stay put.
 #[derive(Default)]
 struct ContactsMemo {
     unmet_mask: u64,
     unmet_units_epoch: u64,
-    city_gen: u64,
+    land_gen: u64,
     map_len: usize,
     slot_ptr: usize,
     full_frame_stamp: Option<u64>,
     checked_sight: TileBits,
-    unmet_cities: Vec<(u8, u32)>,
+    unmet_land: Vec<(u8, u32)>,
 }
 
 /// One seat's kept standing sight: the key it was drawn under, and the bits.
@@ -5364,7 +5368,7 @@ pub struct Unit {
     /// trained formations use their 1.5x/2x price and combined formations add
     /// their constituents, so the lifetime ledger measures the investment
     /// that produced the combat output rather than today's upgrade target.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub production_cost: f64,
     pub moves_left: f64,
     pub charges: i32,
@@ -5372,7 +5376,7 @@ pub struct Unit {
     pub xp: i64,
     /// Cumulative album sales from successful Rock Band concerts. This is
     /// added to the next concert's Tourism multiplier.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub album_sales: i64,
     #[serde(default = "lvl1")]
     pub level: i32,
@@ -5380,11 +5384,11 @@ pub struct Unit {
     #[serde(default)]
     pub promotions: BTreeSet<Name>,
     /// Patron Saint grants a second choice after this unit's first promotion.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub extra_first_promotion: bool,
     /// Exempt from strategic-resource maintenance (the meteor goody's
     /// GOODY_METEOR_UNIT_REFUND_COST travels with the granted unit).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub free_upkeep: bool,
     /// 0 = unit, 1 = Corps/Fleet, 2 = Army/Armada.
     #[serde(default)]
@@ -5395,50 +5399,53 @@ pub struct Unit {
     /// Religious units retain the majority religion of their purchase city.
     #[serde(default)]
     pub religion: Option<String>,
-    #[serde(default = "one_attack")]
+    #[serde(
+        default = "one_attack",
+        skip_serializing_if = "crate::obs::no_page_reads"
+    )]
     pub attacks_left: i32,
     #[serde(default)]
     pub moved: bool,
     #[serde(default)]
     pub fortified: bool,
     /// Consecutive inactive/fortified turns, capped at two for +3/+6 CS.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub fortify_turns: i32,
     /// Whether the unit moved or acted since its last turn began. Healing and
     /// siege setup both depend on this rather than on remaining movement.
     #[serde(default)]
     pub acted: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub zoc_stopped: bool,
     /// The host's own `Unit:IsEmbarked` reading, pinned to the position it was
     /// observed on. While the unit stands there it wins over the "its tile is
     /// water" derivation; a unit the board has moved, and an older export that
     /// carries no flag, derive from the tile. See `unit_is_embarked_at`.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub host_embarked: Option<(Pos, bool)>,
     /// Snapshot taken when this unit's turn begins. A unit may leave a ZOC
     /// as its first action, but attacking before leaving forfeits that move.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub started_turn_in_zoc: bool,
     /// Fighters on patrol can intercept hostile air missions adjacent to the
     /// selected deployment hex. Their base remains in `pos`.
     #[serde(default)]
     pub air_patrol: bool,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub air_patrol_pos: Option<Pos>,
     /// Permanent movement granted when the unit is trained (for example by
     /// the Royal Navy Dockyard).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub bonus_moves: f64,
     /// Permanent combat-experience modifier inherited from the training
     /// city's military infrastructure.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub xp_bonus_pct: f64,
     /// Original city-state owner and expiry for a military levy. These fields
     /// are save-compatible and remain empty for ordinary units.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_from: Option<usize>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::obs::no_page_reads")]
     pub levied_until: u32,
 }
 
@@ -7561,6 +7568,12 @@ pub struct City {
     pub building_eras: BTreeMap<Name, usize>,
     #[serde(default)]
     pub pillaged_buildings: BTreeSet<Name>,
+    /// Wonders of this city, and its `palace`, that a nuclear strike left
+    /// pillaged. They stand and still count as ours, and pay nothing. Apart
+    /// from `pillaged_buildings` because every reader of that looks its names
+    /// up among the ordinary buildings.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub ruined: BTreeSet<Name>,
     #[serde(default)]
     pub districts: Districts,
     #[serde(default)]
@@ -7592,6 +7605,11 @@ pub struct City {
     pub encampment_last_attacked: u32,
     #[serde(default)]
     pub encampment_pillaged: bool,
+    /// The City Center itself lies in ruins: it heals nothing, and its
+    /// buildings stay broken, until the district is repaired. A nuclear strike
+    /// does this on the host (`docs/FIDELITY.md`, "A ruined City Center").
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub center_pillaged: bool,
     /// Independent state for defending districts outside the Encampment family.
     #[serde(default)]
     pub defending_districts: Vec<DefendingDistrict>,
@@ -9937,6 +9955,10 @@ pub enum Action {
     RepairImprovement {
         unit: u32,
     },
+    /// Spend one build charge to end the fallout on the unit's own tile.
+    ClearContamination {
+        unit: u32,
+    },
     CoastalRaid {
         unit: u32,
         target: Pos,
@@ -10509,7 +10531,8 @@ pub struct GameOptions {
     pub ai_yield_rung: Option<String>,
     /// ⭐ The percentage every handicapped AI seat pays for the four space
     /// projects (Earth Satellite, Moon Landing, Mars Colony, Exoplanet
-    /// Expedition), over their ordinary cost. `None` — the default, and every
+    /// Expedition) and, since 2026-12-23, the laser stations, over their
+    /// ordinary cost. `None` — the default, and every
     /// live game — is 100. A calibration knob for `gene_screen
     /// --rival-victory-pace`: the native rival converts its science into a
     /// launch faster than the live Firaxis AI does. See
@@ -10521,6 +10544,13 @@ pub struct GameOptions {
     /// is 100. A calibration knob for `gene_screen --rival-late-science`: the
     /// native rival out-researches the live Firaxis AI from about turn 100.
     pub ai_late_science_pct: Option<u32>,
+    /// ⭐ The handicapped AI majors make the Production, Science and Culture a
+    /// citizen that Civilization VI's own AI makes at this level and turn,
+    /// whatever genome they play. `None` — the default, and every live game —
+    /// leaves them the rung's percentage. `Some(Default::default())` turns it
+    /// on; the engine then moves the factors once a turn. A calibration knob
+    /// for `gene_screen --rival-live-yields`; see `rival_yield_curve`.
+    pub ai_yield_curve: Option<RivalYieldCurve>,
     /// ⭐ The techs a handicapped AI major must know before it may start one
     /// of the four space projects. `None` — the default, and every live game —
     /// is no floor. A calibration knob for `gene_screen --rival-space-floor`:
@@ -10541,6 +10571,11 @@ pub struct GameOptions {
     /// leave alone, and none gets their Gold at the finish line
     /// (`Game::leaves_the_aid_request`, [`Game::sends_no_aid_gift`]).
     pub ai_leaves_the_statue: bool,
+    /// ⭐ The turn from which those seats may build the Statue of Liberty
+    /// after all, as live RHAI v5 does (`gene_screen --rival-statue`). Their
+    /// answers to Aid Requests stay as they are. `None` — the default, and
+    /// every live game — is never.
+    pub ai_statue_opens: Option<u32>,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10689,8 +10724,10 @@ impl GameOptions {
             ai_yield_rung: None,
             ai_space_project_cost_pct: None,
             ai_late_science_pct: None,
+            ai_yield_curve: None,
             ai_space_tech_floor: None,
             ai_leaves_the_statue: false,
+            ai_statue_opens: None,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11661,7 +11698,8 @@ pub struct HostMirror {
     /// `CalculateOriginYield…` sum, exported while a route slot is open.
     /// Distinct from [`Game::observed_route_yields`], which is for ACTIVE
     /// routes and stands in for the model inside `city_yields`; this one is
-    /// read by the trader-destination chooser. Empty on a native game.
+    /// read by the trader-destination chooser. A native game leaves it empty
+    /// and fills it on each seat's decision view (`player_view/route_quotes.rs`).
     pub observed_route_options: Arc<BTreeMap<(u32, u32), crate::rules::Yields>>,
     /// The host's climate readings beyond the phase itself: the world's CO2,
     /// the temperature, the sea-level and disaster forecasts
@@ -11841,6 +11879,12 @@ pub struct Game {
     /// saw when the board was taken. See `rival_unit_sight`.
     #[serde(skip)]
     observed_by: Option<usize>,
+    /// On a seat's decision view, what a concert at each revealed rival
+    /// district would play for: the best concert building standing there.
+    /// The view's rival cities carry no buildings. Empty on the committed
+    /// board. See `player_view/concert_halls.rs`.
+    #[serde(skip)]
+    concert_halls: BTreeMap<Pos, f64>,
     /// AI turns apply many actions synchronously, with no observer able to
     /// read the half-finished position. Coalesce their full-empire visibility
     /// refreshes and publish the same final observation once at the boundary.
@@ -11896,6 +11940,10 @@ pub struct Game {
     /// `GameOptions::ai_late_science_pct`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ai_late_science_pct: Option<u32>,
+    /// Where the handicapped AI seats' yields stand on the live curve. See
+    /// `GameOptions::ai_yield_curve`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_yield_curve: Option<RivalYieldCurve>,
     /// The techs a handicapped AI major needs before a space project. See
     /// `GameOptions::ai_space_tech_floor`. `None` in older saves.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -11903,6 +11951,9 @@ pub struct Game {
     /// `GameOptions::ai_leaves_the_statue`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_leaves_the_statue: bool,
+    /// `GameOptions::ai_statue_opens`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_statue_opens: Option<u32>,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12177,6 +12228,11 @@ pub struct ObservedClimate {
     /// [`Game::global_co2_emissions`] prefers to the board's own sum.
     #[serde(default)]
     pub co2_total: Option<f64>,
+    /// What every other civilization emitted together a turn lately. The host
+    /// charges Favor for emissions above the average civilization's, and a
+    /// mirrored rival burns nothing of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub co2_rivals_per_turn: Option<f64>,
     /// Turns until the next sea-level rise (`GetNextSeaLevelRiseTurns`).
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
@@ -12289,9 +12345,13 @@ struct GameSer {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_late_science_pct: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_yield_curve: Option<RivalYieldCurve>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     ai_space_tech_floor: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_leaves_the_statue: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_statue_opens: Option<u32>,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12579,6 +12639,7 @@ impl From<GameSer> for Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng: s.rng,
@@ -12592,8 +12653,10 @@ impl From<GameSer> for Game {
             ai_yield_rung: s.ai_yield_rung,
             ai_space_project_cost_pct: s.ai_space_project_cost_pct,
             ai_late_science_pct: s.ai_late_science_pct,
+            ai_yield_curve: s.ai_yield_curve,
             ai_space_tech_floor: s.ai_space_tech_floor,
             ai_leaves_the_statue: s.ai_leaves_the_statue,
+            ai_statue_opens: s.ai_statue_opens,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -12901,8 +12964,10 @@ impl From<Game> for GameSer {
             ai_yield_rung: g.ai_yield_rung,
             ai_space_project_cost_pct: g.ai_space_project_cost_pct,
             ai_late_science_pct: g.ai_late_science_pct,
+            ai_yield_curve: g.ai_yield_curve,
             ai_space_tech_floor: g.ai_space_tech_floor,
             ai_leaves_the_statue: g.ai_leaves_the_statue,
+            ai_statue_opens: g.ai_statue_opens,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13278,8 +13343,10 @@ impl Game {
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
+            ai_yield_curve,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             teams,
             disaster_intensity,
             game_modes,
@@ -13433,6 +13500,7 @@ impl Game {
             track_war_ledger: true,
             planning_role: PlanningRole::Off,
             observed_by: None,
+            concert_halls: BTreeMap::new(),
             visibility_batch: VisibilityBatch::default(),
             visibility_suppressed: false,
             rng,
@@ -13446,8 +13514,10 @@ impl Game {
             ai_yield_rung,
             ai_space_project_cost_pct,
             ai_late_science_pct,
+            ai_yield_curve,
             ai_space_tech_floor,
             ai_leaves_the_statue,
+            ai_statue_opens,
             base_ruleset,
             start_era,
             future_era,
@@ -14216,9 +14286,11 @@ impl Game {
     /// [`GameOptions::ai_leaves_the_statue`]: the Statue of Liberty, for a
     /// handicapped AI major. Such a seat is offered no site for it, so no
     /// production writer, Builder charge or Great Engineer of its own can go
-    /// into it. Always false when the option is unset.
+    /// into it. Always false when the option is unset, and from the turn
+    /// [`GameOptions::ai_statue_opens`] names.
     pub fn wonder_left_to_others(&self, pid: usize, wonder: Name) -> bool {
         self.ai_leaves_the_statue
+            && self.ai_statue_opens.is_none_or(|opens| self.turn < opens)
             && wonder == crate::name!("statue_of_liberty")
             && self.calibrated_rival_seat(pid)
     }
@@ -14233,12 +14305,14 @@ impl Game {
     }
 
     /// The factor on `project`'s cost for `pid`: `ai_space_project_cost_pct`
-    /// over 100 for one of the four space projects built by a handicapped AI
-    /// major, else 1. Always 1 when the option is unset, which every live game
+    /// over 100 for a space race project (the four launches and the laser
+    /// stations) built by a handicapped AI major, else 1. Always 1 when the option is unset, which every live game
     /// and every save written before it is.
     pub fn space_project_cost_scale(&self, pid: usize, project: &str) -> f64 {
         match self.ai_space_project_cost_pct {
-            Some(pct) if Self::is_space_project(project) && self.calibrated_rival_seat(pid) => {
+            Some(pct)
+                if Self::is_space_race_project(project) && self.calibrated_rival_seat(pid) =>
+            {
                 f64::from(pct) / 100.0
             }
             _ => 1.0,
@@ -14443,7 +14517,7 @@ impl Game {
                 pct.science = (100.0 + pct.science) * f64::from(keep) / 100.0 - 100.0;
             }
         }
-        pct
+        self.on_the_live_curve(pct)
     }
 
     /// Everything bought with a stockpiled yield scales by the game speed:
@@ -16796,9 +16870,12 @@ impl Game {
                 {
                     bonus += 0.15;
                 }
-                if spec.class == "military" && self.dedication_active(pid, "to_arms") {
-                    // POLICY_TO_ARMS_GA_PRODUCTION ships 25, not 15.
-                    bonus += 0.25;
+                // COMMEMORATION_MILITARY_GA_PRODUCTION: 15, support units too.
+                // (POLICY_TO_ARMS_GA_PRODUCTION's 25 is Dramatic Ages' card.)
+                if matches!(spec.class.as_str(), "military" | "support")
+                    && self.dedication_active(pid, "to_arms")
+                {
+                    bonus += 0.15;
                 }
                 if unit == "builder" {
                     bonus +=
@@ -16875,12 +16952,6 @@ impl Game {
                 }
                 if unit == "spy" {
                     bonus += self.policy_effect(pid, crate::name!("spy_production_pct")) / 100.0;
-                }
-                if spec.ranged_strength > 0.0
-                    && spec.class == "military"
-                    && self.has_ability(pid, "ta_seti")
-                {
-                    bonus += 0.5; // Nubia: Ta-Seti
                 }
                 if spec.class == "military" {
                     let early_pct =
@@ -16982,15 +17053,6 @@ impl Game {
                 }
                 let civ_pct = match family.as_str() {
                     "dam" => self.civ_effect(pid, crate::name!("dam_district_production_pct")),
-                    "encampment" => {
-                        self.civ_effect(pid, crate::name!("encampment_district_production_pct"))
-                    }
-                    "holy_site" => {
-                        self.civ_effect(pid, crate::name!("holy_site_district_production_pct"))
-                    }
-                    "theater_square" => {
-                        self.civ_effect(pid, crate::name!("theater_square_district_production_pct"))
-                    }
                     other => {
                         const SUFFIX: &str = "_district_production_pct";
                         let mut buf = [0u8; 96];
@@ -17046,6 +17108,12 @@ impl Game {
                             .policy_effect(pid, crate::name!("renaissance_wonder_production_pct"))
                             / 100.0;
                     }
+                }
+                // COMMEMORATION_INDUSTRIAL_GA_INDUSTRIALINFORMATION.
+                if self.dedication_active(pid, "heartbeat_of_steam")
+                    && (4..=7).contains(&self.wonder_era(wonder))
+                {
+                    bonus += 0.10;
                 }
                 if self.has_ability(pid, "iteru") && self.map.tiles[pos].has_river() {
                     bonus += 0.15; // Egypt: Iteru (river cities)
@@ -17162,7 +17230,10 @@ impl Game {
             }
             _ => {}
         }
-        // Civilization percentages are declared in civs.json. Mali's
+        if let Some(item) = item {
+            bonus += self.leader_production_pct(pid, city, item) / 100.0;
+        }
+        // Other civilization percentages are declared in civs.json. Mali's
         // TRAIT_LESS_BUILDING_PRODUCTION scales the rate with item bonuses.
         // Under Limes a Castle at 12 Production earned 17 progress at t140
         // of civvis-t11-20261208T215049Z (12 x 2 x 0.7, rounded).
@@ -17214,7 +17285,7 @@ impl Game {
         };
         if let Some(kind) = kilwa_kind {
             if (!city.wonders.is_empty() || self.cities.player_has_any_wonder(pid))
-                && (city.wonders.contains_key(&crate::name!("kilwa_kisiwani"))
+                && (city.wonder_works(&crate::name!("kilwa_kisiwani"))
                     || self
                         .empire_wonder_effect(pid, crate::name!("suzerain_type_empire_bonus_pct"))
                         != 0.0)
@@ -17539,8 +17610,8 @@ impl Game {
                         .cities
                         .values()
                         .filter(|city| city.owner == pid && !city.wonders.is_empty())
-                        .flat_map(|city| city.wonders.keys())
-                        .map(|wonder| {
+                        .flat_map(|city| city.working_wonders())
+                        .map(|(wonder, _)| {
                             self.rules.wonders[wonder]
                                 .effects
                                 .get_name(effect_name)
@@ -17565,7 +17636,7 @@ impl Game {
             .values()
             .filter(|city| city.owner == pid && !city.wonders.is_empty())
         {
-            for wonder in city.wonders.keys() {
+            for (wonder, _) in city.working_wonders() {
                 for (name, value) in self.rules.wonders[wonder].effects.iter_named() {
                     *aggregate.entry(name).or_default() += value;
                 }
@@ -17606,9 +17677,8 @@ impl Game {
     }
 
     fn city_wonder_effect(&self, city: &City, effect: &str) -> f64 {
-        city.wonders
-            .keys()
-            .map(|wonder| {
+        city.working_wonders()
+            .map(|(wonder, _)| {
                 self.rules.wonders[wonder]
                     .effects
                     .get(effect)
@@ -19058,7 +19128,7 @@ impl Game {
         (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
     }
 
-    fn process_eras(&mut self) {
+    pub(crate) fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
         }
@@ -19479,6 +19549,7 @@ impl Game {
                 return;
             }
             self.turn += 1;
+            self.follow_live_yields();
             self.process_climate();
             self.process_disasters();
             self.process_meteors();
@@ -19761,6 +19832,8 @@ mod government_deck;
 
 #[cfg(test)]
 mod district_mechanics;
+mod rival_yield_curve;
+pub use rival_yield_curve::RivalYieldCurve;
 
 #[cfg(test)]
 mod diplomatic_relations_tests;
@@ -19892,3 +19965,6 @@ mod rule_counters_hot_mask_tests {
         assert_eq!(roundtrip.get("great_person:library_science"), Some(&2));
     }
 }
+
+#[cfg(test)]
+mod ruined_wonder_tests;

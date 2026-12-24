@@ -3161,6 +3161,9 @@ pub struct BasicAi {
     /// `AdvancedAi::take_turn_inner`; see
     /// `advanced/astrology_before_the_second_city.rs`.
     pub(crate) pantheon_for_the_prophet_race: bool,
+    /// A simulated rival's chair asks for Fertility Rites last, as RHAI does.
+    /// See `AdvancedAi::set_rival_leaves_fertility_rites`.
+    pub(crate) fertility_rites_last: bool,
     /// The opening book's Settler waits for the host's population floor
     /// instead of burning its slot.
     ///
@@ -4273,6 +4276,7 @@ impl BasicAi {
             opening_ranged_support: false,
             expansion_pantheon: false,
             pantheon_for_the_prophet_race: false,
+            fertility_rites_last: false,
             opening_settler_waits: false,
             settler_idle: BTreeMap::new(),
             settler_idle_turn: None,
@@ -4470,13 +4474,40 @@ impl BasicAi {
         {
             return true;
         }
-        let mut war = WarMemo::new(g, pid);
+        if g.cities.is_empty() {
+            return false;
+        }
+        let war_mask = g.war_mask_cached(pid);
+        if war_mask == Some(0) {
+            return false;
+        }
+        let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
         g.cities.values().any(|city| {
-            city.owner != pid
-                && (city.wall_hp > 0 || Self::may_fire_from_district(city))
-                && war.at_war_with(city.owner)
-                && (Self::centre_reaches(g, city, position)
-                    || Self::district_strikes(g, city, position) > 0)
+            if city.owner == pid {
+                return false;
+            }
+            let at_war = match war_mask {
+                Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                None => {
+                    let may_district = Self::may_fire_from_district(city);
+                    if city.wall_hp <= 0 && !may_district {
+                        return false;
+                    }
+                    if !may_district && g.wdist(city.pos, position) > 2 {
+                        return false;
+                    }
+                    war.as_mut().unwrap().at_war_with(city.owner)
+                }
+            };
+            if !at_war {
+                return false;
+            }
+            let may_district = Self::may_fire_from_district(city);
+            if city.wall_hp <= 0 && !may_district {
+                return false;
+            }
+            Self::centre_reaches(g, city, position)
+                || (may_district && Self::district_strikes(g, city, position) > 0)
         })
     }
 
@@ -4526,16 +4557,21 @@ impl BasicAi {
             return hazard;
         }
         let defense = std::cell::LazyCell::new(|| {
-            let mut defender = unit.clone();
-            defender.pos = position;
-            if position != unit.pos {
+            if position == unit.pos {
+                effective_strength(
+                    g.unit_strength(unit, true) + g.tile_defense_bonus(position),
+                    unit.hp,
+                )
+            } else {
+                let mut defender = unit.clone();
+                defender.pos = position;
                 defender.fortified = false;
                 defender.fortify_turns = 0;
+                effective_strength(
+                    g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
+                    defender.hp,
+                )
             }
-            effective_strength(
-                g.unit_strength(&defender, true) + g.tile_defense_bonus(position),
-                defender.hp,
-            )
         });
         let unit_damage: IncomingDamage = {
             attackers
@@ -4567,25 +4603,53 @@ impl BasicAi {
         // preserve the exact floating-point result of the two old folds.
         let mut city_damage = IncomingDamage::default();
         let mut district_damage = IncomingDamage::default();
-        let mut war = WarMemo::new(g, pid);
-        for city in g.cities.values() {
-            if city.owner == pid
-                || (city.wall_hp <= 0 && !Self::may_fire_from_district(city))
-                || !war.at_war_with(city.owner)
-            {
-                continue;
-            }
-            let centre = Self::centre_reaches(g, city, position);
-            let districts = Self::district_strikes(g, city, position);
-            if !centre && districts == 0 {
-                continue;
-            }
-            let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
-            if centre {
-                city_damage = city_damage.with(damage);
-            }
-            for _ in 0..districts {
-                district_damage = district_damage.with(damage);
+        let war_mask = if g.cities.is_empty() {
+            Some(0)
+        } else {
+            g.war_mask_cached(pid)
+        };
+        if war_mask != Some(0) {
+            let mut war = war_mask.is_none().then(|| WarMemo::new(g, pid));
+            for city in g.cities.values() {
+                if city.owner == pid {
+                    continue;
+                }
+                let at_war = match war_mask {
+                    Some(mask) => (mask & (1u64 << city.owner)) != 0,
+                    None => {
+                        let may_district = Self::may_fire_from_district(city);
+                        if city.wall_hp <= 0 && !may_district {
+                            continue;
+                        }
+                        if !may_district && g.wdist(city.pos, position) > 2 {
+                            continue;
+                        }
+                        war.as_mut().unwrap().at_war_with(city.owner)
+                    }
+                };
+                if !at_war {
+                    continue;
+                }
+                let may_district = Self::may_fire_from_district(city);
+                if city.wall_hp <= 0 && !may_district {
+                    continue;
+                }
+                let centre = Self::centre_reaches(g, city, position);
+                let districts = if may_district {
+                    Self::district_strikes(g, city, position)
+                } else {
+                    0
+                };
+                if !centre && districts == 0 {
+                    continue;
+                }
+                let damage = expected_damage(g.city_ranged_strength(city.id), *defense);
+                if centre {
+                    city_damage = city_damage.with(damage);
+                }
+                for _ in 0..districts {
+                    district_damage = district_damage.with(damage);
+                }
             }
         }
         unit_damage

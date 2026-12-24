@@ -1274,6 +1274,9 @@ local function resolveActions()
 		-- InterfaceMode. Before these rows civvis_orders sent a chop as an
 		-- Improvements row the host does not have (`IMPROVEMENT_CHOP_WOODS`).
 		"UNITOPERATION_REMOVE_FEATURE", "UNITOPERATION_PLANT_FOREST",
+		-- Parameterless too (Base/Assets/Gameplay/Data/UnitOperations.xml has no
+		-- InterfaceMode for it): one build charge ends the fallout on the tile.
+		"UNITOPERATION_CLEAR_CONTAMINATION",
 		"UNITOPERATION_MAKE_TRADE_ROUTE", "UNITOPERATION_SPREAD_RELIGION",
 		-- This begins the Apostle's native belief-selection prompt. The order
 		-- handler keeps CIVVIS's selected belief and completes that prompt with
@@ -5556,6 +5559,14 @@ local function buildParams(row, city, requestedX, requestedY)
 		local alreadyPlaced = try(function()
 			return city:GetBuildQueue():HasBeenPlaced(row.Hash);
 		end, false);
+		-- `ZoneDistrict` asks for a plot only where the row says
+		-- `RequiresPlacement`. The City Center's says 0, so its repair is
+		-- ordered by type alone, and probing it for ground would refuse it.
+		if not alreadyPlaced then
+			local district = try(function() return GameInfo.Districts[row.Type]; end, nil);
+			local needs = district ~= nil and district.RequiresPlacement;
+			alreadyPlaced = district ~= nil and (needs == false or needs == 0);
+		end
 		local where, offered, offeredPlots = nil, 0, nil;
 		if not alreadyPlaced then
 			where, offered, offeredPlots = productionPlot(city,
@@ -13181,6 +13192,26 @@ function CivvisTiles.floodState(plot, accessor)
     end, nil);
 end
 
+-- The turn a plot's fallout is gone, or nil. PlotToolTip.lua:648 reads the
+-- turns left; the turn they run out stays the same from one export to the next,
+-- so a contaminated plot is sent once and not every turn. Read only in sight:
+-- fog keeps the last reading until its time is up.
+CivvisTiles.fallout = {};
+function CivvisTiles.falloutEnds(manager, plot, pid, x, y, turn, visible)
+    local key = pid * 1000000 + y * 1000 + x;
+    if visible and manager ~= nil then
+        local left = try(function() return manager:GetFalloutTurnsRemaining(plot:GetIndex()); end, nil);
+        if type(left) == "number" then
+            CivvisTiles.fallout[key] = left > 0 and turn + left or nil;
+        end
+    end
+    local ends = CivvisTiles.fallout[key];
+    if ends ~= nil and ends <= turn then
+        ends = nil; CivvisTiles.fallout[key] = nil;
+    end
+    return ends;
+end
+
 -- The existing plot `p` bit also describes a district. Rival city records
 -- do not carry districts, so without this observation every fresh board
 -- treats an already-bombed Campus as another profitable bombing mission.
@@ -13495,6 +13526,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 	-- One scratch record per sweep, refilled for every revealed plot.
 	-- The delta signature and its payload must use the same host reading.
 	local shared, batchScalars = {}, true;
+	local falloutManager = try(function() return Game.GetFalloutManager(); end, nil);
 	for y = 0, height - 1 do
 		for x = 0, width - 1 do
 			local plot = try(function() return Map.GetPlot(x, y); end);
@@ -13538,6 +13570,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 					shared.city = CivvisTiles.owningCity(plot, pid);
 					shared.flooded = CivvisTiles.floodState(plot, "IsFlooded");
 					shared.submerged = CivvisTiles.floodState(plot, "IsSubmerged");
+					shared.fallout = CivvisTiles.falloutEnds(falloutManager, plot, pid, x, y, turn, shared.visible);
 					shared.improvementOwner = CivvisTiles.improvementOwner(plot, pid, x, y);
 					shared.pillaged = CivvisTiles.pillageState(plot, pid, x, y);
 					local healthMark = CivvisTiles.healthMark(plot, pid, x, y);
@@ -13554,6 +13587,7 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						.. tostring(shared.city) .. ":"
 						.. tostring(shared.flooded) .. ":"
 						.. tostring(shared.submerged) .. ":"
+						.. (shared.fallout or 0) .. ":"
 						.. (shared.improvement or -1) .. ":"
 						.. tostring(shared.improvementOwner) .. ":"
 						.. (shared.pillaged and 1 or 0) .. ":"
@@ -13682,6 +13716,8 @@ local function exportTiles(player, pid, turn, frame, deltaOnly)
 						end, -1),
 						flooded = shared.flooded,
 						submerged = shared.submerged,
+						-- The turn its fallout is gone; absent on clean ground.
+						fo = shared.fallout,
 						-- ★★★ APPEAL, AS THE HOST COUNTS IT. The board derived appeal
 						-- from its own six neighbours and could not see a wonder's
 						-- +2 in fog, a Governor's promotion or a rival's district;
@@ -18221,8 +18257,11 @@ CivvisLedger = {
 };
 
 -- UnitCommands.xml:47 gives Condemn Heretic no target parameters. Record the
--- hostile religious units under the actor before RequestCommand: removal can
--- arrive synchronously, and a military actor has no spread charge to spend.
+-- condemnable religious units under the actor before RequestCommand: removal
+-- can arrive synchronously, and a military actor has no spread charge to spend.
+-- Expansion2_Congress.xml:91,143 (`WC_RES_WORLD_RELIGION` option B /
+-- `ANYONE_CONDEMNS_FOR_FAVOR`) also permits condemning units of the chosen
+-- religion during peacetime.
 CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	local actor = unit:GetID();
 	for key, pending in pairs(CivvisLedger.expected_condemn) do
@@ -18232,16 +18271,47 @@ CivvisLedger.expectCondemn = function(player, pid, unit, turn)
 	end
 	local x, y = unit:GetX(), unit:GetY();
 	CivvisK.guard(function()
+		local bannedReligions = nil;
+		local wc = Game ~= nil and Game.GetWorldCongress ~= nil and Game.GetWorldCongress() or nil;
+		if wc ~= nil and wc.GetResolutions ~= nil then
+			for i, r in pairs(wc:GetResolutions(pid) or {}) do
+				if type(i) == "number" and type(r) == "table" and r.Type ~= nil
+						and type(r.ChosenOption) == "string" and r.ChosenOption ~= "" then
+					local resInfo = GameInfo.Resolutions ~= nil and GameInfo.Resolutions[r.Type] or nil;
+					if resInfo ~= nil and resInfo.ResolutionType == "WC_RES_WORLD_RELIGION"
+							and r.ChosenOption == resInfo.Effect2Description
+							and r.ChosenThing ~= nil and tostring(r.ChosenThing) ~= "" then
+						bannedReligions = bannedReligions or {};
+						bannedReligions[tostring(r.ChosenThing)] = true;
+					end
+				end
+			end
+		end
+		local function targetBanned(target)
+			if bannedReligions == nil then return false; end
+			local rid = try(function() return target:GetReligionType(); end, -1);
+			if type(rid) ~= "number" or rid < 0 then return false; end
+			if bannedReligions[tostring(rid)] == true then return true; end
+			local relRow = GameInfo.Religions ~= nil and GameInfo.Religions[rid] or nil;
+			if relRow == nil then return false; end
+			return (relRow.Name ~= nil and bannedReligions[tostring(relRow.Name)] == true)
+				or (relRow.ReligionType ~= nil and bannedReligions[tostring(relRow.ReligionType)] == true);
+		end
+		local diplomacy = player:GetDiplomacy();
 		for _, otherId in ipairs(PlayerManager.GetAliveMajorIDs()) do
-			if otherId ~= pid and player:GetDiplomacy():IsAtWarWith(otherId) then
-				for _, target in Players[otherId]:GetUnits():Members() do
-					local info = GameInfo.Units[target:GetUnitType()];
-					if target:GetX() == x and target:GetY() == y and info ~= nil
-							and (tonumber(info.ReligiousStrength) or 0) > 0 then
-						local key = tostring(otherId) .. ":" .. tostring(target:GetID());
-						CivvisLedger.expected_condemn[key] = {
-							turn = turn, unit = actor, owner = pid, x = x, y = y,
-						};
+			if otherId ~= pid then
+				local atWar = diplomacy:IsAtWarWith(otherId) == true;
+				if atWar or bannedReligions ~= nil then
+					for _, target in Players[otherId]:GetUnits():Members() do
+						local info = GameInfo.Units[target:GetUnitType()];
+						if target:GetX() == x and target:GetY() == y and info ~= nil
+								and (tonumber(info.ReligiousStrength) or 0) > 0
+								and (atWar or targetBanned(target)) then
+							local key = tostring(otherId) .. ":" .. tostring(target:GetID());
+							CivvisLedger.expected_condemn[key] = {
+								turn = turn, unit = actor, owner = pid, x = x, y = y,
+							};
+						end
 					end
 				end
 			end
@@ -22485,7 +22555,8 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		local unit = liveUnit(pid, subject);
 		if unit == nil then return false, "unit_gone:" .. tostring(subject); end
 		if x ~= nil and y ~= nil and (verb == "REPAIR" or verb == "REMOVE_FEATURE"
-				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST")
+				or verb == "HARVEST_RESOURCE" or verb == "PLANT_FOREST"
+				or verb == "CLEAR_CONTAMINATION")
 				and (unit:GetX() ~= x or unit:GetY() ~= y) then
 			return false, "builder_work_position_changed";
 		end
@@ -37648,8 +37719,6 @@ function CivvisSelfPlay.measure(row, player)
 		-- of the research orders of lever m.
 		row.path = try(function() return player:GetProperty("CivvisTrialPath"); end, nil);
 		row.orders = try(function() return player:GetProperty("CivvisTrialOrders"); end, nil);
-		-- Lever n records its civic choices separately from technology orders.
-		row.civic_orders = try(function() return player:GetProperty("CivvisTrialCivicOrders"); end, nil);
 	end
 	row.cities = try(function() return player:GetCities():GetCount(); end, nil);
 	row.science = try(function() return player:GetTechs():GetScienceYield(); end, nil);

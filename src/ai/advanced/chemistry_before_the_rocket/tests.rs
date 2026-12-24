@@ -170,3 +170,25 @@ fn the_research_pick_steps_toward_chemistry_with_the_gene() {
         "{details:?}"
     );
 }
+
+#[test]
+fn assigned_science_drive_forces_chemistry_after_industrialization_without_opt_in() {
+    let mut game = university_empire(8_816);
+    let mut ai = AdvancedAi::targeting(VictoryTarget::Science);
+    ai.enable_science_victory_drive();
+    ai.maintain_science_drive(&game, 0);
+    assert!(!ai.chemistry_before_the_rocket, "opt-in flag stays off");
+    assert_eq!(
+        ai.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        None,
+        "before Industrialization the drive does not skip Factories"
+    );
+    game.players[0]
+        .techs
+        .insert(crate::name!("industrialization"));
+    assert_eq!(
+        ai.chemistry_before_the_rocket_goal(&game, 0, GrandStrategy::Science, true),
+        Some("chemistry"),
+        "once Industrialization and a University stand, Chemistry leads Rocketry"
+    );
+}

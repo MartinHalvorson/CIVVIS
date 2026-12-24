@@ -35,6 +35,16 @@ against 16%. Those seats won 9.8% of their games, against 16.8%.
 `DistrictSpec::is_land_specialty` now holds the rule for the site list, the
 production menu and the Settler's scan.
 
+## An unmet empire's land introduces it
+
+CIVVIS met an empire only when a unit or a City Center of its came into sight.
+In 222 live games to turn 60, our own move brought an unmet empire's land into
+sight 96 times with none of its units there. We had met 73 of the owners in that
+same frame and the other 23 by the next frame in the log. A border that grows
+into ground already in sight is the exception: 7 of 8 waited, for up to five
+turns. Since 2026-12-23 `Game::record_contacts_in_sight_bounded` counts any
+owned tile in sight, and does not model that exception.
+
 ## Online Congress calendar
 
 Gathering Storm sets the first World Congress in the Medieval era. Its
@@ -444,7 +454,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `HIGH_DIFFICULTY_{PRODUCTION,GOLD}_SCALING` | +20/rung | `ai_yield_pct` 20/40/60/80 ✅ |
 | `HIGH_DIFFICULTY_COMBAT_SCALING` | base −1, +1/rung in XML; native previews +1 to +4 | `ai_combat_strength` 1/2/3/4 ✅ logged |
 | `HIGH_DIFFICULTY_UNIT_XP_SCALING` | +10/rung | `ai_xp_pct` 10/20/30/40 ✅ |
-| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | +1/rung, **two** modifiers | `ai_era_boosts` 1/2/3/4, granted as both a Eureka and an Inspiration set ✅ |
+| `HIGH_DIFFICULTY_FREE_{TECH,CIVIC}_BOOSTS` | base game only: both expansions delete the `TraitModifiers` rows (`DLC/Expansion2/Data/Expansion1_Leaders.xml:136-137`) | none ✅ since 2026-12-23; `ai_era_boosts` was 1/2/3/4 before |
 | `LOW_DIFFICULTY_COMBAT_SCALING` | −1/rung below Prince | `human_combat_strength` 1/2/3 ⚠ see below |
 | `LOW_DIFFICULTY_UNIT_XP_SCALING` | −15/rung | `human_xp_pct` 15/30/45 ⚠ |
 | `BARBARIAN_CAMP_GOLD_SCALING` | −5/rung | `human_camp_gold` 5/10/15 ⚠ below Prince; −5 to −20 from King to Deity ✅ logged |
@@ -902,6 +912,47 @@ data change. Adding a **class** is not: `comandante_general` would need the
 `WATCHED_CLASSES` entry, a `great_person_remedy` arm, and a
 `GreatPersonClasses`-derived district for its points.
 
+## What a city puts into a build (2026-12-23)
+
+`civvis_orders --mirror <run-dir> --audit-builds` replays a log and compares
+`item_prod_mult` with two readings of each city: the work that landed in its
+build from one turn to the next, over its Production, and the turns the host's
+menu names for everything else it could build.
+
+**The menu leaves bonuses out; landed work does not.** Merchant Republic's +15%
+toward districts is in no menu row and landed in most of 618 district turns.
+Use the menu to find a gap and landed work to settle it.
+
+Over 60 logged games:
+
+| | We had | The game pays |
+|---|---|---|
+| Ottomans, Mongolia, Macedon | +15%, +15%, +20% toward every unit | nothing; the Ottomans +50% toward siege units |
+| Germany | +20% toward districts | nothing; one more district in every city |
+| Phoenicia | +50% toward Settlers | nothing; Dido +50% toward districts beside a Government Plaza in the city |
+| Hungary | +15% toward buildings | +50% toward districts across a river from the City Center, and their buildings |
+| Japan | +100% toward three districts | that is Hojo's; Tokugawa has nothing |
+| Nubia | +50% toward ranged units | +30%, land only; +20% toward districts, +40% with a Nubian Pyramid beside the City Center |
+| Norway | nothing | Hardrada +50% toward naval melee units |
+| Georgia, Netherlands | nothing | +50% toward walls; toward Flood Barriers |
+| France, Spain, Egypt | wonders on a river (Egypt) | +20% toward Medieval to Industrial wonders; +25% toward districts off the home continent; +15% toward districts on a river |
+| To Arms!, golden | +25% toward military units, +50% experience | +15%, support units too; the other numbers are the Dramatic Ages card's |
+| Heartbeat of Steam, golden | nothing | +10% toward Industrial and later wonders |
+
+The logs show the Ottoman, Mongol, Macedonian, Nubian, Norwegian, Georgian,
+German and Tokugawa rows and both Dedications. Dido, Hojo, Hungary's river,
+Spain, Egypt's districts, the Dutch barriers and Nubia's Pyramid are the shipped
+database's word (`src/game/leader_production.rs`).
+
+Landed work agrees in 17,780 of 23,334 city turns (16,902 before) and the menu
+in 658,898 of 768,750 rows (615,997 before). Of the 109,852 rows left, 26,563
+are districts that agree without Merchant Republic's 15%, and 88,715 are one
+turn off. What is left of the landed work is a point of rounding, and what the
+last build left over: 2,895 of the 3,241 turns with more than 1.5 Production to
+spare are the first of a new build, and the overflow of the one before explains
+2,282 of them. Of the 17,416 turns in the middle of a build, 333 landed that
+much more than ours, harvests among them.
+
 ## What the host's combat previews say (2026-12-23)
 
 The control mod asks the host for a preview before each strike, and the host
@@ -1043,6 +1094,162 @@ after a live melee kill the other side stood on exactly 1 in 24 fights and on
 2, 3 or 5 in 9, and none of the logged melee fights killed both. Ours did
 (`game::settle_melee`). A tie, never seen, goes to the defender here.
 
+## A ruined City Center (2026-12-23)
+
+In 17 of the 28 logged games that passed turn 150, cities of ours went from full
+health to 0 of 200 between two turns, with no attack logged: 80 cities, the
+first at t140. No log names the weapon, but rivals' nuclear devices fit: a rival
+was at war with us on all 66 of those turns, and the ground stayed closed for as
+long as the fallout of a nuclear (10 turns) or thermonuclear (20) device lasts.
+On that turn, in all 80:
+
+- the City Center reads pillaged, and its walls are gone;
+- some or all of the city's buildings are pillaged (all of them in 32);
+- 70 cities lose population, the middle one about a third;
+- three in four of the districts beside the city are pillaged, half of those two
+  tiles out.
+
+After it the city heals nothing. **The City Center has to be repaired**, by
+ordering `DISTRICT_CITY_CENTER` again. The host lists it once the fallout is gone
+(9 turns after the strike in 10 cities, 19 in 11), at 27 Production on Online,
+which is the whole of `Districts.Cost` 54: nothing was ever paid towards it,
+where any other pillaged district has three quarters of its price in the bank.
+In 6,536 readings of a pillaged City Center building in a ruined city, the host
+never offered one: the center comes first.
+
+We were offered the repair on 392 city-turns and ordered it on none. Of the 80
+cities 44 were lost and 36 were still in ruins at the end. Three things stood in
+the way:
+
+| Where | What |
+|---|---|
+| `mirror/cities.rs` | The board keeps a City Center on the city and not on a tile, and dropped the row that says it is pillaged |
+| `Game::producible_repairs` | Looked at the city's districts only, so neither the center nor a building in it was ever offered |
+| `CivvisControlAgent.lua`, `buildParams` | Asked for a plot, and the City Center has none to give (`RequiresPlacement` is 0; `ZoneDistrict` in `ProductionPanel.lua` orders it by type alone) |
+
+**Conquest breaks center buildings too**, and those could not be repaired either,
+here or in the simulator. All 4 cities we took that kept a Monument, Granary or
+Water Mill had it pillaged. The host offered the repair on 180 of 182 readings,
+at a quarter of the price, and three Monuments stayed broken for 39, 50 and 64
+turns.
+
+**A ruined Palace or Wonder pays nothing.** A strike pillages both, which
+nothing else does. In 16 of 60 logged games a city of ours had one. The Palace
+stops giving its yields, 1 Housing and 2 Amenities, though the city is still the
+Capital. A Wonder's effects stop in its own city (Machu Picchu's Gold,
+Stonehenge's Faith, the Colosseum's Amenity) and across the empire: Favor from
+three city-states we led fell from 6 to 3 on the turn Országház was ruined.
+We went on counting them all. On 755 city-turns with such a ruin, the share of
+yields forecast exactly:
+
+| | Before | After |
+|---|---|---|
+| Gold | 19% | 54% |
+| Culture | 18% | 53% |
+| Faith | 56% | 89% |
+| Science | 32% | 60% |
+| Production | 33% | 54% |
+| Food | 76% | 76% |
+| Loyalty | 88% | 87% |
+
+`City::ruined` holds them, apart from `pillaged_buildings`, whose readers look
+every name up among the ordinary buildings. The host does offer a ruined Wonder
+for repair, at its whole price with nothing in the bank (1,872 readings), and
+never a ruined Palace (643). The board does not offer the Wonder's repair yet.
+
+`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
+simulator's own nuclear strike still leaves the City Center standing and the
+city's health as it was. Not known: what health a city has the turn its center
+is repaired, since none ever was.
+
+## The strength a city fights with (2026-12-23)
+
+The district's `GetDefenseStrength` is what a city's banner prints, and what
+the mod exports as `defense`. It is not what a blow on the city meets. Over 60 logged
+games, 456 previews of a blow on a City Center or an Encampment list what the
+host adds, and the banner of the state before leaves out three of them:
+
+| Part | On the banner | In the blow |
+|---|---|---|
+| Ten less than the strongest unit its owner built, or the garrison if more | yes | yes |
+| 3 a level of standing walls, 2 a district, 3 the Palace, 5 Victor, cards | yes | yes |
+| "Ideal Terrain" +3 on hills, "Unfavorable Terrain" −2 on floodplains | no | yes |
+| "Damaged district", up to −10 | no | yes |
+| "Combat Strength bonus due to difficulty", +0 at Prince to +4 at Deity | no | yes |
+
+Of the first blows of a turn on a city whose banner the state carried, every
+unhurt city (61 of 61) met the blow at its banner, its ground and its
+difficulty bonus, to the point. A hurt one was off by its wounds alone.
+
+A live board fought against the banner. A Deity city on hills defended with 7
+fewer than the host gave it, and a city down to its last health with up to 10
+more. The simulator had the ground and the wounds and never gave a rival's city
+the difficulty bonus, which its units had.
+
+**The garrison counts wounded.** It is the unit's own Combat, 10 more for a
+corps and 17 for an army, less a tenth of a point for each hit point lost: right
+to the point on 3,887 of 4,006 city-turns of ours with one unit inside. Where
+the unit was below 80 hit points and decided the figure, that is 222 of 276;
+its full strength, which we used, is 6 of 276. Promotions, governments and the
+difficulty bonus of the unit are not in it. A unit in an Encampment holds it the
+same way ("Garrisoned Carolean", +10), and ours did not count.
+
+Wounds are taken as the fraction and not as the whole number the preview
+prints, as for a unit ("The host's blow"). Where the two differ by enough to
+tell, 19 previews miss the fraction by 0.45 of a hit point and the whole number
+by 0.61, which leans that way and does not settle it.
+
+`Game::city_banner_strength` is the banner and `Game::city_strength` the blow's.
+`observed_city_strength` holds banners, from the host or from a player's own
+view of the board.
+
+## What a unit brings against a city (2026-12-23)
+
+`PreviewCombat` has 158 previews of our units attacking a rival's city in the
+60 games. Our figure for the attacker was wrong in every one that named a bonus
+decided by whose city it is:
+
+| What the host names | Previews | Wrong here | After |
+|---|---|---|---|
+| "Intel on opponent's movements", +3 a level of Diplomatic Visibility | 40 | 40 | 1, a battleship short of Coal |
+| Wars of Religion, +4 | 4 | 4 | 0 |
+
+`matchup_bonus` had both, and the rest of its kind (an Emergency's target loses
+2 or 3, Cyber Warfare's +10), but takes a unit as its opponent, so a city or an
+Encampment was fought without them. `matchup_bonus_against_player` is the part
+that asks only for the owner, and every attack on a city or an Encampment reads
+it: melee, ranged and from the air, the fight model's bases included. The
+attacker's figure is the host's own in 147 of the 158, from 104. No log has
+a preview of an aircraft over a city; its bonuses are the ones the same
+abilities give every other unit.
+
+Still missing from units everywhere, not only at a city: the Garde Impériale's
++10 on its capital's continent (`GARDE_CONTINENT_COMBAT`) and the Spear of
+Fionn's +5.
+
+## The strength a city strikes with (2026-12-23)
+
+The host gives no preview of a city's strike, but it often previews one of our
+units on the same target in the same turn, and that preview has the target's
+whole defence. The damage the city then did says what it struck with. That
+reads 1,193 of our own strikes in the 60 games, against the `ranged_strength`
+the mod exports for the city:
+
+| What | Read | Was here |
+|---|---|---|
+| Wounds of the city | 1.15 points fewer (95% of resamples 0.69 to 1.59) for each point "Damaged district" takes off its defence | nothing |
+| A ship as the target | +0.4 points on 142 strikes in 29 games, none missing | 17 fewer |
+| Bastions | +5.1 points with the card in 214 strikes, +0.7 without | counted in the simulator, missing on a live board |
+
+So a city strikes with its wounds, ten points at the most, strikes a ship as
+hard as a soldier, and has the 5 of Bastions on top of the figure the host
+prints. With those in, 745 strikes whose target could not have died sit 0.65
+points above the rule, half of which is the middle of the roll (30 against the
+mean of 29.5).
+
+An Encampment takes the same rule by its own wounds. That is by likeness: the
+logs hold too few of its strikes to read.
+
 ## Flanking and Support (2026-12-23)
 
 Both are +2 for each fighter beside the target, with Military Tradition. In the
@@ -1131,6 +1338,36 @@ percentages.
 Vietnam's buildings on Woods, Rainforest and Marsh pay 1 in every era. We paid
 2 from the third era and 3 from the fifth.
 
+## Housing and Amenities of a civilization's own (2026-12-23)
+
+`src/game/leader_comforts.rs` holds what seven civilizations add to a city's
+Housing or Amenities. None was modelled. The logs are 56 real games of December.
+
+| Civilization | Gives | Seen in the live logs |
+|---|---|---|
+| Maya | no Housing from fresh water or the coast (2, or 6 with an Aqueduct), 1 Housing a Farm and not 0.5, +1 Amenity for each luxury beside the City Center | yes |
+| Maori, Kupe | the Palace gives +3 Housing and +1 Amenity | yes |
+| Khmer, Jayavarman VII | +2 Housing from a Holy Site on a river, +1 Amenity from an Aqueduct | yes |
+| India | +1 Amenity for each religion with a follower in the city | yes |
+| Ottomans | +1 Amenity in a city they did not found | yes |
+| Indonesia | +1 Amenity from an Entertainment Complex on the coast | no, database only |
+| America, Abraham Lincoln | +2 Amenities from an Industrial Zone | no, database only |
+
+Two rules that belong to no civilization were wrong as well:
+
+- A Lighthouse gives a coastal city 2 Housing and not 1
+  (`LIGHTHOUSE_COASTAL_CITY_HOUSING`), on top of its own 1.
+- Mohenjo-Daro waters every city of its Suzerain. A mirrored board took the
+  host's `IsFreshWater()` for the last word, and that answers for the plot alone:
+  seven cities of two games had 5 Housing from water on plots that say false.
+
+What the comparison found right already: the Food a citizen costs, what Housing
+and happiness do to growth, the Amenities a city needs, and how luxuries are
+split (each to the four neediest cities, one luxury at a time; six for Montezuma).
+
+Still open: Housing of a city whose center is pillaged (61 of 5,509 city-turns),
+and a coast tile that gives the host's city no Housing (9).
+
 ## Leaders' own trade routes (2026-12-23)
 
 `src/game/trade_routes/leader_routes.rs` holds the `TraitModifiers` rows that
@@ -1189,6 +1426,50 @@ of 2026-12-23, Russia under Peter:
   a part of three counted as three explains 5,154; rounding down, 1,786.
 
 Not modelled: the Blizzard rows of Gathering Storm.
+
+## Fallout on the live board (2026-12-23)
+
+The ground a nuclear strike hits stays contaminated for 10 turns, or 20 after a
+thermonuclear device (`WMDs.FalloutDuration`), and a unit that ends its turn
+there loses 50 (`PLOT_CONTAMINATION_DAMAGE_BASE`). The simulator and the
+planner's movement risk have both, but the live board never heard of any: the
+control mod exported nothing about it, and the import cleared the field.
+
+In the 17 logged games with strikes on our cities, 97 units of ours lost 50 in
+the zone and were gone the turn after: 39 Builders, 20 Traders, 38 others. In 51
+of them the last three readings are 100, 100, 50.
+
+The mod now sends `fo`, the turn a plot's fallout is gone, read from
+`GetFalloutTurnsRemaining` as `PlotToolTip.lua` does. That turn does not move
+from one export to the next, so a plot crosses once when it is hit and once when
+it is clean. It is read in sight only; fog keeps the last reading until its time
+is up. The board writes it to `Tile::fallout_until`.
+
+Knowing is not enough. The passes that price a route avoid contaminated ground,
+but a unit with no route to walk stayed on it: a Builder holding its decision
+because a raider might reach the next tile, a garrison at its post. The last
+step of the unit pass now walks whoever is left standing there to clean ground
+(`advanced/leave_the_fallout.rs`).
+
+The host applies no Production to anything on contaminated ground, so a ruined
+City Center cannot be repaired until its fallout is gone: in 80 logged strikes
+the repair was first on offer after nine turns, or 19 for the larger device, and
+32 cities fell before that. A Builder or Military Engineer cleans the tile it
+stands on for one build charge (`UNITOPERATION_CLEAR_CONTAMINATION`). The engine
+has the action, the mod sends it, and the nearest one goes to each contaminated
+City Center of ours (`advanced/clean_the_city_center.rs`). One that is trapped
+and would not survive the turn cleans the ground under it.
+
+Replayed on 47 logged turns with the fallout put on the board, units that end
+the turn in it with 50 health or less drop from 46 to 18, and Builders among them
+from 12 to none.
+
+Not covered: the battle plan fortifies soldiers to hold a city without asking
+whether they survive the turn, which is most of those 18. The host walks Traders
+along their routes by itself. Contaminated
+districts and worked tiles are not cleaned, only City Centers. The Civilopedia
+also says units that can clean take less damage; how much is unknown, and the
+Builders in the logs lost the full 50.
 
 ## The "only in Civ VI" column, and what is actually left in it
 
@@ -1795,6 +2076,27 @@ from a unit ten or more points stronger and lost 0.08 units a blow; it now
 takes 51% and loses 0.18. Live, on those games, it is 63% and 0.18 to 0.23. A
 seat's units lost to Barbarians by Online turn 150 went from 2.9 to 6.7; the
 live seat loses 6.7.
+
+## Tourism of a civilization's own (2026-12-23)
+
+Three civilizations' Tourism rules were in the shipped database and not in the
+engine. `src/game/tourism/leaders.rs` has them.
+
+| Trait | Rule | What the logged games showed |
+| --- | --- | --- |
+| France, `TRAIT_WONDER_DOUBLETOURISM` | a Wonder of any era pays double | the Great Library, four eras old when it was finished, added 12: twice 2 + 4 |
+| Tokugawa, `TOKUGAWA_TOURISM_DISTRICTS` | with Flight, 1 from every district within 6 tiles of the Capital | the shortfall was exactly the number of such districts on 54 of 63 turns between Flight and Computers; the other nine were off by 1 to 8 |
+| Tokugawa, `TOKUGAWA_NEGATIVE_INTERNATIONAL_TOURISM` | 25 less over a Trade Route, which cancels the ordinary 25 | from the database; no logged game separates it |
+| Canada, `TRAIT_TOURISM_INTO_FAVOR` | 1 Diplomatic Favor a turn for each whole 100 Tourism | the game lists it by name: exact on 51 of 51 turns with 100 Tourism or more, up to 7 for 727 |
+
+Tokugawa's districts are every one the host lists: City Centers, Wonders and
+pillaged districts pay like the rest. The host lists the site of a Wonder that
+was started and never finished as well, and the board does not keep those, so
+his Tourism still reads a few points low where he has some.
+
+Not modelled yet: Ludwig II's 2 Culture for each Wonder beside a district, with
+the same again as Tourism from Castles on (seen in a logged game, from the turn
+the Wonder is placed), and Kristina's automatic themes.
 
 ## Measured: England, Workshop of the World (2026-12-23)
 
@@ -3914,7 +4216,9 @@ lowland bands the shipped `CoastalLowlands` table names for that level
 3M at RISE5 — the rows `apply_climate_phase` runs natively), a standing Flood
 Barrier excepted, without the damage, the population loss and the moments a
 native rise books, because the host booked those and the plot export shows
-their result; `players[0].co2_emissions` is `co2_ours`; the rest sits on
+their result (since 2026-12-23 the phase is one below the level, and CO2 is
+converted: "Favor lost to capitals and to carbon"); `players[0].co2_emissions`
+is `co2_ours`; the rest sits on
 `Game::observed_climate`, whose `co2_total` `Game::global_co2_emissions` now
 prefers — the board only ever summed our own seat's emissions, since no
 rival's cross. Who reads it: the Flood Barrier's price
@@ -4325,6 +4629,11 @@ verb. The `combat_damage` scoreboard row will move on the next
 `tools/live_divergence.py` run — the historical figure (MAE 11.8 hp on
 `civvis-20260826T184456Z`) was measured against the bare formula.
 
+Corrected 2026-12-23: a ranged unit beside its target with no verb joined was
+priced as a melee blow, which it does not have, and two religious units as two
+equal strengths of 0. The first is a shot now, and the second
+`theological_exchange_with_host_edge`, or no row where a faith is not known.
+
 ### Shipped: the air verbs cross (2026-09-02)
 
 `Action::AirStrike`, `Action::AirRebase` and `Action::AirPatrol` fell through
@@ -4504,6 +4813,34 @@ Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t`
 No pair could be formed on any run for: `tourism`, `combat_damage`, `deal_outcome` — the export or the ledger does not carry them yet.
 <!-- live-divergence:end -->
 
+## The turn an era began (2026-12-23)
+
+The host exports the world era, and how many turns are left only in its last
+ten. It never says when the era began, so `Game::world_era_since` stayed 0 on
+every live board. From about turn 30 on, a board without a running countdown
+took its era for overdue, and its next turn opened the next one: a Golden Age
+ended, the Dedications went and the Era Score was wiped. That was 3,385 of 7,636
+logged boards, in 55 of 60 games.
+
+`mirror/era_history.rs` reads the turn off the event log, as the first board of
+the era. With no log to read, a countdown that has not started is at least ten
+turns from its end.
+
+The live decider never plays a turn ahead, so its orders are the same: none
+changed on 60 logged boards replayed both ways. What was wrong is the forecast
+that the engine is checked by, over 60 games:
+
+| | Mean miss before | After | Exact before | After |
+|---|---|---|---|---|
+| Loyalty | 0.210 | 0.132 | 95.5% | 97.1% |
+| Culture | 0.389 | 0.367 | 79.3% | 81.1% |
+| Production | 0.730 | 0.682 | 71.3% | 72.6% |
+| Science | 0.362 | 0.354 | 81.5% | 82.0% |
+
+Faith, Food, Gold and Tourism move by less, and none gets worse. The age closers
+that ask for an era's end before its countdown (`unique_unit_era_end`) now get
+one too. In the replay that changed nothing.
+
 ## Measured: what an Art Museum pays (2026-12-23)
 
 An Art Museum pays by artist. `Building_GreatWorks` gives it
@@ -4532,8 +4869,8 @@ city holding a work are exact, where 2,351 were. Culture misses over 37 leaders'
 games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
 
 - Seven people's works carry 4 Tourism where their kind has 2: Behzad, Tohaku
-  and Kandinsky, and the writers Valmiki, Rumi, Potter and Mistral, whose works
-  also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
+  and Kandinsky, and the writers Valmiki (the host's `VALMIKIY`), Rumi, Potter and
+  Mistral, whose works also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
   only a national Tourism total, so it has not been measured against the host.
 - On the live board the host says which building holds each work. In a simulated
   game works move freely inside a city, so its museum takes the best three: a
@@ -4541,3 +4878,147 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   slots for art while there are any.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Amenities below zero (2026-12-23)
+
+War Weariness can take more Amenities than a city is given, and the host then
+reports a count below zero: 680 of 40,448 city-turns in 23 of 60 live games,
+down to -4, each the exact sum of its reported sources. The bridge took every
+negative count for the mod's `-1`, a read that failed. It dropped the host's
+word on exactly the unhappiest cities and fell back on the model, which knows
+nothing of the host's War Weariness: Taumutu, in revolt at 7 short and 40% off
+its yields, stood on the board as 2 short and 10% off.
+
+What a city needs is never below zero, so its sign tells a failed read
+(`StateCity::amenity_ledger`). Over the 654 city-turns forecast from such a
+board, the next turn's yields are exact this often:
+
+| Yield | Before | After |
+|---|---|---|
+| Production | 9% | 70% |
+| Science | 10% | 75% |
+| Culture | 10% | 77% |
+| Gold | 27% | 77% |
+
+## Favor lost to capitals and to carbon (2026-12-23)
+
+The host prints where each turn's Favor comes from. Over 60 live games of
+2026-12-22 two of our three penalties were wrong. (The third, for Grievances,
+is right.)
+
+**Captured capitals.** `FAVOR_PER_OWNED_ORIGINAL_CAPITAL` (-5) is about
+civilizations. The penalty is there on all 103 logged turns holding a rival's
+capital and on none of the 149 holding only a city-state's; we charged both.
+
+**Carbon.** We charged for lifetime emissions, which only grow, so one coal
+plant led to the full 20 and stayed there. The host charges for the turn's:
+`floor((ours - all civilizations' / civilizations) / FAVOR_CO2_DIVISOR)`, at
+most 20, where a fallen civilization still counts in the divisor.
+
+| Emitted this turn, nobody else yet, 6 civilizations | Turns | Host charges | The rule |
+|---|---|---|---|
+| 6 | 9 | 1 | 1 |
+| 7 | 11 | 2 | 1 or 2 (the log rounds) |
+| 13 | 15 | 3 | 3 |
+| 14 | 4 | 4 | 3 or 4 |
+| 19, 20 | 25 | 5 | 5 |
+| 26, 27 | 5 | 7 | 7 |
+
+Where others emit too the log has only the world's total, and that includes
+emissions that are no living civilization's: 319 of 337 such turns are possible
+under the rule, and none can prove it. A divisor of the living civilizations
+fits 51 of the 69 rows above, and 2 or 4 in place of 3 at most 24.
+
+It is not small: the penalty cost 15 of the 60 games Favor, up to 620 of 786
+earned.
+
+**The climate on the live board.** The host's level counts climate points, and
+sea level rise N takes N + 1 of them, as `RandomEvents` says and our simulator
+had it. In 31 of 32 games the 1 m band first floods on the turn the level reads
+3, and the others are nearly as punctual. The import took the level for the
+rise, so the Flood Barrier's price and the worth of clean power ran one step
+ahead. It also put the host's CO2, which counts in points, on a board that
+counts in thousandths of one: 500 points of ours read as half a point, and the
+Carbon Recapture project's value saw a clean world.
+
+Still open: whether Carbon Recapture lowers the turn's penalty as well as the
+lifetime total. No logged game ran it.
+
+## Who gets the Power when fuel is short (2026-12-23)
+
+The board carries what each city needs and what its plants gave it, so a turn
+short of coal shows whom the host serves first. The 60 live games of
+2026-12-22 have 174 such turns, in ten games. The engine served the cities with
+the fewest plants in reach first, a rule chosen on turns with fuel to spare.
+
+| Rule | Every city's Power right |
+|---|---|
+| fewest plants in reach first (the engine) | 32 of 174 |
+| in city order | 136 |
+| plant by plant in city order, its own city first | 148 |
+| the same, with Magnus as below | 173 |
+
+**The order.** Plants burn in the order of their cities. Each serves its own
+city first, then the others it reaches in city order. What the last unit makes
+over goes to the next city that plant reaches, and to no other plant's. The one
+miss had 45 coal left: a building finished on that turn. The same rule fits all
+32 turns with Oil or Uranium plants, which do not show which fuel goes first.
+
+**Magnus** (Industrialist, +1 Power a unit) counts for units burnt for his own
+city, whichever plant burns them, and not for what his city's plant sends out.
+In `civvis-t12-20261222T123730Z-cont1`, turns 191 to 201, seven coal made 29
+Power while his city drew on the plants and 28 once it needed none.
+
+**Reach.** A plant is a regional building of its district: 6 tiles from the
+Industrial Zone, 3 more for the suzerain of Mexico City and 3 more for the
+plant Tesla retired at. The engine stretched Factories and not plants. Under
+Mexico City 95 of 97 city-turns at 7 to 9 tiles were fuelled. The 12 fuelled at
+that distance without it were all in reach of Tesla's plant
+(`civvis-t12-20261222T101856Z` turn 163, 9 tiles). None past 9 was.
+
+On the city forecasts this moves, the next turn's Production is exact on 61%
+from 5%, Science on 63% from 4%, and Gold on 67% from 8%.
+
+## What burning fuel emits (2026-12-23)
+
+The climate export carries our own lifetime CO2, so two boards give a turn's
+emissions. The engine matched 22 of 846 such turns of the 60 live games of
+2026-12-22, and was 13 points short on average.
+
+**Game speed.** Every lump of fuel emits twice what we charged: 6.56 points for
+coal in a plant, where 4 Power at 820 is 3.28, and 3.92 for oil. All logged
+games are Online, whose costs are half of Standard's, so the engine multiplies
+by 100 over the speed's cost percentage (`Game::emissions_factor`). The other
+speeds follow from that reading and are not measured.
+
+**Units** burn at half the plant's rate, as before. The host counts whole lumps
+over the game, so one unit reads 6, 0, 7, 0 and we charge 3.28 a turn.
+
+**A lump of coal is shared where its plant reaches.** We rounded the empire's
+whole draw up once. The host rounds up at a plant, and what the last lump makes
+over goes to any other city that plant reaches. Over 313 pairs of turns with
+coal plants only and an unchanged army and demand:
+
+| Rounding | All pairs | Pairs with a city out of the first plant's reach |
+|---|---|---|
+| each city alone | 60 | 16 of 54 |
+| once for the empire | 253 | 24 of 54 |
+| at each plant, shared in reach | 261 | 39 of 54 |
+
+`civvis-t12-20261222T180605Z` t145 shows it plainest: two cities lacking 2
+Power each, no plant in reach of both, and 2 lumps burnt. Which plant a city
+with a choice draws on is settled below, in "Who gets the Power when fuel is
+short".
+
+**Rivals emit too.** The Favor charge is against the average civilization, and
+a mirrored rival burns nothing, so the live board now takes the rivals' share
+from what the host's world total grew by between two boards
+(`ObservedClimate::co2_rivals_per_turn`; the board is rebuilt every turn, so
+`mirror/climate_history.rs` reads the earlier one back from the event log). With
+our own emissions read off the
+host, the charge is exact on 57% of 843 turns that way against 18% with clean
+rivals, and within 1 Favor on 74% against 41%. The world's total also holds
+emissions that are no living civilization's, which is most of the rest.
+
+With all three, the forecast of our whole Favor income is exact on 88.2% of
+7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.

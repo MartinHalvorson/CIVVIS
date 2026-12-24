@@ -399,6 +399,8 @@ const mobiusStripPools = {mini:[], main:[]};
 let mobiusStripGeometry = {tiles:null, w:0, h:0, s:0, cells:null};
 let mobiusShadeCache = new Map();
 const mobiusExtentCache = new Map();
+const MOBIUS_EMPTY_MAP = new Map();
+let mobiusStateCache = {state:null, units:null, cities:null, camps:null};
 let mobiusMiniFrame = 0, mobiusMiniLastTick = null, mobiusMiniElapsed = 0;
 let mobiusMiniAnchor = null, mobiusMiniLastPaint = 0, mobiusMiniPaintCost = 0;
 
@@ -406,14 +408,18 @@ function mobiusMainIsStrip() {
   return !!MOBIUS_H && MOBIUS_MAIN_STRIP;
 }
 function mobiusShade(color, light) {
-  const step = Math.round(light * 24);
-  const name = color + "|" + step;
-  let shaded = mobiusShadeCache.get(name);
-  if (!shaded) {
-    if (mobiusShadeCache.size > 4000) mobiusShadeCache = new Map();
+  const step = Math.max(0, Math.min(24, Math.round(light * 24)));
+  let bucket = mobiusShadeCache.get(color);
+  if (!bucket) {
+    if (mobiusShadeCache.size > 256) mobiusShadeCache = new Map();
+    bucket = new Array(25);
+    mobiusShadeCache.set(color, bucket);
+  }
+  let shaded = bucket[step];
+  if (shaded === undefined) {
     shaded = typeof color === "string" && color[0] === "#" && color.length === 7
       ? shade(color, step / 24) : color;
-    mobiusShadeCache.set(name, shaded);
+    bucket[step] = shaded;
   }
   return shaded;
 }
@@ -476,7 +482,7 @@ function mobiusStripModel(round, across, roll, out) {
 // needed for every possible roll empty while the world is turning.
 function mobiusStripExtent(pitch) {
   const roll = mobiusStripRoll % Math.PI;
-  const keyed = pitch + "|" + roll;
+  const keyed = Math.round(pitch * 1e4) + "|" + Math.round(roll * 1e4);
   let extent = mobiusExtentCache.get(keyed);
   if (extent) return extent;
   const sin = Math.sin(pitch), cos = Math.cos(pitch), point = [0, 0, 0];
@@ -557,11 +563,18 @@ function mobiusProjectCell(cell, entry, scale) {
   entry.cell = cell;
   entry.x = c.x + c.dx * y; entry.y = c.y + c.dy * y; entry.depth = c.z + c.dz * y;
   const points = entry.points;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
   for (let i = 0; i < 6; i++) {
     const col = mobiusColumns[mid + MOBIUS_CORNER_COL[i]], row = y + S * MOBIUS_CORNER_ROW[i];
-    points[2 * i] = col.x + col.dx * row;
-    points[2 * i + 1] = col.y + col.dy * row;
+    const px = col.x + col.dx * row, py = col.y + col.dy * row;
+    points[2 * i] = px;
+    points[2 * i + 1] = py;
+    if (px < minX) minX = px;
+    if (px > maxX) maxX = px;
+    if (py < minY) minY = py;
+    if (py > maxY) maxY = py;
   }
+  entry.minX = minX; entry.maxX = maxX; entry.minY = minY; entry.maxY = maxY;
   const left = mobiusColumns[mid - 1], right = mobiusColumns[mid + 1];
   const tx = right.x - left.x + (right.dx - left.dx) * y;
   const ty = right.y - left.y + (right.dy - left.dy) * y;
@@ -651,17 +664,28 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const visible = typeof tileSight === "function"
     ? tileSight().turnVisible
     : new Set((state.turn_visible || state.visible || []).map(key));
-  const units = new Map(), cities = new Map();
-  if (mapLens !== "empire") for (const unit of state.units || []) {
-    const k = key(unit.pos);
-    if (!units.has(k)) units.set(k, []);
-    units.get(k).push(unit);
+  if (mobiusStateCache.state !== state) {
+    const cachedUnits = new Map(), cachedCities = new Map();
+    for (const unit of state.units || []) {
+      const k = key(unit.pos);
+      let list = cachedUnits.get(k);
+      if (!list) { list = []; cachedUnits.set(k, list); }
+      list.push(unit);
+    }
+    for (const city of state.cities || []) cachedCities.set(key(city.pos), city);
+    mobiusStateCache = {
+      state,
+      units: cachedUnits,
+      cities: cachedCities,
+      camps: new Set((state.camps || []).map(key)),
+    };
   }
-  for (const city of state.cities || []) cities.set(key(city.pos), city);
+  const units = mapLens === "empire" ? MOBIUS_EMPTY_MAP : mobiusStateCache.units;
+  const cities = mobiusStateCache.cities;
   const cells = mobiusStripCells(state.map.tiles), count = cells.length;
   const drawn = mobiusStripPools[into] || [];
   while (drawn.length < count)
-    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, facing:0});
+    drawn.push({cell:null, points:new Float64Array(12), x:0, y:0, depth:0, facing:0, minX:0, maxX:0, minY:0, maxY:0});
   if (drawn.length > count) drawn.length = count;
   mobiusProjectColumns(frame, phase);
   for (let idx = 0; idx < count; idx++) mobiusProjectCell(cells[idx], drawn[idx], frame.scale);
@@ -676,7 +700,7 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   const worked = main && SHOW_YIELDS ? planetWorkedTileSet(state.cities) : null;
   const labels = [];
   const detail = main && size >= 12 && !lens ? {
-    cities, camps:new Set(state.camps.map(key)), buildings:districtBuildingsByTile(),
+    cities, camps: mobiusStateCache.camps, buildings:districtBuildingsByTile(),
   } : null;
   context.save();
   context.lineJoin = "round";
@@ -735,7 +759,7 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
       const fill = cityBannerColor(city.owner), ink = minor ? pcol2(city.owner) : "#f8edca";
       if (!drawPlanetMiniCityStamp(context, x, y, r, fill, ink, minor, city.is_capital))
         drawCityIcon(context, x, y, r, fill, ink, minor, city.is_capital);
-      if (main && radius >= 22 && entry.depth < 0) labels.push({city, x, y, radius});
+      if (main && radius >= 22 && entry.depth < 0) labels.push({city, x, y, radius, depth: entry.depth});
     }
     if (stack && seen && (!city || (main && radius >= 12))) {
       if (main && radius >= 5) {
@@ -768,19 +792,24 @@ function mobiusStripPaint(context, width, height, into, zoom = 1,
   }
   context.restore();
   mobiusStripHits[into] = {drawn, width, height};
-  for (const {city, x, y, radius} of labels) {
-    const pos = mobiusStripHit(into, x, y);
+  for (const {city, x, y, radius, depth} of labels) {
+    const pos = mobiusStripHit(into, x, y, depth + 1e-6);
     if (pos && key(pos) === key(city.pos)) drawCityNameplate(city, x, y, radius + 11);
   }
   return frame;
 }
 // The tile of the strip under a point of the canvas it was last painted on,
-// nearest the viewer first.
-function mobiusStripHit(into, sx, sy) {
+// nearest the viewer first. `maxDepth` stops scanning once tiles lie behind
+// the queried surface (drawn is sorted back-to-front by descending depth).
+function mobiusStripHit(into, sx, sy, maxDepth = Infinity) {
   const hits = mobiusStripHits[into];
   if (!hits) return null;
-  for (let index = hits.drawn.length - 1; index >= 0; index--) {
-    const points = hits.drawn[index].points;
+  const drawn = hits.drawn;
+  for (let index = drawn.length - 1; index >= 0; index--) {
+    const entry = drawn[index];
+    if (entry.depth > maxDepth) break;
+    if (sx < entry.minX || sx > entry.maxX || sy < entry.minY || sy > entry.maxY) continue;
+    const points = entry.points;
     let inside = false;
     for (let i = 0, j = 5; i < 6; j = i++) {
       const xi = points[i * 2], yi = points[i * 2 + 1];
@@ -788,7 +817,7 @@ function mobiusStripHit(into, sx, sy) {
       if ((yi > sy) !== (yj > sy) && sx < (xj - xi) * (sy - yi) / (yj - yi) + xi)
         inside = !inside;
     }
-    if (inside) return hits.drawn[index].cell.tile.pos;
+    if (inside) return entry.cell.tile.pos;
   }
   return null;
 }

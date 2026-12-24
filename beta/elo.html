@@ -820,10 +820,10 @@
       // hardest of theirs. The gap between their lines does not say: a level
       // is placed by its games at our agents' self-play ratings of the day,
       // and on 2026-12-23 HolyRoller stood "at least 45 above" Deity by it,
-      // or 23 below with the same games read at that day's ratings. The agent
-      // is rated in Civilization VI too, from its own games against the
-      // levels (`firaxis.agents`), and that is the figure that answers: its
-      // margin holds the levels' already, and a gap inside it settles nothing.
+      // or 23 below with the same games read at that day's ratings. The table
+      // above rates both in Civilization VI itself, and its record says how
+      // well the distance between them is known (`hardest`): far better than
+      // either's from Lv 4 Prince, and a gap inside it settles nothing.
       const newest = (line) => line.points[line.points.length - 1];
       const ours = lines.filter((l) => l.agent).sort((a, b) => newest(b).elo - newest(a).elo)[0];
       const theirs = lines.filter((l) => !l.agent).sort((a, b) => Number(b.key.slice(2)) - Number(a.key.slice(2)))[0];
@@ -831,12 +831,16 @@
       say.textContent = "";
       say.hidden = !ours || !theirs || !!newest(theirs).bound;
       if (!say.hidden) {
-        const met = ((firaxis && firaxis.agents) || []).find((a) => a.id === ours.key), real = met && met.now && !met.now.bound ? met.now : null;
+        const table = data.scoreboard || {}, column = side === "on" ? "continents6" : "continents6_no_diplo";
+        const row = (kind, is) => ((table.rows || []).find((r) => r.kind === kind && !(kind === "agent" && r.cheat) && is(r)) || { elo: {} }).elo[column];
+        const hardest = ((table.columns || []).find((c) => c.key === column) || {}).hardest;
+        const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
+        const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
         const who = ours.name + ", our best by self-play, ";
-        if (real) {
-          const gap = Math.round(real.elo) - Math.round(newest(theirs).elo), margin = Math.round(Number(real.margin) || 0);
+        if (known && real && deity && !real.bound && !deity.bound) {
+          const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
           say.append(el("b", "", who + "is " + (gap ? count(Math.abs(gap)) + (gap > 0 ? " above " : " below ") : "level with ") + theirs.short + " in Civilization VI itself."),
-            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " Its margin there is \u00b1" + count(margin) + ", so either could be the stronger.");
+            Math.abs(gap) > margin ? " That is clear of its \u00b1" + count(margin) + " margin." : " The gap is known to \u00b1" + count(margin) + ", so either could be the stronger.");
         } else {
           say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
         }
@@ -913,10 +917,26 @@
         line.legend.addEventListener("click", togglePin);
         line.legend.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); togglePin(); } });
       }
+      const bandSpan = (p) => {
+        const mar = Number(p.margin) || 0;
+        // One-sided floor/ceiling ratings ("at least"/"at most") only span
+        // into their open direction rather than shading impossible territory.
+        const up = p.bound === "upper" ? 0 : mar;
+        const dn = p.bound === "lower" ? 0 : mar;
+        return [p.elo - dn, p.elo + up];
+      };
       const draw = () => {
         plot.textContent = "";
-        const loVal = Math.min(...all.map((p) => p.elo - (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
-        const hiVal = Math.max(...all.map((p) => p.elo + (showBands ? Math.min(Number(p.margin) || 0, 260) : 0)));
+        const loVal = Math.min(...all.map((p) => {
+          if (!showBands) return p.elo;
+          const [bLo] = bandSpan(p);
+          return Math.max(p.elo - 360, bLo);
+        }));
+        const hiVal = Math.max(...all.map((p) => {
+          if (!showBands) return p.elo;
+          const [, bHi] = bandSpan(p);
+          return Math.min(p.elo + 360, bHi);
+        }));
         const lo = Math.floor((loVal - 40) / 100) * 100;
         const hi = Math.ceil((hiVal + 40) / 100) * 100;
         const width = Math.max(240, plot.clientWidth);
@@ -976,20 +996,20 @@
           if (showBands && line.points.some((p) => Number(p.margin) > 0)) {
             const topPts = [], botPts = [];
             line.points.forEach((p, i) => {
-              const mar = Number(p.margin) || 0;
-              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(p.elo + mar))), yLo = Math.max(m.top, Math.min(m.top + h, y(p.elo - mar)));
+              const [bLo, bHi] = bandSpan(p);
+              const px = x(p.t), yHi = Math.max(m.top, Math.min(m.top + h, y(bHi))), yLo = Math.max(m.top, Math.min(m.top + h, y(bLo)));
               if (line.step && i > 0) {
-                const prev = line.points[i - 1], pmar = Number(prev.margin) || 0;
-                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo + pmar))).toFixed(1));
-                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(prev.elo - pmar))).toFixed(1));
+                const [pLo, pHi] = bandSpan(line.points[i - 1]);
+                topPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pHi))).toFixed(1));
+                botPts.push(px.toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(pLo))).toFixed(1));
               }
               topPts.push(px.toFixed(1) + "," + yHi.toFixed(1));
               botPts.push(px.toFixed(1) + "," + yLo.toFixed(1));
             });
             if (line.step) {
-              const lastP = line.points[line.points.length - 1], lmar = Number(lastP.margin) || 0;
-              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo + lmar))).toFixed(1));
-              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lastP.elo - lmar))).toFixed(1));
+              const [lLo, lHi] = bandSpan(line.points[line.points.length - 1]);
+              topPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lHi))).toFixed(1));
+              botPts.push(x(t1).toFixed(1) + "," + Math.max(m.top, Math.min(m.top + h, y(lLo))).toFixed(1));
             }
             if (topPts.length > 1) {
               const band = svg("path", { class: "elo-band", d: "M" + topPts.join("L") + "L" + botPts.reverse().join("L") + "Z", fill: line.colour });

@@ -310,10 +310,60 @@ class TheChartFollowsALeanPageOnceASecond(unittest.TestCase):
         for why in ('""', '"full"', "undefined"):
             self.assertIn(self.painted(why, "false"), range(85, 101))
 
+    def test_the_worlds_own_turn_is_no_hand_on_the_camera(self):
+        """The page's own frame clock, for ten seconds of a world that turns by itself, then of
+        a flight, a throw and a spring back. The clock called every one of them a hand until 2026-12-23, so
+        the chart followed a turning world some twenty times a second, lean or not."""
+        source = text(ASSETS / "app.js")
+        constants = source[source.index("const MINI_TURNING_PAINT_MS = 100;"):
+                           source.index("function miniTurningPaintInterval()")]
+        def drawn(why: str) -> dict:
+            return node(
+                f"const window = {{CIVVIS_LEAN_FX: {why}}};\n" + """
+let clock = 1000, paints = 0, lastMiniDraw = 0, lastIdleDraw = 0, worldTurnsAlone = false, cameraMotionLast = 0;
+let cameraZoom = null, cameraFlight = null, touchGesture = null, dragState = null, dragOwesPaint = false;
+let gpuNeedsSettledPaint = false, cameraHandAt = -Infinity, turning = true, springs = false;
+const HAND_ON_CAMERA_MS = 150, state = {}, cam = {x: 0, y: 0}, performance = {now: () => 0};
+const still = () => ({vx: 0, vy: 0, vrot: 0, vtilt: 0, spin: null, skyPan: null, skyTurn: null});
+let cameraInertia = still();
+const stoppedCameraInertia = still, settleCameraBounce = () => springs, advanceWorldSpin = () => turning;
+const worldSpinStep = ms => ms, mobiusPanCut = () => {}, mapVeilPanBounds = () => null, clampCameraY = y => y;
+const requestAnimationFrame = () => {}, recordPerformanceFrame = () => {}, advanceCameraFollow = () => false;
+const spinRunning = () => turning, planetGpuCanAnimate = () => true, animationPaintInterval = () => 0;
+const planetEmpireLabelsSettling = () => false, planetSkyAnimating = () => false, flatSkyAnimating = () => false;
+const draw = () => {}, noteDrawCost = () => {}, drawPlanetGpuAnimationFrame = () => {};
+const anim = {moves: new Map(), slotMoves: new Map(), floats: [], sparks: [], deaths: [], blasts: []};
+function drawMini() { paints++; }
+""" + function("app.js", "leanEffects") + constants
+                + function("app.js", "miniTurningPaintInterval") + function("app.js", "paintMiniWithCamera")
+                + function("app.js", "advanceUserCameraMotion")
+                + source[source.index("function animTick(now) {"):source.index("\nrequestAnimationFrame(animTick);")] + """
+const tenSeconds = each => {
+  const from = paints;
+  for (let frame = 0; frame < 600; frame++) { each?.(); animTick(clock += 1000 / 60); }
+  return paints - from;
+};
+const alone = tenSeconds();
+// A flight that sets off from a world turning by itself.
+cameraFlight = {x: 1e9, y: 0, scale: 1}; const flown = tenSeconds(); cameraFlight = null;
+const thrown = tenSeconds(() => { cameraInertia.vx = 1; });
+cameraInertia = still(); springs = true; const sprung = tenSeconds(); springs = false;
+console.log(JSON.stringify({alone, thrown, sprung, flown, again: tenSeconds()}));
+""")
+        for why, turns in (('"measured"', range(9, 12)), ('""', range(80, 101))):
+            seen = drawn(why)
+            for moved in ("alone", "again"):
+                self.assertIn(seen[moved], turns, (why, seen))
+            for moved in ("thrown", "sprung", "flown"):
+                self.assertIn(seen[moved], range(195, 302), (why, seen))
+
 
 FLAG_STAND_INS = """
 const window = {CIVVIS_LEAN_FX: __WHY__};
 let DPR = 1.25, CIV6_FLAG_PLATE_REACH = 0.8, sel = null;
+// The page's clock, and how much of it a flag's picture takes to paint.
+let clock = 1000, paintTime = 0;
+const performance = {now: () => clock};
 const canvases = [], painted = [];
 const context = (label) => ({label, globalAlpha: 1, stamped: [], did: [], transform: null,
   save() { this.did.push("save"); }, restore() { this.did.push("restore"); },
@@ -324,7 +374,9 @@ const context = (label) => ({label, globalAlpha: 1, stamped: [], did: [], transf
 const map = context("map");
 let cx = map;
 const document = {createElement: () => {
-  const canvas = {width: 0, height: 0, context: context("sheet"), getContext() { return this.context; }};
+  // "making": a canvas the page asked to have painted by the processor.
+  const canvas = {width: 0, height: 0, context: context("sheet"),
+                  getContext(kind, asked) { if (asked?.willReadFrequently) this.context.label = "making"; return this.context; }};
   canvases.push(canvas);
   return canvas;
 }};
@@ -332,6 +384,7 @@ const document = {createElement: () => {
 let drawPlanetUnitFlag = function (unit, x, y, r, outline) {
   painted.push([cx.label, unit.type, x, y, Math.round(r * 1e4) / 1e4, outline, sel?.id === unit.id,
                 cx.transform ? cx.transform.slice() : null]);
+  if (cx !== map) clock += paintTime;
   return "style of " + unit.type;
 };
 const civ6UnitFlagStyle = (unit) => "style of " + unit.type;
@@ -384,10 +437,11 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
             line, scale = 1.2 * math.sqrt(step), 1.25 * fine
             half = math.ceil((made / 0.8 + line + 1) * scale)
             label, kind, x, y, radius, width, selected, matrix = said["painted"][0]
-            self.assertEqual([len(said["painted"]), label, kind, x, y, radius, selected], [1, "sheet", "warrior", 0, 0, round(made, 4), False])
+            self.assertEqual([len(said["painted"]), label, kind, x, y, radius, selected], [1, "making", "warrior", 0, 0, round(made, 4), False])
             self.assertAlmostEqual(width, line)
             self.assertEqual(matrix, [scale, 0, 0, scale, half, half])
-            self.assertEqual(said["canvases"], [[512, 512]])
+            # The sheet, whole from the start, and the canvas its pictures are painted on.
+            self.assertEqual(said["canvases"], [[2048, 2048], [128, 128]])
             # And each stamp is the flag at its own radius and place, as a lean page's is.
             for row, (px, py, r) in zip(said["stamped"], [(100, 50, 8), (300, 70, 7.9)], strict=True):
                 reach = half / scale * r / made
@@ -395,6 +449,28 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
                 for got, wanted in zip(row[5:], [px - reach, py - reach, reach * 2, reach * 2], strict=True):
                     self.assertAlmostEqual(got, wanted, places=2)
             self.assertEqual([said["styles"], said["back"]], [["style of warrior", "style of warrior"], True])
+
+    def test_a_new_picture_brings_its_pixels_when_the_overlay_stamps_from_the_sheet(self):
+        steps = ("const read = []; const planetGpuOverlayState = {active: ACTIVE};"
+                 "const make = document.createElement; document.createElement = () => { const c = make(), g = c.context;"
+                 " g.getImageData = (x, y, w, h) => { read.push([g.label, x, y, w, h]); return {width: w, height: h}; }; return c; };"
+                 "drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2); drawPlanetUnitFlag(scout, 100, 50, 8, 1.2); drawPlanetUnitFlag(warrior, 101, 50, 8, 1.2);"
+                 "const sheet = unitFlagSheet, side = sheet.dirty[0].w;"
+                 "const first = {read: read.slice(), side, serial: sheet.serial, dirty: sheet.dirty.map(d => ({...d, pixels: d.pixels && d.pixels.width}))};"
+                 "for (let i = 0; i < 40; i++) { clock += 100; drawPlanetUnitFlag({...warrior, type: 'kind ' + i}, 0, 0, 8, 1.2); }"
+                 "console.log(JSON.stringify({...first, later: [sheet.serial, sheet.dirty.length, read.length], most: PICTURE_SHEET_DIRTY}));")
+        for why in ('""', '"memory"'):
+            said = self.flags(steps.replace("ACTIVE", "true"), why)
+            side = said["side"]
+            # Read off the canvas the processor painted, which is in memory, and never off the sheet.
+            self.assertEqual(said["read"], [["making", 0, 0, side, side]] * 2)
+            self.assertEqual(said["dirty"], [{"x": x, "y": 0, "w": side, "h": side, "pixels": side} for x in (0, side)])
+            self.assertEqual(said["serial"], 2)
+            # Past what the overlay takes one by one nothing more is read: the sheet goes whole.
+            self.assertEqual(said["later"], [42, said["most"] + 1, said["most"] + 1])
+            # With no overlay to stamp from the sheet, nothing is read at all.
+            said = self.flags(steps.replace("ACTIVE", "false"), why)
+            self.assertEqual([said["read"], [d["pixels"] for d in said["dirty"]], said["later"][2]], [[], [None, None], 0])
 
     def test_a_flag_seen_close_on_a_page_that_is_not_lean_is_painted(self):
         said = self.flags(
@@ -424,7 +500,7 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
             "console.log(JSON.stringify({full, lean, places: unitFlagSheet.places.size, sizes: painted.map(p => [p[0], p[5], p[7][0]])}));", '""')
         self.assertGreater(said["full"], said["lean"])
         self.assertEqual(said["places"], 2)
-        self.assertEqual(said["sizes"][1], ["sheet", 1.2, 1.25])     # as a page that opened lean has them
+        self.assertEqual(said["sizes"][1], ["making", 1.2, 1.25])    # as a page that opened lean has them
         self.assertEqual(len(said["sizes"]), 2)
         # Under a pixel both ladders stand on their first rung, and only the fineness tells the two pictures apart.
         said = self.flags(
@@ -450,16 +526,18 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
             "const styles = [drawPlanetUnitFlag(warrior, 100, 50, 8, 1.2), drawPlanetUnitFlag(warrior, 300, 70, 7.6, 1.2)];"
             "const made = unitFlagPictureRadius(8, DPR), sheet = canvases[0];"
             "console.log(JSON.stringify({styles, painted, made, canvases: canvases.map(c => [c.width, c.height]),"
-            " did: sheet.context.did, stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...rounded(where)]),"
+            " did: canvases[1].context.did, laid: sheet.context.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...where]), stamped: map.stamped.map(([canvas, ...where]) => [canvases.indexOf(canvas), ...rounded(where)]),"
             " back: cx === map, places: unitFlagSheet.places.size}));")
         made, half = said["made"], self.half(said["made"])
         self.assertEqual(said["styles"], ["style of warrior", "style of warrior"])
-        # One sheet, and the flag painted on it once: at its place's centre, at the picture's radius, in device pixels.
-        # Normal-sized flags start on a 512x512 sheet (16x smaller backing than 2048x2048) and grow only if needed.
-        self.assertEqual(said["canvases"], [[512, 512]])
-        self.assertEqual(said["painted"], [["sheet", "warrior", 0, 0, round(made, 4), 1.2, False, [1.25, 0, 0, 1.25, half, half]]])
-        # Nothing of it can land on a neighbour's place.
+        # One sheet, and the flag painted once, on a canvas the processor paints: a graphics processor loses an outline
+        # now and then when many are painted on the sheet itself (2026-12-23). At its box's centre, at the picture's
+        # radius, in device pixels. Normal-sized flags start on a 512x512 sheet and it grows only if needed.
+        self.assertEqual(said["canvases"], [[512, 512], [128, 128]])
+        self.assertEqual(said["painted"], [["making", "warrior", 0, 0, round(made, 4), 1.2, False, [1.25, 0, 0, 1.25, half, half]]])
+        # Nothing of it can land on a neighbour's place, and it is laid on its own as it was painted, pixel for pixel.
         self.assertEqual(said["did"], ["save", ["rect", 0, 0, half * 2, half * 2], "clip", "restore"])
+        self.assertEqual(said["laid"], [[1, 0, 0, half * 2, half * 2, 0, 0, half * 2, half * 2]])
         first, second = (half / 1.25) * 8 / made, (half / 1.25) * 7.6 / made
         self.assertEqual(said["stamped"], [
             [0, 0, 0, half * 2, half * 2, round(100 - first, 3), round(50 - first, 3), round(first * 2, 3), round(first * 2, 3)],
@@ -494,10 +572,14 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
             "CIV6_FLAG_PLATE_REACH = 0.7; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); CIV6_FLAG_PLATE_REACH = 0.8;"
             "for (const piece of ['shape', 'plate', 'icon']) { art[piece] = false; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); seen.push(count()); art[piece] = true; }"
             "drawPlanetUnitFlag(warrior, 5, 5, 8, 1.2); seen.push(count());"     # and the first again: nothing new
-            "console.log(JSON.stringify({seen, selected: painted.filter(p => p[6]).length, canvases: canvases.length}));")
+            "const laid = canvases[0].context.stamped.map(what => what.slice(5)), places = [...unitFlagSheet.places.values()].map(p => [p.x, p.y, p.side, p.side]);"
+            "console.log(JSON.stringify({seen, selected: painted.filter(p => p[6]).length, canvases: canvases.length, laid, places,"
+            " cleared: canvases[1].context.did.filter(d => d[0] === 'clear').length}));")
         self.assertEqual(said["seen"], [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 11])
+        self.assertEqual(said["laid"], said["places"])      # each in its own place
+        self.assertEqual(said["cleared"], 10)   # and nothing of the one before it is still on the canvas it is painted on
         self.assertEqual(said["selected"], 1)   # the selected flag was painted while it was the selection
-        self.assertEqual(said["canvases"], 1)   # and all of them are on the one sheet
+        self.assertEqual(said["canvases"], 2)   # and all of them are on the one sheet, from the one canvas they are painted on
 
     def test_a_turning_frame_joins_no_key_for_a_flag_it_already_keyed(self):
         said = self.flags(
@@ -543,7 +625,30 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
         self.assertEqual(said["side"], 834)
         self.assertEqual(said["out"], [[1, 0], [2, 0], [3, 0], [4, 0], [1, 1], [2, 1]])
         self.assertEqual(said["cleared"], [["clear", 0, 0, 2048, 2048]])
-        self.assertEqual([said["stamped"], said["canvases"]], [6, 1])  # every flag was still drawn, from the same sheet
+        self.assertEqual([said["stamped"], said["canvases"]], [6, 2])  # every flag was still drawn, from the same sheet
+
+    def test_a_full_sheet_the_overlay_is_to_stamp_from_is_wiped_with_the_next_frame(self):
+        # Four of these fill the sheet, and the overlay stamps them when the frame's ink is done: wiped before that,
+        # they would show what took their places.
+        said = self.flags(
+            "let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === unitFlagSheet; }"
+            "const flag = owner => { const n = painted.length, unit = {id: 9, type: 'warrior', owner}; drawPlanetUnitFlag(unit, 0, 0, 250, 1.2);"
+            " return [painted[n]?.[0] ?? 'stamped', unitFlagSheet.places.size, unitFlagSheet.wiped]; };"
+            "const first = []; for (let owner = 0; owner < 6; owner++) { first.push(flag(owner)); held = true; }"
+            "held = false; const second = []; for (const owner of [0, 4, 5]) { second.push(flag(owner)); held = true; }"
+            "console.log(JSON.stringify({first, second, full: unitFlagSheet.full}));")
+        self.assertEqual(said["first"], [["making", 1, 0], ["making", 2, 0], ["making", 3, 0], ["making", 4, 0], ["map", 4, 0], ["map", 4, 0]])
+        self.assertEqual(said["second"], [["making", 1, 1], ["making", 2, 1], ["making", 3, 1]])   # wiped once, before any
+        self.assertFalse(said["full"])
+
+    def test_a_small_sheet_the_overlay_is_to_stamp_from_grows_with_the_next_frame(self):
+        said = self.flags(
+            "let held = false; function planetGpuOverlayHolds(sheet) { return held && sheet === unitFlagSheet; }"
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); held = true; drawPlanetUnitFlag(theirs, 0, 0, 180, 1.2);"
+            "const then = [canvases[0].width, unitFlagSheet.wiped]; held = false; drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2);"
+            "console.log(JSON.stringify({then, now: [canvases[0].width, unitFlagSheet.wiped], painted: painted.map(p => p[0])}));")
+        self.assertEqual([said["then"], said["now"]], [[512, 0], [1024, 1]])
+        self.assertEqual(said["painted"], ["making", "map", "making"])
 
     def test_sheet_starts_small_and_grows_on_demand_up_to_cap(self):
         said = self.flags(
@@ -554,8 +659,59 @@ class AFlagIsStampedFromOneSheetOnALeanPage(unittest.TestCase):
             "drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2);"
             "console.log(JSON.stringify({initial, grown, stamped: map.stamped.length, places: unitFlagSheet.places.size}));")
         self.assertEqual(said["initial"], [512, 512, 0])
-        self.assertEqual(said["grown"], [1024, 1024, 1, 1])
+        self.assertEqual(said["grown"], [1024, 1024, 1, 3])   # and a larger canvas to paint so large a flag on
         self.assertEqual([said["stamped"], said["places"]], [3, 2])
+
+    def test_pictures_are_made_as_the_time_allows_and_the_rest_are_painted(self):
+        # A millisecond a flag: three milliseconds' worth at a go, a fifth of it back meanwhile, and then a fifth of the
+        # time that passes.
+        said = self.flags(
+            "paintTime = 1;"
+            "const units = Array.from({length: 8}, (_, i) => ({id: 10 + i, type: 'kind ' + i, owner: 0})), frames = [];"
+            "for (let frame = 0; frame < 7; frame++) {"
+            " const before = painted.length, stamps = map.stamped.length;"
+            " for (const unit of units) drawPlanetUnitFlag(unit, 0, 0, 8, 1.2);"
+            " const now = painted.slice(before);"
+            " frames.push([now.filter(p => p[0] === 'making').length, now.filter(p => p[0] === 'map').length, map.stamped.length - stamps]);"
+            " clock += 4; }"
+            "console.log(JSON.stringify({frames, places: unitFlagSheet.places.size}));")
+        # Every flag is on the page in every frame, once: painted, or stamped.
+        self.assertEqual(said["frames"], [[4, 4, 4], [1, 3, 5], [1, 2, 6], [1, 1, 7], [1, 0, 8], [0, 0, 8], [0, 0, 8]])
+        self.assertEqual(said["places"], 8)
+
+    def test_until_its_picture_is_made_a_flag_is_stamped_from_its_last_one(self):
+        said = self.flags(
+            "const at = (r, unit = warrior) => { const p = painted.length, n = map.stamped.length; drawPlanetUnitFlag(unit, 100, 50, r, 1.2);"
+            " const now = painted.slice(p).map(row => row[0]), stamp = map.stamped[n];"
+            " return {now, side: stamp ? Math.round(stamp[7] * 1e3) / 1e3 : null, middle: stamp ? rounded([stamp[5] + stamp[7] / 2, stamp[6] + stamp[8] / 2]) : null, from: stamp ? stamp[3] : null}; };"
+            "const small = at(8);"
+            "unitFlagMaking.spent = 1e6;"                                  # no time for another
+            "const larger = at(9), again = at(9), next = at(10), smaller = at(7), far = at(14);"
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2); at(9); unitFlagMaking.spent = 0; const soon = at(9); unitFlagMaking.spent = 1e6;"
+            "const others = at(12, {id: 1, type: 'warrior', owner: 0});"    # another unit: nothing of its own to stamp
+            "sel = {id: 1}; const chosen = at(8); sel = null;"             # the same unit in another ink is another flag
+            "drawPlanetUnitFlag(warrior, 0, 0, 8, 1.2);"
+            "at(10); wipeUnitFlagSheet(); const wiped = at(10);"           # what it had is gone from the sheet
+            "unitFlagMaking.spent = 0; const made = at(9), kept = at(9);"
+            "console.log(JSON.stringify({small, larger, again, next, smaller, far, soon, others, chosen, wiped, made, kept}));", '""')
+        self.assertEqual(said["small"]["now"], ["making"])
+        for name, r in (("larger", 9), ("again", 9), ("next", 10), ("smaller", 7)):
+            self.assertEqual([said[name]["now"], said[name]["from"], said[name]["middle"]], [[], said["small"]["from"], [100, 50]], name)
+            # At its own size, not its picture's.
+            self.assertAlmostEqual(said[name]["side"], said["small"]["side"] * r / 8, places=2)
+        self.assertEqual(said["soon"]["now"], ["making"])   # it was only standing in
+        for name in ("far", "others", "chosen", "wiped"):
+            self.assertEqual([said[name]["now"], said[name]["from"]], [["map"], None], name)
+        self.assertEqual([said["made"]["now"], said["kept"]["now"]], [["making"], []])
+        self.assertGreater(said["made"]["from"], said["small"]["from"])
+        self.assertEqual(said["kept"], {**said["made"], "now": []})
+
+    def test_where_the_processor_stamps_each_flag_is_painted_on_its_own_canvas_at_once(self):
+        said = self.flags(
+            "paintTime = 5; const PLANET_GPU = {soft: true};"
+            "for (let i = 0; i < 6; i++) drawPlanetUnitFlag({id: 10 + i, type: 'kind ' + i, owner: 0}, 0, 0, 8, 1.2);"
+            "console.log(JSON.stringify({on: painted.map(p => p[0]), stamped: map.stamped.length, canvases: canvases.length}));")
+        self.assertEqual([said["on"], said["stamped"], said["canvases"]], [["sheet"] * 6, 6, 7])
 
     def test_a_flag_drawn_through_or_too_large_for_the_sheet_is_left_to_the_painters(self):
         said = self.flags("cx.globalAlpha = 0.45; drawPlanetUnitFlag(warrior, 10, 20, 8, 1.2); cx.globalAlpha = 1;"
@@ -579,6 +735,7 @@ const CIV6_FLAG_PLATE_SHAPES = new Map([["combat", {}]]);
 let CIV6_UNIT_ICON_ATLAS_READY = true;
 const CIV6_UNIT_ICON_INDEX = new Map(Array.from({length: 20}, (_, i) => ["u" + i, i]));
 let plateCalls = 0, iconCalls = 0, paintCalls = 0;
+const performance = {now: () => 1000};
 const civ6FlagPlateShape = (style) => CIV6_FLAG_PLATE_SHAPES.get(style) || null;
 const civ6UnitFlagPlate = (style, color) => { plateCalls++; return {}; };
 const civ6UnitIconSprite = (type, color) => { iconCalls++; return {}; };
@@ -668,6 +825,68 @@ console.log(JSON.stringify({after1, after2, after3, kept, newestHeld, rotRejecte
         self.assertEqual((said["kept"], said["newestHeld"]), (256, True))
         self.assertEqual((said["rotRejected"], said["alphaRejected"], said["fullRejected"]), (False, False, False))
 
+    def test_a_zoom_makes_a_few_plates_a_picture_and_stretches_the_others(self):
+        said = node("""
+const window = {CIVVIS_LEAN_FX: "memory"}, shade = c => c, stamps = [];
+let made = 0, clock = 1000, cameraZoom = null, gpuNeedsSettledPaint = false, viewChanging = false, state = {turn: 1};
+const performance = {now: () => clock}, handOnCamera = () => false;   // a picture longer than a hand is remembered
+const ink = () => new Proxy({}, {get: (o, k) => k in o ? o[k] : () => {}});
+const document = {createElement: () => { made++; clock += 3; return {getContext: ink}; }};
+const page = {globalAlpha: 1, drawImage(pic, x, y, w, h) { stamps.push([pic, w]); }};
+const setTimeout = () => {};
+""" + function("app.js", "leanEffects") + cut("app_setup.js", "const CITY_PLATE_SCALE_STEP = ", "// On an orthographic globe, a circular satellite orbit") + """
+const picture = (scale, towns, pop = 5) => {
+  cityTextSprites.spent = 0; made = 0; stamps.length = 0; gpuNeedsSettledPaint = false; const drawn = [];
+  for (let i = 0; i < towns; i++) {
+    const began = clock;
+    drawn.push(stampCityNameplateShell(page, 10, 20, 80, 21, 19, false, "#d44", "#fff", "#ff0", pop, "TOWN" + i, "800 12px Georgia, serif", {a: scale, b: 0, c: 0, d: scale}));
+    cityPlateDrawn(began);
+  }
+  return {made, stamped: stamps.length, missing: drawn.filter(d => d === null).length, again: gpuNeedsSettledPaint, wide: [...new Set(stamps.map(s => Math.round(s[1])))]};
+};
+const first = picture(1, 12), again = picture(1, 12);
+cameraZoom = {}; const zoom = picture(1.6, 12), next = picture(1.6, 12), fresh = picture(1.6, 20);
+cameraZoom = null; const rest = picture(1.6, 20), still = picture(1.6, 20);
+// A plate that is only stamped again takes nothing from what a picture may make.
+cityTextSprites.spent = 0; cityPlateDrawn(clock - 1); const stamped = cityTextSprites.spent; cityPlateDrawn(clock - 9);
+console.log(JSON.stringify({first, again, zoom, next, fresh, rest, still, stamped, slow: cityTextSprites.spent}));
+""")
+        self.assertEqual((said["first"]["made"], said["first"]["stamped"], said["again"]["made"]), (12, 12, 0))
+        # Three are made, the others are there at the size asked, from the picture they had.
+        self.assertEqual((said["zoom"]["made"], said["zoom"]["stamped"], said["zoom"]["again"]), (3, 12, True))
+        self.assertLessEqual(max(said["zoom"]["wide"]) - min(said["zoom"]["wide"]), 1)
+        self.assertEqual((said["next"]["made"], said["next"]["stamped"]), (3, 12))
+        # A town that has had none waits for its turn, and is not drawn some other way meanwhile.
+        self.assertEqual((said["fresh"]["made"], said["fresh"]["missing"]), (3, 8))
+        self.assertEqual((said["rest"]["missing"], said["rest"]["stamped"], said["rest"]["again"]), (0, 20, False))
+        self.assertEqual(said["still"]["made"], 0)
+        self.assertEqual((said["stamped"], said["slow"]), (0, 9))
+        plate = function("app.js", "drawCityNameplate")
+        self.assertIn("if (shell === null) { cx.restore(); return; }", plate)
+        self.assertIn('  cx.restore();\n  if (typeof cityPlateDrawn === "function") cityPlateDrawn(began);', plate)
+
+    def test_the_signs_on_a_plate_are_looked_for_one_idle_moment_at_a_time(self):
+        signs = cut("app_setup.js", "const CITY_SIGN_FONT = ", "// ── a nameplate's glow")
+        said = node("""
+const idle = [], waits = [], looked = [];
+const setTimeout = (run, ms) => waits.push([run, ms]), requestIdleCallback = run => idle.push(run);
+const document = {createElement: () => ({getContext: () => ({measureText(sign) { looked.push([this.font, sign]); }})})};
+""" + signs + """
+const atOnce = idle.length + looked.length; waits[0][0](); const steps = [];
+while (idle.length) { idle.shift()(); steps.push(looked.length); }
+console.log(JSON.stringify({atOnce, wait: waits[0][1], steps, looked}));
+""")
+        self.assertEqual((said["atOnce"], said["wait"], said["steps"]), (0, 3000, [1, 2, 3, 4]))
+        plate = function("app.js", "drawCityNameplate")
+        self.assertIn('(c.is_capital ? "★ " : "") + c.name', plate)
+        self.assertIn("`${minorPlate ? 700 : 800} ${minorPlate ? 10 : 12}px Georgia, serif`", plate)
+        self.assertIn("px ${CITY_SIGN_FONT}`", plate)
+        glyphs = function("app.js", "prodGlyph")
+        for font, sign in said["looked"]:
+            self.assertTrue(sign == "★" and font == "800 12px Georgia, serif" or sign in glyphs and font.startswith("12px 'Segoe UI Symbol'"), (font, sign))
+        # A browser without idle moments looks when it comes to it, as before.
+        self.assertEqual(node("const waits = [], setTimeout = run => waits.push(run);" + signs + "waits[0](); console.log(CITY_SIGNS.length);"), 4)
+
 
 class RenderPaintsANewWorldOnce(unittest.TestCase):
     def test_a_refit_on_render_s_way_to_its_paint_leaves_the_paint_to_render(self):
@@ -686,12 +905,12 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
         self.assertLess(owed, render.index("  updateBuildMarker(st);"))  # the refit that painted the second globe
         self.assertLess(owed, cleared)
         # Nothing may leave `render` in between, or the refits after it would never paint, but a turn drawn in
-        # two pictures, whose first is that paint. A `return` in a callback written there later is harmless:
+        # two pictures or three, whose first is that paint. A `return` in a callback written there later is harmless:
         # teach this test to tell the two apart then.
         between = render[owed:cleared]
         self.assertEqual(between.count("{ paintTurnMapFirst(st); return; }"), 1)
         self.assertIsNone(re.search(r"\breturn\b", between.replace("{ paintTurnMapFirst(st); return; }", "")))
-        self.assertIn("{\n  renderOwesMapPaint = false;\n  draw(); drawMini();\n", function("app.js", "paintTurnMapFirst"))
+        self.assertRegex(function("app.js", "paintTurnMapFirst"), r"\{\n  renderOwesMapPaint = false;\n  sidesOwed = .*\n  draw\(\);")
         # A render that threw on the way leaves nothing owed to the next one.
         opening = render[:render.index("if (!acceptingSupervisedSuccessor")]
         self.assertIn("renderOwesMapPaint = false;", opening)
@@ -746,7 +965,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
 
     def test_draw_planet_map_hooks_webgl_overlay_without_touching_draw_planet_gpu_map(self):
         planet = function("app.js", "drawPlanetMap")
-        self.assertIn("planetGpuOverlayBegin(PLANET_GPU, spectator)", planet)
+        self.assertIn("planetGpuOverlayBegin(PLANET_GPU)", planet)
         self.assertIn("planetGpuOverlayPause(true)", planet)
         self.assertIn("planetGpuOverlayQueueRim(centerX, centerY, radius)", planet)
         self.assertIn("planetGpuOverlayFlush();", planet)

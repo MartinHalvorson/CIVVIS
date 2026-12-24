@@ -361,9 +361,10 @@ pub fn map_search_buildings(session: &Session) -> Value {
     crate::obs::map_search_buildings(&session.game, session.viewing_seat())
 }
 
-/// `GET /save` — the in-memory game save envelope.
-pub fn save(session: &Session) -> Value {
-    crate::protocol::save_value(&session.game).unwrap_or(Value::Null)
+/// `GET /save` — the in-memory game save envelope, written as text at the end
+/// of `out`. False if the game could not be written.
+pub fn save(session: &Session, out: &mut Vec<u8>) -> bool {
+    crate::protocol::write_save(&session.game, out).is_ok()
 }
 
 /// `POST /pace` — apply the game-side portion of a pace update.
@@ -460,10 +461,12 @@ pub struct AutoplayOutcome {
 /// `POST /autoplay` — validate the world, seat the requested strategy, and run
 /// the human seat. `server_instance` is `None` for wasm, which has no process
 /// handoff identity; native supplies its process id for stale-page protection.
+/// `state` reads the resulting world, as it does for [`action`].
 pub fn autoplay(
     session: &mut Session,
     parsed: &Value,
     server_instance: Option<u32>,
+    state: impl FnOnce(&Session) -> Value,
 ) -> Result<AutoplayOutcome, Value> {
     if session.params.spectate {
         return Err(json!({"error": "a spectated game is already playing itself"}));
@@ -484,7 +487,7 @@ pub fn autoplay(
         .filter(|id| !id.is_empty() && id.len() <= 128);
     if let Some(request_id) = request_id {
         if let Some(played) = session.completed_autoplay(request_id) {
-            let mut out = session.state();
+            let mut out = state(session);
             out["autoplayed"] = json!(played);
             out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
             return Ok(AutoplayOutcome {
@@ -510,7 +513,7 @@ pub fn autoplay(
     if let Some(request_id) = request_id {
         session.remember_autoplay(request_id.to_string(), played);
     }
-    let mut out = session.state();
+    let mut out = state(session);
     out["autoplayed"] = json!(played);
     out["autoplay_strategy"] = json!(session.seated_strategy_name(0));
     Ok(AutoplayOutcome {
@@ -967,7 +970,17 @@ impl ActionOutcome {
 /// afterwards to where the unit actually stopped: a move can be cut short by a
 /// zone of control or an ambush, and the client draws the path it really took,
 /// not the one it asked for.
-pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
+///
+/// `state` reads the resulting world: `Session::state` for the native server.
+/// It is called once, when the action and every rival's turn it set off are
+/// over. A caller that has the tiles of an observation marked
+/// (`obs::FrameTileMarks`) must mark this one's, not whatever a rival looked
+/// at on the way.
+pub fn action(
+    session: &mut Session,
+    parsed: &Value,
+    state: impl FnOnce(&Session) -> Value,
+) -> ActionOutcome {
     let ending_turn = parsed["action"]["type"].as_str() == Some("end_turn");
     let movement_path = serde_json::from_value::<crate::game::Action>(parsed["action"].clone())
         .ok()
@@ -981,7 +994,7 @@ pub fn action(session: &mut Session, parsed: &Value) -> ActionOutcome {
             _ => None,
         });
     let err = session.act(&parsed["action"]);
-    let mut out = session.state();
+    let mut out = state(session);
     if err.is_none() {
         if let Some((unit, mut path)) = movement_path {
             if let Some(actual) = session.game.units.get(&unit).map(|unit| unit.pos) {

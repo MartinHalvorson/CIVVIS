@@ -39,6 +39,11 @@ combination played read closer (`together`).
 the rest again: the mirror's fit, the borrowed tables and the setups. It needs no game of the
 engine's own, and is how the mirror's fit follows the games of Civilization VI a machine
 records (`host_runs.py`).
+
+`--values-unseen FILE...` are games with values of a setting that is carried at any value
+and that no game of the fit has (teams of unequal size, a turn limit several times the
+speed's own). They are kept out of every fit and read by the one the gate names for them
+(`unseen_values`): the record of whether what is published there bears out.
 """
 import argparse
 import itertools
@@ -118,10 +123,11 @@ def eligible(corpus, games):
 
 
 def fit_models(corpus, games, weight, seeds=SEEDS, hidden=HIDDEN, epochs=120, log=None,
-               game_weight=None, only=None):
+               game_weight=None, only=None, whole=()):
     """The model of every regime in `only` (every eligible one by default), fitted on the rows
     of `games` (a mask over the corpus's games). `game_weight` is what each game's rows count
-    for; one is the default."""
+    for; one is the default. The readings named in `whole` are held to all of the range they
+    were seen in (`fitting.frame`)."""
     models = {}
     game_weight = np.ones(len(corpus.games)) if game_weight is None else np.asarray(game_weight)
     games = games & (game_weight > 0)
@@ -132,7 +138,8 @@ def fit_models(corpus, games, weight, seeds=SEEDS, hidden=HIDDEN, epochs=120, lo
             continue
         w = weight[regime] if isinstance(weight, dict) else weight
         model = fitting.fit_regime(x[rows], y[rows], obs[rows], w, hidden=hidden[regime],
-                                   seeds=seeds, epochs=epochs, row_weight=game_weight[game[rows]])
+                                   seeds=seeds, epochs=epochs, row_weight=game_weight[game[rows]],
+                                   whole=[corpus.names[regime].index(name) for name in whole])
         model["readings"] = [corpus.names[regime][i] for i in model["index"]]
         models[regime] = emit.tidy(model)
         if log:
@@ -161,6 +168,61 @@ def assemble(corpus, turns, regimes):
         has = np.isfinite(turns[regime])
         out[has, C.ROAD[C.REGIME_ROAD[regime]]] = turns[regime][has]
     return out
+
+
+# The turns a road may wait behind a seat's soonest (`behind`), the ones tried.
+WAITS = tuple(range(0, 45, 5))
+
+
+def behind(corpus, clocks, own, wait):
+    """`clocks` with the wait of a game that asks more than one victory of its winner. A seat
+    there finishes one road and then the next, and the fit, which reads each road on its own,
+    calls the later ones early. So of the roads the fit gives a seat a clock on (`own`), the
+    ones it has finished apart, each behind the soonest waits `wait` turns, at the fitted
+    speed, for every road ahead of it that the seat has to finish first. A seat one road short
+    of winning has none ahead: a game of one victory reads as it did."""
+    done = (corpus.done >= 0) & (corpus.done < corpus.sample["turn"][:, None])
+    short = corpus.need[corpus.sample["game"]] - done.sum(axis=1)
+    rows = np.flatnonzero(short > 1)
+    if not wait or not len(rows):
+        return clocks
+    mine = np.where(own[rows] & ~done[rows] & np.isfinite(clocks[rows]), clocks[rows], np.inf)
+    rank = np.argsort(np.argsort(mine, axis=1, kind="stable"), axis=1, kind="stable")
+    ahead = np.minimum(rank, short[rows, None] - 1)
+    out = clocks.copy()
+    out[rows] = np.where(np.isfinite(mine), mine + wait * ahead * corpus.stretch(rows)[:, None],
+                         clocks[rows])
+    return out
+
+
+def wait_behind(corpus, clocks, own, part, log):
+    """The wait of `behind`, chosen by the end of the game: of `WAITS`, the one with the
+    smallest mean miss of the soonest clock on the games that ask two victories. A game is
+    read with the wait chosen without its part of the games. Returns the record's entry and
+    the clocks with every part's wait."""
+    game_of = corpus.sample["game"]
+    two = corpus.need == 2
+    waited = {wait: behind(corpus, clocks, own, wait) for wait in WAITS}
+
+    def end(wait, games):
+        return score.measure(corpus, waited[wait], games[game_of])["phases"]["all"]["mean"]
+
+    def chosen(games):
+        return min(WAITS, key=lambda wait: (round(end(wait, games), 6), wait))
+
+    out = {"waits": list(WAITS), "games": int(two.sum()), "turns": 0, "parts": [], "end": {}}
+    shown = clocks.copy()
+    if two.any():
+        out["end"] = {str(wait): end(wait, two) for wait in WAITS}
+        out["turns"] = chosen(two)
+        for k in range(FOLDS):
+            others = two & (part != k)
+            out["parts"].append(chosen(others) if others.any() else 0)
+            rows = (part == k)[game_of]
+            shown[rows] = waited[out["parts"][-1]][rows]
+    log(f"  a road behind a seat's soonest waits {out['turns']} turns for each ahead of it "
+        f"(by part {out['parts']}; the end's mean miss by wait {({k: round(v, 1) for k, v in out['end'].items()})})")
+    return out, shown
 
 
 def clocks(corpus, models):
@@ -530,8 +592,8 @@ WHOLE_SETUPS = ("longer_turn_limit", "shorter_turn_limit", "teams")
 
 def setups_of(game):
     """Every thing of its own a game is set up with: its kind and how far it is from the
-    recorded one (a turn limit's is the limit). Empty for a game set up as the fitted ones
-    were."""
+    recorded one (a turn limit's is the limit, in the turns of the fitted speed). Empty for a
+    game set up as the fitted ones were."""
     kinds = []
     if game["size"] != 0:
         kinds.append(("map_size_smaller" if game["size"] < 0 else "map_size_larger", abs(game["size"])))
@@ -539,7 +601,7 @@ def setups_of(game):
         kinds.append(("start_era", game["era"]))
     if game["limit"] != game["pace"]:
         kinds.append(("longer_turn_limit" if game["limit"] > game["pace"] else "shorter_turn_limit",
-                      game["limit"]))
+                      round(game["limit"] * C.FITTED_TURN_LIMIT / game["pace"])))
     if game["need"] > 1:
         kinds.append(("required_victories", game["need"]))
     if game["teams"]:
@@ -681,13 +743,13 @@ def together_reach(carried, closer):
 
 
 def together(corpus, lent, carried, log):
-    """Games with several things of the player's own at once, each of them carried alone,
-    by the shipped clocks: every combination of kinds played, and how many at once the fit
-    is carried to."""
+    """Games at the stock table with several things of the player's own at once, each of
+    them carried alone, by the shipped clocks: every combination of kinds played, and how
+    many at once the fit is carried to."""
     found = [setups_of(game) for game in corpus.games]
-    kept = [len(kinds) > 1 and all(kind in BOARD_SETUPS and alone(carried, kind, value)
-                                   for kind, value in kinds)
-            for kinds in found]
+    kept = [bool(stock) and len(kinds) > 1
+            and all(kind in BOARD_SETUPS and alone(carried, kind, value) for kind, value in kinds)
+            for kinds, stock in zip(found, corpus.stock)]
     names = [" with ".join(kind for kind, _ in kinds) if at else None for kinds, at in zip(found, kept)]
     out = {"held_out": {}, "asked": {str(count): together_asked(carried, count) for count in (2, 3)}}
     closer = {}
@@ -712,6 +774,275 @@ def together(corpus, lent, carried, log):
     log(f"  things of the player's own at once: carried {out['carried']} "
         f"(played {sorted(closer)})")
     return out
+
+
+# How the fit that reads the setup is made, beyond the fit of the engine's own games: the
+# setup's readings are held to all of the range they were played over.
+SET_UP_HOW = {"whole": C.SETUP}
+
+
+def closer(held):
+    """Whether a group of games read closer by a fit's clocks than by the forecaster's: enough
+    games, no further on any measure and closer on one. The measures are the two headline
+    means and, where seats finished roads short of winning, those roads' own clocks."""
+    before, after = held["before"], held["after"]
+    pairs = [(before["winner_mean"], after["winner_mean"]),
+             (before["phases"]["all"]["mean"], after["phases"]["all"]["mean"])]
+    if "banked" in before:
+        pairs.append((before["banked"]["mean"], after["banked"]["mean"]))
+    return bool(held["games"] >= FEWEST_GAMES and all(a <= b for b, a in pairs)
+                and any(a < b for b, a in pairs))
+
+
+def both_means(measured):
+    """The two headline means together: what two readers of the same games are told apart by."""
+    return measured["winner_mean"] + measured["phases"]["all"]["mean"]
+
+
+def set_up(corpus, record, log, jobs, kept=None):
+    """The fit that reads the setup. `corpus` is the games the fit of the engine's own games
+    was made on and every game of a setup of the player's own together; every regime ends
+    with the setup's readings (`corpus.SETUP`), nought in a game set up as dealt. Every game
+    is read by a fit made without its part of the games, and a setting is carried as far as
+    its games then read closer than by the forecaster (`closer`, `reach`). Returns the
+    record's part and who reads which setting (`readers`)."""
+    weight = record["censored_weight"]
+    regimes = [regime for regime in emit.REGIMES if regime in record["models"]]
+    every = np.ones(len(corpus.games), bool)
+    part = C.fold(corpus.seed, FOLDS)
+    game_of = corpus.sample["game"]
+    # The six fits take half an hour: `kept` is a file they are left in and taken from, as
+    # long as it was made on these same games.
+    made_on = [len(corpus.games), int(corpus.seed.sum()), len(game_of)]
+    if kept and os.path.exists(kept):
+        with open(kept, "rb") as handle:
+            was_on, parts, shipped = pickle.load(handle)
+        if was_on != made_on:
+            raise SystemExit(f"{kept} holds fits of other games")
+        log(f"the fits kept in {kept}")
+    else:
+        parts, shipped = fit_parts(corpus, every, part, weight, HIDDEN, regimes, jobs, log,
+                                   how=dict(SET_UP_HOW))
+        if kept:
+            with open(kept, "wb") as handle:
+                pickle.dump((made_on, parts, shipped), handle, protocol=4)
+    turns = {regime: np.full(len(game_of), np.nan) for regime in regimes}
+    for k, trained in enumerate(parts):
+        for regime, model in trained.items():
+            sid, left = predicted(corpus, model, regime, (part == k)[game_of])
+            turns[regime][sid] = left
+    apart = assemble(corpus, turns, regimes)
+    own = np.zeros(apart.shape, bool)
+    for regime in regimes:
+        own[:, C.ROAD[C.REGIME_ROAD[regime]]] |= np.isfinite(turns[regime])
+    waiting, apart = wait_behind(corpus, apart, own, part, log)
+    lent = clocks(corpus, record["models"])
+
+    def held_out(games, name):
+        rows = games[game_of]
+        held = scored(corpus, apart, games, f"{name}, by the fit that reads the setup", log)
+        held["played"] = score.measure(corpus, lent, rows)
+        held["over_played"] = score.intervals(corpus, lent, apart, rows)
+        # The forecaster has no clock for many a reading this fit has one for: the winner's
+        # own clock again, on the readings both have one for.
+        held["same_readings"] = score.same_readings(corpus, corpus.published, apart, rows)
+        held["endings"] = {road: int((corpus.victory[games] == index).sum())
+                           for road, index in C.ROAD.items() if (corpus.victory[games] == index).any()}
+        held["closer"] = closer(held)
+        return held
+
+    found = [setups_of(game) for game in corpus.games]
+    found = [[] if any(kind == "mercy_rule" for kind, _ in kinds) else kinds for kinds in found]
+    out = {"readings": C.SETUP, "corpus": summary(corpus, every), "fewest_games": FEWEST_GAMES,
+           "games_of_own_setups": int(sum(bool(kinds) for kinds in found)),
+           "hidden": {regime: HIDDEN[regime] for regime in regimes},
+           "models": shipped, "checks": checks(corpus, shipped),
+           "wait_behind": waiting, "held_out": {}, "carried": {}}
+    # One thing of the player's own, at the stock table.
+    for kind in SETUPS:
+        reads = {}
+        for value in sorted({kinds[0][1] for kinds, stock in zip(found, corpus.stock)
+                             if stock and len(kinds) == 1 and kinds[0][0] == kind}):
+            games = np.array([stock and kinds == [(kind, value)] for kinds, stock in zip(found, corpus.stock)])
+            held = out["held_out"][f"{kind} {value}"] = held_out(games, f"{kind} {value}")
+            reads[value] = held["closer"]
+        out["carried"][kind] = reach(kind, reads)
+        log(f"  {kind}: carried {out['carried'][kind]} (played {sorted(reads)})")
+    carried = out["carried"]
+    whole = [all(alone(carried, kind, value) for kind, value in kinds) for kinds in found]
+    # Several at once, each carried alone: as many as every count up to it read closer.
+    out["together"] = {"held_out": {}, "kinds": {}, "carried": 1}
+    counts = sorted({len(kinds) for kinds, stock, each in zip(found, corpus.stock, whole)
+                     if stock and each and len(kinds) > 1})
+    unbroken = True
+    for count in counts:
+        games = np.array([stock and each and len(kinds) == count
+                          for kinds, stock, each in zip(found, corpus.stock, whole)])
+        held = out["together"]["held_out"][str(count)] = held_out(games, f"{count} things at once")
+        unbroken = unbroken and held["closer"] and count == out["together"]["carried"] + 1
+        if unbroken:
+            out["together"]["carried"] = count
+    # ... and which kinds were played together, two by two.
+    for pair in itertools.combinations(SETUPS, 2):
+        games = np.array([stock and each and len(kinds) > 1 and set(pair) <= {kind for kind, _ in kinds}
+                          for kinds, stock, each in zip(found, corpus.stock, whole)])
+        if games.any():
+            rows = games[game_of]
+            out["together"]["kinds"][" with ".join(pair)] = {
+                "games": int(games.sum()),
+                "before": brief(score.measure(corpus, corpus.published, rows)),
+                "after": brief(score.measure(corpus, apart, rows))}
+    log(f"  things of the player's own at once: carried {out['together']['carried']} (played {counts})")
+    # More at once than that, the fit may still be the closer on the roads the forecaster has
+    # a clock of its own for: a far-off clock where the forecaster shows none is what the
+    # rule holds against it. As many as every count past the carried one reads closer so.
+    priced = np.where(np.isfinite(corpus.published), apart, corpus.published)
+    more = out["together"]["where_priced"] = {"held_out": {}, "carried": out["together"]["carried"]}
+    for count in counts:
+        if count <= out["together"]["carried"]:
+            continue
+        games = np.array([stock and each and len(kinds) == count
+                          for kinds, stock, each in zip(found, corpus.stock, whole)])
+        held = scored(corpus, priced, games,
+                      f"{count} things at once, by the fit where the forecaster has a clock", log)
+        held["closer"] = closer(held)
+        more["held_out"][str(count)] = held
+        if not (held["closer"] and count == more["carried"] + 1):
+            break
+        more["carried"] = count
+    log(f"  ... and where the forecaster has a clock: carried {more['carried']}")
+    # Who reads one thing set alone: the fit of the engine's own games where it is carried
+    # (`setups`) and reads no further than this fit does, this fit wherever else it is carried.
+    lone = record["setups"]["carried"]
+    readers = {"played": [], "set_up": [], "together": out["together"]["carried"],
+               "together_where_priced": more["carried"]}
+    for kind in SETUPS:
+        values = sorted(int(name.split()[1]) for name in out["held_out"] if name.split()[0] == kind)
+        groups = [(1, values)] if kind in WHOLE_SETUPS else [(value, [value]) for value in values]
+        for listed, played in groups:
+            if not played:
+                continue
+            by_this = all(alone(carried, kind, value) for value in played)
+            by_played = all(alone(lone, kind, value) for value in played) and all(
+                not by_this or both_means(out["held_out"][f"{kind} {value}"]["played"])
+                <= both_means(out["held_out"][f"{kind} {value}"]["after"]) for value in played)
+            if by_played:
+                readers["played"].append([kind, listed])
+            if by_this:
+                readers["set_up"].append([kind, listed])
+    # At another table: the games played there with a setup of their own, each by the fit
+    # that reads it at the stock table.
+    by_played = {(kind, value) for kind, value in map(tuple, readers["played"])}
+    def listed(kind, value):
+        return (kind, 1 if kind in WHOLE_SETUPS else value)
+    elsewhere = np.array([not stock and len(kinds) == 1 and each
+                          for kinds, stock, each in zip(found, corpus.stock, whole)])
+    shown = apart.copy()
+    for index, kinds in enumerate(found):
+        if elsewhere[index] and len(kinds) == 1 and listed(*kinds[0]) in by_played:
+            shown[game_of == index] = lent[game_of == index]
+    out["other_tables"] = {"games": int(elsewhere.sum()), "closer": False}
+    if elsewhere.any():
+        held = scored(corpus, shown, elsewhere, "a setup of the player's own at another table", log)
+        held["tables"] = sorted({f"{game['players']} seats, {game['speed']}, {game['difficulty']}"
+                                 for game, at in zip(corpus.games, elsewhere) if at})
+        held["closer"] = closer(held)
+        out["other_tables"] = held
+    readers["every_table"] = bool(out["other_tables"]["closer"])
+    # Several at once at another table, each carried alone: as many as every count up to it
+    # reads closer there, on every road and then, past that, on the roads the forecaster has
+    # a clock for; never more than at the stock table, where a count is judged at one table.
+    def several(count):
+        return np.array([not stock and each and len(kinds) == count
+                         for kinds, stock, each in zip(found, corpus.stock, whole)])
+    counts = sorted({len(kinds) for kinds, stock, each in zip(found, corpus.stock, whole)
+                     if not stock and each and len(kinds) > 1})
+    there = {"held_out": {}, "carried": 1, "where_priced": {"held_out": {}, "carried": 1},
+             "tables": sorted({f"{game['players']} seats, {game['speed']}, {game['difficulty']}"
+                               for game, kinds, stock, each in zip(corpus.games, found, corpus.stock, whole)
+                               if not stock and each and len(kinds) > 1})}
+    unbroken = readers["every_table"]
+    for count in counts:
+        held = there["held_out"][str(count)] = held_out(several(count),
+                                                        f"{count} things at once at another table")
+        unbroken = (unbroken and held["closer"] and count == there["carried"] + 1
+                    and count <= readers["together"])
+        if unbroken:
+            there["carried"] = count
+    there["where_priced"]["carried"] = there["carried"]
+    for count in counts:
+        if count <= there["carried"]:
+            continue
+        held = scored(corpus, priced, several(count),
+                      f"{count} things at once at another table, by the fit where the forecaster "
+                      f"has a clock", log)
+        held["closer"] = closer(held)
+        there["where_priced"]["held_out"][str(count)] = held
+        if not (readers["every_table"] and held["closer"]
+                and count == there["where_priced"]["carried"] + 1
+                and count <= readers["together_where_priced"]):
+            break
+        there["where_priced"]["carried"] = count
+    out["other_tables"]["at_once"] = there
+    readers["together_elsewhere"] = there["carried"]
+    readers["together_elsewhere_where_priced"] = there["where_priced"]["carried"]
+    log(f"  read by the fit of the engine's own games: {readers['played']}")
+    log(f"  read by the fit that reads the setup: {readers['set_up']}, {readers['together']} at once, "
+        f"{'at every table' if readers['every_table'] else 'at the stock table'}; at another "
+        f"table {there['carried']} at once, {there['where_priced']['carried']} where the "
+        f"forecaster has a clock (played {counts})")
+    return out, readers
+
+
+def unseen_values(unseen, record, log):
+    """Values of a setting that the gate carries and the fit was made on no game of (teams
+    of unequal size, a turn limit far past the speed's own): games played with them, each
+    group read by the fit the gate names for it, as it ships. Nothing is fitted to them and
+    nothing is decided by them: they say whether what is published there bears out."""
+    made, readers = record["set_up"], record["setups"]["readers"]
+    by_played = [tuple(one) for one in readers["played"]]
+    names = []
+    for game, stock in zip(unseen.games, unseen.stock):
+        kinds = setups_of(game)
+        name = " with ".join(f"{kind} {value}" for kind, value in kinds)
+        names.append(name if stock else f"{name} at {game['players']} seats, {game['speed']}, {game['difficulty']}")
+    out = {}
+    for name in sorted(set(names)):
+        games = np.array([other == name for other in names])
+        kinds = setups_of(unseen.games[int(np.flatnonzero(games)[0])])
+        lone = len(kinds) == 1 and (kinds[0][0], 1 if kinds[0][0] in WHOLE_SETUPS else kinds[0][1]) in by_played
+        models = record["models"] if lone else made["models"]
+        shown = clocks(unseen, models)
+        if not lone:
+            own = np.zeros(shown.shape, bool)
+            for regime in models:
+                own[unseen.rows[regime]["sample"], C.ROAD[C.REGIME_ROAD[regime]]] = True
+            shown = behind(unseen, shown, own, made["wait_behind"]["turns"])
+        held = scored(unseen, shown, games, f"{name}, never fitted on", log)
+        held["read_by"] = "played" if lone else "set_up"
+        held["closer"] = closer(held)
+        out[name] = held
+    return out
+
+
+# The record's part for the fit that reads the setup where none was made.
+NO_SET_UP = {"readings": C.SETUP, "models": {}, "checks": [], "held_out": {},
+             "wait_behind": {"turns": 0}}
+
+
+def readers_without(record):
+    """Who reads a setup of the player's own where no fit reads the setup: the fit of the
+    engine's own games, one thing at a time, as far as it is carried."""
+    lone = record["setups"]["carried"]
+    played = []
+    for kind in SETUPS:
+        far = lone.get(kind, 0)
+        if kind in WHOLE_SETUPS:
+            played += [[kind, 1]] if far else []
+        else:
+            played += [[kind, value] for value in range(2 if kind == "required_victories" else 1, int(far) + 1)]
+    return {"played": played, "set_up": [], "together": 1, "together_where_priced": 1,
+            "together_elsewhere": 1, "together_elsewhere_where_priced": 1, "every_table": False}
 
 
 def borrowed(host, mine, record, log):
@@ -745,9 +1076,20 @@ def main():
                              "kept as it is: only the mirrored games are fitted again")
     parser.add_argument("--setups", nargs="+", default=[],
                         help="clock_export JSON lines of games of setups of the player's own "
-                             "(--map-size, --start-era, --turn-limit): scored, never fitted on")
+                             "(--map-size, --start-era, --turn-limit, --teams, ...): scored by "
+                             "the fit of the engine's own games, which is never made on them")
+    parser.add_argument("--played-games", nargs="+", default=[],
+                        help="with --played-record and --setups, the games that record's fit was "
+                             "made on: the fit that reads the setup is made on them and the games "
+                             "of --setups together")
     parser.add_argument("--mirror", nargs="+", default=[],
                         help="odds_export --replay JSON lines: recorded games of Civilization VI")
+    parser.add_argument("--values-unseen", nargs="+", default=[],
+                        help="clock_export JSON lines of games with values of a setting the fit "
+                             "was made on no game of, kept out of it: what it reads them as")
+    parser.add_argument("--keep-set-up",
+                        help="a file the fits that read the setup are left in, and taken from "
+                             "when it is there: the same games scored again without the fits")
     parser.add_argument("--choose", action="store_true",
                         help="choose the censored weights again, road by road, on a fifth of the "
                              "games of the first part's fit")
@@ -761,7 +1103,10 @@ def main():
             raise SystemExit("--played-record takes --mirror and no games of the engine's own")
         with open(args.played_record) as handle:
             record = json.load(handle)
-        names, weight = record["reading_names"], record["censored_weight"]
+        # A record from before the setup was a reading: its models read none of it.
+        names = {regime: listed if listed[-len(C.SETUP):] == C.SETUP else listed + C.SETUP
+                 for regime, listed in record["reading_names"].items()}
+        record["reading_names"], weight = names, record["censored_weight"]
     else:
         if not args.games:
             raise SystemExit("no games to fit on")
@@ -801,17 +1146,40 @@ def main():
             "levels": C.LEVELS, "folds": FOLDS,
         })
         names = corpus.names
+    record["setup_readings"] = C.SETUP
     if args.setups:
         log("== setups of the player's own")
         own = C.load(args.setups)
         if own.names != names:
             raise SystemExit("the games of other setups were exported by another build: the readings differ")
         record["setups"] = setups(own, record["models"], log)
+        record["set_up"] = dict(NO_SET_UP)
+        if args.played_games:
+            log("== the fit that reads the setup")
+            both = C.load(args.played_games + args.setups)
+            fitted_on = len(both.games) - len(own.games)
+            if fitted_on != record["corpus"]["pools"]["site"]:
+                raise SystemExit(f"{fitted_on} games given as the record's own, which was made on "
+                                 f"{record['corpus']['pools']['site']}")
+            record["set_up"], record["setups"]["readers"] = set_up(both, record, log, args.jobs,
+                                                                   args.keep_set_up)
+            if args.values_unseen:
+                log("== values no game of the fit was played with")
+                unseen = C.load(args.values_unseen)
+                if unseen.names != names:
+                    raise SystemExit("the unseen games were exported by another build: the readings differ")
+                if set(unseen.seed.tolist()) & set(both.seed.tolist()):
+                    raise SystemExit("an unseen game is among the games the fit was made on")
+                record["set_up"]["unseen_values"] = unseen_values(unseen, record, log)
+        else:
+            record["setups"]["readers"] = readers_without(record)
     elif "setups" not in record:
         record["setups"] = {"fewest_games": FEWEST_GAMES, "held_out": {},
                             "carried": {kind: reach(kind, {}) for kind in SETUPS},
                             "together": {"held_out": {}, "asked": {"2": [], "3": []}, "carried": 1},
                             "mercy_rule": {"games": 0, "same": 0, "carried": False}}
+        record["setups"]["readers"] = readers_without(record)
+    record.setdefault("set_up", dict(NO_SET_UP))
     record["mirror"] = {"models": {}, "checks": [], "tables": {"published": []}}
     if args.mirror:
         log("== the mirrored games of Civilization VI")
@@ -819,10 +1187,12 @@ def main():
         if host.names != names:
             raise SystemExit("the mirrored games were replayed by another build: the readings differ")
         every = ~host.own_limit
-        log(f"{len(host.games)} games, {int(host.own_limit.sum())} of them left out for a turn limit "
-            f"of their own: {summary(host, every)}")
+        log(f"{len(host.games)} games ({host.unread} more recorded without a board to replay), "
+            f"{int(host.own_limit.sum())} of them left out for a turn limit of their own: "
+            f"{summary(host, every)}")
         record["mirror"], _ = study(host, every, weight, MIRROR_HIDDEN, log, args.jobs)
         record["mirror"]["corpus"]["own_turn_limit"] = int(host.own_limit.sum())
+        record["mirror"]["corpus"]["without_readings"] = host.unread
         # Why a mirrored game has a fit of its own: the same boards by the fit of the engine's
         # own games, whose seats it has all of where a mirror has one and the rest by report.
         record["mirror"]["held_out"]["played_fit"] = scored(

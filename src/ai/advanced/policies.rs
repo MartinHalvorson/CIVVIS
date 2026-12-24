@@ -477,6 +477,125 @@ impl AdvancedAi {
         pct("urban_planning", "city_production") * city_ids.len() as f64 > ilkum_gain
     }
 
+    /// In 6P (or any non-duel) games with `walls-for-the-war-front` armed,
+    /// slot Limes (+100% defensive buildings) when at war with a major or
+    /// facing a live border/capital wall threat and at least one city is
+    /// building walls (or about to start them on the war front this turn).
+    pub(super) fn wartime_limes_window(
+        &self,
+        g: &Game,
+        pid: usize,
+        at_major_war: bool,
+    ) -> Option<usize> {
+        if !self.walls_for_the_war_front {
+            return None;
+        }
+        let limes = crate::name!("limes");
+        let held = g.players[pid].policies.contains(&limes);
+        if !held && !g.policy_available(pid, limes) {
+            return None;
+        }
+        if !g.host_observed.is_empty() && g.host_policy_change_window(pid) != Some(true) {
+            return None;
+        }
+        // Only activate for a real major-civ war or a stronger major neighbor
+        // massing at our capital; peacetime barbarian raids must not evict
+        // Discipline (+5 CS vs barbarians) for Limes.
+        let under_threat = at_major_war || self.capital_walls_research_threat(g, pid).is_some();
+        if !under_threat {
+            return None;
+        }
+        let walls_item = Item::Building {
+            building: crate::name!("walls"),
+        };
+        let wall_cities = g
+            .player_city_ids(pid)
+            .into_iter()
+            .filter(|&cid| {
+                let city = &g.cities[&cid];
+                let queued_wall = city.queue.first().is_some_and(|item| {
+                    matches!(
+                        item,
+                        Item::Building { building }
+                            if g.rules.buildings.get(building).is_some_and(|b| b.outer_defense > 0)
+                    ) && (held || {
+                        let prod = g.city_yields(cid).production.max(0.1);
+                        let rem = g.item_remaining_cost_for_city(pid, cid, item);
+                        rem > prod + f64::EPSILON
+                    })
+                });
+                let pending_war_front_wall = at_major_war
+                    && self.war_front_walls_threat(g, pid, cid).is_some()
+                    && g.can_produce(pid, cid, &walls_item);
+                queued_wall || pending_war_front_wall
+            })
+            .count();
+        (wall_cities > 0).then_some(wall_cities)
+    }
+
+    /// Military cards 6P wartime Limes may displace: routine combat/filler
+    /// military cards, or unit-production cards whose boosted queue output is
+    /// smaller than Limes's +100% wall production boost. Never displaces
+    /// upkeep relief, loyalty, upgrade discounts, Bastions, or Retainers.
+    pub(super) fn wartime_limes_can_replace(
+        g: &Game,
+        pid: usize,
+        card: &Name,
+        at_major_war: bool,
+    ) -> bool {
+        if g.rules.policies[card].slot != "military" {
+            return false;
+        }
+        match card.as_str() {
+            "discipline" => at_major_war,
+            "survey"
+            | "strategos"
+            | "logistics"
+            | "raid"
+            | "total_war"
+            | "military_research"
+            | "press_gangs"
+            | "after_action_reports"
+            | "wars_of_religion" => true,
+            "agoge" | "feudal_contract" | "grande_armee" | "military_first" | "maneuver"
+            | "chivalry" => {
+                let is_cav_card = matches!(card.as_str(), "maneuver" | "chivalry");
+                let mut wall_gain = 0.0;
+                let mut unit_gain = 0.0;
+                for cid in g.player_city_ids(pid) {
+                    let prod = g.city_yields(cid).production;
+                    match g.cities[&cid].queue.first() {
+                        Some(Item::Building { building })
+                            if g.rules
+                                .buildings
+                                .get(building)
+                                .is_some_and(|b| b.outer_defense > 0) =>
+                        {
+                            wall_gain += prod;
+                        }
+                        Some(Item::Unit { unit }) => {
+                            if let Some(spec) = g.rules.units.get(unit) {
+                                let matches_card = if is_cav_card {
+                                    spec.cavalry
+                                } else {
+                                    spec.class == "military"
+                                        && !spec.cavalry
+                                        && matches!(spec.domain.as_deref(), None | Some("land"))
+                                };
+                                if matches_card {
+                                    unit_gain += prod * 0.5;
+                                }
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+                wall_gain >= unit_gain
+            }
+            _ => false,
+        }
+    }
+
     pub(super) fn strategic_policies(&self, g: &mut Game, pid: usize, strategy: GrandStrategy) {
         if g.host_policy_change_blocked(pid) {
             return;
@@ -1254,11 +1373,22 @@ impl AdvancedAi {
                        .collect::<Vec<_>>().join(", "));
         }
         let capital_limes = Self::native_duel_limes_window(g, pid);
+        let wartime_limes = if capital_limes.is_none() {
+            self.wartime_limes_window(g, pid, at_major_war)
+        } else {
+            None
+        };
         if let Some((capital, turns)) = capital_limes {
             desired.retain(|card| *card != "limes");
             desired.insert(0, "limes");
             think!(self.journal(), Policies, Detail, "Limes hastens the walls of {}", g.cities[&capital].name;
                    "a free native policy window while the capital has a paid wall with a {turns:.0}-turn host quote and a dry rival approach");
+        } else if let Some(wall_cities) = wartime_limes {
+            desired.retain(|card| *card != "limes");
+            desired.insert(0, "limes");
+            think!(self.journal(), Policies, Detail, "Limes hastens wartime walls";
+                   "{wall_cities} {} building or starting defensive buildings under war or threat (+100% wall Production)",
+                   if wall_cities == 1 { "city is" } else { "cities are" });
         }
         // `policy-swap-keeps-the-army-paid`: income is projected against the
         // deck the turn began with. While the deck the base review (or a
@@ -1425,6 +1555,9 @@ impl AdvancedAi {
                         // Do not borrow a wildcard from a different lane or
                         // buy the wall tempo with disbanding or lost upgrades.
                         return Self::native_duel_limes_can_replace(g, current);
+                    }
+                    if wartime_limes.is_some() && card == "limes" {
+                        return Self::wartime_limes_can_replace(g, pid, current, at_major_war);
                     }
                     // A surplus slot can still hold Logistics. Otherwise it
                     // must not take a second donor after Craftsmen kept its

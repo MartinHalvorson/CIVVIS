@@ -47,6 +47,8 @@ use host_move_audit::*;
 use host_refusals::*;
 use verification::*;
 
+#[path = "civvis_orders/build_audit.rs"]
+mod build_audit;
 #[path = "civvis_orders/builder_diagnostics.rs"]
 mod builder_diagnostics;
 #[path = "civvis_orders/builder_operation_refusals.rs"]
@@ -113,6 +115,8 @@ mod host_move_refusal;
 mod host_ranged_history;
 #[path = "civvis_orders/host_refusals.rs"]
 mod host_refusals;
+#[path = "civvis_orders/host_trade_route_receipts.rs"]
+mod host_trade_route_receipts;
 #[path = "civvis_orders/hotseat_deals.rs"]
 mod hotseat_deals;
 #[path = "civvis_orders/kristina_fills_to_theme.rs"]
@@ -137,6 +141,8 @@ mod native_settler_detour;
 mod native_yongle_lijia;
 #[path = "civvis_orders/palace_makes_room_for_the_music.rs"]
 mod palace_makes_room_for_the_music;
+#[path = "civvis_orders/peace_priority.rs"]
+mod peace_priority;
 #[path = "civvis_orders/preview_audit.rs"]
 mod preview_audit;
 /// `purchases-and-founds-go-once-a-turn`: Gold purchases wait for a board that
@@ -514,6 +520,10 @@ fn civ6_live_build_name(item: &civvis::game::Item, game: &civvis::game::Game) ->
         // the wonder spellings in `civ6_building_type` while `Item::Wonder`
         // still formatted its own, and #983's map export was rejected wholesale
         // for a related reason. **One table, one formatter.**
+        // The City Center is no `tile.district` on this board: the plot says it.
+        Item::Repair { repair, pos } if repair == "district" && game.city_at(*pos).is_some() => {
+            Some("DISTRICT_CITY_CENTER".to_string())
+        }
         Item::Repair { repair, pos } if repair == "district" => game
             .map
             .get(*pos)
@@ -2679,8 +2689,8 @@ fn amenity_deficit(state: &civvis::mirror::StateSnapshot) -> f64 {
     state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| (city.amenities_needed - city.amenities).max(0.0))
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| (needed - amenities).max(0.0))
         .sum()
 }
 
@@ -2823,8 +2833,8 @@ fn luxury_copies_wanted(state: &civvis::mirror::StateSnapshot) -> usize {
     let worst = state
         .cities
         .iter()
-        .filter(|city| city.amenities >= 0.0 && city.amenities_needed >= 0.0)
-        .map(|city| city.amenities_needed - city.amenities)
+        .filter_map(|city| city.amenity_ledger())
+        .map(|(amenities, needed)| needed - amenities)
         .fold(0.0, f64::max);
     (amenity_deficit(state) / LUXURY_CITIES_PER_COPY)
         .max(worst)
@@ -5865,7 +5875,6 @@ fn decide(
                     | Action::AirRebase { unit, .. }
                     | Action::AirPatrol { unit, .. }
                     | Action::FoundCity { unit }
-                    | Action::Fortify { unit }
                     | Action::Improve { unit, .. }
                     | Action::UpgradeUnit { unit }
                     | Action::DisbandUnit { unit } => {
@@ -5873,6 +5882,13 @@ fn decide(
                             "unit_not_mapped"
                         } else {
                             "unit_action_untranslated"
+                        }
+                    }
+                    Action::Fortify { unit } => {
+                        if rebuilt_unit_missing(mirror_state, *unit) {
+                            "unit_not_mapped"
+                        } else {
+                            "fortify_ineligible_on_host"
                         }
                     }
                     Action::Produce { .. } => "produce_not_mapped",
@@ -5913,6 +5929,18 @@ fn decide(
                 *skipped.entry(why).or_insert(0) += 1;
             }
         }
+    }
+    let fortify_gated = filter_live_fortify_orders(
+        &mut orders,
+        mirror_state,
+        &planned_game,
+        ai_actions_begin,
+        state,
+    );
+    if fortify_gated > 0 {
+        *skipped
+            .entry("fortify_spent_or_swapped".to_string())
+            .or_insert(0) += fortify_gated;
     }
     if policy_changed {
         let deferred = policy_deck_cards_not_currently_legal(&planned_game, &mirror_state.game, 0);
@@ -7049,6 +7077,11 @@ fn decide(
     let (host_legal, deferred_peace_retries) =
         defer_host_peace_retries(orders, state, host_peace_retries);
     orders = host_legal;
+    if let Some(rival) =
+        peace_priority::prioritize(state, &mut orders, |a, b| mirror_state.game.wdist(a, b))
+    {
+        note_bits.push(format!("peace_first={rival}"));
+    }
     let quiet_asks: Vec<String> = orders
         .iter()
         .filter(|order| order.kind == "peace")
@@ -7607,6 +7640,80 @@ fn decide(
     )
 }
 
+/// Drop live `FORTIFY` orders that cannot stick on Civilization VI because
+/// another same-frame order swaps the unit's tile, replaces/consumes the unit
+/// (`UPGRADE`, `DELETE`, `FORM_CORPS`, `FORM_ARMY`), or exhausts its movement
+/// (`moves == 0`) before `Action::Fortify` runs. Simulator `do_fortify`
+/// semantics stay unchanged.
+fn filter_live_fortify_orders(
+    orders: &mut Vec<Order>,
+    mirror_state: &civvis::mirror::LiveMirror,
+    planned_game: &civvis::game::Game,
+    ai_actions_begin: usize,
+    state: &civvis::mirror::StateSnapshot,
+) -> usize {
+    if !orders
+        .iter()
+        .any(|order| order.kind == "unit" && order.verb.as_deref() == Some("FORTIFY"))
+    {
+        return 0;
+    }
+    let swap_targets: Vec<(Option<i64>, (i32, i32))> = orders
+        .iter()
+        .filter(|order| order.kind == "unit" && order.verb.as_deref() == Some("SWAP"))
+        .filter_map(|order| Some((order.subject, order.pos?)))
+        .collect();
+    let exhausted_host: std::collections::BTreeSet<i64> = mirror_state
+        .game
+        .unit_moves_exhausted_before_fortify(planned_game, ai_actions_begin)
+        .into_iter()
+        .filter_map(|uid| mirror_state.civ6_of.get(&uid).copied())
+        .collect();
+    let mut prior_turn_ending: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+    let before = orders.len();
+    orders.retain(|order| {
+        if order.kind != "unit" {
+            return true;
+        }
+        let (Some(unit), Some(verb)) = (order.subject, order.verb.as_deref()) else {
+            return true;
+        };
+        if matches!(
+            verb,
+            "UPGRADE"
+                | "DELETE"
+                | "FORM_CORPS"
+                | "FORM_ARMY"
+                | "CONDEMN_HERETIC"
+                | "REBASE"
+                | "PATROL"
+        ) {
+            prior_turn_ending.insert(unit);
+            return true;
+        }
+        if verb != "FORTIFY" {
+            return true;
+        }
+        if prior_turn_ending.contains(&unit) || exhausted_host.contains(&unit) {
+            return false;
+        }
+        if let Some(actor) = own_unit(state, unit) {
+            // Another unit swapping onto this unit's tile runs asynchronously
+            // under the swapper's queue, so a same-frame FORTIFY on the swap
+            // target executes before the swap lands (refused `cannot_FORTIFY`
+            // or wiped by the subsequent swap).
+            let swapped_target = swap_targets
+                .iter()
+                .any(|&(swapper, pos)| swapper != Some(unit) && pos == (actor.x, actor.y));
+            if swapped_target {
+                return false;
+            }
+        }
+        true
+    });
+    before - orders.len()
+}
+
 /// Whether this CIVVIS unit has no Civilization VI counterpart in the id map.
 fn rebuilt_unit_missing(mirror_state: &civvis::mirror::LiveMirror, uid: u32) -> bool {
     !mirror_state.civ6_of.contains_key(&uid)
@@ -8143,11 +8250,41 @@ fn translate(
             verb: Some("REPAIR".to_string()),
             pos: None,
         }),
-        Action::Fortify { unit } => civ6_of.get(unit).map(|civ6| Order {
+        Action::ClearContamination { unit } => civ6_of.get(unit).map(|civ6| Order {
             kind: "unit",
             subject: Some(*civ6),
-            verb: Some("FORTIFY".to_string()),
+            verb: Some("CLEAR_CONTAMINATION".to_string()),
             pos: None,
+        }),
+        // Civ VI `UnitOperations.xml:78` (`UNITOPERATION_FORTIFY`) refuses to
+        // fortify units with 0 movement left, embarked units, units already
+        // fortified (`fortified` / `fortify_turns > 0`), and units already
+        // standing Alert/Sentry (`UnitOperations.xml:120` `UNITOPERATION_ALERT`,
+        // `UnitPanel.lua:4054-4062` treats non-AWAKE fortify turns as defense;
+        // sending FORTIFY to a sentry either refuses `cannot_FORTIFY` or races
+        // `UNITCOMMAND_WAKE` with `fortify_wake_not_ready`). On replan frames
+        // (`frame > 0`), an `activity == "operation"` unit still has an async
+        // host order in flight whose completion exhausts movement. Simulator
+        // recovery semantics in `do_fortify` remain untouched.
+        Action::Fortify { unit } => civ6_of.get(unit).and_then(|civ6| {
+            if let Some(actor) = own_unit(state, *civ6) {
+                let busy_replan = state.frame > 0 && actor.activity.as_deref() == Some("operation");
+                if actor.moves <= 0.0
+                    || actor.embarked == Some(true)
+                    || actor.fortified
+                    || actor.fortify_turns > 0
+                    || actor.activity.as_deref() == Some("sentry")
+                    || busy_replan
+                {
+                    return None;
+                }
+            }
+            Some(Order {
+                kind: "unit",
+                subject: Some(*civ6),
+                verb: Some("FORTIFY".to_string()),
+                pos: None,
+            })
         }),
         // ★★★ PILLAGE WAS DECIDED AND DROPPED. `doctrine_action` has light
         // cavalry pillage before routine combat and the role basics let heavy
@@ -9607,17 +9744,6 @@ fn our_denounce_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> O
         .map(|r| r.our_denounce_turn)
 }
 
-/// The turn the host records our declared friendship with `player`
-/// (`GetDeclaredFriendshipTurn`, `<= 0` for none), shaped like
-/// [`our_denounce_turn_of`].
-fn friendship_turn_of(state: &civvis::mirror::StateSnapshot, player: i64) -> Option<Option<i64>> {
-    state
-        .rivals
-        .iter()
-        .find(|r| r.player as i64 == player)
-        .map(|r| r.friendship_turn)
-}
-
 /// Whether this Great Person's own Great Works grew between the frames.
 ///
 /// A Writer, Artist or Musician holds two or three works and no action
@@ -10026,10 +10152,57 @@ struct LaterFrames<'a> {
     fortified: bool,
     /// The decider moved it on a later frame, overriding its own FORTIFY.
     moved: bool,
-    /// The actor actually occupied this MOVE_TO's endpoint on a later frame.
+    /// The actor actually occupied this MOVE_TO/CAPTURE endpoint on a later frame.
     move_reached: bool,
+    /// Later same-turn snapshots for retreat, displacement and trade routes.
+    states: &'a [civvis::mirror::StateSnapshot],
     /// Older native receipts without an issuing frame need a unique destination.
     same_turn_orders: &'a [IssuedOrder],
+}
+
+/// Civilians carrying `CanRetreatWhenCaptured="True"` in shipped Civ VI
+/// (`DLC/Expansion2/Data/Expansion2_Units.xml:42`,
+/// `Base/Assets/Gameplay/Data/Units.xml:759-770`) retreat to their owner's
+/// nearest friendly city instead of dying or changing owner on capture.
+fn retreats_when_captured(unit: &civvis::mirror::StateUnit) -> bool {
+    matches!(
+        unit.kind.as_str(),
+        "UNIT_ROCK_BAND" | "UNIT_ARCHAEOLOGIST" | "UNIT_NATURALIST"
+    ) || unit.great_person.is_some()
+}
+
+/// Whether a `CanRetreatWhenCaptured` foreign civilian standing at `want` on
+/// `before` was displaced off `want` during this same turn (before the rival
+/// takes its own turn).
+fn retreating_civilian_displaced(
+    before: &civvis::mirror::StateSnapshot,
+    turn: u32,
+    want: (i32, i32),
+    later_states: &[civvis::mirror::StateSnapshot],
+    after: &civvis::mirror::StateSnapshot,
+) -> bool {
+    let retreating: Vec<&civvis::mirror::StateUnit> = foreign_units(before)
+        .filter(|u| (u.x, u.y) == want && retreats_when_captured(u))
+        .collect();
+    if retreating.is_empty() {
+        return false;
+    }
+    let same_turn_after = (after.turn == turn && after.frame > before.frame).then_some(after);
+    later_states
+        .iter()
+        .chain(same_turn_after)
+        .filter(|state| {
+            state.turn == turn
+                && state.frame > before.frame
+                && host_move_postconditions::same_seat(&state.seat, &before.seat)
+        })
+        .any(|state| {
+            retreating.iter().any(|was| {
+                foreign_units(state)
+                    .find(|now| now.id == was.id && now.player == was.player)
+                    .is_none_or(|now| (now.x, now.y) != want)
+            })
+        })
 }
 
 /// A repair spends no charge and can be queued behind a walk. Use the tile
@@ -10219,16 +10392,22 @@ fn verify_unit_order(
                 (None, None) => Verdict::Unverifiable,
             }
         }
-        // The capture is the unit standing where the civilian stood, or the
-        // civilian gone from there (it is ours now, so `foreign_units` no
-        // longer lists it).
+        // The capture is the unit standing where the civilian stood (at `after`
+        // or on a same-turn arrival before moving on), the civilian captured or
+        // destroyed (`target_harmed`), or a `CanRetreatWhenCaptured` civilian
+        // (`UNIT_ROCK_BAND`, `UNIT_ARCHAEOLOGIST`, `UNIT_NATURALIST`, Great
+        // Person) displaced off `want` during this turn.
         "CAPTURE" => {
             let Some(want) = order.pos else {
                 return Verdict::Failed("no_destination".to_string());
             };
             match now {
                 Some(now) if (now.x, now.y) == want => Verdict::Verified,
+                _ if was.is_some() && later.move_reached => Verdict::Verified,
                 _ if target_harmed(before, after, want) => Verdict::Verified,
+                _ if retreating_civilian_displaced(before, turn, want, later.states, after) => {
+                    Verdict::Verified
+                }
                 None => gone(),
                 Some(_) => Verdict::Failed("not_captured".to_string()),
             }
@@ -10402,8 +10581,13 @@ fn verify_unit_order(
         // it lifts the artifact and clears the site — so it rests on the
         // charge, the unit, an `improved` event, or the native pending-artifact
         // witness identifying the extracting Archaeologist and its artifact.
-        "IMPROVE" | "DESIGNATE_PARK" | "EXCAVATE" | "REMOVE_FEATURE" | "HARVEST_RESOURCE"
-        | "PLANT_FOREST" => {
+        "IMPROVE"
+        | "DESIGNATE_PARK"
+        | "EXCAVATE"
+        | "REMOVE_FEATURE"
+        | "HARVEST_RESOURCE"
+        | "PLANT_FOREST"
+        | "CLEAR_CONTAMINATION" => {
             let charges_spent = match (
                 was.and_then(|u| u.build_charges),
                 now.and_then(|u| u.build_charges),
@@ -10506,11 +10690,7 @@ fn verify_unit_order(
             Some(_) => Verdict::Failed("still_in_formation".to_string()),
         },
         "TRADE_ROUTE" => {
-            if after.trade_routes.iter().any(|route| route.trader == id) {
-                Verdict::Verified
-            } else {
-                Verdict::Failed("no_route".to_string())
-            }
+            host_trade_route_receipts::verify(id, order.pos, before, after, later.states)
         }
         // `generals-lead-the-army`: the General is still ours after the frame.
         "KEEP_GREAT_PERSON" => {
@@ -10630,7 +10810,7 @@ fn main() {
     let Some(dir) = arg_text(&args, "--mirror") else {
         eprintln!(
             "usage: civvis-orders --mirror <run-dir> [--turn N] [--serve] \\
-             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] \\
+             [--audit-orders <orders.jsonl>] [--audit-host-moves] [--audit-previews] [--audit-builds] \\
              [--capture-inputs <new-directory>]"
         );
         std::process::exit(2);
@@ -10819,6 +10999,11 @@ fn main() {
     // The same for a blow: the host's strengths for both sides beside ours.
     if args.iter().any(|arg| arg == "--audit-previews") {
         preview_audit::audit_previews(&events, players, max_turns, frontier);
+        return;
+    }
+    // And for a build: the turns the host's menu names beside ours.
+    if args.iter().any(|arg| arg == "--audit-builds") {
+        build_audit::audit_builds(&events, players, max_turns, frontier);
         return;
     }
     let serve = args.iter().any(|a| a == "--serve");

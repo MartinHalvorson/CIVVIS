@@ -954,3 +954,26 @@ fn exposed_queue_does_not_retask_a_walled_noncapital_or_non_domination_city() {
         .redirect_unsafe_city_queue_for_defense(&mut g, 0, None)
         .is_none());
 }
+
+/// The rival's army does not turn back when a quiet duel moves our target
+/// from Domination to Score, so the exposed city keeps its early warning.
+#[test]
+fn a_duel_that_turned_to_the_tally_still_warns_an_exposed_city() {
+    let (mut g, mut ai, city, _) = exposed_queue();
+    ai.retarget(VictoryTarget::Score);
+    assert!(
+        ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None)
+            .is_none(),
+        "another victory is open"
+    );
+    let lobby = &mut g.victory_conditions;
+    (lobby.domination, lobby.score) = (true, true);
+    (lobby.science, lobby.culture) = (false, false);
+    (lobby.religious, lobby.diplomatic) = (false, false);
+    let claim = ai.redirect_unsafe_city_queue_for_defense(&mut g, 0, None);
+    assert_eq!(claim.map(|(claimed, _)| claimed), Some(city));
+    assert!(AdvancedAi::active_queue_answers_siege(
+        &g,
+        &g.cities[&city].queue[0]
+    ));
+}

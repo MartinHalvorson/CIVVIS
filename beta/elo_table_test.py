@@ -348,10 +348,10 @@ class Cheating(unittest.TestCase):
             self.assertEqual(gives["order"] - ladder["prince"]["order"], int(steps), rung)
             self.assertEqual((pct["science"], pct["production"]), (pct["culture"], pct["gold"]), rung)
             self.assertEqual(pct["science"], pct["faith"], rung)
+            self.assertNotIn("ai_era_boosts", gives, "Gathering Storm gives none")
             self.assertEqual(said[steps], (
                 f"{gives['name']} ({plural(int(steps), 'step')}): +{pct['science']}% Science/Culture/Faith, +{pct['production']}% Production/Gold, "
                 f"+{gives['ai_combat_strength']} Combat Strength, +{gives['ai_xp_pct']}% unit XP, "
-                + (f"{plural(gives['ai_era_boosts'], 'free era boost')}, " if gives.get("ai_era_boosts") else "")
                 + ", ".join(f"+{plural(units[unit], unit.title())}" for unit in ("warrior", "builder", "settler") if units.get(unit)) + "."), rung)
 
 
@@ -606,7 +606,7 @@ class Drawn(unittest.TestCase):
         # The mods' games are among them, and it says so.
         self.assertEqual(read["sub"], "With Diplomatic off, HolyRoller is clearly ahead of MoonshotMaven. "
                                       "Lv 4 Prince is 1000 in every column. Rated from 270 games in Civilization VI over the last 30 days, "
-                                      "against the Firaxis AI and AI mods.")
+                                      "against the Firaxis AI and AI mods. Each level’s games help place its neighbors too.")
         # Before it, which strategy leads the column it is ranked by, and
         # whether the games can tell: the medals cannot say, nor can the ±,
         # which is measured from Prince.

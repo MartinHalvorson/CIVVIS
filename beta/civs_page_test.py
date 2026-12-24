@@ -81,7 +81,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertEqual(sections, [
             "civ-capital-settlement", "res-side-builds",
             "civ-filtered", "civ-city2", "civ-city3", "civ-cities50", "civ-cities100", "civ-techs", "civ-cards",
-            "civ-pantheons", "civ-founders", "civ-followers",
+            "civ-pantheons", "civ-founders",
             "civ-invaded", "civ-science100",
             "civ-civs", "rank-civs", "rank-civs-self",
         ])
@@ -115,9 +115,8 @@ class TheOrderOfThePage(unittest.TestCase):
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
         it said "in 21 batches", a week of timed hours counted as one."""
-        for page, lines in ((PAGE, 2), ((BETA / "random.html").read_text(encoding="utf-8"), 1)):
-            self.assertNotIn('"batch", "batches"', page)
-            self.assertEqual(len(re.findall(r'plural\(Math\.round\((?:c\.games|selfCivs\.seats) / 6\), "game", "games"\) \+ " sampled"', page)), lines)
+        self.assertNotIn('"batch", "batches"', PAGE)
+        self.assertEqual(len(re.findall(r'plural\(Math\.round\((?:c\.games|selfCivs\.seats) / 6\), "game", "games"\) \+ " sampled"', PAGE)), 2)
         snapshot = json.loads((BETA.parent / "data/research/self_play_seats.json").read_text(encoding="utf-8"))
         self.assertEqual([batch["seats"] % 6 for batch in snapshot["batches"] if batch["seats"] % 6], [])
 
@@ -239,8 +238,6 @@ class TheOrderOfThePage(unittest.TestCase):
             self.assertIn(f'class="civ-seg" id="{box}"', part)
         self.assertIn("OPENING_LEVEL = 8", (BETA / "civs_page.py").read_text(encoding="utf-8"))
         self.assertIn("pick.games === \"self\"", PAGE)
-        # A belief's bar is drawn: its fill is a block, sized by the width set on it.
-        self.assertIn(".civ-row-fill { display: block; height: 100%;", PAGE)
         # A step dropped unfinished is not listed (operator 2026-11-26: "lets
         # also not list the dropped in the trie for Capital Build ORder").
         self.assertIn("one it put production into and dropped unfinished is not listed.", PAGE)
@@ -493,8 +490,26 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         # What self-play carries over goes to the page that draws it.
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page), {"civs": {}})
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
+        self.assertEqual(civs_page.for_page({"civs": {}, "science_rules": {"games": 1}}, page), {"civs": {}})
+        self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertNotIn(".carried", PAGE)
+
+    def test_the_unreviewed_charts_get_self_plays_newest_day_and_none_of_its_seats(self):
+        """Until 2026-12-23 the page carried 38 KB of self-play's seats for a
+        pick that emptied its charts; it reads the newest day alone."""
+        page = (BETA / "random.html").read_text(encoding="utf-8")
+        batches = [{"from": "2026-12-14", "to": "2026-12-21", "seats": 600}, {"from": "2026-12-21", "to": "2026-12-23", "seats": 60},
+                   {"from": "2026-12-01", "to": "2026-12-14", "seats": 60}]
+        sent = civs_page.for_page({**self.DATA, "self_play": {"batches": batches}, "carried": [1]}, page)
+        self.assertEqual({key: value for key, value in sent.items() if key != "games"}, {"newest": "2026-12-23", "carried": [1]})
+        self.assertIn("isoDay(data.newest)", page)
+        script = page[page.index("const unpackRows = "):page.index("</script>", page.index("const unpackRows = "))]
+        self.assertNotIn("self_play", script)
+        for held in (None, {}, {"batches": []}):
+            self.assertNotIn("newest", civs_page.for_page({**self.DATA, "self_play": held}, page))
+        # Civ Analytics draws the seats and keeps them.
+        self.assertEqual(civs_page.for_page({**self.DATA, "self_play": {"batches": batches}}, PAGE)["self_play"], {"batches": batches})
 
     def test_the_dealt_blocks_go_only_to_a_page_that_reads_them(self):
         data = {"games": {**self.DATA["games"], "blocks": [{"name": "x", "genes": 1, "on": [0], "off": [1]}]}}
@@ -609,20 +624,23 @@ class TheRecord(unittest.TestCase):
         tree = {"level": 8, "games": 2, "tree": [[0, 2, 1]], "items": ["Scout"]}
         civs = {"rows": [{"name": "Greece", "wins": 1, "losses": 1}], "games": 2}
         games = {"rows": [[8, 1, 1, 0, 12, 20, 1, 2, 3]]}
-        with mock.patch.object(civs_page.research_page, "research", return_value={"build_orders": tree, "levels": {}}), \
+        with mock.patch.object(civs_page.research_page, "build_orders_record", return_value=tree), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=civs), \
                 mock.patch.object(civs_page.ranks, "results", return_value=[{}]), \
                 mock.patch.object(civs_page, "game_rows", return_value=games), \
+                mock.patch.object(civs_page.science_rules, "science_rules", return_value={"games": 9}), \
                 contextlib.redirect_stderr(io.StringIO()):
             record = civs_page.record(BETA.parent)
-        self.assertEqual((record["build_orders"], record["civs"], record["games"]), (tree, civs, games))
+        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"]), (tree, civs, games, {"games": 9}))
         # What cannot be read costs the page that figure, never the publish.
-        with mock.patch.object(civs_page.research_page, "research", side_effect=ValueError("no ledger")), \
+        with mock.patch.object(civs_page.research_page, "build_orders_record", side_effect=ValueError("no ledger")), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=None), \
                 mock.patch.object(civs_page.ranks, "results", return_value=None), \
                 mock.patch.object(civs_page, "SELF_PLAY", pathlib.Path("no/such/file.json")), \
+                mock.patch.object(civs_page.science_rules, "science_rules", side_effect=ValueError("no reports")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(civs_page.record(BETA.parent))
+        self.assertIn("civs_page: the rules not sorted by science (no reports)", said.getvalue())
         self.assertIn("civs_page: no tree of build orders (no ledger)", said.getvalue())
         self.assertIn("civs_page: no self-play seats", said.getvalue())
 
@@ -1530,7 +1548,7 @@ def made_record() -> dict:
         "games": {"fields": ["level", "diplo", "won", "day", "city2", "city3", "pantheon", "founder", "follower", "invaded",
                              "cities50", "rival_cities50", "science100", "cities100", "victories_on", "victory"],
                   "first": "2026-11-01", "names": ["Tithe", "Pilgrimage"], "screens": [], "finished": {"8": 2000}, "capital_settlement": {},
-                  "level": 8, "targets": [], "rows": [[*row, 1][:16] for row in [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
+                  "level": 8, "targets": list(civs_page.TARGET_NAMES), "rows": [[*row, 1][:16] for row in [[8 - i % 2, 1, int(i < 3), 10, 15, 30, 0, 0, 0, 60, 3, 5, 40, -1, 1] for i in range(24)]
                   # Wide and won half, narrow and won none; and at turn 50
                   # five cities or two, which won 5 of 20 each.
                   + [[8, 1, int(i < 10), 10, 15, 30, 0, 0, 0, 60, 5 if i < 5 or i > 24 else 2, 4, 40, 10 if i < 20 else 2, 1] for i in range(40)]
@@ -1546,11 +1564,41 @@ def made_record() -> dict:
                   # At Lv 4, one week with every victory on: 20 games aimed at
                   # the Religious victory won 10 and 20 at Science none. Tithe
                   # was picked in ten of the second.
-                  + [[4, 1, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 1, 4 if i < 20 else 1] for i in range(40)]]},
+                  + [[4, 1, int(i < 10), 15, 18, 30 if i < 20 else 0, 1, 1 if 20 <= i < 30 else 0, 0, -1, -1, -1, -1, -1, 1, 4 if i < 20 else 1] for i in range(40)]
+                  # At Lv 3, one week: aimed at the Religious victory, 20
+                  # games with a religion won 10 and 10 without won none;
+                  # aimed at Science, 10 with one won 1 and 40 without won 4.
+                  # Tithe was in the ten that won and Pilgrimage in the rest,
+                  # and the follower belief was Pilgrimage every time.
+                  + [[3, 1, int(i < 10), 15, 18, 0, 1, 1 if i < 10 else 2, 2, 0, -1, -1, -1, -1, 1, 4] for i in range(20)]
+                  + [[3, 1, 0, 15, 18, 0, 2, 0, 0, 0, -1, -1, -1, -1, 1, 4] for _ in range(10)]
+                  + [[3, 1, int(i < 1), 15, 18, 0, 1, 2, 2, 0, -1, -1, -1, -1, 1, 1] for i in range(10)]
+                  + [[3, 1, int(i < 4), 15, 18, 0, 2, 0, 0, 0, -1, -1, -1, -1, 1, 1] for i in range(40)]
+                  # At Lv 2, both beliefs were taken as the follower's.
+                  + [[2, 1, i % 2, 15, 18, 0, 0, 1, 1 if i < 12 else 2, 0, -1, -1, -1, -1, 1, 1] for i in range(24)]]},
         "policy_tech": {"span": 10, "spans": 25, "cards": ["Professional Army of the Long Name", "Raid"], "slots": ["military", "wildcard"],
                         "techs": ["Clear", "Small", "Luck", "Worse"], "tree_places": [2, 3, 4, 5], "tree": 8,
                         "finished": {"8": 2000}, "tables": tables},
     }
+
+
+def levers_record() -> dict:
+    """`made_record` with 200 Deity games of its own: a week that won 28 of
+    80 and a later one that won 8 of 120. Nine cities at turn 100 win more in
+    both. Five at turn 50 were had mostly in the first week, and win no more
+    in either. Science is on record for 60 games of the first alone, and
+    wins by more than the nine cities and less surely."""
+    record = made_record()
+    fields = record["games"]["fields"]
+
+    def games(day: int, won: int, count: int, nine: int, five: int, half: int = 0, less: int = 0) -> list:
+        kept = {"level": 8, "diplo": 1, "won": won, "day": day, "city2": 15, "city3": 30, "invaded": -1, "rival_cities50": 4, "victories_on": 1, "victory": 1}
+        return [[{**kept, "cities100": 9 if i < nine else 4, "cities50": 5 if i < five else 3,
+                  "science100": 60 if i < half else 30 if i < half + less else -1}.get(name, 0) for name in fields] for i in range(count)]
+
+    record["games"]["rows"] = [*games(10, 1, 28, 20, 21, 17, 6), *games(10, 0, 52, 20, 39, 13, 24),
+                               *games(45, 1, 8, 8, 1), *games(45, 0, 112, 32, 14)]
+    return record
 
 
 class Drawn(unittest.TestCase):
@@ -1564,6 +1612,7 @@ class Drawn(unittest.TestCase):
         slot, rest = civs_page.split(made_record(), PAGE)
         (cls.stage / "index.html").write_text(civs_page.fill(PAGE, slot), encoding="utf-8")
         (cls.stage / civs_page.REST).write_text(json.dumps(rest), encoding="utf-8")
+        (cls.stage / "levers.html").write_text(civs_page.fill(PAGE, civs_page.split(levers_record(), PAGE)[0]), encoding="utf-8")
         cls.asked, cls.lost = [], False
 
         class Site(http.server.SimpleHTTPRequestHandler):
@@ -1633,12 +1682,12 @@ class Drawn(unittest.TestCase):
             time.sleep(0.05)
         self.fail(f"never so: {expression}")
 
-    def opened(self, width: int) -> None:
+    def opened(self, width: int, page: str = "") -> None:
         if not self.chrome:
             self.skipTest("no Chrome on this machine to open the page in")
         self.dev.call("Emulation.setDeviceMetricsOverride",
                       {"width": width, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
-        address = f"{self.address}?{time.time()}"
+        address = f"{self.address}{page}?{time.time()}"
         self.dev.call("Page.navigate", {"url": address})
         deadline = time.time() + 20
         ready = f"document.readyState === 'complete' && location.href === {json.dumps(address)} && !!document.querySelector('#civ-techs td')"
@@ -1687,6 +1736,53 @@ class Drawn(unittest.TestCase):
         self.assertEqual(self.dev.evaluate("document.querySelector('#civ-techs .civ-says').textContent"),
                          "Taken early, Clear and Small went with more wins, and Worse with fewer; no other tech\u2019s place clearly mattered.")
 
+    def test_the_page_opens_on_the_leads_furthest_past_their_margins(self):
+        """Operator, 2026-12-23: "Add a 'biggest levers' summary"."""
+        for width in (1440, 390):
+            self.opened(width, "levers.html")
+            shown = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-levers-list a')].map((a) => [a.getAttribute('href'), a.querySelector('.civ-step-name').textContent,"
+                " a.querySelector('.civ-lever-points').textContent, a.querySelector('.civ-lever-now').textContent, a.dataset.tipText]))"))
+            # Nine cities before science, whose +37 could be as little as +12;
+            # five at turn 50, 29% of whose games won against 11%, is the
+            # weeks' doing and is not listed.
+            self.assertEqual([row[:4] for row in shown], [["#civ-cities100", "Nine cities by turn 100", "+24", "33%"],
+                                                         ["#civ-science100", "Half the leader\u2019s science at turn 100", "+37", "\u2014"]])
+            self.assertEqual(shown[0][4], "Nine cities by turn 100: won 35% of 80 games; the rest, 6.7% of 120 games."
+                                          " Among like games +24, 95% range +14 to +35. In the last 30 days 33% of games had it, down from 50%."
+                                          " Week by week: 50%, 33%.")
+            # A line where there are weeks to join, and none over one week.
+            self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-levers-list path')].map((n) => (n.getAttribute('d').match(/[ML]/g) || []).length)"), [2, 0])
+            self.assertEqual(self.dev.evaluate("document.getElementById('civ-levers-say').textContent"),
+                             "Start with nine cities by turn 100: games with them won 24 points more, and lately 33% had them, down from 50%.")
+            self.assertEqual(self.dev.evaluate("document.querySelector('#civ-levers .rank-sub > span').textContent"),
+                             "Lv 8 Deity games. Points over like ones, with 95% ranges. A lead, not proof of cause.")
+            # First on the page, and each row stands inside it.
+            self.assertTrue(self.dev.evaluate(
+                "(() => { const box = document.getElementById('civ-levers'), r = box.getBoundingClientRect();"
+                " return box.offsetHeight > 0 && r.bottom <= document.querySelector('nav.civ-steps').getBoundingClientRect().top"
+                " && [...box.querySelectorAll('.civ-lever *')].every((n) => n.getBoundingClientRect().right <= r.right + 0.5)"
+                " && document.documentElement.scrollWidth <= innerWidth; })()"), width)
+        # `made_record` has no mark with games enough on both sides.
+        self.opened(1440)
+        self.assertEqual(json.loads(self.dev.evaluate(
+            "JSON.stringify([document.getElementById('civ-levers-say').textContent, document.querySelector('#civ-levers .is-head').offsetHeight, document.getElementById('civ-levers-list').children.length])")),
+            ["No mark clearly goes with more wins yet.", 0, 0])
+
+    def test_a_lever_is_cut_where_its_chart_is(self):
+        """Each lever opens a chart of the page, and says the turn or the
+        count that chart's own sentence is cut at."""
+        marks = re.findall(r'\{ to: "([a-z0-9-]+)", name: "([^"]+)"', PAGE)
+        self.assertEqual(len(marks), 7)
+        for place, _ in marks:
+            self.assertEqual(PAGE.count(f'id="{place}"'), 1, place)
+        ends = PAGE[PAGE.index("const ENDS = {"):PAGE.index("const says = (city")]
+        for name, cut in (("second city by turn 29", "Founded by turn 29"), ("third city by turn 41", "Founded by turn 41"),
+                          ("No invasion by turn 75", "invaded by turn 75"), ("Five cities", "With five or more"),
+                          ("Nine cities", "With nine or more"), ("Half the leader", "With half the leader")):
+            self.assertTrue(any(name in said for _, said in marks), name)
+            self.assertIn(cut, ends)
+
     def test_a_gap_that_is_the_games_and_not_the_choice_is_said_to_be_par_s(self):
         # At Lv 5 a third city went down in the twenty games that won ten, and
         # in none of the twenty with the Religious victory off, which won none:
@@ -1719,12 +1815,16 @@ class Drawn(unittest.TestCase):
             self.opened(width)
             self.press("civ-f-games", "6")
             told = json.loads(self.dev.evaluate(
-                "JSON.stringify([...document.querySelectorAll('#civ-founders .civ-row')].map((r) => { const t = r.querySelector('.civ-row-track').getBoundingClientRect(),"
-                " p = r.querySelector('.civ-row-par').getBoundingClientRect(), f = r.querySelector('.civ-row-fill').getBoundingClientRect();"
-                " return [r.querySelector('.civ-row-name').textContent, Math.round(20 * f.width / t.width), Math.round(20 * ((p.left + p.right) / 2 - t.left) / t.width), r.dataset.tipText]; }))"))
-            self.assertEqual([row[:3] for row in told], [["Tithe", 20, 20], ["Pilgrimage", 8, 4]])
+                "JSON.stringify([...document.querySelectorAll('#civ-founders .civ-row')].map((r) => { const at = (n) => { const b = r.querySelector('.civ-range ' + n).getBoundingClientRect(); return (b.left + b.right) / 2; };"
+                " return [r.querySelector('.civ-row-name').textContent, Math.abs(at('b') - at('i')) <= 1, at('b'), r.dataset.tipText]; }))"))
+            # Founder beliefs are conditioned on religion-founding games in
+            # each week so founding a religion does not inflate every belief's
+            # edge over par (Tithe = 50% vs week-2 religion par 50%, Pilgrimage
+            # = 20% vs week-1 religion par 20%).
+            self.assertEqual([row[:2] for row in told], [["Tithe", True], ["Pilgrimage", True]])
+            self.assertGreater(told[0][2], told[1][2] + 20)
             self.assertTrue(told[0][3].endswith(". Par 50% (0.0 points)."), told[0][3])
-            self.assertTrue(told[1][3].endswith(". Par 10.0% (+10.0 points)."), told[1][3])
+            self.assertTrue(told[1][3].endswith(". Par 20% (0.0 points)."), told[1][3])
             # The second city: turn 12 in ten games of the first week, turn 18
             # in its other ten and all twenty of the second, (1 + 10) of 30.
             columns = json.loads(self.dev.evaluate(
@@ -1762,6 +1862,49 @@ class Drawn(unittest.TestCase):
         told = self.dev.evaluate("document.querySelector('#civ-founders .civ-row').dataset.tipText")
         self.assertIn("Tithe", told)
         self.assertTrue(told.endswith(". Par 0% (0.0 points)."), told)
+
+    def test_a_religion_is_read_by_the_victory_the_games_aimed_for(self):
+        for width in (1440, 390):
+            self.opened(width)
+            self.press("civ-f-games", "3")
+            self.assertEqual(self.dev.evaluate("document.querySelector('#civ-religion-say .civ-says').textContent"),
+                             "Aimed at the Religious victory, 50% won with a religion, 0% without."
+                             " Aimed at another, 10% won with a religion, 10% without, which could be luck.")
+            # The two figures over every game stand, and each game is in one
+            # row under one of them.
+            self.assertEqual(json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-tile')].map((t) => [t.querySelector('.civ-tile-value').textContent, t.querySelector('.civ-tile-sub').textContent,"
+                " ...[...t.querySelectorAll('.civ-row')].map((r) => r.querySelector('.civ-row-name').textContent + ' ' + r.querySelector('.civ-row-value').textContent)]))")),
+                [["37%", "CIVVIS won 11 of 30 games \u00b7 par 26%", "Aimed at Religious 50%(20)", "Aimed at another 10%(10)"],
+                 ["8.0%", "CIVVIS won 4 of 50 games \u00b7 par 15%", "Aimed at Religious 0%(10)", "Aimed at another 10%(40)"]])
+            # One scale for both: 10% stands at the same place in each, and
+            # none of the ten at the left end, short of its line.
+            at = json.loads(self.dev.evaluate(
+                "JSON.stringify([...document.querySelectorAll('#civ-religion .civ-range')].map((r) => { const box = r.getBoundingClientRect(), of = (n) => { const b = r.querySelector(n).getBoundingClientRect(); return (b.left + b.right) / 2 - box.left; };"
+                " return [of('b'), of('i'), r.querySelector('u').getBoundingClientRect().width, box.width]; }))"))
+            self.assertEqual(len(at), 4)
+            self.assertAlmostEqual(at[1][0], at[3][0], delta=1)
+            self.assertAlmostEqual(at[2][0], 3, delta=1)
+            self.assertGreater(at[2][1], at[2][0] + 10)
+            self.assertGreater(at[0][0], at[0][1] + 10)
+            # A range over more games is the narrower.
+            self.assertLess(at[3][2], at[1][2])
+            self.assertGreater(at[0][3], 60)
+
+    def test_a_belief_s_list_says_which_clearly_mattered(self):
+        said = "document.querySelector('#civ-{} [data-sub]').textContent"
+        self.opened(1440)
+        self.press("civ-f-games", "3")
+        # Two beliefs, both clear: there is no other to speak of.
+        self.assertEqual(self.dev.evaluate(said.format("founders")),
+                         "Tithe went with more wins, and Pilgrimage with fewer.The follower belief was Pilgrimage every time.")
+        self.assertFalse(self.dev.evaluate("!!document.getElementById('civ-followers')"))
+        # Two follower beliefs are a choice, and have their chart.
+        self.press("civ-f-games", "2")
+        self.assertEqual(self.dev.evaluate(said.format("followers")), "Neither clearly went with more wins or fewer.")
+        self.assertEqual(self.dev.evaluate("[...document.querySelectorAll('#civ-followers .civ-row-name')].map((n) => n.textContent).join()"), "Pilgrimage,Tithe")
+        # One founder belief is set against none, so the list has no answer.
+        self.assertEqual(self.dev.evaluate(said.format("founders")), "")
 
     def test_no_figure_hides_its_column_s_par(self):
         for width in (1440, 390):

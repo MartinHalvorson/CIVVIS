@@ -57,6 +57,10 @@ thread_local! {
     /// Multiple player turns share one game turn at Blitz and slower, so
     /// `(seed, turn, finished)` no longer identifies every paint boundary.
     static FRAME_SEQUENCE: Cell<u64> = const { Cell::new(0) };
+    /// Parts of the answer being made that are already written out, by their
+    /// key in it: like [`WHOLE_MAP`], text that takes a placeholder's place
+    /// ([`sized_json`]).
+    static PARTS: Cell<Vec<(&'static str, Vec<u8>)>> = const { Cell::new(Vec::new()) };
     /// The browser has one viewer and one map baseline. Keep just the compact
     /// per-tile marks here rather than sending its immutable terrain back over
     /// the worker boundary on every rendered turn.
@@ -65,10 +69,19 @@ thread_local! {
     /// Where the tiles behind those marks stand, when they are a seat's: its
     /// list grows as it explores, and is patched by place.
     static BROWSER_TILE_PLACES: Cell<Vec<crate::Pos>> = const { Cell::new(Vec::new()) };
-    /// The whole map the answer being made carries, already written out. The
+    /// The tiles the answer being made carries, already written out. The
     /// route leaves a placeholder in the document and [`civvis_request`] puts
     /// the text in its place.
-    static WHOLE_MAP: Cell<Option<crate::obs::WholeMapText>> = const { Cell::new(None) };
+    static WHOLE_MAP: Cell<Option<crate::obs::TileText>> = const { Cell::new(None) };
+    /// How many lists of tiles the page has been sent. A played world's page
+    /// says which of them it holds by this number ([`state_for_page`]): one
+    /// turn's many answers share a frame.
+    static TILES_DELIVERED: Cell<u64> = const { Cell::new(0) };
+    /// The save the answer being made is, already written out behind room for
+    /// its length.
+    static SAVED_GAME: Cell<Option<Vec<u8>>> = const { Cell::new(None) };
+    /// How long the last of those was. The next is about as long.
+    static LAST_SAVE_LEN: Cell<usize> = const { Cell::new(2 * 1024 * 1024) };
     /// The seed the opening world is rolled from.
     ///
     /// A module has no clock and no entropy of its own, and this one imports
@@ -81,7 +94,20 @@ thread_local! {
     /// frame serializations reserve close to the final size on the first try
     /// instead of doubling from 4 KB 7-8 times per turn.
     static LAST_STATE_JSON_LEN: Cell<usize> = const { Cell::new(16 * 1024) };
+    /// Reusable serialization buffer for [`sized_json`]. Returning a `Vec` via
+    /// `into_boxed_slice` forces a shrink-to-fit `realloc`/`memcpy` whenever
+    /// capacity exceeds length (~350 KB per `/state` frame because of the
+    /// headroom added to `LAST_STATE_JSON_LEN`). Holding a single scratch
+    /// buffer across request/free pairs eliminates both the allocation and the
+    /// shrink copy on steady-state frames while falling back to `leak` for
+    /// nested or concurrent responses.
+    static RESPONSE_BUF: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+    static RESPONSE_OUT: Cell<Option<(*mut u8, usize)>> = const { Cell::new(None) };
 }
+
+/// Cap on the scratch buffer retained in [`RESPONSE_BUF`] so a one-off huge
+/// reply (e.g. a full save export) does not pin excess linear memory forever.
+const MAX_RETAINED_RESPONSE_CAP: usize = 4 * 1024 * 1024;
 
 /// The world a page opens on before anybody has visited the lobby.
 ///
@@ -193,6 +219,15 @@ fn advance_one_frame(session: &mut Session, held: SpectatorFrame) -> u64 {
     budget
 }
 
+/// Answer with `text` where the document being made holds nothing under `key`.
+fn write_out(key: &'static str, text: Vec<u8>) {
+    PARTS.with(|held| {
+        let mut parts = held.take();
+        parts.push((key, text));
+        held.set(parts);
+    });
+}
+
 /// The fields [`decorate`](super::decorate) adds from `Shared`'s atomics.
 fn decorate_browser(o: &mut Value) {
     o["pace"] = json!(PACE.with(Cell::get));
@@ -231,6 +266,38 @@ fn browser_civ6_status() -> Value {
     })
 }
 
+/// Read a played world's state for the page that gave an order (`parsed`), with
+/// only the tiles it is missing.
+///
+/// Every order is answered with the whole state, and nearly all of that is
+/// tiles: some 900 of 1,100 KB on turn 126, for the few an order touches. The page
+/// names the list it holds (`tiles_held`), by the number it came with, and is
+/// sent the difference when that list is the last one this engine sent. Any
+/// other page, and one that names none, is sent every tile.
+fn state_for_page(session: &Session, parsed: &Value) -> Value {
+    let held = TILES_DELIVERED.with(Cell::get);
+    let cached = BROWSER_TILE_MARKS
+        .with(|cached| cached.borrow_mut().take())
+        .filter(|(frame, _)| {
+            frame.seed == session.game.seed && parsed["tiles_held"].as_u64() == Some(held)
+        });
+    let (have, marks) = cached.unzip();
+    let places = BROWSER_TILE_PLACES.take();
+    let (mut state, marked) =
+        crate::obs::with_whole_map_as_text(marks, places, false, || session.state());
+    deliver_browser_tiles(current_frame(session), have, &mut state, marked);
+    if let Some(Value::Object(map)) = state.get_mut("map") {
+        map.insert(
+            "tiles_delivered".to_string(),
+            json!(TILES_DELIVERED.with(Cell::get)),
+        );
+        if map.contains_key("tiles_changed") {
+            map.insert("tiles_onto".to_string(), json!(held));
+        }
+    }
+    state
+}
+
 /// Replace a browser state map with the tile delta from the exact frame the
 /// page says it holds.
 ///
@@ -245,53 +312,36 @@ fn deliver_browser_tiles(
     state: &mut Value,
     marked: Option<crate::obs::FrameTileMarks>,
 ) {
+    TILES_DELIVERED.with(|count| count.set(count.get() + 1));
     // Fast path for the browser `/state` observation: `obs_impl` already
     // marked every tile and returned the prior `held` marks by move, so we
     // compare slices and move `marked.marks` into `BROWSER_TILE_MARKS`
     // without cloning a single `Vec<u64>`.
     if let Some(mut marked) = marked {
+        for (key, text) in marked.take_parts() {
+            write_out(key, text);
+        }
         let Some(Value::Object(map)) = state.get_mut("map") else {
             return;
         };
-        let Some(Value::Array(_)) = map.remove("tiles") else {
+        let Some(text) = marked.take_text() else {
             return;
         };
-        if let Some(text) = marked.take_text() {
-            map.insert("tiles".to_string(), Value::Null);
-            WHOLE_MAP.with(|held| held.set(Some(text)));
-            BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
-            return;
+        map.remove("tiles");
+        map.insert(text.key().to_string(), Value::Null);
+        if text.key() == "tiles_changed" {
+            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
+            if let Some(added) = marked.take_added() {
+                // The page puts its own tiles round the new ones, then writes
+                // in every tile that came. It checks that it holds as many as
+                // this says.
+                let known = marked.take_held().map_or(0, |held| held.len());
+                map.insert("tiles_known".to_string(), json!(known));
+                map.insert("tiles_added".to_string(), json!(added));
+            }
         }
-        let held = marked.take_held();
-        let known = held.as_ref().map_or(0, Vec::len);
-        let prior = held.filter(|prior| prior.len() == marked.marks.len());
-        let len = marked.marks.len();
+        WHOLE_MAP.with(|held| held.set(Some(text)));
         BROWSER_TILE_PLACES.set(std::mem::take(&mut marked.places));
-        if let Some(added) = marked.take_added() {
-            // The page puts its own tiles round the new ones, then writes in
-            // every tile below. It checks that it holds as many as this says.
-            let built = marked.take_built();
-            let changed = built.into_iter().map(|(at, tile)| json!([at, tile]));
-            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-            map.insert("tiles_known".to_string(), json!(known));
-            map.insert("tiles_added".to_string(), json!(added));
-            map.insert("tiles_changed".to_string(), changed.collect());
-        } else if let Some(prior) = prior {
-            let mut changed = Vec::new();
-            for at in 0..len {
-                if prior[at] != marked.marks[at] {
-                    changed.push(json!([at, marked.take(at)]));
-                }
-            }
-            map.insert("tiles_from".to_string(), json!(have.map(|held| held.turn)));
-            map.insert("tiles_changed".to_string(), Value::Array(changed));
-        } else {
-            let mut full = Vec::with_capacity(len);
-            for at in 0..len {
-                full.push(marked.take(at));
-            }
-            map.insert("tiles".to_string(), Value::Array(full));
-        }
         BROWSER_TILE_MARKS.with(|cached| *cached.borrow_mut() = Some((frame, marked.marks)));
         return;
     }
@@ -422,7 +472,9 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             // factors were permanently empty on civvis.ai while working
             // everywhere the feature was developed.
             if let Some(cursor) = query_value(target, "think") {
-                o["ai_reasoning"] = session.reasoning_json(cursor.parse::<u64>().unwrap_or(0));
+                let text = session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));
+                o["ai_reasoning"] = Value::Null;
+                write_out("ai_reasoning", text);
             }
             decorate_browser(&mut o);
             // What the frame in this answer costs on the wall clock; the shim
@@ -504,8 +556,17 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         // A save is handed straight to the page, which owns the storage this
         // build has: there is no disk here, so `/saves` and the named half of
         // `/save` live in the shim's `localStorage` and only ever reach the
-        // engine as an uploaded game on `/load`.
-        ("GET", "/save") => with_session(|session| crate::routes::save(session)),
+        // engine as an uploaded game on `/load`. It is written straight out
+        // and [`civvis_request`] sends that text as the answer.
+        ("GET", "/save") => with_session(|session| {
+            let mut text = Vec::with_capacity(LAST_SAVE_LEN.with(Cell::get));
+            text.extend_from_slice(&[0u8; 4]);
+            if crate::routes::save(session, &mut text) {
+                LAST_SAVE_LEN.with(|held| held.set(text.len() + (text.len() >> 5)));
+                SAVED_GAME.with(|held| held.set(Some(text)));
+            }
+            Value::Null
+        }),
 
         ("POST", "/pace") => {
             if let Some(ms) = parsed["ms"].as_u64() {
@@ -530,7 +591,8 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         ("POST", "/action") => with_session(|session| {
             let spectating = session.params.spectate;
             let turn = session.game.turn;
-            let outcome = crate::routes::action(session, &parsed);
+            let outcome =
+                crate::routes::action(session, &parsed, |session| state_for_page(session, &parsed));
             let autosave = outcome.autosave_due(spectating);
             let mut out = outcome.out;
             // The native build autosaves to disk at the top of every turn. The
@@ -571,7 +633,8 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
         }),
 
         ("POST", "/autoplay") => with_session(|session| {
-            let outcome = match crate::routes::autoplay(session, &parsed, None) {
+            let read = |session: &Session| state_for_page(session, &parsed);
+            let outcome = match crate::routes::autoplay(session, &parsed, None, read) {
                 Ok(outcome) => outcome,
                 Err(error) => return error,
             };
@@ -744,19 +807,28 @@ fn sized(bytes: Vec<u8>) -> *mut u8 {
 /// Serialise `value` directly after a 4-byte length prefix so large frame
 /// documents never allocate a second copy in linear memory.
 ///
-/// `whole_map` is what `map.tiles` holds when the route wrote it out itself.
+/// `whole_map` is the tiles its `map` holds when the route wrote them out itself.
 fn sized_json(
     value: &Value,
-    whole_map: Option<&crate::obs::WholeMapText>,
+    whole_map: Option<&crate::obs::TileText>,
     hint: usize,
     record_state_len: bool,
 ) -> *mut u8 {
-    let mut out = Vec::with_capacity(hint.max(4096) + whole_map.map_or(0, |text| text.len()));
-    out.extend_from_slice(&[0u8; 4]);
-    let written = match whole_map {
-        Some(text) => text.write_into(value, &mut out),
-        None => crate::obs::frame_text::write(&mut out, value),
+    let parts = PARTS.with(Cell::take);
+    let want = hint.max(4096) + whole_map.map_or(0, |text| text.len());
+    let slot_free = RESPONSE_OUT.with(Cell::get).is_none();
+    let mut out = if slot_free {
+        let mut buf = RESPONSE_BUF.with(|held| std::mem::take(&mut *held.borrow_mut()));
+        buf.clear();
+        if buf.capacity() < want {
+            buf.reserve(want);
+        }
+        buf
+    } else {
+        Vec::with_capacity(want)
     };
+    out.extend_from_slice(&[0u8; 4]);
+    let written = crate::obs::write_document(&mut out, value, whole_map, &parts);
     if let Err(error) = written {
         out.truncate(4);
         let fallback = format!("{{\"error\":\"cannot serialise the answer: {error}\"}}");
@@ -771,7 +843,15 @@ fn sized_json(
             .clamp(4096, 2 * 1024 * 1024);
         LAST_STATE_JSON_LEN.with(|held| held.set(next_hint));
     }
-    leak(out)
+    if slot_free && out.capacity() <= MAX_RETAINED_RESPONSE_CAP {
+        let mut held = std::mem::ManuallyDrop::new(out);
+        let ptr = held.as_mut_ptr();
+        let cap = held.capacity();
+        RESPONSE_OUT.with(|slot| slot.set(Some((ptr, cap))));
+        ptr
+    } else {
+        leak(out)
+    }
 }
 
 /// Reserve `len` zeroed bytes for the caller to write a request into.
@@ -808,6 +888,20 @@ fn install_panic_hook() {
 #[no_mangle]
 pub unsafe extern "C" fn civvis_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
+        let reclaimed = RESPONSE_OUT.with(|slot| match slot.get() {
+            Some((out_ptr, cap)) if out_ptr == ptr => {
+                slot.set(None);
+                Some(cap)
+            }
+            _ => None,
+        });
+        if let Some(cap) = reclaimed {
+            // Reclaim the scratch Vec with zero length and its original
+            // capacity so the next `sized_json` reuses the backing buffer.
+            let buf = Vec::from_raw_parts(ptr, 0, cap);
+            RESPONSE_BUF.with(|held| *held.borrow_mut() = buf);
+            return;
+        }
         drop(Box::from_raw(std::ptr::slice_from_raw_parts_mut(ptr, len)));
     }
 }
@@ -844,6 +938,11 @@ pub unsafe extern "C" fn civvis_request(ptr: *mut u8, len: usize) -> *mut u8 {
     };
     let answer = route(method, target, body);
     drop(parsed);
+    if let Some(mut text) = SAVED_GAME.with(Cell::take) {
+        let len = (text.len() - 4) as u32;
+        text[..4].copy_from_slice(&len.to_le_bytes());
+        return leak(text);
+    }
     let whole_map = WHOLE_MAP.with(Cell::take);
     sized_json(&answer, whole_map.as_ref(), hint, is_state)
 }

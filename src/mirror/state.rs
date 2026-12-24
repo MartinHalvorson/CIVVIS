@@ -204,7 +204,8 @@ pub struct StateEnvoyCount {
 }
 
 /// The host's climate, as `GameClimate` answers the shipped ClimateScreen.
-/// `level` is `GetClimateChangeLevel` (0–7), -1 when it could not be read;
+/// `level` is `GetClimateChangeLevel` (0 up, past 30 in a long game), -1 when
+/// it could not be read; CO2 is in the host's points (`Game::CO2_PER_POINT`);
 /// every other field is `None` where its accessor was missing.
 #[derive(Clone, Debug, Default, serde::Deserialize)]
 pub struct StateClimate {
@@ -216,6 +217,10 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// What the rest of the world emitted a turn since the turn before. Not
+    /// exported: `climate_history` reads it off two boards.
+    #[serde(skip)]
+    pub co2_rivals_per_turn: Option<f64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]
@@ -769,9 +774,9 @@ pub struct StateCity {
     /// said nothing — a mirror built before this export would otherwise read as a
     /// perfectly happy empire, which is the instrument inventing good news.
     ///
-    /// The `>= 0.0` test used by [`host_amenity_report`] rejects both, because every
-    /// comparison against `NAN` is false. Any new reader must do the same; `!= -1.0`
-    /// alone would let `NAN` through.
+    /// ⚠ **BELOW ZERO IS ALSO A READING.** War Weariness takes a city's Amenities to
+    /// -1 and further, so their sign cannot tell a failed read. Read both fields
+    /// through [`StateCity::amenity_ledger`], which can.
     #[serde(default = "unknown_metric")]
     pub amenities: f64,
     #[serde(default = "unknown_metric")]
@@ -869,6 +874,23 @@ pub struct StateCity {
     /// revolting to whoever is pressing on it.
     #[serde(default = "unknown_strength")]
     pub loyalty: f64,
+}
+
+impl StateCity {
+    /// The Amenities this city has and the Amenities it needs, or `None` when
+    /// the host reported neither.
+    ///
+    /// What a city needs is never below zero, so a negative need is the mod's
+    /// `-1` for a read that failed; the mod reads both numbers from the same
+    /// object. What a city has does go below zero, when War Weariness takes
+    /// more than the city is given: 680 of 40,448 city-turns in 60 live games,
+    /// down to -4, each the exact sum of its reported sources.
+    pub fn amenity_ledger(&self) -> Option<(f64, f64)> {
+        (self.amenities.is_finite()
+            && self.amenities_needed.is_finite()
+            && self.amenities_needed >= 0.0)
+            .then_some((self.amenities, self.amenities_needed))
+    }
 }
 
 /// The native city-state lease of one unit, with its original host player id.
@@ -2286,6 +2308,10 @@ pub struct StateSnapshot {
     /// this empire alone.
     #[serde(default)]
     pub world_era: Option<i64>,
+    /// The turn `world_era` was first read on. Not exported: `era_history`
+    /// reads it off the event log.
+    #[serde(skip)]
+    pub world_era_since: Option<u32>,
     /// See [`StateAttitudeRules`]. `None` on an older export.
     #[serde(default)]
     pub attitude_rules: Option<StateAttitudeRules>,

@@ -109,7 +109,7 @@ local function forces(s, player)
     end
     local trade = read(player, "GetTrade")
     s.tradeGap = read(trade, "GetOutgoingRouteCapacity", 0)
-        - math.max(traders, read(trade, "CountOutgoingRoutes", 0))
+        - math.max(traders, read(trade, "GetNumOutgoingRoutes", 0))
     local diplo = player:GetDiplomacy()
     s.spyCapacity = read(diplo, "GetSpyCapacity")
     s.spies = s.spies + read(diplo, "GetNumSpiesOffMap", 0)
@@ -335,9 +335,10 @@ local function rival(s, diplo, military, other)
 end
 
 -- A religion wins when it leads in every major civilization. The game's own
--- ranking shows which one leads in each civilization met (WorldRankings.lua:2049).
--- How many has the rival religion that is furthest won over? Its founder counts
--- like anybody else: only while that religion leads in the founder's own cities.
+-- ranking writes for everybody how many it leads in, those not met included
+-- (WorldRankings.lua:2048 and 2153). How many has the rival religion that is
+-- furthest won over? Its founder must have been met, and counts like anybody
+-- else: only while that religion leads in the founder's own cities.
 local function faithRace(s, faithOf)
     if not Game.IsVictoryEnabled(victories.holy) then return end
     s.majors = #PlayerManager.GetAliveMajors()
@@ -371,18 +372,20 @@ local function cultureRace(s, teams)
     end
 end
 
--- Public standings of met civilizations only. A teammate's domestic
--- tourists defend our side and its religion counts toward a shared win.
+-- Public standings: of everybody for religion, else of met civilizations only.
+-- A teammate's domestic tourists defend our side and its religion counts
+-- toward a shared win.
 local function standings(s, player, teamFaiths)
     local diplo = player:GetDiplomacy()
     local military = read(read(player, "GetStats"), "GetMilitaryStrength", 0)
     local own = {home = read(player:GetCulture(), "GetStaycationers", 0)}
     local function faith(who) return read(read(who, "GetReligion"), "GetReligionInMajorityOfCities", -1) end
-    local faithOf = {[player:GetID()] = faith(player)}
+    local faithOf = {}
     s.strength, s.rivals = military, {}
     local teams, byID = {own}, {[side(player)] = own}
     for _, other in ipairs(PlayerManager.GetAliveMajors()) do
         local id = other:GetID()
+        faithOf[id] = faith(other)
         if id ~= player:GetID() and diplo:HasMet(id) then
             local key = side(other)
             local team = byID[key]
@@ -390,7 +393,6 @@ local function standings(s, player, teamFaiths)
                 team = {home = 0, visitors = 0}
                 teams[#teams+1], byID[key] = team, team
             end
-            faithOf[id] = faith(other)
             local culture = other:GetCulture()
             team.home = math.max(team.home, read(culture, "GetStaycationers", 0))
             if team ~= own then
@@ -405,6 +407,14 @@ local function standings(s, player, teamFaiths)
     end
     cultureRace(s, teams)
     faithRace(s, faithOf)
+    -- How far it is itself: the civilizations that follow its religion, and
+    -- its visitors against the most that stay at home anywhere else.
+    for _, faith in pairs(faithOf) do
+        if teamFaiths and teamFaiths[faith] then s.faithOwn = (s.faithOwn or 0) + 1 end
+    end
+    local home = 0
+    for i = 2, #teams do home = math.max(home, teams[i].home) end
+    s.tourOwn = read(player:GetCulture(), "GetTouristsTo", 0) / math.max(10, home + 1)
 end
 
 local function spaceRace(s, player, stats)

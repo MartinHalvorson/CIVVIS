@@ -323,6 +323,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let totals = yield_totals(g);
     let revealed = revealed_resources(g, pid, omniscient);
     let marks_asked = tile_marks_asked();
+    let for_the_page = marks_asked
+        .as_ref()
+        .is_some_and(|request| request.for_the_page);
+    let _left_out = for_the_page.then(ForThePage::begin);
     let as_marks = marks_asked.is_some();
     // In a full spectator frame, both sight lists are the positions of the
     // tiles in this very order. Only a reader that can restore the lists
@@ -344,81 +348,50 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     let tiles: Vec<Value> = if omniscient {
         let dense = g.map.tiles.is_complete_dense();
         let tile_count = g.map.tiles.len();
+        let on_map = |tile: &&Tile| dense || g.map.tiles.contains_key(&tile.pos);
         if let Some(request) = marks_asked {
             let prior_held = request.held;
             let held_slice = prior_held
                 .as_deref()
                 .filter(|held| held.len() == tile_count);
             let mut marks = Vec::with_capacity(tile_count);
-            // A page that holds no tiles is sent every one of them, and a
-            // caller that can carry them as text is spared a tree of each.
-            let mut text = (request.whole_map_as_text && held_slice.is_none())
-                .then(|| WholeMapText::with_capacity(tile_count));
+            // The page's own tiles are written out here. Any other reader is
+            // handed a tree of each.
+            let mut text = request
+                .for_the_page
+                .then(|| TileText::new(held_slice.is_none(), tile_count));
             let mut values = Vec::with_capacity(if text.is_some() { 0 } else { tile_count });
-            let mut skipped = false;
-            for tile in g.map.tiles.values() {
-                if !dense && !g.map.tiles.contains_key(&tile.pos) {
-                    skipped = true;
-                    continue;
-                }
-                let at = marks.len();
-                let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                let owner = TileOwner {
-                    owner: owner_city.map(|city| city.owner),
-                    city_name: owner_city.map(|city| city.name.as_str()),
-                };
-                let tile_planned = if planned.is_empty() {
-                    None
-                } else {
-                    planned.get(&tile.pos).copied()
-                };
-                let doc = tile_doc(
-                    &tile_ctx,
-                    tile,
-                    owner,
-                    TileLiveness::Live { on_map: true },
-                    tile_planned,
-                );
+            for (at, tile) in g.map.tiles.values().filter(on_map).enumerate() {
+                let doc = tile_doc_in_sight(&tile_ctx, tile, &planned);
                 if doc.improvement == Some(crate::name!("barbarian_camp")) {
                     camps_from_docs.push(json!(doc.pos));
                 }
                 let mark = tile_mark::mark_of(&doc);
                 marks.push(mark);
+                let emit = held_slice.is_none_or(|held| held[at] != mark);
                 if let Some(text) = &mut text {
-                    text.push(&doc);
+                    if emit {
+                        text.push(at, &doc);
+                    }
                     continue;
                 }
-                let emit = skipped || held_slice.is_none_or(|held| held[at] != mark);
                 values.push(emit.then(|| serde_json::to_value(&doc).unwrap_or(Value::Null)));
             }
-            if skipped && held_slice.is_some() {
-                for (at, tile) in g
-                    .map
-                    .tiles
-                    .values()
-                    .filter(|tile| dense || g.map.tiles.contains_key(&tile.pos))
-                    .enumerate()
-                {
-                    if values[at].is_none() {
-                        let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                        let owner = TileOwner {
-                            owner: owner_city.map(|city| city.owner),
-                            city_name: owner_city.map(|city| city.name.as_str()),
-                        };
-                        let tile_planned = if planned.is_empty() {
-                            None
-                        } else {
-                            planned.get(&tile.pos).copied()
-                        };
-                        let doc = tile_doc(
-                            &tile_ctx,
-                            tile,
-                            owner,
-                            TileLiveness::Live { on_map: true },
-                            tile_planned,
-                        );
-                        values[at] = Some(serde_json::to_value(&doc).unwrap_or(Value::Null));
-                    }
+            // Fewer tiles than the map holds are fewer than the page has, and
+            // a list of another length is sent whole.
+            if marks.len() != tile_count && held_slice.is_some() {
+                let all = g.map.tiles.values().filter(on_map);
+                if let Some(text) = &mut text {
+                    *text = TileText::new(true, tile_count);
+                    all.enumerate().for_each(|(at, tile)| {
+                        text.push(at, &tile_doc_in_sight(&tile_ctx, tile, &planned))
+                    });
+                } else {
+                    values = all
+                        .map(|tile| {
+                            serde_json::to_value(tile_doc_in_sight(&tile_ctx, tile, &planned)).ok()
+                        })
+                        .collect();
                 }
             }
             sight_from_tiles &= marks.len() == tile_count;
@@ -427,6 +400,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                     marks,
                     values,
                     text,
+                    parts: Vec::new(),
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                     #[cfg(any(target_arch = "wasm32", test))]
@@ -437,31 +411,10 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             });
             Vec::new()
         } else {
-            let mut out = Vec::with_capacity(tile_count);
-            for tile in g.map.tiles.values() {
-                if !dense && !g.map.tiles.contains_key(&tile.pos) {
-                    continue;
-                }
-                let owner_city = tile.owner_city.and_then(|city| g.cities.get(&city));
-                let owner = TileOwner {
-                    owner: owner_city.map(|city| city.owner),
-                    city_name: owner_city.map(|city| city.name.as_str()),
-                };
-                let tile_planned = if planned.is_empty() {
-                    None
-                } else {
-                    planned.get(&tile.pos).copied()
-                };
-                let doc = tile_doc(
-                    &tile_ctx,
-                    tile,
-                    owner,
-                    TileLiveness::Live { on_map: true },
-                    tile_planned,
-                );
-                out.push(serde_json::to_value(&doc).unwrap_or(Value::Null));
-            }
-            out
+            let tiles = g.map.tiles.values().filter(on_map);
+            let docs = tiles.map(|tile| tile_doc_in_sight(&tile_ctx, tile, &planned));
+            docs.map(|doc| serde_json::to_value(doc).unwrap_or(Value::Null))
+                .collect()
         }
     } else {
         let mut tile_docs: Vec<TileDoc> = if as_marks {
@@ -531,6 +484,9 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
             // How many of the new tiles stand before the one being written: the
             // page's own list is that much shorter there.
             let mut new_before = 0;
+            let mut text = request
+                .for_the_page
+                .then(|| TileText::new(held.is_none(), tile_docs.len()));
             let values = tile_docs
                 .iter()
                 .enumerate()
@@ -542,15 +498,22 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                         .as_ref()
                         .is_some_and(|added| added.get(new_before) == Some(&at));
                     new_before += usize::from(is_new);
-                    (is_new || held.is_none_or(|held| held[at - new_before] != marks[at]))
-                        .then(|| serde_json::to_value(doc).unwrap_or(Value::Null))
+                    let emit = is_new || held.is_none_or(|held| held[at - new_before] != marks[at]);
+                    if let Some(text) = &mut text {
+                        if emit {
+                            text.push(at, doc);
+                        }
+                        return None;
+                    }
+                    emit.then(|| serde_json::to_value(doc).unwrap_or(Value::Null))
                 })
                 .collect();
             TILE_MARKS.with(|slot| {
                 *slot.borrow_mut() = Some(MarkRequest::Answered(FrameTileMarks {
                     marks,
                     values,
-                    text: None,
+                    text,
+                    parts: Vec::new(),
                     #[cfg(any(target_arch = "wasm32", test))]
                     held: prior_held,
                     #[cfg(any(target_arch = "wasm32", test))]
@@ -562,11 +525,14 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         }
         out
     };
-    let units: Vec<Value> = if omniscient {
-        g.units
-            .values()
-            .map(|u| unit_obs_json(g, pid, u, true, interactive))
-            .collect()
+    let mut units = Listed::new(for_the_page);
+    let mut list_unit = |u: &Unit| {
+        units.push_onto(u, |fields| {
+            unit_extras(g, pid, u, omniscient, interactive, fields)
+        });
+    };
+    if omniscient {
+        g.units.values().for_each(&mut list_unit);
     } else {
         let mut known_units: BTreeMap<u32, &Unit> = g
             .units
@@ -589,11 +555,8 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 }
             }
         }
-        known_units
-            .into_values()
-            .map(|u| unit_obs_json(g, pid, u, false, interactive))
-            .collect()
-    };
+        known_units.into_values().for_each(&mut list_unit);
+    }
     let mut unit_counts: Vec<(usize, usize)> = vec![(0, 0); g.players.len()];
     for unit in g.units.values() {
         if let Some(counts) = unit_counts.get_mut(unit.owner) {
@@ -650,23 +613,27 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
 
     let mut city_metrics: crate::fast_map::FastMap<u32, CityObsMetrics> =
         crate::fast_map::FastMap::default();
-    let cities: Vec<Value> = if omniscient {
-        city_metrics.reserve(g.cities.len());
-        g.cities
-            .values()
-            .map(|city| {
-                let (value, metrics) = live_city_json_with_metrics(g, pid, city, true, &vis);
-                if let Some(metrics) = metrics {
-                    city_metrics.insert(city.id, metrics);
-                }
-                value
-            })
-            .collect()
-    } else {
-        enum KnownCity<'a> {
-            Live(&'a City),
-            Remembered(&'a RememberedCity),
+    enum KnownCity<'a> {
+        Live(&'a City),
+        Remembered(&'a RememberedCity),
+    }
+    let mut cities = Listed::new(for_the_page);
+    let list_city = |city: KnownCity<'_>| match city {
+        KnownCity::Remembered(city) => {
+            let mut memory = city.clone();
+            g.refresh_defending_district_memory(&mut memory, &vis);
+            cities.push(|fields| remembered_city(&memory, fields));
         }
+        KnownCity::Live(city) => {
+            let metrics = cities.push(|fields| live_city(g, pid, city, omniscient, &vis, fields));
+            if let Some(metrics) = metrics {
+                city_metrics.insert(city.id, metrics);
+            }
+        }
+    };
+    if omniscient {
+        g.cities.values().map(KnownCity::Live).for_each(list_city);
+    } else {
         let mut known_cities: BTreeMap<u32, KnownCity<'_>> = BTreeMap::new();
         for viewer in &viewers {
             for memory in g.players[*viewer].remembered_cities.values() {
@@ -688,23 +655,16 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 known_cities.insert(city.id, KnownCity::Live(city));
             }
         }
-        known_cities
-            .into_values()
-            .map(|known| match known {
-                KnownCity::Remembered(city) => {
-                    let mut memory = city.clone();
-                    g.refresh_defending_district_memory(&mut memory, &vis);
-                    remembered_city_json(&memory)
-                }
-                KnownCity::Live(city) => {
-                    let (value, metrics) = live_city_json_with_metrics(g, pid, city, false, &vis);
-                    if let Some(metrics) = metrics {
-                        city_metrics.insert(city.id, metrics);
-                    }
-                    value
-                }
-            })
-            .collect()
+        known_cities.into_values().for_each(list_city);
+    }
+    let unit_move_trails = if for_the_page && omniscient {
+        // A spectator reads every trail as the engine keeps it.
+        let mut text = Vec::new();
+        listed::write_value(&mut text, &*g.chronicle.unit_move_trails);
+        hand_over("unit_move_trails", text);
+        Value::Null
+    } else {
+        Value::Array(unit_move_trails_json(g, pid, omniscient, &vis))
     };
     let camps: Vec<Value> = if as_marks {
         camps_from_docs
@@ -1264,7 +1224,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
                 "bankruptcy_amenity_penalty": o.bankruptcy_amenity_penalty,
                 "faith": round1(o.faith),
                 "founded_religion_exists": founded_religion_exists,
-                "yields": yields_json(&output),
+                "yields": tenths(&output),
                 // The yields added up over the turns this world has played.
                 // A mirrored board's rivals are read from the host, which
                 // keeps no such record, so they have none.
@@ -1381,7 +1341,7 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         // Unlike wars and strikes this is exactly the kind of thing fog is
         // for, so a seated view gets its own routes whole and everyone
         // else's clipped to the stretches it can currently see.
-        "unit_move_trails": unit_move_trails_json(g, pid, omniscient, &vis),
+        "unit_move_trails": unit_move_trails,
         "winner": g.winner,
         "winners": g.winning_players(),
         // A terminal Tactics draw has no winner, so clients must not infer
@@ -1421,8 +1381,11 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
         "events": recent_events(g, pid, omniscient),
     });
     observation["map"]["tiles"] = Value::Array(tiles);
-    observation["units"] = Value::Array(units);
-    observation["cities"] = Value::Array(cities);
+    if let Some(zones) = g.map.portal_zones() {
+        observation["map"]["zones"] = json!(zones);
+    }
+    observation["units"] = units.answer("units");
+    observation["cities"] = cities.answer("cities");
     if sight_from_tiles {
         observation["map"]["sight_from_tiles"] = Value::Bool(true);
         return observation;
@@ -1452,38 +1415,36 @@ fn obs_impl(g: &Game, pid: usize, omniscient: bool, interactive: bool) -> Value 
     observation
 }
 
-fn unit_obs_json(g: &Game, pid: usize, u: &Unit, omniscient: bool, interactive: bool) -> Value {
-    let mut v = serde_json::to_value(u).unwrap();
-    v["embarked"] = json!(g.is_embarked(u));
+/// What an observation says of a unit besides the unit's own fields.
+fn unit_extras(
+    g: &Game,
+    pid: usize,
+    u: &Unit,
+    omniscient: bool,
+    interactive: bool,
+    out: &mut Fields,
+) {
+    out.put("embarked", g.is_embarked(u));
     // Reachability is an interactive-player affordance. Computing it
     // for every unit of the currently observed AI can dominate late-
     // game spectator responses even though spectate mode has no legal
     // movement actions.
     if u.owner == pid && interactive {
-        v["reachable"] = json!(g
-            .reachable(u.id)
-            .iter()
-            .map(|p| json!([p.0, p.1]))
-            .collect::<Vec<_>>());
+        out.put("reachable", g.reachable(u.id));
         // The per-edge companion: which single steps the remaining
         // movement affords, so a client can draw how the range is
         // entered. Only the engine knows step costs, rivers and ZOC,
         // so the client must not re-derive these from `reachable`.
-        v["reach_steps"] = json!(g
-            .reach_steps(u.id)
-            .iter()
-            .map(|(a, b)| json!([[a.0, a.1], [b.0, b.1]]))
-            .collect::<Vec<_>>());
+        out.put("reach_steps", g.reach_steps(u.id));
         if let Some((target, gold, _)) = g.unit_gold_upgrade_offer(pid, u.id) {
-            v["upgrade"] = json!({ "to": target, "gold": gold });
+            out.put("upgrade", json!({ "to": target, "gold": gold }));
         }
     }
     // Whether the unit has been left behind by the ruleset is worth
     // showing even when the upgrade itself is out of reach this turn.
     if u.owner == pid || omniscient {
-        v["obsolete"] = json!(g.unit_is_obsolete(u.owner, u.kind));
+        out.put("obsolete", g.unit_is_obsolete(u.owner, u.kind));
     }
-    v
 }
 
 /// The standing relationships between the world's major civilizations, one
@@ -2401,6 +2362,21 @@ enum TileLiveness {
     Live { on_map: bool },
 }
 
+/// A tile as whoever sees it now is told of it.
+fn tile_doc_in_sight<'a>(
+    ctx: &TileObsCtx<'a>,
+    tile: &'a Tile,
+    planned: &BTreeMap<Pos, Name>,
+) -> TileDoc<'a> {
+    let city = tile.owner_city.and_then(|city| ctx.g.cities.get(&city));
+    let owner = TileOwner {
+        owner: city.map(|city| city.owner),
+        city_name: city.map(|city| city.name.as_str()),
+    };
+    let live = TileLiveness::Live { on_map: true };
+    tile_doc(ctx, tile, owner, live, planned.get(&tile.pos).copied())
+}
+
 fn tile_doc<'a>(
     ctx: &TileObsCtx<'a>,
     tile: &'a Tile,
@@ -2563,10 +2539,14 @@ fn tile_json(
 pub(crate) struct FrameTileMarks {
     pub(crate) marks: Vec<u64>,
     values: Vec<Option<Value>>,
-    /// Every tile already written out, for a caller that asked for a whole map
-    /// as text ([`with_whole_map_as_text`]). `values` is empty then.
+    /// The tiles to send already written out, for the page's own frame
+    /// ([`with_whole_map_as_text`]). `values` holds none then.
     #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
-    text: Option<WholeMapText>,
+    text: Option<TileText>,
+    /// Other lists of that frame, by their key in the document, which holds
+    /// nothing there ([`hand_over`]).
+    #[cfg_attr(not(any(target_arch = "wasm32", test)), allow(dead_code))]
+    parts: Vec<(&'static str, Vec<u8>)>,
     #[cfg(any(target_arch = "wasm32", test))]
     held: Option<Vec<u64>>,
     /// Where each tile stands, for a seated view, whose list grows as it
@@ -2609,25 +2589,22 @@ impl FrameTileMarks {
         self.added.take()
     }
 
-    /// Every tile this frame built, with its place in the list.
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn take_built(&mut self) -> Vec<(usize, Value)> {
-        let built = self.values.iter_mut().enumerate();
-        built
-            .filter_map(|(at, tile)| Some((at, tile.take()?)))
-            .collect()
-    }
-
     /// The tile at `at` as the document carries it. Built for every tile the
     /// frame sends, as decided by the marks the page was found to hold.
     pub(crate) fn take(&mut self, at: usize) -> Value {
         self.values[at].take().unwrap_or(Value::Null)
     }
 
-    /// The whole map as text, when that is how it was built.
+    /// The tiles as text, when that is how they were built.
     #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn take_text(&mut self) -> Option<WholeMapText> {
+    pub(crate) fn take_text(&mut self) -> Option<TileText> {
         self.text.take()
+    }
+
+    /// The lists that came as text beside the tiles.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn take_parts(&mut self) -> Vec<(&'static str, Vec<u8>)> {
+        std::mem::take(&mut self.parts)
     }
 
     /// Reclaim the `held` mark vector handed to [`with_whole_map_as_text`] so a
@@ -2638,77 +2615,83 @@ impl FrameTileMarks {
     }
 }
 
-/// Every tile of a map as the JSON array `map.tiles` holds.
+/// The tiles of a frame as JSON: every one, as the array `map.tiles` holds, or
+/// those a page lacks with their places in its list, as `map.tiles_changed`.
 ///
 /// A first frame carries all of them (3,242 on the site's globe). Each was
 /// built as a tree of thirty-one allocated keys, written out from that tree
 /// and dropped again; the fields of [`TileDoc`] are declared in the tree's
 /// order, so the text can be written from the tile itself and is the same,
 /// byte for byte.
-pub(crate) struct WholeMapText(Vec<u8>);
+pub(crate) struct TileText {
+    whole: bool,
+    text: Vec<u8>,
+}
 
-impl WholeMapText {
-    fn with_capacity(tiles: usize) -> Self {
+impl TileText {
+    fn new(whole: bool, tiles: usize) -> Self {
         // A tile of the site's opening world is about 700 bytes.
-        let mut text = Vec::with_capacity(tiles * 768 + 2);
+        let room = if whole { tiles * 768 + 2 } else { 0 };
+        let mut text = Vec::with_capacity(room);
         text.push(b'[');
-        Self(text)
+        Self { whole, text }
     }
 
-    fn push(&mut self, tile: &TileDoc) {
-        if self.0.len() > 1 {
-            self.0.push(b',');
+    fn push(&mut self, at: usize, tile: &TileDoc) {
+        if self.text.len() > 1 {
+            self.text.push(b',');
         }
-        let start = self.0.len();
-        if serde_json::to_writer(&mut self.0, tile).is_err() {
-            self.0.truncate(start);
-            self.0.extend_from_slice(b"null");
+        if self.whole {
+            listed::write_value(&mut self.text, tile);
+        } else {
+            listed::write_value(&mut self.text, &(at, tile));
         }
     }
 
-    /// How many bytes [`WholeMapText::write_into`] adds to the document's own.
+    /// The key of the document's `map` it belongs under.
+    #[cfg(any(target_arch = "wasm32", test))]
+    pub(crate) fn key(&self) -> &'static str {
+        if self.whole {
+            "tiles"
+        } else {
+            "tiles_changed"
+        }
+    }
+
+    /// How many bytes [`write_document`] adds to the document's own.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn len(&self) -> usize {
-        self.0.len() + 1
+        self.text.len() + 1
     }
+}
 
-    /// Write `document` with this map as its `map.tiles`, where a placeholder
-    /// stands. Everything else is written as `serde_json` writes it.
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn write_into(&self, document: &Value, out: &mut Vec<u8>) -> serde_json::Result<()> {
-        fn object(
-            out: &mut Vec<u8>,
-            value: &Value,
-            special: &str,
-            write_special: &mut dyn FnMut(&mut Vec<u8>, &Value) -> serde_json::Result<()>,
-        ) -> serde_json::Result<()> {
-            let Value::Object(map) = value else {
-                return frame_text::write(out, value);
-            };
-            out.push(b'{');
-            for (at, (key, value)) in map.iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
-                }
-                frame_text::write_string(out, key)?;
-                out.push(b':');
-                if key == special {
-                    write_special(out, value)?;
-                } else {
-                    frame_text::write(out, value)?;
-                }
-            }
-            out.push(b'}');
-            Ok(())
+/// Write `document` with what its route wrote out itself where placeholders
+/// stand: `tiles` in the `map`, each of `parts` under its own key.
+/// Everything else is written as `serde_json` writes it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn write_document(
+    out: &mut Vec<u8>,
+    document: &Value,
+    tiles: Option<&TileText>,
+    parts: &[(&str, Vec<u8>)],
+) -> serde_json::Result<()> {
+    frame_text::write_fields(out, document, |out, key, value| {
+        if let Some((_, text)) = parts.iter().find(|(part, _)| *part == key) {
+            out.extend_from_slice(text);
+            return Ok(());
         }
-        object(out, document, "map", &mut |out, map| {
-            object(out, map, "tiles", &mut |out, _| {
-                out.extend_from_slice(&self.0);
+        match (key, tiles) {
+            ("map", Some(tiles)) => frame_text::write_fields(out, value, |out, key, value| {
+                if key != tiles.key() {
+                    return frame_text::write(out, value);
+                }
+                out.extend_from_slice(&tiles.text);
                 out.push(b']');
                 Ok(())
-            })
-        })
-    }
+            }),
+            _ => frame_text::write(out, value),
+        }
+    })
 }
 
 struct TileRequest {
@@ -2717,8 +2700,9 @@ struct TileRequest {
     /// Where those tiles stand, if its frame was a seat's ([`tiles_added`]).
     places: Vec<Pos>,
     sight_from_tiles: bool,
-    /// Whether a whole map may come back as [`WholeMapText`].
-    whole_map_as_text: bool,
+    /// Whether this is the page's own frame, whose long lists come back as
+    /// text ([`TileText`], [`hand_over`]) without what no page reads.
+    for_the_page: bool,
 }
 
 enum MarkRequest {
@@ -2757,13 +2741,13 @@ pub(crate) fn with_frame_tiles<T>(
         held,
         places: Vec::new(),
         sight_from_tiles,
-        whole_map_as_text: false,
+        for_the_page: false,
     };
     observe_with_tiles(request, observe)
 }
 
-/// [`with_frame_tiles`] for a caller that writes its own answer: a page that
-/// holds no tiles gets a spectator's whole map as [`WholeMapText`].
+/// [`with_frame_tiles`] for the page's own frame, whose caller writes the
+/// answer: its tiles and its other long lists come as text.
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) fn with_whole_map_as_text<T>(
     held: Option<Vec<u64>>,
@@ -2775,7 +2759,7 @@ pub(crate) fn with_whole_map_as_text<T>(
         held,
         places,
         sight_from_tiles,
-        whole_map_as_text: true,
+        for_the_page: true,
     };
     observe_with_tiles(request, observe)
 }
@@ -2791,6 +2775,45 @@ fn observe_with_tiles<T>(
         _ => None,
     });
     (answer, tiles)
+}
+
+/// Hand a list over as text, beside the tiles this observation has already
+/// marked. The document holds nothing under its `key`.
+fn hand_over(key: &'static str, text: Vec<u8>) {
+    TILE_MARKS.with(|slot| {
+        if let Some(MarkRequest::Answered(frame)) = slot.borrow_mut().as_mut() {
+            frame.parts.push((key, text));
+        }
+    });
+}
+
+thread_local! {
+    static FOR_THE_PAGE: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// While one of these lives, what is written is for the site's own page.
+struct ForThePage;
+
+impl ForThePage {
+    fn begin() -> Self {
+        FOR_THE_PAGE.with(|page| page.set(true));
+        Self
+    }
+}
+
+impl Drop for ForThePage {
+    fn drop(&mut self) {
+        FOR_THE_PAGE.with(|page| page.set(false));
+    }
+}
+
+/// Whether to leave out a field of a unit or a city that no page names: 58 of
+/// a turn's 117 KB of units and 16 of its 105 KB of cities (2026-12-23), nearly
+/// all of it zeros. Only a frame of the browser build leaves them out. A save
+/// and every other reader of the document has them. A page that starts to read
+/// one fails `beta/unsent_fields_test.py`.
+pub(crate) fn no_page_reads<T>(_: &T) -> bool {
+    FOR_THE_PAGE.with(std::cell::Cell::get)
 }
 
 /// The request, if this observation is the first asked to mark its tiles.
@@ -2809,6 +2832,8 @@ fn tile_marks_asked() -> Option<TileRequest> {
 
 #[cfg(any(target_arch = "wasm32", test))]
 pub(crate) mod frame_text;
+mod listed;
+use listed::{Fields, Listed};
 mod tile_mark;
 
 struct PublicCity<'a> {
@@ -2831,32 +2856,36 @@ struct PublicCity<'a> {
     religion: Option<&'a str>,
 }
 
-fn public_city_json(city: PublicCity<'_>) -> Value {
-    json!({
-        "id": city.id,
-        "name": city.name,
-        "owner": city.owner,
-        "pos": [city.pos.0, city.pos.1],
-        "pop": city.pop,
-        "hp": city.hp,
-        "is_capital": city.is_capital,
-        "original_owner": city.original_owner,
-        "captured_from": city.captured_from,
-        "occupied_from": city.occupied_from,
-        "wall_hp": city.wall_hp,
-        "wall_max": city.wall_max,
-        "encampment_hp": city.encampment_hp,
-        "encampment_wall_hp": city.encampment_wall_hp,
-        "encampment_pillaged": city.encampment_pillaged,
-        "defending_districts": city.defending_districts.iter().map(|d| json!({
-            "kind": d.kind, "pos": d.pos, "hp": d.hp, "wall_hp": d.wall_hp, "pillaged": d.pillaged,
-        })).collect::<Vec<_>>(),
-        "religion": city.religion,
-    })
+fn public_city(city: PublicCity<'_>, out: &mut Fields) {
+    out.put("id", city.id);
+    out.put("name", city.name);
+    out.put("owner", city.owner);
+    out.put("pos", city.pos);
+    out.put("pop", city.pop);
+    out.put("hp", city.hp);
+    out.put("is_capital", city.is_capital);
+    out.put("original_owner", city.original_owner);
+    out.put("wall_hp", city.wall_hp);
+    out.put("wall_max", city.wall_max);
+    out.put("religion", city.religion);
+    if !no_page_reads(&city) {
+        out.put("captured_from", city.captured_from);
+        out.put("occupied_from", city.occupied_from);
+        out.put("encampment_hp", city.encampment_hp);
+        out.put("encampment_wall_hp", city.encampment_wall_hp);
+        out.put("encampment_pillaged", city.encampment_pillaged);
+        let districts = city.defending_districts.iter().map(|d| {
+            json!({
+                "kind": d.kind, "pos": d.pos, "hp": d.hp, "wall_hp": d.wall_hp,
+                "pillaged": d.pillaged,
+            })
+        });
+        out.put("defending_districts", districts.collect::<Vec<_>>());
+    }
 }
 
-fn remembered_city_json(city: &RememberedCity) -> Value {
-    public_city_json(PublicCity {
+fn remembered_city(city: &RememberedCity, out: &mut Fields) {
+    let public = PublicCity {
         id: city.id,
         name: &city.name,
         owner: city.owner,
@@ -2874,7 +2903,8 @@ fn remembered_city_json(city: &RememberedCity) -> Value {
         encampment_pillaged: city.encampment_pillaged,
         defending_districts: &city.defending_districts,
         religion: city.religion.as_deref(),
-    })
+    };
+    public_city(public, out);
 }
 
 /// The Governor this viewer has posted to a city, including whether that
@@ -2946,19 +2976,22 @@ fn live_city_json(
     omniscient: bool,
     visible: &BTreeSet<Pos>,
 ) -> Value {
-    live_city_json_with_metrics(g, pid, city, omniscient, visible).0
+    let mut fields = Fields::Tree(serde_json::Map::new());
+    live_city(g, pid, city, omniscient, visible, &mut fields);
+    fields.into_value()
 }
 
-fn live_city_json_with_metrics(
+fn live_city(
     g: &Game,
     pid: usize,
     city: &City,
     omniscient: bool,
     visible: &BTreeSet<Pos>,
-) -> (Value, Option<CityObsMetrics>) {
+    out: &mut Fields,
+) -> Option<CityObsMetrics> {
     let memory =
         (city.owner != pid && !omniscient).then(|| g.remember_city_for_viewer(city, pid, visible));
-    let mut value = public_city_json(PublicCity {
+    let public = PublicCity {
         id: city.id,
         name: &city.name,
         owner: city.owner,
@@ -2980,110 +3013,100 @@ fn live_city_json_with_metrics(
                 known.defending_districts.as_slice()
             }),
         religion: g.city_religion(city),
-    });
+    };
+    public_city(public, out);
     // Religious pressure is visible with the city itself. Remembered cities
     // intentionally omit it, so a lens never reveals conversions under fog.
-    value["religious_pressure"] = json!(city.pressure);
-    value["atheist_pressure"] = json!(round1(city.atheist_pressure));
+    out.put("religious_pressure", &city.pressure);
+    out.put("atheist_pressure", round1(city.atheist_pressure));
     let governor_assignment = viewer_governor_json(g, pid, city.id, omniscient);
     if !governor_assignment.is_null() {
-        value["governor_assignment"] = governor_assignment;
+        out.put("governor_assignment", governor_assignment);
     }
     if city.owner != pid && !omniscient {
-        return (value, None);
+        return None;
     }
 
+    let seat = &g.players[city.owner];
     let citizens = g.city_citizen_plan(city.id);
     let yields = g.city_yields(city.id);
     let housing = g.city_housing(city);
     let amenities = g.city_amenities(city);
     let amenities_required = Game::city_amenities_required(city);
-    let amenity_surplus =
-        amenities - amenities_required - g.players[city.owner].bankruptcy_amenity_penalty;
-    let happiness = happiness_from_surplus(amenity_surplus);
+    let amenity_surplus = amenities - amenities_required - seat.bankruptcy_amenity_penalty;
     let power_demand = g.city_power_demand(city);
     let power_supply = g.city_power_supply(city);
     let powered = power_demand <= 0.0 || power_supply + 1e-9 >= power_demand;
     let loyalty_per_turn = g.city_loyalty_per_turn(city);
-    let private = json!({
-        "food": round1(city.food),
-        "production": round1(city.production),
-        "queue": city.queue,
-        "buildings": city.buildings,
-        "products": city.products,
-        "product_capacity": g.product_capacity(city),
-        "districts": city.districts,
-        "wonders": city.wonders,
-        "owned_tiles": city.owned_tiles.iter()
-            .map(|tile| json!([tile.0, tile.1])).collect::<Vec<_>>(),
-        "yields": yields_json(&yields),
-        "housing": housing,
-        "amenities": amenities,
-        "amenities_required": amenities_required,
-        "amenity_surplus": amenity_surplus,
-        "happiness": happiness,
-        "power_demand": power_demand,
-        "power_supply": power_supply,
-        "powered": powered,
-        "reactor_age": city.reactor_age,
-        "reactor_accident_risk": round1(100.0 * g.reactor_accident_risk(city.id)),
-        "growth_need": g.growth_cost(city.pop),
-        "queue_cost": city.queue.first()
-            .map(|item| g.item_cost_for_city(city.owner, city.id, item)),
-        "can_strike": g.city_can_strike(city),
-        "loyalty": round1(city.loyalty),
-        "loyalty_per_turn": round1(loyalty_per_turn),
-        "defense": round1(g.city_strength(city.id)),
-        "loyalty_state": Game::loyalty_state(city.loyalty),
-        "free_city": g.players[city.owner].is_free_city,
-        "governor": g.players[city.owner].governors.contains(&city.id),
-        "citizens": {
-            "focus": citizens.strategy.focus,
-            "weights": yields_json(&citizens.strategy.weights),
-            "food_target": round1(citizens.strategy.food_target),
-            // What the seat's own focus adds to those appetites, yield by
-            // yield: zero is no opinion, above it favoured, below disfavoured.
-            "emphasis": yields_json(
-                &g.players[city.owner]
-                    .citizen_focus
-                    .get(&city.id)
-                    .copied()
-                    .unwrap_or_default(),
-            ),
-            "worked_tiles": citizens.worked_tiles.iter()
-                .map(|tile| json!([tile.0, tile.1])).collect::<Vec<_>>(),
-            "specialists": citizens.specialists,
-            // Each district's specialist slots, where it stands, and how many
-            // the seat has filled by hand.
-            "specialist_slots": g.city_specialist_slots(city.id).into_iter()
-                .map(|(family, tile, slots)| json!({
-                    "placed": g.players[city.owner].specialist_locks.get(&city.id)
-                        .and_then(|held| held.get(&family)).copied().unwrap_or(0),
-                    "family": family, "pos": [tile.0, tile.1], "slots": slots,
-                }))
-                .collect::<Vec<_>>(),
-            // Tiles the seat has placed a citizen on by hand.
-            "locked": g.players[city.owner]
-                .citizen_locks
-                .get(&city.id)
-                .map(|held| held.iter().map(|tile| json!([tile.0, tile.1])).collect::<Vec<_>>())
-                .unwrap_or_default(),
-        },
+    let queue_cost = city.queue.first();
+    let queue_cost = queue_cost.map(|item| g.item_cost_for_city(city.owner, city.id, item));
+    out.put("food", round1(city.food));
+    out.put("production", round1(city.production));
+    out.put("queue", &city.queue);
+    out.put("buildings", &city.buildings);
+    out.put("products", &city.products);
+    out.put("districts", &city.districts);
+    out.put("wonders", &city.wonders);
+    out.put("owned_tiles", &city.owned_tiles);
+    out.put("yields", tenths(&yields));
+    out.put("housing", housing);
+    out.put("amenities", amenities);
+    out.put("amenities_required", amenities_required);
+    out.put("amenity_surplus", amenity_surplus);
+    out.put("happiness", happiness_from_surplus(amenity_surplus));
+    out.put("power_demand", power_demand);
+    out.put("power_supply", power_supply);
+    out.put("powered", powered);
+    out.put("growth_need", g.growth_cost(city.pop));
+    out.put("queue_cost", queue_cost);
+    out.put("loyalty", round1(city.loyalty));
+    out.put("loyalty_per_turn", round1(loyalty_per_turn));
+    out.put("defense", round1(g.city_strength(city.id)));
+    out.put("loyalty_state", Game::loyalty_state(city.loyalty));
+    out.put("governor", seat.governors.contains(&city.id));
+    if !no_page_reads(city) {
+        out.put("product_capacity", g.product_capacity(city));
+        out.put("reactor_age", city.reactor_age);
+        let risk = round1(100.0 * g.reactor_accident_risk(city.id));
+        out.put("reactor_accident_risk", risk);
+        out.put("can_strike", g.city_can_strike(city));
+        out.put("free_city", seat.is_free_city);
+    }
+    out.group("citizens", |out| {
+        out.put("focus", &citizens.strategy.focus);
+        out.put("weights", tenths(&citizens.strategy.weights));
+        out.put("food_target", round1(citizens.strategy.food_target));
+        // What the seat's own focus adds to those appetites, yield by
+        // yield: zero is no opinion, above it favoured, below disfavoured.
+        let emphasis = seat.citizen_focus.get(&city.id).copied();
+        out.put("emphasis", tenths(&emphasis.unwrap_or_default()));
+        out.put("worked_tiles", &citizens.worked_tiles);
+        out.put("specialists", &citizens.specialists);
+        // Each district's specialist slots, where it stands, and how many
+        // the seat has filled by hand.
+        let slots = g.city_specialist_slots(city.id).into_iter();
+        let slots = slots.map(|(family, tile, slots)| {
+            json!({
+                "placed": seat.specialist_locks.get(&city.id)
+                    .and_then(|held| held.get(&family)).copied().unwrap_or(0),
+                "family": family, "pos": tile, "slots": slots,
+            })
+        });
+        out.put("specialist_slots", slots.collect::<Vec<_>>());
+        // Tiles the seat has placed a citizen on by hand.
+        let locked = seat.citizen_locks.get(&city.id);
+        out.put("locked", locked.unwrap_or(&BTreeSet::new()));
     });
-    merge(&mut value, private);
     // Nearly always empty, so it is left out rather than sent as an empty
     // array per city per frame.
     if !city.pillaged_buildings.is_empty() {
-        value["pillaged_buildings"] = json!(city.pillaged_buildings);
+        out.put("pillaged_buildings", &city.pillaged_buildings);
     }
-    (
-        value,
-        Some(CityObsMetrics {
-            housing_headroom: housing - city.pop as f64,
-            loyalty_per_turn,
-            amenity_surplus,
-        }),
-    )
+    Some(CityObsMetrics {
+        housing_headroom: housing - city.pop as f64,
+        loyalty_per_turn,
+        amenity_surplus,
+    })
 }
 
 /// The tile a finished building stands on. A city's buildings are held per
@@ -3239,7 +3262,7 @@ pub(crate) fn standing(g: &Game, pid: usize) -> Value {
         "cities": city_ids.len(),
         "population": population,
         "gold_per_turn": round1(player.gold_per_turn),
-        "yields": yields_json(&output),
+        "yields": tenths(&output),
         "military": g.military_power(pid).round(),
         "amenities": mean(&|city| g.city_amenity_surplus(city) as f64),
         "housing": mean(&|city| g.city_housing_headroom(city)),
@@ -3274,17 +3297,15 @@ fn tenth_percentile(mut readings: Vec<(u32, i64)>) -> Option<(u32, f64)> {
     Some((city, round1(value)))
 }
 
-fn yields_json(ys: &crate::rules::Yields) -> Value {
-    json!({
-        "food": round1(ys.food), "production": round1(ys.production),
-        "gold": round1(ys.gold), "science": round1(ys.science),
-        "culture": round1(ys.culture), "faith": round1(ys.faith),
-    })
-}
-
-fn merge(base: &mut Value, ext: Value) {
-    if let (Value::Object(b), Value::Object(e)) = (base, ext) {
-        b.extend(e);
+/// Yields to a tenth, as the document gives a city's.
+fn tenths(yields: &crate::rules::Yields) -> YieldsDoc {
+    YieldsDoc {
+        culture: round1(yields.culture),
+        faith: round1(yields.faith),
+        food: round1(yields.food),
+        gold: round1(yields.gold),
+        production: round1(yields.production),
+        science: round1(yields.science),
     }
 }
 

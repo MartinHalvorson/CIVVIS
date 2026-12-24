@@ -195,6 +195,10 @@ impl HostMoveRefusals {
         });
         let frame = state.frame;
         let mut dropped = before - orders.len();
+        let mut planned_move_dest: std::collections::BTreeMap<i64, (i32, i32)> =
+            std::collections::BTreeMap::new();
+        let mut suppressed_move_units: std::collections::BTreeSet<i64> =
+            std::collections::BTreeSet::new();
         orders.retain(|order| {
             if order.kind == "produce" {
                 if let (Some(city), Some(verb)) = (order.subject, order.verb.as_deref()) {
@@ -286,6 +290,53 @@ impl HostMoveRefusals {
                     && duplicate
                     && self.release_chained_move(unit, order.pos, state);
                 if (frame > 0 || district) && duplicate && !retry {
+                    if verb == "MOVE_TO" {
+                        suppressed_move_units.insert(unit);
+                    }
+                    dropped += 1;
+                    return false;
+                }
+                if verb == "MOVE_TO" {
+                    suppressed_move_units.remove(&unit);
+                    if let Some(dest) = order.pos {
+                        planned_move_dest.insert(unit, dest);
+                    }
+                }
+            } else if order.kind == "unit"
+                && matches!(
+                    verb,
+                    "SPREAD_RELIGION"
+                        | "CONDEMN_HERETIC"
+                        | "RELIGIOUS_HEAL"
+                        | "REMOVE_HERESY"
+                        | "LAUNCH_INQUISITION"
+                        | "CONVERT_BARBARIANS"
+                )
+            {
+                // Parameterless turn-ending operations (`UnitOperations.xml:104`
+                // `SPREAD_RELIGION`, `UnitCommands.xml:47` `CONDEMN_HERETIC`,
+                // etc.) act on the tile the unit stands on or walks onto in this
+                // frame. Re-sending them on a later replan frame for the same
+                // effective site — or after their preceding `MOVE_TO` was just
+                // suppressed — only hits `cannot_SPREAD_RELIGION` / `unit_gone`
+                // or cancels an in-flight `CONDEMN_HERETIC` ledger witness. A
+                // fresh `MOVE_TO` to a different plot stays eligible.
+                if suppressed_move_units.contains(&unit) {
+                    dropped += 1;
+                    return false;
+                }
+                let site = order
+                    .pos
+                    .or_else(|| planned_move_dest.get(&unit).copied())
+                    .or_else(|| own_unit(state, unit).map(|actor| (actor.x, actor.y)));
+                let key = HostUnitOrderKey {
+                    verb: verb.to_string(),
+                    pos: site,
+                    builder_charges: None,
+                };
+                let seen = self.same_turn_orders.entry(unit).or_default();
+                let duplicate = !seen.insert(key);
+                if frame > 0 && duplicate {
                     dropped += 1;
                     return false;
                 }
