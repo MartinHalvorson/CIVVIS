@@ -2296,6 +2296,24 @@ Read against the shipped rows on 2026-11-09.
 | Sumeria | `TRAIT_LEVY_DISCOUNT` Percent 50 | no discount |
 | Tamar | `ADJUST_DUPLICATE_INFLUENCE_TOKEN_WHEN_SAME_RELIGION` 1: an Envoy counts double at a city-state following her religion | one Envoy |
 
+## Closed: what a spread and a theological kill do to a city
+
+Read off the pressure rows of 11 live Deity games of 2026-12-23, each city the
+turn before against the turn after, less its normal pressure for the turn.
+
+| Event | Host | Cases | CIVVIS had |
+|---|---|---|---|
+| A theological kill, each city within 6 tiles | +250 winner, -250 loser | 105 | the same, to 10 tiles |
+| ... and from 7 tiles | nothing | | +250 and -250 to 10 |
+| Missionary's spread | +200, other religions keep 90% | 254 | the same |
+| Apostle's spread | +220, others keep 75% | 181 | the same |
+| ... with Translator, abroad | +660 | 38 | the same |
+| ... with Proselytizer | +220, others keep 25% | 41 | others kept 50% |
+
+Six is `RELIGION_SPREAD_RANGE_COMBAT_VICTORY`. The Proselytizer's row is 50 and
+adds to the Apostle's own 25, as its text ("75%") says. Followers of no religion
+are not reduced by any of them.
+
 ## Resolved: resource placement follows the shipped weights
 
 `Resources.Frequency` and `SeaFrequency` weight Civilization VI's placement.

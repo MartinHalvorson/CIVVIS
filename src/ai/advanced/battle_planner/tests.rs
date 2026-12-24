@@ -2531,3 +2531,228 @@ fn explicit_defensive_anchor_on_walled_city_garrisons_shooter_and_holds_sheltere
         spear_slot.tile
     );
 }
+
+/// While a walled city's outer defense HP is healthy, melee garrison defenders
+/// stay on the sheltered ring; once outer defense HP drops toward 0 (breach
+/// imminent) with hostile melee capturers approaching, one melee defender
+/// shifts onto the best enemy capture approach tile on ring 1 while remaining
+/// melee hold the sheltered ring.
+#[test]
+fn walled_breach_shifts_one_melee_blocker_onto_capture_approach_without_premature_sally() {
+    let mut g = build(position("the_storming").expect("known"), 3).expect("buildable");
+    let cid = *g.cities.keys().next().expect("walled city");
+    let city_pos = g.cities[&cid].pos;
+    assert_eq!(g.cities[&cid].owner, 1);
+
+    // Place a besieging force that outnumbers the garrison (`local_strength_ratio
+    // < 1.15`) with melee capturers within capture-approach reach while keeping
+    // the western hill `(16, 6)` survivable against a single turn's reply.
+    for uid in g.player_unit_ids(0) {
+        g.remove_unit(uid);
+    }
+    let capturer = g.spawn_unit("swordsman", 0, at(14, 6));
+    g.spawn_unit("swordsman", 0, at(12, 5));
+    g.spawn_unit("catapult", 0, at(11, 5));
+    g.spawn_unit("catapult", 0, at(11, 7));
+    g.spawn_unit("archer", 0, at(11, 6));
+    let cap_pos = g.units[&capturer].pos;
+    assert!(g.wdist(cap_pos, city_pos) <= WALL_BREACH_CAPTURER_RADIUS);
+
+    let strategic = StrategicPlan {
+        strategy: super::super::GrandStrategy::Recovery,
+        target_player: Some(0),
+        target_city: None,
+        threatened_city: Some(cid),
+        desired_cities: 1,
+        assessed_turn: g.turn,
+    };
+
+    // Part 1: healthy walls (100/100) -> no premature sally onto the enemy side.
+    {
+        let mut ai = version_three();
+        ai.rebuild_force_groups(&g, 1, &strategic);
+        let group = ai
+            .force_groups
+            .iter()
+            .find(|grp| grp.domain == super::super::ForceDomain::Land)
+            .expect("garrison force")
+            .clone();
+        let mut field = DangerField::new(&g, 1);
+        let plan = ai
+            .position_plan(&g, 1, &group, &mut field, &BTreeSet::new())
+            .expect("healthy walls plan");
+        let city_cap_dist = g.wdist(city_pos, cap_pos);
+        for slot in plan.slots.iter().filter(|s| s.role == SlotRole::Front) {
+            assert!(
+                g.wdist(slot.tile, cap_pos) >= city_cap_dist,
+                "healthy walls must not sally front unit onto enemy approach tile {:?} (dist {} < {})",
+                slot.tile,
+                g.wdist(slot.tile, cap_pos),
+                city_cap_dist
+            );
+        }
+    }
+
+    // Part 2: breach imminent (wall_hp = 25/100, city hp damaged to 150) ->
+    // exactly one melee defender shifts onto the best enemy capture approach
+    // tile on ring 1 (the western hill directly facing the swordsman), while
+    // the second melee holds the sheltered ring and the shooter still
+    // garrisons the City Center.
+    {
+        let city = g.cities.get_mut(&cid).unwrap();
+        city.wall_hp = 25;
+        city.hp = 150;
+    }
+    {
+        let mut ai = version_three();
+        ai.rebuild_force_groups(&g, 1, &strategic);
+        let group = ai
+            .force_groups
+            .iter()
+            .find(|grp| grp.domain == super::super::ForceDomain::Land)
+            .expect("garrison force")
+            .clone();
+        let mut field = DangerField::new(&g, 1);
+        let plan = ai
+            .position_plan(&g, 1, &group, &mut field, &BTreeSet::new())
+            .expect("breach imminent plan");
+        let city_cap_dist = g.wdist(city_pos, cap_pos);
+        let front_slots: Vec<Pos> = plan
+            .slots
+            .iter()
+            .filter(|s| s.role == SlotRole::Front)
+            .map(|s| s.tile)
+            .collect();
+        let blockers: Vec<Pos> = front_slots
+            .iter()
+            .copied()
+            .filter(|tile| g.wdist(*tile, city_pos) == 1 && g.wdist(*tile, cap_pos) < city_cap_dist)
+            .collect();
+        assert_eq!(
+            blockers.len(),
+            1,
+            "breach imminent should shift exactly one melee defender onto the enemy capture approach ring: front_slots={front_slots:?}"
+        );
+        assert_eq!(
+            blockers[0],
+            at(16, 6),
+            "ring blocker should prefer the fortified approach hill directly blocking the swordsman"
+        );
+        let sheltered_melee: Vec<Pos> = front_slots
+            .iter()
+            .copied()
+            .filter(|tile| g.wdist(*tile, cap_pos) >= city_cap_dist)
+            .collect();
+        assert_eq!(
+            sheltered_melee.len(),
+            1,
+            "remaining melee defender should stay on the sheltered ring: front_slots={front_slots:?}"
+        );
+        assert!(
+            plan.slots
+                .iter()
+                .any(|s| s.role == SlotRole::Shooter && s.tile == city_pos),
+            "garrison shooter must still claim the empty City Center"
+        );
+    }
+
+    // Part 3: even when one enemy capturer already stands adjacent on ring 1,
+    // a second approaching capturer at distance 2 still triggers ring-blocking
+    // on its direct entry tile (and a broken wall_hp == 0 city does not hijack
+    // walled_city_defense_anchor away from intact walled cities).
+    g.cities.get_mut(&cid).unwrap().wall_hp = 15;
+    let first_ring_cap = g.spawn_unit("swordsman", 0, at(16, 6));
+    let _ = first_ring_cap;
+    let south_approach = g.spawn_unit("warrior", 0, at(17, 8));
+    let south_pos = g.units[&south_approach].pos;
+    assert_eq!(g.wdist(south_pos, city_pos), 2);
+    {
+        let mut ai = version_three();
+        ai.rebuild_force_groups(&g, 1, &strategic);
+        let group = ai
+            .force_groups
+            .iter()
+            .find(|grp| grp.domain == super::super::ForceDomain::Land)
+            .expect("garrison force")
+            .clone();
+        let mut field = DangerField::new(&g, 1);
+        let plan = ai
+            .position_plan(&g, 1, &group, &mut field, &BTreeSet::new())
+            .expect("second-capturer breach plan");
+        assert_eq!(plan.target, city_pos);
+        assert!(
+            plan.slots.iter().any(|s| s.role == SlotRole::Front
+                && g.wdist(s.tile, city_pos) == 1
+                && g.wdist(s.tile, south_pos) == 1),
+            "ring blocker should block the approaching capturer's direct ring-1 entry tile even when another capturer is already on ring 1: slots={:?}",
+            plan.slots
+        );
+    }
+}
+
+/// A trailing straggler more than `PACE_STRAGGLER_GAP` hexes behind the
+/// vanguard median receives a clean A* route-step advance goal toward the
+/// vanguard rally point — routing around mountain barriers instead of going
+/// unplaced, stalling, or dithering.
+#[test]
+fn trailing_straggler_routes_cleanly_toward_vanguard_rally_around_barrier() {
+    let mut g = open_field();
+    let enemy = at(22, 6);
+    g.spawn_unit("warrior", 1, enemy);
+    g.spawn_unit("warrior", 1, at(22, 7));
+
+    // Coherent vanguard near the enemy (fills all frontline slots around enemy).
+    let mut vanguard = Vec::new();
+    for (col, row) in [(15, 5), (15, 6), (15, 7), (16, 5), (16, 6), (16, 7)] {
+        vanguard.push(g.spawn_unit("warrior", 0, at(col, row)));
+    }
+    // Trailing straggler >8 hexes behind vanguard median, separated by a
+    // vertical mountain barrier with a pass around the north edge.
+    let start = at(2, 6);
+    let straggler = g.spawn_unit("warrior", 0, start);
+    for row in 3..=11 {
+        if let Some(tile) = g.map.tiles.get_mut(&at(4, row)) {
+            tile.terrain = crate::name!("mountain");
+        }
+    }
+    let vanguard_median = g.wdist(at(15, 6), enemy);
+    assert!(
+        g.wdist(start, enemy) > vanguard_median + PACE_STRAGGLER_GAP,
+        "fixture requires straggler > PACE_STRAGGLER_GAP behind median"
+    );
+
+    let mut ai = version_three();
+    let group = force(&g, enemy, ForcePosture::Advance);
+    let mut field = DangerField::new(&g, 0);
+    let plan = ai
+        .position_plan(&g, 0, &group, &mut field, &BTreeSet::new())
+        .expect("planned");
+    let rally_placement = plan
+        .placements
+        .iter()
+        .find(|p| p.unit == straggler)
+        .expect("trailing straggler must receive an explicit rally placement even when frontline slots are full");
+    let route_before = g
+        .route_distance(straggler, at(15, 6), 1)
+        .expect("route around barrier exists");
+    assert_ne!(
+        rally_placement.tile, start,
+        "straggler rally goal must advance away from start"
+    );
+
+    ai.force_groups = vec![group];
+    let strategic = conquest(&g);
+    ai.plan_battle(&mut g, 0, &strategic);
+    let after_pos = g.units[&straggler].pos;
+    assert_ne!(
+        after_pos, start,
+        "straggler must execute its rally advance instead of stalling at start"
+    );
+    let route_after = g
+        .route_distance(straggler, at(15, 6), 1)
+        .expect("route after move exists");
+    assert!(
+        route_after < route_before,
+        "straggler must strictly shorten its A* route distance to the vanguard rally ({route_before} -> {route_after}, moved {start:?} -> {after_pos:?})"
+    );
+}

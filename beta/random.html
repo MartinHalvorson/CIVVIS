@@ -721,6 +721,7 @@
   .rnd-civs .car-row.mod-row { grid-template-columns: 116px minmax(0, 1fr) 54px; gap: 4px 8px; padding: 5px 0; }
   .rnd-civs .car-row.mod-row .scr-name { grid-column: auto; font-size: 12px; font-weight: 400; }
   @media (max-width: 360px) { .rnd-civs .car-row.mod-row { grid-template-columns: 84px minmax(0, 1fr) 54px; } }
+  .rnd-civs .fix-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
   .rnd-civs .car-row.cul-row { grid-template-columns: 104px minmax(0, 1fr) 46px; }
   .rnd-civs .cul-row .car-value span { display: block; font-size: 13px; line-height: 15px; }
   .rnd-civs .cul-row .scr-name small { display: block; color: var(--muted); font-size: 11.5px; }
@@ -1288,8 +1289,24 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note">
-              Mods written by players, in every rival seat at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
+              Mods written by players, and CIVVIS AI fix, our own, in every rival seat at Lv 4 to Lv 8. <span id="civ-mods-over"></span> Each is set beside games against Civilization VI&#8217;s own AI at the same level, with the same victories allowed and the same one aimed for.
               Rivals are those CIVVIS had met. CIVVIS changed over these weeks, and the mods were not all played in the same ones.
+            </p>
+          </details>
+        </section>
+        <!-- CIVVIS AI fix against the game's own AI on one map, build by
+             build. An agent added it on 2026-12-24: the mod is on the Steam
+             Workshop, and what its tests found stood only in the Workshop
+             notes (`beta/ai_mods.py`, `SIDE_BY_SIDE`). -->
+        <section class="res-section" id="civ-fix" aria-labelledby="civ-fix-title" hidden>
+          <h3 class="rank-title" id="civ-fix-title">Is CIVVIS AI fix stronger than Civilization VI&#8217;s own AI?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-fix-says"></b> Middle line: an even share. Bar: 95% range.</p>
+          <div id="civ-fix-rows"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              CIVVIS AI fix is our Steam Workshop mod for computer opponents. In each game it plays three of the five and Civilization VI&#8217;s own AI two, then the other way round, so an even share is half the wins.
+              The series of 20 are at Lv 8 Deity on six-player Continents maps, Online speed. <span id="civ-fix-over"></span> How it fares against people is not measured.
             </p>
           </details>
         </section>
@@ -3364,6 +3381,33 @@
       }));
       document.getElementById("civ-culture-grid").replaceChildren(left, right);
       document.getElementById("civ-culture").hidden = false;
+    }
+
+    // ---- CIVVIS AI fix and Civilization VI's own AI on one map: the share
+    // of the games each `build` won, oldest first, over the scale of a share,
+    // so the middle line of the track is an even one.
+    const fixed = modded && modded.own;
+    if (fixed && (fixed.builds || []).length) {
+      const builds = fixed.builds.map((one) => ({ ...one, rate: 100 * one.won / one.games, range: rangeOf(100 * one.won / one.games, one.games) }));
+      const [first, last] = [builds[0], builds[builds.length - 1]], of = (one) => (one.won === one.games ? "all " + one.games : one.won + " of " + one.games);
+      const called = (one) => (/^version/i.test(one.build) ? "" : "the ") + one.build.toLowerCase();
+      document.getElementById("civ-fix-says").textContent = (last.range[0] > 50 ? "Yes, so far: " : last.range[1] < 50 ? "No: " : "Not clear yet: ")
+        + called(last) + " won " + of(last) + " games the two shared" + (last === first ? "" : ", where " + called(first) + " won " + of(first)) + ".";
+      document.getElementById("civ-fix-over").textContent = "To " + day(fixed.to) + ".";
+      const at = (v) => "calc(5px + (100% - 10px) * " + (v / 100).toFixed(4) + ")";
+      document.getElementById("civ-fix-rows").replaceChildren(...builds.map((one) => {
+        const [low, high] = one.range, row = el("div", "car-row mod-row fix-row" + (low > 50 ? " is-better" : high < 50 ? " is-worse" : ""));
+        const name = el("div", "scr-name", one.build), track = el("div", "scr-track"), range = el("u"), dot = el("em");
+        name.append(el("small", "", of(one) + " won"));
+        range.style.setProperty("--from", at(low));
+        range.style.setProperty("--wide", "calc((100% - 10px) * " + ((high - low) / 100).toFixed(4) + ")");
+        dot.style.setProperty("--at", at(one.rate));
+        track.append(el("i"), range, dot);
+        tipped(track, Math.round(one.rate) + "% (" + rangeSaid(low, high) + ")", one.build + " of CIVVIS AI fix won " + one.won + " of " + one.games + " games; Civilization VI\u2019s own AI won " + (one.games - one.won) + ".");
+        row.append(name, track, el("span", "car-value", Math.round(one.rate) + "%"));
+        return row;
+      }));
+      document.getElementById("civ-fix").hidden = false;
     }
 
     // ---- The Statue of Liberty, week by week: the games at the level

@@ -16547,7 +16547,13 @@ impl Game {
             &mut self.players[pid],
             &format!("condemned:{}", target.kind),
         );
-        self.religious_combat_pressure(None, &religion, target.pos, 6, 125.0);
+        self.religious_combat_pressure(
+            None,
+            &religion,
+            target.pos,
+            religion::RELIGIOUS_COMBAT_RADIUS,
+            125.0,
+        );
         if self.congress_effect_active("world_religion", "B", &religion) {
             self.players[pid].diplomatic_favor += 25.0;
         }

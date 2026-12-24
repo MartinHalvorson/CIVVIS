@@ -274,6 +274,7 @@ impl Journal {
     }
 
     /// Whether anything is listening.
+    #[inline]
     pub fn is_recording(&self) -> bool {
         self.0.is_some()
     }
@@ -282,6 +283,7 @@ impl Journal {
     /// tests this before formatting anything, so this is also where the
     /// per-turn budget is spent: a refusal here is what marks the acting
     /// civilization's turn as truncated.
+    #[inline]
     pub fn wants(&self, level: Level) -> bool {
         let Some(log) = &self.0 else { return false };
         let Ok(mut log) = log.lock() else {
@@ -306,6 +308,7 @@ impl Journal {
     /// this civilization's turn budget again. Called once at the top of an
     /// agent's turn; the agents themselves never repeat the turn number or
     /// their own id at a call site.
+    #[inline]
     pub fn begin_turn(&self, turn: u32, player: usize) {
         if let Some(log) = &self.0 {
             if let Ok(mut log) = log.lock() {
@@ -365,7 +368,7 @@ impl Journal {
 
     /// [`Journal::since`] for a caller that only reads the thoughts: each is
     /// shown to `read` in order, and the answer carries none of them.
-    pub(crate) fn each_since(&self, cursor: u64, read: impl FnMut(&Thought)) -> Delta {
+    pub fn each_since(&self, cursor: u64, read: impl FnMut(&Thought)) -> Delta {
         let Some(log) = &self.0 else {
             return Delta::default();
         };

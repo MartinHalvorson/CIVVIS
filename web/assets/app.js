@@ -5470,6 +5470,9 @@ function syncMiniCanvas() {
 }
 
 function resize() {
+  // The chart's frame may have a new size, which its observer hears of only
+  // after this picture: measured again here, or it is drawn at the old one.
+  miniCssSize = null;
   syncDefaultMinimapGeometry();
   // The widgets are placed first and the map area is measured against where
   // they landed, so a fitted area is never one window size out of date. The
@@ -5489,10 +5492,18 @@ function resize() {
   syncBuildMarkerPosition();
   if (pangaeaOverviewAutoFrame || (watchedEmpireAutoFrame && Number.isInteger(state?.view_player)))
     setObservedPlayersView(false);
-  if (mapPaintHold) mapPaintHold.owed = true;
-  else { draw(); if (state) drawMini(); }
+  repaintMap();
 }
-window.addEventListener("resize", resize);
+// A new window size is laid out and painted once, before this returns: a page
+// that is told its size from inside a picture shows that picture. It was painted
+// by each step here and again a frame's work later, four times a size
+// (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+window.addEventListener("resize", () => paintMapOnceAfter(() => {
+  if (sidebarWidth !== null) setSidebarWidth(sidebarWidth);
+  resize();                   // so the refresh reads the place in view at this size
+  refreshSidebarGeometry();
+  placeLivePause();           // beside the panels where they now stand
+}, true));
 
 // The command deck has one movable boundary: its right edge. The first flex
 // track (or the compact layout's fixed left inset) owns the left edge, so a
@@ -5572,8 +5583,12 @@ function playerHudSidebarInset() {
   return Math.round(Math.min(Math.max(0, area.clientWidth - 8), right + 8));
 }
 
+// The deck's size when the page was last laid out around it.
+let sidebarDeckLaid = "";
+const sidebarDeckSize = () => `${sidebarDeck?.offsetWidth}x${sidebarDeck?.offsetHeight}`;
 function syncSidebarGeometry() {
   const width = area.clientWidth;
+  sidebarDeckLaid = sidebarDeckSize();
   const inset = playerHudSidebarInset();
   area.style.setProperty("--player-hud-left", `${inset}px`);
   area.classList.toggle("player-hud-compact", width <= PLAYER_HUD_COMPACT_WIDTH);
@@ -5583,6 +5598,8 @@ function syncSidebarGeometry() {
 }
 
 function refreshSidebarGeometry() {
+  // Whatever refresh was still to come is this one.
+  if (sidebarGeometryFrame) { cancelAnimationFrame(sidebarGeometryFrame); sidebarGeometryFrame = 0; }
   const priorFocus = state ? currentMapFocusWorld() : null;
   paintMapOnceAfter(() => {
     syncSidebarGeometry();
@@ -5662,12 +5679,8 @@ try {
   if (Number.isFinite(saved) && saved > 0) setSidebarWidth(saved);
 } catch (_) {}
 const sidebarGeometryObserver = typeof ResizeObserver === "function"
-  ? new ResizeObserver(() => scheduleSidebarGeometry()) : null;
+  ? new ResizeObserver(() => { if (sidebarDeckSize() !== sidebarDeckLaid) scheduleSidebarGeometry(); }) : null;
 sidebarGeometryObserver?.observe(sidebarDeck);
-window.addEventListener("resize", () => {
-  if (sidebarWidth !== null) setSidebarWidth(sidebarWidth);
-  else scheduleSidebarGeometry();
-});
 requestAnimationFrame(scheduleSidebarGeometry);
 
 // ── The turn plate's own width ─────────────────────────────────────────────
@@ -7734,7 +7747,6 @@ function placeLiveControls(box) {
   if (bottom !== edge) box.style.bottom = `${bottom}px`;
   return fits;
 }
-window.addEventListener("resize", placeLivePause);
 // The camera composes into the ground the live controls leave open, so when
 // they appear, grow, move or go, the ground at the old open centre is carried
 // to the new one, as a moving HUD edge does. Page-space, so a canvas that has
@@ -8054,6 +8066,7 @@ let lastSpecFrameAt = Date.now();
 let specRestUntil = 0; // a finished world is asked about at a rest (`heldFinishedWorld`)
 function specFetch() {
   if (!SPEC || specFetching || specPending || worldTransitionPending()) return;
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   const generation = specFetchGeneration;
   const controller = new AbortController();
   specFetchAbort = controller;
@@ -8127,6 +8140,7 @@ function completeTurn() {
   if ((st || panelsOwed) && answer && !turnStoodAside) { turnStoodAside = true; return; }
   turnStoodAside = false;
   if (panelsOwed) { completeTurn(); return; }
+  if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
   if (!st) { if (performance.now() >= specRestUntil) specFetch(); return; }
   const began = performance.now();
   if (began < turnGivesWayUntil && (handOnCamera(began) || began - handDragAt < HAND_ON_CAMERA_MS)) return;   // this frame is the hand's
@@ -8142,6 +8156,7 @@ function completeTurn() {
     try { render(st); } finally { mapFirst = false; }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
+    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -8222,6 +8237,7 @@ function adoptSupervisedSuccessor(instance, seed) {
   // pre-first-frame condition and every reader already handles it.
   state = null;
   resetAnim();
+  if (typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   specFetch();
 }
 // Keep following the live server when the watch loop above cannot run.
@@ -8970,6 +8986,8 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
+  if (typeof workerGroundBakeHold === "function" &&
+      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {
@@ -9384,6 +9402,7 @@ function finishTurnPicture(st, newWorld) {
     paintedFrame = {seed:st.seed, turn:st.turn,
                     finished:gameFinished(st),
                     sequence:stateFrameSequence(st)};
+  if (gameFinished(st) && typeof workerGroundBakeReset === "function") workerGroundBakeReset();
   finishWorldTransition(st);
 }
 function paintTurnMapFirst(st) {
@@ -35152,6 +35171,11 @@ function mapSearchCivilizationOptions(select, entries) {
 function syncMapSearchCivilizations(st = state) {
   const select = document.getElementById("map-search-civ");
   if (!select) return false;
+  // Shut away and picking nothing, it is filled when its filters are opened.
+  // A seat's list is of who it has in sight, which changes nearly every turn,
+  // and for a menu written anew Chrome reads every control on the page, in
+  // case one is to be filled in (2026-12-24, docs/VIEWER_SMOOTHNESS.md).
+  if (!mapSearchCivId && select.closest("details")?.open === false) return false;
   const wanted = mapSearchCivId || select.value;
   const civilizations = mapSearchKnownCivilizations(st);
   const entries = [["", "All civilizations"],
@@ -35581,6 +35605,7 @@ mapSearchCiv.addEventListener("change", () => {
   syncMapSearchStatus();
   if (state) draw();
 });
+mapSearchCiv.closest("details").addEventListener("toggle", () => syncMapSearchCivilizations());
 mapSearchCiv.addEventListener("blur", () => {
   // Apply a roster change held back while the native picker was expanded.
   if (!syncMapSearchCivilizations()) return;

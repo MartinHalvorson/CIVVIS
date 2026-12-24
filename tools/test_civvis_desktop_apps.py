@@ -402,6 +402,41 @@ class DesktopAppsTests(unittest.TestCase):
             self.assertEqual(artifacts.native_built_at, "2026-08-03T17:08:00Z")
             self.assertEqual(artifacts.wasm_built_at, "2026-08-03T17:09:00Z")
 
+    def test_the_app_is_stamped_with_the_hash_its_supervisor_checks(self):
+        # The supervisor recompiles a promoted engine whose stamp is not its own
+        # hash of the same source, so every input it reads has to move both.
+        script = ROOT / "tools/spectator_supervisor.py"
+        with tempfile.TemporaryDirectory() as held:
+            source = pathlib.Path(held).resolve()
+            (source / "tools").mkdir()
+            shutil.copy2(script, source / "tools/spectator_supervisor.py")
+            spec = importlib.util.spec_from_file_location("supervisor_under_test", script)
+            supervisor = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(supervisor)
+            inputs = desktop.supervisor_runtime_inputs(source)
+            self.assertEqual(inputs, supervisor.RUNTIME_INPUTS)
+            self.assertIn("crates", inputs)
+            with mock.patch.object(supervisor, "SOURCE_ROOT", source):
+                seen = {desktop.runtime_source_snapshot(source)}
+                for name in inputs:
+                    path = source / name
+                    if not path.suffix:
+                        path.mkdir()
+                        path = path / "input"
+                    path.write_text(name, encoding="utf-8")
+                    stamp = desktop.runtime_source_snapshot(source)
+                    self.assertEqual(stamp, supervisor.source_snapshot(), name)
+                    self.assertNotIn(stamp, seen, name)
+                    seen.add(stamp)
+
+    def test_a_supervisor_without_the_list_is_refused(self):
+        with tempfile.TemporaryDirectory() as held:
+            source = pathlib.Path(held)
+            (source / "tools").mkdir()
+            (source / "tools/spectator_supervisor.py").write_text("x = 1\n", encoding="utf-8")
+            with self.assertRaises(desktop.DesktopAppError):
+                desktop.runtime_source_snapshot(source)
+
     def test_listener_verification_waits_for_long_lived_owners(self):
         attached_rust = {"pid": 101, "ppid": 99, "command": "rust"}
         owned_rust = {
