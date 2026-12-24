@@ -84,7 +84,7 @@
     "/load", "/action", "/travel", "/step", "/autoplay", "/debug", "/play-on", "/route", "/forecast", "/city-focus", "/city-citizen", "/view", "/fog-honest", "/chaos",
     "/intel", "/spectator-status", "/next-game-settings", "/new",
     "/supervisor-new", "/pace", "/next-game", "/forks", "/autosearch",
-    "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/map-search-buildings",
+    "/machine-metrics", "/civ6", "/civ6/start", "/policy-effects", "/reasoning", "/map-search-buildings",
     "/live-pause", "/live-new-game",
   ]);
   const LOCAL_DESKTOP_HOST = here.pathname.startsWith("/wasm/");
@@ -1017,7 +1017,8 @@
   }
 
   // Called with the state the page is about to be handed, and the thought its
-  // request for that state named.
+  // request for that state named: none (`null`) from a page whose reasoning
+  // panel is folded, which will not name one next time either.
   function readAhead(answer, askedThink, tileSight) {
     if (!answer || typeof answer !== "object") return;
     const cursor = answer.ai_reasoning ? answer.ai_reasoning.cursor : null;
@@ -1034,13 +1035,13 @@
     if (answer.spectate !== true || answer.paused === true) return;
     if (answer.finished === true || (answer.winner !== undefined && answer.winner !== null)) return;
     if (answer.pace !== 0) return;
-    if (![answer.seed, answer.turn, answer.frame_sequence, cursor].every(Number.isSafeInteger)) return;
+    if (![answer.seed, answer.turn, answer.frame_sequence, askedThink === null ? 0 : cursor].every(Number.isSafeInteger)) return;
     const have = `${answer.seed}:${answer.turn}:0:${answer.frame_sequence}`;
-    const think = keepsUp || askedThink === null ? String(cursor) : askedThink;
+    const think = askedThink === null ? null : keepsUp ? String(cursor) : askedThink;
     const sight = tileSight ? "&sight=tiles" : "";
     const id = typeof nextId === "number" ? nextId : 0;
     const reading = { have, think, tileSight, id,
-      answer: ask("GET", `/state?have=${have}&think=${think}${sight}`, "") };
+      answer: ask("GET", `/state?have=${have}${think === null ? "" : `&think=${think}`}${sight}`, "") };
     // Its failure belongs to the request that is handed it. One nobody takes
     // must not surface as an unhandled rejection.
     reading.answer.catch(() => {});
@@ -1326,7 +1327,21 @@
     });
   }
 
+  // How often a page left open looks for a build newer than its own. It asks
+  // when a world has ended, and the front page's worlds end every 15 seconds:
+  // asked each time, one open tab was 240 requests an hour that no cache may
+  // answer, each a run of the site's Worker. On 2026-12-24 the site had spent
+  // 75,000 of its 100,000 Worker requests for the day by noon UTC, and 18 open
+  // tabs are enough for all of them. A lane is published at most twice an hour.
+  // The first count is from the page's own load, which had the newest build.
+  // The desktop app's local server is asked every time, as it always was.
+  const SUCCESSOR_EVERY_MS = 10 * 60 * 1000;
+  let successorAskedAt = 0;
+
   async function installedSuccessorBuild() {
+    const now = performance.now();
+    if (!LOCAL_DESKTOP_HOST && now - successorAskedAt < SUCCESSOR_EVERY_MS) return null;
+    successorAskedAt = now;
     try {
       const [runtime, response] = await Promise.all([
         ask("GET", "/runtime", ""),
@@ -1656,7 +1671,9 @@
     // opens on — and so the one whose successor it will ask for next. The
     // planet's geometry is read through `/state` too and is neither.
     if (worldRead && (wantsNextTurn || /[?&]painted=/.test(target))) {
-      readAhead(answer, queryValue(target, "think"), queryValue(target, "sight") === "tiles");
+      // The opening read names a thought whatever the page shows (its baked
+      // answer is found by it), so it does not say that one is read.
+      readAhead(answer, wantsNextTurn ? queryValue(target, "think") : null, queryValue(target, "sight") === "tiles");
     }
     // Playing on sets the engine's pause from its own request, so this clock
     // has to be told, or the resumed world is priced and held as a paused one.

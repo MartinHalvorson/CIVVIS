@@ -989,9 +989,7 @@ impl Game {
         let awards: BTreeSet<(usize, usize)> = self
             .cities
             .values()
-            .filter(|city| {
-                self.players[city.owner].is_minor && !self.players[city.owner].is_barbarian
-            })
+            .filter(|city| self.players[city.owner].is_city_state())
             .filter_map(|city| {
                 let religion = self.city_religion(city)?;
                 let founder = self.religion_founder(religion)?;
@@ -1525,10 +1523,25 @@ impl Game {
                 .map
                 .get(target)
                 .is_some_and(|tile| self.rules.is_water(tile));
+        let foreign_defensible_district = self
+            .defending_district_at(target)
+            .is_some_and(|cid| self.cities[&cid].owner != unit.owner)
+            || self.map.get(target).is_some_and(|tile| {
+                !tile.pillaged
+                    && tile
+                        .district
+                        .is_some_and(|kind| self.district_has_defenses(kind))
+                    && (self
+                        .tile_owner(target)
+                        .is_some_and(|owner| owner != unit.owner)
+                        || (self.closed_borders_bind(unit.owner)
+                            && self.closed_borders.contains(&target)))
+            });
         !water_fight
             && self
                 .city_at(target)
                 .is_none_or(|city| self.cities[&city].owner == unit.owner)
+            && !foreign_defensible_district
             && self.can_pay_melee_entry(uid, target)
     }
 
@@ -1696,5 +1709,102 @@ impl Game {
         }
         self.remove_unit(uid);
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod theological_district_tests {
+    use super::*;
+
+    fn religious_combat_game() -> (Game, Pos, Pos, u32) {
+        let mut game = Game::new_full(2, 24, 18, 7, 250, 0, false);
+        for uid in game.units.keys().copied().collect::<Vec<_>>() {
+            game.remove_unit(uid);
+        }
+        game.map.clear_rivers();
+        for tile in game.map.tiles.values_mut() {
+            tile.terrain = crate::name!("grassland");
+            tile.hills = false;
+            tile.feature = None;
+            tile.owner_city = None;
+            tile.district = None;
+            tile.road = 0;
+            tile.cliff_edges = [false; 6];
+        }
+        game.current = 0;
+        let rival_city = crate::hex::offset_to_axial(10, 8);
+        let fort_tile = crate::hex::offset_to_axial(9, 8);
+        let attacker_tile = crate::hex::offset_to_axial(8, 8);
+        let cid = game.place_city(1, rival_city, Some("Hue".into()));
+        game.map.tiles.get_mut(&fort_tile).unwrap().owner_city = Some(cid);
+        (game, attacker_tile, fort_tile, cid)
+    }
+
+    #[test]
+    fn theological_attack_blocks_foreign_encampment_thanh_oppidum_and_allows_own_or_pillaged() {
+        for kind in ["encampment", "thanh", "ikanda", "oppidum"] {
+            let (mut game, attacker_tile, fort_tile, cid) = religious_combat_game();
+            let district = Name::new(kind);
+            game.map.tiles.get_mut(&fort_tile).unwrap().district = Some(district);
+            game.cities
+                .get_mut(&cid)
+                .unwrap()
+                .districts
+                .insert(district, fort_tile);
+            game.set_defending_district_state(
+                cid,
+                crate::game::DefendingDistrict::healthy(district, fort_tile, 0),
+            );
+            let apostle = game.spawn_test_unit("apostle", 0, attacker_tile);
+            game.units.get_mut(&apostle).unwrap().religion = Some("Buddhism".into());
+            let target = game.spawn_test_unit("missionary", 1, fort_tile);
+            game.units.get_mut(&target).unwrap().religion = Some("Catholicism".into());
+
+            assert!(
+                !game.theological_target_open(apostle, fort_tile),
+                "foreign intact {kind} must block theological attack"
+            );
+            assert!(
+                game.apply(
+                    0,
+                    &Action::TheologicalAttack {
+                        unit: apostle,
+                        target: fort_tile,
+                    },
+                )
+                .is_err(),
+                "do_theological_attack must reject foreign intact {kind}"
+            );
+
+            // Pillaged foreign defensible district no longer blocks.
+            game.map.tiles.get_mut(&fort_tile).unwrap().pillaged = true;
+            let mut pillaged = game.defending_district_state(cid, fort_tile).unwrap();
+            pillaged.pillaged = true;
+            game.set_defending_district_state(cid, pillaged);
+            assert!(
+                game.theological_target_open(apostle, fort_tile),
+                "pillaged foreign {kind} should allow theological attack"
+            );
+
+            // Own intact defensible district is open to our own Apostle.
+            let own_city_pos = crate::hex::offset_to_axial(6, 8);
+            let own_fort = crate::hex::offset_to_axial(8, 7);
+            let own_cid = game.place_city(0, own_city_pos, Some("Home".into()));
+            game.map.tiles.get_mut(&own_fort).unwrap().owner_city = Some(own_cid);
+            game.map.tiles.get_mut(&own_fort).unwrap().district = Some(district);
+            game.cities
+                .get_mut(&own_cid)
+                .unwrap()
+                .districts
+                .insert(district, own_fort);
+            game.set_defending_district_state(
+                own_cid,
+                crate::game::DefendingDistrict::healthy(district, own_fort, 0),
+            );
+            assert!(
+                game.theological_target_open(apostle, own_fort),
+                "own intact {kind} must remain open to own Apostle"
+            );
+        }
     }
 }

@@ -1043,13 +1043,9 @@ impl AdvancedAi {
             let completed = g.players[pid].science_projects.len() as f64;
             match project.as_str() {
                 "repair_outer_defenses" => {
-                    let missing = (g.city_max_wall_hp(city) - city.wall_hp).max(0);
-                    900.0 + missing as f64 * 12.0 + if threatened { 1_500.0 } else { 0.0 }
-                }
-                "repair_encampment" => {
-                    let missing = (100 - city.encampment_hp).max(0)
-                        + (g.city_max_wall_hp(city) - city.encampment_wall_hp).max(0);
-                    700.0 + missing as f64 * 10.0 + if threatened { 1_150.0 } else { 0.0 }
+                    900.0
+                        + f64::from(g.broken_wall(city)) * 12.0
+                        + if threatened { 1_500.0 } else { 0.0 }
                 }
                 "recommission_reactor" => {
                     if city.reactor_age <= 12 {
@@ -1072,7 +1068,7 @@ impl AdvancedAi {
                     };
                     if (target != "uranium"
                         && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
-                        || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
+                        || Self::reactor_switch_gains_nothing(g, pid, city, frame.item, target)
                     {
                         -10_000.0
                     } else {

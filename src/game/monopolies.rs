@@ -412,7 +412,7 @@ impl Game {
             return total;
         }
         for minor in &self.players {
-            if minor.is_minor && !minor.is_barbarian && self.suzerain_of(minor.id) == Some(pid) {
+            if minor.is_city_state() && self.suzerain_of(minor.id) == Some(pid) {
                 total += self.connected_resource_count_for_name(minor.id, resource);
             }
         }
@@ -724,11 +724,7 @@ impl Game {
         // across calls. Open one scope for the complete build so every
         // city-state patron is resolved once even on a cache miss.
         let _memo = self.query_memo();
-        for minor in self
-            .players
-            .iter()
-            .filter(|player| player.is_minor && !player.is_barbarian)
-        {
+        for minor in self.players.iter().filter(|player| player.is_city_state()) {
             if let Some(patron) = self.suzerain_of(minor.id) {
                 if let Some(clients) = minors.get_mut(patron) {
                     clients.push(minor.id);

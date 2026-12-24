@@ -74,7 +74,7 @@ impl AdvancedAi {
         pid: usize,
         rival: usize,
     ) -> Option<(&'a str, usize, usize)> {
-        if !self.faith_war_at_match_point_2 || !g.victory_conditions.religious || rival == pid {
+        if !self.fights_the_converter() || !g.victory_conditions.religious || rival == pid {
             return None;
         }
         let faith = Self::faith_war_faith(g, rival)?;
@@ -368,7 +368,7 @@ impl AdvancedAi {
     /// denounces if the host bars a Surprise War. Returns `true` when a
     /// declaration or denouncement was made.
     pub(super) fn faith_war_at_match_point_2_opening(&mut self, g: &mut Game, pid: usize) -> bool {
-        if !self.faith_war_at_match_point_2
+        if !self.fights_the_converter()
             || !g.victory_conditions.religious
             || self.faith_war_before_the_flip_war.is_some()
         {
@@ -453,7 +453,7 @@ impl AdvancedAi {
     /// war open with `rival` (while the threat persists and a spreader was
     /// recently seen near our cities).
     pub(crate) fn faith_war_v2_keeps(&self, g: &Game, pid: usize, rival: usize) -> bool {
-        if !self.faith_war_at_match_point_2 {
+        if !self.fights_the_converter() {
             return false;
         }
         let Some(war) = self
@@ -475,7 +475,7 @@ impl AdvancedAi {
     /// Whether `owner`'s spreaders warrant active Pass-2 pursuit by nearby home
     /// soldiers under `faith-war-at-match-point-2`.
     pub(crate) fn faith_war_v2_pursues(&self, g: &Game, pid: usize, owner: usize) -> bool {
-        if !self.faith_war_at_match_point_2 {
+        if !self.fights_the_converter() {
             return false;
         }
         if self
@@ -495,7 +495,7 @@ impl AdvancedAi {
     /// match-point founder when our empire has fewer than
     /// [`V2_MIN_HOME_CONDEMNERS`] healthy land military units near home.
     fn match_point_condemner_need(&self, g: &Game, pid: usize) -> Option<Pos> {
-        if !self.faith_war_at_match_point_2 || !g.victory_conditions.religious {
+        if !self.fights_the_converter() || !g.victory_conditions.religious {
             return None;
         }
         let homes: Vec<Pos> = g

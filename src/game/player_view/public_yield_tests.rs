@@ -13,12 +13,7 @@ fn all_yields(game: &Game, pid: usize) -> Yields {
 #[test]
 fn public_rates_match_the_full_ledger_and_unused_points_still_pay_faith() {
     let mut game = Game::new_full(2, 40, 26, 379_301, 500, 1, false);
-    let minor = game
-        .players
-        .iter()
-        .find(|p| p.is_minor && !p.is_barbarian)
-        .unwrap()
-        .id;
+    let minor = game.players.iter().find(|p| p.is_city_state()).unwrap().id;
     game.record_contact(1, minor);
     game.players[1].envoys = vec![(minor, 6)];
     game.players[1].policies.insert(crate::name!("raj"));

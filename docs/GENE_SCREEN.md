@@ -671,13 +671,39 @@ muster-at-command-…  30120/29880 31.0%  22.3% +8.9pp z+2.53   +8.4pp z+2.40   
 | column | meaning |
 |---|---|
 | `on n/off n` | seats that played with the gene on / off |
-| `on%` / `off%` | the win rate (any victory) of those seats; `on% − off%` is the win Δ |
+| `on%` / `off%` | the win rate (any victory) of those seats, after allowing for the deal (below); `on% − off%` is the win Δ |
 | `latest 20k` / `previous 20k` / `earlier 20k` | three newest-first, non-overlapping chronological replications of about 20,000 seats each, whole games only. Each cell is that window's win `Δpp` / clustered `z`; `—` means the file has not accumulated that window yet |
 | `all 95% CI`, `z` | the on − off estimate over every seat, errors clustered by game |
 | `shareΔ`, `z` | the same contrast on **score share** (a seat's score ÷ all majors' scores): continuous, so it resolves an edge at a fraction of the seats a win count needs |
 | `adjΔpp` | the win Δ from one OLS of the seat outcome on an intercept and every screened gene at once; printed once there are at least `genes + 11` seats |
 | `compute cost`, `time cost` | percent change per enabled major seat in seconds per completed turn, and in whole-game seconds, on the game thread's CPU clock where every game carries it (see below) |
 | `read` | `helps *`/`hurts *` at \|z\| ≥ 2, `HELPS **`/`HURTS **` past the family-wise 5% bar — on the win Δ first, then `share …` when the score-share z says more; `~` otherwise |
+
+⭐ **Every win and score column allows for the deal (2026-12-24).** Before the
+first turn a seat has been assigned a victory to play for, some victories are
+closed, some of its rivals are assigned the same one, and it has been dealt a
+civilization and a place to start. The genes are drawn separately, so none of that says anything
+about a gene, but it does predict who wins, and left in it is noise in every
+gene's column. The table takes it out: a seat's prediction is fitted on the
+other half of the games and centred inside its own game, and the columns read
+what is left (`src/bin/gene_screen/fair_deal.rs`). `on%` and `off%` are
+therefore win rates after that allowance, not a count of wins divided by seats;
+over all seats they still average to one win a game. On 7,172 standard games
+the deal predicted 6.0% of who won and 6.5% of the score share, and each gene's
+squared error fell by 6%, which is what 6.4% more games would have bought. The
+table's header prints the share it took out and the artifact keeps it in
+`deal_explains`. A file with fewer than 1,000 games, or one written before
+seats recorded their assigned victory, is read as it was played.
+
+The place to start is seven numbers read off the map before the first turn
+(`starting_land` on every row, `src/bin/gene_screen/starting_land.rs`): good
+tiles, luxuries and city-states in reach, Production, woods and other yields
+close by, and the land no rival starts nearer to. On the 10,000 games of batch
+`20261224T150535Z-b9f9` they raise what the deal predicts from 6.1% to 9.0% of
+who won and from 6.6% to 15.0% of the score share, so each gene's squared error
+is 9% and 15% under the figure as played. Fitting 63 numbers instead of seven
+gains another 0.2 points of the wins. Files written before rows had the land
+are read without it.
 
 "Newest" is input order, deliberately: appended runs can use any disjoint seed
 range, while input order is what "latest" means. A pooled flag remains a
@@ -3708,6 +3734,47 @@ are not.
 ⚠ Still off with it: about 0.5 wars and 0.35 lost cities too many by turn 100, the
 median rival win 9 turns late, and one Science win 18 turns before the first live
 one. The simulated rivals also sell our seat more luxuries than live ones do.
+
+#### ⭐ Luxuries as a live seat gets them: `--rival-luxury-sales PCT` (2026-12-24)
+
+**Off by default, and in no profile yet.** Without it our seat buys a luxury on
+nearly every trade turn, every quote is accepted, and rivals sell it more on
+their own turns. At turn 80 it held 3.9 bought luxuries in the RHAI field,
+where a real Deity seat held 0.6. Its cities had Amenities to spare that a real
+seat never has, so rules about Amenities look weaker here than in Civ VI.
+
+**What it does** (`GameOptions::ai_luxury_sale_pct`,
+`src/game/rival_luxury_sales.rs`). The measured seat may buy a luxury from a
+rival chair only while one of its cities is short of Amenities, as the live
+order does. The rival agrees on PCT percent of the seat's trade turns, and none
+offers a luxury unasked. Sales by our seat are not touched.
+
+**Use 60 against RHAI and 40 against the unmodded AI:** the share of our asks
+each accepted from turn 80 to 125 in the ledger's games of 2026-12-20 to 12-24.
+Nothing else was tuned. Our seat at Deity, in the trace as `luxuries_bought`,
+`luxuries` and `amenity_balance` (its cities' Amenities over what they need,
+summed). The real rows are 27 games against RHAI and 17 against the others; the
+others are the unmodded AI and CIVVIS AI fix. The field rows are 60 maps, the
+open RHAI one 90. The RHAI rows were made without `--rival-live-yields`:
+
+| Turn 60 / 80 / 100 / 125 | Bought | Kinds held | Amenity balance |
+|---|---|---|---|
+| **Real, RHAI** | 0.4 / 0.6 / 1.2 / 1.8 | 2.2 / 2.6 / 3.5 / 3.7 | 2.0 / 0.8 / −1.1 / −2.8 |
+| RHAI field, open market | 1.5 / 3.9 / 3.9 / 1.7 | 3.3 / 6.2 / 6.2 / 4.6 | 5.8 / 11.8 / 9.0 / 2.6 |
+| RHAI field, 60 | 0.2 / 0.5 / 0.5 / 0.6 | 2.1 / 3.1 / 3.3 / 2.9 | 2.3 / 0.8 / −1.0 / −3.4 |
+| **Real, others** | 0.3 / 0.5 / 1.1 / 2.9 | 2.4 / 3.7 / 4.7 / 5.7 | 3.7 / 3.5 / 0.1 / −1.7 |
+| `--rival-live-yields` field, open market | 1.3 / 3.4 / 3.3 / 0.8 | 3.5 / 6.3 / 6.8 / 4.6 | 6.5 / 12.1 / 6.8 / −5.3 |
+| `--rival-live-yields` field, 40 | 0.2 / 0.5 / 0.3 / 0.1 | 2.5 / 3.4 / 3.9 / 4.1 | 2.6 / 0.5 / −2.6 / −4.9 |
+
+**What it changes.** On those 60 maps, 40 left our seat 2.9 less Production of
+78 at turn 80 and 5.4 less of 116 at turn 100 (z −1.3 and −1.5), and 2.0 less
+Science of 42 at turn 80 (z −2.0). With no luxury trade at all, 200 pairs lost
+10.5 Production of 124 (z −5.6) and 7.3 Science of 79 (z −6.3) at turn 100. The
+RHAI field says nothing here: about half of our seats are out by turn 100.
+
+⚠ Still off: from turn 100 the seat buys too little. It closes one deal every
+six turns, whatever it is for, and a live seat sends several asks at once. Files
+made with the option do not merge with files made without it.
 
 #### ⭐ Recalibrated to the live finish: `--rival-late-science 75 --rival-space-floor 62 --rival-victory-pace 175` (2026-10-31)
 

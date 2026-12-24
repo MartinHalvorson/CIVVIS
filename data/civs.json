@@ -428,7 +428,7 @@
     "effects": {
       "naval_formation_civic_mercantilism": 1
     },
-    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses",
+    "note": "Treasure Fleet: Fleets and Armadas at Mercantilism, +25% production toward districts off the Capital's continent, plus current trade-economy bonuses. El Escorial: Inquisitors have one more charge and remove all of the other religions",
     "traits": [
       "religious_major_civ"
     ],
@@ -465,7 +465,7 @@
     "effects": {
       "dam_district_production_pct": 50
     },
-    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers",
+    "note": "Grootscheepsvaart: +50% production toward Dams and Flood Barriers, and a Harbor claims the land around it",
     "traits": [
       "pursue_diplomatic_victory"
     ],
@@ -526,7 +526,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -539,7 +539,7 @@
       "levied_unit_combat_strength": 5,
       "levied_unit_movement": 2
     },
-    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength.",
+    "note": "Pearl of the Danube: +50% production toward districts across a river from the City Center and the buildings in them. Raven King: levied units gain +2 movement and +5 combat strength and cost 75% less to upgrade, and a levy brings 2 Envoys.",
     "traits": [
       "aggressive_military"
     ],
@@ -587,7 +587,7 @@
       "happy_campus_scientist_gpp": 1,
       "happy_industrial_engineer_gpp": 1
     },
-    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts",
+    "note": "Scottish Enlightenment: Happy cities receive +5% science and production, +1 Great Scientist point per Campus and +1 Great Engineer point per Industrial Zone; Ecstatic cities double all of these amounts. Bannockburn (Robert): 2 more Movement and twice the Production for 10 turns after he declares a War of Liberation",
     "traits": [
       "science_major_civ"
     ]
@@ -778,7 +778,7 @@
     "leader": "Cyrus",
     "ability": "royal_road",
     "agenda": "king_of_kings",
-    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better",
+    "note": "Satrapies: domestic Trade Routes pay +2 Gold and +1 Culture, Political Philosophy brings one more route, and roads are a level better. Fall of Babylon (Cyrus): 2 more Movement for 10 turns after he declares a Surprise War",
     "traits": [
       "expansionist"
     ]
@@ -849,7 +849,7 @@
     "leader": "Suleiman",
     "ability": "great_bombard",
     "agenda": "lawgiver",
-    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder",
+    "note": "Great Turkish Bombard: siege units +5 combat strength against districts and +50% production toward them. Cities the Ottomans did not found get +1 Amenity and +4 Loyalty a turn, and lose nobody when conquered. Suleiman: a Governor title with Gunpowder, and a Janissary costs the city that trains it a citizen",
     "traits": [
       "aggressive_military"
     ],
@@ -902,7 +902,7 @@
       "golden_dedication_era_score": 1,
       "same_religion_envoy_bonus": 1
     },
-    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses",
+    "note": "Strength is in Unity: +50% production toward defensive buildings, and Golden or Heroic Age Dedications also grant their Normal Age Era Score bonuses. Glory of the World, Kingdom and Faith: a unit's kill pays Faith worth 50% of the dead unit's strength",
     "traits": [
       "religious_major_civ"
     ]
@@ -1248,7 +1248,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; a Holy Site claims the land around it; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
     ],
@@ -1436,7 +1436,7 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Its Production from being attacked and from liberating is not modelled yet",
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Citadel of Civilization (Curtin): twice the Production for 10 turns after another civilization declares war on him or he liberates a city",
     "traits": [
       "expansionist"
     ],
@@ -1458,7 +1458,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; he starts with Sailing and Shipbuilding, and units on a Pa heal after acting",
     "traits": [
       "cultural_major_civ"
     ]

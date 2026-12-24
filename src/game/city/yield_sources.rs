@@ -38,7 +38,7 @@ struct BuildingYieldEntry {
     coastal_or_lake_tile_science: f64,
     culture_per_population: f64,
     electricity_culture: f64,
-    adj_bonuses: [f64; 6],
+    adj_bonuses: [f64; 5],
 }
 
 pub(crate) struct BuildingYieldTable {
@@ -153,7 +153,7 @@ impl BuildingYieldTable {
             let mut culture_per_population = 0.0;
             let mut electricity_culture = 0.0;
             let mut powered_yields = Yields::default();
-            let mut adj_bonuses = [0.0; 6];
+            let mut adj_bonuses = [0.0; 5];
             if !spec.effects.is_empty() {
                 faith_per_era_since_built = spec
                     .effects
@@ -215,9 +215,6 @@ impl BuildingYieldTable {
                             .unwrap_or(0.0),
                         spec.effects
                             .get_name(names.faith_equal_campus_adjacency)
-                            .unwrap_or(0.0),
-                        spec.effects
-                            .get_name(names.science_equal_harbor_adjacency)
                             .unwrap_or(0.0),
                         spec.effects
                             .get_name(names.gold_equal_campus_adjacency)
@@ -489,7 +486,6 @@ struct YieldSourceNames {
     production_equal_harbor_adjacency: Name,
     production_equal_industrial_adjacency: Name,
     faith_equal_campus_adjacency: Name,
-    science_equal_harbor_adjacency: Name,
     gold_equal_campus_adjacency: Name,
     culture_equal_commercial_adjacency: Name,
     trade_gold: Name,
@@ -564,7 +560,6 @@ fn yield_source_names() -> &'static YieldSourceNames {
         production_equal_harbor_adjacency: Name::new("production_equal_harbor_adjacency"),
         production_equal_industrial_adjacency: Name::new("production_equal_industrial_adjacency"),
         faith_equal_campus_adjacency: Name::new("faith_equal_campus_adjacency"),
-        science_equal_harbor_adjacency: Name::new("science_equal_harbor_adjacency"),
         gold_equal_campus_adjacency: Name::new("gold_equal_campus_adjacency"),
         culture_equal_commercial_adjacency: Name::new("culture_equal_commercial_adjacency"),
         trade_gold: Name::new("trade_gold"),
@@ -898,9 +893,8 @@ impl Game {
                         yields.production +=
                             entry.adj_bonuses[1] * (paid.production - base.production);
                         yields.faith += entry.adj_bonuses[2] * science;
-                        yields.science += entry.adj_bonuses[3] * gold;
-                        yields.gold += entry.adj_bonuses[4] * science;
-                        yields.culture += entry.adj_bonuses[5] * gold;
+                        yields.gold += entry.adj_bonuses[3] * science;
+                        yields.culture += entry.adj_bonuses[4] * gold;
                     }
                 }
             }
@@ -1246,13 +1240,11 @@ impl Game {
         let harbor_production = amount(names.production_equal_harbor_adjacency);
         let industrial_production = amount(names.production_equal_industrial_adjacency);
         let campus_faith = amount(names.faith_equal_campus_adjacency);
-        let harbor_science = amount(names.science_equal_harbor_adjacency);
         let campus_gold = amount(names.gold_equal_campus_adjacency);
         let commercial_culture = amount(names.culture_equal_commercial_adjacency);
         if harbor_production == 0.0
             && industrial_production == 0.0
             && campus_faith == 0.0
-            && harbor_science == 0.0
             && campus_gold == 0.0
             && commercial_culture == 0.0
         {
@@ -1269,7 +1261,6 @@ impl Game {
         yields.production += harbor_production * gold;
         yields.production += industrial_production * (paid.production - base.production);
         yields.faith += campus_faith * science;
-        yields.science += harbor_science * gold;
         yields.gold += campus_gold * science;
         yields.culture += commercial_culture * gold;
     }
@@ -1378,10 +1369,7 @@ impl Game {
                 if has_hunza {
                     rys.gold += (self.wdist(city.pos, dc.pos) / 5) as f64;
                 }
-                if !domestic
-                    && self.players[dc.owner].is_minor
-                    && !self.players[dc.owner].is_barbarian
-                {
+                if !domestic && self.players[dc.owner].is_city_state() {
                     let specialty_districts = *kumasi_specialty.get_or_insert_with(|| {
                         city.districts
                             .iter()

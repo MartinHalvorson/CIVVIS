@@ -5,13 +5,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#10161f">
 <link rel="expect" href="#intro-read" blocking="render">
-<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => document.documentElement.classList.remove("reading"));</script>
+<script data-reading>document.documentElement.classList.add("reading"); addEventListener("DOMContentLoaded", () => { for (const part of document.querySelectorAll(".intro, main")) part.classList.add("read"); });</script>
 <title>Win Analytics · CIVVIS.ai</title>
 <meta name="description" content="CIVVIS win analytics: who wins, how and when. Game length and victory type, the games against Civilization VI's own AI beside the CIVVIS self-play games, and the benchmark's win rate at each level.">
 <link rel="canonical" href="https://civvis.ai/charts/win-analytics/">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23171d25'/%3E%3Ccircle cx='16' cy='16' r='11.5' fill='none' stroke='%2366c0f4'/%3E%3Cpath d='M7 16h18M16 4.5c-4.2 4.1-4.2 18.9 0 23M16 4.5c4.2 4.1 4.2 18.9 0 23' fill='none' stroke='%2366c0f4' stroke-width='1.15'/%3E%3C/svg%3E">
 <style>
-  .reading .intro ~ *, .reading main ~ * { visibility: hidden; }
+  .reading .intro:not(.read) ~ *, .reading main:not(.read) ~ * { opacity: 0; }
   /* The home page's own palette, header and cards (`beta/landing.html`), as
      the Tournaments page repeats them: the pages are one site and read as
      one. Each is a single file with no shared stylesheet, so what they share
@@ -54,7 +54,7 @@
   }
 
   * { box-sizing: border-box; }
-  html { background: var(--bg); }
+  html { background: var(--bg); scrollbar-gutter: stable; }
   body {
     min-width: 0;
     min-height: 100vh;
@@ -576,7 +576,7 @@
   .res-key .res-legend { margin: 0; }
   .res-allowed { margin-bottom: 10px; }
   .res-allowed[hidden] { display: none; }
-  .res-allowed small { margin-left: 3px; color: var(--muted); font-weight: 400; }
+  .res-allowed small { margin-left: 3px; color: var(--muted); font-weight: 400; white-space: nowrap; }
   .res-allowed [aria-pressed="true"] small { color: inherit; }
   /* Four long names: two to a line where they do not fit on one. */
   @media (max-width: 860px) { .res-allowed:not([hidden]), .res-allowed .res-seg { display: grid; } .res-allowed .res-seg { grid-template-columns: 1fr 1fr; } .res-allowed .res-seg button { height: auto; min-height: 30px; padding: 5px 8px; line-height: 1.25; white-space: normal; } .res-allowed .res-seg button:nth-child(odd) { border-left: 0; } .res-allowed .res-seg button:nth-child(n + 3) { border-top: 1px solid var(--border-strong); } }
@@ -1023,7 +1023,7 @@
               </div>
             </div>
             <div class="res-side-name">
-              <h2 class="res-side-title" id="res-title-ai" data-say="CIVVIS vs {level} AI">CIVVIS vs Lv 8 Deity AI</h2>
+              <h2 class="res-side-title" id="res-title-ai" data-say="CIVVIS vs {level} {ais}">CIVVIS vs Lv 8 Deity AI</h2>
               <p class="res-counted" id="res-counted-ai"></p>
             </div>
             <div class="res-control" role="group" aria-label="Games against the AI counted">
@@ -1036,6 +1036,17 @@
             </div>
           </header>
           <div class="res-section">
+            <!-- Whose games: an agent added the pick on 2026-12-24, as Civ
+                 Analytics has it. From December 13 nearly every game in
+                 Civilization VI is against an AI mod, and the three charts
+                 ended on December 22 at Deity, December 12 to 16 below it. -->
+            <div class="res-control res-allowed" id="res-rivals-control" role="group" aria-label="Whose AI the rivals played" hidden>
+              <span>Rivals</span>
+              <div class="res-seg" id="res-rivals">
+                <button type="button" data-rivals="own" aria-pressed="true">Civilization VI&#8217;s AI <small></small></button>
+                <button type="button" data-rivals="mods" aria-pressed="false">AI mods <small></small></button>
+              </div>
+            </div>
             <div class="res-control res-allowed" id="res-allowed-ai-control" role="group" aria-label="Victories the games against the AI allowed" hidden>
               <span>Victories allowed</span>
               <div class="res-seg" id="res-allowed-ai">
@@ -1069,10 +1080,11 @@
               Its endings by the victories allowed count the batches in full.
               Both kinds of game are six players on a Continents map at Online speed, 250 turns.
               A column is the share of the games counted that ended in its span of turns.
-              The games against Civilization VI&#8217;s own AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
+              The games against the AI are shown one level at a time, Lv 4 Prince to Lv 8 Deity, by the slider over them,
               and drawn three times: all games, then only the AI&#8217;s wins, then only CIVVIS&#8217;s wins.
               All three are shares of the same games, so the second and third add up to the first.
               The win rate over them counts every finished game: one CIVVIS lost by elimination or conceded early is a loss, and has no victory to draw.
+              AI mods are the four the ELO Rankings rate, one to a game; the win rates by level at the top of the page leave their games out.
               The key under a title gives each victory&#8217;s share of that chart&#8217;s own games.
             </p>
             </details>
@@ -1099,7 +1111,10 @@
     // number, and the level chosen is the one drawn (operator 2026-11-21:
     // "an option to select by level too"). The levels and their names are
     // the stops of the slider's own scale, Lv 4 Prince to Lv 8 Deity.
-    const LEVELS = data.levels && typeof data.levels === "object" ? data.levels : {};
+    // The games against AI mods are held the same way, and `state.rivals`
+    // says which of the two are drawn.
+    const RIVALS = { own: data.levels || {}, mods: data.modded_levels || {} };
+    const levels = () => RIVALS[state.rivals];
     const levelSlider = document.getElementById("res-level");
     const levelStops = Array.from(document.querySelectorAll("#res-level-stops [data-level]"));
     const RUNGS = Object.fromEntries(levelStops.map((stop) => [stop.dataset.level, stop.dataset.rung]));
@@ -1113,9 +1128,9 @@
     // the page, where it stands under its side's name. `{level}` and
     // `{rung}` are the level chosen, as `worded` writes them.
     const CHARTS = [
-      { id: "ai", kind: "ai", side: "all", label: "CIVVIS vs {level} AI: all games", head: "Turn Length and Victory Type Histogram of All Games", short: "CIVVIS vs {level} AI", total: "All victories" },
-      { id: "ai-rival", kind: "ai", side: "rival", label: "CIVVIS vs {level} AI: {rung} AI wins", head: "{rung} AI wins", short: "{rung} AI wins", total: "All {rung} AI wins", none: "The {rung} AI won none of these games." },
-      { id: "ai-civvis", kind: "ai", side: "civvis", label: "CIVVIS vs {level} AI: CIVVIS wins", head: "CIVVIS wins against {rung} AI", short: "CIVVIS wins", total: "All CIVVIS wins", none: "CIVVIS won none of these games." },
+      { id: "ai", kind: "ai", side: "all", label: "CIVVIS vs {level} {ais}: all games", head: "Turn Length and Victory Type Histogram of All Games", short: "CIVVIS vs {level} {ais}", total: "All victories" },
+      { id: "ai-rival", kind: "ai", side: "rival", label: "CIVVIS vs {level} {ais}: {rung} {ai} wins", head: "{rung} {ai} wins", short: "{rung} {ai} wins", total: "All {rung} {ai} wins", none: "The {rung} {ais} won none of these games." },
+      { id: "ai-civvis", kind: "ai", side: "civvis", label: "CIVVIS vs {level} {ais}: CIVVIS wins", head: "CIVVIS wins against {rung} {ais}", short: "CIVVIS wins", total: "All CIVVIS wins", none: "CIVVIS won none of these games." },
       { id: "self_play", kind: "self_play", side: "all", label: "CIVVIS self-play", head: "When they end", short: "CIVVIS self-play", total: "All victories" },
     ];
     // The scale a chart's columns are drawn on: its kind's, shared with the
@@ -1128,12 +1143,13 @@
     // days"), which a level with a few games a week needs to say anything.
     // The benchmark's two tables have no window to choose: each lists its
     // four side by side.
-    const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
+    const state = { windows: { self_play: "7", ai: "30" }, allowed: "any", rivals: "own", span: 5, level: RUNGS[data.level] ? String(data.level) : "8" };
     let aiAllowed = "any";
     let onlyVictory = null;
-    // A sentence for the level chosen: `{level}` is "Lv 4 Prince" and
-    // `{rung}` is "Prince".
-    const worded = (text) => String(text).replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level]).replaceAll("{rung}", RUNGS[state.level]);
+    // A sentence for the level and the rivals chosen: `{level}` is "Lv 4
+    // Prince", `{rung}` is "Prince", `{ais}` is "AI" or "AI mods" and `{ai}`,
+    // before another noun, "AI" or "AI mod".
+    const worded = (text) => String(text).replaceAll("{ais}", state.rivals === "mods" ? "AI mods" : "AI").replaceAll("{ai}", state.rivals === "mods" ? "AI mod" : "AI").replaceAll("{level}", "Lv " + state.level + " " + RUNGS[state.level]).replaceAll("{rung}", RUNGS[state.level]);
     const SVG = "http://www.w3.org/2000/svg";
     const colour = (v) => "var(--v-" + v + ")";
 
@@ -1182,9 +1198,9 @@
 
     // Self-play's windows of one set of victories allowed: `{none: {"7": …}}`.
     const SETS = (data.self_play && data.self_play.allowed) || {};
-    const aiSets = () => ((LEVELS[state.level] && LEVELS[state.level].allowed) || {});
+    const aiSets = () => ((levels()[state.level] && levels()[state.level].allowed) || {});
     const win = (kind) => {
-      const games = kind === "ai" ? LEVELS[state.level] : data[kind];
+      const games = kind === "ai" ? levels()[state.level] : data[kind];
       if (kind === "self_play" && SETS[state.allowed]) return SETS[state.allowed][state.windows[kind]] || null;
       if (kind === "ai" && aiSets()[aiAllowed]) return aiSets()[aiAllowed][state.windows[kind]] || null;
       return games && games.windows ? games.windows[state.windows[kind]] : null;
@@ -1372,9 +1388,9 @@
       if (node.hidden) return;
       const by = (side) => listed(ways(side).map((r) => NAMES[r.v] + " (" + pct(r.n / side.n) + ")"));
       const few = (who, n) => " " + who + (n ? " won only " + fmt(n) + (n === 1 ? " game" : " games") + ": too few to say how." : " won none.");
-      const ai = worded("The {rung} AI");
+      const mods = state.rivals === "mods", ai = worded("The {rung} {ais}");
       const said = [];
-      if (rival.n >= LEAST) said.push(ai + " wins by " + by(rival) + ".");
+      if (rival.n >= LEAST) said.push(ai + (mods ? " win by " : " wins by ") + by(rival) + ".");
       if (own.n >= LEAST) {
         const apart = rival.n >= LEAST && turnsApart(turnCounts(w, "rival", VICTORIES), turnCounts(w, "civvis", VICTORIES));
         const sooner = apart ? medianTurn(w, "rival", VICTORIES) - medianTurn(w, "civvis", VICTORIES) : 0;
@@ -1385,7 +1401,7 @@
       if (own.n < LEAST) node.append(few("CIVVIS", own.n));
       // Where CIVVIS's wins are Diplomatic and Religious, the table over
       // the graphs that plays with both off says what is left of them.
-      if (own.n >= LEAST && ways(own).map((r) => r.v).sort().join() === "diplomatic,religious") {
+      if (!mods && own.n >= LEAST && ways(own).map((r) => r.v).sort().join() === "diplomatic,religious") {
         const table = (data.tournament_rates && data.tournament_rates.tables && data.tournament_rates.tables.religion_off) || {};
         const row = (table.levels || []).find((r) => String(r.level) === state.level);
         const cell = row && (row.windows || []).find((c) => String(c.days == null ? "all" : c.days) === state.windows.ai);
@@ -1542,7 +1558,7 @@
       const box = document.getElementById("res-kind-" + chart.id);
       const plot = box.querySelector("[data-plot]");
       const sig = [
-        chart.kind === "ai" ? state.level + "/" + aiAllowed : state.allowed,
+        chart.kind === "ai" ? state.rivals + "/" + state.level + "/" + aiAllowed : state.allowed,
         state.windows[chart.kind],
         state.span,
         onlyVictory || "",
@@ -1800,7 +1816,7 @@
         const won = VICTORIES.reduce((sum, v) => sum + ((w.victories[v] || {}).won || 0), 0);
         const extra = Number(w.other_losses) || 0;
         rate.append(el("b", "", "CIVVIS won " + fmt(won) + " of " + fmt(w.games + extra) + " games (" + pct(won / (w.games + extra)) + ")"),
-          worded(" · {rung} AI won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
+          worded(" · {rung} {ais} won ") + fmt(w.games - won) + (extra ? " · " + fmt(extra) + " lost by elimination or conceded" : ""));
       }
     };
 
@@ -1847,6 +1863,12 @@
         button.querySelector("small").textContent = med == null ? "" : "med t" + med;
         button.title = w && w.games ? fmt(w.games) + " games" + (w.from && w.to ? " · " + days(w) : "") : "";
       }
+      // Each side of the Rivals pick says its newest game at this level.
+      for (const button of document.querySelectorAll("#res-rivals button")) {
+        const held = RIVALS[button.dataset.rivals][state.level], w = held && held.windows && held.windows.all;
+        button.querySelector("small").textContent = w ? "to " + day(w.to) : "none";
+        button.title = w ? fmt(w.games + (Number(w.other_losses) || 0)) + " games · " + days(w) : "No games at this level yet";
+      }
       // Sync the Civ 6 AI "Victories allowed" control for the selected level.
       const aiAllowedSets = aiSets(), aiKeys = Object.keys(aiAllowedSets);
       if (aiAllowed !== "any" && !aiAllowedSets[aiAllowed]) aiAllowed = "any";
@@ -1857,7 +1879,7 @@
           const key = button.dataset.allowed;
           button.hidden = key !== "any" && !aiAllowedSets[key];
           button.setAttribute("aria-pressed", String(key === aiAllowed));
-          const held = (key === "any" ? LEVELS[state.level] && LEVELS[state.level].windows : aiAllowedSets[key]) || {};
+          const held = (key === "any" ? levels()[state.level] && levels()[state.level].windows : aiAllowedSets[key]) || {};
           const w = held[state.windows.ai];
           const med = w ? medianTurn(w, "all", VICTORIES) : null;
           button.querySelector("small").textContent = med == null ? "" : "med t" + med;
@@ -1896,9 +1918,14 @@
       hideTip();
       render();
     };
-    for (const stop of levelStops) {
-      if (!LEVELS[stop.dataset.level]) { stop.setAttribute("data-empty", ""); stop.title = "No games at this level yet"; }
-    }
+    const emptied = () => {
+      for (const stop of levelStops) {
+        const none = !levels()[stop.dataset.level];
+        stop.toggleAttribute("data-empty", none);
+        stop.title = none ? "No games at this level yet" : "";
+      }
+    };
+    emptied();
     level(state.level);
     levelSlider.addEventListener("input", () => picked(levelSlider.value));
     document.getElementById("res-level-stops").addEventListener("click", (event) => {
@@ -1923,6 +1950,9 @@
     }
     choose("res-allowed-self_play", "data-allowed", (value) => { state.allowed = value; });
     choose("res-allowed-ai", "data-allowed", (value) => { aiAllowed = value; });
+    // Each side says its newest game, which is what sets the two apart.
+    document.getElementById("res-rivals-control").hidden = !Object.keys(RIVALS.mods).length || !Object.keys(RIVALS.own).length;
+    choose("res-rivals", "data-rivals", (value) => { state.rivals = value; emptied(); });
     choose("res-span", "data-span", (value) => { state.span = Number(value) || 5; });
     let queued = 0, lastWidth = document.documentElement.clientWidth;
     window.addEventListener("resize", () => {

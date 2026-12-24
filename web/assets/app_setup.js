@@ -1554,9 +1554,16 @@ function drawCityIconGlow(context, x, y, radius, color, outline, capital) {
 // while the globe turned. The bar alone says how hurt a unit is; the figure
 // comes back as soon as the map is close enough for it to be read.
 const HEALTH_FIGURE_MIN_DEVICE_PX = 6;
-function healthFigureLegible(context, size) {
+function healthFigureLegible(context, size, scale = canvasScale(context)) {
+  return size * scale >= HEALTH_FIGURE_MIN_DEVICE_PX;
+}
+// How many device pixels one unit of a canvas is. Each answer is an object of
+// the browser's own, about a kilobyte that stays until the browser next clears
+// up, so a painter that has just set the scale itself hands it on instead: the
+// globe and the minimap paint at `DPR` (docs/VIEWER_SMOOTHNESS.md, 2026-12-24).
+function canvasScale(context) {
   const m = context.getTransform();
-  return size * Math.hypot(m.a, m.b) >= HEALTH_FIGURE_MIN_DEVICE_PX;
+  return Math.hypot(m.a, m.b);
 }
 
 // ---- The stage is measured a few times a second, not eighteen times a frame
@@ -2914,23 +2921,33 @@ function planetGpuOverlayFlush() {
 // browser's, in another process.
 //
 // So the page reads the one thing it can, how often it is given a frame. A
-// stretch of `LEAN_FX_WINDOW_MS` whose median frame is slower than
-// `LEAN_FX_SLOW_FRAME_MS` is a slow one, and `LEAN_FX_SLOW_WINDOWS` of them
-// running put `lean-fx` on the page (index.html has the two rules) and write
-// the day down, so the visits of the next week open lean (the head script
-// reads it). The median, so that one long frame a turn, which leaner effects
-// would not shorten, does not count. A stretch with the tab hidden in it, or
-// with a frame over a second (a sleeping computer, a stopped debugger), is
-// not a measurement, and neither is the first, which is the load's own.
+// frame slower than `LEAN_FX_SLOW_FRAME_MS` is late. A stretch of
+// `LEAN_FX_WINDOW_MS` counts two when half of its frames are late, and one
+// when `LEAN_FX_LATE_SHARE` of them are: a page at 36 to 50 pictures a second,
+// which stayed as it was while a slower computer went lean and passed it. Slow
+// stretches running that come to `LEAN_FX_SLOW_ENOUGH` put `lean-fx` on the
+// page (index.html has the two rules) and write the day down, so the visits
+// of the next week open lean (the head script reads it). A long frame now and
+// then does not count. A stretch with the tab hidden in it, or with a frame
+// over a second (a sleeping computer, a stopped debugger), is not a
+// measurement, and neither is the first, which is the load's own.
+//
+// Two pages say nothing about the computer and are not measured
+// (`leanFxMeasures`). A world in a box is ticked as its host sees fit: Doctor
+// Strange gives one it does not show a few ticks a second, and each such world
+// wrote down that this was a slow computer, however fast, so that the front
+// page opened lean for a week. And Doctor Strange itself spends its frames on
+// eleven worlds, which leaner effects do not shorten.
 //
 // A computer that says it is a small one opens lean without being measured,
 // and `?fx=full` or `?fx=lean` decides for any computer (the head script).
 // A lean page also has its chart follow a turning world less often
 // (`miniTurningPaintInterval` in app.js), for the same reason.
-const LEAN_FX_KEY = "civvis-lean-fx";
+const LEAN_FX_KEY = "civvis-lean-measured";
 const LEAN_FX_SLOW_FRAME_MS = 1000 / 40;
 const LEAN_FX_WINDOW_MS = 3000;
-const LEAN_FX_SLOW_WINDOWS = 2;
+const LEAN_FX_LATE_SHARE = 1 / 5;
+const LEAN_FX_SLOW_ENOUGH = 4;
 const LEAN_FX_FEWEST_FRAMES = 3;
 const LEAN_FX_NOT_A_FRAME_MS = 1000;
 const LEAN_FX_WORDS = {
@@ -2942,9 +2959,12 @@ const LEAN_FX_WORDS = {
   measured: "Lean · slow frames were measured here",
 };
 function leanFxWindowSlow(intervals) {
-  if (intervals.length < LEAN_FX_FEWEST_FRAMES) return false;
-  const sorted = [...intervals].sort((a, b) => a - b);
-  return sorted[sorted.length >> 1] > LEAN_FX_SLOW_FRAME_MS;
+  if (intervals.length < LEAN_FX_FEWEST_FRAMES) return 0;
+  const late = intervals.filter(interval => interval > LEAN_FX_SLOW_FRAME_MS).length / intervals.length;
+  return late > 1 / 2 ? 2 : late >= LEAN_FX_LATE_SHARE ? 1 : 0;
+}
+function leanFxMeasures() {
+  return !(window.parent && window.parent !== window) && window.CIVVIS_PAGE_MODE !== "strange";
 }
 // `frame(now)` is told of each animation frame and answers true once, on the
 // frame that ends the last of the slow stretches; `spoil()` says the stretch
@@ -2960,9 +2980,10 @@ function leanFxWatcher() {
       if (interval > LEAN_FX_NOT_A_FRAME_MS) spoiled = true;
       intervals.push(interval);
       if (now - from < LEAN_FX_WINDOW_MS) return false;
-      slow = !spoiled && leanFxWindowSlow(intervals) ? slow + 1 : 0;
+      const by = spoiled ? 0 : leanFxWindowSlow(intervals);
+      slow = by && slow + by;
       from = now; intervals = []; spoiled = false;
-      return slow >= LEAN_FX_SLOW_WINDOWS;
+      return slow >= LEAN_FX_SLOW_ENOUGH;
     },
   };
 }
@@ -2973,7 +2994,7 @@ function leanFxWatcher() {
     if (readout) readout.textContent = LEAN_FX_WORDS[window.CIVVIS_LEAN_FX || ""] ?? LEAN_FX_WORDS[""];
   };
   say();
-  if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full") {
+  if (!page.classList.contains("lean-fx") && window.CIVVIS_LEAN_FX !== "full" && leanFxMeasures()) {
     const watcher = leanFxWatcher();
     let watching = true;
     document.addEventListener("visibilitychange", () => watcher.spoil());
@@ -3345,11 +3366,10 @@ function wipeCityBadgeSheet(sheet = cityBadgeSheet) {
   sheet.context.setTransform(1, 0, 0, 1, 0, 0);
   sheet.context.clearRect(0, 0, sheet.side, sheet.side);
 }
-function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true) {
+function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, withAura, badge = true, known = 0) {
   const fine = unitFlagFineness();
   if (!fine || (fine > 1 && !withAura) || !(radius > 0)) return false;
-  const m = context.getTransform();
-  const scale = Math.hypot(m.a, m.b) || 1;
+  const scale = known || canvasScale(context) || 1;
   const r = Math.max(.75, radius);
   const step = Math.max(.5, Math.round(r * scale * 2) / 2), through = context.globalAlpha ?? 1;
   const key = `${withAura ? "b" : (badge ? "m" : "s")}|${scale}|${step}|${color}|${outline}|${cityState ? 1 : 0}|${capital ? 1 : 0}|${fine}|${through}`;
@@ -3411,11 +3431,11 @@ function cityBadgeStamp(context, x, y, radius, color, outline, cityState, capita
   context.globalAlpha = through;
   return true;
 }
-drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital) {
-  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true);
+drawPlanetCityStamp = function (context, x, y, radius, color, outline, cityState, capital, scale) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, true, true, scale);
 };
-drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true) {
-  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge);
+drawPlanetMiniCityStamp = function (context, x, y, radius, color, outline, cityState, capital, badge = true, scale) {
+  return cityBadgeStamp(context, x, y, radius, color, outline, cityState, capital, false, badge, scale);
 };
 
 // ---- On a lean page a natural wonder is stamped from a sheet too
@@ -4179,14 +4199,14 @@ function planetCellCenter(cell, camera, scale, centerX, centerY, behind = -Infin
 // lookups on every redraw.
 {
   const paintHealth = drawStrategicUnitHealth;
-  drawStrategicUnitHealth = function (x, y, r, hp, now, style = null) {
+  drawStrategicUnitHealth = function (x, y, r, hp, now, style = null, scale = undefined) {
     const onGpu = typeof planetGpuOverlayQueueHealth === "function" && planetGpuOverlayActive();
     if (typeof leanEffects !== "function" || !(onGpu || leanEffects()) || !Number.isFinite(hp))
-      return paintHealth(x, y, r, hp, now, style);
+      return paintHealth(x, y, r, hp, now, style, scale);
     const health = Math.max(0, Math.min(100, Math.round(hp)));
     if (!(r > 0) || health >= 100) return;
     const bh = r * 0.4;
-    if (bh > 4 || healthFigureLegible(cx, bh * .76)) return paintHealth(x, y, r, hp, now, style);
+    if (bh > 4 || healthFigureLegible(cx, bh * .76, scale)) return paintHealth(x, y, r, hp, now, style, scale);
     const frac = health / 100, frame = r * 0.05;
     const by = y + r * 0.24 - bh / 2;
     const room = strategicUnitCounterHalfWidth(r, by + bh + frame - y, style);
@@ -4356,7 +4376,7 @@ function drawFlatTerrainBatch(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4382,7 +4402,7 @@ function drawFlatFogBatch(onscreen, visSet) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4593,7 +4613,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15, true);
       cx.fill();
     }
   }
@@ -4605,7 +4625,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5, true);
       cx.fill();
     }
   }
@@ -4635,7 +4655,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
@@ -4646,7 +4666,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
@@ -6421,6 +6441,7 @@ var WORKER_GROUND_BAKE = {
   bakeSeq: 0,
   pending: null,
   ready: null,
+  declined: null,
   stats: {
     dispatched: 0,
     completed: 0,
@@ -7301,6 +7322,22 @@ function workerGroundBakeQueueSkippedDelta(st) {
   wb.syncedTiles = tiles;
 }
 
+// A turn's ground is asked for as the turn arrives. Asked for by the picture after
+// that, and drawn by the picture after the answer, a turn cost a refresh of the
+// screen more than it does without a worker. A hand on the map comes first, as in
+// `specFrame`, and what is no new turn of this world is left to that.
+function workerGroundBakeAhead() {
+  const st = specPending, now = performance.now();
+  if (!st || !state || panelsOwed || !workerGroundBakeEnabled() || st.seed !== state.seed ||
+      gameFinished(st) || gameFinished(state) || samePausedSnapshot(state, st)) return;
+  if (now < turnGivesWayUntil && (handOnCamera(now) || now - handDragAt < HAND_ON_CAMERA_MS)) return;
+  try {
+    adoptTiles(st);
+    if (workerGroundBakeHold(st)) specPending = null;
+    else WORKER_GROUND_BAKE.declined = st;   // not asked a second time by `specFrame`
+  } catch (e) {}   // `specFrame` meets the same, and knows what to do
+}
+
 // Whether a turn waits for its ground: that is painted beside the page, which
 // goes on with the turn before it and gets this one back when it is done.
 function workerGroundBakeHold(st) {
@@ -7314,6 +7351,7 @@ function workerGroundBakeHold(st) {
   if (wb.ready && wb.ready.st === st && wb.ready.worldGen === wb.worldGen)
     return false;
   if (wb.ready) workerGroundBakeDropReady();
+  if (wb.declined === st) { wb.declined = null; return false; }
 
   const plan = PLANET_GPU?.map && !PLANET_GPU.soft && workerGroundBakePainters() && workerGroundBakePlan(st);
   if (!plan) {

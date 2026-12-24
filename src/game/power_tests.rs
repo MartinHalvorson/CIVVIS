@@ -410,7 +410,7 @@ fn mexico_city_and_tesla_carry_a_plants_power_three_tiles_farther() {
     let minor = game
         .players
         .iter()
-        .find(|player| player.is_minor && !player.is_barbarian)
+        .find(|player| player.is_city_state())
         .expect("a city-state")
         .id;
     game.players[minor].civ = "Mexico City".to_string();
@@ -650,7 +650,8 @@ fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
     let barrier = Item::Building {
         building: crate::name!("flood_barrier"),
     };
-    assert_eq!(game.item_cost_for_city(0, city, &barrier), 480.0);
+    // Three tiles at the third sea level.
+    assert_eq!(game.item_cost_for_city(0, city, &barrier), 720.0);
     assert!(game.complete_item(0, city, &barrier));
     assert!(!game.map.tiles[&positions[0]].flooded);
     assert!(!game.map.tiles[&positions[0]].pillaged);
@@ -668,6 +669,8 @@ fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
     assert!(game.map.tiles[&positions[0]].submerged);
     assert_eq!(game.map.tiles[&positions[0]].terrain, "coast");
     assert!(game.map.tiles[&positions[0]].improvement.is_none());
+    // The host still charges for the tile the sea has taken.
+    assert_eq!(game.item_cost_for_city(0, city, &barrier), 720.0);
 
     game.cities
         .get_mut(&city)
@@ -676,6 +679,22 @@ fn lowland_bands_flood_then_submerge_while_barriers_restore_and_protect() {
         .push(crate::name!("flood_barrier"));
     game.apply_climate_phase(6);
     assert!(!game.map.tiles[&positions[1]].submerged);
+}
+
+#[test]
+fn the_sea_leaves_a_city_center_alone() {
+    let (mut game, city) = power_game();
+    let center = game.cities[&city].pos;
+    game.map.tiles.get_mut(&center).unwrap().coastal_lowland = 1;
+    game.cities.get_mut(&city).unwrap().pop = 10;
+    game.apply_climate_phase(2);
+    game.apply_climate_phase(4);
+    let tile = &game.map.tiles[&center];
+    assert!(!tile.flooded && !tile.submerged && !tile.pillaged);
+    assert_eq!(game.cities[&city].pop, 10);
+
+    game.mirror_set_climate_phase(7);
+    assert!(!game.map.tiles[&center].flooded);
 }
 
 #[test]
