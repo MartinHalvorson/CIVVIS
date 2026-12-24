@@ -4486,6 +4486,26 @@ fn embarkation_and_ocean_access_unlock_in_distinct_stages() {
     assert_eq!(g.route_step(galley, ocean, 0), Some(ocean));
 }
 
+/// Mathematics speeds up ships, and embarked units have their own three
+/// technologies. Every count is what live embarked units showed.
+#[test]
+fn an_embarked_unit_gains_movement_from_its_own_technologies() {
+    let (mut game, land, ring) = controlled_game(3_202);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    let warrior = game.spawn_unit("warrior", 0, land);
+    game.relocate(warrior, ring[0]);
+    for (tech, moves) in [
+        ("shipbuilding", 2.0),
+        ("mathematics", 2.0),
+        ("square_rigging", 3.0),
+        ("steam_power", 5.0),
+        ("combustion", 6.0),
+    ] {
+        game.players[0].techs.insert(Name::new(tech));
+        assert_eq!(game.unit_max_moves(warrior), moves, "after {tech}");
+    }
+}
+
 #[test]
 fn norway_and_maori_use_their_stock_early_ocean_rules() {
     let (mut g, land, ring) = controlled_game(3_201);
@@ -4679,6 +4699,46 @@ fn enforced_or_expired_borders_expel_only_units_that_need_access() {
     );
 }
 
+/// The nearest plot takes the unit, whoever owns it. Ours used to go home first,
+/// eleven tiles in one self-play game.
+#[test]
+fn a_closing_border_moves_a_unit_to_the_nearest_plot_not_home() {
+    let (mut game, foreign, ring) = controlled_game(3_207);
+    game.at_war.clear();
+    let far_from = |game: &Game, others: &[Pos]| {
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| others.iter().all(|other| game.wdist(*other, *position) > 4))
+            .unwrap()
+    };
+    let theirs = far_from(&game, &[foreign]);
+    let ours = far_from(&game, &[foreign, theirs]);
+    let city = game.found_city_for(1, theirs, None);
+    let home = game.found_city_for(0, ours, None);
+    game.map.tiles.get_mut(&foreign).unwrap().owner_city = Some(city);
+    game.players[1].civics.insert(crate::name!("early_empire"));
+
+    let mut neutral = game.clone();
+    let warrior = neutral.spawn_unit("warrior", 0, foreign);
+    neutral.begin_turn(0);
+    let landed = neutral.units[&warrior].pos;
+    assert_eq!(neutral.wdist(foreign, landed), 1);
+    assert_eq!(neutral.territory_owner_at(landed), None);
+
+    for (index, position) in ring.iter().enumerate() {
+        let owner = if index == 3 { home } else { city };
+        game.map.tiles.get_mut(position).unwrap().owner_city = Some(owner);
+    }
+    let warrior = game.spawn_unit("warrior", 0, foreign);
+    game.begin_turn(0);
+    assert_eq!(
+        game.units[&warrior].pos, ring[3],
+        "home, when it is nearest"
+    );
+}
+
 #[test]
 fn known_target_routes_reuse_the_planned_path_after_each_step() {
     let (mut g, start, _) = controlled_game(3_206);
@@ -4826,8 +4886,8 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
     }
     assert_eq!(
         g.unit_base_max_moves(warrior),
-        7.0,
-        "embarked speed is 2 plus the stock sea and embarked technology bonuses"
+        6.0,
+        "embarked speed is 2 plus the embarked technology bonuses, without Mathematics"
     );
     g.units.get_mut(&warrior).unwrap().moves_left = 7.0;
     assert_eq!(g.unit_step_cost(warrior, coast, land), 3.0);

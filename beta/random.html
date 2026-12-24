@@ -1329,6 +1329,27 @@
 
       <section class="rnd-group rnd-civs" id="rnd-civs" data-slot="civ-data" aria-labelledby="rnd-civs-from" hidden>
         <p class="rnd-from" id="rnd-civs-from">From <a href="../civ-analytics/">Civ Analytics</a></p>
+        <!-- Whether the agent improves. An agent added it on 2026-12-24: a
+             week's own win rate moves with what the week was dealt, and
+             nothing said whether CIVVIS gets better at Civilization VI. A
+             panel for each set of victories allowed, on one scale and one
+             axis, every week scored on the same Deity games
+             (`beta/getting_stronger.py`), so it stands above the filters. -->
+        <section class="res-section" id="civ-stronger" aria-labelledby="civ-stronger-title" hidden>
+          <h3 class="rank-title" id="civ-stronger-title">Is CIVVIS getting stronger?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-stronger-says"></b> Every week is scored on the same games. Thin bar: 95% range.</p>
+          <div class="civ-gap-grid" id="civ-stronger-grid"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <b>The games.</b> Six players on Continents at Online speed, 250 turns, at Lv 4 to Lv 8, against Civilization VI&#8217;s own AI or an AI mod on <a href="../elo-rankings/">ELO Rankings</a>. A week of under 30 is read with the one before it.
+            </p>
+            <p class="rank-note">
+              <b>The same games.</b> Each week was dealt its own levels, mods and victories to aim for, so its plain win rate cannot be set beside another week&#8217;s. A model works out from every game what each of those is worth; what is left is the week&#8217;s strength. The figure is the share that strength would win of one fixed list, Deity games against Civilization VI&#8217;s own AI. It takes a gain to be worth the same at every level.
+            </p>
+            <div class="civ-gap-wide" id="civ-stronger-figures"></div>
+          </details>
+        </section>
         <!-- Whether self-play can be believed about the game. An agent added
              it on 2026-12-23: Civ Analytics stands self-play's ranking of the
              civs beside the one against Lv 8 Deity AI, and nothing said how
@@ -1393,12 +1414,10 @@
           <div class="mod-grid" id="civ-attacks-grid"></div>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              <span id="civ-attacks-over"></span> At turns 20, 40, 60, 80 and 100, every rival we had met and were at peace with is read once: how it stood with us, and whether it attacked us on our own land in the next 20 turns. Wars we declared are left out, and a neighbour has a city within <span id="civ-attacks-near"></span> tiles of one of ours.
-              Friendship is no mere sign of peace: the game gives a declared friend or an ally no war to declare on us, and any other rival one. At the same turn and distance, friends attacked 0.2% of the time and the rest 9.4% (December 24, 2026). Rivals who agree to it may be the milder ones all the same, so a new friend may prevent fewer attacks than that.
-              Our army is set against each neighbour&#8217;s own. Of the neighbours of one game on one turn, those weaker than us attacked 4.9% of the time and the rest 16.5% (December 24, 2026).
-              No game was dealt its friends at random. Among games of one week, with the same victories allowed and aimed for and as many cities at turn 50, a friend at turn 60 went with 5.4 points more games won, give or take 3.4 (December 24, 2026).
-            </p>
+            <p class="rank-note"><b>A reading.</b> <span id="civ-attacks-over"></span> At turns 20, 40, 60, 80 and 100, every rival we had met and were at peace with is read once: how it stood with us, and whether it attacked us on our own land in the next 20 turns. Wars we declared are left out. A neighbour has a city within <span id="civ-attacks-near"></span> tiles of one of ours.</p>
+            <p class="rank-note"><b>Friends.</b> The game gives a declared friend or an ally no war to declare on us, and any other rival one. Rivals who agree to friendship may be the milder ones all the same, so a new friend may prevent fewer attacks than the gap says.</p>
+            <p class="rank-note"><b>Our army.</b> It is set against each neighbour&#8217;s own. Of the neighbours of one game on one turn, those weaker than us attacked 4.9% of the time and the rest 16.5% (December 24, 2026).</p>
+            <p class="rank-note"><b>Games won.</b> With the same week, victories allowed, victory aimed for and cities at turn 50, a friend at turn 60 went with 5.4 more games won in a hundred, give or take 3.4 (December 24, 2026). No game was dealt its friends.</p>
           </details>
         </section>
         <!-- Which leaders attack us and which become friends. An agent added
@@ -1564,12 +1583,10 @@
           <p class="civ-none" id="civ-wins-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              A row cuts the games in two where that parts them most evenly, and is the win rate of the better half less that of the rest, in points. Games are set only against those begun the same week with the same victories on and the same one aimed for, and the differences are averaged by their games. A game that ended before the turn, or has no such figure on record, is not in the row.
-              The ring sets games only against those in the same band of cities at turn 100 as well (under 6, 6&#8211;7, 8&#8211;9, 10 or more). It is grey where it could be luck.
-              The answer names the first row and up to three more too close to tell from it, once the first stands clear of luck with every row compared at once; a ring is held to the same.
-              No game was dealt its lead, so this says what went with winning and not what made it: a game going well has more of everything, and a figure read later in the game knows more of how it ends. At Deity to December 23, 2026, districts came first or second in each seat, in the older and the newer half of the games, and with every victory on or some off. Days does not apply.
-            </p>
+            <p class="rank-note"><b>A row.</b> It cuts the games in two where that parts them most evenly, and is the win rate of the better half less that of the rest, in points. Games are set only against those begun the same week with the same victories on and the same one aimed for, and the differences are averaged by their games. A game that ended before the turn, or has no such figure on record, is not in the row.</p>
+            <p class="rank-note"><b>The ring.</b> The same, set only against games in the same band of cities at turn 100 as well: under 6, 6&#8211;7, 8&#8211;9, 10 or more. It is grey where it could be luck.</p>
+            <p class="rank-note"><b>The answer.</b> It names the first row once that stands clear of luck with every row compared at once, and up to three more too close to tell from it. A ring is held to the same.</p>
+            <p class="rank-note"><b>What it cannot say.</b> No game was dealt its lead. A game going well has more of everything, and a figure read later in the game knows more of how it ends. Days does not apply.</p>
           </details>
         </section>
         <!-- Four marks of a win. An agent drew it on 2026-12-24: a win rate
@@ -1585,13 +1602,11 @@
           <p class="civ-none" id="civ-marks-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              The Science and Religious seats&#8217; games that reached turn 100 count. Cities, districts, science and Faith are as they stood then; no invasion is no rival&#8217;s attack on us by then.
-              The marks were picked on the Deity games to December 23, 2026. There, among games of the same week, victories allowed and victory aimed for, those with three or four won 23 points more (19 to 28), in the older half and the newer; and they sort the games at Lv 5 to 7, which had no part in picking them.
-              With as many of the other marks, districts and science or Faith still went with about 15 points more; cities and no invasion with under 5, so they tell mostly through the other two.
-              One mark more goes with about 8 points. If a change works through the marks, their weekly mean shows it in about an eighth of the games the win rate needs.
-              No game was dealt its marks, so this tells a win and does not say what made it. Days does not apply.
-            </p>
+            <p class="rank-note"><b>A mark.</b> Cities, districts, science and Faith are as they stood at turn 100; no invasion is no rival&#8217;s attack on us by then. The Science and Religious seats&#8217; games that reached turn 100 count.</p>
+            <p class="rank-note"><b>How they were picked.</b> On the Deity games to December 23, 2026. There, among games of the same week, victories allowed and victory aimed for, those with three or four won 23 points more (19 to 28). They also sort the games at Lv 5 to 7, which had no part in picking them.</p>
+            <p class="rank-note"><b>Which tell most.</b> With as many of the other marks, districts and science or Faith still went with about 15 points more; cities and no invasion with under 5, so they tell mostly through the other two.</p>
+            <p class="rank-note"><b>What they are for.</b> One mark more goes with about 8 points, so their weekly mean shows a change that works through them in about an eighth of the games the win rate needs.</p>
+            <p class="rank-note"><b>What they cannot say.</b> No game was dealt its marks: they tell a win, not what made it. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-marks-figures"></div>
           </details>
         </section>
@@ -1608,11 +1623,10 @@
           <p class="civ-none" id="civ-spent-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              Production is all our cities&#8217; a turn on the first board of turn 100. What it went to is each city&#8217;s own, turn by turn from 51 to 100, on what the city had in hand at the end of the turn; bought with Gold or Faith is not in it. Military is soldiers, ships and walls. Traders, Scouts, Spies, units of a religion and projects, the rest, are not drawn. A game with under 45 of those turns on record is left out of it.
-              The points in the answer set games only against those begun the same week with the same victories on and the same one aimed for, and are told once clear of their 95% margin. At Deity to December 22, 2026 they were 9 (1 to 16): 4 in the older half of the games, inside its margin, and 16 in the newer; 11 among games with as many cities at turn 50, and 14 among those with as strong an army then. The Culture and Diplomatic seats showed no clear difference.
-              No game was dealt its Production or what it built, so a game in trouble may have armed for reasons no figure here holds. Days does not apply.
-            </p>
+            <p class="rank-note"><b>Production.</b> All our cities&#8217; a turn, on the first board of turn 100.</p>
+            <p class="rank-note"><b>What it went to.</b> Each city&#8217;s own, turn by turn from 51 to 100, on what the city had in hand at the end of the turn; bought with Gold or Faith is not in it. Military is soldiers, ships and walls. The rest is not drawn: Traders, Scouts, Spies, units of a religion and projects. A game with under 45 of those turns on record is left out.</p>
+            <p class="rank-note"><b>The answer.</b> Its points set games only against those begun the same week with the same victories on and the same one aimed for, and are told once clear of their 95% margin.</p>
+            <p class="rank-note"><b>What it cannot say.</b> No game was dealt its Production or what it built: one in trouble may have armed for reasons no figure here holds. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-spent-figures"></div>
           </details>
         </section>
@@ -1679,7 +1693,7 @@
           <details class="fine">
             <summary>How it is counted</summary>
             <p class="rank-note"><b>The games.</b> The lines and the weeks are of the games aiming for Science, which take most of our Diplomatic victories. A week of under ten is counted with the week before it; the Victories allowed and Days picks do not apply.</p>
-            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. At Deity it goes up at a median turn 173, so its wins are read only among games that reached turn 150.</p>
+            <p class="rank-note"><b>The Statue of Liberty.</b> It pays four of the twenty Diplomatic Victory points. It is ours to build from the first board on which a city of ours can build it, started from the first on which one is building it, and built from the first on which one holds it; each is a share of the games that hold the reading. CIVVIS stops it a turn short and finishes it as the winning move, or as a rival is about to win, so built is a mark of the game&#8217;s end: its wins are read by where it stood at turn 150.</p>
             <p class="rank-note"><b>Points short.</b> Twenty less our Diplomatic Victory points on the last board of a game we lost. A World Congress session, every 20 turns, gave us two at the median (1,746 sessions of 260 Deity games, November 16 to December 24, 2026).</p>
             <p class="rank-note"><b>The Diplomatic race.</b> Our points against the most any rival we had met held, and our Diplomatic Favor a turn, on the first board of turn 150 or the next two. A game that ended sooner is not in it. Its wins are split between the Science seat and every other.</p>
             <div class="civ-gap-wide" id="civ-statue-figures"></div>
@@ -1740,13 +1754,10 @@
           <p class="civ-none" id="civ-research-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              A count is the technologies finished on the opening board of the turn: ours, and the most any rival we had met held. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many technologies the best rival held over ours at turn 100.
-              CIVVIS finishes as many at every level, so the gap is the rivals&#8217; bonus: over 978 games to December 22, 2026, a median 27 to 28 at turn 100, against the best rival&#8217;s 29 at Lv 4 Prince, 36 at Lv 6 Emperor and 42 at Lv 8 Deity.
-              In 28 space wins from December 4 to 9, Rocketry came at a median turn 140; then came a median 40 turns of research to Smart Materials, 11 to build the Exoplanet expedition and 9 of flight.
-              Eurekas and Inspirations are the technologies we had boosted and the civics we had inspired by turn 100; a boost cuts the item&#8217;s cost by 40%. The same games had a median 9 to 11 technologies boosted and 5 civics inspired.
-              A week of under ten games is counted with the week before it, and a bar over fewer is faint; Days does not apply.
-            </p>
+            <p class="rank-note"><b>A count.</b> The technologies finished on the opening board of the turn: ours, and the most any rival we had met held. The weekly figure is the median of the week&#8217;s games that read it. The bars split every week&#8217;s games by how many more the best rival held at turn 100.</p>
+            <p class="rank-note"><b>The gap by level.</b> CIVVIS finishes as many at every level, so the gap is the rivals&#8217; bonus: a median 27 to 28 at turn 100, against the best rival&#8217;s 29 at Lv 4 Prince, 36 at Lv 6 Emperor and 42 at Lv 8 Deity (978 games to December 22, 2026).</p>
+            <p class="rank-note"><b>Eurekas and Inspirations.</b> The technologies we had boosted and the civics we had inspired by turn 100; a boost cuts the item&#8217;s cost by 40%.</p>
+            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-research-figures"></div>
           </details>
         </section>
@@ -1757,12 +1768,10 @@
           <p class="civ-none" id="civ-army-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              Strength is the game&#8217;s own military strength reading, ours over the strongest of the rivals we had met. The weekly figure is the median of the week&#8217;s games that read it.
-              Invaded counts a game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.
-              A Settler dropped for a soldier is one our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity); a game counts once its opening is on record, which for Deity reaches back to October.
-              A week of under ten games is counted with the week before it, and a bar over fewer is faint; Days does not apply.
-            </p>
+            <p class="rank-note"><b>Strength.</b> The game&#8217;s own military strength reading, ours over the strongest of the rivals we had met. The weekly figure is the median of the week&#8217;s games that read it.</p>
+            <p class="rank-note"><b>Invaded.</b> A game whose first invasion came in turns 50 to 99, out of the games no one had invaded before turn 50. The bars split those games by our army at turn 50, over every week.</p>
+            <p class="rank-note"><b>A Settler dropped for a soldier.</b> One our capital put production into and left unfinished, the next thing it finished being a soldier or Walls, in the first ten steps of its build order (about the first thirty turns at Deity). A game counts once its opening is on record, which for Deity reaches back to October.</p>
+            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-army-figures"></div>
           </details>
         </section>
@@ -1773,14 +1782,11 @@
           <p class="civ-none" id="civ-raids-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.
-              A war we opened is a declaration our seat sent; a pillage is one it carried out.
-              An unused edge is a turn that opened at peace with every rival while one of them, neither a declared friend nor an ally and with a city we had seen within twelve tiles of one of ours, fielded two-thirds of our military strength or less. The weekly figure is the median per game.
-              A civilian that passed is a rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100; each is counted once, and the weekly figure is the mean per game.
-              In 90 six-player games from December 5 to 9, 2 of the 15 wars that began with our army as strong as the rival&#8217;s or stronger lost us a city within 30 turns, and 39 of the 63 that began with it weaker.
-              A week of under ten games is counted with the week before it, and a bar over fewer is faint; Days does not apply.
-            </p>
+            <p class="rank-note"><b>Scouting.</b> Rivals met is the median count at turn 50. Cities seen is, at turn 100, the cities we had seen of the rivals we had met over the cities the game&#8217;s rankings give those rivals, summed over the week&#8217;s games; a rival we had not met counts on neither side.</p>
+            <p class="rank-note"><b>Raids.</b> A war we opened is a declaration our seat sent; a pillage is one it carried out.</p>
+            <p class="rank-note"><b>An unused edge.</b> A turn that opened at peace with every rival while one of them fielded two-thirds of our military strength or less, was neither a declared friend nor an ally, and had a city we had seen within twelve tiles of one of ours. The weekly figure is the median per game.</p>
+            <p class="rank-note"><b>A civilian that passed.</b> A rival&#8217;s Settler or Builder outside its cities, with no soldier of its own beside it, that stood within two tiles of one of our soldiers while we were at peace, through turn 100. Each is counted once; the weekly figure is the mean per game.</p>
+            <p class="rank-note"><b>A week.</b> One of under ten games is counted with the week before it, and a bar over fewer is faint. Days does not apply.</p>
             <div class="civ-gap-wide" id="civ-raids-figures"></div>
           </details>
         </section>
@@ -1857,14 +1863,10 @@
           <p class="civ-none" id="civ-districts-none" hidden></p>
           <details class="fine">
             <summary>How it is counted</summary>
-            <p class="rank-note">
-              Districts are those finished at turn 100, Aqueducts and the like included, City Centers and wonders not.
-              The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were; it calls a gap under its 95% margin too close to call.
-              At Deity to December 22 the median was 1.4 a city, and any cut from 1 to 2 gave the same answer, as did each seat and each half of the games. Over 1,014 six-player games, with the cities, citizens, week, victories allowed and victory aimed for held the same, each further district went with 1.15 times the odds of a win.
-              What else set them apart is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: at Deity to December 23, 2026, the rest spent 15% and 13%, while Production and Settlers differed as much in both.
-              Settling sooner does not explain the lead: at Deity to December 22, with the cities at turn 50 held the same as well, it was 12 points, give or take 5.
-              No game was dealt its districts at random, so a game already going well may simply have built more.
-            </p>
+            <p class="rank-note"><b>Districts.</b> Those finished at turn 100, Aqueducts and the like included, City Centers and wonders not.</p>
+            <p class="rank-note"><b>The answer.</b> It weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were. A gap under its 95% margin is too close to call.</p>
+            <p class="rank-note"><b>What else set them apart.</b> It is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: the rest spent 15% and 13% (Deity, to December 23, 2026).</p>
+            <p class="rank-note"><b>What it cannot say.</b> No game was dealt its districts, so one already going well may simply have built more. Settling sooner does not explain the lead: with as many cities at turn 50 too it was 12 points, give or take 5 (Deity, to December 22, 2026).</p>
             <div class="civ-gap-wide" id="civ-districts-figures"></div>
           </details>
         </section>
@@ -3308,7 +3310,7 @@
     const VERDICTS = { clear: ".", luck: ": the change could be luck.", bare: ": no range to judge the change by.",
       mix: ": games with the same victories allowed and the same one aimed for show no clear change.",
       few: ": their games allowed or aimed for other victories, which may be the whole change." };
-    const weeksOf = (p) => (p.from === p.to ? "eek of " : "eeks of ") + p.weeks;
+    const weeksOf = (p) => (p.from === p.to && !p.from.several ? "eek of " : "eeks of ") + p.weeks;
     // ⭐ The answer over a group of small charts, in the place of the
     // question the markup asks there, which stands while the games picked
     // are too few to answer it. (To 2026-12-23 nine groups asked and left
@@ -3357,7 +3359,8 @@
     };
     const panel = (name, every, series, top, ticks, say, unit = "", floor = 0, ranged = false) => {
       const lines = series.map(([label, ink, key]) => [label, ink, points(every, key, ranged), key]);
-      const weeks = [...new Map(lines.flatMap(([, , line]) => line.map((p) => [p.monday, p]))).values()].sort((a, b) => a.monday - b.monday);
+      // Panels to be read against each other share the weeks of all (`axis`).
+      const weeks = [...new Map([...(every.axis || []), ...lines.flatMap(([, , line]) => line)].map((p) => [p.monday, p])).values()].sort((a, b) => a.monday - b.monday);
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name));
       // Two series carry a key; one is named in words, without a swatch.
@@ -3440,7 +3443,7 @@
           }
           root.append(svg("circle", { class: "dot" + (n < FEW ? " is-few" : ""), cx: x(w), cy: y(value), r: 3.5, fill: ink }));
           const hit = svg("circle", { class: "hit", cx: x(w), cy: y(value), r: 9 });
-          tipped(hit, say(value) + (clipped ? " (clipped)" : ""), "W" + weeksOf(w) + ". " + name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading" + (ranged ? ", " + ranging(value, n) : range && n > 1 ? ", 95% range " + say(range[0]) + " to " + say(range[1]) : "") + ".");
+          tipped(hit, say(value) + (clipped ? " (clipped)" : ""), "W" + weeksOf(w) + ". " + (w.at.told || name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading" + (ranged ? ", " + ranging(value, n) : range && n > 1 ? ", 95% range " + say(range[0]) + " to " + say(range[1]) : "") + "."));
           root.append(hit);
         }
       }
@@ -3748,6 +3751,53 @@
       document.getElementById("civ-beat").hidden = false;
     }
 
+    // ---- Whether CIVVIS is getting stronger: for each set of victories
+    // allowed its weeks, `[from, to, percent, low, high, games, won]`, the
+    // percent being the share of one same list of Deity games that week's
+    // CIVVIS would win; `won` its wins with every victory allowed, and those
+    // of them that were Diplomatic.
+    const stronger = data.stronger;
+    if (stronger && !Object.keys(stronger.sets).length) {
+      document.getElementById("civ-stronger-says").textContent = plural(stronger.games, "game", "games") + " since November 2, 2026: too few to compare one week with another.";
+      document.getElementById("civ-stronger").hidden = false;
+    } else if (stronger) {
+      const ALLOWED = [["on", "Every victory allowed", "every victory allowed"], ["off", "Diplomatic victory off", "the Diplomatic victory off"],
+        ["religion_off", "Diplomatic and Religious off", "the Diplomatic and Religious off"]];
+      const pct = (v) => Math.round(v) + "%";
+      const sets = ALLOWED.filter(([key]) => stronger.sets[key]).map(([key, name, said]) => {
+        const weeks = stronger.sets[key].map(([from, to, share, low, high, games, won]) => ({
+          monday: isoDay(from), several: from !== to, games, won, share: [share, games, low, high],
+          label: day(from) + (from === to ? "" : "–" + (from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : day(to))),
+          told: name + ": 95% range " + Math.round(low) + "–" + pct(high) + ". It won " + fmt(won) + " of " + plural(games, "game", "games") + ", at every level and against every mod.",
+        }));
+        // Every week is scored on the same games already.
+        weeks.alike = () => [weeks];
+        return { key, name, said, weeks, run: ran(weeks, "share") };
+      });
+      const axis = sets.flatMap((s) => s.weeks), top = shareTop(axis.map((w) => w.share));
+      // What moved is said from its first week to its last; what did not, as
+      // it stands. The first of them all names what the percent is of.
+      let of = " of Lv " + stronger.level + " Deity games";
+      const some = (group, how) => (group.length ? group.map(({ said, run, weeks: [first] }, i) => {
+        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how) + (run.clear ? "from " + pct(run.from) + " to " + pct(run.to) + of + " since " + first.label : pct(run.to) + of);
+        of = "";
+        return line;
+      }).join("") + "." : "");
+      const moved = (up) => sets.filter(({ run }) => run.clear && run.to > run.from === up), up = moved(true);
+      const [wins, diplomatic] = stronger.won;
+      document.getElementById("civ-stronger-says").textContent = [
+        some(up, "yes: "),
+        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of its " + fmt(wins) + " wins there were Diplomatic.",
+        some(sets.filter(({ run }) => !run.clear), "no clear change: "),
+        some(moved(false), "weaker: "),
+      ].filter(Boolean).join(" ");
+      document.getElementById("civ-stronger-grid").replaceChildren(...sets.map(({ name, weeks }) =>
+        panel(name, Object.assign(weeks, { axis }), [["Would win", CIVVIS_INK, "share"]], top, [0, top / 2, top], pct, "%")));
+      document.getElementById("civ-stronger-figures").replaceChildren(table(["Week of", "Victories allowed", "Games", "Won", "Of the same games", "95% range"],
+        sets.flatMap(({ name, weeks }) => [...weeks].reverse().map((w) => [w.label, name, fmt(w.games), fmt(w.won), pct(w.share[0]), Math.round(w.share[2]) + "–" + pct(w.share[3])]))));
+      document.getElementById("civ-stronger").hidden = false;
+    }
+
     // ---- How long a game stays open: `open` the percent no rival has won
     // by the end of each turn from `from` on, `lost` the percent rivals have
     // won by each victory, `won` the turns of CIVVIS's own.
@@ -3954,13 +4004,16 @@
     const RACE_BANDS = [["Behind", -Infinity, 0], ["Level", 0, 1], ["1–3 ahead", 1, 4], ["≥4 ahead", 4, Infinity]];
     const RACE_WORDS = ["behind the best rival", "level with the best rival", "one to three ahead of the best rival", "four or more ahead of the best rival"];
     const FAVOR_BANDS = [["Under 4", 0, 4], ["4–5", 4, 6], ["6–7", 6, 8], ["≥8", 8, Infinity]];
-    // ⭐ How far the Statue got, in the games that reached turn 150 (a game
-    // lost sooner could not have built it: a median turn 173). On the Deity
-    // record to 2026-12-23 the Science seat won 59 of the 92 in which it was
-    // built and 19 of the 262 others; of those that could build it by turn
-    // 150, with the same lead in points, 40 points more (27 to 54).
-    const STATUE_BANDS = [["No site", "the Statue never ours to build", (r) => r[OFFERED] === 0], ["Not begun", "the Statue ours to build and never begun", (r) => r[OFFERED] > 0 && !(r[STARTED] > 0) && !(r[BUILT] > 0)],
-      ["Begun", "the Statue begun and not finished", (r) => r[STARTED] > 0 && !(r[BUILT] > 0)], ["Built", "the Statue built", (r) => r[BUILT] > 0]];
+    // ⭐ Where the Statue stood at turn 150, in the games that reached it. Not
+    // whether it was built: `diplo-seat-statue-is-the-finisher` stops it a
+    // turn short and finishes it as the winning move, or as a rival is about
+    // to win, so 92 of the 98 the Deity Science seat built to 2026-12-22 were
+    // built in the last two turns of the game. Read so it had won 53% with
+    // one built and 6% without, and could not have said otherwise.
+    const AT = 150, by = (r, at) => r[at] > 0 && r[at] <= AT;
+    const begun = (r) => by(r, STARTED) || by(r, BUILT);
+    const STATUE_BANDS = [["Not ours yet", "the Statue not yet ours to build", (r) => !by(r, OFFERED) && !begun(r)],
+      ["Not begun", "the Statue ours to build and not begun", (r) => by(r, OFFERED) && !begun(r)], ["Begun", "the Statue begun", begun]];
     // The funnel is one blue, light to dark: ours to build, started, built.
     const [OFFER_INK, START_INK, BUILT_INK] = ["#b6d5f8", "#6aabf1", "#2370cd"];
     const statue = () => {
@@ -4016,18 +4069,22 @@
       const pointsTop = ceiling(Math.max(top("dvp"), top("rivalDvp")), 5, 20);
       if (ENDED >= 0 && rows.length >= FEW) {
         const byPoints = rows.filter((r) => r[ENDED] === (GAMES.targets || []).indexOf("Diplomatic") + 1), ours = byPoints.filter((r) => r[WON]).length;
-        const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((built) => wonShare(stood.filter((r) => r[BUILT] > 0 === built)));
+        const stood = rows.filter((r) => r[DVP150] >= 0), [withIt, without] = [true, false].map((has) => wonShare(stood.filter((r) => begun(r) === has)));
         const pays = withIt && without && Math.min(withIt[1], without[1]) >= FEW && rangeOf(...withIt)[0] > rangeOf(...without)[1];
+        // The seat begins it when its points come near to twenty, so the
+        // games that began it are set against those with as many.
+        const level = pays && apart(stood, (r) => +begun(r), (r) => 100 * r[WON], (r) => kindOf(r) + "/" + r[DVP150]);
         const near = rows.filter((r) => !r[WON] && r[DVP_SHORT] >= 0 && r[DVP_SHORT] <= SESSION).length;
         answer("civ-statue-says", "CIVVIS won " + fmt(ours) + " of " + fmt(rows.length) + " games with a Diplomatic victory" + (near ? " and lost " + fmt(near) + " one World Congress session short of it" : "") + ". "
-          + (pays ? "Of games that reached turn 150, it won " + whole(withIt[0]) + " with the Statue of Liberty built and " + whole(without[0]) + " without."
+          + (pays ? "With the Statue of Liberty begun by turn 150 it won " + whole(withIt[0]) + ", without " + whole(without[0])
+            + (!level ? "." : level.value > level.margin ? "; among games with as many Diplomatic points by then, " + Math.round(level.value) + " more in a hundred." : "; among games with as many Diplomatic points by then, no clear difference.")
             : "It built the Statue of Liberty in " + fmt(rows.filter((r) => r[BUILT] > 0).length) + "."));
       }
       grid.replaceChildren(
         shares("The Statue of Liberty by the game’s end", weeks,
           [["Ours to build", OFFER_INK, "offered"], ["Started", START_INK, "started"], ["Built", BUILT_INK, "built"]], whole),
-        ...(statueBands.some((b) => b.rs.length) ? [bars("Won, by how far the Statue got", ["The Science seat", "Every other seat"], statueBands,
-          SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + ", in games that reached turn 150")] : []),
+        ...(statueBands.some((b) => b.rs.length) ? [bars("Won, by where the Statue stood at turn 150", ["The Science seat", "Every other seat"], statueBands,
+          SEAT_INKS, (v) => whole(v) + " won", (b, j) => seatWords(j) + ", " + b.words + " at turn 150")] : []),
         panel("Our losses: Diplomatic points short of twenty", weeks, [["The median", CIVVIS_INK, "short"]],
           shortTop, [0, shortTop / 2, shortTop], (v) => v.toFixed(1) + " points"),
         ...(weeks.some((w) => w.dvp) ? [
@@ -4885,7 +4942,7 @@
       answer("civ-volume-says", plenty.length ? "Enough games to read, ten a week: " + named(plenty, twoWeeks) + "." + (scarce.length ? " Too few: " + named(scarce) + "." : "")
         : "No seat plays enough to read, ten games a week: " + named(scarce, twoWeeks) + ".");
       const games = (v) => (v < 10 ? v.toFixed(1) : String(Math.round(v))) + " games a day";
-      grid.replaceChildren(...seats.map(([name]) => panel("The " + name + " seat", weeks, [["Games begun a day, of all the week's", CIVVIS_INK, name]],
+      grid.replaceChildren(...seats.map(([name]) => panel("The " + name + " seat", weeks, [["Games a day", CIVVIS_INK, name]],
         top, [0, top / 2, top], games)));
       // The figures, newest week first: each seat's games and wins.
       const table = el("table", "civ-gap-table");
