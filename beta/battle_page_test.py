@@ -203,6 +203,15 @@ class SetupPage(unittest.TestCase):
             "rm -f /tmp/civvis.zip &amp;&amp; open -n /Applications/CIVVIS.app", mac)
         self.assertIn('<button type="button" class="bt-copy" data-copy="bt-mac-line">Copy</button>', mac)
 
+    def test_every_archive_the_release_holds_is_offered(self):
+        """The one for Windows on ARM was not (to 2026-12-23): those PCs were
+        sent the Intel one, which runs there emulated."""
+        flow = (ROOT / ".github/workflows/hotseat-bundle.yml").read_text(encoding="utf-8")
+        built = re.findall(r"^          - os: \S+\n            name: (\S+)$", flow, re.M)
+        self.assertGreaterEqual(len(built), 3)
+        offered = set(re.findall(re.escape(f'href="{RELEASE}civvis-hotseat-') + r'([a-z0-9_-]+)\.zip"', PAGE))
+        self.assertEqual(offered, set(built))
+
     def test_setup_selections_standard_mods_and_bbs_are_described(self):
         for os_name, _ in SYSTEMS:
             with self.subTest(os=os_name):
