@@ -1279,6 +1279,8 @@ impl Game {
             .is_some_and(|city| city.owner == unit.owner)
         {
             strength += self.policy_effect(unit.owner, crate::name!("home_religious_strength"));
+            // `FRIENDLY_TERRITORY_COMBAT`: an Inquisitor's 35 at home.
+            strength += self.unit_effect(unit, "home_religious_strength");
         }
         strength += self.religious_combat_belief_bonus(unit);
         if let Some(city) = self

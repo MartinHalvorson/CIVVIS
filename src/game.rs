@@ -572,6 +572,7 @@ mod leader_grants;
 /// Kongo's and Poland's traits on Great Works, Great People, policy slots and
 /// borders. See `game/leader_great_works.rs`.
 mod leader_great_works;
+mod leader_india;
 /// What Macedon learns from conquest, and Arabia's Prophet, Science and worship
 /// building. See `game/leader_learning.rs`.
 mod leader_learning;
@@ -16806,6 +16807,7 @@ impl Game {
                     if let Some(city) = self.cities.get(&other) {
                         if let Some(religion) = self.city_religion(city) {
                             let amt = share
+                                * self.leader_route_pressure(route.owner)
                                 * (1.0
                                     + self.governor_effect(
                                         city.owner,
@@ -16967,6 +16969,7 @@ impl Game {
         let mut extras = self.founder_belief_yields(pid);
         if include_point_faith {
             extras.faith += self.unused_great_person_faith(pid);
+            extras.faith += self.leader_peaceful_founder_faith(pid);
         }
         extras.add(self.player_policy_yields(pid));
         extras
