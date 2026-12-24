@@ -22,10 +22,12 @@ Modes:
 Examples:
   python3 tools/deity_gene_screen.py profiles
   python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired \\
+      --genes battle-planner,culture-building-debt,settle-sooner --games 48 --jobs 4
+  python3 tools/deity_gene_screen.py run --profile rhai-5-live --mode paired \\
       --genes battle-planner,culture-building-debt,settle-sooner \\
       --games 64 --confirm-blocks 2 --block-stride 100000 --jobs 4
   python3 tools/deity_gene_screen.py run --profile deity-no-diplo-religion --mode bundle \\
-      --with settle-sooner --without raids-cut-tourism --games 48 --confirm-blocks 2 --jobs 4
+      --with settle-sooner --without raids-cut-tourism --games 40 --jobs 4
   python3 tools/deity_gene_screen.py analyze --manifest /tmp/deity_run/manifest.json
 """
 
@@ -1982,33 +1984,31 @@ def render_markdown(report: dict[str, Any]) -> str:
     confirm_blocks = int(meta.get("confirm_blocks") or 1)
     block_seeds = meta.get("block_seeds") or []
     if meta.get("games"):
+        lines.append(
+            f"- **Sample:** {meta['games']} paired maps per arm "
+            f"(seeds `{meta.get('start_seed')}..{int(meta.get('start_seed', 0)) + int(meta['games']) - 1}`)"
+            if meta["mode"] != "random"
+            else f"- **Sample:** {meta['games']} games (start seed `{meta.get('start_seed')}`)"
+        )
         if confirm_blocks > 1 and block_seeds:
             total_pairs = int(meta["games"]) * confirm_blocks
             seed_ranges = ", ".join(
                 f"`{int(s)}..{int(s) + int(meta['games']) - 1}`" for s in block_seeds
             )
-            lines.append(
+            lines[-1] = (
                 f"- **Sample:** {total_pairs} paired maps per arm across {confirm_blocks} "
                 f"independent blocks ({meta['games']}/block; seeds {seed_ranges})"
-            )
-        else:
-            lines.append(
-                f"- **Sample:** {meta['games']} paired maps per arm "
-                f"(seeds `{meta.get('start_seed')}..{int(meta.get('start_seed', 0)) + int(meta['games']) - 1}`)"
-                if meta["mode"] != "random"
-                else f"- **Sample:** {meta['games']} games (start seed `{meta.get('start_seed')}`)"
             )
     if report.get("baseline_summary") and report["baseline_summary"].get("games"):
         bs = report["baseline_summary"]
         bm = bs["means"]
-        if meta["mode"] == "paired-random":
-            summary_label = "Cohort mean (all foldover arms)"
-        elif meta["mode"] == "random":
-            summary_label = "Cohort mean (random screen)"
-        elif confirm_blocks > 1:
+        summary_label = (
+            "Cohort mean (all foldover arms)"
+            if meta["mode"] == "paired-random"
+            else ("Cohort mean (random screen)" if meta["mode"] == "random" else "Baseline (`deployment_genome`)")
+        )
+        if confirm_blocks > 1 and meta["mode"] in ("paired", "bundle"):
             summary_label = f"Pooled baseline ({confirm_blocks} independent blocks)"
-        else:
-            summary_label = "Baseline (`deployment_genome`)"
         lines.append(
             f"- **{summary_label}:** "
             f"win {bm['win_pp']:.1f}% ({bs['wins']}/{bs['games']}), "

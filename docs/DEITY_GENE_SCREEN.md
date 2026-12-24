@@ -141,6 +141,19 @@ python3 tools/deity_gene_screen.py run \
   --json /tmp/deity_rhai_screen/report.json \
   --markdown /tmp/deity_rhai_screen/report.md
 
+# Single-gene paired counterfactuals against shared baseline on Deity (no Diplo/Religion)
+python3 tools/deity_gene_screen.py run \
+  --profile deity-no-diplo-religion --mode paired \
+  --genes connect-the-luxury-2,surge-arm-yields-to-the-capture \
+  --games 48 --jobs 4 --work-dir /tmp/deity_nodip --resume
+
+# Bundle A/B test (--with / --without) on Deity 2P Pangaea Duel
+python3 tools/deity_gene_screen.py run \
+  --profile deity-duel-domination --mode bundle \
+  --with siege-train,first-builder-reserve \
+  --without napoleon-establishments-before-the-army \
+  --games 48 --jobs 4
+
 # 2-block independent confirmation paired screen on Deity (no Diplo/Religion)
 python3 tools/deity_gene_screen.py run \
   --profile deity-no-diplo-religion --mode paired \
