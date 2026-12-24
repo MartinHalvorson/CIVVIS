@@ -16,6 +16,9 @@
 //! | land at peace | 112 | 35 | 0 |
 //! | enemy land | 24 | 2 | 11 |
 //!
+//! Only the real game offers a stage in enemy land; the simulator never does,
+//! so this changes live play alone.
+//!
 //! So stages at peace are tried first, in the tour's own order. A stage in
 //! enemy land the band can still play this turn keeps its place, and with no
 //! other stage left the band goes there as before.

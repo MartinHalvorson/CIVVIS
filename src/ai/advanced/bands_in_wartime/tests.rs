@@ -1,10 +1,13 @@
 use crate::ai::BasicAi;
-use crate::game::Game;
+use crate::game::{Game, HostUnitFacts};
 use crate::name;
 use crate::Pos;
+use std::collections::BTreeSet;
+use std::sync::Arc;
 
 /// Three majors on open grassland, our band at (9, 6): rival 1's wonder near
-/// it, rival 2's a long walk beyond.
+/// it, rival 2's a long walk beyond. The band carries the game's own list of
+/// stages, as a live one does: without it an enemy's stage is never offered.
 fn tour() -> (Game, u32, Pos, Pos) {
     let mut game = Game::new_full(3, 40, 24, 20_261_224, 250, 0, false);
     for tile in game.map.tiles.values_mut() {
@@ -37,6 +40,13 @@ fn tour() -> (Game, u32, Pos, Pos) {
     let unit = game.units.get_mut(&band).unwrap();
     unit.promotions.insert(name!("album_cover_art"));
     unit.moves_left = 4.0;
+    Arc::make_mut(&mut game.host_unit_facts).insert(
+        band,
+        HostUnitFacts {
+            concert_plots: Some(BTreeSet::from([near, far])),
+            ..HostUnitFacts::default()
+        },
+    );
     (game, band, near, far)
 }
 
