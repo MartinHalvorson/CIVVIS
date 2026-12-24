@@ -452,9 +452,9 @@ gets(broken, {job = "LAUNCH", eligible = false}, nil)
 race({port, broken}, {job = "LAUNCH"}, {EARTH, PORT})
 race({weak, broken}, {job = "PORT"}, {LIBRARY, PORT})
 -- At exactly three turns saved, leave the work to the running port.
-race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 145}}},
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 162}}},
     {job = "LAUNCH"}, {EARTH, nil})
-race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 15, done = {[PORT] = 146}}},
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 14, done = {[PORT] = 163}}},
     {job = "LAUNCH"}, {EARTH, PORT})
 race({weak, {has = {PORT}, pillaged = true, placed = true, now = PORT, done = {[PORT] = 150}, pace = 18}},
     {job = "PORT"}, {LIBRARY, nil})
@@ -473,6 +473,11 @@ race({quick, stopped(nil)}, {job = "LAUNCH"}, {EARTH, nil})
 race({quick, stopped(80, {now = PORT})}, {job = "LAUNCH"}, {EARTH, nil})
 race({quick, stopped(80, {now = "UNIT_WARRIOR"})}, {job = "LAUNCH"}, {EARTH, nil})
 race({quick, stopped(80, {reasons = {"Flooded"}})}, {job = "LAUNCH"}, {EARTH, nil})
+-- On the turn of the damage Civ VI reports the Spaceport as not started, and the city is
+-- idle just then. A repair takes a quarter of the cost: 3 turns here.
+race({quick, stopped(80, {done = {[EARTH] = 80}})}, {job = "LAUNCH"}, {EARTH, PORT})
+race({quick, stopped(60, {done = {[EARTH] = 60}})}, {job = "LAUNCH"}, {EARTH, nil})
+race({port, {has = {PORT}, pillaged = true, placed = true, can = {PORT}, pace = 18}}, {job = "LAUNCH"}, {EARTH, PORT})
 -- Only for the launch that comes next.
 race({quick, stopped(80, {can = {PORT}})}, {job = "LAUNCH", flown = {[EARTH] = true}}, {nil, nil})
 -- Repaired, it launches there.
