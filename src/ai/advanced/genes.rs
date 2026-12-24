@@ -4686,6 +4686,13 @@ pub const GENES: &[Gene] = &[
     // claim still takes the empire's first Campus through the hold. Opt-in;
     // see `advanced/outgrown_hold_lets_the_first_campus_through.rs`.
     Gene { tag: "outgrown-hold-lets-the-first-campus-through", field: "outgrown_hold_lets_the_first_campus_through", kind: Kind::OptIn, enable: AdvancedAi::enable_outgrown_hold_lets_the_first_campus_through, disable: AdvancedAi::disable_outgrown_hold_lets_the_first_campus_through },
+    // Live 6P Deity RHAI v5, 2026-12-20..22 (35 games): our cities start to
+    // fall at a median t61, and at t61-80 our own attacks stood 15.5 strength
+    // down, 94% of those war turns in Classical Republic. Paired to t100 on
+    // 800 fresh maps against `rhai-5-live`: cities 2.42 -> 2.73 (z 4.3),
+    // Production +10%, alive at t80 .74 -> .77 (z 2.4). Deity only. Opt-in;
+    // see `advanced/outgunned_seat_opens_armed.rs`.
+    Gene { tag: "outgunned-seat-opens-armed", field: "outgunned_seat_opens_armed", kind: Kind::OptIn, enable: AdvancedAi::enable_outgunned_seat_opens_armed, disable: AdvancedAi::disable_outgunned_seat_opens_armed },
     // ---- append: p-r ------------------------------------------------
     // `royal-society-feeds-the-launch`: claims the Government Plaza chain
     // through Royal Society for Science-committed seats, reserves Builder
