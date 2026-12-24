@@ -1189,6 +1189,9 @@ impl AdvancedAi {
         /// Opt-in gene `stalled-surge-takes-the-peace`; see
         /// `advanced/stalled_surge_takes_the_peace.rs`.
         stalled_surge_takes_the_peace => enable_stalled_surge_takes_the_peace, disable_stalled_surge_takes_the_peace;
+        /// Opt-in gene `stalled-religion-takes-science`; see
+        /// `advanced/stalled_religion_takes_science.rs`.
+        stalled_religion_takes_science => enable_stalled_religion_takes_science, disable_stalled_religion_takes_science;
         // ---- append: t-z --------------------------------------------
         /// Opt-in gene `trader-braves-the-far-raid`; see
         /// `advanced/trader_braves_the_far_raid.rs`.

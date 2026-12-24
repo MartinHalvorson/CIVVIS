@@ -7628,6 +7628,14 @@ pub const GENES: &[Gene] = &[
     // campaign progress in 12 offers peace and accepts it. See
     // `advanced/stalled_surge_takes_the_peace.rs`.
     Gene { tag: "stalled-surge-takes-the-peace", field: "stalled_surge_takes_the_peace", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_surge_takes_the_peace, disable: AdvancedAi::disable_stalled_surge_takes_the_peace },
+    // `stalled-religion-takes-science` (2026-12-12): of the ten T12 Religion
+    // seats of 12-11/12, the five wins held 1-4 rival majorities at t165 and
+    // the five losses 0-1, four of them none; every loss went to a rival's
+    // Technology victory at t198-217, and 004156Z ran the lane on 12-18 Faith
+    // a turn. A seat with a religion and no rival majority at live t165
+    // retargets to Science, else Culture. See
+    // `advanced/stalled_religion_takes_science.rs`.
+    Gene { tag: "stalled-religion-takes-science", field: "stalled_religion_takes_science", kind: Kind::OptIn, enable: AdvancedAi::enable_stalled_religion_takes_science, disable: AdvancedAi::disable_stalled_religion_takes_science },
     // ---- append: t-z ------------------------------------------------
     // `trader-braves-the-far-raid`: live T11 Deity 2026-12-05/06 held a route
     // slot empty with no Trader a median 26 turns before the first route; on

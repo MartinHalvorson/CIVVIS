@@ -11654,6 +11654,10 @@ pub struct AdvancedAi {
     /// has stalled loses the wing's peace exemption and offers peace. See
     /// `advanced/stalled_surge_takes_the_peace.rs`. Opt-in.
     stalled_surge_takes_the_peace: bool,
+    /// `stalled-religion-takes-science`: a Religion-target seat that owns a
+    /// religion but holds no rival major's majority by mid-game plays
+    /// Science. See `advanced/stalled_religion_takes_science.rs`. Opt-in.
+    stalled_religion_takes_science: bool,
     // ---- append: t-z ------------------------------------------------
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
@@ -12716,6 +12720,9 @@ mod stalled_conquest_takes_science;
 /// `stalled-expansion-hands-over-the-lane`: see
 /// `advanced/stalled_expansion_hands_over_the_lane.rs`.
 mod stalled_expansion_hands_over_the_lane;
+/// `stalled-religion-takes-science`: see
+/// `advanced/stalled_religion_takes_science.rs`.
+mod stalled_religion_takes_science;
 /// `stalled-settler-keeps-its-safe-site`: see
 /// `advanced/stalled_settler_lock.rs`.
 mod stalled_settler_lock;
@@ -29106,6 +29113,9 @@ impl AdvancedAi {
         // `stalled-conquest-takes-science`: see
         // `advanced/stalled_conquest_takes_science.rs`.
         self.hand_over_a_stalled_conquest(g, pid);
+        // `stalled-religion-takes-science`: see
+        // `advanced/stalled_religion_takes_science.rs`.
+        self.hand_over_a_stalled_religion(g, pid);
         // `hopeless-duel-plays-for-score`: a duel whose offensive has read
         // hopeless past mid-game plays Score until the walls open. See
         // `advanced/hopeless_duel_plays_for_score.rs`.
