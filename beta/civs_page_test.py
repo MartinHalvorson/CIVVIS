@@ -342,7 +342,7 @@ class TheOrderOfThePage(unittest.TestCase):
         self.assertIn("A game&#8217;s par is the win rate of the games begun the same week with the same victories on", PAGE)
         self.assertIn("Every game still playing", PAGE)
         self.assertIn("A card is read against the games that could have slotted it", PAGE)
-        self.assertIn("<b>Ahead of the tree.</b> Its place in the tree, the techs taken cheapest first, less its place in the order", PAGE)
+        self.assertIn("<b>Ahead of the tree.</b> How many places sooner it came than its cost puts it.", PAGE)
 
     def test_each_table_carries_its_own_note_and_no_note_runs_long(self):
         # Until 2026-12-24 one note of 1,027 words stood under the last chart
