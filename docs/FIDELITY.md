@@ -5212,7 +5212,7 @@ In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads o
 
 Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
 
-Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
+`TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`: a city India owns has the follower belief of every religion with a follower in it, and its majority's other beliefs once. In a live Deity game (2026-12-22) Patna, which holds the Great Lighthouse, was paid Divine Inspiration's 4 Faith by Buddhism on every turn from 92 to 122, whether its majority was Judaism, Buddhism or no one's.
 
 ## Four civilizations' land (2026-12-23)
 
