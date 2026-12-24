@@ -1438,12 +1438,16 @@ impl Game {
             Action::Move { unit, to } => self.do_move(pid, *unit, *to),
             Action::MoveTo { unit, to } => self.do_move_to(pid, *unit, *to),
             Action::Swap { unit, other } => self.do_swap(pid, *unit, *other),
-            Action::Attack { unit, target } => self
-                .do_attack(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
-            Action::Ranged { unit, target } => self
-                .do_ranged(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::Attack { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_attack(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
+            Action::Ranged { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_ranged(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::FoundCity { unit } => self.do_found_city(pid, *unit),
             Action::Improve { unit, improvement } => self.do_improve(pid, *unit, improvement),
             Action::FoundCorporation { pos } => self.do_found_corporation(pid, *pos),
@@ -1462,9 +1466,11 @@ impl Game {
             Action::ClearContamination { unit } => self.do_clear_contamination(pid, *unit),
             Action::CoastalRaid { unit, target } => self.do_coastal_raid(pid, *unit, *target),
             Action::AirRebase { unit, to } => self.do_air_rebase(pid, *unit, *to),
-            Action::AirStrike { unit, target } => self
-                .do_air_strike(pid, *unit, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::AirStrike { unit, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_air_strike(pid, *unit, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::AirPillage { unit, target } => self.do_air_pillage(pid, *unit, *target),
             Action::PriorityTarget { unit, target } => self.do_priority_target(pid, *unit, *target),
             Action::AirPatrol { unit, to } => self.do_air_patrol(pid, *unit, *to),
@@ -1593,9 +1599,11 @@ impl Game {
                 self.do_evangelize_belief(pid, *unit, belief)
             }
             Action::ConvertBarbarians { unit } => self.do_convert_barbarians(pid, *unit),
-            Action::CityStrike { city, target } => self
-                .do_city_strike(pid, *city, *target)
-                .inspect(|()| self.accrue_combat_weariness(pid, *target)),
+            Action::CityStrike { city, target } => {
+                let foe = self.leader_target_weariness(pid, *target);
+                self.do_city_strike(pid, *city, *target)
+                    .inspect(|()| self.accrue_combat_weariness(pid, *target, foe))
+            }
             Action::WmdStrike {
                 city,
                 target,

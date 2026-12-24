@@ -3378,14 +3378,14 @@ fn fighting_abroad_wearies_twice_as_fast_as_fighting_at_home() {
     let home = g.cities[&g.player_city_ids(0)[0]].pos;
     let abroad = g.cities[&g.player_city_ids(1)[0]].pos;
 
-    g.accrue_combat_weariness(0, home);
+    g.accrue_combat_weariness(0, home, 1.0);
     assert_eq!(g.players[0].war_weariness, 1.0);
-    g.accrue_combat_weariness(0, abroad);
+    g.accrue_combat_weariness(0, abroad, 1.0);
     assert_eq!(g.players[0].war_weariness, 3.0);
 
     // Peace means no weariness accrues at all.
     g.at_war.remove(&pair(0, 1));
-    g.accrue_combat_weariness(0, abroad);
+    g.accrue_combat_weariness(0, abroad, 1.0);
     assert_eq!(g.players[0].war_weariness, 3.0);
 }
 
