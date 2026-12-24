@@ -9575,15 +9575,15 @@ mod embassy_capital;
 /// `racer-chart-buys-the-passage`: see
 /// `advanced/racer_chart_buys_the_passage.rs`.
 mod racer_chart_buys_the_passage;
+/// `religion-seat-builds-the-worship-house`: see
+/// `advanced/religion_seat_builds_the_worship_house.rs`.
+mod religion_seat_builds_the_worship_house;
 /// `religion-seat-buys-the-passage`: see
 /// `advanced/religion_seat_buys_the_passage.rs`.
 mod religion_seat_buys_the_passage;
 /// `religion-seat-scouts-the-open-border`: see
 /// `advanced/religion_seat_scouts_the_open_border.rs`.
 mod religion_seat_scouts_the_open_border;
-/// `religion-seat-builds-the-worship-house`: see
-/// `advanced/religion_seat_builds_the_worship_house.rs`.
-mod religion_seat_builds_the_worship_house;
 /// `religious-seat-dedicates-to-the-evangelists`: see
 /// `advanced/religious_seat_dedicates_to_the_evangelists.rs`.
 mod religious_seat_dedicates_to_the_evangelists;
