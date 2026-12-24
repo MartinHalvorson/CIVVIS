@@ -184,6 +184,9 @@ pub struct PlayerStrategy {
     pub chassis: Chassis,
     /// The victory it is contracted to, when it has one.
     pub target: Option<VictoryTarget>,
+    /// Whether it grows its industry first and names its victory late
+    /// (`AdvancedAi::play_industry_first`): a plan, as a target is, not a gene.
+    pub industry_first: bool,
     /// Gene tags switched on over the chassis.
     pub genes: &'static [&'static str],
     /// Older ids that still resolve here, so a remembered choice keeps working.
@@ -202,6 +205,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our deployment genome. Reads the table and takes whichever victory is open.",
         chassis: Chassis::Deployment,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced_evolved"],
     },
@@ -212,6 +216,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Builds an army early and comes for your capital.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Domination),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -222,6 +227,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Campuses first, then a straight line to the launch pad.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Science),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -232,6 +238,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Theatres, wonders and Great Works until your people holiday in its cities.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Culture),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -242,6 +249,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Founds a faith and sends Apostles until yours is gone.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Religion),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -252,6 +260,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Banks Favor, courts city-states and wins the World Congress.",
         chassis: Chassis::Deployment,
         target: Some(VictoryTarget::Diplomacy),
+        industry_first: false,
         genes: &[],
         aliases: &[],
     },
@@ -265,9 +274,12 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Keeps founding cities for as long as one more still pays.",
         chassis: Chassis::Deployment,
         target: None,
+        industry_first: false,
         genes: &["no-city-limit"],
         aliases: &[],
     },
+    // Its gene has been in the deployment genome since 2026-12-23, so what sets
+    // it apart from `jack` is the plan: no race chosen on turn 1.
     PlayerStrategy {
         id: "foundry",
         handle: "ProdMaxxer",
@@ -275,6 +287,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Mines, Workshops and Factories first, then all of it goes into one victory.",
         chassis: Chassis::Deployment,
         target: None,
+        industry_first: true,
         genes: &["production-first"],
         aliases: &[],
     },
@@ -285,6 +298,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "The planner with no promoted extras. Our stand-in for Civilization VI's own AI.",
         chassis: Chassis::Stock,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced"],
     },
@@ -295,6 +309,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "Our first hierarchical agent, kept exactly as it was.",
         chassis: Chassis::Legacy,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["advanced_v1"],
     },
@@ -305,6 +320,7 @@ pub const ROSTER: &[PlayerStrategy] = &[
         blurb: "A simple scripted opponent for a first game.",
         chassis: Chassis::Basic,
         target: None,
+        industry_first: false,
         genes: &[],
         aliases: &["basic"],
     },
@@ -324,6 +340,9 @@ impl PlayerStrategy {
                 };
                 if self.chassis == Chassis::Deployment {
                     seat_deployment_chassis(&mut ai);
+                }
+                if self.industry_first {
+                    ai.play_industry_first();
                 }
                 for tag in self.genes {
                     let gene = crate::ai::gene(tag)
@@ -450,6 +469,9 @@ impl Named {
         if row.chassis == Chassis::Deployment {
             seat_deployment_chassis(&mut ai);
         }
+        if row.industry_first {
+            ai.play_industry_first();
+        }
         for tag in row.genes {
             let gene = crate::ai::gene(tag).ok_or_else(|| format!("no gene tagged {tag}"))?;
             (gene.enable)(&mut ai);
@@ -566,8 +588,46 @@ pub fn ranked() -> Vec<&'static PlayerStrategy> {
 /// Keeps the deal apart from every other stream drawn from a game's seed.
 const TABLE_DEAL_STREAM: u64 = 0x7ab1_e0f5_ea75_d0a1;
 
+/// Whether two rows seat the same player under two names, as `jack` and
+/// `forward` do since every deployment agent settles without a city count.
+fn same_player(one: &PlayerStrategy, other: &PlayerStrategy) -> bool {
+    let genes = |row: &PlayerStrategy| {
+        genes_on(row.id).map(|(_, on)| on.into_iter().collect::<BTreeSet<&str>>())
+    };
+    one.chassis == other.chassis
+        && one.target == other.target
+        && one.industry_first == other.industry_first
+        && matches!((genes(one), genes(other)), (Ok(a), Ok(b)) if a == b)
+}
+
+/// [`ranked`] with each player in it once, under its first name in the roster.
+fn distinct() -> &'static [&'static PlayerStrategy] {
+    static DISTINCT: std::sync::OnceLock<Vec<&'static PlayerStrategy>> = std::sync::OnceLock::new();
+    DISTINCT.get_or_init(|| {
+        let mut players: Vec<&'static PlayerStrategy> = Vec::new();
+        for row in ROSTER {
+            if !players.iter().any(|held| same_player(held, row)) {
+                players.push(row);
+            }
+        }
+        ranked()
+            .into_iter()
+            .filter(|row| players.iter().any(|held| held.id == row.id))
+            .collect()
+    })
+}
+
 /// Who plays a watched table of `seats` majors: the strongest agents, one to
-/// a seat, dealt round the table by `seed`.
+/// a seat and none under two names, with the last seat dealt by `seed` among
+/// the other rated deployment agents.
+///
+/// The last seat is what gets every strategy we develop played. By rating
+/// alone the agents below the cut never sat down at all, ProdMaxxer among
+/// them, while `jack` and `forward`, one player, held two seats (operator
+/// 2026-12-24: "we should be swapping this in more often in our self-play
+/// games and testing, like the other civvis strategies"). An agent with no
+/// rating waits for one, because a table with an unrated seat has no opening
+/// odds to show (`Session::rated_table`).
 ///
 /// The deal is what keeps an agent from always drawing the first seat, and
 /// with it the first move and the first start position. It is a stream of
@@ -575,10 +635,22 @@ const TABLE_DEAL_STREAM: u64 = 0x7ab1_e0f5_ea75_d0a1;
 /// is played on. A table larger than the roster seats the ranking again from
 /// the top.
 pub fn table(seats: usize, seed: u64) -> Vec<&'static PlayerStrategy> {
-    let ranked = ranked();
-    let mut table: Vec<&'static PlayerStrategy> =
-        (0..seats).map(|seat| ranked[seat % ranked.len()]).collect();
+    let players = distinct();
+    let mut table: Vec<&'static PlayerStrategy> = (0..seats)
+        .map(|seat| players[seat % players.len()])
+        .collect();
     let mut rng = crate::rng::Rng::new(seed ^ TABLE_DEAL_STREAM);
+    if (2..players.len()).contains(&seats) {
+        let waiting: Vec<&'static PlayerStrategy> = players[seats - 1..]
+            .iter()
+            .copied()
+            .filter(|row| row.chassis == Chassis::Deployment)
+            .filter(|row| published().ratings.contains_key(row.id))
+            .collect();
+        if !waiting.is_empty() {
+            table[seats - 1] = waiting[rng.below(waiting.len())];
+        }
+    }
     for index in (1..table.len()).rev() {
         table.swap(index, rng.below(index + 1));
     }
@@ -1164,10 +1236,10 @@ mod tests {
         assert!(find("nobody").is_none());
     }
 
-    /// A watched table seats the strongest agents, each exactly once, and
-    /// the seed decides only who sits where.
+    /// A watched table seats the strongest agents, each exactly once, and the
+    /// seed decides who sits where and who has the last seat.
     #[test]
-    fn a_table_seats_the_top_rated_agents_once_each() {
+    fn a_table_seats_the_top_rated_agents_and_one_of_the_others() {
         let ranked = ranked();
         assert_eq!(ranked.len(), ROSTER.len());
         let file = published();
@@ -1179,25 +1251,51 @@ mod tests {
             rated.windows(2).all(|pair| pair[0] >= pair[1]),
             "strongest first: {rated:?}"
         );
-        let top: BTreeSet<&str> = ranked.iter().take(4).map(|row| row.id).collect();
-        let mut first_seats = BTreeSet::new();
-        for seed in 0..40_u64 {
-            let dealt: Vec<&str> = table(4, seed).iter().map(|row| row.id).collect();
-            let seated: BTreeSet<&str> = dealt.iter().copied().collect();
-            assert_eq!(seated, top, "seed {seed} seated somebody else");
-            let again: Vec<&str> = table(4, seed).iter().map(|row| row.id).collect();
-            assert_eq!(dealt, again, "the same seed deals the same table");
-            first_seats.insert(dealt[0]);
+        for seats in [4, 6] {
+            let top: BTreeSet<&str> = distinct()[..seats - 1].iter().map(|row| row.id).collect();
+            let others: BTreeSet<&str> = distinct()[seats - 1..]
+                .iter()
+                .filter(|row| row.chassis == Chassis::Deployment)
+                .filter(|row| file.ratings.contains_key(row.id))
+                .map(|row| row.id)
+                .collect();
+            let mut first_seats = BTreeSet::new();
+            let mut last_seats = BTreeSet::new();
+            for seed in 0..200_u64 {
+                let dealt: Vec<&str> = table(seats, seed).iter().map(|row| row.id).collect();
+                let seated: BTreeSet<&str> = dealt.iter().copied().collect();
+                assert_eq!(seated.len(), seats, "seed {seed} seated one twice");
+                assert!(seated.is_superset(&top), "seed {seed}: {dealt:?}");
+                last_seats.extend(seated.difference(&top).copied());
+                let again: Vec<&str> = table(seats, seed).iter().map(|row| row.id).collect();
+                assert_eq!(dealt, again, "the same seed deals the same table");
+                first_seats.insert(dealt[0]);
+            }
+            assert_eq!(last_seats, others, "every rated strategy sits down");
+            assert!(
+                first_seats.is_superset(&top),
+                "every agent draws the first seat sometimes"
+            );
         }
-        assert_eq!(
-            first_seats, top,
-            "every agent draws the first seat sometimes"
-        );
-        // More seats than agents: everybody sits before anybody sits twice.
-        let crowded = table(ROSTER.len() + 2, 7);
-        let distinct: BTreeSet<&str> = crowded.iter().map(|row| row.id).collect();
-        assert_eq!(distinct.len(), ROSTER.len());
+        // More seats than players: everybody sits before anybody sits twice.
+        let crowded = table(distinct().len() + 2, 7);
+        let players: BTreeSet<&str> = crowded.iter().map(|row| row.id).collect();
+        assert_eq!(players.len(), distinct().len());
         assert!(table(0, 7).is_empty());
+    }
+
+    /// One player under two names holds one seat, and ProdMaxxer is a player
+    /// of its own: the genes of `jack`, and another plan.
+    #[test]
+    fn a_player_under_two_names_is_seated_once() {
+        let row = |id: &str| find(id).unwrap();
+        assert!(same_player(row("jack"), row("forward")));
+        assert!(!same_player(row("jack"), row("foundry")));
+        assert!(!same_player(row("jack"), row("moonshot")));
+        assert!(!same_player(row("wheels"), row("oldguard")));
+        let held: BTreeSet<&str> = distinct().iter().map(|row| row.id).collect();
+        assert!(held.contains("jack") && held.contains("foundry"));
+        assert!(!held.contains("forward"));
     }
 
     #[test]

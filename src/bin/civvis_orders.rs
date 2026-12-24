@@ -170,6 +170,9 @@ mod renewable_surplus;
 /// What a later frame of one host turn does not send again.
 #[path = "civvis_orders/repeated_orders.rs"]
 mod repeated_orders;
+/// What the seat asks its rivals for: a resource, fuel, a luxury, material.
+#[path = "civvis_orders/resource_asks.rs"]
+mod resource_asks;
 /// `space-person-is-worth-the-wait`: a Science seat passes on a non-space
 /// Atomic or Information era Engineer or Scientist while a space-race person
 /// of the class is still to come.
@@ -6242,177 +6245,21 @@ fn decide(
             Some(why) => note_bits.push(why.to_string()),
         }
     }
-    // `siege-buys-the-gun-resource`: the Niter or Oil the campaign's better
-    // siege gun waits on, bought from a met major's trade screen. See
-    // `append_gun_resource_buy_order`.
-    if ai.siege_buys_the_gun_resource_enabled() {
-        let wants = ai.siege_gun_resource_wants(&mirror_state.game, 0);
-        let held = ai.siege_gun_resources_held(&mirror_state.game, 0, &wants);
-        let kept = drop_held_resource_sales(&held, &mut orders);
-        note_bits.push_count("gun_resource_sale_held", kept);
-        let spares = ai.siege_barter_spares(&mirror_state.game, 0, &held);
-        let worth = |resource: &str, amount: u32| {
-            mirror_state.game.strategic_gold_value(0, resource, amount)
-        };
-        // A barter item at what it is worth to the seller's mirrored seat;
-        // nothing when the seat cannot be named.
-        let give_worth = |seller: i64, resource: &str, amount: u32| {
-            (1..mirror_state.game.players.len())
-                .find(|seat| host_player_target(mirror_state, state, *seat) == Some(seller))
-                .map_or(0.0, |seat| {
-                    mirror_state
-                        .game
-                        .resource_gold_value(seat, resource, amount)
-                })
-        };
-        match append_gun_resource_buy_order(
-            &wants,
-            &spares,
-            state,
-            &mut orders,
-            &worth,
-            &give_worth,
-        ) {
-            None => {
-                note_bits.push("gun_resource_buy=1".to_string());
-                let cash_retry = orders.last_mut().is_some_and(|order| {
-                    host_order_refusals.aluminum_barter.retry(
-                        state,
-                        order,
-                        ai.purchase_upkeep_floor_reading(&mirror_state.game, 0),
-                        |count| worth("aluminum", count),
-                    )
-                });
-                if cash_retry {
-                    note_bits.push("aluminum_barter_short_cash_retry=1".to_string());
-                }
-            }
-            Some(why) => {
-                // The holds worth a glance: a gun waiting on its resource
-                // while the treasury, the sellers or their working deals
-                // stand in the way.
-                if why != "gun_resource_buy_hold:no_need" && why != "gun_resource_buy_hold:cadence"
-                {
-                    note_bits.push(why.to_string());
-                }
-            }
-        }
-    }
+    resource_asks::gun_resource(
+        ai,
+        mirror_state,
+        state,
+        host_order_refusals,
+        &mut orders,
+        &mut note_bits,
+    );
     // A paid terrestrial station gets a bounded fuel quote from observed
     // native supply, ahead of the optional research-power purchase.
     native_laser_power::support(ai, &mirror_state.game, state, &mut orders, &mut note_bits);
-    // A power bridge uses the existing strategic market transport. It never
-    // competes with another purchase already proposed in this frame.
-    if !orders.iter().any(|order| order.kind == "buy") {
-        let wants = ai.science_power_fuel_wants(&mirror_state.game, 0);
-        if !wants.is_empty() {
-            let reserve = (ai
-                .purchase_upkeep_floor_reading(&mirror_state.game, 0)
-                .ceil() as i64)
-                .max(100);
-            let worth = |resource: &str, amount: u32| {
-                mirror_state.game.strategic_gold_value(0, resource, amount)
-            };
-            let give_worth = |_: i64, _: &str, _: u32| 0.0;
-            let result = append_resource_buy_order(
-                &wants,
-                &[],
-                state,
-                &mut orders,
-                &worth,
-                &give_worth,
-                ResourceBuyBudget {
-                    reserve,
-                    gold_limit: Some(mirror_state.game.players[0].gold.floor() as i64),
-                    credit_income: true,
-                    cadence: true,
-                },
-            );
-            match result {
-                None => note_bits.push("science_power_fuel_buy=1".to_string()),
-                Some(why) => note_bits.push(format!("science_power_fuel:{why}")),
-            }
-        }
-    }
+    resource_asks::science_power_fuel(ai, mirror_state, state, &mut orders, &mut note_bits);
+    resource_asks::luxury_swap(ai, mirror_state, state, &mut orders, &mut note_bits);
     // `luxury-buy-asks`: Gold for a luxury the seat lacks, from every peaceful
     // seller the shortage wants. See `append_luxury_buy_order`.
-    // `luxury-swap-asks`: a spare copy for a luxury the seat lacks, ahead of
-    // the Gold-only ask on the same slot.
-    // `luxury-swap-asks-2` fits the spare to the partner by the board: the
-    // rival's seat holds no copy of it.
-    if ai.luxury_swap_asks_enabled() || ai.luxury_swap_asks_2_enabled() {
-        let lacks = |seller: i64, resource: &str| {
-            let id = resource.strip_prefix("RESOURCE_")?.to_ascii_lowercase();
-            mirror_state.game.rules.resources.get(id.as_str())?;
-            (1..mirror_state.game.players.len())
-                .find(|seat| host_player_target(mirror_state, state, *seat) == Some(seller))
-                .map(|seat| mirror_state.game.resource_access_count(seat, &id) == 0)
-        };
-        let fit = ai
-            .luxury_swap_asks_2_enabled()
-            .then_some(&lacks as &dyn Fn(i64, &str) -> Option<bool>);
-        let swapped = if ai.luxury_asks_pay_in_strategics_2_enabled() {
-            append_luxury_swap_order_2(
-                state,
-                &mut orders,
-                fit,
-                &ai.luxury_swap_stale_luxuries(&mirror_state.game),
-            )
-        } else {
-            append_luxury_swap_order(state, &mut orders, fit)
-        };
-        match swapped {
-            None => note_bits.push("luxury_swap=1".to_string()),
-            Some(why) => {
-                if why == "luxury_swap_hold:no_spare"
-                    || why == "luxury_swap_hold:no_partner"
-                    || why == "luxury_swap_hold:no_fit"
-                {
-                    note_bits.push(why.to_string());
-                }
-                // `luxury-asks-pay-in-strategics`: no spare copy fits, so
-                // the slot pays in strategics the army does not need. See
-                // `append_luxury_strategic_ask`.
-                if ai.luxury_asks_pay_in_strategics_enabled()
-                    && (why == "luxury_swap_hold:no_spare" || why == "luxury_swap_hold:no_fit")
-                {
-                    let game = &mirror_state.game;
-                    let mut held =
-                        ai.siege_gun_resources_held(game, 0, &ai.siege_gun_resource_wants(game, 0));
-                    if ai.army_upgrade_materials_enabled() {
-                        held.extend(
-                            ai.army_upgrade_material_wants(game, 0)
-                                .into_iter()
-                                .map(|want| want.resource),
-                        );
-                    }
-                    let spares = ai.luxury_ask_strategic_spares(game, 0, &held);
-                    let give_worth = |seller: i64, resource: &str, amount: u32| {
-                        (1..game.players.len())
-                            .find(|seat| {
-                                host_player_target(mirror_state, state, *seat) == Some(seller)
-                            })
-                            .map_or(0.0, |seat| game.resource_gold_value(seat, resource, amount))
-                    };
-                    let asked = if ai.luxury_asks_pay_in_strategics_2_enabled() {
-                        append_luxury_strategic_ask_2(
-                            state,
-                            &mut orders,
-                            &spares,
-                            &give_worth,
-                            &ai.luxury_barter_shorted_partners(game),
-                        )
-                    } else {
-                        append_luxury_strategic_ask(state, &mut orders, &spares, &give_worth)
-                    };
-                    match asked {
-                        None => note_bits.push("luxury_strategic_ask=1".to_string()),
-                        Some(why) => note_bits.push(why.to_string()),
-                    }
-                }
-            }
-        }
-    }
     let luxury_buy = if ai.luxury_buy_asks_enabled() {
         append_luxury_buy_order(state, &mut orders)
     } else {
@@ -6466,70 +6313,14 @@ fn decide(
             }
         }
     }
-    let mut native_defense_material_buy = false;
-    if ai.army_upgrade_materials_enabled() {
-        let gold = planned_game.players[0].gold.floor() as i64;
-        let (wants, native_defense) =
-            ai.army_upgrade_material_wants_after_spending(&mirror_state.game, 0, gold as f64);
-        let (held, kept) =
-            protect_army_upgrade_material_sales(ai, &mirror_state.game, &wants, &mut orders);
-        note_bits.push_count("army_material_sale_held", kept);
-        // A model spare is not proof that the host can put that resource on
-        // our side of this rival's deal. Native 084123-cont1 t169 refused
-        // the whole Oil request as barter_short. Use the already bounded
-        // cash budget for native defensive materials; keep the upgrade bill.
-        let spares = if native_defense {
-            Vec::new()
-        } else {
-            ai.siege_barter_spares(&mirror_state.game, 0, &held)
-        };
-        let worth = |resource: &str, amount: u32| {
-            if native_defense {
-                // Ask the host for its price within the carried cash ceiling.
-                // The model valued native t169's 30 Oil at 891 Gold; no
-                // native quote existed. Zero selects the transport's existing
-                // unpriced-book path, retaining all native reply checks.
-                0.0
-            } else {
-                mirror_state.game.strategic_gold_value(0, resource, amount)
-            }
-        };
-        let give_worth = |seller: i64, resource: &str, amount: u32| {
-            (1..mirror_state.game.players.len())
-                .find(|seat| host_player_target(mirror_state, state, *seat) == Some(seller))
-                .map_or(0.0, |seat| {
-                    mirror_state
-                        .game
-                        .resource_gold_value(seat, resource, amount)
-                })
-        };
-        match append_army_upgrade_material_buy_order(
-            &wants,
-            &spares,
-            state,
-            &mut orders,
-            &worth,
-            &give_worth,
-            gold,
-        ) {
-            None => {
-                native_defense_material_buy = native_defense;
-                if let Some(want) = wants.first() {
-                    note_bits.push(format!(
-                        "army_material_buy=1 upgrade={} unit={} cash_kept={:.0}",
-                        want.unit, want.uid, want.gold_reserve
-                    ));
-                }
-            }
-            Some("no_need") => {}
-            Some(why) => note_bits.push(format!("army_material_buy_hold:{why}")),
-        }
-        if let Some(resource) = renewable_surplus::price_sale(state, &spares, &mut orders, || {
-            mirror_state.game.strategic_stockpile_capacity(0)
-        }) {
-            note_bits.push(format!("renewable_surplus={resource}"));
-        }
-    }
+    let native_defense_material_buy = resource_asks::army_materials(
+        ai,
+        mirror_state,
+        state,
+        planned_game.players[0].gold.floor() as i64,
+        &mut orders,
+        &mut note_bits,
+    );
     let sales = orders.iter().filter(|order| order.kind == "sell").count();
     note_bits.push_count("sales", sales);
 
