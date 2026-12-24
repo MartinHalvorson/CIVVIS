@@ -545,6 +545,60 @@ fn a_soldier_crossing_a_peaceful_unit_takes_nothing() {
 /// Native run civvis-20260909T055408Z, turns 9 and 12: a Roman warrior
 /// crosses a neutral city-state warrior, then finishes on the next tile.
 /// Peaceful occupancy blocks arrival, while war blocks the crossing itself.
+/// A rival's Great Person is not a unit on this board: the live mirror records
+/// only the plot it holds. Religious units have a layer of their own, so they
+/// cross that plot and may finish on it, at peace and at war (28 live Deity
+/// games, December 23 and 24: 84 entries in 18 of them). Every other unit is
+/// still refused.
+#[test]
+fn a_rivals_great_person_shares_its_tile_with_a_religious_unit_only() {
+    for kind in ["missionary", "apostle", "inquisitor", "guru"] {
+        let (mut g, start, _) = plain_board(6106);
+        let (middle, beyond) = straight_line(&g, start);
+        let spreader = g.spawn_unit(kind, 0, start);
+        g.great_person_plots.insert(middle, 1);
+        g.begin_turn(0);
+        for at_war in [false, true] {
+            if at_war {
+                g.at_war.insert(pair(0, 1));
+            }
+            assert!(g.can_move(spreader, middle), "{kind}, at war: {at_war}");
+            assert!(g.can_stop(spreader, middle), "{kind}, at war: {at_war}");
+            assert!(
+                g.reachable(spreader).contains(&middle),
+                "{kind}: the flood agrees with the step, at war: {at_war}"
+            );
+            assert_eq!(
+                g.path_to(spreader, beyond),
+                Some(vec![middle, beyond]),
+                "{kind}: and the route goes straight across, at war: {at_war}"
+            );
+        }
+        g.apply(
+            0,
+            &Action::Move {
+                unit: spreader,
+                to: middle,
+            },
+        )
+        .expect("a religious unit steps onto the Great Person's plot");
+        assert_eq!(g.units[&spreader].pos, middle);
+    }
+
+    for kind in ["warrior", "builder"] {
+        let (mut g, start, _) = plain_board(6106);
+        let (middle, _) = straight_line(&g, start);
+        let walker = g.spawn_unit(kind, 0, start);
+        g.great_person_plots.insert(middle, 1);
+        g.begin_turn(0);
+        assert!(!g.can_move(walker, middle), "{kind} is still refused");
+        assert!(!g.reachable(walker).contains(&middle), "{kind}");
+        g.at_war.insert(pair(0, 1));
+        assert!(!g.can_move(walker, middle), "{kind}, at war as well");
+        assert!(!g.reachable(walker).contains(&middle), "{kind}, at war");
+    }
+}
+
 #[test]
 fn peaceful_units_allow_transit_but_hostile_units_block_it() {
     let (mut g, start, _) = plain_board(6106);

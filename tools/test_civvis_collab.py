@@ -1218,6 +1218,69 @@ class FreshnessTests(unittest.TestCase):
             self.assertTrue(rows["local-task"]["dirty"])
             self.assertEqual(rows["local-task"]["behind"], 1)
 
+    def test_every_worktree_is_read_with_one_walk_of_the_history(self):
+        """Three questions for each of 97 worktrees held the refresh's lock
+        for 57 seconds (2026-12-24)."""
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary).resolve()
+            repo = base / "repo"
+            self.committed_repo(repo)
+            first = self.git(repo, "rev-parse", "HEAD")
+            trees = {}
+            for name, start in (("behind", first), ("level", "main"), ("ahead", "main")):
+                if name == "level":
+                    Path(repo, "tracked.txt").write_text("two\n", encoding="utf-8")
+                    self.git(repo, "commit", "-am", "two")
+                trees[name] = base / name
+                self.git(repo, "worktree", "add", "-q", "-b", name, str(trees[name]), start)
+            Path(trees["ahead"], "more.txt").write_text("x\n", encoding="utf-8")
+            self.git(trees["ahead"], "add", "more.txt")
+            self.git(trees["ahead"], "commit", "-m", "mine")
+            Path(trees["level"], "tracked.txt").write_text("dirty\n", encoding="utf-8")
+            self.git(repo, "worktree", "add", "-q", "--detach", str(base / "loose"), first)
+            self.git(repo, "worktree", "add", "-q", "-b", "gone", str(base / "gone"), first)
+            shutil.rmtree(base / "gone")
+            origin_main = self.git(repo, "rev-parse", "main")
+
+            asked, real = [], collab.run
+
+            def counting(command, *args, **kwargs):
+                asked.append([str(word) for word in command])
+                return real(command, *args, **kwargs)
+
+            with mock.patch.object(collab, "run", side_effect=counting):
+                rows = collab.worktree_freshness(repo, origin_main)
+
+            # In git's own order, whichever status came back first.
+            self.assertEqual([row["path"] for row in rows],
+                             [row["worktree"] for row in collab.parse_worktrees(
+                                 self.git(repo, "worktree", "list", "--porcelain"))])
+            said = {Path(row["path"]).name: (row["branch"], row.get("ahead"), row.get("behind"),
+                                             row.get("dirty"), row.get("prunable", False)) for row in rows}
+            self.assertEqual(said, {
+                "repo": ("main", 0, 0, False, False),
+                "behind": ("behind", 0, 1, False, False),
+                "level": ("level", 0, 0, True, False),
+                "ahead": ("ahead", 1, 0, False, False),
+                "loose": ("detached", 0, 1, False, False),
+                "gone": ("gone", None, None, None, True),
+            })
+            self.assertEqual({Path(row["path"]).name: row["head"] for row in rows if "head" in row},
+                             {name: self.git(base / name, "rev-parse", "HEAD")
+                              for name in ("repo", "behind", "level", "ahead", "loose")})
+            # Only a worktree on no branch has its own walk, and none is
+            # asked for a commit the listing names.
+            self.assertEqual(sum("rev-list" in command for command in asked), 1)
+            self.assertEqual(sum("rev-parse" in command for command in asked), 0)
+            self.assertEqual(sum("for-each-ref" in command for command in asked), 1)
+
+            # A git that does not know the field: each is walked, same answer.
+            with mock.patch.object(collab, "branch_distances", return_value={}):
+                self.assertEqual(collab.worktree_freshness(repo, origin_main), rows)
+            old_git = subprocess.CompletedProcess([], 128, "", "fatal: unknown field name: ahead-behind")
+            with mock.patch.object(collab, "run", return_value=old_git):
+                self.assertEqual(collab.branch_distances(repo, origin_main), {})
+
     def test_refresh_preserves_divergent_main_before_forcing_remote_head(self):
         with tempfile.TemporaryDirectory() as temporary:
             base = Path(temporary)
@@ -1771,6 +1834,50 @@ class DownloadCleanupTests(unittest.TestCase):
             with mock.patch.object(collab, "run", side_effect=aborts_once):
                 self.assertEqual(collab.index_packs(common), {"new_packs": 1})
             self.assertEqual(len(calls), 2)
+            self.assertFalse(lock.exists())
+
+    def test_the_commit_graph_is_written_once_an_hour(self):
+        """`gc.auto` is off in these clones, so nothing else writes it."""
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 2)
+            chain = common / "objects" / "info" / "commit-graphs" / "commit-graph-chain"
+            self.assertFalse(chain.exists())
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertTrue(chain.is_file())
+            layers = len(chain.read_text().split())
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.commit_a_pack(common.parent, 2)
+            with mock.patch.object(collab, "run", side_effect=AssertionError("git was asked")):
+                self.assertEqual(collab.index_commits(common), {}, "a fresh graph is left alone")
+            def ages():
+                old = time.time() - collab.GRAPH_AFTER_SECONDS - 60
+                os.utime(chain, (old, old))
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "verify", "--no-progress"], check=True)
+            self.assertGreaterEqual(len(chain.read_text().split()), layers)
+            # With no commit to add git writes nothing. The hour starts again
+            # all the same, or every refresh after it would ask.
+            ages()
+            self.assertEqual(collab.index_commits(common), {"written": True})
+            self.assertEqual(collab.index_commits(common), {})
+            # One file from an older git counts as a graph too.
+            shutil.rmtree(chain.parent)
+            subprocess.run(["git", "--git-dir", str(common), "commit-graph", "write", "--reachable"], check=True)
+            self.assertEqual(collab.index_commits(common), {})
+
+    def test_a_graph_that_cannot_be_written_is_said_and_stops_nothing(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            common = self.packs(temporary, 1)
+            graphs = common / "objects" / "info" / "commit-graphs"
+            graphs.mkdir(parents=True)
+            lock = graphs / "commit-graph-chain.lock"
+            lock.write_bytes(b"")
+            self.assertIn("commit-graph", collab.index_commits(common)["error"])
+            self.assertTrue(lock.exists(), "another writer may hold it")
+            old = time.time() - collab.INDEX_LOCK_GRACE_SECONDS - 60
+            os.utime(lock, (old, old))
+            self.assertEqual(collab.index_commits(common), {"written": True})
             self.assertFalse(lock.exists())
 
     def test_another_writers_lock_is_kept_until_it_is_abandoned(self):
@@ -6275,23 +6382,98 @@ class RedOnMainTests(unittest.TestCase):
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.red_on_main(), asked
 
+    @staticmethod
+    def gate(rust="success", **failed):
+        """The jobs of a run of `tests.yml` whose crate check concluded `rust`."""
+        jobs = [{"name": "rust-warnings", "conclusion": "failure" if rust == "failure" else "success", "steps": [
+            {"name": "Decide whether this change needs Rust validation", "conclusion": "success"},
+            {"name": "The crate compiles without warnings", "conclusion": rust}]}]
+        for name, step in failed.items():
+            jobs.append({"name": name.replace("_", "-"), "conclusion": "failure",
+                         "steps": [{"name": step, "conclusion": "failure"}]})
+        return 0, {"jobs": jobs}
+
     def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
         green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
-        lines, asked = self.ask({"/workflows/": green})
+        lines, asked = self.ask({"/workflows/": green, "/runs/77/jobs": self.gate()})
         self.assertEqual(lines, [])
-        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        # And once more for the jobs of the gate's run, which say whether it
+        # tested Rust.
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS) + 1)
+        self.assertIn("/actions/runs/77/jobs", asked.pop())
         for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
             self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
             # The newest finished run of a push to main: one still running is
             # no verdict, and a pull request's run is not main's.
-            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+            for said in ("branch=main", "event=push", "status=completed", "per_page="):
                 self.assertIn(said, path)
+
+    def gate_runs(self, *runs):
+        """`red_on_main` with `runs` of the gate, newest first, each a
+        `(conclusion, answer about its jobs)`; the other workflow is green."""
+        listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
+                  for n, (said, _) in enumerate(runs)]
+        return self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
+            **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
+
+    def test_a_green_run_that_tested_no_rust_does_not_hide_a_red_one_that_did(self):
+        """A merge that changes nothing Rust reads does not run the suite
+        again, so its run says nothing about it."""
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(rust_unit_tests_second="Run the other share of the library's unit tests",
+                           cargo_test="Every other job of this gate passed")
+        lines, _ = self.gate_runs(("success", untested), ("success", untested), ("failure", broken), ("success", passed))
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: rust-unit-tests-second at "Run the other share of the library\'s unit tests", '
+            'cargo-test at "Every other job of this gate passed" failed on 222222222 '), line)
+        self.assertIn("why --run 102` says what failed", line)
+
+    def test_the_newest_run_that_tested_rust_is_the_answer(self):
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(cargo_test="Run the library's unit tests")
+        site = self.gate("skipped", published_build="The publish pipeline's own tests")
+        for runs, read in (
+            # Repaired since: the failure before it is over.
+            ([("success", untested), ("success", passed), ("failure", broken)], 2),
+            # The site failed on a push that tested no Rust and has passed
+            # since; the run before it tested Rust and passed.
+            ([("success", untested), ("failure", site), ("success", passed)], 3),
+            # A cancelled run is no verdict either way, and is not read.
+            ([("success", untested), ("cancelled", broken), ("success", passed)], 2),
+            # Rust passed where the site failed.
+            ([("success", untested), ("failure", self.gate(published_build="The publish pipeline's own tests"))], 2),
+            # Nothing listed tested Rust, or GitHub stopped answering.
+            ([("success", untested)] * 3, 3),
+            ([("success", untested), ("failure", (1, None))], 2),
+            ([("success", (0, {"jobs": []})), ("failure", broken)], 1),
+        ):
+            with self.subTest(runs=[said for said, _ in runs], read=read):
+                lines, asked = self.gate_runs(*runs)
+                self.assertEqual(lines, [])
+                self.assertEqual(sum("/jobs" in path for path in asked), read)
+
+    def test_a_crate_that_does_not_compile_was_tested(self):
+        (line,), _ = self.gate_runs(("success", self.gate("skipped")), ("failure", self.gate("failure")))
+        self.assertIn('main is red: rust-warnings at "The crate compiles without warnings" failed on 111111111', line)
+
+    def test_the_step_that_says_rust_was_tested_is_the_gates(self):
+        """By the names the workflow gives them, and skipped exactly when
+        the change needs no Rust."""
+        workflow = (Path(collab.__file__).resolve().parent.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job, step = collab.RUST_TESTED_BY
+        body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  published-build:\n", 1)[0]
+        self.assertIn(f"      - name: {step}\n", body)
+        after = [line for line in body.split(f"      - name: {step}\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
+        self.assertEqual(after[0], "        if: steps.scope.outputs.rust_gate == 'true'")
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
             "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
-            "/runs/77/jobs": (0, self.JOBS)})
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "id": 78, "conclusion": "success"}]}),
+            "/runs/78/jobs": self.gate(), "/runs/77/jobs": (0, self.JOBS)})
         (line,) = lines
         self.assertTrue(line.startswith(
             'note: main is red: collaboration-policy at "Test the repository tooling" '
@@ -6299,7 +6481,7 @@ class RedOnMainTests(unittest.TestCase):
         self.assertIn("that repair is worth a task of its own", line)
         self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
         self.assertNotIn("scope", line)
-        self.assertEqual(len(asked), 3)
+        self.assertEqual(len(asked), 4)
 
     def test_both_workflows_red_are_both_said(self):
         red = (0, {"workflow_runs": [self.RUN]})

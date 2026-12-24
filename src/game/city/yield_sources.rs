@@ -1523,7 +1523,7 @@ impl Game {
                     }
                     rys.gold += *origin_land_gold.get_or_insert_with(|| {
                         self.trading_dome_origin_route_gold_for_city(city)
-                            + self.desert_origin_route_gold(city)
+                            + self.origin_land_route_gold(city)
                     });
                     // E-Commerce pays only on international routes.
                     let [ig, ip, ic, is, luxury, strategic] = *intl_pol.get_or_insert_with(|| {
