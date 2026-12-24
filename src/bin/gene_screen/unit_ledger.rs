@@ -15,10 +15,18 @@ use super::{pace_abs_z, pace_cell, pace_json, GeneEstimate, Row};
 /// How a column is read off one row.
 type Read = fn(&Row) -> Option<f64>;
 
-/// The columns the read sets side by side: the city ledger the rows already
-/// carried, then the unit ledger. Each is `None` on a row written before it
-/// existed.
-pub(super) const COLUMNS: [(&str, Read); 8] = [
+/// The columns the read sets side by side: the cities a seat held at two
+/// marks, the city ledger the rows already carried, then the unit ledger.
+/// Each is `None` on a row written before it existed.
+///
+/// ⭐ Why the cities held (2026-12-23). Nine cities by turn 100 is the lead
+/// that goes with the most wins at Deity (Civ Analytics, +15 points), and no
+/// report said which genes give a seat more cities, so whether adding them
+/// wins could not be asked of a screen. `cities_150` is read at turn 99 of an
+/// Online game, the moment that lead is.
+pub(super) const COLUMNS: [(&str, Read); 10] = [
+    ("cities_60", |row| row.cities_60.map(|n| n as f64)),
+    ("cities_150", |row| row.cities_150.map(|n| n as f64)),
     ("cities_taken", |row| row.cities_taken.map(|n| n as f64)),
     ("cities_lost", |row| row.cities_lost.map(|n| n as f64)),
     // Its own cities that revolted to the Free Cities on Loyalty (#7005):
@@ -111,6 +119,26 @@ pub(super) fn print(genes: &[GeneEstimate]) {
             cell(e, "units_lost_to_majors"),
             cell(e, "units_lost_to_barbarians"),
             cell(e, "civilians_lost"),
+        );
+    }
+    println!(
+        "\n{:<28} {:>14} {:>7}  {:>14} {:>7}",
+        "cities held", "cities@60Δ", "z", "cities@150Δ", "z"
+    );
+    let held = COLUMNS
+        .iter()
+        .position(|(name, _)| *name == "cities_150")
+        .expect("a cities_150 column");
+    let mut by_cities: Vec<&GeneEstimate> = genes.iter().collect();
+    by_cities.sort_by(|a, b| {
+        pace_abs_z(b.unit_ledger[held]).total_cmp(&pace_abs_z(a.unit_ledger[held]))
+    });
+    for e in &by_cities {
+        println!(
+            "{:<28} {}  {}",
+            e.tag,
+            cell(e, "cities_60"),
+            cell(e, "cities_150"),
         );
     }
     println!(

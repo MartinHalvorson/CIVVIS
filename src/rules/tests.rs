@@ -445,7 +445,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // civilizations' notes name the comforts `game/leader_comforts.rs` pays.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:3f0418612838ac86"
+        "fnv1a64:1a5bb0e69c75c044"
     );
 }
 

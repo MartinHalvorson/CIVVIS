@@ -115,6 +115,7 @@ import sys
 import carried_over
 import home_rankings as ranks
 import research_page
+import science_rules
 import self_play_hours
 
 SLOT = re.compile(r'(<script type="application/json" id="civ-data">)(.*?)(</script>)', re.S)
@@ -1944,7 +1945,7 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
     """The record, or `None` when no figure can be read. Without
     `cards_and_techs` it leaves out `policy_tech`, which only Civ Analytics
     draws: Unreviewed Gen AI Charts is filled by this script too."""
-    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None}
+    out: dict = {"build_orders": None, "games": None, "policy_tech": None, "self_play": None, "civs": None, "carried": None, "science_rules": None}
     by_cohort: dict = {}
     rows = ranks.results(source)
     try:
@@ -1999,6 +2000,10 @@ def record(source: pathlib.Path, cards_and_techs: bool = True) -> dict | None:
             out["carried"] = carried_over.lessons(out["games"], out["self_play"]["batches"], by_cohort, seats) or None
     except (ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, OverflowError) as error:
         print(f"civs_page: self-play not set against Civilization VI ({error})", file=sys.stderr)
+    try:
+        out["science_rules"] = science_rules.science_rules(source)
+    except (OSError, ValueError, KeyError, TypeError, AttributeError, ZeroDivisionError, ImportError) as error:
+        print(f"civs_page: the rules not sorted by science ({error})", file=sys.stderr)
     if not any(out.values()):
         return None
     return out
@@ -2019,13 +2024,14 @@ def for_page(data: dict | None, page: str) -> dict | None:
     """
     if not isinstance(data, dict):
         return data
-    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games` and `carried`
-    # from the civ slot; drop `policy_tech`, `build_orders`, `civs` and
+    # Unreviewed Gen AI Charts (`#rnd-civs`) only draws `games`, `carried`
+    # and `science_rules` from the civ slot; drop `policy_tech`, `build_orders`, `civs` and
     # `self_play` so it does not embed unused Civ Analytics sections. Of
     # self-play it needs the newest day alone (`newest`), which says how far
     # behind a level's own newest game is.
-    if "carried" in data and ".carried" not in page:
-        data = {k: v for k, v in data.items() if k != "carried"}
+    unread = [k for k in ("carried", "science_rules") if k in data and f".{k}" not in page]
+    if unread:
+        data = {k: v for k, v in data.items() if k not in unread}
     if 'id="rnd-civs"' in page:
         newest = max((batch["to"] for batch in (data.get("self_play") or {}).get("batches") or []), default=None)
         data = {k: v for k, v in data.items() if k not in ("policy_tech", "build_orders", "civs", "self_play")}
@@ -2211,6 +2217,8 @@ def main(argv: list[str]) -> int:
             said.append(f"{sum(b['seats'] for b in data['self_play']['batches'])} self-play seats")
         if data.get("civs"):
             said.append(f"{data['civs'].get('games')} games' civ records")
+        if data.get("science_rules"):
+            said.append(f"the rules by science over {data['science_rules']['games']} games")
         print(f"civs_page: wrote {', '.join(said)} into {page}", file=sys.stderr)
     return 0
 

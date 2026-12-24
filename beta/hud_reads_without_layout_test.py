@@ -856,5 +856,58 @@ console.log(JSON.stringify({
             self.assertEqual(got, [False, 0], why)
 
 
+class ATurnWritesNothingItHasWritten(unittest.TestCase):
+    """A turn that changes nothing of a control must leave it alone (2026-12-24).
+
+    Chrome's form tracker answers every script that sets a picker, to a new
+    choice or the one it held, by reading all 465 controls on the page: 11 ms on
+    a page at a quarter speed, on most turns. And text written over itself is a
+    new text node, which lays the page out from the document down."""
+
+    PAGE = r"""
+const writes = [];
+const control = (id, extra = {}) => {
+  const own = {value: "", text: "", title: "", hidden: false, disabled: false, dataset: {}, options: [],
+               setAttribute() {}, closest: () => null, ...extra};
+  return {...own,
+    get value() { return own.value; }, set value(next) { writes.push(`${id} value`); own.value = next; },
+    get textContent() { return own.text; }, set textContent(next) { writes.push(`${id} text`); own.text = next; },
+    set innerHTML(next) { writes.push(`${id} html`); },
+    replaceChildren(...list) { writes.push(`${id} options`); this.options = list; }};
+};
+const elements = {viewplayer: control("viewplayer"), "map-search-civ": control("map-search-civ"),
+                  swapmaps: control("swapmaps"), "dbg-agent": control("dbg-agent"), modeline: control("modeline", {style: {}})};
+const document = {activeElement: null, getElementById: id => elements[id] || null,
+                  createElement: () => ({value: "", textContent: ""})};
+const escapeAttr = text => String(text);
+const state = {seed: 7, view_player: null, players: [{id: 0, civ: "Rome"}, {id: 1, civ: "Egypt"}]};
+let viewChanging = false, mapSearchCivId = "", mapLens = null, unitIntel = null, tackMode = false, interfaceMode = null;
+const mapSearchCache = {}, MAP_LENS_INFO = {}, INTERFACE_MODE_NOTE = {};
+const mapSearchKnownCivilizations = st => st.players, districtLensDistrict = () => null;
+const tetrahedronMap = () => false, tetraNetSyncSwapControl = () => false, mobiusSyncSwapControl = () => false;
+const mapProjectionsCanSwap = () => true, mapProjectionsSwapped = () => false, debugOfferName = () => {};
+const turn = seat => { writes.length = 0; syncViewPlayer(); syncMapSearchCivilizations(state); syncMapProjectionSwapControl();
+  modeline(); debugOfferAgents(elements["dbg-agent"], seat); return [...writes]; };
+const first = turn("anvil"), again = turn("anvil");
+state.view_player = 1; mapSearchCivId = "1";
+const moved = turn("hammer");
+console.log(JSON.stringify({first, again, moved, seat: elements.viewplayer.value, civ: elements["map-search-civ"].value,
+                            swap: elements.swapmaps.textContent}));
+"""
+
+    def test_a_turn_that_changes_nothing_sets_no_control_and_no_words(self):
+        parts = [function("app_standings.js", "setTextIfChanged"), function("app_debugger.js", "debugOfferAgents")]
+        parts += [function("app.js", name) for name in ("syncViewPlayer", "mapSearchCivilizationOptions",
+                                                        "syncMapSearchCivilizations", "syncMapProjectionSwapControl",
+                                                        "modeline")]
+        out = node("\n".join(parts) + self.PAGE)
+        self.assertIn("viewplayer value", out["first"])
+        self.assertIn("swapmaps text", out["first"])
+        self.assertEqual(out["again"], [])
+        # A choice that did move is still shown.
+        self.assertEqual(sorted(out["moved"]), ["dbg-agent value", "map-search-civ value", "viewplayer value"])
+        self.assertEqual((out["seat"], out["civ"], out["swap"]), ("1", "1", "Swap maps"))
+
+
 if __name__ == "__main__":
     unittest.main()

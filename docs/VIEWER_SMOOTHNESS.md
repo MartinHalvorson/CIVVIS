@@ -449,6 +449,37 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## Writes that said nothing new woke the browser (2026-12-24)
+
+A trace names the tasks a browser runs for itself, and one of them was the
+dearest thing in a turn that nobody had written: `FormControlDidChange` in
+Chrome's form tracker, 11 ms at a quarter speed on most turns. It answers a
+script that sets a `<select>`, to a new choice or to the one it held, by reading
+every control on the page, and this page has 465. Two pickers were set on every
+turn to what they already said: "Watch as" and the map search. Three writers
+now look first (`syncViewPlayer`, `syncMapSearchCivilizations` and, for the
+debugger, `debugOfferAgents`), and the task is gone.
+
+Two layouts a turn went with it, each of the whole page:
+
+- `button.textContent = "Swap maps"` over the same words is a new text node.
+  `setTextIfChanged` was there for this; five more writers use it now.
+- The live clock's hundredths change with every painted frame, and printed text
+  that changes is laid out from the document down. They have a sealed box of
+  their own (`.live-fraction > span`: placed, `contain: layout size style`) over
+  an unseen ".00" that keeps their width: 0.54 ms a time became 0.14.
+
+Quarter speed, both pages at once, 6 pairs each, all one way: light effects
+86.4 → 79.2 ms of page work a turn and 42.6 → 49.8 pictures a second; full
+effects 72.2 → 66.0 ms and 46.0 → 53.0, with 7% more turns a second.
+
+Tried and left: rows of the victory tracker that stay put while their contents
+change places (−0.5 ms of 78).
+
+To find the next one: count writes that change nothing (wrap the setters of
+`textContent`, `innerHTML` and `HTMLSelectElement.value`, compare, note the
+stack), and list a trace's `ThreadControllerImpl::RunTask` by `src_func`.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
@@ -3432,3 +3463,44 @@ Tried and left out: holding the autosave back until the player pauses. At 30 ms 
 too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
+
+## A unit's move painted the map twice (2026-12-23)
+
+When the unit a player has just ordered is spent, the page hands the turn to the nearest
+unit that waits. It did so after painting the answer: `render` drew the map, the deck and
+the unit's bar for a unit that had nothing left to do, and in the same breath the next one
+was chosen, the camera sent to it and all three drawn again. The browser could show only
+the second. A turn that opened with nothing selected did the same, and a settler's turn
+put its lens on after the map, for a third.
+
+Who is ordered next is settled before the paint now (`handTurnOn`, app.js): after the new
+state is in hand and the sleepers it woke are awake, with the settler's lens. The camera is
+still sent once the panels are laid, because where it aims depends on them. A camera that
+cuts instead of flying, for a reader who asked for less motion, and a lens that is put on
+leave the paint to `render` when `render` is about to do it (`repaintMap`).
+
+The whole page's script in Node 24 on the 4 GB laptop, with a stand-in document (jsdom),
+against the site's own engine, 60 moves a run, two runs each in turn (lower quartile, as
+the laptop was busy):
+
+| a unit's move | before | after |
+|---|---|---|
+| maps painted, turn 51 and 101 | 2.2, 2.0 | 1, 1 |
+| the map's script, turn 51 | 16.3, 16.9 ms | 10.8, 8.5 ms |
+| the map's script, turn 101 | 38.0, 47.7 ms | 22.4, 23.8 ms |
+
+At turn 101 a paint sends about 47,000 canvas calls on to the graphics thread, so a move
+sends that many fewer. The first world of a played game is painted once less too.
+
+The same orders were given to the page before and after, with the clock held and the dice
+fixed: 118 orders over three games, one of them with less motion asked for. After every
+one, and again once it had settled, the document, the unit and city selected, the camera
+and where it was bound, the lens and every canvas call of the map and its chart were the
+same, but for what remembers the paint nobody saw: where on a shared sheet a landmark's
+picture is kept, the step of size it was made at, and which of two empires' names that
+touch is the one shown. Not measured: the graphics thread's half, or a game in a browser.
+
+A trap for the next one: a save made by the debugger opens in the Debugger view, where no
+unit is ever selected and none of this happens. Set `civvis-debugger-view-v1` to `single`.
+
+`beta/one_picture_test.py` plays the hand-over on the page's own functions.

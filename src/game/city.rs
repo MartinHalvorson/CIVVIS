@@ -7328,13 +7328,15 @@ impl Game {
                 {
                     continue;
                 }
-                if is_shrine {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += shrine_food;
+                // Choral Music pays a flat 2 for a Shrine and 4 for a Temple,
+                // so a Prasat's 6 Faith earns the Temple's 4.
+                let (family, food) = if is_shrine {
+                    (names.shrine, shrine_food)
                 } else {
-                    ys.culture += self.rules.buildings[building].yields.faith * choral_music;
-                    ys.food += temple_food;
-                }
+                    (names.temple, temple_food)
+                };
+                ys.culture += self.rules.buildings[&family].yields.faith * choral_music;
+                ys.food += food;
             }
         }
         if need_wonders && wonder_faith > 0.0 {

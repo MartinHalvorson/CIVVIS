@@ -111,6 +111,8 @@ class TheOrderOfThePage(unittest.TestCase):
         # Two rankings that disagree, and the chart of how far one tells of the other.
         self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-carried">Does self-play predict Civilization VI?</a>', why)
         self.assertIn('id="civ-carried"', (BETA / "random.html").read_text(encoding="utf-8"))
+        self.assertIn('<a href="../unreviewed-gen-ai-charts/#civ-road">Where games fall short of nine cities</a>', PAGE)
+        self.assertIn('id="civ-road"', (BETA / "random.html").read_text(encoding="utf-8"))
 
     def test_self_play_counts_the_games_its_seats_were_in(self):
         """Six seats a game, in every batch and timed hour. Until 2026-12-23
@@ -490,6 +492,8 @@ class APageGetsTheFieldsItReads(unittest.TestCase):
         # What self-play carries over goes to the page that draws it.
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page), {"civs": {}})
         self.assertEqual(civs_page.for_page({"civs": {}, "carried": [1]}, page + " data.carried"), {"civs": {}, "carried": [1]})
+        self.assertEqual(civs_page.for_page({"civs": {}, "science_rules": {"games": 1}}, page), {"civs": {}})
+        self.assertIn(".science_rules", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertIn(".carried", (BETA / "random.html").read_text(encoding="utf-8"))
         self.assertNotIn(".carried", PAGE)
 
@@ -626,16 +630,19 @@ class TheRecord(unittest.TestCase):
                 mock.patch.object(civs_page.ranks, "civs", return_value=civs), \
                 mock.patch.object(civs_page.ranks, "results", return_value=[{}]), \
                 mock.patch.object(civs_page, "game_rows", return_value=games), \
+                mock.patch.object(civs_page.science_rules, "science_rules", return_value={"games": 9}), \
                 contextlib.redirect_stderr(io.StringIO()):
             record = civs_page.record(BETA.parent)
-        self.assertEqual((record["build_orders"], record["civs"], record["games"]), (tree, civs, games))
+        self.assertEqual((record["build_orders"], record["civs"], record["games"], record["science_rules"]), (tree, civs, games, {"games": 9}))
         # What cannot be read costs the page that figure, never the publish.
         with mock.patch.object(civs_page.research_page, "build_orders_record", side_effect=ValueError("no ledger")), \
                 mock.patch.object(civs_page.ranks, "civs", return_value=None), \
                 mock.patch.object(civs_page.ranks, "results", return_value=None), \
                 mock.patch.object(civs_page, "SELF_PLAY", pathlib.Path("no/such/file.json")), \
+                mock.patch.object(civs_page.science_rules, "science_rules", side_effect=ValueError("no reports")), \
                 contextlib.redirect_stderr(io.StringIO()) as said:
             self.assertIsNone(civs_page.record(BETA.parent))
+        self.assertIn("civs_page: the rules not sorted by science (no reports)", said.getvalue())
         self.assertIn("civs_page: no tree of build orders (no ledger)", said.getvalue())
         self.assertIn("civs_page: no self-play seats", said.getvalue())
 

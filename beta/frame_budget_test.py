@@ -3076,7 +3076,7 @@ console.log(JSON.stringify(out));
         self.assertEqual(app.count("drawAnimationFrame("), 2)
         # A turn that opens with nobody to order does not paint the map again.
         self.assertIn("advanceToNextActionUnit(true, true);", function("app.js", "openTurnIfNew"))
-        self.assertIn("sel = null; if (!painted) draw();", function("app.js", "advanceToNextActionUnit"))
+        self.assertIn("if (!painted) { draw(); drawSide(); drawUbar(); }", function("app.js", "advanceToNextActionUnit"))
 
     def test_wave23_globe_inradius_labels_yields_and_orbits(self):
         palette_src = (ASSETS / "app_palette.js").read_text(encoding="utf-8")
