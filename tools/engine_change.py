@@ -48,7 +48,7 @@ ROOT = Path(__file__).resolve().parent.parent
 
 #: What decides how the measuring is done.
 HARNESS = (".github/actions/paired-cost-scope/action.yml", ".github/workflows/speed.yml",
-           "tools/ci_merged_base.py", "tools/engine_change.py", "tools/speed_ab.py")
+           "tools/ci_merged_base.py", "tools/engine_change.py", "tools/speed_ab.py", "tools/speed_program.py")
 #: What cargo builds the program from.
 SOURCES = re.compile(r"(?:src|crates|data)/.|(?:Cargo\.toml|Cargo\.lock|build\.rs)$")
 OTHER_PROGRAMS = "src/bin/"

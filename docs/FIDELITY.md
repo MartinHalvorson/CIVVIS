@@ -657,8 +657,8 @@ the Food that Khmer Holy Sites mirror from their Faith.
 
 ## The Great Person roster
 
-`data/great_people.json` holds **188 of Gathering Storm's 212 individuals**
-(181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
+`data/great_people.json` holds **190 of Gathering Storm's 212 individuals**
+(188 before #9249, 181 before #8810, 150 before #8788, 65 before #2377, 29 before #2142). The shape of the subset matters more than
 its size: until 2026-08-19 it held 29 and **stopped at the Atomic era**, with
 26 (class, era) slots empty that the shipped game fills. Because
 `Game::unused_great_person_faith` correctly models
@@ -701,6 +701,22 @@ into Faith. Where only part of a kit is modelled, the missing part is a row in
 the triage table below — Ferdinand Magellan pays his 300 Gold but not the
 luxury under his feet; Alfred Nobel grants his Modern/Atomic Eureka but not
 his 100 Great Person points.
+
+### Four Merchants with a luxury of their own
+
+Read against the game's loaded database on 2026-12-24 (#9249):
+
+| Individual | Shipped rows | Before |
+| --- | --- | --- |
+| John Spilsbury | `GREATPERSON_GRANT_TOYS`: 1 copy of Toys | not on the roster |
+| Levi Strauss | `GREATPERSON_GRANT_JEANS`: 2 copies of Jeans | 960 Gold, which no row pays |
+| Helena Rubinstein | `GREATPERSON_GRANT_COSMETICS`: 2 copies of Cosmetics | not on the roster |
+| Estée Lauder | `GREATPERSON_GRANT_PERFUME`: 2 copies of Perfume | 1,320 Gold, which no row pays |
+
+`EFFECT_SINGLE_CITY_GRANT_RESOURCE_IN_CITY` puts the copies in one city, so
+they are `CityKeepsakes`: they go with the city, can be traded, and serve the
+empire like a connected luxury. `Resources.Happiness` is 6 for Perfume, as for
+Cinnamon and Cloves, and 4 for the other three.
 
 ### How a Great Scientist picks Eurekas
 
@@ -876,6 +892,43 @@ are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
 her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
 slots, and the district slot of Bi Sheng and Ada Lovelace.
 
+### What a Great Person costs ahead of the era (2026-12-24)
+
+The live seat exports each class's offer with its price, so the price can be
+read on the turn a new person replaces the last one. In 240 live Online games
+without the `rhai-5` mod (2026-12-11 to 2026-12-24), counting an offer only when
+no era turned between the two frames:
+
+| The person against the world era | Offers | Price |
+|---|---|---|
+| own era or older | 9,164 | the era's `GreatPersonBaseCost`, halved Online |
+| ahead, world in the Ancient era | 31 | the same bare price |
+| ahead, any later world era | 906 | × (1 + 0.3 n)^n for n eras ahead, then down to a multiple of 5 |
+| a Prophet, ahead or not | 221 | the bare price |
+
+No offer disagrees. The opening offers fit the second row: in all 213 games
+whose first turns are logged the nine of them stood at the bare price, the
+Medieval Engineer at 60 and the Industrial Musician at 210.
+
+The engine differed in three ways, all since the market was first written:
+
+- It charged the surcharge in the Ancient era. A game opened with its Engineer
+  at 153 points Online instead of 60, and its Scientist, General, Admiral and
+  Merchant at 39 instead of 30.
+- Writers, Artists and Musicians never paid it. All 107 live offers of theirs
+  ahead of a later world era did.
+- It kept the price whole instead of rounding down to a multiple of 5 (78 for 75).
+
+The rounding comes after the speed: a Medieval person in a Classical world asks
+75 Online, half of 156 rounded down, and not half of 155. Every log is Online, so
+that other speeds round to 5 as well is taken, not measured.
+
+An offer keeps its price while the eras turn, as here. The one thing that moved
+a standing price, 81 times, was a cut of exactly a fifth: somebody passed on the
+person, which the game's text says costs points that "apply as a discount" for
+everyone else. **Not modelled:** passing; a simulated player who does not want a
+person leaves the offer standing.
+
 ### The 31 remaining individuals
 
 Grouped by the one thing each would need.
@@ -895,8 +948,14 @@ Grouped by the one thing each would need.
 
 Still paid a stand-in, for want of the same surfaces: John Roebling (Housing
 and Amenities), Nikola Tesla (regional range and Production), Togo Heihachiro
-(Loyalty), Levi Strauss and Estee Lauder (products), Charles Darwin (Science
-from a natural wonder).
+(Loyalty). Levi Strauss and Estee Lauder (products) were on that list until
+#9249, and John Spilsbury and Helena Rubinstein in the table above.
+
+Charles Darwin was on that list until 2026-12-24, paid a free University and +2
+Science on every University. He now pays the shipped 500 Science for each
+Natural Wonder tile on or beside the best tile his owner has seen, the reading
+Galileo and Janaki Ammal already use. A live board no longer credits the
+Universities of a seat that has used him.
 
 ### The roster is drawn by (era, id), and adding rows moves two draws
 
@@ -928,7 +987,7 @@ forgotten what they gave. Nubia used Einstein on turn 109 of
 `civvis-t11-20261222T205532Z`; on turn 177 the model was 4 Science short in
 each city with a Research Lab, before that city's percentages. Of the 65
 longest games to that day, 23 had used somebody with a lasting bonus: Hypatia
-and Omar Khayyam (Libraries), Newton and Darwin (Universities), Einstein,
+and Omar Khayyam (Libraries), Newton (Universities), Einstein,
 Schrodinger and Sagan (Research Labs), Leonardo (Workshops), Rockefeller (Oil
 and Trade Routes).
 
@@ -2154,12 +2213,91 @@ that `Improvement_ValidFeatures` allows, so camp placement now requires both.
 
 Still not modelled, because the rules live in the compiled game:
 
-- `TurnsToWarriorSpawn` (10 naval, 15 melee, 25 cavalry). A CIVVIS camp raises
-  nothing until its Scout reports.
-- Boldness (`BARBARIAN_BOLDNESS_*`, `RaidingBoldness` 10, `CityAttackBoldness`
-  25), and with it the *Attack* bands of `BarbarianAttackForces` and the
-  `Barbarian City Assault` operation. Rare live: 5 siege units and 3 Battering
-  Rams among the 1,186.
+- `CityAttackBoldness` (25), and with it the *Attack* bands of
+  `BarbarianAttackForces` and the `Barbarian City Assault` operation. Rare live:
+  5 siege units and 3 Battering Rams among the 1,186.
+
+## Closed: Barbarian camps are as sparse, and raids as small, as in live games
+
+Counted on 120 live King games to turn 80 and on 246 simulated ones (six
+players, Small, Online, our Religion seat), each unit only on the turns our seat
+sees it:
+
+| King, turns 1 to 80 | Live | Before | After |
+|---|---:|---:|---:|
+| Different Barbarian soldiers within 5 tiles of our cities | 10.0 | 25.8 | 11.0 |
+| Turns 10 to 45 with one within 3 tiles | 37% | 65% | 39% |
+| Waves, and soldiers in each | 4.5 of 2.7 | 4.4 of 5.9 | 3.4 of 3.2 |
+| Different Scouts within 6 tiles | 3.2 | 3.2 | 2.4 |
+| Camps known per 100 explored land tiles, turn 20 | 0.49 | 0.78 | 0.38 |
+| turn 40 | 0.39 | 1.04 | 0.37 |
+| turn 60 | 0.29 | 0.93 | 0.31 |
+
+The two draws, one party and one-in-eight Scout were fitted at King and then
+held at Deity, on 89 maps they had not seen: 8.7 different soldiers against 9.7
+live, one within 3 tiles on 30% of turns 10 to 45 against 32%.
+
+The Barbarians had been costing our seat a quarter of its economy. On the same
+maps before and after, a Deity Religion seat won 13 and then 29 of 89, a Deity
+Science seat 2 and then 7 of 89, a King Religion seat 72 and then 80 of 88. At
+turn 50 the seat's cities and Science are nearer to live than before, and its
+Production is now 14% to 27% above it, where the two errors had partly hidden
+each other.
+
+Three rules changed, all in `src/game/barbarians.rs` and all fitted to those
+counts, because the shipped rules live in the compiled game:
+
+- A try for a new camp draws plots from the whole map
+  (`BARBARIAN_CAMP_PLOT_DRAWS`) and gives up when none can hold one. It used to
+  search on for a legal plot, which kept 17.8 camps standing.
+- One Scout's report raises one party. A camp used to replace its dead raiders
+  for the whole fifteen-turn alert.
+- A camp without a Scout raises another, one turn in a few
+  (`BARBARIAN_SCOUT_REPLACEMENT_ODDS`). It used to go without for good.
+
+The "After" column is two draws and one turn in eight, with raids that had no
+end. The next section gives raids theirs and sets six draws and one in five.
+
+## Closed: a Barbarian raid ends
+
+A raid that nobody called home kept a raider near our cities for 9.0 turns, live
+5.4. The shipped raid is one operation with an end. `BehaviorTrees.xml`, "Raid
+City", runs in this order: the party recruits at the camp (`Turn Limiter` 10),
+marches while fighting what it meets, pillages at the target for at least 10
+turns, goes home, and tells its owner it is over.
+
+| Rule | Shipped source | Where |
+|---|---|---|
+| gather, march, ten turns at the target, go home | `BehaviorTrees.xml`, "Raid City" | `barbarians/raids.rs` |
+| boldness: +2 a turn, -10 a lost raider, -5 a lost Scout, +15 a kill, -30 a blow on the camp; a raid needs 10 | `BARBARIAN_BOLDNESS_*`, `RaidingBoldness` | `barbarians/raids.rs` |
+| a spare soldier every 10, 15 or 25 turns, up to one party | `TurnsToWarriorSpawn` | `barbarians/camp_recruits.rs` |
+| a party asks for no advantage before it attacks, and a city only from Immortal | `Operations.xml`, `Barbarian Raid`, `StrengthAdvantage` -1; "Raid City", `In Difficulty Range` | `ai/unit_turn.rs` |
+
+Two parts are not shipped data. A party still on the road after 15 turns is
+called home, because the files give the march no limit and a target nobody can
+reach needs one. And the two constants of the section above are read again: with
+raiders that go home, two draws leave our cities too quiet.
+
+Per game, live against 192 simulated games on maps the constants were not fitted
+to. Live is the Deity Russia seat (11 games; 28 for camps):
+
+| | Live | Before | Now |
+|---|---:|---:|---:|
+| New camps seen within 12 tiles of a city, turns 1-20, 21-40, 41-60, 61-80, 81-100 | 0.58, 0.46, 0.50, 0.38, 0.21 | 0.35, 0.22, 0.32, 0.23, 0.15 | 0.46, 0.40, 0.39, 0.39, 0.27 |
+| Barbarian soldiers within 3 tiles of a city, a turn, turns 21 to 60 | 1.25 | 1.18 | 1.24 |
+| New ones within 3 tiles, every 10 turns, turns 21 to 60 | 2.2 | 1.3 | 1.9 |
+| Turns a raider is seen near a city | 5.1 | 7.9 | 6.0 |
+| Blows on our units, turns 21-40 and 41-60 | 4.5, 3.6 | 2.5, 2.1 | 6.3, 6.3 |
+| Our blows on them, turns 21-40 and 41-60 | 8.3, 9.9 | 6.8, 8.5 | 8.3, 10.4 |
+| Different Scouts and soldiers seen by turn 60 | 3.6, 12.2 | 1.7, 9.9 | 2.7, 11.9 |
+| Turn of the first raid | 18 | 28 | 28 |
+
+**Camps known is the wrong count to fit.** It asks for two draws, but simulated
+camps stand too long: of the camps first seen near our cities by turn 80, live
+games know 56% gone 20 turns later (50 camps) and simulated ones 24%. The same
+number of camps on the map therefore takes more new ones. Why our own units clear
+them later (median 36 turns after first sight, live 14) is still open, and so is
+the first raid, which comes at turn 28 against 18.
 
 ## Closed: Barbarians know what half the majors know
 
@@ -3792,8 +3930,8 @@ Known simplifications not yet expressed in data: civic-gated valid terrain
 rows (CIVVIS is the permissive side there), theming (complete: an Art
 Museum themes on three works of one type by three artists, an Archaeological
 Museum on three artifacts of one era and three origins, each at +100%; the
-section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence and
-boldness (placement floors, outpost roles, and naval production are modeled),
+section on what an Art Museum pays has the measurement), the DLL-side details of barbarian camp spawn cadence
+(placement floors, outpost roles, naval production and boldness are modeled),
 and WMD delivery detail
 (the `WmdStrike` action launches on the shipped ranges, radii and fallout;
 and the per-ring unit damage is the one number the database does not carry).
@@ -5466,6 +5604,31 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
+## What an age asks (2026-12-24)
+
+The live seat exports the era score that ends the era in a Normal Age and the
+score that ends it in a Golden one, with the score the era opened at. Over 312
+live Online games followed from their first turns, all 2,024 era changes fit
+
+    Normal = 10 + cities + 5 × past Golden Ages − 5 × past Dark Ages
+    Golden = Normal + 11
+
+counted from the score at the change, with the age just entered among the past
+ones, and every one of 313 games opens at 8 and 19: one city and the Ancient
+era's −3. It holds from Prince to Deity, with and without each of the mods those
+games ran, and no threshold moved inside an era.
+
+The shipped bases are 14 and 28, which the engine used at every speed. The game
+asks three quarters of them Online and leaves the shifts whole. The engine opened
+every game at 12 and 26, so the first Golden Age asked 26 points for what a live
+game gives at 19, and every later one 7 too many.
+
+**Not measured:** the other speeds, which keep the shipped bases. No table holds
+the three quarters. Players' reports disagree on whether it is the speed's: a
+Standard game of Rise and Fall opened at that expansion's whole base, while a
+Marathon game of March 2019 is described with the same 11 between Normal and
+Golden as here ([thread](https://forums.civfanatics.com/threads/the-golden-age-threshold-for-the-ancient-era-is-too-low.643450/)).
+
 ## Golden Ages that paid too little (2026-12-24)
 
 Four Dedications were missing rows of their Golden half. A Heroic Age pays them
@@ -5744,6 +5907,50 @@ it, and every seat accepts the offer. Our live seat declines to show a guest its
 own city, so a rival that meets it there may know less than the engine says. A
 contact the World Congress makes shows nothing.
 
+## Experience: how an award rounds, and where it stops (2026-12-24)
+
+`GlobalParameters` gives the amounts (`EXPERIENCE_COMBAT_RANGED` 1,
+`EXPERIENCE_NOT_COMBAT_RANGED` 2, `EXPERIENCE_COMBAT_ATTACKER_BONUS` 1,
+`EXPERIENCE_KILL_BONUS` 2, `EXPERIENCE_MAXIMUM_ONE_COMBAT` 8) and leaves the
+arithmetic to the game's own code. 342 live games log our units' experience every
+turn, with 40,761 turns on which a unit fought once and had no promotion waiting.
+The engine paid the logged amount on 47% of them, and pays it on 75% now
+(`src/game/experience.rs`). Most of the rest are units trained beside a Barracks or
+Lighthouse, whose bonus the log does not record.
+
+| | Live | The engine before |
+|---|---|---|
+| Rounding | up, the base first and then the product with the bonuses | once, to the nearest |
+| Strength compared | the one the attacker used: Ranged Strength for a shot | melee Strength on both sides |
+| A kill doubles the Strength part | for the attacker | for both sides |
+| Surviving a city's shot | 2, whatever the unit's bonuses | 2 with the bonuses |
+| Experience past the next promotion | lost: 5,159 of 5,159 stopped exactly on it | kept |
+| A scout entering a tribal village | 5, no bonus | nothing |
+| A scout revealing a natural wonder | 10, no bonus | nothing |
+| A unit that has been upgraded | the next whole number, even when the award is whole | as any other |
+
+The last row is odd and well attested. Of 5,814 fights by upgraded units, 69% to
+74% paid exactly one more than the table says, against 5% to 7% for units that
+were trained as they are. It is not a percentage: under Oligarchy a base of 4
+(4.8) pays both kinds 5, while a base of 5 (6.0) pays a trained unit 6 and an
+upgraded one 7. A second or third upgrade adds nothing. That is what a tiny
+remainder in the unit's bonus would do before the game rounds up, so the engine
+keeps one (`UPGRADE_REMAINDER_PCT`).
+
+Healing was measured over the same games and needed no change: 5, 10, 15 and 20
+in enemy, neutral, own and city ground, 20 for ships at home and none elsewhere,
+and nothing for a unit that moved.
+
+Not measured: whether Kabul's double award joins the other bonuses or multiplies
+them, and how a rival's difficulty bonus rounds.
+
+## Two bonuses that were half there (2026-12-24)
+
+| | Shipped | The engine before |
+|---|---|---|
+| Scripture | religious pressure +25%, and +50% once the religion's founder has Printing (`SCRIPTURE_SPEAD_STRENGTH`, `TechEnabledSpreadMultiplier`) | +25% |
+| Alfred Nobel | a Eureka, and 100 Great Person points by game speed toward every class (`GREATPERSON_GREAT_PERSON_FREE_POINTS`) | the Eureka |
+
 ## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
 
 `game/leader_reach.rs`. A simulated game seats Mongolia, Kongo, Persia and the
@@ -5935,6 +6142,73 @@ city's Sikhism, and seven cities without a religion got none.
 The fort rows are read from the database and the in-game text; no logged game
 shows a unit on one.
 
+## Spy missions: one roll of three dice, and what follows it
+
+Read on 2026-12-24 from the `spy_mission_result` events of 342 live games, all
+at Online speed. Of 2,920 offensive missions by our own Spies, 2,917 were
+matched to the odds the mission menu quoted when they began.
+
+**The outcome.** The undetected threshold is `UnitOperations.BaseProbability`
+less the Spy's effective level. One roll of three six-sided dice against it gives
+all six results of `EspionageResultTypes`:
+
+| Roll, against the threshold | Result |
+|---|---|
+| at or above | success, undetected |
+| 1 to 2 below | success, must escape |
+| 3 below | failure, undetected |
+| 4 to 5 below | failure, must escape |
+| 6 to 7 below | captured |
+| lower | killed |
+
+The menu quotes success and failure separately, and both quotes equal these
+bands to 1/256 at every threshold from 9 to 18. The last two rows are fitted to
+outcomes. However good the Spy, a 7 must still escape, a 6 or a 5 fails, a 4 is
+captured and a 3 is killed.
+
+| Threshold | Missions | Seen (in table order) | Expected |
+|---|---|---|---|
+| 13 | 155 | 52, 33, 21, 29, 10, 10 | 40, 37, 19, 33, 18, 7 |
+| 12 | 289 | 104, 74, 28, 44, 31, 8 | 108, 72, 33, 48, 21, 5 |
+| 11 | 768 | 375, 169, 81, 97, 38, 8 | 384, 185, 75, 89, 32, 4 |
+| 10 | 585 | 352, 119, 52, 41, 18, 3 | 366, 125, 41, 43, 8, 3 |
+
+The engine rolled success alone, then 25% or 70% for being detected, and never
+captured or killed a Spy without an escape first.
+
+**The escape.** A second roll must exceed `ESPIONAGE_ESCAPE_BASE_CHANCE` (10),
+less one for each level gained and four for Ace Driver. The two rolls just short
+of it are captured and the rest killed. Failed missions of both sides, by level:
+
+| Level | Spies | Escaped | Expected |
+|---|---|---|---|
+| 1 | 294 | 50% | 50% |
+| 2 | 114 | 56% | 63% |
+| 3 | 59 | 71% | 74% |
+| 4 | 102 | 87% | 84% |
+
+The parameters also name a Counterspy and a police guess. Neither showed in
+these games, so neither is modelled. An escaped Spy is home after the four turns
+of the City Center's `Districts.TravelTime` (426 of 510), the way out our seat
+always picks. Game speed does not shorten it.
+
+**Travel.** Distance does not matter: the destination's best way in does, by
+`Districts.TravelTime` (Aerodrome 1, Harbor 2, Commercial Hub 3, City Center 4)
+shortened by game speed, plus a turn to settle in abroad. Over 1,246 trips the
+usual time was 3 turns to a city with none of the three (213 of 295), 2 with a
+Commercial Hub (167 of 209) or a Harbor (132 of 174), and 1 with an Aerodrome
+(326 of 417). Only Online speed was seen.
+
+**Siphon Funds** takes the city's whole Gold a turn for each turn the mission
+took, up to what its owner has: 506 of 511 hauls divide by those turns. The
+engine took eight turns at every speed. A mission whose reductions leave no turns
+still takes one, and brought nothing all 15 times.
+
+**Grievances.** 25, only when the Spy is captured or killed, and only in peace.
+With no grievances standing, the target gained them after 147 of 198 Spies lost
+in peace, against 19 of 99 in war. Escaped Spies cost none (17 of 490,
+below the 5% seen after undetected missions). The engine charged every detection, in war as well.
+
 ## The card a government leaves behind (2026-12-24)
 
 `Governments.PolicyToUnlock` names a wildcard card for each government of the
@@ -5965,3 +6239,33 @@ Republic's only.
 **Finest Hour** paid 50% Production toward Modern and Atomic air units.
 `Expansion2_RemoveData.xml` deletes those four rows, and the game's loaded
 database has only the +5 Combat Strength.
+
+## Cliffs: which ones there are, and what opens them (2026-12-24)
+
+A cliff stands on one edge between a Hills plot and the sea
+(`MountainsCliffs.lua:276`), and no unit embarks or lands across it.
+
+**The live board had none.** `src/mirror/board.rs` cleared the generated map's
+cliffs and said the game offers no way to read the real ones. It does: the
+shipped `PlotToolTip` prints its "Cliff" line from `Plot:IsWOfCliff`,
+`IsNWOfCliff` and `IsNEOfCliff`. They are now exported as `cf`, in the bits of
+the river mask `rv`, and written by `apply_cliffs`.
+
+Ordered steps between land and water, first frame of the turn, in 56 logged
+seats of 2026-12-22, and whether the host walked straight across:
+
+| Land side | Water side | Crossed | Did not |
+|---|---|---:|---:|
+| flat, open | open | 2,231 | 218 |
+| flat, own City Center | open | 527 | 63 |
+| flat, open | Harbor | 80 | 8 |
+| Hills, open | open | 683 | 762 |
+| Hills, own City Center | open | 169 | 19 |
+| Hills, open | Harbor | 24 | 51 |
+
+**A City Center opens the cliffs it stands on; a Harbor opens none.** Hills with
+a city cross as flat ground does (90%), and Hills beside a Harbor as rarely as
+any other Hills (32% v 47%). The engine had it the other way round: a Harbor
+opened its edge, and a ship built in a Hills city could not cross its cliff.
+Commando units and the Golden Gate Bridge still cross, as before.
+`embarkation_facility_at`, the shore's Movement cost, is unchanged.

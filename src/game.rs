@@ -515,6 +515,9 @@ pub(crate) mod defending_district_tests;
 /// Espionage: spies, missions, promotions and counterspies. See
 /// `game/espionage.rs`.
 mod espionage;
+/// Experience: what a unit earns from fights and from exploring. See
+/// `game/experience.rs`.
+mod experience;
 /// Great People: points, offers, activation, patronage and effects. See
 /// `game/great_people.rs`.
 mod government_legacies;
@@ -535,6 +538,7 @@ pub(crate) use amenities::AmenityRuleTables;
 /// Barbarians: camps, raids, scouts, and clearing a camp. See
 /// `game/barbarians.rs`.
 mod barbarians;
+pub use barbarians::BarbRaidStage;
 /// Battle board: the engine reads `ai/advanced/fight_model` takes once per fight.
 /// See `game/battle_board.rs`.
 mod battle_board;
@@ -680,6 +684,9 @@ mod passive_pressure;
 /// Strategic resources: connections, per-turn income, stockpiles. See
 /// `game/strategic_resources.rs`.
 mod strategic_resources;
+/// Villages and Barbarian Outposts that borders reach. See
+/// `game/swallowed_sites.rs`.
+mod swallowed_sites;
 /// Tourism and Great Works: tourism, tourists and slots. See
 /// `game/tourism.rs`.
 mod tourism;
@@ -1247,10 +1254,13 @@ const BARBARIAN_CAMP_ODDS_OF_NEW_CAMP_SPAWNING: usize = 2;
 /// Shipped `BARBARIAN_CAMP_COASTAL_SPAWN_ROLL`: one in six eligible coastal
 /// camps is a naval outpost. The classification persists for the camp's life.
 const BARBARIAN_CAMP_COASTAL_SPAWN_ROLL: usize = 6;
-/// A Scout that successfully returns home opens a finite raid window. During
-/// it the outpost raises the difficulty-shaped party it was told to send;
-/// after it expires the Scout goes back to looking for a new target.
-const BARBARIAN_SCOUT_ALERT_TURNS: u32 = 15;
+/// How many plots of the whole map one try for a new camp draws. Fitted to the
+/// new camps the live seat sees near its cities, not shipped data: see
+/// `Game::spawn_camp`.
+const BARBARIAN_CAMP_PLOT_DRAWS: usize = 6;
+/// A camp without a Scout raises one, one turn in this many. Fitted to the
+/// Scouts the live seat meets, not shipped data.
+const BARBARIAN_SCOUT_REPLACEMENT_ODDS: usize = 5;
 
 /// Combat Strength a unit loses to its wounds: a tenth of a point for each hit
 /// point lost. The host's preview prints the whole number (0 at 95, 1 at 94 and
@@ -12246,7 +12256,15 @@ pub struct Game {
     pub barb_raider_homes: CowMap<u32, Pos>,
     pub barb_scout_targets: CowMap<u32, Pos>,
     pub barb_camp_targets: CowMap<Pos, Pos>,
+    /// The turn each raiding camp calls its party home, whatever it achieved.
     pub barb_alerted_until: CowMap<Pos, u32>,
+    /// How far each camp's raid has got (`barbarians/raids.rs`).
+    pub barb_raid_stages: CowMap<Pos, BarbRaidStage>,
+    /// How ready each camp is to raid (`BARBARIAN_BOLDNESS_*`).
+    pub barb_boldness: CowMap<Pos, i32>,
+    /// The turn each camp next raises a unit of its own accord
+    /// (`BarbarianTribes.TurnsToWarriorSpawn`).
+    pub barb_next_recruit: CowMap<Pos, u32>,
     pub routes: Vec<TradeRoute>,
     pub world_era: usize,
     /// Turn `world_era` last changed. Shipped `Eras_XP1.GameEraMinimumTurns`
@@ -12698,6 +12716,12 @@ struct GameSer {
     barb_camp_targets: Vec<(Pos, Pos)>,
     #[serde(default)]
     barb_alerted_until: Vec<(Pos, u32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_raid_stages: Vec<(Pos, BarbRaidStage)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_boldness: Vec<(Pos, i32)>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    barb_next_recruit: Vec<(Pos, u32)>,
     #[serde(default)]
     routes: Vec<TradeRoute>,
     #[serde(default)]
@@ -12886,6 +12910,9 @@ impl From<GameSer> for Game {
             barb_scout_targets: s.barb_scout_targets.into(),
             barb_camp_targets: s.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: s.barb_alerted_until.into_iter().collect(),
+            barb_raid_stages: s.barb_raid_stages.into_iter().collect(),
+            barb_boldness: s.barb_boldness.into_iter().collect(),
+            barb_next_recruit: s.barb_next_recruit.into_iter().collect(),
             routes: s.routes,
             world_era: s.world_era,
             world_era_since: s.world_era_since,
@@ -13265,6 +13292,9 @@ impl From<Game> for GameSer {
             barb_scout_targets: g.barb_scout_targets.into_inner(),
             barb_camp_targets: g.barb_camp_targets.into_iter().collect(),
             barb_alerted_until: g.barb_alerted_until.into_iter().collect(),
+            barb_raid_stages: g.barb_raid_stages.into_iter().collect(),
+            barb_boldness: g.barb_boldness.into_iter().collect(),
+            barb_next_recruit: g.barb_next_recruit.into_iter().collect(),
             routes: g.routes,
             world_era: g.world_era,
             world_era_since: g.world_era_since,
@@ -13748,6 +13778,9 @@ impl Game {
             barb_scout_targets: CowMap::new(),
             barb_camp_targets: CowMap::new(),
             barb_alerted_until: CowMap::new(),
+            barb_raid_stages: CowMap::new(),
+            barb_boldness: CowMap::new(),
+            barb_next_recruit: CowMap::new(),
             routes: Vec::new(),
             world_era: start_era,
             world_era_since: 0,
@@ -14045,6 +14078,7 @@ impl Game {
             }
         }
         g.open_in_start_era();
+        g.open_age_thresholds();
         // Each side of an arena is studying something from its first turn:
         // the arena chooses its own research, identically for both — after
         // the start era has dealt the techs the choice is made from.
@@ -16746,10 +16780,7 @@ impl Game {
             .filter_map(|c| {
                 self.city_religion(c).map(|r| {
                     let strength = self.passive_pressure_base(c, r)
-                        * (1.0
-                            + self
-                                .religion_belief_effect(r, crate::name!("pressure_strength_pct"))
-                                / 100.0)
+                        * (1.0 + self.belief_pressure_pct(r) / 100.0)
                         * (1.0
                             + (self.governor_effect(
                                 c.owner,
@@ -19297,24 +19328,6 @@ impl Game {
         let _ = building;
     }
 
-    /// On a world-era transition, each civilization receives dynamic Normal
-    /// and Golden thresholds based on era and empire size. Climbing directly
-    /// from a Dark Age to the Golden threshold produces a Heroic Age and
-    /// three simultaneous dedication choices.
-    /// Era Score needed to avoid a Dark Age, from the shipped
-    /// `THRESHOLD_SHIFT_*` parameters: `_PER_CITY` 1, including the first
-    /// city, `_PER_PAST_DARK_AGE` -5 and
-    /// `_PER_PAST_GOLDEN_AGE` +5. The last two make ages self-correcting — a
-    /// civilization that has struggled finds Normal easier to reach next time,
-    /// one that has prospered finds it harder.
-    ///
-    /// `_PER_ANARCHY`, `_PER_INCOMPLETE_ERA_TECH`/`_CIVIC`, `_PER_INCOMPLETE_OLD_TECH`/`_CIVIC`
-    /// and `_PER_MISSING_AMENITY` all ship as 0, so there is nothing to model
-    /// for them.
-    fn normal_age_threshold(era: usize, cities: i64, past_dark: i64, past_golden: i64) -> i64 {
-        14 + if era == 0 { -3 } else { 0 } + cities - 5 * past_dark + 5 * past_golden
-    }
-
     /// Date a new warning can announce. The Online host halves both
     /// Eras_XP1 bounds and still counts 9 through 0 for the full ten turns.
     /// The first playable turn is 1 even though a fresh world stores 0 in
@@ -19349,6 +19362,10 @@ impl Game {
         (self.era_from_progress() > self.world_era).then_some(end.max(earliest))
     }
 
+    /// On a world-era transition, each civilization receives dynamic Normal
+    /// and Golden thresholds based on era and empire size. Climbing directly
+    /// from a Dark Age to the Golden threshold produces a Heroic Age and
+    /// three simultaneous dedication choices.
     pub(crate) fn process_eras(&mut self) {
         if self.world_era + 1 >= ERA_NAMES.len() {
             return;
@@ -19392,28 +19409,28 @@ impl Game {
                 self.grant_random_boosts(pid, era_boosts, false);
             }
         }
+        let speed = self.game_speed;
         for pid in majors.iter().copied() {
             let cities = self.player_city_ids(pid).len().max(1) as i64;
             let player = &mut self.players[pid];
-            let normal = if player.normal_age_threshold > 0 {
+            let (normal, golden) = Self::age_thresholds(
+                speed,
+                previous_world_era,
+                cities,
+                player.past_dark_ages,
+                player.past_golden_ages,
+            );
+            // 0 is a save from before thresholds were kept. Three past Dark
+            // Ages can ask for less than nothing, and that stands.
+            let normal = if player.normal_age_threshold != 0 {
                 player.normal_age_threshold
             } else {
-                Self::normal_age_threshold(
-                    previous_world_era,
-                    cities,
-                    player.past_dark_ages,
-                    player.past_golden_ages,
-                )
+                normal
             };
             let golden = if player.golden_age_threshold > normal {
                 player.golden_age_threshold
             } else {
-                Self::golden_age_threshold(
-                    previous_world_era,
-                    cities,
-                    player.past_dark_ages,
-                    player.past_golden_ages,
-                )
+                golden
             };
             let previous = player.age.clone();
             player.age = if player.era_score >= golden && previous == "dark" {
@@ -19443,13 +19460,8 @@ impl Game {
                 "golden" | "heroic" => player.past_golden_ages += 1,
                 _ => {}
             }
-            player.normal_age_threshold = Self::normal_age_threshold(
-                era,
-                cities,
-                player.past_dark_ages,
-                player.past_golden_ages,
-            );
-            player.golden_age_threshold = Self::golden_age_threshold(
+            (player.normal_age_threshold, player.golden_age_threshold) = Self::age_thresholds(
+                speed,
                 era,
                 cities,
                 player.past_dark_ages,

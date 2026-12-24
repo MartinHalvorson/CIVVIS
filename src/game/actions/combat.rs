@@ -916,6 +916,7 @@ impl Game {
                 self.note_underdog_kill(pid, &attacker, &d);
                 self.note_great_person_assisted_kill(pid, &attacker);
                 self.record_kill(pid, Some(&attacker.kind), &d);
+                self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &d);
                 self.remove_unit(did);
                 self.on_unit_lost(downer);
@@ -1197,6 +1198,7 @@ impl Game {
                 self.note_underdog_kill(pid, &attacker, &defender);
                 self.note_great_person_assisted_kill(pid, &attacker);
                 self.record_kill(pid, Some(&attacker.kind), &defender);
+                self.note_barbarian_kill(uid);
                 self.kill_rewards(&attacker, &defender);
                 if self.has_ability(pid, "killer_of_cyrus") {
                     if let Some(attacker) = self.units.get_mut(&uid) {
@@ -2223,7 +2225,7 @@ impl Game {
         let defender_dead = self.units[&did].hp <= 0;
         self.record_emergency_combat(pid, d.owner, defender_dead);
         if !defender_dead {
-            self.award_xp(did, 2.0);
+            self.award_district_fire_xp(did);
         } else {
             self.record_kill(pid, None, &d);
             let downer = self.units[&did].owner;

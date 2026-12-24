@@ -22,6 +22,7 @@ No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing 
 
 [h2]What changed in version 8[/h2]
 [list]
+[*]Fixed a Hot Seat issue that kept computer opponents from using their CIVVIS strategies.
 [*]A rival running low on gold can put citizens to work earning more. During a free policy change, it can also cut unit upkeep with Conscription or Levée en Masse.
 [*]Growing cities can favor production when construction is slow. Rivals can switch to a new government without anarchy and weigh science or culture from city-states when choosing policies.
 [*]Rivals that founded a religion can prioritize a Temple to unlock Apostles.
@@ -51,6 +52,6 @@ After a CIVVIS opponent plays, open Reports → Global → CIVVIS AI fix. Connec
 Compare your pace with simulated victories and browse the counterplay guides. For a closer look, enable CIVVIS open playbooks in Advanced Setup to see recent decisions by rivals you have met. It is off by default.
 
 [b]Beta scope[/b]
-The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. Online and LAN games are left unchanged. CIVVIS AI fix adds no yields, units or difficulty bonuses.
+The Steam subscription was tested in Gathering Storm single-player on macOS. Local Hot Seat with computer opponents is experimental. In online and LAN games, opponents keep the original AI. Before you host one, turn this mod off under Additional Content → Mods, or Civ VI asks everyone who joins to download it. CIVVIS AI fix adds no yields, units or difficulty bonuses.
 
 If a rival makes a puzzling choice, please share the turn, ruleset, difficulty and what happened.

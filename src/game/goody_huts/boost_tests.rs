@@ -76,7 +76,7 @@ fn a_reward_opens_at_its_turn_for_this_game_speed() {
             game.turn = turn;
             let before = game.players[0].faith;
             assert_eq!(
-                game.roll_category_reward(0, settler, pos, "faith"),
+                game.roll_category_reward(0, Some(settler), pos, "faith"),
                 pays,
                 "{speed:?} on turn {turn}"
             );

@@ -26,12 +26,13 @@ struct UnitBefore {
 
 /// The parts of the board a turn is held to, as they stood before it.
 pub(super) struct Before {
-    pid: usize,
-    turn: u32,
+    pub(super) pid: usize,
+    pub(super) turn: u32,
     wars: BTreeSet<usize>,
     units: BTreeMap<u32, UnitBefore>,
     /// Owner and hit points of every city.
     cities: BTreeMap<u32, (usize, i32)>,
+    pub(super) population: BTreeMap<u32, i32>,
     centres: BTreeMap<Pos, String>,
     /// Whose land each tile was, and who let this player in. Borders grow, and
     /// leave lapses, after the player has moved.
@@ -75,6 +76,7 @@ impl Before {
                 .iter()
                 .map(|(id, city)| (*id, (city.owner, city.hp)))
                 .collect(),
+            population: g.cities.iter().map(|(id, city)| (*id, city.pop)).collect(),
             centres: g
                 .cities
                 .values()
@@ -99,6 +101,19 @@ impl Before {
             routes: g.active_routes(pid),
         }
     }
+
+    /// Whose land `pos` was, if anyone's.
+    pub(super) fn landowner(&self, pos: Pos) -> Option<usize> {
+        self.land.get(&pos).copied()
+    }
+
+    /// Where `owner`'s unit stood when the turn began.
+    pub(super) fn position_of(&self, id: u32, owner: usize) -> Option<Pos> {
+        self.units
+            .get(&id)
+            .filter(|was| was.owner == owner)
+            .map(|was| was.pos)
+    }
 }
 
 /// Reports each standing fault once, not once for every turn it stands.
@@ -106,7 +121,7 @@ impl Before {
 pub(super) struct Reported(HashSet<(&'static str, String)>);
 
 impl Reported {
-    fn violation(
+    pub(super) fn violation(
         &mut self,
         found: &mut Findings,
         key: &'static str,
@@ -214,6 +229,7 @@ pub(super) fn audit_player_turn(
     audit_growth(g, before, found);
     audit_holdings(g, before, reported, found);
     audit_board(g, before, reported, found);
+    super::standing::audit_standing(g, before, reported, found);
 }
 
 /// Where the player's own units ended up.

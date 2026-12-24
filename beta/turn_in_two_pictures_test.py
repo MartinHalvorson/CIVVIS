@@ -15,7 +15,9 @@ import shutil
 import subprocess
 import unittest
 
-APP = (Path(__file__).resolve().parents[1] / "web" / "assets" / "app.js").read_text(encoding="utf-8")
+ASSETS = Path(__file__).resolve().parents[1] / "web" / "assets"
+APP = (ASSETS / "app.js").read_text(encoding="utf-8")
+DEBUGGER = (ASSETS / "app_debugger.js").read_text(encoding="utf-8")
 
 
 def cut(begin, end):
@@ -47,7 +49,8 @@ let minis = 0, solos = 0, trackers = 0, kept = [], away = false;
 const mapFocusIsKept = () => true, mapFocusBounds = () => 'bounds', mapFocusWorldIn = bounds => 'ground in ' + bounds, reframeIfMapFocusBoundsChanged = (...was) => kept.push(was.join());
 const phonePanelsAway = () => away;
 const drawUbar = () => {}, drawQuickDeals = () => {}, drawCaptureChoice = () => {}, refreshTileTip = () => {};
-const gameFinished = st => !!st.over, finishTurnPicture = st => said.push('turn ' + st.turn + ' complete');
+const gameFinished = st => !!st.over;
+let finishTurnPicture = st => said.push('turn ' + st.turn + ' complete');
 const specFetch = () => { asked++; said.push('ask'); specPending = {seed: 1, turn: ++turn, ...give}; };
 let give = {};
 // The end of the page's own `render`, for a turn of a world already on screen.
@@ -109,10 +112,30 @@ const whole = why => { refresh(); refresh(); refresh(); const did = refresh(); a
 const settle = () => { while (panelsOwed) refresh(); };
 refresh(); refresh(); refresh();
 drawCost = 30; settle(); whole('a globe that costs as much as a third of the turn'); drawCost = 2;
-window.CIVVIS_PAGE_MODE = 'fronts'; settle(); whole('another page draws on what render leaves'); window.CIVVIS_PAGE_MODE = 'watch';
+window.CIVVIS_PAGE_MODE = 'strange'; settle(); whole('another page draws on what render leaves'); window.CIVVIS_PAGE_MODE = 'watch';
 give = {over: true}; settle(); whole('a finished world'); give = {viewChanged: true}; settle(); whole('another view'); give = {};
 settle(); refresh(); refresh(); settle();
 assert.match(refresh(), /^map$/, 'and a watched world is again');
+""")
+
+    def test_three_fronts_adds_its_panel_to_the_complete_picture(self):
+        """Its news is what changed since the last frame, so each turn is read once, and before the next is asked for."""
+        start = DEBUGGER.index("  const finishPicture = finishTurnPicture;\n")
+        panel = DEBUGGER[start:DEBUGGER.index("\n  };\n", start) + len("\n  };\n")]
+        self.run_page("window.CIVVIS_PAGE_MODE = 'fronts';\n"
+                      "const frontsRead = () => said.push('news'), frontsDraw = () => paint('fronts', 3);\n" + panel + r"""
+MAP = PANELS = 8;
+assert.equal(refresh(), 'panels, map, turn 1 complete, news, fronts, ask', 'a whole picture has it');
+for (let i = 2; i < 20; i++) {
+  assert.equal(refresh(), 'map');
+  assert.equal(refresh(), `panels, turn ${i} complete, news, fronts, ask`);
+}
+MAP = 20; SIDES = 12; PANELS = 14; do refresh(); while (turnCost < 40 || panelsOwed);
+assert.equal(refresh(), 'map'); assert.equal(refresh(), 'side');
+assert.match(refresh(), /^panels, turn \d+ complete, news, fronts, ask$/, 'and the last of three');
+console.error = () => said.push('told'); broken = 'fronts';
+assert.equal(refresh(), 'map'); assert.equal(refresh(), 'side');
+assert.match(refresh(), /^panels, turn \d+ complete, news, told, ask$/, 'a panel that fails does not hold the turn');
 """)
 
     def test_a_world_let_go_of_in_between_is_not_completed(self):
