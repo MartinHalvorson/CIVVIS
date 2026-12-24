@@ -2820,6 +2820,10 @@ pub struct BasicAi {
     /// rating experiment does not move. Operator directive 2026-08-24; the
     /// victim's seat counts it as `religious_lost_to_barbarians`.
     pub(crate) barbarian_heretic_hunt: bool,
+    /// A Settler is due only in a city that can train one. See
+    /// [`BasicAi::city_trains_settlers`]. Default-ON in every current
+    /// controller; OFF on the frozen anchor (`AdvancedAi::legacy`).
+    pub(crate) settler_due_asks_the_city: bool,
     /// The camp errand's claims for the current turn: camp -> (turn,
     /// claimant unit). One hunter per camp and two camps at a time, so the
     /// bounty never becomes an army diversion.
@@ -4219,6 +4223,7 @@ impl BasicAi {
             legacy_movement: false,
             fog_honest_targets: false,
             barbarian_heretic_hunt: true,
+            settler_due_asks_the_city: true,
             deals_for_our_gain: false,
             deals_at_the_ceiling: false,
             barbarian_bargain: false,
