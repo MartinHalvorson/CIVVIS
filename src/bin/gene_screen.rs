@@ -1722,6 +1722,37 @@ fn seat_books(g: &Game, pid: usize) -> BTreeMap<String, f64> {
     }
     let me = &g.players[pid];
     add("faith_bank".into(), me.faith);
+    // Temporary: what the seat knows of the rivals it has met.
+    for rival in g.players.iter().filter(|rival| {
+        rival.id != pid
+            && rival.alive
+            && !rival.is_minor
+            && !rival.is_barbarian
+            && !rival.is_free_city
+            && g.has_met(pid, rival.id)
+    }) {
+        let cities = g.player_city_ids(rival.id);
+        let known = cities
+            .iter()
+            .filter(|cid| me.explored.contains(&g.cities[cid].pos))
+            .count();
+        let wanted = (cities.len() / 2 + 2).min(cities.len());
+        add("r_met".into(), 1.0);
+        add("r_cities".into(), cities.len() as f64);
+        add("r_known".into(), known as f64);
+        add("r_charted".into(), f64::from(u8::from(known >= wanted)));
+        add(
+            "r_open".into(),
+            f64::from(u8::from(
+                g.enforces_borders(rival.id) && g.has_open_borders(pid, rival.id),
+            )),
+        );
+    }
+    for uid in g.player_unit_ids(pid) {
+        if g.rules.units[g.units[&uid].kind].promotion_class == "recon" {
+            add("r_scouts".into(), 1.0);
+        }
+    }
     add(
         "founders".into(),
         g.players.iter().filter(|p| p.religion.is_some()).count() as f64,
