@@ -42,6 +42,8 @@
 --  20. Our own city is shelter: a civilian leg into it is never held, an
 --      escape may end in it, and a Settler standing in it is not exposed.
 --      A rival's city is not shelter.
+--  21. A guard that shares the leg and keeps a quarter of its health through the
+--      worst the barbarians in reach can do carries its Settler past them.
 --
 -- Run: lua5.1 tools/civ6_control/mod/host_board_test.lua
 
@@ -99,6 +101,9 @@ Map = {
 		}
 	end,
 }
+-- Combat, RangedCombat, Range and BaseMoves as the game's Units table has them,
+-- filled in only by the cases that weigh a guard against its raiders.
+local REAL_STRENGTH = {}
 GameInfo = setmetatable({}, { __index = function(_, k)
 	if k == "UnitOperations" or k == "UnitCommands" then
 		return setmetatable({}, { __index = function(_, name) return { Hash = name } end })
@@ -117,6 +122,10 @@ GameInfo = setmetatable({}, { __index = function(_, k)
 			end
 			if name == "UNIT_SETTLER" or name == "UNIT_BUILDER" or name == "UNIT_TRADER" then
 				return { UnitType = name, Combat = 0, RangedCombat = 0 }
+			end
+			local real = REAL_STRENGTH[name]
+			if real ~= nil then
+				return { UnitType = name, Combat = real[1], RangedCombat = real[2], Range = real[3], BaseMoves = real[4] }
 			end
 			return { UnitType = name, Combat = 20, RangedCombat = 0 }
 		end })
@@ -177,7 +186,8 @@ local function unitObject(u)
 			if u.ability_unknown then return nil end
 			return u.abilities or {}
 		end } end,
-		GetDamage = function() return 0 end,
+		GetDamage = function() return u.damage or 0 end,
+		GetMaxDamage = function() return u.max_damage end,
 		GetGreatPerson = function() return nil end,
 		GetFortifyTurns = function() return 0 end,
 		GetFormationUnitCount = function()
@@ -772,6 +782,78 @@ check("visible combat rescue: event names both units", has(lastEvent("settler_ba
 check("visible combat rescue: shadow is applied, not counted as CIVVIS work",
 	has(lastEvent("orders"), '"settler_barbarian_combat_guard_rescued":1')
 	and has(lastEvent("orders"), '"escort_shadow_applied":1'), true)
+
+-- 21. The guard is weighed against every barbarian in reach.  Run
+-- civvis-20261224T195337Z held a Settler and its Eagle Warrior, in full health,
+-- on five turns from 36 to 44 for Warriors and an Archer it would have outlasted.
+REAL_STRENGTH = {
+	UNIT_WARRIOR = { 20, 0, 0, 2 }, UNIT_AZTEC_EAGLE_WARRIOR = { 28, 0, 0, 2 },
+	UNIT_ARCHER = { 15, 25, 2, 2 }, UNIT_SCOUT = { 10, 0, 0, 3 },
+	UNIT_MAN_AT_ARMS = { 45, 0, 0, 2 }, UNIT_MUSKETMAN = { 55, 0, 0, 2 },
+}
+local function dry(x, y)
+	terrainPlots[plotIndex(x, y)] = {
+		IsWater = function() return false end, IsCity = function() return false end,
+		GetDistrictType = function() return -1 end, GetFeatureType = function() return -1 end,
+		GetX = function() return x end, GetY = function() return y end,
+	}
+end
+for _, case in ipairs({
+	-- 37.5 against 100 health: one Warrior cannot kill another in a turn.
+	{ name = "one Warrior", raiders = { "UNIT_WARRIOR" }, goes = true, worst = 38 },
+	{ name = "two Warriors", raiders = { "UNIT_WARRIOR", "UNIT_WARRIOR" }, goes = true, worst = 75 },
+	{ name = "three Warriors", raiders = { "UNIT_WARRIOR", "UNIT_WARRIOR", "UNIT_WARRIOR" } },
+	{ name = "three Warriors, an Eagle Warrior", guard = "UNIT_AZTEC_EAGLE_WARRIOR",
+		raiders = { "UNIT_WARRIOR", "UNIT_WARRIOR", "UNIT_WARRIOR" }, goes = false },
+	{ name = "two Warriors, an Eagle Warrior", guard = "UNIT_AZTEC_EAGLE_WARRIOR",
+		raiders = { "UNIT_WARRIOR", "UNIT_WARRIOR" }, goes = true, worst = 55 },
+	{ name = "an Archer shoots with its ranged strength", raiders = { "UNIT_ARCHER" }, goes = true, worst = 46 },
+	-- A scout raises no hold, but its blow counts beside the others'.
+	{ name = "two Warriors and a Scout", raiders = { "UNIT_WARRIOR", "UNIT_WARRIOR", "UNIT_SCOUT" } },
+	-- The two hostiles of civvis-20260827T081925Z.
+	{ name = "a Man-at-Arms", raiders = { "UNIT_MAN_AT_ARMS" } },
+	{ name = "a Musketman", raiders = { "UNIT_MUSKETMAN" } },
+	{ name = "a wounded guard", raiders = { "UNIT_WARRIOR" }, damage = 50 },
+	{ name = "unknown health", raiders = { "UNIT_WARRIOR" }, unknown = true },
+	{ name = "onto water", raiders = { "UNIT_WARRIOR" }, wet = true },
+	{ name = "a guard ordered elsewhere", raiders = { "UNIT_WARRIOR" }, elsewhere = true },
+	{ name = "no guard", raiders = { "UNIT_WARRIOR" }, alone = true },
+	{ name = "switched off", raiders = { "UNIT_WARRIOR" }, off = true },
+}) do
+	reset()
+	if not case.wet then dry(1, 2) end
+	if case.off then config.GuardedSettlerLegs = false end
+	host.units[80] = { id = 80, kind = "UNIT_SETTLER", x = 1, y = 1, moves = 2 }
+	if not case.alone then
+		host.units[81] = { id = 81, kind = case.guard or "UNIT_WARRIOR", x = 1, y = 1, moves = 2,
+			damage = case.damage, max_damage = not case.unknown and 100 or nil }
+	end
+	for i, kind in ipairs(case.raiders) do
+		host.barbarians[120 + i] = { id = 120 + i, kind = kind, x = i, y = 4, moves = 0, max_damage = 100 }
+	end
+	for _, id in ipairs({ 80, 81 }) do
+		host.paths[id .. ":" .. plotIndex(1, 2)] = {
+			plots = { plotIndex(1, 1), plotIndex(1, 2) }, turns = { 0, 1 } }
+	end
+	host.paths["81:" .. plotIndex(2, 1)] = {
+		plots = { plotIndex(1, 1), plotIndex(2, 1) }, turns = { 0, 1 } }
+	local rows = { row(80, "MOVE_TO", 1, 2) }
+	if not case.alone then
+		rows[2] = row(81, "MOVE_TO", case.elsewhere and 2 or 1, case.elsewhere and 1 or 2)
+	end
+	applyOrders(player, PID, 7, rows)
+	local onward = case.goes and "UNITOPERATION_MOVE_TO@1,2" or ""
+	check("guard weighed, " .. case.name .. ": Settler", ops(80), onward)
+	if not case.alone and not case.elsewhere then
+		check("guard weighed, " .. case.name .. ": guard", ops(81), onward)
+	end
+	check("guard weighed, " .. case.name .. ": counted", has(lastEvent("orders"),
+		'"settler_guarded_leg_allowed":' .. (case.goes and 1 or 0)), true)
+	check("guard weighed, " .. case.name .. ": worst blow named",
+		has(lastEvent("settler_guarded_leg_allowed"), '"worst_damage":' .. tostring(case.worst)), case.goes == true)
+end
+config.GuardedSettlerLegs = nil
+REAL_STRENGTH = {}
 
 -- When no guard is available, an exposed Settler still gets a proven retreat
 -- rather than waiting on the combat threat's current tile.  This mirrors the

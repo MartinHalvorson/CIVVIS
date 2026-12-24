@@ -3155,6 +3155,52 @@ def gate_tested_main(
     return named[0]
 
 
+#: How long before a run began `main_before_run` reads `main`. The merge a run
+#: tests is made as the run is: of 33 runs of 2026-12-24, 32 had tested the
+#: newest `main` there was at that second and one the commit before it, which
+#: was a second old.
+RUN_MERGE_MARGIN = dt.timedelta(minutes=2)
+
+
+def main_before_run(
+    repo: Path, rollup: Sequence[Dict[str, Any]], gate: Dict[str, Any]
+) -> Optional[str]:
+    """A `main` no newer than the one a waiting gate run will test, or ``None``.
+
+    ★ A LONG QUEUE MADE ITSELF LONGER. A run names the `main` it tests in its
+    first job, and that job waits for a runner like any other: a median five
+    minutes on the afternoon of 2026-12-24. Until it had run, `ship` took the
+    run for one that cannot say, merged `main` and pushed, which cancelled the
+    run and put a whole new one at the end of the queue. In the eight hours to
+    18:35Z that day a merge of `main` cancelled 41 gate runs, 32 of them before
+    that job was done; 24 of the 41 had no file in common with what `main` had
+    taken since, 1 to 8 commits.
+
+    So for a run whose first job is not done, the clock answers: `main` as it
+    stood `RUN_MERGE_MARGIN` before the run began. An older `main` than the one
+    tested can only make `keepable_gate` count more commits and more files, so
+    it errs towards a new run. A run whose job is done and did not say is still
+    one that cannot say.
+    """
+    run_id = check_run_id(gate)
+    if not run_id:
+        return None
+    first = [row for row in rollup if str(row.get("name") or "") == TESTED_MAIN_JOB
+             and check_run_id(row) == run_id]
+    if not first or any(str(row.get("status") or "").upper() in {"", "COMPLETED"} for row in first):
+        return None
+    result = run(("gh", "api", f"repos/{REPOSITORY}/actions/runs/{run_id}", "--jq", ".created_at"),
+                 check=False)
+    try:
+        began = dt.datetime.fromisoformat((result.stdout or "").strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if result.returncode or began.tzinfo is None:
+        return None
+    return git(repo, "rev-list", "-1", "--first-parent",
+               f"--before={(began - RUN_MERGE_MARGIN).isoformat()}", "origin/main", check=False) or None
+
+
 def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[str]:
     """Why `ship` may keep the gate run this head already has, or ``None``.
 
@@ -3182,9 +3228,9 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     - everything local is pushed, and GitHub sees no conflict;
     - the head's newest gate run is green or still running, and no other
       required check has failed on this head or is missing from it;
-    - the run says which `main` it tested (`gate_tested_main`), that commit
-      is on `main`, and `main` has taken at most `GATE_KEEP_LIMIT` commits
-      since;
+    - the run says which `main` it tested (`gate_tested_main`), or is still
+      waiting to (`main_before_run`), that commit is on `main`, and `main` has
+      taken at most `GATE_KEEP_LIMIT` commits since;
     - none of those commits touches a file this task changes. The gate has
       no such rule; it is here because two changes to one file are where a
       combination nobody tested is likeliest to matter.
@@ -3248,7 +3294,8 @@ def keepable_gate(repo: Path, pr: Dict[str, Any], local_head: str) -> Optional[s
     runs = [row for row in rollup if str(row.get("name") or "") == GATE_RUN_CHECK]
     if not runs:
         return None
-    tested = gate_tested_main(rollup, max(runs, key=started))
+    newest = max(runs, key=started)
+    tested = gate_tested_main(rollup, newest) or main_before_run(repo, rollup, newest)
     if not tested or not ref_contains(repo, tested, "origin/main"):
         return None
     try:

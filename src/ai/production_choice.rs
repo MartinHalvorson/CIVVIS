@@ -1727,7 +1727,7 @@ impl BasicAi {
     /// live games of 2026-12-24 ran it 803 times, and all 114 starts replayed
     /// from them were this choice, not a scored one. A city offered it is
     /// nearly always loyal: 4,334 of 4,342 city-turns in three such games.
-    fn fallback_projects(&self, g: &Game, pid: usize, cid: u32) -> Vec<Item> {
+    pub(super) fn fallback_projects(&self, g: &Game, pid: usize, cid: u32) -> Vec<Item> {
         let loyal = Self::loyalty_is_safe(g, &g.cities[&cid]);
         // Cost and label taken once per candidate: the comparator used to
         // re-derive both, and its tiebreak built two Debug strings for
@@ -1746,6 +1746,13 @@ impl BasicAi {
             .filter(|(project, _)| !self.nuclear_project_barred(project.as_str()))
             .map(|(project, _)| (*project, Item::Project { project: *project }))
             .filter(|(_, item)| g.can_produce(pid, cid, item))
+            // Cheaper than a district project late in the game, so a plant
+            // changed fuel turn after turn. See `reactor_fuel.rs`.
+            .filter(|(project, item)| {
+                AdvancedAi::reactor_switch_target(project.as_str()).is_none_or(|fuel| {
+                    !AdvancedAi::reactor_switch_gains_nothing(g, pid, &g.cities[&cid], item, fuel)
+                })
+            })
             .map(|(project, item)| {
                 let idle = loyal && project == "bread_and_circuses";
                 (idle, g.item_cost_for(pid, &item), format!("{item:?}"), item)
