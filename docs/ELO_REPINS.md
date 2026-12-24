@@ -3067,3 +3067,19 @@ The engine before this change measures **16,248 decisions /
 `0x6f59_d3f7_5c6d_7e7e`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v84 (2026-12-24) — ages and Great People ask what live games ask
+
+Two rules corrections. A Normal Age asks 10 Era Score at Online speed (14 at the
+others), three fewer in the Ancient era and one more for every city; a Golden
+Age asks 11 more than that (14 at the others). The engine opened every game at
+12 and 26 (`src/game/eras.rs`: `age_thresholds`). A Great Person ahead of the world era costs
+`(1 + 0.3n)^n` times its base for `n` eras ahead, down to a multiple of 5, and
+nothing extra while the world is Ancient (`src/game/great_people.rs`:
+`great_person_market_cost`). Every seat plays by them, the anchor's included.
+
+The engine before this change measures **16,271 decisions /
+`0x6f59_d3f7_5c6d_7e7e`**. The corrected engine measures **16,271 decisions /
+`0x43a3_7cc1_d449_0bdf`**: as many decisions, not the same ones. The legacy
+planning configuration and the five anchor profiles are unchanged. This re-pin
+records a rules boundary and does not establish stronger play.

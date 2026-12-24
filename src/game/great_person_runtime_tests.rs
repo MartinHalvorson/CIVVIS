@@ -1095,9 +1095,10 @@ fn great_person_eras_offer_prices_and_patronage_follow_stock_rules() {
     assert_eq!(game.gp_cost(0, "musician"), 420.0);
     assert_eq!(game.gp_cost(0, "prophet"), 60.0);
 
-    // Imhotep entering a Classical world is one era ahead of it: 120 x 1.3 is
-    // 156, down to 155. An offer keeps its price as the eras turn.
-    game.great_person_offer_costs.remove("imhotep");
+    // The first Engineer entering a Classical world is one era ahead of it: 120
+    // x 1.3 is 156, down to 155. An offer keeps its price as the eras turn.
+    let engineer = game.current_great_person("engineer").unwrap().0.to_string();
+    assert!(game.great_person_offer_costs.remove(&engineer).is_some());
     game.world_era = 1;
     game.refresh_great_person_offers();
     let locked_engineer_cost = game.gp_cost(0, "engineer");
