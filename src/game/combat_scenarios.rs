@@ -2668,6 +2668,50 @@ fn a_unit_leaves_the_menu_when_its_upgrade_unlocks_not_when_steel_arrives() {
 }
 
 #[test]
+fn a_unit_stays_on_the_menu_until_its_upgrade_can_be_paid_for() {
+    let (mut game, center, _ring) = controlled_game(31_437);
+    let city = game.found_city_for(0, center, None);
+    let trebuchet = crate::name!("trebuchet");
+    let item = Item::Unit { unit: trebuchet };
+    let bombard = &game.rules.units[crate::name!("bombard")];
+    let price = game.unit_resource_base_cost(bombard);
+    assert!(price > 1.0);
+    for tech in ["military_engineering", "metal_casting"] {
+        game.players[0].techs.insert(crate::name::Name::new(tech));
+    }
+    for (held, stays) in [
+        (0.0, true),
+        (1.0, true),
+        (price - 1.0, true),
+        (price, false),
+        (price + 5.0, false),
+    ] {
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("niter"), held);
+        game.query_memo.producible.borrow_mut().clear();
+        assert_eq!(game.can_produce(0, city, &item), stays, "{held} Niter");
+        assert_eq!(
+            game.producible_items(0, city).contains(&item),
+            stays,
+            "the menu disagrees with the rule at {held} Niter"
+        );
+        assert_eq!(!game.unit_is_obsolete(0, trebuchet), stays, "{held} Niter");
+    }
+
+    // A city that pays less changes over sooner, as the host's does.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("niter"), 2.0);
+    game.host_unit_resource_prices = std::sync::Arc::new(BTreeMap::from([(
+        city,
+        BTreeMap::from([("unit:bombard".to_string(), 2.0)]),
+    )]));
+    game.query_memo.producible.borrow_mut().clear();
+    assert!(!game.can_produce(0, city, &item));
+}
+
+#[test]
 fn a_promotion_the_host_refused_is_never_asked_for_again() {
     let (mut game, center, _ring) = controlled_game(31_435);
     let warrior = game.spawn_unit("warrior", 0, center);
@@ -5668,4 +5712,55 @@ fn fortify_rejects_already_fortified_and_stacked_land_combat_units() {
     g.relocate(s2, ring[1]);
     assert!(g.unit_can_fortify(&g.units[&s1]));
     g.apply(0, &Action::Fortify { unit: s1 }).unwrap();
+}
+
+#[test]
+fn a_leader_without_the_unique_unit_trains_the_ordinary_one() {
+    // (civilization, a leader with the unique unit, one without it)
+    let leaders = [
+        ("America", "LEADER_T_ROOSEVELT", "LEADER_ABRAHAM_LINCOLN"),
+        ("Byzantium", "LEADER_BASIL", "LEADER_THEODORA"),
+        ("England", "LEADER_VICTORIA", "LEADER_ELIZABETH"),
+        ("Norway", "LEADER_HARDRADA", "LEADER_HARALD_ALT"),
+        ("Ottomans", "LEADER_SULEIMAN", "LEADER_SULEIMAN_ALT"),
+    ];
+    assert_eq!(leaders.len(), crate::game::LEADER_UNITS.len());
+    for (row, (civ, with, without)) in crate::game::LEADER_UNITS.iter().zip(leaders) {
+        assert_eq!(row.civ, civ);
+        let (mut game, center, _ring) = controlled_game(31_438);
+        let city = game.found_city_for(0, center, None);
+        game.players[0].civ = civ.to_string();
+        game.players[0].gold = 100_000.0;
+        let (unique, ordinary) = (Name::new(row.unit), Name::new(row.replaces));
+        for unit in [unique, ordinary] {
+            let spec = game.rules.units[unit].clone();
+            game.players[0].techs.extend(spec.tech);
+            game.players[0].civics.extend(spec.civic);
+            if let Some(resource) = spec.requires_resource {
+                game.players[0].strategic_resources.insert(resource, 90.0);
+            }
+        }
+        for (leader, trains, refuses) in [(with, unique, ordinary), (without, ordinary, unique)] {
+            std::sync::Arc::make_mut(&mut game.observed_leader_types).insert(0, leader.to_string());
+            game.query_memo.producible.borrow_mut().clear();
+            assert_eq!(
+                game.player_unit_replacement(0, ordinary),
+                trains,
+                "{leader}"
+            );
+            assert_eq!(game.player_unit_replacement(0, unique), trains, "{leader}");
+            if row.unit == "viking_longship" {
+                continue; // The test city is inland.
+            }
+            let menu = game.producible_items(0, city);
+            let bought = game.legal_purchase_actions_for_city(0, city);
+            for (unit, on) in [(trains, true), (refuses, false)] {
+                let item = Item::Unit { unit };
+                assert_eq!(game.can_produce(0, city, &item), on, "{leader} {unit}");
+                assert_eq!(menu.contains(&item), on, "{leader} {unit} on the menu");
+                let sold = format!("{bought:?}").contains(&format!("{unit:?}"));
+                assert_eq!(sold, on, "{leader} {unit} for Gold");
+            }
+        }
+    }
 }

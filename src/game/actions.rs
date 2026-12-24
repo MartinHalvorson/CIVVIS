@@ -8186,6 +8186,9 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> (f64, f64) {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            return quoted;
+        }
         (
             self.receive_items_value(from, to, request) - self.give_items_cost(from, to, offer),
             self.receive_items_value(to, from, offer) - self.give_items_cost(to, from, request),
@@ -8261,6 +8264,15 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            // The view cannot check the rival's side of the exchange; the
+            // board that quoted it has.
+            return if quoted.0 > 0.25 && quoted.1 > 0.25 {
+                Ok(quoted)
+            } else {
+                Err("both civilizations must benefit from the trade".into())
+            };
+        }
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
@@ -8537,6 +8549,7 @@ impl Game {
         if from == MIRRORED_SEAT && !self.host_observed.is_empty() {
             return Ok(());
         }
+        self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
         self.transfer_gold(to, from, request.gold + request.gold_per_turn);
