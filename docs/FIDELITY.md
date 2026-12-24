@@ -529,7 +529,7 @@ database with a cell whose text begins `DIFFICULTY_`.
 | `BarbarianAttackForces` (12 gated rows) | three bands, split at Chieftain/Warlord and Emperor/Immortal | `barb_force_scale`, `barb_spawn_scale` — bands exact, sizes approximated |
 | `StartingBuildings` (1 gated row) | city-states get Ancient Walls from Immortal | **was the gap; now `starting_buildings`** |
 | `TypeProperties` (24 rows) | `DARK_AGE_CITIES_LOST_PLAYER`, `DARK_AGE_CITIES_LOST_AI`, `FREE_CITY_INFLUENCE` | **not carried** |
-| `{LOW,HIGH}_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 / −3 Martial Law Loyalty | **not carried** |
+| `{LOW,HIGH}_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 / −3 Martial Law Loyalty | `human_garrison_loyalty` 7/7 below Warlord; −3 from Emperor up ✅ logged |
 | `STANDARD_DIPLOMACY_RANDOM` | `DifficultyOffset` −1/rung | **not carried** |
 | `AiLists`, `TreeData` (2 rows) | one AI list from Warlord, one behaviour-tree node from Immortal | **not carried**, and both are DLL-side AI plumbing |
 | `Difficulties` | eight rows, `DifficultyType` and a name — **nothing else** | the ladder's shape ✅ |
@@ -575,7 +575,7 @@ does not carry.
 
 ### What the ladder does not carry
 
-Three shipped difficulty rules have no counterpart in CIVVIS, all of them
+Three shipped difficulty values have no counterpart in CIVVIS, all of them
 Rise & Fall Loyalty:
 
 | rule | Settler → Deity |
@@ -583,18 +583,34 @@ Rise & Fall Loyalty:
 | `TypeProperties.FREE_CITY_INFLUENCE` | 1, 2, 2.5, 3, 3.5, 4, 4.5, 5 |
 | `TypeProperties.DARK_AGE_CITIES_LOST_PLAYER` | 5, 10, 15, 20, 25, 30, 35, 40 |
 | `TypeProperties.DARK_AGE_CITIES_LOST_AI` | 30, 30, 25, 20, 15, 15, 10, 10 |
-| `LOW_DIFFICULTY_HUMAN_MARTIAL_LAW` | +7 Martial Law Loyalty, human, below Warlord |
-| `HIGH_DIFFICULTY_HUMAN_MARTIAL_LAW` | −3 Martial Law Loyalty, human, Emperor and up |
 
-CIVVIS has the machinery all five would attach to — `free_city_pressure`
-decides which empire a Free City joins, `garrison_loyalty` is a real Loyalty
-term — so these are wiring, not mechanisms. `FREE_CITY_INFLUENCE` is the one
-worth pricing first: it is monotone across the whole ladder rather than a
+The two Martial Law rows were on this list until 2026-12-24. A military unit in
+a city its owner occupies is worth `IDENTITY_PER_TURN_FROM_MARTIAL_LAW`, 8
+Loyalty a turn; a person gets 7 more below Warlord and 3 less from Emperor up
+(`human_garrison_loyalty`, read by `extra_martial_law`). The live log shows the
+second. CIVVIS's own seat is the person there, and between two readings of one
+turn in which a military unit entered or left a captured city, the city's
+Loyalty a turn changed by:
+
+| the game's difficulty | games with a captured city | 8 | 10 | 5 | 7 |
+|---|---|---|---|---|---|
+| Prince, King | 29 | 53 | 20 | 2 | 2 |
+| Emperor, Immortal, Deity | 37 | 1 | 0 | 19 | 5 |
+
+10 and 7 are the same two amounts with a garrison policy's 2 on top. Most other
+changes are of 0, because a city its old owner has ceded is no longer occupied.
+No logged game below Prince holds a captured city, so +7 follows the row alone,
+and Warlord is read as the row says it, outside the gate (see below).
+
+CIVVIS has the machinery the other three would attach to — `free_city_pressure`
+decides which empire a Free City joins — so these are wiring, not mechanisms.
+`FREE_CITY_INFLUENCE` is the one worth pricing first: it is monotone across the
+whole ladder rather than a
 three-band split, and a Deity Free City pulls five times as hard on a
 neighbour's Loyalty as a Settler one. None are invented here; the numbers above
 are the shipped cells and the work is to attach them.
 
-A sixth, `STANDARD_DIPLOMACY_RANDOM`'s `DifficultyOffset` of −1 per rung, is AI
+A fourth, `STANDARD_DIPLOMACY_RANDOM`'s `DifficultyOffset` of −1 per rung, is AI
 diplomacy jitter and is listed for completeness rather than as a target.
 
 ### ⚠ One ambiguity the database cannot settle: Warlord
