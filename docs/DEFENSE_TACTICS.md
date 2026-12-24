@@ -326,6 +326,18 @@ on 800 paired maps of the live-strength RHAI field (`--rival-mod rhai-5-live
 turn 100 .60 to .62 (z 1.6). Six Archers do no better than four, and
 Bastions add nothing on top of Oligarchy.
 
+### A broken wall is mended first: `breached-wall-mends-first` (2026-12-24, off)
+
+`src/ai/advanced/breached_wall_mends_first.rs`, opt-in, on the live screen's
+menu. Walls never heal by themselves, and Repair Outer Defenses mends ten
+points for one of Production. In 91 live Deity games (12-18 to 12-24) the offer
+stood open five turns or more in 131 of 349 cases, because the queue writers
+that follow the governor took the queue back. 262 cities were lost; 99 had the
+offer in their last 25 turns, and 49 of those were missing a quarter of the wall
+or more at the last one, 13 of them all of it. The gene asks last: a wall a
+tenth or more broken goes to the head of the queue while mending it takes three
+turns or fewer.
+
 ## 4. Where live arming happens
 
 `codemap --gene` reads `deploy/live-force-on.txt` (283 tags). The summary of
