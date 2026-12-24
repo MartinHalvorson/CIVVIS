@@ -18675,6 +18675,7 @@ impl AdvancedAi {
                         })
                         .collect::<Vec<_>>();
                 self.seowon_protection_expand_menu(g, pid, cid, &mut items);
+                self.encampment_pass_expand_menu(g, pid, cid, &mut items);
                 // See `district_planning`: the plan's sites join the menu
                 // and a reserved plot is withdrawn from a rival district —
                 // the argmax below is untouched, it only sees better.
@@ -19093,6 +19094,7 @@ impl AdvancedAi {
         let claims_and_writers =
             self.hint_runs_the_claims && self.base.book_pos >= 4 && !in_reach_of_war;
         if claims_and_writers {
+            preview.claim_encampment_seals_the_pass(&mut board, pid);
             preview.run_idle_queue_claims(&mut board, pid, &plan);
         }
         // A Religion founder's Faith infrastructure must reach the hint even
@@ -24501,6 +24503,7 @@ impl AdvancedAi {
             // The idle-queue claims, in their fixed order. Moved verbatim into
             // `advanced/hint_runs_the_claims.rs` so the live production hint
             // can run the same chain (`hint-runs-the-claims`).
+            self.claim_encampment_seals_the_pass(g, pid);
             self.run_idle_queue_claims(g, pid, &plan);
             // Emergency and victory reservations have had their turn. Reclaim
             // useful interrupted work before either routine governor fills
