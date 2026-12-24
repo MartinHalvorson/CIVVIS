@@ -1173,6 +1173,14 @@ fn valletta_purchases_city_center_and_encampment_buildings_but_never_the_walls()
         Some(130.0)
     );
     assert_eq!(game.building_faith_purchase_cost(0, city, "library"), None);
+    // Theocracy takes 15% off and the price falls to a multiple of five:
+    // 110.5 here, and 65 for a Water Mill of 80 in the logged games.
+    let government = game.players[0].government.replace("theocracy".to_string());
+    assert_eq!(
+        game.building_faith_purchase_cost(0, city, "granary"),
+        Some(110.0)
+    );
+    game.players[0].government = government;
     // A city defence is Production-only in both currencies, which is what
     // `building_gold_purchase_cost` has always said and what this path used to
     // contradict.

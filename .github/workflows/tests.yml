@@ -7,35 +7,41 @@ on:
 
 permissions:
   contents: read
+  # On `main` a job asks which commit last passed (`tools/ci_last_green_main.py`).
+  actions: read
 
 concurrency:
-  # ⚠⚠ `github.sha`, NOT `github.ref`. On a push to `main` the ref is the
-  # constant `refs/heads/main`, so every merge shared ONE group — and
-  # `cancel-in-progress: false` does not queue them all. GitHub keeps at most
-  # one run executing and at most one PENDING per group; a third arrival
-  # cancels the pending one. Merges land ~5 minutes apart here and this gate
-  # takes 7-13, so the queue was permanently over-subscribed and the middle
-  # run was always the one thrown away. Measured 2026-08-18, the 14 most
-  # recent `main` runs: 11 cancelled, 3 finished.
+  # ★ `main` RUNS THIS ONCE AT A TIME, ON THE NEWEST COMMIT. GitHub keeps one
+  # run of a group at work and one waiting, and a run that arrives takes the
+  # place of the one that waits. Merges build on each other, so the newest
+  # commit has every merge before it in it, and testing it tests them together.
   #
-  # That matters because the post-merge run is the *entire* safety argument
-  # for `strict = false` in AGENTS.md and docs/VERSION_CONTROL.md: a PR is
-  # allowed to merge without being up to date with `main` precisely because
-  # `main` re-runs the full gate on the real squash result. At ~100 merges a
-  # day from a parallel fleet, a semantic conflict between two independently
-  # green PRs has nothing else looking for it — and for months that backstop
-  # ran on about a fifth of commits.
+  # From 2026-08-18 to 2026-12-24 every merge had a run of its own. Then
+  # merges went from some 45 a day to over 300, and at 40 runners for the
+  # account a run for each was a fifth of all runner time and most of the
+  # queue that pull requests stood in (95 of 120 waiting jobs at 18:06Z on
+  # 2026-12-24). It did not find faults sooner either. For 137 merges of the
+  # eight and a half hours to 18:45Z, reckoned again one run at a time:
   #
-  # A commit is not superseded by the commit after it. Each `main` sha is its
-  # own thing to verify, so each gets its own group and nothing cancels
-  # anything. A pull request is different: a newer push really does supersede
-  # an older one, and cancelling there is pure savings. Hosted runners are
-  # free and unmetered on this public repository, so the cost of the extra
-  # concurrent runs is wall-clock on a shared pool, not money.
+  #                                runs   runner time   merge to answer
+  #     a run for each merge        137      42 h       20 min, p90 36
+  #     one at a time, the newest   43-51  17-20 h      13-16,  p90 17-21
   #
-  # A cancelled run also skips the cache post step, so the only cache lineage
-  # other branches could restore from was rarely re-saved.
-  group: cargo-test-${{ github.event.pull_request.number || github.sha }}
+  # What it costs is that a red run is about the merges since the last green
+  # one, two or three as a rule and ten at most in those hours, and not about
+  # one. `civvis_collab.py start` names both ends.
+  #
+  # ⚠⚠ SO NOTHING HERE MAY TAKE THE MERGE BEFORE IT AS TESTED. That is why a
+  # run on `main` that leaves the Rust suite out compares with the last commit
+  # whose gate passed (`tools/ci_last_green_main.py`) and never with
+  # `github.event.before`, and why `tools/ci_gate.py` looks for the run that
+  # tested a commit and not for the commit's own.
+  # `tools/test_workflow_concurrency.py` holds every workflow to that.
+  #
+  # A run at work on `main` is never cancelled: with a merge every few minutes
+  # none would finish. On a pull request a newer push does supersede the older
+  # one, and cancelling there is pure savings.
+  group: cargo-test-${{ github.event.pull_request.number || 'main' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -105,8 +111,9 @@ jobs:
     # to find a Rust failure (two were red, both on a tree a merge before them
     # had broken), and each held four runners for 25 minutes between them.
     # That was a tenth of the account's runner time while its forty runners
-    # were all taken for two hours in five. The tree Rust sees is the one the
-    # push before it had, so that push's run is the answer.
+    # were all taken for two hours in five. What is asked is whether Rust sees
+    # another tree than in the last commit whose gate passed: if not, that
+    # run is the answer.
     #
     # A push is asked a stricter question than a pull request: a file that any
     # Rust source names runs the suite there whatever folder it is in
@@ -241,7 +248,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.scope.outputs.rust_gate == 'true'
       # The `ci` profile inherits `release`, so tests run at the same
@@ -374,7 +380,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
 
       # The other jobs' verdicts become this job's. Named here are the jobs
       # that are allowed to be skipped or ignored, and the one that must be
@@ -459,7 +464,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.scope.outputs.rust_gate == 'true'
       - name: Watch how much memory the build uses
@@ -741,7 +745,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.scope.outputs.rust_gate == 'true'
       - uses: taiki-e/install-action@nextest
@@ -829,7 +832,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
       - uses: ./.github/actions/rust-gate-toolchain
         if: steps.scope.outputs.rust_gate == 'true'
       # ⚠⚠ THE COMPILER HAD BEEN REPORTING REAL DEFECTS TO NOBODY. `cargo test`
@@ -926,7 +928,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
       - uses: dtolnay/rust-toolchain@stable
         if: steps.scope.outputs.rust_gate == 'true'
         with:
@@ -958,7 +959,6 @@ jobs:
         with:
           base-sha: ${{ github.event.pull_request.base.sha }}
           head-sha: ${{ github.event.pull_request.head.sha }}
-          before-sha: ${{ github.event.before }}
 
   # The control mod is ~7k lines of Lua that no gate has ever compiled. It runs
   # inside Civ 6, so a syntax error does not fail a build — it fails a GAME, on
