@@ -3148,7 +3148,7 @@ only, not embarked land units. The anchor's units cross the same borders and
 seas.
 
 The engine before this change measures **16,419 decisions /
-`0x7860_c7e2_f285_f929`**. The corrected engine measures **@@N decisions /
-`@@F`**. The legacy planning configuration and the five anchor
+`0x7860_c7e2_f285_f929`**. The corrected engine measures **16,256 decisions /
+`0x5b70_7f47_9293_42d4`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
