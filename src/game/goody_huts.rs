@@ -227,8 +227,10 @@ impl Game {
                 }
                 unit if unit.starts_with("unit:") => {
                     let kind = &unit["unit:".len()..];
+                    // The unit that found the village stands on it, so one of
+                    // its own layer arrives beside it.
                     for _ in 0..*amount as usize {
-                        self.spawn_unit(kind, owner, pos);
+                        self.place_new_unit(kind, owner, pos);
                     }
                 }
                 _ => {}
@@ -320,3 +322,6 @@ impl Game {
         self.meteor_strikes += 1;
     }
 }
+
+#[cfg(test)]
+mod free_unit_tests;

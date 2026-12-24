@@ -347,6 +347,11 @@ impl Game {
             .cloned()
             .collect();
         self.recall_trade_routes(recalled);
+        // The Alhambra, the Big Ben, the Potala Palace and the Forbidden City
+        // each hold a policy slot, and the card in it goes with the city.
+        if !self.cities[&cid].wonders.is_empty() {
+            self.trim_policies_to_slots(old);
+        }
         if !conquest {
             self.players[new_owner].alive = true;
             self.check_elimination(old);
@@ -693,3 +698,6 @@ impl Game {
         Ok(())
     }
 }
+
+#[cfg(test)]
+mod lost_slot_tests;
