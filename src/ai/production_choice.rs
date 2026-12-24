@@ -1596,17 +1596,7 @@ impl BasicAi {
                 }
             }
         }
-        let mut buildable: Vec<(i64, Name)> = g
-            .rules
-            .buildings
-            .iter()
-            .filter(|(b, s)| {
-                !s.wonder
-                    && !self.fossil_power_excluded(&Item::Building { building: **b })
-                    && g.can_produce(pid, cid, &Item::Building { building: **b })
-            })
-            .map(|(b, s)| (s.cost as i64, *b))
-            .collect();
+        let mut buildable = self.fallback_buildings(g, pid, cid);
         if !buildable.is_empty() {
             // ⚠⚠ A COST TIE WAS BEING BROKEN ALPHABETICALLY, AND IT DECIDED WHICH
             // MUSEUM EVERY EMPIRE BUILDS. `sort()` on `(cost, Name)` falls through to
@@ -1770,6 +1760,59 @@ impl BasicAi {
     /// project that adds loyalty has nothing to add.
     pub(super) fn loyalty_is_safe(g: &Game, city: &crate::game::City) -> bool {
         100.0 - city.loyalty < 5.0 && g.city_loyalty_per_turn(city) >= -f64::EPSILON
+    }
+
+    /// Every ordinary building `cid` can start, each with the price the
+    /// cheapest-first fallback ranks it by.
+    fn fallback_buildings(&self, g: &Game, pid: usize, cid: u32) -> Vec<(i64, Name)> {
+        g.rules
+            .buildings
+            .iter()
+            .filter(|(b, s)| {
+                !s.wonder
+                    && !self.fossil_power_excluded(&Item::Building { building: **b })
+                    && g.can_produce(pid, cid, &Item::Building { building: **b })
+                    && !Self::flood_barrier_saves_nothing(g, cid, s)
+            })
+            .map(|(b, s)| {
+                // The table's 80 is a Flood Barrier's price for one tile at the
+                // lowest sea: it stood ahead of a Library while costing 1,120.
+                let cost = if Self::holds_back_the_sea(s) {
+                    g.item_cost_for_city(pid, cid, &Item::Building { building: *b })
+                } else {
+                    s.cost
+                };
+                (cost as i64, *b)
+            })
+            .collect()
+    }
+
+    fn holds_back_the_sea(spec: &crate::rules::BuildingSpec) -> bool {
+        spec.effects
+            .get("protect_coastal_lowlands")
+            .copied()
+            .unwrap_or(0.0)
+            > 0.0
+    }
+
+    /// A Flood Barrier with no District and no Wonder left to save.
+    ///
+    /// The sea takes neither the City Center nor a tile twice, and the barrier
+    /// is charged for both, once to build and again every turn. All nine that
+    /// CIVVIS seats finished in 64 live games guarded nothing: six stood in
+    /// cities whose only dry lowland was the City Center (5,760 production and
+    /// 8 Gold a turn for each tile), three guarded bare land.
+    fn flood_barrier_saves_nothing(g: &Game, cid: u32, spec: &crate::rules::BuildingSpec) -> bool {
+        let city = &g.cities[&cid];
+        Self::holds_back_the_sea(spec)
+            && !city.owned_tiles.iter().any(|pos| {
+                *pos != city.pos
+                    && g.map.get(*pos).is_some_and(|tile| {
+                        tile.coastal_lowland > 0
+                            && !tile.submerged
+                            && (tile.district.is_some() || tile.wonder.is_some())
+                    })
+            })
     }
 
     fn culture_museum_digger(&self, g: &Game, pid: usize, cid: u32) -> Option<Item> {
@@ -2746,3 +2789,6 @@ mod campus_yields_to_diplomacy_tests;
 
 #[cfg(test)]
 mod loyal_city_project_tests;
+
+#[cfg(test)]
+mod flood_barrier_tests;
