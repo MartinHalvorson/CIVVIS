@@ -954,6 +954,11 @@ pub(super) fn apply_territory(
             }
         }
     }
+    // The host does not say which tiles were bought, so every tile past the
+    // founding seven is priced as one the city's Culture took.
+    for city in game.cities.values_mut() {
+        city.border_tiles_grown = city.owned_tiles.len().saturating_sub(7) as u32;
+    }
     let still_open = wonders_still_open(&state.cities, &game.rules);
     apply_foreign_infrastructure(game, snapshot, &still_open);
 }

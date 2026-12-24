@@ -543,6 +543,8 @@ mod boosts;
 /// Borders: border growth, its culture cost, and culture bombs. See
 /// `game/borders.rs`.
 mod borders;
+/// What a city's next tile costs in Culture. See `game/border_price.rs`.
+mod border_price;
 /// City capture: capturing, transferring, keeping, razing and liberating a
 /// city, and the grievances each fate incurs. See `game/city_capture.rs`.
 mod city_capture;
@@ -7558,6 +7560,11 @@ pub struct City {
     #[serde(default)]
     pub strategic_resource_commitments: BTreeMap<String, f64>,
     pub border_culture: f64,
+    /// Tiles this city's own Culture has taken, which set the price of the
+    /// next one. Tiles bought, bombed or founded with do not count. See
+    /// `game/border_price.rs`.
+    #[serde(default)]
+    pub border_tiles_grown: u32,
     pub hp: i32,
     pub buildings: Vec<Name>,
     /// Economic Great Works housed in Stock Exchange/Seaport Product slots.

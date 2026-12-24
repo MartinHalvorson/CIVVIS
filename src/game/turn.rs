@@ -1054,7 +1054,6 @@ impl Game {
                 })
                 || !self.congress_effect_active("border_control_treaty", "B", &pid.to_string()))
         {
-            let owned = self.cities[&cid].owned_tiles.len() as i32;
             let player = &self.players[pid];
             let pantheon_border = if player.pantheon.is_some() {
                 self.pantheon_effect(pid, crate::name!("border_growth_pct"))
@@ -1067,12 +1066,10 @@ impl Game {
                 0.0
             };
             let border_mult = 1.0 + (pantheon_border + gov_border) / 100.0;
+            // Borders grow on the city's Culture (`game/border_price.rs`).
+            let need_b = self.border_tile_price(self.cities[&cid].border_tiles_grown);
             let city = self.cities.get_mut(&cid).unwrap();
-            // Borders grow on the city's Culture, and the next plot costs the
-            // shipped curve: 10 + 6 * plots^1.3.
             city.border_culture += ys.culture * border_mult;
-            let plots = (owned - 7).max(0) as f64;
-            let need_b = (10.0 + 6.0 * plots.powf(1.3)).trunc();
             if city.border_culture >= need_b {
                 city.border_culture -= need_b;
                 self.expand_borders(cid);

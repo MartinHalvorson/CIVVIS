@@ -77,7 +77,9 @@ impl Game {
         let n = scored[self.rng.below(scored.len())].0;
         {
             self.map.tiles.get_mut(&n).unwrap().owner_city = Some(cid);
-            self.cities.get_mut(&cid).unwrap().owned_tiles.push(n);
+            let city = self.cities.get_mut(&cid).unwrap();
+            city.owned_tiles.push(n);
+            city.border_tiles_grown += 1;
         }
     }
 

@@ -8113,6 +8113,7 @@ fn public_city(c: &RememberedCity) -> City {
         production_progress: Default::default(),
         strategic_resource_commitments: Default::default(),
         border_culture: 0.0,
+        border_tiles_grown: 0,
         hp: c.hp,
         buildings: Vec::new(),
         products: Vec::new(),
