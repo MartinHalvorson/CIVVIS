@@ -121,6 +121,7 @@ impl AdvancedAi {
         }
         let floor = self.early_settler_floor(g, plan);
         if floor == 0
+            || self.post_peace_holds_extra_settlers(g, pid)
             || !matches!(
                 g.cities[&cid].queue.first(),
                 Some(Item::Unit { unit }) if *unit == "settler"
@@ -249,7 +250,7 @@ impl AdvancedAi {
     /// with the gene off.
     pub(super) fn claim_early_settler_floor(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
         let floor = self.early_settler_floor(g, plan);
-        if floor == 0 {
+        if floor == 0 || self.post_peace_holds_extra_settlers(g, pid) {
             return;
         }
         let city_ids = g.player_city_ids(pid);
