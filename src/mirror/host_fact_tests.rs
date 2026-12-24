@@ -1773,14 +1773,16 @@ fn a_healthy_encampment_cannot_be_repaired_forever() {
         rebuilt.game.cities[&cid].encampment_hp, 100,
         "an undamaged Encampment is at full health, not the 0 the default left"
     );
-    let repair = crate::game::Item::Project {
-        project: crate::name::Name::new("repair_encampment"),
-    };
-    assert!(
-        !rebuilt.game.can_produce(0, cid, &repair),
-        "a healthy Encampment must not offer a repair — this is the order that \
-             was discarded every turn while the city built nothing"
-    );
+    for project in ["repair_encampment", "repair_outer_defenses"] {
+        let repair = crate::game::Item::Project {
+            project: crate::name::Name::new(project),
+        };
+        assert!(
+            !rebuilt.game.can_produce(0, cid, &repair),
+            "a healthy Encampment must not offer {project} — this is the order \
+             that was discarded every turn while the city built nothing"
+        );
+    }
 }
 
 /// The other half: a genuinely damaged Encampment must still be repairable,
