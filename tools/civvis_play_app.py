@@ -353,6 +353,16 @@ def seat_choices(lanes: dict[str, str], handles: dict[str, str],
     return out + [(FIRAXIS, "Firaxis, at the game's level")]
 
 
+def seat_text(label: str, setup: str) -> str:
+    """A seat's choice as the window writes it. A CIVVIS agent in a Hot Seat
+    row gets no AI bonuses, so it is Lv 4 (Prince); in a Single Player game it
+    plays a computer rival, which keeps the bonuses of the difficulty chosen
+    in Civ VI, and this window does not know that one."""
+    if setup == SINGLE_SETUP and label.startswith(CIVVIS_LEVEL):
+        return label.replace(CIVVIS_LEVEL, "CIVVIS", 1) + ", at the game's level"
+    return label
+
+
 def top_civvis_agents(count: int = 3, ratings: dict[str, float] | None = None) -> list[str]:
     """Top `count` CIVVIS roster agents by published Elo (highest first)."""
     if ratings is None:
@@ -3250,7 +3260,7 @@ class App:
         active = self.options.active_seats()
         size_word = dict(MAP_SIZES).get(self.options.map_size, "").split(" (", 1)[0]
         for idx, (label, seat) in enumerate(zip(self.seat_labels, self.options.seats)):
-            text = names.get(seat, seat)
+            text = seat_text(names.get(seat, seat), self.options.setup)
             unused = self.options.setup == SETUPS[0][0] and idx >= active
             if unused and size_word:
                 text = f"{text}  (not used on {size_word} map)"
