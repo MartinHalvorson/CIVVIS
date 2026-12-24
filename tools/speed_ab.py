@@ -840,6 +840,15 @@ def acknowledged(text: str | None) -> str | None:
     return reason or None
 
 
+def write_passed(path: Path, result: dict, budget: float) -> None:
+    """The reading of a run within its budget, for `speed.yml` to keep."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps({
+        "median_pct": round(result["median_pct"], 2), "budget_pct": budget,
+        "commit": head_commit(), "run": os.environ.get("GITHUB_RUN_ID", ""),
+    }) + "\n", encoding="utf-8")
+
+
 def head_commit() -> str:
     done = subprocess.run(["git", "-C", str(REPO), "rev-parse", "--short", "HEAD"],
                           capture_output=True, text=True, check=False)
@@ -869,6 +878,9 @@ def build_parser() -> argparse.ArgumentParser:
                              "result. A hosted runner is looser than a quiet "
                              f"desktop; the default {NOISE_FLOOR_PCT}%% is the "
                              "quiet-desktop figure.")
+    parser.add_argument("--passed", type=Path, default=None, metavar="FILE",
+                        help="write the reading here when the run is within its budget, and only then: "
+                             "not when the cost was acknowledged or the second block cleared it")
     parser.add_argument("--acknowledge-env", default=None, metavar="VAR",
                         help="environment variable holding the pull request "
                              "body. A line reading `paired-cost: allow "
@@ -1035,6 +1047,8 @@ def main(argv: list[str] | None = None) -> int:
 
     if not over_budget(result, args.budget):
         print(f"  within the {args.budget:+.2f}% budget, per completed turn")
+        if args.passed:
+            write_passed(args.passed, result, args.budget)
         return 0
 
     print(f"  OVER BUDGET — the median pair is {result['median_pct']:+.2f}% per "

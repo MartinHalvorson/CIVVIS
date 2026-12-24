@@ -18,14 +18,14 @@ For local multiplayer, choose Multiplayer → Hot Seat and leave at least one pl
 
 No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
-[h2]What changed in version 7[/h2]
+[h2]What changed in version 8[/h2]
 [list]
-[*]Rivals adjust early construction to game speed. You might race one opponent to a Great Prophet while another builds Campuses.
-[*]After Rocketry, a rival can switch to the space race. Other cities can run projects to earn Great Scientists and Engineers. Rivals can also protect low-lying Spaceports from floods and consider repairing a pillaged one.
-[*]Rivals can pursue a government that speeds up city projects.
-[*]One point from a diplomatic win, a Mixed opponent can prioritize Seasteads or Global Warming Mitigation when Civ VI offers it. It still pays the normal science or culture cost.
+[*]A rival running low on gold can put citizens to work earning more. During a free policy change, it can also cut unit upkeep with Conscription or Levée en Masse.
+[*]Growing cities can favor production when construction is slow. Rivals can switch to a new government without anarchy and weigh science or culture from city-states when choosing policies.
+[*]Rivals that founded a religion can prioritize a Temple to unlock Apostles.
+[*]In Gathering Storm, rivals can vote to take diplomatic victory points away. This voting change applies only when all computer opponents use CIVVIS.
 [/list]
-Existing saves keep their opening choices. Rivals can use the new decisions when you resume. Start a new game to pick a different AI lineup.
+Existing games keep their opening strategies. Start a new game to change the AI lineup.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.
