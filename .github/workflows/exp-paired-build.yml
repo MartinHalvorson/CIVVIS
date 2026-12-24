@@ -1,0 +1,84 @@
+name: exp-paired-build
+
+# Experiment (not for merge). `paired-cost` builds the simulator twice to
+# compare one with the other. The `ci` profile's thin-local LTO makes the games
+# a fifth faster and the builds slower; both arms have the same settings
+# whatever they are. Which settings answer soonest, and do they give the same
+# answer? One runner, every arm on it, one after the other.
+on:
+  pull_request:
+    paths: [.github/workflows/exp-paired-build.yml]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: exp-paired-build-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      CARGO_INCREMENTAL: 0
+      RUSTFLAGS: --cap-lints allow
+      # A day's engine merges apart, so the pair has a difference to find.
+      OLD: 89bbc5600f555877f2eee36e04a039703598c556
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
+            !/docs/gene_screens/
+            /docs/eval/2026-11-05-same-turn-wall-handoff.native.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Two trees, and the program of each cut to what is played
+        run: |
+          git fetch --no-tags --depth=1 origin "$OLD"
+          for arm in new old; do
+            at=HEAD; [ "$arm" = old ] && at="$OLD"
+            git worktree add --detach "/tmp/$arm" "$at"
+            python3 tools/speed_program.py "/tmp/$arm"
+          done
+          (cd /tmp/new && cargo fetch --locked); (cd /tmp/old && cargo fetch --locked)
+          lscpu | grep 'Model name'
+      - name: Build each arm from nothing
+        run: |
+          build() { # name, settings...
+            name="$1"; shift
+            for arm in new old; do
+              rm -rf /tmp/target
+              s=$(date +%s)
+              (cd "/tmp/$arm" && env CARGO_TARGET_DIR=/tmp/target "$@" cargo build --profile ci --bin civvis --locked 2>&1 | tail -1)
+              e=$(date +%s)
+              cp /tmp/target/ci/civvis "/tmp/civvis-$name-$arm"
+              echo "BUILD $name $arm $((e - s)) s, $(stat -c %s /tmp/civvis-$name-$arm) bytes" | tee -a /tmp/said
+            done
+          }
+          build now X=1
+          build lto-off CARGO_PROFILE_CI_LTO=off
+          build no-asserts CARGO_PROFILE_CI_LTO=off CARGO_PROFILE_CI_DEBUG_ASSERTIONS=false
+          build now-again X=1
+      - name: What each reads of the same difference, and of none
+        if: always()
+        run: |
+          read_pair() { # name, baseline, candidate
+            s=$(date +%s)
+            python3 tools/speed_ab.py --baseline "$2" --candidate "$3" \
+              --seeds 900001 --games 5 --interleaves 1 \
+              --players 6 --width 74 --height 46 --city-states 9 \
+              --turns 120 --speed online --map continents --shape flat \
+              --noise-floor 1.0 > "/tmp/read-$1" 2>&1 || true
+            echo "===== $1: $(( $(date +%s) - s )) s" | tee -a /tmp/said
+            cat "/tmp/read-$1" | tee -a /tmp/said
+          }
+          for name in now lto-off no-asserts; do
+            read_pair "$name-difference" "/tmp/civvis-$name-old" "/tmp/civvis-$name-new"
+          done
+          for name in now lto-off no-asserts; do
+            read_pair "$name-none" "/tmp/civvis-$name-new" "/tmp/civvis-$name-new"
+          done
+          echo; grep -E '^(BUILD|=====)' /tmp/said
