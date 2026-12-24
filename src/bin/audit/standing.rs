@@ -182,7 +182,7 @@ fn audit_citizens(g: &Game, before: &Before, reported: &mut Reported, found: &mu
 fn may_stand(g: &Game, improvement: Name, tile: &Tile) -> bool {
     let spec = &g.rules.improvements[improvement];
     let on_resource = tile.resource.is_some_and(|resource| {
-        spec.resources.iter().any(|other| *other == resource)
+        spec.resources.contains(&resource)
             || g.rules
                 .resources
                 .get(resource.as_str())
