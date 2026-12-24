@@ -158,12 +158,39 @@ fn targets_are_seeded_per_seat_without_consuming_genome_randomness() {
         for seat in 0..6 {
             let target = target_for(seed, seat, &targets);
             assert_eq!(target, target_for(seed, seat, &targets));
-            seen.insert(target.map_or("civvis", |t| t.as_str()));
+            seen.insert(target.as_str());
         }
     }
     assert_eq!(seen.len(), targets.len());
     assert!(parse_targets("").is_err());
     assert!(parse_targets("science,typo").is_err());
+}
+
+/// Every plan of the standard mix is read back by the name it is written by,
+/// and ProdMaxxer's is one of them, dealt as often as each lane.
+#[test]
+fn the_standard_mix_deals_prodmaxxers_plan_like_a_lane() {
+    let plans = parse_targets(TRAINING_TARGETS).unwrap();
+    for plan in &plans {
+        assert_eq!(plan.as_str().parse(), Ok(*plan));
+    }
+    let seats = 8_000;
+    let dealt = |plan| {
+        (0..seats)
+            .filter(|seat| target_for(*seat as u64 / 6, seat % 6, &plans) == plan)
+            .count()
+    };
+    let even = seats / plans.len();
+    for plan in [
+        SeatPlan::Production,
+        SeatPlan::Lane(crate::ai::VictoryTarget::Science),
+    ] {
+        assert!(dealt(plan).abs_diff(even) < even / 5, "{}", plan.as_str());
+    }
+
+    let mut ai = AdvancedAi::new();
+    SeatPlan::Production.give(&mut ai);
+    assert_eq!(ai.victory_target(), None, "it names no victory yet");
 }
 
 #[test]
