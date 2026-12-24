@@ -476,6 +476,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/trade_routes/nihithaw.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: Mongolia's, Kongo's and France's notes say what Trading
+    // Posts, Mvemba and Eleanor do; the rules are in `game/leader_reach.rs`.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
@@ -484,7 +486,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/districts/leader_adjacency.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:5e80f012ddedfa17"
+        "fnv1a64:3d60601842b43936"
     );
 }
 

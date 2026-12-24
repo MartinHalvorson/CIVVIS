@@ -800,6 +800,7 @@ impl Game {
                         .is_some_and(|city| city.owner == target)
             }) as u8 as f64
             + self.are_allied(source, target) as u8 as f64
+            + self.trading_post_visibility(source, target)
             + self
                 .spies
                 .values()

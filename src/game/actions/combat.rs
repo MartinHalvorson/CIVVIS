@@ -427,6 +427,7 @@ impl Game {
                 unit.hp = (unit.hp + heal).min(100);
             }
         }
+        self.shake_city_with_a_kill(attacker.owner, defeated.pos);
         let pressure = self.promotion_effect(attacker, crate::name!("religious_pressure_on_kill"));
         if pressure > 0.0 {
             if let Some(religion) = attacker.religion.as_ref() {

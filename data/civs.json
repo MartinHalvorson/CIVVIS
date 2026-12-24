@@ -358,7 +358,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled. Religious Convert (Mvemba): an Apostle of the city's religion with each Mbanza and Theater Square",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -409,7 +409,7 @@
     "leader": "Catherine de Medici",
     "ability": "grand_tour",
     "agenda": "black_queen",
-    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders",
+    "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders. Court of Love (Eleanor): each Great Work of hers takes 1 Loyalty a turn from foreign cities within 9 tiles, and a city that falls to her is never a Free City",
     "contextual_modifiers": [
       "unique_leader_add_spy_capacity"
     ],
@@ -1153,7 +1153,7 @@
     "ability": "yam_riders",
     "unique_unit": "keshig",
     "agenda": "horde",
-    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus.",
+    "note": "Combat models Ortoo's additional +3 per positive diplomatic visibility level and Genghis Khan's +3 for light/heavy cavalry and Keshigs; a host alternate leader does not inherit Genghis's bonus. Ortoo also leaves a Trading Post as a route starts, and a post is a level of visibility. Kublai Khan: a Eureka and an Inspiration for the first post in each civilization.",
     "traits": [
       "aggressive_military"
     ],

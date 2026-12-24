@@ -606,6 +606,7 @@ impl Game {
             ends,
         });
         self.remove_unit(uid); // the trader services the route until it ends
+        self.plant_ortoo_post(pid, dest);
         Ok(())
     }
 
@@ -1167,7 +1168,13 @@ impl Game {
     }
 
     pub(super) fn note_completed_trade_route_moments(&mut self, pid: usize, route: &TradeRoute) {
-        let Some(destination_owner) = self.cities.get(&route.dest).map(|city| city.owner) else {
+        self.establish_trading_post(pid, route.dest);
+    }
+
+    /// A Trading Post of `pid`'s in `dest`, with the moments the first in a
+    /// civilization earns.
+    pub(super) fn establish_trading_post(&mut self, pid: usize, dest: u32) {
+        let Some(destination_owner) = self.cities.get(&dest).map(|city| city.owner) else {
             return;
         };
         if destination_owner == pid
@@ -1178,7 +1185,7 @@ impl Game {
         }
         self.players[pid]
             .counters
-            .entry(format!("trading_post_city:{}", route.dest))
+            .entry(format!("trading_post_city:{dest}"))
             .or_insert(1);
         let post_key = format!("trading_post_in:{destination_owner}");
         let added = match self.players[pid].counters.entry(post_key) {
@@ -1190,6 +1197,7 @@ impl Game {
         };
         if added {
             self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+            self.boost_from_first_post(pid);
         }
         let every_other_major = self
             .players

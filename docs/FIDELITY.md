@@ -5343,6 +5343,40 @@ emissions that are no living civilization's, which is most of the rest.
 With all three, the forecast of our whole Favor income is exact on 88.2% of
 7,566 turns, from 84.5%, and misses by 1.57 on average, from 1.72.
 
+## Mongolian posts, Eleanor's court and Lautaro's kills (2026-12-24)
+
+`game/leader_reach.rs`. A simulated game seats Mongolia, Kongo, Persia and the
+Mapuche with these rules; Kublai and Eleanor only play where a game names them.
+
+**In the logged live games:**
+
+- **Mongolia** (`civvis-t12-20261222T165539Z`, Kublai Khan). The turn his first
+  route to Arabia started (t99), his visibility of Arabia went from 0 to 2: one
+  level for the route, one for the post. It was 1 when the route ended. The
+  first route to the Zulu (t151) took it from 1 to 3. Each of those two turns
+  also brought exactly one Eureka and one Inspiration. A route to a city-state
+  brought neither.
+- **Eleanor** (`civvis-t12-20261222T121758Z`). Obuda left Hungary for her on
+  t212 at 100 Loyalty, undamaged and in the middle of a war, with no Free City
+  between. She scored `MOMENT_CITY_TRANSFERRED_DISLOYAL_FREE_CITY` for it all
+  the same.
+- **Lautaro**, as our rival in the same game. On t191 he killed our Infantry a
+  tile from La Rochelle, in our Golden Age. The city went from 100 to 82: 40
+  off for the kill, 22 back that turn.
+
+**From the rows and the text alone:** the Loyalty that Eleanor's Great Works take
+(she had none in that game), Mvemba's Apostles, and Cyrus's 5 Loyalty for a
+garrison in an occupied city.
+
+**Our readings where the text is short:** Eleanor takes a city if her Citizens
+press on it harder than any other civilization's, her Great Works not counted.
+A city-state still becomes a Free City first. A kill by a city's or an
+Encampment's strike does not shake the city it fell in.
+
+**Not modelled:** Mvemba's use of the beliefs of his cities' religion, the
+experience a Mapuche Governor gives new units, and Cyrus's Movement after a
+Surprise War.
+
 ## Caesar, the Varangian Harald and Victoria (2026-12-24)
 
 `game/leader_spoils.rs`. A simulated game plays Norway as the other Harald and
