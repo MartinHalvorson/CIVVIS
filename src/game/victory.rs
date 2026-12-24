@@ -84,25 +84,30 @@ impl Game {
         ]
     }
 
-    /// What the districts of `city` score. One that takes a population slot
-    /// scores 2. A unique one scores 2 more if the district it replaces takes
-    /// a slot. So an Aqueduct, a Dam, a Canal, a Spaceport, a Neighborhood and
-    /// a Bath score nothing and a Thành 2 (docs/FIDELITY.md, "What a district
+    /// What one `district` scores. One that takes a population slot scores 2.
+    /// A unique one scores 2 more if the district it replaces takes a slot. So
+    /// an Aqueduct, a Dam, a Canal, a Spaceport, a Neighborhood and a Bath
+    /// score nothing and a Thành 2 (docs/FIDELITY.md, "What a district
     /// scores").
+    pub(crate) fn district_score(&self, district: Name) -> i64 {
+        let slot = |name: Name| match self.rules.districts.get(name) {
+            Some(spec) if spec.specialty => 2,
+            _ => 0,
+        };
+        let replaced = self
+            .rules
+            .districts
+            .get(district)
+            .filter(|spec| spec.unique_to.is_some())
+            .and_then(|spec| spec.replaces);
+        slot(district) + replaced.map_or(0, slot)
+    }
+
+    /// What the districts of `city` score.
     pub(crate) fn city_district_score(&self, city: &City) -> i64 {
-        let slot = |spec: &crate::rules::DistrictSpec| if spec.specialty { 2 } else { 0 };
         city.districts
             .keys()
-            .filter_map(|name| self.rules.districts.get(name))
-            .map(|spec| {
-                let own = match spec.replaces {
-                    Some(base) if spec.unique_to.is_some() => {
-                        self.rules.districts.get(base).map_or(0, slot)
-                    }
-                    _ => 0,
-                };
-                slot(spec) + own
-            })
+            .map(|district| self.district_score(*district))
             .sum()
     }
 
