@@ -84,11 +84,13 @@ class RivalsBuild(unittest.TestCase):
         self.assertRegex(gameplay, r"local war = warOrder\(player:GetID\(\), target\)\n"
                                    r"    if war then diplo:DeclareWarOn\(target, war, true\) end")
         self.assertIn("diplo.IsDiplomaticActionValid", (self.content / "CivvisReport.lua").read_text(encoding="utf-8"))
-        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs, choice and choice\.lastPoint\)\n"
+        self.assertRegex(gameplay, r"local order = researchOrder\(player:GetID\(\), techs, choice, mode\)\n"
                                    r"    if order then techs:SetResearchingTech\(order\) end")
         chosen = re.search(r"local function researchOrder\(.*?\nend\n", gameplay, re.S).group()
         self.assertIn("and techs:CanResearch(index) and", chosen)
         self.assertIn("if techs:CanResearch(point.Index) then return point.Index end", chosen)
+        self.assertIn("choice and choice.lastPoint and GameInfo.Technologies.TECH_SEASTEADS", chosen)
+        self.assertIn("not techs:HasTech(writing.Index) and techs:CanResearch(writing.Index)", chosen)
         self.assertRegex(gameplay, r"local order = civicOrder\(player:GetID\(\), culture, .*\)\n"
                                    r"    if order then culture:SetProgressingCivic\(order\) end")
         chosen_civic = re.search(r"local function civicOrder\(.*?\nend\n", gameplay, re.S).group()
