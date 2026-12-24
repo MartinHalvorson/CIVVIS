@@ -32628,10 +32628,6 @@ local function applyOrders(player, pid, turn, rows)
 				CivvisQueue.firstOrder(subject);
 				CivvisQueue.pending[subject].paced_first = true;
 				firstRun[subject] = { activates = row.verb == "ACTIVATE_GREAT_PERSON" };
-				if foundRetry[subject] ~= nil and tostring(row.verb or "") == "MOVE_TO" then
-					CivvisQueue.push(subject, foundRetry[subject], nil);
-					foundRetry[subject] = nil;
-				end
 			else
 				local dispatchIndex = index;
 				local bypass;
@@ -32672,12 +32668,23 @@ local function applyOrders(player, pid, turn, rows)
 						} or nil;
 						CivvisQueue.watch(subject, firstRun[subject].expect, origin, row.verb);
 					end
-					if queueOn and ok and foundRetry[subject] ~= nil
-							and tostring(row.verb or "") == "MOVE_TO" then
-						CivvisQueue.push(subject, foundRetry[subject], firstRun[subject].expect);
-						foundRetry[subject] = nil;
-					end
 				end
+			end
+		end
+	end
+	-- The refused founds go behind their settlers' walks, however the walk was
+	-- sent: at once, or itself queued behind an EXIT_FORMATION, a tile that has
+	-- to empty or a war request. Only a walk sent at once used to take its found
+	-- along; the others lost it without a word, and the city came a turn or more
+	-- late (`order_failed` FOUND_CITY `no_city` with no refusal beside it).
+	if queueOn then
+		for _, row in ipairs(rows) do
+			local subject = tonumber(row.subject);
+			local found = tostring(row.kind or "") == "unit" and tostring(row.verb or "") == "MOVE_TO"
+				and subject ~= nil and foundRetry[subject] or nil;
+			if found ~= nil and firstRun[subject] and not firstRefused[subject] then
+				CivvisQueue.push(subject, found, firstRun[subject].expect);
+				foundRetry[subject] = nil;
 			end
 		end
 	end

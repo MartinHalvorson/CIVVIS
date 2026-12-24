@@ -91,6 +91,8 @@ mod closed_ground;
 mod culture_ski_resorts;
 #[path = "civvis_orders/diagnostics.rs"]
 mod diagnostics;
+#[path = "civvis_orders/escorts_part_ways.rs"]
+mod escorts_part_ways;
 #[path = "civvis_orders/formation_cancellation.rs"]
 mod formation_cancellation;
 #[path = "civvis_orders/formation_refusals.rs"]
@@ -7045,6 +7047,10 @@ fn decide(
     let cancelled_escorts = formation_cancellation::cancel(&mut orders, state);
     if cancelled_escorts > 0 {
         note_bits.push(format!("cancelled_escort_pairs={cancelled_escorts}"));
+    }
+    let parted_escorts = escorts_part_ways::part(&mut orders, state);
+    if parted_escorts > 0 {
+        note_bits.push(format!("parted_escorts={parted_escorts}"));
     }
     if sequenced {
         // How many actions still ride the mod's per-unit queue this frame.

@@ -20,8 +20,8 @@ whether any of it is its own:
         raise unittest.SkipTest("this pull request changes none of it")
 
 The gate writes the changed paths, one to a line, to a file and names the
-file in `CIVVIS_CHANGED_PATHS` (`published-build` in
-`.github/workflows/tests.yml`, on pull requests only).
+file in `CIVVIS_CHANGED_PATHS` (`.github/actions/site-checks`, on pull
+requests only).
 
 `untouched` answers True only when it KNOWS. With no such variable, as on a
 developer's machine, on a push to `main` and on a scheduled run, or with a
