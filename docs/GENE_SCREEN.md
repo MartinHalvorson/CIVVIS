@@ -682,7 +682,7 @@ muster-at-command-…  30120/29880 31.0%  22.3% +8.9pp z+2.53   +8.4pp z+2.40   
 ⭐ **Every win and score column allows for the deal (2026-12-24).** Before the
 first turn a seat has been assigned a victory to play for, some victories are
 closed, some of its rivals are assigned the same one, and it has been dealt a
-civilization. The genes are drawn separately, so none of that says anything
+civilization and a place to start. The genes are drawn separately, so none of that says anything
 about a gene, but it does predict who wins, and left in it is noise in every
 gene's column. The table takes it out: a seat's prediction is fitted on the
 other half of the games and centred inside its own game, and the columns read
@@ -694,6 +694,16 @@ squared error fell by 6%, which is what 6.4% more games would have bought. The
 table's header prints the share it took out and the artifact keeps it in
 `deal_explains`. A file with fewer than 1,000 games, or one written before
 seats recorded their assigned victory, is read as it was played.
+
+The place to start is seven numbers read off the map before the first turn
+(`starting_land` on every row, `src/bin/gene_screen/starting_land.rs`): good
+tiles, luxuries and city-states in reach, Production, woods and other yields
+close by, and the land no rival starts nearer to. On the 10,000 games of batch
+`20261224T150535Z-b9f9` they raise what the deal predicts from 6.1% to 9.0% of
+who won and from 6.6% to 15.0% of the score share, so each gene's squared error
+is 9% and 15% under the figure as played. Fitting 63 numbers instead of seven
+gains another 0.2 points of the wins. Files written before rows had the land
+are read without it.
 
 "Newest" is input order, deliberately: appended runs can use any disjoint seed
 range, while input order is what "latest" means. A pooled flag remains a

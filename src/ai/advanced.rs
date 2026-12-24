@@ -2315,6 +2315,9 @@ pub struct AdvancedAi {
     /// Host work denials per Builder and exact plot, replaced per Native frame.
     /// A legacy operation with no plot applies to all sites for that Builder.
     refused_builder_operations: BTreeMap<u32, BTreeMap<Option<Pos>, BTreeSet<Name>>>,
+    /// Native capture-risk holds, replaced on each frame. A walk that was
+    /// refused from one origin can be legal from a different position.
+    held_builder_steps: BTreeMap<u32, (Pos, BTreeSet<Pos>)>,
     /// The decisions above, tracked to completion. See `advanced/commitments.rs`.
     commitments: commitments::CommitmentLedger,
     /// `(last observed turn, consecutive idle-turn count)` for cities whose
@@ -3867,7 +3870,7 @@ pub struct AdvancedAi {
     /// the founders. Natively a seat without a religion has almost no legal
     /// Faith sink: no religious units (the city's majority must be a
     /// religion it can buy for), Builders and Settlers need Monumentality,
-    /// soldiers need Theocracy or a Grand Master's Chapel, and Great Person
+    /// soldiers need a Grand Master's Chapel, and Great Person
     /// patronage (`advanced_great_people`) buys only a person already 85%
     /// earned (60% on its own lane). The Faith expires with the game.
     ///
@@ -4812,6 +4815,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
+    duel_guards_its_faith: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -5819,6 +5824,10 @@ pub struct AdvancedAi {
     /// one assigned it. Read by `production-first`.
     chose_its_lane: bool,
     // ---- append: e-f ------------------------------------------------
+    /// `friend-gift-grants-borders`: the live bridge's gift to a cold rival
+    /// grants our Open Borders too. See
+    /// `bin/civvis_orders/friend_price.rs`. Off by default.
+    friend_gift_grants_borders: bool,
     /// The Neutral seat the live bridge means to send Gold to this frame; its
     /// friendship ask waits for the gift. See `expect_friend_gift`.
     friend_gift_expected: std::cell::Cell<Option<usize>>,
@@ -9549,6 +9558,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -9827,6 +9837,8 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+/// In a duel the computer defends its cities against conversion.
+mod duel_guards_its_faith;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -11567,6 +11579,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            duel_guards_its_faith: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -15257,7 +15270,11 @@ impl AdvancedAi {
             // The local named roster is only a fallback model. When the
             // Firaxis mirror names its current screen, patronage can target
             // exactly those classes and must leave every other class alone.
-            if !g.great_person_class_offered_now(pid, kind) {
+            // Respect a planned pass before allocating either currency.
+            // Patronage also spends the points needed for the next offer.
+            if !g.great_person_class_offered_now(pid, kind)
+                || self.waited_space_offer(g, pid, kind).is_some()
+            {
                 continue;
             }
             // Paying for a creator should yield a usable work now. Native
@@ -16623,7 +16640,7 @@ impl AdvancedAi {
 
     /// A faith-rich empire countering a military or religious victory threat
     /// should convert that otherwise stranded treasury into defenders once
-    /// Theocracy (or another legal faith-purchase source) makes them available.
+    /// the Grand Master's Chapel makes them available.
     fn military_faith_spending(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) -> bool {
         let bank = g.players[pid].faith;
         let below_modelled_floor = bank < 600.0;
@@ -23760,6 +23777,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_duel(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =

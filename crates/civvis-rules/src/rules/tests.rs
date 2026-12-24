@@ -575,12 +575,16 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
+    // more below Warlord and 3 less from Emperor up.
+    // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
+    // Service opens every kind (`DiplomaticActions`).
     // 2026-12-24: a flood's fertility is rated for each of the three
     // Floodplains, as `RandomEvent_Yields` does, not by their average, and a
     // Dam or the Great Bath halves it (`MitigatedYieldReduction`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:2c6239ea92671019"
+        "fnv1a64:b7a6dee8bef9ed97"
     );
 }
 
