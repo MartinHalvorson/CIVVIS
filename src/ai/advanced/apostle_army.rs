@@ -512,6 +512,10 @@ impl AdvancedAi {
                     && other.religion.as_deref().is_some_and(|r| r != faith)
                     && g.wdist(hunter.pos, other.pos) <= HUNT_RADIUS
                     && !Self::hostile_land(g, pid, other.pos)
+                    // `hunt-skips-prey-in-a-rival-city`: no theological attack
+                    // enters a rival city's centre. `false` with the gene off.
+                    // See `advanced/hunt_skips_prey_in_a_rival_city.rs`.
+                    && !self.hunt_prey_in_a_rival_city(g, pid, other.pos)
                     && (!home_only || Self::home_ground(g, pid, other.pos))
                     && self.battlefront_unit_visible(g, pid, other.id)
                     && self.theology_fight_is_winnable(g, uid, other.pos)

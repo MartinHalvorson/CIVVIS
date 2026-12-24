@@ -8938,6 +8938,11 @@ pub struct AdvancedAi {
     /// lane keeps the racer's competition claim. See
     /// `advanced/diplo_competition_claim.rs`. Opt-in.
     handed_lane_keeps_the_competition: bool,
+    /// `hunt-skips-prey-in-a-rival-city`: the Apostle army's hunt never
+    /// picks a rival religious unit standing in a city centre that is not
+    /// ours, which no theological attack can enter. See
+    /// `advanced/hunt_skips_prey_in_a_rival_city.rs`. Opt-in.
+    hunt_skips_prey_in_a_rival_city: bool,
     // ---- append: l-o ------------------------------------------------
     /// `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     /// leaves the watched capital's defender Gold in the bank. See
@@ -13968,6 +13973,9 @@ mod holy_city_guard;
 /// `hopeless-army-yields-the-queue`: no soldiers for walls nothing breaches.
 /// See `advanced/hopeless_army_yields_the_queue.rs`.
 mod hopeless_army_yields_the_queue;
+/// `hunt-skips-prey-in-a-rival-city`: see
+/// `advanced/hunt_skips_prey_in_a_rival_city.rs`.
+mod hunt_skips_prey_in_a_rival_city;
 /// `hopeless-duel-plays-for-score`: a hopeless duel plays the Score lane.
 /// See `advanced/hopeless_duel_plays_for_score.rs`.
 mod hopeless_duel_plays_for_score;

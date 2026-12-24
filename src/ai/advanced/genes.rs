@@ -6719,6 +6719,14 @@ pub const GENES: &[Gene] = &[
     // the racer's claim (a competition it trails and can still win). Opt-in;
     // see `advanced/diplo_competition_claim.rs`.
     Gene { tag: "handed-lane-keeps-the-competition", field: "handed_lane_keeps_the_competition", kind: Kind::OptIn, enable: AdvancedAi::enable_handed_lane_keeps_the_competition, disable: AdvancedAi::disable_handed_lane_keeps_the_competition },
+    // `hunt-skips-prey-in-a-rival-city`: live Prince Religious 004835Z, a
+    // German Guru stood in Berlin, the last city the victory needed, and
+    // from t104 past t200 our Debaters "hunted" it every turn (105 turns,
+    // up to 157 lines a turn) without one strike: no theological attack
+    // enters a rival city's centre. The hunt runs before the spread, so
+    // Berlin was never spread to. Then such a unit is not prey. See
+    // `advanced/hunt_skips_prey_in_a_rival_city.rs`.
+    Gene { tag: "hunt-skips-prey-in-a-rival-city", field: "hunt_skips_prey_in_a_rival_city", kind: Kind::OptIn, enable: AdvancedAi::enable_hunt_skips_prey_in_a_rival_city, disable: AdvancedAi::disable_hunt_skips_prey_in_a_rival_city },
     // ---- append: l-o ------------------------------------------------
     // `opening-builder-keeps-the-defender-gold`: the opening Builder purchase
     // ignored the watched capital's defender reserve; in the T11 Deity duel

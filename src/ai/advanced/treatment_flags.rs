@@ -718,6 +718,9 @@ impl AdvancedAi {
         /// Diplomatic lane keeps the racer's competition claim; see
         /// `advanced/diplo_competition_claim.rs`.
         handed_lane_keeps_the_competition => enable_handed_lane_keeps_the_competition, disable_handed_lane_keeps_the_competition;
+        /// Opt-in gene `hunt-skips-prey-in-a-rival-city`; see
+        /// `advanced/hunt_skips_prey_in_a_rival_city.rs`.
+        hunt_skips_prey_in_a_rival_city => enable_hunt_skips_prey_in_a_rival_city, disable_hunt_skips_prey_in_a_rival_city;
         // ---- append: l-o --------------------------------------------
         /// Opt-in gene `opening-builder-keeps-the-defender-gold`; see
         /// `advanced/opening_builder_keeps_the_defender_gold.rs`.
