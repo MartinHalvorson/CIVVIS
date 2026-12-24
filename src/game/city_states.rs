@@ -894,7 +894,9 @@ impl Game {
                 total
             })
         };
-        let discount = building_discount + self.civ_effect(pid, crate::name!("levy_discount_pct"));
+        let discount = building_discount
+            + self.civ_effect(pid, crate::name!("levy_discount_pct"))
+            + self.leader_levy_discount_pct(pid);
         Some(base * (1.0 - discount / 100.0).max(0.0))
     }
 

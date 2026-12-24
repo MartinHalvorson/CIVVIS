@@ -571,6 +571,9 @@ mod leader_comforts;
 mod leader_great_works;
 /// What leaders add toward one kind of build. See `game/leader_production.rs`.
 mod leader_production;
+/// Caesar's, the Varangian Harald's and Victoria's rewards for war, levies and
+/// new continents. See `game/leader_spoils.rs`.
+mod leader_spoils;
 /// Rivals' policy cards a live host has shown. See `game/previewed_cards.rs`.
 mod previewed_cards;
 pub use combat_forecast::CombatForecast;

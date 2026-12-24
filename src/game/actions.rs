@@ -2607,6 +2607,7 @@ impl Game {
         self.note(pid, "Cities", format!("founded {founded}"), Some(pos));
         if !is_minor {
             self.note_city_founding_moments(pid, pos);
+            self.settle_for_pax_britannica(pid, pos);
         }
         cid
     }
@@ -4147,7 +4148,9 @@ impl Game {
         };
         self.grant_pillage_yield(pid, uid, &yield_type, base);
         for (ability, bonus) in bonuses {
-            if self.has_ability(pid, &ability) {
+            if self.has_ability(pid, &ability)
+                && (ability != "knarr" || self.has_thunderbolt_raids(pid))
+            {
                 self.grant_pillage_yield(pid, uid, &bonus.yield_type, bonus.amount);
             }
         }
@@ -4339,7 +4342,7 @@ impl Game {
     pub(super) fn can_coastal_raid(&self, pid: usize, unit: &Unit) -> bool {
         let spec = &self.rules.units[unit.kind];
         spec.promotion_class == "naval_raider"
-            || (spec.promotion_class == "naval_melee" && self.has_ability(pid, "knarr"))
+            || (spec.promotion_class == "naval_melee" && self.has_thunderbolt_raids(pid))
     }
 
     pub(crate) fn air_capacity_at(&self, pid: usize, pos: Pos) -> i32 {
@@ -7437,7 +7440,7 @@ impl Game {
         } else {
             0.0
         };
-        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        let discount = self.unit_maintenance_discount(pid);
         self.unit_gold_maintenance_cost_with_policies(unit, spec, discount, military_surcharge)
     }
 
@@ -7504,7 +7507,7 @@ impl Game {
         if uids.is_empty() && agents == 0 {
             return 0.0;
         }
-        let discount = self.policy_effect(pid, crate::name!("unit_maintenance_discount"));
+        let discount = self.unit_maintenance_discount(pid);
         let military_surcharge = if uids.is_empty() {
             0.0
         } else {
