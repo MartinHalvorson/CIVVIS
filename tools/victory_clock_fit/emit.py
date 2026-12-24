@@ -146,6 +146,13 @@ def rust(record):
               "pub(super) static SET_UP_TOGETHER_WHERE_PRICED: usize = "
               f"{max(1, int(own.get('together', 1)), int(own.get('together_where_priced', 1)))};",
               "",
+              "/// How many at once at a table other than the stock one: on every road, and on",
+              "/// the roads the forecaster has a clock for. Games played so at other tables",
+              "/// read closer by it that many at a time, and never more than at the stock one.",
+              f"pub(super) static SET_UP_TOGETHER_ELSEWHERE: usize = {max(1, int(own.get('together_elsewhere', 1)))};",
+              "pub(super) static SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED: usize = "
+              f"{max(1, int(own.get('together_elsewhere', 1)), int(own.get('together_elsewhere_where_priced', 1)))};",
+              "",
               "/// Whether a setup of the player's own is read by a fit at every table the fit",
               "/// of the engine's own games is published at, or at the stock table only: games",
               "/// with setups of their own played at other tables read closer by it there.",
