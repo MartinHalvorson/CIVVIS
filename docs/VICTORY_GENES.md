@@ -1072,6 +1072,25 @@ On the genome before `production-first`, the new rule against the old one:
 Staying in a contested race was tried too: on 55 four-player maps the seat won
 31 when it could leave and 27 when it could not.
 
+### An assigned Religion seat may leave too (2026-12-24)
+
+A seat that chose Religion left a lost or contested race and an assigned one
+played it to the end. About 70 in 100 assigned six-player seats at Prince ended
+with fewer than three rivals on their faith, and 1 in 100 of those won. At Prince
+and below, with five or more civilizations, no teams and Culture open, an
+assigned seat now leaves on the same reading, always for Culture.
+
+Each seat drew the rule at random (wins of seats, Prince, Religion open):
+
+| Table | Stays | May leave |
+|---|---:|---:|
+| 6 players, the default table | 13 of 348 | **54 of 376** |
+| 8 players | 3 of 263 | **36 of 275** |
+| 4 players | 56 of 210 | 50 of 195 |
+
+With four players it makes no difference, so those seats play the race out, and
+so do seats in duels, in teams, above Prince and on a live Civilization VI board.
+
 ### The order again, once votes stay where they are cast (2026-12-24)
 
 Until #9112 every seat of a simulated Congress moved its votes after seeing the
@@ -1342,23 +1361,28 @@ changed:
 - a seat at peace with every major, holding no city one of them founded, goes
   there from 30% of the clock (turn 75) instead of waiting for turn 125.
 
-Neither does much alone. Each seat drew the two halves at random (wins of
-seats, Prince):
+Each seat drew the old rule or the new one at random (wins of seats, Prince):
 
-| Table | Old rule | Culture, at turn 125 | Science, from turn 75 | Both |
-|---|---:|---:|---:|---:|
-| 6 players, victories mixed | 6 of 243 | 11 of 238 | 12 of 186 | **50 of 209** |
-| 4 players, victories mixed | 4 of 145 | 12 of 111 | 5 of 132 | **28 of 117** |
-| 6 players, the default table | 1 of 169 | 9 of 199 | 8 of 178 | **35 of 176** |
-| 3 players, two or so on Domination | 22 of 201 | 64 of 208 | 23 of 191 | **99 of 211** |
-| 8 players, victories mixed | 8 of 125 | 9 of 130 | 12 of 127 | **21 of 135** |
+| Table | Old rule | New rule |
+|---|---:|---:|
+| 6 players, the default table | 6 of 326 | **54 of 329** |
+| 4 players | 10 of 204 | **48 of 200** |
+| 3 players | 26 of 295 | **130 of 308** |
+| 8 players | 10 of 283 | **49 of 266** |
 
-"Victories mixed" gives every seat an assigned victory or none at random. At the
-default table four seats in six are free and split the races as above.
+At the default table four seats in six are free and split the races as above.
+The new rule was first merged with other figures for these tables: in those games
+every Domination seat, under both rules, also went to war from turn 50, a trial
+that is not in the code. The games above were played without it.
 
-A seat that leaves takes almost no cities: 0.03 a game against 0.45. A third
-switch tried the opposite, sending the seat to conquest from turn 50. Its army
-grew by a third, it still declared few wars, and it won 40 of 447 against 39 of
+Neither half does much alone. In a first run, with six players and every plan
+dealt at random, and counting only seats without that trial, 2 of 114 won under
+the old rule, 5 of 117 with Culture at turn 125, 5 of 95 with Science from turn
+75, and 27 of 103 with both.
+
+A seat that leaves takes fewer cities: 0.10 a game against 0.24 at the default
+table. Going to war from turn 50 was tried as a rule of its own. The army grew by
+a third, the seat still declared few wars, and it won 40 of 447 against 39 of
 429.
 
 Above Prince, in duels, in teams and on a live Civilization VI board nothing

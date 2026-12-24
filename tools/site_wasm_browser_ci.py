@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
-import importlib.util
 import json
 import math
 import os
@@ -20,6 +19,7 @@ import re
 import shutil
 import statistics
 import subprocess
+import sys
 import time
 import urllib.parse
 import urllib.request
@@ -27,6 +27,9 @@ from pathlib import Path
 
 import site_wasm_pair as pair
 import site_wasm_profile_ci as profile
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / 'beta'))
+import verify  # noqa: E402
 
 PUBLISHED_HOST = 'browser-measurement.civvis.ai'
 
@@ -298,9 +301,6 @@ def browser_game(qualified: Path, source: str, run_id: int, repo: str,
     if out.exists():
         raise FileExistsError('inspect original browser evidence; output already exists')
     module, qualification = verify_module(qualified, source, run_id, repo)
-    spec = importlib.util.spec_from_file_location('civvis_beta_verify', Path(__file__).resolve().parents[1] / 'beta/verify.py')
-    verify = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(verify)
     chrome = str(chrome.resolve()) if chrome is not None else verify.find_chrome()
     if not Path(chrome).exists():
         raise FileNotFoundError('Chrome required; no browser check may silently skip')
