@@ -61,7 +61,7 @@ use crate::shared_sort::SharedSort;
 use std::cell::RefCell;
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, HashMap};
-use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, OnceLock, RwLock};
 
 use serde::{Deserialize, Serialize};
@@ -69,6 +69,9 @@ use serde::{Deserialize, Serialize};
 use crate::fast_map::FastMap;
 use crate::hex;
 use crate::Pos;
+
+mod turns;
+use turns::{TurnedRow, Turns};
 
 /// The transcendentals world geometry is allowed to call.
 ///
@@ -169,27 +172,6 @@ struct ShortSightArcEntry {
 }
 
 type ShortSightArcRows = Box<[OnceLock<Box<[ShortSightArcEntry]>>]>;
-
-/// Full distance rows are valuable when one tile is compared with many
-/// others, but one row per tile turns a frequency-76 globe into an all-pairs
-/// table of more than six gigabytes. The byte budget keeps large worlds
-/// bounded while allowing a stock frequency-21 globe's complete 39 MB table:
-/// a fixed row-count cap used to stop that globe at 512 rows and force every
-/// later game back through point-to-point A* after the shared cache filled.
-const DISTANCE_ROW_CACHE_BYTES: usize = 64 * 1024 * 1024;
-const DISTANCE_ROW_ADMISSION_HITS: u16 = 8;
-
-/// What one thread may keep in [`RecentRows`] once the shared table is full.
-/// A frequency-76 globe runs out of shared rows during map generation, and
-/// those rows then stand for the start-placement candidates of a world that
-/// has moved on. Only worlds that large ever reach this tier.
-const RECENT_ROW_BYTES: usize = 48 * 1024 * 1024;
-/// Endpoints whose recent misses are being counted.
-const RECENT_ADMISSION_SLOTS: usize = 1 << 12;
-/// Misses an endpoint must collect before it earns a row. A row costs about as
-/// much as three or four point-to-point searches at frequency 76, so this is
-/// the point at which the searches it replaces have paid for it.
-const RECENT_ADMISSION_MISSES: u8 = 3;
 
 /// Lattice points are matched between rhombi by rounding to this grid. The
 /// closest two distinct tiles ever come is about `2/n` radians of arc, which
@@ -314,35 +296,10 @@ pub struct Cell {
     pub corners: Vec<[f64; 3]>,
 }
 
-/// Stock worlds fit a distance in one byte. Check each completed row so
-/// larger worlds and even the search's unreachable sentinel stay exact.
-enum CachedRow {
-    Short(Box<[u8]>),
-    Wide(Box<[u16]>),
-}
-
-impl CachedRow {
-    fn new(row: Box<[u16]>) -> Self {
-        if row.iter().any(|&d| d > u8::MAX as u16) {
-            Self::Wide(row)
-        } else {
-            Self::Short(row.iter().map(|&d| d as u8).collect())
-        }
-    }
-
-    #[inline]
-    fn at(&self, index: u32) -> u16 {
-        match self {
-            Self::Short(row) => row[index as usize] as u16,
-            Self::Wide(row) => row[index as usize],
-        }
-    }
-}
-
-/// One target's cached distance row; see [`Sphere::cached_row_to`].
+/// One target's distances; see [`Sphere::cached_row_to`].
 pub struct RowTo<'a> {
     sphere: &'a Sphere,
-    row: &'a CachedRow,
+    row: TurnedRow<'a>,
 }
 
 impl RowTo<'_> {
@@ -404,15 +361,8 @@ pub struct Sphere {
     /// tiles are nearer than any of these differ ([`Sphere::lower_bound`]),
     /// and on one face the largest difference is the distance.
     bearings: Vec<[u16; BEARINGS]>,
-    /// Full rows retained for reused endpoints. Each row has its own lock-free
-    /// read path; a single global read lock here added measurable overhead to
-    /// every long-distance comparison in map generation.
-    distance_rows: Vec<OnceLock<CachedRow>>,
-    /// Long-distance misses observed at each endpoint. Waiting for repeated
-    /// use keeps one-off candidates from consuming the bounded row cache.
-    distance_hits: Vec<AtomicU16>,
-    /// Number of initialized rows, capped by [`DISTANCE_ROW_CACHE_BYTES`].
-    distance_row_count: AtomicUsize,
+    /// Every distance, from a few searches.
+    turns: Turns,
     /// The rings from past [`RING_RADIUS`] out to [`KEPT_RADIUS`] around each
     /// centre a wide walk has started from, at most [`KEPT_CENTRES`] of them.
     kept_rings: Vec<OnceLock<KeptRings>>,
@@ -420,30 +370,6 @@ pub struct Sphere {
     /// Topology-only short rays, shared by cloned games. A large globe keeps
     /// the scalar reader if its complete logical cache exceeds the budget.
     short_sight_arcs: OnceLock<Option<ShortSightArcRows>>,
-}
-
-/// Full distance rows one thread has used lately, for a globe too big for the
-/// shared table to hold every row it would like.
-///
-/// The shared `distance_rows` table never evicts: it is read lock-free from every
-/// thread, and on a stock globe it holds the whole world. On a frequency-76
-/// globe it fills before the first turn, so from then on every long-distance
-/// comparison ran a point-to-point search, including thousands of comparisons
-/// against the same few cities and destinations. A thread-local tier can evict
-/// freely because nothing else reads it.
-#[derive(Default)]
-struct RecentRows {
-    solid: Solid,
-    frequency: i32,
-    capacity: usize,
-    /// Endpoint to its slot in `rows`.
-    index: HashMap<u32, u32>,
-    /// Endpoint, its row, and whether it has been read since the clock hand
-    /// last passed it.
-    rows: Vec<(u32, Box<[u16]>, bool)>,
-    hand: usize,
-    /// Misses per endpoint, as `seen[endpoint % slots] == (endpoint + 1, misses)`.
-    seen: Vec<(u32, u8)>,
 }
 
 #[derive(Default)]
@@ -470,115 +396,9 @@ impl AStarScratch {
     }
 }
 
-#[derive(Default)]
-struct DistancesScratch {
-    stamp: u32,
-    wanted_stamp: Vec<u32>,
-    seen_stamp: Vec<u32>,
-    dist: Vec<u16>,
-    frontier: Vec<u32>,
-    next: Vec<u32>,
-}
-
-impl DistancesScratch {
-    fn prepare(&mut self, len: usize) -> u32 {
-        if self.seen_stamp.len() < len {
-            self.wanted_stamp.resize(len, 0);
-            self.seen_stamp.resize(len, 0);
-            self.dist.resize(len, 0);
-        }
-        self.stamp = self.stamp.wrapping_add(1);
-        if self.stamp == 0 {
-            self.wanted_stamp.fill(0);
-            self.seen_stamp.fill(0);
-            self.stamp = 1;
-        }
-        self.frontier.clear();
-        self.next.clear();
-        self.stamp
-    }
-}
-
 thread_local! {
-    static RECENT_ROWS: RefCell<RecentRows> = RefCell::default();
     static WIDE_SEARCH_SCRATCH: RefCell<WideRingSearch> = RefCell::default();
     static ASTAR_SCRATCH: RefCell<AStarScratch> = RefCell::default();
-    static DISTANCES_SCRATCH: RefCell<DistancesScratch> = RefCell::default();
-}
-
-impl RecentRows {
-    fn distance(&mut self, sphere: &Sphere, from: u32, to: u32) -> Option<u16> {
-        if self.frequency != sphere.frequency || self.solid != sphere.solid {
-            let row_bytes = sphere
-                .len()
-                .saturating_mul(std::mem::size_of::<u16>())
-                .max(1);
-            *self = RecentRows {
-                solid: sphere.solid,
-                frequency: sphere.frequency,
-                capacity: (RECENT_ROW_BYTES / row_bytes).max(1),
-                seen: vec![(0, 0); RECENT_ADMISSION_SLOTS],
-                ..RecentRows::default()
-            };
-        }
-        for (key, other) in [(to, from), (from, to)] {
-            if let Some(&slot) = self.index.get(&key) {
-                let entry = &mut self.rows[slot as usize];
-                entry.2 = true;
-                return Some(entry.1[other as usize]);
-            }
-        }
-        // Two distinct endpoints can both have earned a row; the destination
-        // is the one a caller's loop usually holds still, as in `cache_source`.
-        // Both are counted either way.
-        let to_earned = self.miss(to);
-        let from_earned = self.miss(from);
-        let source = match (to_earned, from_earned) {
-            (true, _) => to,
-            (_, true) => from,
-            _ => return None,
-        };
-        let row = sphere.search_all(source);
-        let distance = row[if source == from { to } else { from } as usize];
-        self.remember(source, row);
-        Some(distance)
-    }
-
-    /// Count a miss at `endpoint`; `true` once it has earned a row. The count
-    /// starts over then, so a row that is later evicted has to earn its way
-    /// back rather than being rebuilt on its next miss.
-    fn miss(&mut self, endpoint: u32) -> bool {
-        let slot = endpoint as usize % self.seen.len();
-        let mark = endpoint + 1;
-        let entry = &mut self.seen[slot];
-        if entry.0 != mark {
-            *entry = (mark, 0);
-        }
-        entry.1 = entry.1.saturating_add(1);
-        let earned = entry.1 >= RECENT_ADMISSION_MISSES;
-        if earned {
-            entry.1 = 0;
-        }
-        earned
-    }
-
-    fn remember(&mut self, endpoint: u32, row: Box<[u16]>) {
-        if self.rows.len() < self.capacity {
-            self.index.insert(endpoint, self.rows.len() as u32);
-            self.rows.push((endpoint, row, false));
-            return;
-        }
-        // Clock: a row read since the hand last came by gets one more lap.
-        while self.rows[self.hand].2 {
-            self.rows[self.hand].2 = false;
-            self.hand = (self.hand + 1) % self.rows.len();
-        }
-        let slot = self.hand;
-        self.hand = (self.hand + 1) % self.rows.len();
-        self.index.remove(&self.rows[slot].0);
-        self.index.insert(endpoint, slot as u32);
-        self.rows[slot] = (endpoint, row, false);
-    }
 }
 
 /// Consecutive breadth-first rings from one globe tile.
@@ -868,60 +688,27 @@ impl Sphere {
             .map_or(0.0, |cell| trig::atan2(cell.center[1], cell.center[0]))
     }
 
-    /// Steps along the tile graph between two tiles. Exact: within
-    /// [`RING_RADIUS`] it is a table lookup, and past it the map is searched.
+    /// Steps along the tile graph between two tiles.
     #[inline]
     pub fn distance(&self, a: Pos, b: Pos) -> i32 {
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
             return hex::wdistance(a, b, self.width);
         };
-        if from == to {
-            return 0;
-        }
-        // Once either endpoint has a row, even a neighbor is one indexed
-        // read away. Keep the short scans for cold endpoints only.
-        if let Some(distance) = self.cached_distance(from, to) {
-            return distance as i32;
-        }
-        // Adjacency is a common distance query in combat and movement gates.
-        // The six-entry topology row answers it with integer comparisons and
-        // avoids descending the position-sorted ring for the same result.
-        if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
-            return 1;
-        }
-        let ring = &self.ring_indices[from as usize];
-        if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
-            return ring[at].1 as i32;
-        }
-
-        self.distance_beyond_ring(from, to, u16::MAX)
+        i32::from(match self.turns.steps(from, to) {
+            Some(steps) => steps,
+            None => self.first_steps(from, to, u16::MAX),
+        })
     }
 
-    fn distance_beyond_ring(&self, from: u32, to: u32, cap: u16) -> i32 {
-        if let Some(source) = self.cache_source(from, to) {
-            let row = self.search_all(source);
-            let distance = row[if source == from { to } else { from } as usize];
-            self.cache_row(source, row);
-            return distance as i32;
-        }
-        if let Some(distance) = self.recent_distance(from, to) {
-            return distance as i32;
-        }
-
-        self.search_between_capped(from, to, cap) as i32
-    }
-
-    /// Answer a long-distance miss from this thread's recent rows, building a
-    /// row for an endpoint that has come back. `None` while the shared table
-    /// still has room, because then the shared table is the better home.
-    ///
-    /// Every row is exact and a pure function of the globe, so what this keeps
-    /// or drops changes how long a query takes and never what it returns.
-    fn recent_distance(&self, from: u32, to: u32) -> Option<u16> {
-        if self.distance_row_count.load(Ordering::Relaxed) < self.distance_row_capacity() {
-            return None;
-        }
-        RECENT_ROWS.with(|recent| recent.borrow_mut().distance(self, from, to))
+    /// Steps between two tiles the first time a row is wanted, and every time
+    /// on a world too large to keep one. Apart from [`Sphere::distance`],
+    /// which is asked millions of times a game.
+    #[cold]
+    #[inline(never)]
+    fn first_steps(&self, from: u32, to: u32, cap: u16) -> u16 {
+        self.turns
+            .first_steps(self, from, to)
+            .unwrap_or_else(|| self.search_between_capped(from, to, cap))
     }
 
     /// [`Sphere::distance`] for a caller that only needs to know how the answer
@@ -929,45 +716,30 @@ impl Sphere {
     /// `cap + 1` for anything farther, so `min` over many candidates and
     /// comparisons against `cap` read exactly as they would on the true value.
     ///
-    /// Most rules ask how far something is in order to discard everything more
-    /// than a few tiles away. Inside the precomputed ring that takes a binary
-    /// search; past it, the landmark bound settles nearly every remaining pair
-    /// without a row or a search.
+    /// Where a distance has to be searched for, this is much the cheaper one.
     #[inline]
     pub fn distance_capped(&self, a: Pos, b: Pos, cap: i32) -> i32 {
         let beyond = cap.saturating_add(1);
         let (Some(from), Some(to)) = (self.index_of(a), self.index_of(b)) else {
             return hex::wdistance(a, b, self.width).min(beyond);
         };
-        if from == to {
-            return 0.min(beyond);
-        }
-        if let Some(distance) = self.cached_distance(from, to) {
-            return (distance as i32).min(beyond);
-        }
-        if self.adjacent[from as usize][..self.degree[from as usize] as usize].contains(&to) {
-            return 1.min(beyond);
-        }
-        let ring = &self.ring_indices[from as usize];
-        if let Ok(at) = ring.binary_search_by_key(&to, |(index, _)| *index) {
-            return (ring[at].1 as i32).min(beyond);
-        }
-        // Not in the ring, so farther than `RING_RADIUS`.
-        if cap <= RING_RADIUS || self.lower_bound(from, to) as i32 > cap {
-            return beyond;
-        }
-        let limit = cap.min(u16::MAX as i32) as u16;
-        self.distance_beyond_ring(from, to, limit).min(beyond)
+        i32::from(match self.turns.steps(from, to) {
+            Some(steps) => steps,
+            None => self.first_steps(from, to, cap.clamp(0, u16::MAX as i32) as u16),
+        })
+        .min(beyond)
     }
 
     /// One exact, caller-owned distance row for algorithms that deliberately
-    /// compare a known anchor with most of the world. Unlike [`Sphere::distance`]
-    /// this does not consume a slot in the shared opportunistic cache; callers
-    /// keep the row only for the bulk pass that asked for it.
+    /// compare a known anchor with most of the world.
     pub fn distance_row(&self, from: Pos) -> Box<[u16]> {
-        self.index_of(from)
-            .map(|index| self.search_all(index))
-            .unwrap_or_default()
+        let Some(from) = self.index_of(from) else {
+            return Box::default();
+        };
+        match self.turns.row(self, from) {
+            Some(row) => (0..self.len() as u32).map(|to| row.at(to)).collect(),
+            None => self.search_all(from),
+        }
     }
 
     #[inline]
@@ -978,94 +750,6 @@ impl Sphere {
             .map_or(i32::MAX, i32::from)
     }
 
-    /// Exact distances to a known target set. The search stops when the last
-    /// target is reached, which is much cheaper than a full row when all
-    /// targets occupy one small map region.
-    pub fn distances_to(&self, from: Pos, targets: &[Pos]) -> Vec<i32> {
-        let Some(source) = self.index_of(from) else {
-            return vec![i32::MAX; targets.len()];
-        };
-        DISTANCES_SCRATCH.with(|cell| match cell.try_borrow_mut() {
-            Ok(mut scratch) => self.distances_to_in(&mut scratch, source, targets),
-            Err(_) => {
-                let mut scratch = DistancesScratch::default();
-                self.distances_to_in(&mut scratch, source, targets)
-            }
-        })
-    }
-
-    fn distances_to_in(
-        &self,
-        scratch: &mut DistancesScratch,
-        source: u32,
-        targets: &[Pos],
-    ) -> Vec<i32> {
-        let stamp = scratch.prepare(self.len());
-        let mut remaining = 0usize;
-        for target in targets {
-            if let Some(index) = self.index_of(*target) {
-                let idx = index as usize;
-                if scratch.wanted_stamp[idx] != stamp {
-                    scratch.wanted_stamp[idx] = stamp;
-                    remaining += 1;
-                }
-            }
-        }
-        if remaining == 0 {
-            return vec![i32::MAX; targets.len()];
-        }
-        let src = source as usize;
-        scratch.seen_stamp[src] = stamp;
-        scratch.dist[src] = 0;
-        if scratch.wanted_stamp[src] == stamp {
-            scratch.wanted_stamp[src] = 0;
-            remaining -= 1;
-        }
-        if remaining > 0 {
-            scratch.frontier.push(source);
-            let mut step = 0u16;
-            'bfs: while !scratch.frontier.is_empty() {
-                step += 1;
-                scratch.next.clear();
-                for i in 0..scratch.frontier.len() {
-                    let at = scratch.frontier[i] as usize;
-                    for &neighbor in &self.adjacent[at][..self.degree[at] as usize] {
-                        let n = neighbor as usize;
-                        if scratch.seen_stamp[n] != stamp {
-                            scratch.seen_stamp[n] = stamp;
-                            scratch.dist[n] = step;
-                            if scratch.wanted_stamp[n] == stamp {
-                                scratch.wanted_stamp[n] = 0;
-                                remaining -= 1;
-                                if remaining == 0 {
-                                    break 'bfs;
-                                }
-                            }
-                            scratch.next.push(neighbor);
-                        }
-                    }
-                }
-                std::mem::swap(&mut scratch.frontier, &mut scratch.next);
-            }
-        }
-        targets
-            .iter()
-            .map(|target| {
-                self.index_of(*target)
-                    .map(|index| {
-                        let idx = index as usize;
-                        if scratch.seen_stamp[idx] == stamp {
-                            i32::from(scratch.dist[idx])
-                        } else {
-                            i32::from(u16::MAX)
-                        }
-                    })
-                    .unwrap_or(i32::MAX)
-            })
-            .collect()
-    }
-
-    /// The middle of a tile, as a unit vector.
     #[inline]
     pub fn center(&self, pos: Pos) -> Option<[f64; 3]> {
         self.cell(pos).map(|cell| cell.center)
@@ -1281,82 +965,14 @@ impl Sphere {
         out
     }
 
+    /// Every distance to `to`. A search toward a fixed target measures every
+    /// tile it queues against that target; with the row in hand each measure
+    /// is two reads, where [`Self::distance`] looks the target up again every
+    /// time. `None` off the globe, and where a world is too large to keep it.
     #[inline]
-    /// The shared table's exact row from `to`, when it already holds one.
-    /// A search toward a fixed target measures every tile it queues against
-    /// that target; with the row in hand each measure is one read, where
-    /// [`Self::distance`] looked the target up again every time. Reading a
-    /// row changes nothing in the table: no hit is counted, no row is made.
     pub fn cached_row_to(&self, to: Pos) -> Option<RowTo<'_>> {
-        let target = self.index_of(to)?;
-        let row = self.distance_rows[target as usize].get()?;
+        let row = self.turns.row(self, self.index_of(to)?)?;
         Some(RowTo { sphere: self, row })
-    }
-
-    fn cached_distance(&self, from: u32, to: u32) -> Option<u16> {
-        self.distance_rows[from as usize]
-            .get()
-            .map(|row| row.at(to))
-            .or_else(|| {
-                self.distance_rows[to as usize]
-                    .get()
-                    .map(|row| row.at(from))
-            })
-    }
-
-    fn cache_source(&self, from: u32, to: u32) -> Option<u32> {
-        if self.distance_row_count.load(Ordering::Relaxed) >= self.distance_row_capacity() {
-            return None;
-        }
-        let observe = |index: u32| {
-            self.distance_hits[index as usize]
-                .try_update(Ordering::Relaxed, Ordering::Relaxed, |hits| {
-                    (hits != u16::MAX).then_some(hits.saturating_add(1))
-                })
-                .unwrap_or(u16::MAX)
-                .saturating_add(1)
-        };
-        let from_hits = observe(from);
-        let to_hits = observe(to);
-        // Prefer the more frequently reused side. Choosing `to` on a tie also
-        // matches the common candidate-to-anchor loops in map generation.
-        let endpoints = if to_hits >= from_hits {
-            [(to, to_hits), (from, from_hits)]
-        } else {
-            [(from, from_hits), (to, to_hits)]
-        };
-        endpoints.into_iter().find_map(|(source, hits)| {
-            (hits >= DISTANCE_ROW_ADMISSION_HITS
-                && self.distance_rows[source as usize].get().is_none())
-            .then_some(source)
-        })
-    }
-
-    fn cache_row(&self, source: u32, row: Box<[u16]>) {
-        if self.distance_rows[source as usize].get().is_some() {
-            return;
-        }
-        let reserved =
-            self.distance_row_count
-                .try_update(Ordering::AcqRel, Ordering::Relaxed, |count| {
-                    (count < self.distance_row_capacity()).then_some(count + 1)
-                });
-        if reserved.is_err() {
-            return;
-        }
-        if self.distance_rows[source as usize]
-            .set(CachedRow::new(row))
-            .is_err()
-        {
-            self.distance_row_count.fetch_sub(1, Ordering::AcqRel);
-        }
-    }
-
-    fn distance_row_capacity(&self) -> usize {
-        // Reserve for wide rows even when most compact. Keep the same
-        // admission limit and let the savings reduce the working set.
-        let row_bytes = self.len().saturating_mul(std::mem::size_of::<u16>()).max(1);
-        (DISTANCE_ROW_CACHE_BYTES / row_bytes).clamp(1, self.len())
     }
 
     /// Exact distances from one tile to the whole globe. Rows use two bytes:
@@ -1452,45 +1068,14 @@ impl Sphere {
 
     /// Of `among`, the tile whose distances to `sample`, each times its
     /// weight, add up to the least; the first in position order of equals.
-    ///
-    /// Bearings alone put a floor under every tile's sum, and nearly always
-    /// it is the sum. So the tile with the lowest floor is measured with one
-    /// search, and the next only while its floor is still below the best
-    /// sum found. Weights must not be negative, or a floor is not a floor.
     pub fn nearest_to_all(&self, sample: &[(Pos, i64)], among: &[Pos]) -> Option<Pos> {
-        debug_assert!(sample.iter().all(|(_, weight)| *weight >= 0));
-        let bearings = |pos: Pos| self.index_of(pos).map(|at| &self.bearings[at as usize]);
-        let seen_from: Vec<(&[u16; BEARINGS], i64)> = sample
-            .iter()
-            .filter_map(|(pos, weight)| Some((bearings(*pos)?, *weight)))
-            .collect();
-        let mut floors: Vec<(i64, Pos)> = among
-            .iter()
-            .filter_map(|pos| {
-                let here = bearings(*pos)?;
-                let floor = seen_from
-                    .iter()
-                    .map(|(there, weight)| i64::from(least_steps(here, there)) * weight)
-                    .sum();
-                Some((floor, *pos))
-            })
-            .collect();
-        let sample_tiles: Vec<Pos> = sample.iter().map(|(pos, _)| *pos).collect();
-        let mut best: Option<(i64, Pos)> = None;
-        while let Some(at) = (0..floors.len()).min_by_key(|at| floors[*at]) {
-            let (floor, pos) = floors.swap_remove(at);
-            if best.is_some_and(|best| best <= (floor, pos)) {
-                break;
-            }
-            let sum = self
-                .distances_to(pos, &sample_tiles)
-                .into_iter()
-                .zip(sample)
-                .map(|(steps, (_, weight))| i64::from(steps) * weight)
-                .sum();
-            best = Some(best.map_or((sum, pos), |best| best.min((sum, pos))));
-        }
-        best.map(|(_, pos)| pos)
+        let sum = |pos: Pos| -> i64 {
+            let weighed = sample
+                .iter()
+                .map(|(at, weight)| i64::from(self.distance(*at, pos)) * weight);
+            weighed.sum()
+        };
+        among.iter().copied().min_by_key(|pos| (sum(*pos), *pos))
     }
 
     #[cfg(test)]
@@ -2038,9 +1623,7 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         width,
         height,
         bearings: Vec::new(),
-        distance_rows: (0..pos.len()).map(|_| OnceLock::new()).collect(),
-        distance_hits: (0..pos.len()).map(|_| AtomicU16::new(0)).collect(),
-        distance_row_count: AtomicUsize::new(0),
+        turns: Turns::default(),
         kept_rings: (0..pos.len()).map(|_| OnceLock::new()).collect(),
         kept_ring_count: AtomicUsize::new(0),
         short_sight_arcs: OnceLock::new(),
@@ -2054,6 +1637,7 @@ fn build_solid(solid: Solid, frequency: i32) -> Sphere {
         near: Vec::new(),
         ring_indices: Vec::new(),
     };
+    sphere.turns = Turns::of(&sphere);
     let mut corner_rows: Vec<Box<[u16]>> = Vec::new();
     for corner in (0..sphere.len()).filter(|index| sphere.degree[*index] != 6) {
         let row = sphere.search_all(corner as u32);
@@ -2546,9 +2130,6 @@ mod tests {
             for (pos, steps) in &walked {
                 assert_eq!(globe.distance(from, *pos), *steps, "{from:?} -> {pos:?}");
             }
-            let targets: Vec<Pos> = globe.positions().step_by(11).collect();
-            let expected: Vec<i32> = targets.iter().map(|target| walked[target]).collect();
-            assert_eq!(globe.distances_to(from, &targets), expected);
             for radius in [0, 1, 2, 3, 4, RING_RADIUS, RING_RADIUS + 4] {
                 let disk = globe.disk(from, radius);
                 let expected = walked.values().filter(|steps| **steps <= radius).count();
@@ -2636,60 +2217,16 @@ mod tests {
         }
     }
 
-    #[test]
-    fn long_distance_rows_respect_the_byte_budget_and_reused_endpoints() {
-        let globe = sphere(32);
-        let positions: Vec<Pos> = globe.positions().collect();
-        // Each source makes a long query against a target no other source
-        // uses. An unbounded per-source cache would retain all 600 rows.
-        let mut used_targets = HashSet::new();
-        for source in 0..600usize {
-            let expected = globe.search_all(source as u32);
-            let targets: Vec<usize> = expected
-                .iter()
-                .enumerate()
-                .filter(|(index, distance)| {
-                    *index >= 600 && **distance > RING_RADIUS as u16 && used_targets.insert(*index)
-                })
-                .map(|(index, _)| index)
-                .take(DISTANCE_ROW_ADMISSION_HITS as usize)
-                .collect();
-            for target in targets {
-                let distance = globe.distance(positions[source], positions[target]);
-                assert_eq!(distance, expected[target] as i32);
-            }
-        }
-        let rows = globe
-            .distance_rows
-            .iter()
-            .filter(|row| row.get().is_some())
-            .count();
-        assert!(
-            rows <= globe.distance_row_capacity(),
-            "{} full rows escaped a cache capped at {}",
-            rows,
-            globe.distance_row_capacity()
-        );
-        assert_eq!(rows, 600.min(globe.distance_row_capacity()));
-    }
-
     /// A search toward one target measures every tile it queues against it;
-    /// the target's row answers each of those exactly as `distance` does,
-    /// and asking for it leaves the shared table as it was.
+    /// the target's row answers each of those exactly as `distance` does.
     #[test]
     fn a_target_row_answers_every_distance_to_its_target() {
-        // Its own globe: the shared one's rows are filled by every test.
-        let globe = build(21);
+        let globe = sphere(21);
         let positions: Vec<Pos> = globe.positions().collect();
         let target = positions[positions.len() / 3];
-        let index = globe.index_of(target).unwrap();
-        assert!(
-            globe.cached_row_to(target).is_none(),
-            "no row is made by asking"
-        );
-        assert!(globe.distance_rows[index as usize].get().is_none());
-        globe.cache_row(index, globe.search_all(index));
-        let row = globe.cached_row_to(target).expect("the row was cached");
+        let row = globe
+            .cached_row_to(target)
+            .expect("a stock globe keeps every row");
         for from in &positions {
             assert_eq!(
                 row.distance_from(*from),
@@ -2698,27 +2235,10 @@ mod tests {
         }
         assert_eq!(row.distance_from(target), Some(0));
         assert_eq!(row.distance_from((-1_000, -1_000)), None);
-        // `distance` counted its own misses above; the row read counts none.
-        let before = globe.distance_hits[index as usize].load(Ordering::Relaxed);
-        for from in &positions {
-            let _ = row.distance_from(*from);
-        }
-        assert_eq!(
-            globe.distance_hits[index as usize].load(Ordering::Relaxed),
-            before
-        );
     }
 
-    #[test]
-    fn stock_planet_can_cache_every_exact_distance_row() {
-        let globe = sphere(21);
-        assert_eq!(globe.len(), 4_412);
-        assert_eq!(globe.distance_row_capacity(), globe.len());
-    }
-
-    /// Frozen microbenchmark for `docs/closed/SPHERE_PERFORMANCE.md`.
-    ///
-    /// Run in a fresh process so frequency 21 starts without admitted rows:
+    /// Microbenchmark for `docs/closed/SPHERE_PERFORMANCE.md`, read by the
+    /// census (`tools/census_report.py`). By hand:
     /// `cargo test --release sphere_distance_cache_order_benchmark -- \
     ///  --ignored --nocapture --test-threads=1`.
     #[test]
@@ -2728,58 +2248,37 @@ mod tests {
         const CALLS: usize = 2_000_000;
 
         let globe = sphere(21);
-        let positions: Vec<Pos> = globe.positions().collect();
-        let source_index = globe.len() / 3;
-        let source = positions[source_index];
-        let exact = globe.search_all(source_index as u32);
-        let local: Vec<Pos> = exact
-            .iter()
-            .enumerate()
-            .filter(|(_, distance)| (1..=RING_RADIUS as u16).contains(distance))
-            .map(|(index, _)| positions[index])
-            .collect();
-        let long: Vec<Pos> = exact
-            .iter()
-            .enumerate()
-            .filter(|(_, distance)| **distance > RING_RADIUS as u16)
-            .map(|(index, _)| positions[index])
-            .collect();
-        assert!(!local.is_empty());
-        assert!(long.len() >= DISTANCE_ROW_ADMISSION_HITS as usize);
-        assert!(globe.distance_rows[source_index].get().is_none());
-
-        let measure = |targets: &[Pos]| -> u128 {
-            let started = Instant::now();
-            let mut checksum = 0i64;
-            for call in 0..CALLS {
-                let target = black_box(targets[call % targets.len()]);
-                checksum += i64::from(black_box(globe.distance(black_box(source), target)));
-            }
-            black_box(checksum);
-            started.elapsed().as_nanos()
-        };
-        let median = |mut timings: Vec<u128>| {
+        let source = globe.len() / 3;
+        let exact = globe.search_all(source as u32);
+        for (label, steps) in [
+            ("local", 1..=RING_RADIUS as u16),
+            ("long", RING_RADIUS as u16 + 1..=u16::MAX),
+        ] {
+            let targets: Vec<Pos> = (0..globe.len())
+                .filter(|to| steps.contains(&exact[*to]))
+                .map(|to| globe.pos[to])
+                .collect();
+            assert_eq!(
+                globe.distance(globe.pos[source], targets[0]),
+                i32::from(exact[globe.index_of(targets[0]).unwrap() as usize])
+            );
+            let mut timings = [0; BATCHES].map(|_| {
+                let started = Instant::now();
+                let mut checksum = 0i64;
+                for call in 0..CALLS {
+                    let target = black_box(targets[call % targets.len()]);
+                    checksum += i64::from(globe.distance(black_box(globe.pos[source]), target));
+                }
+                black_box(checksum);
+                started.elapsed().as_nanos()
+            });
             timings.sort_unstable();
-            timings[timings.len() / 2]
-        };
-        let run_phase = |label: &str, targets: &[Pos]| {
-            let elapsed = median((0..BATCHES).map(|_| measure(targets)).collect());
+            let elapsed = timings[BATCHES / 2];
             println!(
                 "{label}: median_elapsed_ns={elapsed} calls={CALLS} ns_per_call={:.6}",
                 elapsed as f64 / CALLS as f64
             );
-        };
-
-        run_phase("cold_local", &local);
-        for target in long.iter().take(DISTANCE_ROW_ADMISSION_HITS as usize) {
-            black_box(globe.distance(source, *target));
         }
-        assert!(
-            globe.distance_rows[source_index].get().is_some(),
-            "eight distinct long queries must admit the reused source row"
-        );
-        run_phase("admitted_local", &local);
-        run_phase("admitted_long", &long);
     }
 
     #[test]
@@ -2798,45 +2297,6 @@ mod tests {
             let exact = globe.search_all(from)[to as usize];
             assert_eq!(globe.search_between(from, to), exact, "{from} to {to}");
         }
-    }
-
-    #[test]
-    fn cached_rows_preserve_the_full_distance_range() {
-        let short = CachedRow::new(Box::new([0, 1, 255]));
-        assert!(matches!(short, CachedRow::Short(_)));
-        assert_eq!(short.at(2), 255);
-        for distance in [256, u16::MAX] {
-            let wide = CachedRow::new(Box::new([0, distance, 1]));
-            assert!(matches!(wide, CachedRow::Wide(_)));
-            assert_eq!(wide.at(1), distance);
-        }
-    }
-
-    #[test]
-    fn a_warm_endpoint_answers_exact_and_capped_queries_in_either_direction() {
-        let globe = build(5);
-        let positions: Vec<_> = globe.positions().collect();
-        let source = positions.len() / 2;
-        let exact = globe.search_all(source as u32);
-        globe.cache_row(source as u32, exact.clone());
-        assert!(matches!(
-            globe.distance_rows[source].get(),
-            Some(CachedRow::Short(_))
-        ));
-        for (i, &target) in positions.iter().enumerate() {
-            let origin = positions[source];
-            let distance = exact[i] as i32;
-            for (a, b) in [(origin, target), (target, origin)] {
-                assert_eq!(globe.distance(a, b), distance);
-                for cap in [-2, 0, 1, 3, RING_RADIUS, distance, i32::MAX] {
-                    assert_eq!(
-                        globe.distance_capped(a, b, cap),
-                        distance.min(cap.saturating_add(1))
-                    );
-                }
-            }
-        }
-        assert_eq!(globe.distance_row_count.load(Ordering::Relaxed), 1);
     }
 
     #[test]
@@ -2862,46 +2322,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The recent-row tier decides only how long an answer takes. It must be
-    /// exact whatever it has evicted, and hold no more than its budget.
-    #[test]
-    fn recent_rows_are_exact_through_eviction_and_stay_within_budget() {
-        let globe = sphere(14);
-        let tiles = globe.len() as u64;
-        let mut recent = RecentRows {
-            solid: globe.solid,
-            frequency: globe.frequency,
-            capacity: 3,
-            seen: vec![(0, 0); RECENT_ADMISSION_SLOTS],
-            ..RecentRows::default()
-        };
-        let mut bits = 0x2545_F491_4F6C_DD1D_u64;
-        let mut draw = move || {
-            bits ^= bits << 13;
-            bits ^= bits >> 7;
-            bits ^= bits << 17;
-            bits
-        };
-        let (mut answered, mut evicting) = (0, false);
-        for _ in 0..4_000 {
-            // A handful of destinations held still against scattered sources,
-            // which is the shape that earns rows and then evicts them.
-            let to = (draw() % 8) as u32;
-            let from = (draw() % tiles) as u32;
-            if from == to {
-                continue;
-            }
-            evicting |= recent.rows.len() == 3;
-            if let Some(distance) = recent.distance(&globe, from, to) {
-                assert_eq!(distance, globe.search_all(from)[to as usize]);
-                answered += 1;
-            }
-            assert!(recent.rows.len() <= 3);
-            assert_eq!(recent.index.len(), recent.rows.len());
-        }
-        assert!(evicting && answered > 1_000, "{answered} answered");
     }
 
     /// A file either obeys the determinism rule or does not — never half.
@@ -3095,10 +2515,9 @@ mod tests {
     }
 
     #[test]
-    fn capped_point_to_point_search_and_distances_to_scratch_match_exact_rows() {
+    fn capped_point_to_point_search_matches_exact_rows() {
         for frequency in [6, 12] {
             let globe = sphere(frequency);
-            let positions: Vec<Pos> = globe.positions().collect();
             let source = (globe.len() / 3) as u32;
             let exact = globe.search_all(source);
             for target in (0..globe.len()).step_by(19) {
@@ -3111,25 +2530,6 @@ mod tests {
                     );
                 }
             }
-            let from = positions[source as usize];
-            let targets = vec![
-                from,
-                positions[0],
-                positions[0],
-                (-999, -999),
-                positions[globe.len() - 1],
-            ];
-            let got = globe.distances_to(from, &targets);
-            assert_eq!(
-                got,
-                vec![
-                    0,
-                    i32::from(exact[0]),
-                    i32::from(exact[0]),
-                    i32::MAX,
-                    i32::from(exact[globe.len() - 1]),
-                ]
-            );
         }
     }
 

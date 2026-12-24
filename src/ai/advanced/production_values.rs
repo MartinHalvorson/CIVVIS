@@ -654,7 +654,7 @@ impl AdvancedAi {
     ) -> f64 {
         let need = (100.0 - city.loyalty).max(0.0);
         let falling = (-g.city_loyalty_per_turn(city)).max(0.0);
-        if need < 5.0 && falling <= f64::EPSILON {
+        if BasicAi::loyalty_is_safe(g, city) {
             return -260.0;
         }
         let foreign_pressure = g

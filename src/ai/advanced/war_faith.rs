@@ -12,7 +12,8 @@
 //! - Faith income is 15 / 22 / 29 / 34 / 38 a turn at turns 75 / 100 / 125 /
 //!   150 / 175 (medians), above Gold's 16-20, with 96-243 banked.
 //! - The host sells land combat units for Faith in our cities: in
-//!   civvis-20261025T112746Z at turn 150 (Monarchy, no Plaza building) a
+//!   civvis-20261025T112746Z at turn 150 (Monarchy, the Grand Master's Chapel
+//!   up since turn 146, which is what puts them on the menu) a
 //!   Knight for 220, a Crossbowman 180, a Musketman 240, a Bombard 280,
 //!   against 75 Faith a turn.
 //! - The verified Faith purchases were 1,010 Missionaries, 109 Inquisitors,
