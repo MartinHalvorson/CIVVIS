@@ -674,9 +674,9 @@ class Drawn(unittest.TestCase):
         self.assertEqual(len(both["rows"]), 7 + 4 + 1 + 5 + 5 + 4)
         self.assertIn("Scale of Cheating 2: plays with 2 steps of the AI bonuses Civilization VI hands its own AI over Prince",
                       both["titles"][0][1])
-        # Both RHAI versions sit under Cheating at every level (RHAI v3.2.8:
-        # 1–5 stars; RHAI v5.222 Beta: 2–6 stars), and hovering the cheat stars
-        # cell explains every mod's audited rules changes.
+        # Both RHAI versions sit under Cheating at every level, one star over
+        # the difficulty's own (1–5), and hovering the cheat stars cell
+        # explains every mod's audited rules changes.
         rhai3 = [(row[2], row[3], title[2]) for row, title in zip(both["rows"], both["titles"])
                  if row[2].startswith("RHAI v3.2.8")]
         self.assertEqual([(name, st) for name, st, _ in rhai3], [
@@ -691,13 +691,13 @@ class Drawn(unittest.TestCase):
         rhai5 = [(row[2], row[3], title[2]) for row, title in zip(both["rows"], both["titles"])
                  if row[2].startswith("RHAI v5.222 Beta")]
         self.assertEqual([(name, st) for name, st, _ in rhai5], [
-            ("RHAI v5.222 Beta Lv 4 Prince", "★★"),
-            ("RHAI v5.222 Beta Lv 5 King", "★★★"),
-            ("RHAI v5.222 Beta Lv 6 Emperor", "★★★★"),
-            ("RHAI v5.222 Beta Lv 7 Immortal", "★★★★★"),
-            ("RHAI v5.222 Beta Lv 8 Deity", "★★★★★★"),
+            ("RHAI v5.222 Beta Lv 4 Prince", "★"),
+            ("RHAI v5.222 Beta Lv 5 King", "★★"),
+            ("RHAI v5.222 Beta Lv 6 Emperor", "★★★"),
+            ("RHAI v5.222 Beta Lv 7 Immortal", "★★★★"),
+            ("RHAI v5.222 Beta Lv 8 Deity", "★★★★★"),
         ])
-        self.assertIn("Prince (0) + 2 mod steps", rhai5[0][2])
+        self.assertIn("Prince (0) + 1 mod step", rhai5[0][2])
         self.assertIn("Siege Move-and-Shoot", rhai5[0][2])
         self.assertIn("Deity (4)", rhai5[4][2])
         self.assertIn("RHAI v5.222 Beta Immortal cheats", rhai5[4][2])
