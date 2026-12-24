@@ -575,9 +575,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: the twelve Great People the roster lacked, Ibn Khaldun's
     // happiness yields among them. Only Gran Colombia's ten are left out. What
     // Khaldun and Eisenhower give goes to the cities of that moment.
+    // 2026-12-24: Natural Wonders. Three of them are lakes, those the game
+    // gives fresh water give it here, and the ones its script lays out in a
+    // shape of their own name that shape.
+    // 2026-12-24: start biases carry every terrain row with its own tier, and
+    // Nan Madol, Nazca and Rapa Nui have theirs.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:46c75983b51852a2"
+        "fnv1a64:8cbc102a427226c6"
     );
 }
 

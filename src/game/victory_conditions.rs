@@ -544,11 +544,10 @@ fn the_last_side_can_be_a_team_and_ignores_city_states() {
 /// New Frontier game modes ran in every game whatever the lobby said.
 #[test]
 fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
-    // Shipped StartBias rows decide which start a civilization gets. Over
-    // a spread of seeds the biased civilizations should score better on
-    // their own bias than the seat order alone would give them.
-    let mut biased = 0;
-    let mut unbiased = 0;
+    // Shipped StartBias rows decide which start a civilization gets. Over a
+    // spread of seeds a civilization with rows should answer one of them far
+    // more often than the start of some other seat would.
+    let (mut seats, mut mine, mut others) = (0, 0, 0);
     for seed in 0..10u64 {
         let game = Game::new_full(8, 84, 54, 71_000 + seed, 250, 0, false);
         // Seats begin with a Settler on their start rather than a city.
@@ -563,26 +562,20 @@ fn civilizations_are_seated_on_the_starts_their_bias_asks_for() {
             if game.rules.civs[&civ].start_bias.is_none() {
                 continue;
             }
-            let mine =
-                crate::mapgen::start_bias_score(&game.rules, &game.map, sites[pid], civ.as_str());
-            let others: i32 = sites
+            let answers =
+                |pos: Pos| crate::mapgen::start_answers_bias(&game.rules, &game.map, pos, &civ);
+            seats += 7;
+            mine += 7 * usize::from(answers(sites[pid]));
+            others += sites
                 .iter()
                 .enumerate()
-                .filter(|(other, _)| *other != pid)
-                .map(|(_, pos)| crate::mapgen::start_bias_score(&game.rules, &game.map, *pos, &civ))
-                .sum::<i32>()
-                / 7;
-            if mine >= others {
-                biased += 1;
-            } else {
-                unbiased += 1;
-            }
+                .filter(|(other, pos)| *other != pid && answers(**pos))
+                .count();
         }
     }
     assert!(
-        biased > unbiased * 3,
-        "biased civilizations should usually beat the average site for their own bias: \
-         {biased} better vs {unbiased} worse"
+        mine * 100 >= seats * 90 && mine > others,
+        "of {seats}: {mine} on a start that answers a row, {others} had they drawn lots"
     );
 }
 

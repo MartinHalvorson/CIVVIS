@@ -2103,8 +2103,9 @@ plot one further on for four of its six directions. 🟡 `GetInlandCorner`,
 `FindWater` and `StampContinents` are compiled; CIVVIS's read of them is
 unchanged. 🟡 `InlandSea.lua` lays its rivers outward from its sea and
 `Lakes.lua` places its own lakes; both worlds still take the common passes.
-🟡 Start positions remain CIVVIS's own: the engine's region division is
-compiled.
+🟡 The division of the land into one region for each start is compiled, and so
+is the score that puts a region's plots in order. Both remain CIVVIS's own. What
+a site has to pass is the script's ([start sites](#closed-the-tests-a-start-site-has-to-pass)).
 
 ## Closed: continent seams, volcanoes, fissures, lakes and the Woods roll
 
@@ -2167,6 +2168,84 @@ flood or an eruption, so the game's own code decides). It stays at 0, 1 and 2
 tiles around the plant. The logs cannot settle it yet: the bridge has exported
 fallout only since 2026-12-23, and the yields it exported before do not change on
 contaminated ground. "Destroyed" is read as the plant's own district.
+
+## Closed: where the Natural Wonders stand (2026-12-24)
+
+Read against `DLC/Expansion2/Maps/Utility/NaturalWonderGenerator.lua` and the
+Natural Wonders of 210 different maps in the live event logs (499 wonders,
+1,022 hexes).
+
+| Rule | Shipped | CIVVIS had |
+|---|---|---|
+| Ground under a wonder | `ResetTerrain` (`:533`) turns Hills and Mountains into flat ground of the same climate. Live: 0 of 1,022 hexes are Hills or Mountain | the Hills or Mountain stayed, so Everest also paid Campuses and Holy Sites as a Mountain, and a fifth of the Chocolate Hills could not be worked |
+| Crater Lake, the Dead Sea, Lake Retba | `Features.Lake`. Live: all 82 hexes are water | dry land |
+| Fresh water | `Features.AddsFreshWater` on Crater Lake, Ik-Kil, Pamukkale and the Fountain of Youth as on the Oasis. Live: 384 of 384 river-less land hexes beside them read `IsFreshWater()`; beside the two salt lakes 17 of 290, and all but one of those touch other water (the last has a neighbour nobody saw) | none of the four, so a city there had 2 Housing for 5 |
+| A wonder that fits nowhere | gets no roll (`:123`); one whose best site is taken is skipped (`:152`) and the map ends one short | drawn like any other, and the land rewritten to hold it |
+| Distance between two | `MinDistanceNW` 8, never less. Live: 472 pairs, the nearest 9 apart | 8 where it could, then down to 3, then to 1 |
+| Choice of site | 100 points a hex up to 10 hexes from the nearest wonder, 1 a hex beyond, plus 0 to 99 (`:204`) | any site far enough away |
+| Torres del Paine, Yosemite, Eyjafjallajökull | the second hex lies due east. Live: 51 of 51 | any heading |
+| Païtiti | a triangle pointing north. Live: 16 of 16 | any heading |
+| The Cliffs of Dover, the Giant's Causeway | the sea around the first hex names the second (`:258`, `:293`) | any heading |
+| Coastal wonders | `SetNaturalCliff` (`:550`) cuts a cliff on every shore | none |
+
+Two readings come from the live maps alone. Coast under Sea Ice is no coast to
+`NoCoast`: Crater Lake, the Pantanal and Eyjafjallajökull each stand beside
+some. And a wonder without a `CustomPlacement` opens north-east when it can,
+which 52 of 93 pairs, 29 of 44 triangles and 26 of 50 rhombuses do.
+
+A globe has no side that faces the camera, so a wonder may lie in any heading
+there. A map of Earth still seats each wonder at its real address, and is the
+only one that may change the climate of the ground or shrink a wonder.
+
+Not settled: whether a wonder may replace Woods or Rainforest. CIVVIS says no,
+and nothing in the logs shows the ground before the wonder was laid.
+
+## Closed: the tests a start site has to pass
+
+Read against `AssignStartingPlots.lua` on 2026-12-24 and checked against the
+first turn of 665 recorded games, all of them different starts.
+
+`__SetStartMajor` walks a region's plots best first and takes the first that
+passes every test below, in this order. Where none does, it takes the best of
+those that got furthest. CIVVIS took bare Grassland and Plains by its own score
+and asked none of it. The code is `src/mapgen/starts/sites.rs`.
+
+| Test | Major | City-state |
+|---|---|---|
+| A luxury | within 2, unless the map holds more seats than its size is made for | none |
+| Water | a river, a lake, an Oasis beside it, or the sea | none |
+| Poles | not in the top or bottom 15% of rows | not in the southernmost row |
+| Impassable plots beside it | at most 1 | at most 3, or 5 on a water map |
+| Water plots beside it | at most 2 | at most 4 |
+| Water and impassable together | at most 3, not asked on a water map | at most 5, the same |
+| Desert and Snow, its own plot included | at most 2 and 1 | Snow at most 2 |
+| Natural Wonder | none within 2 | none within 3 |
+| Its own resource | none, or a bonus resource, which is removed | the same |
+| Its own feature | anything but an Oasis | the same |
+
+The water maps are Small Continents and Island Plates, and Fjords and Water
+World here, which the game does not have.
+
+| Major starts | Live |  CIVVIS before | CIVVIS now |
+|---|---:|---:|---:|
+@@TABLE@@
+
+**Production is topped up and Food is not.** A major that passed every test, and
+whose six neighbours pay less than 5 Production between them or 2 at best, is
+given one Stone, Deer or Copper beside it. The script means to do the same for
+Food under 7, or 3 at best. It never does: `__AddFood` compares a row's `Index`
+with a `Hash`, so its list of resources is always empty. The recorded starts say
+the same.
+
+| Recorded starts | with such a resource beside them |
+|---|---:|
+| short of Production | 125 of 143 |
+| not short of it | 19 of 158 |
+| short of Food | 89 of 238 |
+| not short of it | 26 of 89 |
+
+🟡 The Secret Societies mode puts a Ley Line within two plots of each major
+(`__AddLeyLine`). CIVVIS does not.
 
 ## Closed: Tribal Villages and the wonder buffer
 

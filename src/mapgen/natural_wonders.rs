@@ -1,345 +1,308 @@
-//! Natural Wonders: drawing the roster and planting each one in its shipped
-//! footprint.
+//! Natural Wonders: drawing the roster and planting each one where the shipped
+//! script would.
 //!
-//! `place_natural_wonders` is the stage of map generation: it surveys the map
-//! (`survey_wonder_sites`), gives every eligible wonder a roll, and plants the
-//! highest rolls, preferring sites away from wonders already placed
-//! (`PREFERRED_WONDER_SEPARATION`, relaxing to `MIN_WONDER_SEPARATION`). The
-//! helpers read which ground a wonder takes (`wonder_ground`, `wonder_anchor`,
-//! `wonder_footprints`) and, on a true-start world, where it stands on Earth
-//! (`EARTH_WONDERS`, `earth_wonder_site`).
+//! `place_natural_wonders` follows `NaturalWonderGenerator.lua`. It lists the
+//! hexes where each wonder fits whole, gives every wonder with such a hex one
+//! roll, and plants the highest rolls as far from each other as it can. The
+//! helpers read which ground a wonder takes (`wonder_ground`, `wonder_anchor`),
+//! how it lies on it (`wonder_footprints`, `legal_footprint`) and, on a map of
+//! Earth, where it really is (`EARTH_WONDERS`, `earth_footprint`).
 //!
-//! Moved verbatim out of `mapgen.rs` (2026-11-06). `mapgen.rs` imports
-//! everything here, so every path is unchanged; items the rest of `mapgen`
-//! uses are `pub(super)`.
+//! `mapgen.rs` imports everything here; items the rest of `mapgen` uses are
+//! `pub(super)`.
 
 use super::*;
+use crate::rules::{FeaturePlacement, FeatureSpec, WonderShape};
 use crate::shared_sort::SharedSort;
+use crate::world::Tile;
+
+#[cfg(test)]
+mod tests;
+
+/// One Natural Wonder of the roster, with its ring rules as bit masks.
+struct Wonder<'a> {
+    name: &'a str,
+    spec: &'a FeatureSpec,
+    beside: u32,
+    not_beside: u32,
+}
 
 /// Plant the map's Natural Wonders, and hand the map back.
+///
+/// The script never makes room for a wonder: one that fits nowhere gets no
+/// roll, one whose last site another wonder has taken is passed over for the
+/// next, and a map can end with fewer than its size allows. So a wonder that
+/// needs rare ground is rare. Zhangye Danxia, which wants three Mountains in
+/// a line away from the sea, was in 4 of 210 live games and the Galapagos in
+/// 21.
 pub(super) fn place_natural_wonders(
     mut wm: WorldMap,
-    mut mountain_terrain: BTreeMap<Pos, Name>,
+    mountain_terrain: BTreeMap<Pos, Name>,
     rules: &Rules,
     num_natural_wonders: usize,
     script: MapScript,
     rng: &mut Rng,
 ) -> WorldMap {
-    // --- natural wonders: the shipped roster, drawn with the shipped odds.
-    //
-    // `NaturalWonderGenerator` does not work from a shortlist. It walks every
-    // Natural Wonder in the database, keeps the ones with at least one legal
-    // hex on this map, gives each survivor a single 0-99 roll, sorts on that
-    // roll and plants the highest `NumNaturalWonders` of them. Two properties
-    // follow, and both are the point of doing it this way: the draw is uniform
-    // over the whole eligible roster, so a wonder that fits one hex is exactly
-    // as likely as one that fits a thousand; and no wonder is guaranteed, so a
-    // standard map showing five of thirty-four is a different five each game.
-    // This pass used to draw from a fixed eight, which made those eight appear
-    // in five games out of eight and the other twenty-six never.
-    //
-    // Placement then follows the footprint: `Features.Tiles` hexes laid out in
-    // the wonder's shipped silhouette, so discovery, adjacency and yields
-    // operate on every constituent hex rather than on one representative.
-    // The stock generator also spreads wonders out, scoring a candidate plot
-    // by its distance from wonders already drawn, so no two share a border and
-    // one region never collects the map's whole allowance. Two wonders that
-    // want the same biome
-    // — Yosemite and Mount Everest both want high ground — otherwise settle
-    // onto the same range and read as one oversized feature. The separation is
-    // a preference, not a quota: it relaxes one ring at a time down to
-    // `MIN_WONDER_SEPARATION` before a wonder places unconstrained, so a
-    // cramped map still receives its full count.
+    if num_natural_wonders == 0 {
+        return wm;
+    }
+    // --- `__FindValidLocs`: every hex where each wonder fits whole, read
+    // before any of them is down.
     let survey = survey_wonder_sites(&wm);
-    let roster: Vec<&str> = rules
+    let roster: Vec<Wonder> = rules
         .features
         .iter()
         .filter(|(_, spec)| spec.natural_wonder)
-        .map(|(name, _)| name.as_str())
-        .collect();
-    let wonder_masks: Vec<(u32, u32)> = roster
-        .iter()
-        .map(|wonder| {
-            let placement = &rules.features[*wonder].placement;
-            (
-                wonder_terrain_mask(&placement.adjacent_terrain),
-                wonder_terrain_mask(&placement.not_adjacent_terrain),
-            )
+        .map(|(name, spec)| Wonder {
+            name: name.as_str(),
+            spec,
+            beside: wonder_terrain_mask(&spec.placement.adjacent_terrain),
+            not_beside: wonder_terrain_mask(&spec.placement.not_adjacent_terrain),
         })
         .collect();
-    // Keep the one-tile ground scan as the anchor pool. The exact silhouette
-    // is checked when an anchor is attempted below; separating the cheap
-    // roster-wide scan from that geometry preserves the generator's seeded
-    // draw while ensuring no invalid footprint can actually be placed.
-    let anchors: Vec<Vec<Pos>> = roster
+    let stands = |wm: &WorldMap, wonder: &Wonder, position: Pos| {
+        wonder_anchor(
+            wm,
+            &wonder.spec.placement,
+            position,
+            &survey,
+            &mountain_terrain,
+            wonder.beside,
+            wonder.not_beside,
+        )
+    };
+    let positions: Vec<Pos> = wm.tiles.keys().copied().collect();
+    let sites: Vec<Vec<Pos>> = roster
         .iter()
-        .enumerate()
-        .map(|(index, wonder)| {
-            let placement = &rules.features[*wonder].placement;
-            wm.tiles
+        .map(|wonder| {
+            let placement = &wonder.spec.placement;
+            positions
                 .iter()
-                .map(|(position, _)| *position)
-                .filter(|position| {
-                    wonder_anchor(
-                        &wm,
-                        placement,
-                        *position,
-                        &survey,
-                        &mountain_terrain,
-                        wonder_masks[index].0,
-                        wonder_masks[index].1,
-                    )
+                .copied()
+                .filter(|anchor| {
+                    legal_footprint(&wm, placement, *anchor, |p| stands(&wm, wonder, p)).is_some()
                 })
                 .collect()
         })
         .collect();
-    // One roll each, highest first, ties broken by roster order so a seed
-    // reproduces exactly. Wonders with no eligible ground anchor never enter
-    // the draw, which is what makes a poleless desert world offer desert
-    // wonders.
+
+    // --- one roll of 0-99 for each wonder with a site, highest first. On a
+    // map of Earth every wonder has its own address and they all roll.
+    let on_earth = script.is_fixed_geography();
     let mut draw: Vec<(usize, usize)> = (0..roster.len())
-        .filter(|index| !anchors[*index].is_empty())
+        .filter(|index| on_earth || !sites[*index].is_empty())
         .map(|index| (rng.below(100), index))
         .collect();
     draw.sort_by_shared(|a, b| b.0.cmp(&a.0).then(a.1.cmp(&b.1)));
-    // A map that asks for more wonders than the roster can seat still gets its
-    // count: the ones with no legal anchor come last and are shaped in.
-    let mut order: Vec<usize> = draw.into_iter().map(|(_, index)| index).collect();
-    order.extend((0..roster.len()).filter(|index| anchors[*index].is_empty()));
 
-    let mut placed_wonder_tiles: Vec<Pos> = Vec::new();
-    for index in order.into_iter().take(num_natural_wonders) {
-        let wonder = roster[index];
-        let placement = &rules.features[wonder].placement;
-        let footprint = placement.tiles.max(1);
-        let water_tiles = placement.water_tiles.min(footprint.saturating_sub(1));
-        // Which element the wonder belongs to. A shaped site — see below — has
-        // to be of the same one, because rewriting an ocean into a desert to
-        // seat Uluru would punch a hole in the map.
-        let wants_water = placement
-            .terrain
-            .iter()
-            .all(|terrain| matches!(terrain.as_str(), "coast" | "ocean"));
-        // A true-start world arrives with Earth's own forests and rainforest
-        // already down, so requiring bare ground would push half the roster
-        // off its own address — the Giant's Causeway's headland is wooded and
-        // so is Vesuvius. There, a wonder may grow through what grew on it;
-        // what it may not grow through is another wonder.
-        let unclaimed = |tile: &crate::world::Tile| {
-            if script.is_fixed_geography() {
-                tile.feature
-                    .as_deref()
-                    .and_then(|feature| rules.features.get(feature))
-                    .is_none_or(|feature| !feature.natural_wonder)
-            } else {
-                tile.feature.is_none()
-            }
-        };
-        let is_open = |tile: &crate::world::Tile| {
-            let water = matches!(tile.terrain.as_str(), "coast" | "ocean");
-            water == wants_water
-                && unclaimed(tile)
-                && tile.resource.is_none()
-                && !(placement.no_river && tile.has_river())
-        };
-        // A tile is far enough from the wonders already drawn when every one
-        // of their tiles is at least `separation` hexes away. `separation`
-        // of 1 is no constraint at all, which is what the final unconstrained
-        // attempt uses.
-        let far_enough = |position: Pos, separation: i32| {
-            placed_wonder_tiles
+    // --- `__PlaceWonders`.
+    let mut anchors: Vec<Pos> = Vec::new();
+    let mut taken: Vec<Pos> = Vec::new();
+    for (_, index) in draw {
+        if anchors.len() >= num_natural_wonders {
+            break;
+        }
+        let wonder = &roster[index];
+        let mut footprint = None;
+        if on_earth {
+            footprint = earth_footprint(&wm, rules, wonder, &taken);
+        }
+        if footprint.is_none() {
+            // `__ScorePlots`: a hundred points a hex up to ten hexes from the
+            // nearest wonder, one a hex beyond, and up to 99 at random.
+            let best = sites[index]
                 .iter()
-                .all(|placed| wm.distance(*placed, position) >= separation)
-        };
-        // `target` is the footprint being attempted, which is the wonder's own
-        // everywhere but a true-start map — see the fixed-geography branch
-        // below, where a wonder that cannot fit where it belongs keeps the
-        // address and gives up the size.
-        let cluster_from = |anchor: Pos, strict: bool, separation: i32, target: usize| {
-            let water_here = water_tiles.min(target.saturating_sub(1));
-            wonder_footprints(&wm, placement, anchor, target)
-                .into_iter()
-                .find(|cluster| {
-                    let ground_is_valid = cluster.iter().enumerate().all(|(slot, position)| {
-                        if !far_enough(*position, separation) {
-                            return false;
-                        }
-                        let tile = &wm.tiles[position];
-                        // The Giant's Causeway is the one wonder whose
-                        // footprint spans the shoreline: its last hex steps
-                        // from the headland into shallow water.
-                        if slot >= target - water_here {
-                            tile.terrain == "coast" && unclaimed(tile) && tile.resource.is_none()
-                        } else if strict {
-                            wonder_anchor(
-                                &wm,
-                                placement,
-                                *position,
-                                &survey,
-                                &mountain_terrain,
-                                wonder_masks[index].0,
-                                wonder_masks[index].1,
-                            )
-                        } else {
-                            is_open(tile)
-                        }
-                    });
-                    ground_is_valid
-                        && (placement.shape != crate::rules::WonderShape::CoastalTriangle
-                            || target != placement.tiles
-                            || coastal_triangle_is_valid(&wm, cluster))
+                .map(|site| {
+                    let nearest = anchors.iter().map(|other| wm.distance(*site, *other)).min();
+                    let spread = match nearest {
+                        Some(distance @ ..=10) => distance * 100,
+                        Some(distance) => 1000 + (distance - 10),
+                        None => 0,
+                    };
+                    (spread + rng.below(100) as i32, *site)
                 })
-        };
-        // Very unusual seeds can lack the biome even of a wonder that had an
-        // anchor before its neighbours were drawn. Keep the correct footprint
-        // and map-size count by shaping an otherwise empty exact footprint
-        // into the wonder's own terrain.
-        let shaped_sites: Vec<Pos> = wm
-            .tiles
-            .iter()
-            .filter(|(_, tile)| is_open(tile))
-            .map(|(position, _)| *position)
-            .collect();
-        // Sites are tried in order of how far each one departs from the ideal:
-        // the wonder's own ground at the widest spacing, then narrower rings,
-        // then the shaped fallback down the same ladder. Rewriting a region
-        // into the wonder's terrain is the larger departure of the two, so the
-        // whole strict ladder is exhausted first. Dropping the separation
-        // altogether is worse than either and comes last, once no pool can
-        // seat this wonder `MIN_WONDER_SEPARATION` hexes from its neighbours.
-        let pools = [(&anchors[index], true), (&shaped_sites, false)];
-        let mut attempts: Vec<(&Vec<Pos>, bool, i32)> = Vec::new();
-        for (sites, strict) in pools {
-            for separation in (MIN_WONDER_SEPARATION..=PREFERRED_WONDER_SEPARATION).rev() {
-                attempts.push((sites, strict, separation));
-            }
-        }
-        for (sites, strict) in pools {
-            attempts.push((sites, strict, 1));
-        }
-        let mut footprint_tiles = None;
-        // On a true-start map a natural wonder is not placed, it is found.
-        // Every one of the roster is a real place with a real address, so the
-        // search starts at the hex nearest that address and stays within
-        // `EARTH_WONDER_REACH` of it. The ground-and-spacing ladder below is
-        // not consulted: Uluru's own ground is already desert and the Great
-        // Barrier Reef's is already coast, and where the grid and the
-        // placement rule disagree the grid is the one that is real. `is_open`
-        // still holds, so the wonder lands in its own element and never on
-        // top of another wonder.
-        //
-        // Size gives way before address does. Bohol is one hex on most of
-        // these worlds and the Chocolate Hills cover four; Milford Sound is a
-        // notch in a two-hex island. A smaller wonder in the right fjord is a
-        // truer map than a whole one in Tasmania, so the footprint is tried
-        // full first and then shrunk, and only if even one hex will not fit
-        // does the wonder fall through to the ordinary search.
-        if script.is_fixed_geography() {
-            if let Some((longitude, latitude)) = earth_wonder_site(wonder) {
-                let toward = earth_direction(longitude, latitude);
-                let home = nearest_tile(&wm, longitude, latitude);
-                let mut by_distance: Vec<Pos> = shaped_sites
+                .reduce(|best, next| if next.0 > best.0 { next } else { best });
+            // The best site is tried and no other.
+            let clear = |position: Pos| {
+                taken
                     .iter()
-                    .copied()
-                    .filter(|position| {
-                        home.is_none_or(|home| {
-                            wm.distance(home, *position) <= 4 * EARTH_WONDER_REACH
-                        })
+                    .all(|other| wm.distance(*other, position) >= MIN_WONDER_DISTANCE)
+            };
+            footprint = best
+                .and_then(|(_, anchor)| {
+                    legal_footprint(&wm, &wonder.spec.placement, anchor, |position| {
+                        clear(position) && stands(&wm, wonder, position)
                     })
-                    .collect();
-                by_distance.sort_by_shared(|a, b| {
-                    dot(wm.direction(*b), toward)
-                        .partial_cmp(&dot(wm.direction(*a), toward))
-                        .unwrap_or(std::cmp::Ordering::Equal)
-                });
-                'found: for reach in [1, 2, 4].map(|step| step * EARTH_WONDER_REACH) {
-                    for size in (1..=footprint).rev() {
-                        for anchor in by_distance.iter().copied() {
-                            if home.is_some_and(|home| wm.distance(home, anchor) > reach) {
-                                continue;
-                            }
-                            footprint_tiles = cluster_from(anchor, false, 1, size);
-                            if footprint_tiles.is_some() {
-                                break 'found;
-                            }
-                        }
-                    }
-                }
-            }
+                })
+                .filter(|footprint| footprint.iter().all(|position| clear(*position)));
         }
-        for (sites, strict, separation) in attempts {
-            if footprint_tiles.is_some() {
-                break;
-            }
-            let mut cands: Vec<Pos> = sites
-                .iter()
-                .copied()
-                .filter(|position| far_enough(*position, separation))
-                .collect();
-            while !cands.is_empty() && footprint_tiles.is_none() {
-                let anchor = cands.swap_remove(rng.below(cands.len()));
-                footprint_tiles = cluster_from(anchor, strict, separation, footprint);
-            }
-            if footprint_tiles.is_some() {
-                break;
-            }
-        }
-        if let Some(cluster) = footprint_tiles {
-            // The stock generator calls `ResetTerrain` on every hex it plants
-            // a wonder on, which normalises the ground under it to what the
-            // wonder is drawn standing on. Do the same, so a shaped Everest is
-            // a mountain and a shaped Uluru is desert rather than whatever the
-            // fallback happened to land on.
-            let ground = placement.terrain.first().cloned();
-            for position in cluster {
-                let valid_ground = wonder_ground(
-                    placement,
-                    &wm.tiles[&position],
-                    mountain_terrain.get(&position),
-                );
-                let tile = wm.tiles.get_mut(&position).unwrap();
-                let water = matches!(tile.terrain.as_str(), "coast" | "ocean");
-                match ground.as_deref() {
-                    Some(terrain) if !water && !valid_ground => {
-                        tile.terrain = terrain.into();
-                        tile.hills = placement.hills.unwrap_or(false) && terrain != "mountain";
-                        if terrain == "mountain" {
-                            if let Some(base) = placement.mountain_terrain.first() {
-                                mountain_terrain.insert(position, *base);
-                            }
-                        } else {
-                            mountain_terrain.remove(&position);
-                        }
-                    }
-                    _ => {}
-                }
-                if tile.terrain == "mountain" {
-                    tile.hills = false;
-                }
-                tile.feature = Some(wonder.into());
-                tile.resource = None;
-                tile.improvement = None;
-                placed_wonder_tiles.push(position);
-            }
-        }
+        let Some(footprint) = footprint else {
+            continue;
+        };
+        anchors.push(footprint[0]);
+        taken.extend(&footprint);
+        lay_wonder(&mut wm, &mountain_terrain, wonder, &footprint);
     }
     wm
 }
 
-/// Hexes the generator tries to keep between any two natural wonders, and the
-/// floor it will not go below while a spacing-respecting site still exists.
-/// `NaturalWonderGenerator` spreads the stock roster over the whole map rather
-/// than letting two of them share a mountain range or a reef; the floor of 3
-/// is the part that matters most, because it is what stops a pair from reading
-/// as one oversized feature.
-///
-/// The preferred figure is the shipped `Features.MinDistanceNW`, which is 8 on
-/// every Natural Wonder in the database. It is a preference here and not a
-/// quota: the scaled map sizes ask for more wonders than an 8-hex lattice fits,
-/// and a map that asks for a wonder is entitled to receive one.
-const PREFERRED_WONDER_SEPARATION: i32 = 8;
+/// `Features.MinDistanceNW`, 8 on every Natural Wonder: no hex of one lies
+/// closer than this to a hex of another. (The nearest pair among 472 seen in
+/// live games was 9 apart; the score keeps most of them at ten or more.)
+pub(super) const MIN_WONDER_DISTANCE: i32 = 8;
 
-pub(super) const MIN_WONDER_SEPARATION: i32 = 3;
+fn is_sea(tile: &Tile) -> bool {
+    matches!(tile.terrain.as_str(), "coast" | "ocean")
+}
+
+fn is_water(tile: &Tile) -> bool {
+    is_sea(tile) || tile.terrain == "lake"
+}
+
+/// Put a wonder on its hexes.
+///
+/// The script calls `ResetTerrain` on every one of them, which turns Hills and
+/// Mountains into the flat ground of the same climate: Everest stands on flat
+/// Grassland that happens to be impassable. All 1,022 wonder hexes seen in 210
+/// live games are flat ground or water. A wonder the script lays out itself
+/// also gets a cliff on each shore.
+fn lay_wonder(
+    wm: &mut WorldMap,
+    mountain_terrain: &BTreeMap<Pos, Name>,
+    wonder: &Wonder,
+    footprint: &[Pos],
+) {
+    let placement = &wonder.spec.placement;
+    let mountain = crate::name!("mountain");
+    // The climates the wonder's rule names, Mountains by what is under them.
+    // Only a wonder brought to its address on Earth can stand on another.
+    let climates: Vec<Name> = placement
+        .terrain
+        .iter()
+        .filter(|terrain| **terrain != mountain)
+        .chain(&placement.mountain_terrain)
+        .copied()
+        .collect();
+    for position in footprint {
+        let tile = wm.tiles.get_mut(position).unwrap();
+        if !is_water(tile) {
+            let ground = if tile.terrain == mountain {
+                mountain_terrain.get(position).copied()
+            } else {
+                Some(tile.terrain)
+            };
+            tile.terrain = if wonder.spec.lake {
+                crate::name!("lake")
+            } else {
+                ground
+                    .filter(|ground| climates.contains(ground))
+                    .unwrap_or(climates[0])
+            };
+            tile.hills = false;
+        }
+        tile.feature = Some(wonder.name.into());
+        tile.resource = None;
+        tile.improvement = None;
+    }
+    if !placement.shape.is_custom() {
+        return;
+    }
+    for position in footprint {
+        if is_water(&wm.tiles[position]) {
+            continue;
+        }
+        for neighbor in wm.neighbors(*position) {
+            if wm.get(neighbor).is_some_and(is_water) {
+                wm.set_cliff_edge(*position, neighbor, true);
+            }
+        }
+    }
+}
+
+/// The wonder's hexes at its real address on a map of Earth.
+///
+/// There a Natural Wonder is not placed, it is found, so the search starts at
+/// the hex nearest its address and stays within `EARTH_WONDER_REACH` of it, up
+/// to four times that. The ring rules are not asked: Uluru's own ground is
+/// already desert, and where the grid and the rule disagree the grid is the
+/// one that is real. The wonder still lands in its own element, off a river
+/// where its rule says so, and never on top of another wonder. It may grow
+/// through Woods, because Earth's own forests are already down.
+///
+/// Size gives way before address does. Bohol is one hex on most of these
+/// worlds and the Chocolate Hills cover four; a smaller wonder in the right
+/// place is a truer map than a whole one elsewhere.
+fn earth_footprint(
+    wm: &WorldMap,
+    rules: &Rules,
+    wonder: &Wonder,
+    taken: &[Pos],
+) -> Option<Vec<Pos>> {
+    let (longitude, latitude) = earth_wonder_site(wonder.name)?;
+    let placement = &wonder.spec.placement;
+    let footprint = placement.tiles.max(1);
+    let wants_water = placement
+        .terrain
+        .iter()
+        .all(|terrain| matches!(terrain.as_str(), "coast" | "ocean"));
+    let unclaimed = |tile: &Tile| {
+        tile.resource.is_none()
+            && tile
+                .feature
+                .and_then(|feature| rules.features.get(&feature))
+                .is_none_or(|feature| !feature.natural_wonder)
+    };
+    let is_open = |tile: &Tile| {
+        is_sea(tile) == wants_water && unclaimed(tile) && !(placement.no_river && tile.has_river())
+    };
+    let toward = earth_direction(longitude, latitude);
+    let home = nearest_tile(wm, longitude, latitude);
+    let mut by_distance: Vec<Pos> = wm
+        .tiles
+        .iter()
+        .filter(|(position, tile)| {
+            is_open(tile)
+                && home.is_none_or(|home| wm.distance(home, **position) <= 4 * EARTH_WONDER_REACH)
+        })
+        .map(|(position, _)| *position)
+        .collect();
+    by_distance.sort_by_shared(|a, b| {
+        dot(wm.direction(*b), toward)
+            .partial_cmp(&dot(wm.direction(*a), toward))
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    for reach in [1, 2, 4].map(|step| step * EARTH_WONDER_REACH) {
+        for size in (1..=footprint).rev() {
+            let water_tiles = placement.water_tiles.min(size - 1);
+            let fits = |cluster: &Vec<Pos>| {
+                cluster.iter().enumerate().all(|(slot, position)| {
+                    let tile = &wm.tiles[position];
+                    if taken.contains(position) {
+                        false
+                    } else if slot >= size - water_tiles {
+                        tile.terrain == "coast" && unclaimed(tile)
+                    } else {
+                        is_open(tile)
+                    }
+                }) && (placement.shape != WonderShape::CoastalTriangle
+                    || size != footprint
+                    || coastal_triangle_is_valid(wm, cluster))
+            };
+            for anchor in &by_distance {
+                if home.is_some_and(|home| wm.distance(home, *anchor) > reach) {
+                    continue;
+                }
+                let found = wonder_footprints(wm, placement, *anchor, size)
+                    .into_iter()
+                    .find(fits);
+                if found.is_some() {
+                    return found;
+                }
+            }
+        }
+    }
+    None
+}
 
 /// Where every natural wonder in the roster actually is, in
 /// `(longitude, latitude)` degrees, for the one map script that can put them
@@ -442,6 +405,9 @@ fn wonder_terrain_mask(terrains: &[Name]) -> u32 {
 #[derive(Clone, Copy)]
 pub(super) struct WonderSite {
     /// Bit per neighbouring base terrain, indexed by `WONDER_TERRAIN_BITS`.
+    /// Coast under Sea Ice is left out: the game does not count it as coast.
+    /// Crater Lake, the Pantanal and Eyjafjallajokull may not stand on the
+    /// coast, and live games show all three beside it.
     pub(super) terrains: u32,
     /// Whether any neighbour carries a feature at all (`NoAdjacentFeatures`).
     any_feature: bool,
@@ -453,7 +419,7 @@ pub(super) struct WonderSite {
 /// Read the ring around every hex once, so the roster-wide eligibility scan
 /// below is a handful of integer tests per wonder per hex.
 fn survey_wonder_sites(wm: &WorldMap) -> Vec<WonderSite> {
-    let water = |terrain: &str| matches!(terrain, "coast" | "ocean");
+    let ice = crate::name!("ice");
     let positions: Vec<Pos> = wm.tiles.keys().copied().collect();
     let mut survey = Vec::with_capacity(positions.len());
     let mut frontier: VecDeque<usize> = VecDeque::new();
@@ -464,10 +430,12 @@ fn survey_wonder_sites(wm: &WorldMap) -> Vec<WonderSite> {
             let Some(other) = wm.tiles.get(&neighbor) else {
                 continue;
             };
-            terrains |= wonder_terrain_bit(&other.terrain);
+            if other.feature != Some(ice) {
+                terrains |= wonder_terrain_bit(&other.terrain);
+            }
             any_feature |= other.feature.is_some();
         }
-        let land = !water(&tile.terrain);
+        let land = !is_sea(tile);
         if land {
             frontier.push_back(index);
         }
@@ -498,8 +466,8 @@ fn survey_wonder_sites(wm: &WorldMap) -> Vec<WonderSite> {
 /// Whether this hex is ground the wonder can stand on, ignoring its
 /// surroundings. Every hex of a multi-hex wonder has to pass this.
 pub(super) fn wonder_ground(
-    placement: &crate::rules::FeaturePlacement,
-    tile: &crate::world::Tile,
+    placement: &FeaturePlacement,
+    tile: &Tile,
     mountain_terrain: Option<&Name>,
 ) -> bool {
     if tile.feature.is_some() || tile.resource.is_some() {
@@ -528,7 +496,7 @@ pub(super) fn wonder_ground(
 /// its rule says about the ring around it.
 fn wonder_anchor(
     wm: &WorldMap,
-    placement: &crate::rules::FeaturePlacement,
+    placement: &FeaturePlacement,
     position: Pos,
     survey: &[WonderSite],
     mountain_terrain: &BTreeMap<Pos, Name>,
@@ -579,32 +547,73 @@ fn wonder_anchor(
     true
 }
 
+/// Hex headings on a flat map, as `WorldMap::step` counts them.
+const EAST: usize = 0;
+const SOUTH_EAST: usize = 1;
+const SOUTH_WEST: usize = 2;
+const WEST: usize = 3;
+const NORTH_WEST: usize = 4;
+const NORTH_EAST: usize = 5;
+
+/// How many headings a hex has. A flat map's outer rows still have six, two of
+/// them off the map; a globe has twelve pentagons.
+fn heading_count(wm: &WorldMap, position: Pos) -> usize {
+    if wm.sphere().is_some() {
+        wm.neighbors(position).len()
+    } else {
+        6
+    }
+}
+
+/// The headings a footprint is tried in, first choice first.
+///
+/// The scripted layouts name their own order. For the rest the engine's order
+/// was read off live games, where most pairs run north-east and most triangles
+/// and rhombuses open that way: north-east first, then clockwise. A globe has
+/// no side that faces the camera, so there every layout may take any heading.
+fn headings(wm: &WorldMap, shape: WonderShape, anchor: Pos) -> Vec<usize> {
+    if wm.sphere().is_some() {
+        return (0..heading_count(wm, anchor)).collect();
+    }
+    match shape {
+        WonderShape::EastWest => vec![EAST],
+        // With the hex clockwise from it, south-west.
+        WonderShape::PointingUp => vec![SOUTH_EAST],
+        WonderShape::Shore => vec![SOUTH_EAST, EAST, NORTH_EAST],
+        WonderShape::Causeway => vec![SOUTH_WEST, SOUTH_EAST, WEST, EAST, NORTH_WEST, NORTH_EAST],
+        // Each with the hex clockwise from it.
+        WonderShape::CoastalTriangle => {
+            vec![SOUTH_EAST, EAST, SOUTH_WEST, WEST, NORTH_EAST, NORTH_WEST]
+        }
+        _ => vec![NORTH_EAST, EAST, SOUTH_EAST, SOUTH_WEST, WEST, NORTH_WEST],
+    }
+}
+
 /// Continue through `next` in the same direction as the edge from `from`.
 /// Wonder sites never use the twelve pentagons, but returning `None` for an
 /// odd-degree tile keeps the geometry honest if a custom water map exposes
 /// one.
 fn straight_wonder_step(wm: &WorldMap, from: Pos, next: Pos) -> Option<Pos> {
     let back = wm.direction_to(next, from)?;
-    let degree = wm.neighbors(next).len();
+    let degree = heading_count(wm, next);
     (degree > 0 && degree.is_multiple_of(2))
         .then(|| wm.step(next, back + degree / 2))
         .flatten()
 }
 
-/// Every rotation of a wonder's shipped footprint with `anchor` as its first
-/// tile. The shape, not a greedy growth walk, decides all remaining tiles.
+/// Every way a wonder's shipped footprint can lie with `anchor` as its first
+/// tile, in the order they are tried. The shape, not a greedy growth walk,
+/// decides all remaining tiles.
 pub(super) fn wonder_footprints(
     wm: &WorldMap,
-    placement: &crate::rules::FeaturePlacement,
+    placement: &FeaturePlacement,
     anchor: Pos,
     target: usize,
 ) -> Vec<Vec<Pos>> {
-    use crate::rules::WonderShape;
-
     let shape = if target == placement.tiles.max(1) {
         placement.shape
     } else {
-        // True-start maps may shrink a landmark before moving it away from its
+        // A map of Earth may shrink a landmark before moving it away from its
         // real address. A smaller remnant keeps the compact stock silhouette.
         match target {
             0 | 1 => WonderShape::Single,
@@ -613,7 +622,7 @@ pub(super) fn wonder_footprints(
             _ => WonderShape::Diamond,
         }
     };
-    let degree = wm.neighbors(anchor).len();
+    let degree = heading_count(wm, anchor);
     let mut footprints = Vec::new();
     let mut push = |candidate: Vec<Pos>| {
         if candidate.len() == target
@@ -631,14 +640,17 @@ pub(super) fn wonder_footprints(
         push(vec![anchor]);
         return footprints;
     }
-    for heading in 0..degree {
+    for heading in headings(wm, shape, anchor) {
         let Some(first) = wm.step(anchor, heading) else {
             continue;
         };
         match shape {
             WonderShape::Single => unreachable!(),
-            WonderShape::Adjacent => push(vec![anchor, first]),
-            WonderShape::Triangle | WonderShape::CoastalTriangle => {
+            WonderShape::Adjacent
+            | WonderShape::EastWest
+            | WonderShape::Shore
+            | WonderShape::Causeway => push(vec![anchor, first]),
+            WonderShape::Triangle | WonderShape::PointingUp | WonderShape::CoastalTriangle => {
                 let Some(second) = wm.step(anchor, heading + 1) else {
                     continue;
                 };
@@ -680,17 +692,66 @@ pub(super) fn wonder_footprints(
     footprints
 }
 
+/// The hexes a wonder would cover from this anchor, or `None` where it does
+/// not fit whole (`CanHaveFeature`, `CustomGetMultiTileFeaturePlotList`).
+/// `stands` answers for one hex.
+fn legal_footprint(
+    wm: &WorldMap,
+    placement: &FeaturePlacement,
+    anchor: Pos,
+    stands: impl Fn(Pos) -> bool,
+) -> Option<Vec<Pos>> {
+    if !stands(anchor) {
+        return None;
+    }
+    let sea = |position: Pos| wm.get(position).is_some_and(is_sea);
+    let mut footprints =
+        wonder_footprints(wm, placement, anchor, placement.tiles.max(1)).into_iter();
+    match placement.shape {
+        // The first pair of neighbours the wonder can stand on decides, even
+        // when it has no water in front of it and another pair would.
+        WonderShape::CoastalTriangle => footprints
+            .find(|footprint| footprint.iter().all(|position| stands(*position)))
+            .filter(|footprint| coastal_triangle_is_valid(wm, footprint)),
+        // The second hex is whatever sea the headland touches.
+        WonderShape::Causeway => footprints.find(|footprint| sea(footprint[1])),
+        // The first two hexes of sea side by side, looking from the west round
+        // by the south to the east, name the second hex. The script asks the
+        // south-western one only whether it is water, so a lake will do there.
+        WonderShape::Shore if wm.sphere().is_none() => {
+            let at = |heading: usize| wm.step(anchor, heading);
+            let along = if at(WEST).is_some_and(sea)
+                && at(SOUTH_WEST).is_some_and(|p| wm.get(p).is_some_and(is_water))
+            {
+                SOUTH_EAST
+            } else if at(SOUTH_WEST).is_some_and(sea) && at(SOUTH_EAST).is_some_and(sea) {
+                EAST
+            } else if at(SOUTH_EAST).is_some_and(sea) && at(EAST).is_some_and(sea) {
+                NORTH_EAST
+            } else {
+                return None;
+            };
+            at(along)
+                .filter(|second| stands(*second))
+                .map(|second| vec![anchor, second])
+        }
+        _ => footprints.find(|footprint| footprint.iter().all(|position| stands(*position))),
+    }
+}
+
 /// Firaxis's `PLACEMENT_PIOPIOTAHI` layout: a land triangle backed by land
 /// with a three-hex water frontage. Lysefjord reuses the same placement.
 pub(super) fn coastal_triangle_is_valid(wm: &WorldMap, footprint: &[Pos]) -> bool {
-    if footprint.len() != 3 {
+    let &[anchor, first, second] = footprint else {
         return false;
-    }
-    let [anchor, first, second] = [footprint[0], footprint[1], footprint[2]];
-    if wm.neighbors(anchor).into_iter().any(|position| {
-        wm.get(position)
-            .is_none_or(|tile| matches!(tile.terrain.as_str(), "coast" | "ocean" | "lake"))
-    }) {
+    };
+    // All six hexes around the anchor are land, none of them off the map.
+    if wm.neighbors(anchor).len() < 6
+        || wm
+            .neighbors(anchor)
+            .into_iter()
+            .any(|position| wm.get(position).is_none_or(is_water))
+    {
         return false;
     }
     let (Some(first_front), Some(second_front)) = (
@@ -708,5 +769,5 @@ pub(super) fn coastal_triangle_is_valid(wm: &WorldMap, footprint: &[Pos]) -> boo
     };
     [first_front, middle_front, second_front]
         .into_iter()
-        .all(|position| wm.get(position).is_some_and(|tile| tile.terrain == "coast"))
+        .all(|position| wm.get(position).is_some_and(is_water))
 }

@@ -165,7 +165,6 @@ struct CityYieldNames {
     fishing_boats: Name,
     fishery: Name,
     lake: Name,
-    oasis: Name,
     preserve: Name,
     encampment: Name,
     capital_gold: Name,
@@ -331,7 +330,6 @@ impl CityYieldNames {
             fishing_boats: Name::new("fishing_boats"),
             fishery: Name::new("fishery"),
             lake: Name::new("lake"),
-            oasis: Name::new("oasis"),
             preserve: Name::new("preserve"),
             encampment: Name::new("encampment"),
             capital_gold: Name::new("capital_gold"),
@@ -3636,7 +3634,6 @@ impl Game {
         let seastead_name = names.seastead;
         let fishery_name = names.fishery;
         let lake_name = names.lake;
-        let oasis_name = names.oasis;
         let preserve_name = names.preserve;
 
         let imp_kind = tile.improvement.map(|imp| tables.imp_kind(imp));
@@ -3775,7 +3772,7 @@ impl Game {
                     }
                     if need_fresh_water
                         && !adjacent_fresh_water
-                        && (neighbor.terrain == lake_name || neighbor.feature == Some(oasis_name))
+                        && self.rules.is_fresh_water_source(neighbor)
                     {
                         adjacent_fresh_water = true;
                     }
@@ -4318,8 +4315,6 @@ impl Game {
         let hacienda_name = names.hacienda;
         let plantation_name = names.plantation;
         let fishing_boats_name = names.fishing_boats;
-        let lake_name = names.lake;
-        let oasis_name = names.oasis;
         match imp_kind {
             ImpYieldKind::Seastead => {
                 let effects = &self.rules.improvements["seastead"].effects;
@@ -5101,10 +5096,10 @@ impl Game {
                             .copied()
                             .unwrap_or(0.0);
                 } else if tile.has_river()
-                    || self.nbrs(pos).iter().any(|neighbor| {
-                        self.map.tiles[neighbor].terrain == lake_name
-                            || self.map.tiles[neighbor].feature == Some(oasis_name)
-                    })
+                    || self
+                        .nbrs(pos)
+                        .iter()
+                        .any(|neighbor| self.rules.is_fresh_water_source(&self.map.tiles[neighbor]))
                 {
                     yields.production += effects
                         .get("fresh_water_production")

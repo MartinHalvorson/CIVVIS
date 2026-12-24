@@ -2394,7 +2394,8 @@ pub fn generate_with_script_and_leader_starts(
         add_cliffs(&mut wm, &land, table_hills.as_ref());
     }
 
-    // --- natural wonders. See `mapgen/natural_wonders.rs`.
+    // --- natural wonders. See `mapgen/natural_wonders.rs`. Three of them are
+    // lakes, which leaves their hexes land no longer.
     wm = place_natural_wonders(
         wm,
         mountain_terrain,
@@ -2403,6 +2404,7 @@ pub fn generate_with_script_and_leader_starts(
         script,
         rng,
     );
+    land.retain(|position| !rules.is_water(&wm.tiles[position]));
 
     // --- Oases and Geothermal Fissures, in the stock position
     // (`AddFeaturesFromContinents`): after the wonders, so a wonder never has
@@ -2458,7 +2460,7 @@ pub fn generate_with_script_and_leader_starts(
         leader_starts,
         minor_starts,
     };
-    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, seats, rng);
+    let (mut wm, spawns) = place_starts_and_finish(wm, land, rules, script, rows, seats, rng);
     // Everything above rolled an ordinary world. A mirror world keeps one
     // sector of it and seats that sector's reflections.
     if let Some(symmetry) = symmetry {
@@ -3732,107 +3734,3 @@ mod shipped_rules_tests;
 
 #[cfg(test)]
 mod mobius_tests;
-
-#[cfg(test)]
-mod start_bias_tests {
-    use crate::rules::{Rules, StartBias};
-
-    /// StartBiasTerrains, StartBiasResources and StartBiasFeatures all carry a
-    /// Tier, and Civ VI reads a *lower* tier as a stronger preference. CIVVIS
-    /// weights them the same way, so the tiers have to match exactly or a
-    /// civilization lands in the wrong sort of place.
-    #[test]
-    fn every_start_bias_carries_the_tier_its_row_ships() {
-        assert_eq!(StartBias::weight(1), 5, "Tier 1 is the strongest bias");
-        assert_eq!(StartBias::weight(5), 1, "Tier 5 is the weakest");
-
-        let rules = Rules::embedded();
-        // (civ, terrain tier, feature tier, resource tier) -- 0 means no bias
-        // of that kind ships for this civilization.
-        let expected: &[(&str, i32, i32, i32)] = &[
-            ("Mali", 1, 0, 5),    // DESERT Tier 1, ten resources Tier 5
-            ("Maya", 1, 0, 2),    // GRASS/PLAINS Tier 1, thirteen luxuries Tier 2
-            ("Vietnam", 0, 1, 0), // FOREST/JUNGLE/MARSH Tier 1
-            ("Gaul", 0, 0, 2),    // seven resources Tier 2
-            ("Kongo", 0, 2, 0),   // FOREST/JUNGLE Tier 2
-            ("Russia", 2, 0, 0),  // TUNDRA and TUNDRA_HILLS Tier 2
-            ("Nubia", 2, 0, 5),   // already exact before this change
-            ("Brazil", 0, 2, 0),
-            ("Egypt", 0, 2, 0),
-            ("Korea", 3, 0, 0), // four hills terrains, Tier 3
-            ("Greece", 3, 0, 0),
-            ("Scythia", 5, 0, 2),   // GRASS/PLAINS Tier 5, HORSES Tier 2
-            ("Portugal", 1, 0, 0),  // COAST
-            ("Australia", 2, 0, 5), // COAST, three pasture animals Tier 5
-            ("Indonesia", 2, 0, 0),
-            ("Phoenicia", 2, 0, 0),
-            ("England", 3, 0, 5), // COAST, COAL and IRON Tier 5
-            ("Japan", 3, 0, 0),
-            ("Norway", 3, 5, 0), // COAST, FOREST Tier 5
-            ("Netherlands", 4, 0, 0),
-            ("Canada", 1, 0, 0),   // TUNDRA; its SNOW rows are Tier 5
-            ("Ethiopia", 2, 0, 0), // four hills terrains
-            ("Inca", 2, 0, 0),     // MOUNTAIN; the cold ones are Tier 5
-            ("America", 3, 0, 0),
-            ("Mapuche", 3, 0, 0),
-            ("Spain", 0, 3, 0), // GEOTHERMAL_FISSURE
-            ("Hungary", 0, 5, 0),
-            ("Mongolia", 0, 0, 2), // HORSES
-            ("Ottomans", 0, 0, 5), // NITER
-        ];
-        for &(civ, terrain, feature, resource) in expected {
-            let bias = rules.civs[civ].start_bias.as_ref().expect(civ);
-            assert_eq!(bias.terrain_tier, terrain, "{civ} terrain tier");
-            assert_eq!(bias.feature_tier, feature, "{civ} feature tier");
-            assert_eq!(bias.resource_tier, resource, "{civ} resource tier");
-        }
-
-        // `StartBiasRivers`, whole.
-        let mut rivers: Vec<(&str, i32)> = rules
-            .civs
-            .iter()
-            .filter_map(|(civ, spec)| Some((civ.as_str(), spec.start_bias.as_ref()?.river_tier)))
-            .filter(|&(_, tier)| tier > 0)
-            .collect();
-        rivers.sort_by(|left, right| left.1.cmp(&right.1).then(left.0.cmp(right.0)));
-        assert_eq!(
-            rivers,
-            [
-                ("Netherlands", 2),
-                ("Babylon", 3),
-                ("France", 3),
-                ("Hungary", 3),
-                ("Khmer", 3),
-                ("Sumeria", 3),
-                ("Egypt", 5),
-                ("Germany", 5),
-            ]
-        );
-
-        // Mali's is among the strongest terrain biases any civilization ships,
-        // and Scythia's the weakest -- a five-fold spread that only means
-        // anything if the tiers themselves are right.
-        assert!(
-            StartBias::weight(rules.civs["Mali"].start_bias.as_ref().unwrap().terrain_tier)
-                > StartBias::weight(
-                    rules.civs["Scythia"]
-                        .start_bias
-                        .as_ref()
-                        .unwrap()
-                        .terrain_tier,
-                )
-        );
-
-        // Korea takes all four hills terrains, not the two CIVVIS had.
-        let korea = rules.civs["Korea"].start_bias.as_ref().unwrap();
-        assert!(korea.terrain_hills);
-        assert_eq!(korea.terrain.len(), 4);
-        // Maya ships no feature bias at all; the jungle one was invented.
-        assert!(rules.civs["Maya"]
-            .start_bias
-            .as_ref()
-            .unwrap()
-            .feature
-            .is_empty());
-    }
-}

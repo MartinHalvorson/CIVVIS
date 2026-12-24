@@ -362,6 +362,7 @@ fn cliffs_stand_on_coastal_hills_and_never_on_flat_coast() {
 /// and resources of a seeded Tennis Ball are where they were.
 #[test]
 fn a_world_of_civviss_own_takes_the_stock_cliffs() {
+    let rules = Rules::embedded();
     let world = small_world(MapScript::TeninsBall, FLAT, 2_024);
     let mut cliffs = 0;
     for (pos, tile) in world.tiles.iter() {
@@ -371,7 +372,15 @@ fn a_world_of_civviss_own_takes_the_stock_cliffs() {
         for neighbor in world.neighbors(*pos) {
             if is_water(&world.tiles[&neighbor]) && world.has_cliff_edge(*pos, neighbor) {
                 cliffs += 1;
-                assert!(tile.hills, "a cliff on flat ground at {pos:?}");
+                // The one other cliff the game cuts is along the shore of a
+                // wonder its script lays out (`SetNaturalCliff`).
+                let scripted_wonder = tile
+                    .feature
+                    .is_some_and(|feature| rules.features[feature].placement.shape.is_custom());
+                assert!(
+                    tile.hills || scripted_wonder,
+                    "a cliff on flat ground at {pos:?}"
+                );
             }
         }
     }
