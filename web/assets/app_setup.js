@@ -4376,7 +4376,7 @@ function drawFlatTerrainBatch(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4402,7 +4402,7 @@ function drawFlatFogBatch(onscreen, visSet) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], size, true);
       cx.fill();
     }
   }
@@ -4613,7 +4613,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S + 0.15, true);
       cx.fill();
     }
   }
@@ -4625,7 +4625,7 @@ function drawFlatTerritoryWashes(onscreen) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       cx.beginPath();
-      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5);
+      for (let i = start; i < end; i += 2) appendHexPath(coords[i], coords[i + 1], S - 0.5, true);
       cx.fill();
     }
   }
@@ -4655,7 +4655,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
@@ -4666,7 +4666,7 @@ function drawFlatMiniTiles(tiles, layout, visible) {
     for (let start = 0; start < coords.length; start += chunk) {
       const end = Math.min(coords.length, start + chunk);
       mx2.beginPath();
-      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size);
+      for (let i = start; i < end; i += 2) appendMiniHexPath(coords[i], coords[i + 1], size, true);
       mx2.fill();
     }
   }
