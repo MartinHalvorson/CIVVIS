@@ -4286,7 +4286,7 @@ function strangeResultDraw(fate) {
   }
   const key = `${state.seed}|${fate.how}|${fate.turn}`, me = (state.players || [])[0] || {};
   if (card.dataset.key !== key) {
-    const count = value => Math.round(+value || 0).toLocaleString();
+    const count = value => STRANGE_WHOLE.format(Math.round(+value || 0));
     card.className = chip.className = `strange-result ${fate.how}`;
     card.setAttribute("aria-label", `${fate.kicker}: ${fate.title}`);
     card.innerHTML = `<span class="sr-kicker">${fate.kicker}</span>` +
@@ -9072,10 +9072,17 @@ function strangeMount() {
     try { divide.setPointerCapture(event.pointerId); } catch (_) {}
     split.host.classList.add("strange-dragging");
   });
+  const scheduleStrangeLayout = () => {
+    if (strange._layoutRaf) return;
+    strange._layoutRaf = requestAnimationFrame(() => {
+      strange._layoutRaf = 0;
+      strangeLayout();
+    });
+  };
   divide.addEventListener("pointermove", event => {
     if (!split.host.classList.contains("strange-dragging")) return;
     strange.divide = event.clientY / window.innerHeight;
-    strangeLayout();
+    scheduleStrangeLayout();
   });
   for (const kind of ["pointerup", "pointercancel"])
     divide.addEventListener(kind, () => split.host.classList.remove("strange-dragging"));
@@ -9095,11 +9102,11 @@ function strangeMount() {
   // A card that has changed its size is measured once the browser has laid
   // the page out, which is when it says so.
   if (strange.watch) strange.watch.disconnect();
-  strange.watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { strange.stale = true; strangeLayout(); }) : null;
+  strange.watch = typeof ResizeObserver === "function" ? new ResizeObserver(() => { strange.stale = true; scheduleStrangeLayout(); }) : null;
   if (strange.watch) for (const name of STRANGE_CARDS) strange.watch.observe(hud.querySelector(name));
   if (!strange.resized) {
     strange.resized = true;
-    window.addEventListener("resize", () => { strange.stale = true; strangeLayout(); });
+    window.addEventListener("resize", () => { strange.stale = true; scheduleStrangeLayout(); });
   }
   strange.stale = true;
   strangeLayout();
@@ -9170,9 +9177,11 @@ function strangeLayout() {
     held.style.setProperty(name, value);
     return true;
   };
-  // The worlds' card stands on the line, and has moved if the line has.
-  if (put(host, "--strange-line", `${g.cy}px`)) strangeCards();
-  if (put(host, "--strange-board", `${Math.round(strangeBoard(g) + 6)}px`)) strangeCards();
+  // The worlds' card stands on the line, and has moved if the line or board
+  // moved; re-measure the cards at most once after both properties are set.
+  const lineMoved = put(host, "--strange-line", `${g.cy}px`);
+  const boardMoved = put(host, "--strange-board", `${Math.round(strangeBoard(g) + 6)}px`);
+  if (lineMoved || boardMoved) strangeCards();
   for (const letter of open) {
     const at = g.boxes[letter], pane = split.panes[letter], plate = hud.querySelector(`[data-strange-world="${letter}"]`);
     if (!plate) continue;
@@ -9785,7 +9794,8 @@ function strangePaint(time) {
   }
 
   // What each world's line is drawn from: the number on each turn it has
-  // played, from what it has shown and what it holds ahead.
+  // played, from what it has shown and what it holds ahead. Cached across
+  // easing/ambient frames while the underlying turn histories are unchanged.
   const label = (STRANGE_VERSUS_ROWS.find(([held]) => held === key) || [key, key])[1];
   const ranked = strangeRanks(open), place = Object.fromEntries(ranked.map((letter, at) => [letter, at])), tiers = strangeTiers(ranked);
   const valueAt = (letter, turn) => {
@@ -9794,25 +9804,35 @@ function strangePaint(time) {
     const value = held ? held[key] : undefined;
     return typeof value === "number" && Number.isFinite(value) ? value : null;
   };
-  // The worlds that have a line of their own: the trunk, and each that has
-  // parted from the line it branches from.
-  const lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted);
-  const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
-  const points = {};
-  let top = -Infinity, bottom = Infinity, furthest = cam + 3;
-  for (const letter of open) {
-    const from = lined.includes(letter) ? begins(letter) : turnOf(letter), to = Math.min(worlds[letter].last, end);
-    const held = [];
-    for (let turn = Math.max(first, from); turn <= to; turn++) {
-      const value = valueAt(letter, turn);
-      if (value === null) continue;
-      held.push([turn, value]);
-      top = Math.max(top, value); bottom = Math.min(bottom, value);
+  const seriesKey = `${key}|${first}|${end}|${open.map(l => `${l}:${worlds[l].parent ?? ""}:${worlds[l].parted ? 1 : 0}:${worlds[l].fork ?? 0}:${turnOf(l)}:${worlds[l].last}:${split.history[l]?.size || 0}:${split.panes[l].ahead?.size || 0}`).join(";")}`;
+  let lined, points, top, bottom, maxTo;
+  if (strange._seriesCache && strange._seriesCache.key === seriesKey) {
+    ({lined, points, top, bottom, maxTo} = strange._seriesCache);
+  } else {
+    // The worlds that have a line of their own: the trunk, and each that has
+    // parted from the line it branches from.
+    lined = open.filter(letter => worlds[letter].parent === null || worlds[letter].parted);
+    const linedSet = new Set(lined);
+    const begins = letter => worlds[letter].parent === null ? first : worlds[letter].fork;
+    points = {};
+    top = -Infinity; bottom = Infinity; maxTo = -Infinity;
+    for (const letter of open) {
+      const from = linedSet.has(letter) ? begins(letter) : turnOf(letter), to = Math.min(worlds[letter].last, end);
+      const held = [];
+      for (let turn = Math.max(first, from); turn <= to; turn++) {
+        const value = valueAt(letter, turn);
+        if (value === null) continue;
+        held.push([turn, value]);
+        if (value > top) top = value;
+        if (value < bottom) bottom = value;
+      }
+      points[letter] = held;
+      if (to > maxTo) maxTo = to;
     }
-    points[letter] = held;
-    furthest = Math.max(furthest, to);
+    if (!Number.isFinite(top)) { top = 1; bottom = 0; }
+    strange._seriesCache = {key: seriesKey, lined, points, top, bottom, maxTo};
   }
-  if (!Number.isFinite(top)) { top = 1; bottom = 0; }
+  const furthest = Math.max(cam + 3, maxTo);
   // The side the numbers go up: an even scale, or a log one
   // (`strangeClimbScale`). What it runs from and to is kept in the scale's
   // own measure.
@@ -10824,9 +10844,9 @@ function tomorrowWords() {
   const t = tomorrow;
   if (!t.fate || t.fate.how === "won") return;
   const hint = document.querySelector("#endturn .endturn-hint");
-  if (hint && hint.textContent === "Start another below") hint.textContent = "Jump back, in the bar above";
+  if (hint && hint.textContent === "Start another below") hint.textContent = "Jump back, in the bar below";
   const sub = document.querySelector("#actionhead .action-sub");
-  if (sub && sub.textContent === "Start another from the deck.") sub.textContent = "Jump back, in the bar above.";
+  if (sub && sub.textContent === "Start another from the deck.") sub.textContent = "Jump back, in the bar below.";
 }
 // The jump back: the world as it stood on the turn woken on, and the next
 // loop. What this loop saw done to the seat goes with the person.
@@ -11128,7 +11148,9 @@ if (TOMORROW) {
   // box needs for its turn count, and no taller: what the box lists under it
   // (Mode, POV, the civilizations and city-states left) is covered until the
   // box is pulled taller. The roster's own floor still holds every seat.
-  if (typeof measureTurnPlateNeed === "function") measureTurnPlateNeed = function (hud) {
+  // On standalone test harnesses that omit app_standings.js's cached
+  // `measureTurnPlateNeed`, keep the Edge of Tomorrow turn-count height floor.
+  if (typeof measureTurnPlateNeed === "function" && typeof ensurePlayerHudMetricsCache !== "function") measureTurnPlateNeed = function (hud) {
     const plate = hud.querySelector(".victory-turn"), count = plate?.querySelector(".turn-count");
     const box = plate?.getBoundingClientRect();
     if (!count || !box.height) return 0;
@@ -11494,7 +11516,7 @@ function moneyballRead(row, seat) {
 function moneyballNumber(value) {
   if (value === null) return "–";
   const whole = Math.abs(value) >= 100 || Number.isInteger(value);
-  return whole ? Math.round(value).toLocaleString("en-US") : (Math.round(value * 10) / 10).toFixed(1);
+  return whole ? STRANGE_WHOLE.format(Math.round(value)) : (Math.round(value * 10) / 10).toFixed(1);
 }
 // How long the game will likely go: where the columns' futures end, the
 // middle of them, and how many picks that leaves.
@@ -12509,21 +12531,28 @@ const WORLDSEND_OVER = ["playerhud", "victoryhud"];
 function worldsendPlace() {
   const panel = worldsendPanel;
   if (!panel || panel.hidden) return;
+  // Batch all geometry reads before mutating inline custom properties so the
+  // browser never performs a forced synchronous layout mid-function.
   const area = document.getElementById("maparea")?.getBoundingClientRect();
-  const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panel.offsetWidth;
+  const panelWidth = panel.offsetWidth;
+  const overRects = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect());
+  const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
+  const left = (area ? Math.max(0, area.left) : 0) + 10, right = left + panelWidth;
   let top = area ? area.top : 0;
-  const cards = WORLDSEND_OVER.map(id => document.getElementById(id)?.getBoundingClientRect())
+  const cards = overRects
     .filter(card => card && card.height && card.left < right && card.right > left).sort((a, b) => a.top - b.top);
   // A card the reader has dragged down the map leaves the corner free.
   for (const card of cards) if (card.top < top + 40) top = Math.max(top, card.bottom);
   // On a short window its head, with the button that opens it, stays in view.
   top = Math.max(0, Math.min(top, innerHeight - 90));
-  panel.style.setProperty("--we-left", `${Math.round(left)}px`);
-  panel.style.setProperty("--we-top", `${Math.round(top + 10)}px`);
   // It ends above the minimap, and its log scrolls: 90 px is its head and two lines.
-  const chart = document.querySelector("#maparea .minimap-frame")?.getBoundingClientRect();
   const under = chart && chart.height && chart.left < right && chart.right > left && chart.top > top;
-  panel.style.setProperty("--we-room", under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px");
+  const nextLeft = `${Math.round(left)}px`;
+  const nextTop = `${Math.round(top + 10)}px`;
+  const nextRoom = under ? `${Math.round(Math.max(90, chart.top - top - 20))}px` : "300px";
+  if (panel.style.getPropertyValue("--we-left") !== nextLeft) panel.style.setProperty("--we-left", nextLeft);
+  if (panel.style.getPropertyValue("--we-top") !== nextTop) panel.style.setProperty("--we-top", nextTop);
+  if (panel.style.getPropertyValue("--we-room") !== nextRoom) panel.style.setProperty("--we-room", nextRoom);
 }
 
 function worldsendDraw() {
@@ -12532,6 +12561,14 @@ function worldsendDraw() {
   panel.hidden = !state || !MOBIUS_H;
   if (panel.hidden) return;
   worldsendPlace();
+  const majors = frontsMajors();
+  const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();
+  const drawKey = `${state.seed || ""}|${state.turn}|${worldsend.folded ? 1 : 0}|${MOBIUS_MAIN_STRIP ? 1 : 0}|` +
+    `${worldsend.round ? `${worldsend.round.turn}:${worldsend.round.text}` : ""}|` +
+    `${majors.map(p => `${p.id}:${p.civ}:${worldsend.tally.get(p.id) || 0}`).join(",")}|` +
+    `${lines.map(l => `${l.turn}:${l.at[0]},${l.at[1]}:${l.text}`).join(";")}`;
+  if (worldsend._lastDrawKey === drawKey) return;
+  worldsend._lastDrawKey = drawKey;
   panel.classList.toggle("is-folded", worldsend.folded);
   const fold = panel.querySelector(".we-fold");
   fold.textContent = worldsend.folded ? "Show" : "Hide";
@@ -12541,13 +12578,12 @@ function worldsendDraw() {
   strip.title = MOBIUS_MAIN_STRIP ? "Show the flat sheet on the main map" : "Show the Möbius strip on the main map";
   panel.querySelector(".we-turn").textContent = `Turn ${state.turn}`;
   const esc = escapeAttr;
-  panel.querySelector(".we-tally").innerHTML = frontsMajors().map(player =>
+  panel.querySelector(".we-tally").innerHTML = majors.map(player =>
     `<span class="we-civ" style="background:${esc(pcol(player.id))};color:${esc(hudJerseyInk(player.id))}" ` +
     `title="Times ${esc(player.civ)} has been seen going round to the other side">${esc(player.civ)}<b>${worldsend.tally.get(player.id) || 0}</b></span>`).join("");
   const round = panel.querySelector(".we-round");
   round.hidden = !worldsend.round;
   round.textContent = worldsend.round ? `Turn ${worldsend.round.turn}: ${worldsend.round.text}` : "";
-  const lines = worldsend.lines.slice(-WORLDSEND_LINES).reverse();
   panel.querySelector(".we-log").innerHTML = lines.length
     ? `<ol class="we-lines">${lines.map(line => `<li><span class="we-t">T${line.turn}</span><span>${esc(line.text)}</span>` +
         `<button type="button" class="we-at" data-we-at="${line.at[0]},${line.at[1]}" title="Show this place on the map">⌖</button></li>`).join("")}</ol>`
