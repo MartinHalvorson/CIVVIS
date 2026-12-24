@@ -7102,6 +7102,7 @@ function showWorldTransition(handoff) {
   specFetchAbort = null;
   specFetching = false;
   specPending = null;
+  workerGroundBakeCancelPending();
   try {
     sessionStorage.setItem("civvis-world-transition-v1", JSON.stringify(handoff));
     // Keep the older key for a page crossing onto a runtime from before the
@@ -8184,11 +8185,13 @@ function completeTurn() {
     const fresh = st.seed !== undefined && lastSeed2 !== null && st.seed !== lastSeed2;
     lastSeed2 = st.seed;
     adoptTiles(st);
+    // The ground it changes is painted beside the page: the globe goes on with the
+    // turn before until that is there, and `st` is the next one to be drawn again.
+    if (workerGroundBakeHold(st)) return;
     mapFirst = turnTakesTwoPictures();
-    try { render(st); } finally { mapFirst = false; }
+    try { render(st); } finally { mapFirst = false; workerGroundBakeDropReady(); }
     turnCost = performance.now() - began;
     if (panelsOwed) return;
-    if (typeof workerGroundBakePending === "function" && workerGroundBakePending()) return;
     // The globe's clock starts at this picture's start, as `animTick` reads it, and
     // not when the painting ended: from there the next picture is always too soon.
     if (turnCost > 3 * drawCost) lastIdleDraw = now;
@@ -9018,8 +9021,6 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   if (documentCommit === null && typeof st.server_commit === "string" &&
       st.server_commit !== "unknown")
     documentCommit = st.server_commit;
-  if (typeof workerGroundBakeHold === "function" &&
-      workerGroundBakeHold(st, recordChronicle, acceptingSupervisedSuccessor)) return;
   const newWorld = !state || st.seed !== state.seed || st.turn < state.turn;
   const viewChanged = !!state && !newWorld && st.view_player !== state.view_player;
   if (newWorld || viewChanged) {

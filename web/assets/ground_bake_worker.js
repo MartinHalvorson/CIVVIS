@@ -5,7 +5,8 @@
 // Holds cell topology once per world (`initWorld`), applies incremental slim
 // tile deltas (`bakePatches`), paints dirty patches onto one reusable
 // `OffscreenCanvas` sheet (1 MB steady state at 512x512; shrunk on world end),
-// and transfers `ImageBitmap` back to the main thread for `texSubImage2D`.
+// and hands the page their pixels, ready for `texSubImage2D`. Not a picture of
+// the sheet: a browser converts the whole of one for every patch cut from it.
 (function initGroundBakeWorker(scope) {
   let world = null;
   let sheet = null;
@@ -31,7 +32,7 @@
   function ensureSheet(width, height) {
     if (!sheet) {
       sheet = new OffscreenCanvas(width, height);
-      sheetCtx = sheet.getContext("2d");
+      sheetCtx = sheet.getContext("2d", {willReadFrequently: true});
       if (!sheetCtx) throw new Error("OffscreenCanvas 2D context unavailable");
       return;
     }
@@ -160,11 +161,9 @@
         type: "baked",
         worldGen: msg.worldGen,
         bakeSeq: msg.bakeSeq,
-        whole: Boolean(msg.whole),
-        bitmaps: [],
         placements: [],
-        sheetWidth: 0,
-        sheetHeight: 0,
+        pixels: new Uint8Array(0),
+        wide: 0,
       });
       return;
     }
@@ -172,52 +171,6 @@
     const paintEnv = makePaintEnv(msg);
     const size = msg.size;
     const k = msg.k;
-
-    if (msg.whole) {
-      const bitmaps = [];
-      const placements = [];
-      for (let i = 0; i < patches.length; i++) {
-        const patch = patches[i];
-        ensureSheet(size, size);
-        if (sheet.width !== size || sheet.height !== size) {
-          sheet.width = size;
-          sheet.height = size;
-        }
-        sheetCtx.setTransform(1, 0, 0, 1, 0, 0);
-        sheetCtx.globalAlpha = 1;
-        sheetCtx.clearRect(0, 0, size, size);
-        sheetCtx.save();
-        sheetCtx.setTransform(k, 0, 0, k, size / 2, size / 2);
-        const geometry = getFaceGeometry(patch.face, paintEnv.radius);
-        const entries = api.selectFaceEntries(geometry, world.cellKeys, world.tmap, null);
-        api.paintGround(sheetCtx, entries, paintEnv);
-        sheetCtx.restore();
-        const bitmap = sheet.transferToImageBitmap();
-        placements.push({
-          face: patch.face,
-          wholeFace: true,
-          x: 0,
-          y: 0,
-          width: size,
-          height: size,
-          rect: {x0: 0, y0: 0, x1: size, y1: size},
-          bitmapIndex: bitmaps.length,
-        });
-        bitmaps.push(bitmap);
-      }
-      shrinkOversizedSheet(api.PLANET_GPU_MAP_SHEET);
-      scope.postMessage({
-        type: "baked",
-        worldGen: msg.worldGen,
-        bakeSeq: msg.bakeSeq,
-        whole: true,
-        bitmaps,
-        placements,
-        sheetWidth: size,
-        sheetHeight: size,
-      }, bitmaps);
-      return;
-    }
 
     const {wide, tall, packed} = api.layoutPatchSheet(patches, api.PLANET_GPU_MAP_SHEET);
     ensureSheet(wide, tall);
@@ -233,29 +186,16 @@
       sheet.width,
       sheet.height
     );
-    const bitmap = sheet.transferToImageBitmap();
-    const placements = packed.map(p => ({
-      face: p.face,
-      rect: p.rect,
-      x: p.x,
-      y: p.y,
-      width: p.width,
-      height: p.height,
-      at: p.at || null,
-      wholeFace: false,
-      bitmapIndex: 0,
-    }));
+    const {data} = sheetCtx.getImageData(0, 0, wide, tall), pixels = new Uint8Array(data.buffer);
+    // A texture's colours are multiplied by how opaque they are.
+    for (let i = 3; i < pixels.length; i += 4) {
+      const alpha = pixels[i];
+      if (alpha === 255) continue;
+      for (let c = i - 3; c < i; c++) pixels[c] = (pixels[c] * alpha + 127) / 255;
+    }
+    const placements = packed.map(({face, rect, x, y, width, height}) => ({face, rect, x, y, width, height}));
     shrinkOversizedSheet(api.PLANET_GPU_MAP_SHEET);
-    scope.postMessage({
-      type: "baked",
-      worldGen: msg.worldGen,
-      bakeSeq: msg.bakeSeq,
-      whole: false,
-      bitmaps: [bitmap],
-      placements,
-      sheetWidth: wide,
-      sheetHeight: tall,
-    }, [bitmap]);
+    scope.postMessage({type: "baked", worldGen: msg.worldGen, bakeSeq: msg.bakeSeq, placements, pixels, wide}, [pixels.buffer]);
   }
 
   scope.onmessage = function onWorkerMessage(event) {
