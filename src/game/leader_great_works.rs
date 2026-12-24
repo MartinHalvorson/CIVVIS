@@ -10,7 +10,7 @@
 //! `TRAIT_CIVILIZATION_GOLDEN_LIBERTY`): every Relic pays 2 Culture, 2 Faith and
 //! 4 Gold more; one Military policy slot is a Wildcard slot; and an Encampment
 //! or a Fort claims the unowned land around it, as Fishing Boats do for the
-//! Maori and a Pasture for Australia.
+//! Maori, a Pasture for Australia and a Mine for Gaul.
 
 use super::*;
 
@@ -102,12 +102,13 @@ impl Game {
 
     /// Whether finishing `what`, a district or an improvement, claims the
     /// unowned land around it for `pid`: the `MODIFIER_PLAYER_ADD_CULTURE_BOMB_TRIGGER`
-    /// rows of a trait. Gaul's are older and stand beside the caller.
+    /// rows of a trait. `GAUL_MINE_CULTURE_BOMB` names the Mine and nothing else.
     pub(super) fn leader_claims_land_around(&self, pid: usize, what: &str) -> bool {
         match what {
             "encampment" | "fort" => self.golden_liberty(pid),
             "fishing_boats" => self.has_ability(pid, "mana"),
             "pasture" => self.has_ability(pid, "outback_stations"),
+            "mine" => self.has_ability(pid, "hallstatt_culture"),
             _ => false,
         }
     }
