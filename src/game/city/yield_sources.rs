@@ -23,7 +23,6 @@ const BY_MODIFIED_BY_RULES: u16 = 1 << 9;
 const BY_HAS_ADJ_BONUS: u16 = 1 << 10;
 const BY_DISTRICT_SPECIALTY: u16 = 1 << 11;
 const BY_HAS_EXTRA_EFFECTS: u16 = 1 << 12;
-const BY_GP_FACTORY: u16 = 1 << 13;
 
 #[derive(Clone, Copy, Default)]
 struct BuildingYieldEntry {
@@ -113,9 +112,6 @@ impl BuildingYieldTable {
             }
             if bfam == names.workshop {
                 flags |= BY_GP_WORKSHOP;
-            }
-            if bfam == names.factory {
-                flags |= BY_GP_FACTORY;
             }
             if bname == names.military_academy
                 || bname == names.seaport
@@ -465,7 +461,6 @@ struct YieldSourceNames {
     university: Name,
     research_lab: Name,
     workshop: Name,
-    factory: Name,
     military_academy: Name,
     seaport: Name,
     renaissance_walls: Name,
@@ -541,7 +536,6 @@ fn yield_source_names() -> &'static YieldSourceNames {
         university: Name::new("university"),
         research_lab: Name::new("research_lab"),
         workshop: Name::new("workshop"),
-        factory: Name::new("factory"),
         military_academy: Name::new("military_academy"),
         seaport: Name::new("seaport"),
         renaissance_walls: Name::new("renaissance_walls"),
@@ -798,17 +792,9 @@ impl Game {
             }
             if has_rule_counters
                 && (flags
-                    & (BY_GP_LIBRARY
-                        | BY_GP_UNIVERSITY
-                        | BY_GP_RESEARCH_LAB
-                        | BY_GP_WORKSHOP
-                        | BY_GP_FACTORY))
+                    & (BY_GP_LIBRARY | BY_GP_UNIVERSITY | BY_GP_RESEARCH_LAB | BY_GP_WORKSHOP))
                     != 0
             {
-                if (flags & BY_GP_FACTORY) != 0 {
-                    yields.production +=
-                        self.great_person_bonus(city.owner, "great_person:factory_production");
-                }
                 if (flags & BY_GP_LIBRARY) != 0 {
                     let v = *gp_library.get_or_insert_with(|| {
                         player
@@ -1032,9 +1018,7 @@ impl Game {
                         .unwrap_or(0) as f64,
                 )
             };
-        let gp_factory = self.great_person_bonus(city.owner, "great_person:factory_production");
         let any_gp_building = gp_library != 0.0
-            || gp_factory != 0.0
             || gp_university != 0.0
             || gp_research_lab != 0.0
             || gp_workshop != 0.0;
@@ -1116,9 +1100,6 @@ impl Game {
                 }
                 if gp_research_lab != 0.0 && self.building_is_family(b, names.research_lab) {
                     yields.science += gp_research_lab;
-                }
-                if gp_factory != 0.0 && self.building_is_family(b, names.factory) {
-                    yields.production += gp_factory;
                 }
                 if gp_workshop != 0.0 && self.building_is_family(b, names.workshop) {
                     yields.culture += gp_workshop;

@@ -2215,6 +2215,8 @@ struct RegionalSlot {
     /// What Great People added to it, on top of the ruleset's own amounts.
     production: f64,
     amenity: f64,
+    /// James Watt's 2 on a Factory. Only the city that has it is paid them.
+    at_home: f64,
 }
 
 /// Memoized `unit_purchase_cost_for_formation` answers for one `QueryMemo`

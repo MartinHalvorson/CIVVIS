@@ -802,6 +802,7 @@ reading below adds it.
 | Bi Sheng, Ada Lovelace | one specialty district beyond the population limit | a city |
 | Æthelflæd, Simón Bolívar, Sudirman | 2, 4 and 6 Loyalty a turn | a city |
 | Togo Heihachiro | 6 Loyalty a turn | a city with a Harbor |
+| Hildegard of Bingen | her Holy Site pays its Faith adjacency in Science too | the city with the best Holy Site |
 
 Tesla and Roebling had paid 750 and 1,000 Production toward a Wonder, and Togo
 had made an Armada. No shipped row does either.
@@ -888,9 +889,8 @@ fire at once here, where a player would carry the second to another Wonder.
 Simplified: Galileo and Janaki Ammal stand on the best tile their owner has
 seen; an Admiral's ship needs a Harbor; Hanno's ship is the newest naval melee
 unit its owner can train, without the +1 Movement; bonus-experience abilities
-are not modelled. Also missing are Colaeus' luxury, Hildegard's Science from
-her Holy Site, Mary Leakey's Artifact Tourism, the Medici Bank's Great Work
-slots, and the district slot of Bi Sheng and Ada Lovelace.
+are not modelled. Also missing are Colaeus' luxury, Mary Leakey's Artifact
+Tourism and the Medici Bank's Great Work slots.
 
 ### What a Great Person costs ahead of the era (2026-12-24)
 
@@ -1360,6 +1360,46 @@ is for soldiers too.
 Not in the simulator: 1 for a ship that has entered the Bermuda Triangle, and
 the 2 that Cyrus, Chandragupta and Robert the Bruce get for ten turns after
 declaring a surprise, territorial or liberation war.
+
+## What a step costs (2026-12-24)
+
+The live board exports each unit's remaining Movement in every frame, and
+`host_move` names each step. A unit that made one step between two frames of a
+turn shows what the game charged for it. 130 games of 2026-12-20 to 2026-12-24
+hold 120,000 such steps over land. The shipped rows predict 97.4% of them, and
+most of the rest are units that spent their turn on something else (a spread, an
+improvement). Four things were wrong here.
+
+| Step | Live | Engine before |
+|---|---|---|
+| Across a river, open country | 3 on 6,157 of 6,158 | 3 |
+| Across a river, into or out of a City Center | 1 on 1,337 of 1,347 | 3 |
+| Across a river on an Ancient road | 3 on 34 of 34 | 1 |
+| Into a City Center on Hills | 1 on 1,364 of 1,375 | 2 |
+| Alpine, onto a wooded hill | 2 on 79 of 79 | 1 |
+
+The river rows count a unit with all its Movement that steps onto flat, open
+ground. One with 2 Movement shows only that the step took both.
+
+- **A road replaces the ground's cost, not the river's.** `ROUTE_ANCIENT_ROAD`
+  has `SupportsBridges` 0 and every later route has 1. The engine added the
+  river's 2 (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of
+  the sum.
+- **A City Center waives the crossing at its own edge**, with or without a road,
+  and costs 1 on any ground (`CITY_MOVEMENT_COST`).
+- **A promotion lifts one penalty.** `RANGER_IGNORE_FOREST_MOVEMENT_PENALTY` has
+  `Type` `FOREST` and `ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY` `HILLS`. The engine
+  set the whole step to 1, which also waived a river and made a Modern road
+  dearer for a promoted unit than for any other.
+- **Missionary Zeal lifts the ground and not the river**
+  (`MOD_IGNORE_TERRAIN_COST`, `Type` `ALL`; rivers have a modifier of their own,
+  `MOD_IGNORE_CROSSING_RIVERS_COST`). This one is read off the rows: no logged
+  game had the belief.
+
+`Game::ground_cost` holds the ground's part for all three places that price a
+step, so they cannot drift apart. The Settler's long-walk estimate
+(`Game::step_cost`) still charges the river at a city's edge.
+||||||| 994619d60
 
 ## What a unit brings against a city (2026-12-23)
 
@@ -6351,41 +6391,52 @@ opened its edge, and a ship built in a Hills city could not cross its cliff.
 Commando units and the Golden Gate Bridge still cross, as before.
 `embarkation_facility_at`, the shore's Movement cost, is unchanged.
 
-## What a step costs (2026-12-24)
+## City yields read on the same turn (2026-12-24)
 
-The live board exports each unit's remaining Movement in every frame, and
-`host_move` names each step. A unit that made one step between two frames of a
-turn shows what the game charged for it. 130 games of 2026-12-20 to 2026-12-24
-hold 120,000 such steps over land. The shipped rows predict 97.4% of them, and
-most of the rest are units that spent their turn on something else (a spread, an
-improvement). Four things were wrong here.
+`live_divergence` had compared a city's yields one turn on, with growth and moved
+Citizens in every error. Its `board_*` rows compare the game's figure with ours
+on the same board, no turn played. Over 40 Online games, 29,786 city-turns, the
+share that matched to 0.05:
 
-| Step | Live | Engine before |
-|---|---|---|
-| Across a river, open country | 3 on 6,157 of 6,158 | 3 |
-| Across a river, into or out of a City Center | 1 on 1,337 of 1,347 | 3 |
-| Across a river on an Ancient road | 3 on 34 of 34 | 1 |
-| Into a City Center on Hills | 1 on 1,364 of 1,375 | 2 |
-| Alpine, onto a wooded hill | 2 on 79 of 79 | 1 |
+| Yield | before | after |
+|---|---:|---:|
+| Food | 99.5% | 99.5% |
+| Culture | 99.1% | 99.1% |
+| Gold | 99.1% | 99.1% |
+| Faith | 98.2% | 99.1% |
+| Science | 97.7% | 98.0% |
+| Production | 95.3% | 97.6% |
 
-The river rows count a unit with all its Movement that steps onto flat, open
-ground. One with 2 Movement shows only that the step took both.
+What changed in between:
 
-- **A road replaces the ground's cost, not the river's.** `ROUTE_ANCIENT_ROAD`
-  has `SupportsBridges` 0 and every later route has 1. The engine added the
-  river's 2 (`MOVEMENT_RIVER_COST`) and then took the road's cost in place of
-  the sum.
-- **A City Center waives the crossing at its own edge**, with or without a road,
-  and costs 1 on any ground (`CITY_MOVEMENT_COST`).
-- **A promotion lifts one penalty.** `RANGER_IGNORE_FOREST_MOVEMENT_PENALTY` has
-  `Type` `FOREST` and `ALPINE_IGNORE_HILLS_MOVEMENT_PENALTY` `HILLS`. The engine
-  set the whole step to 1, which also waived a river and made a Modern road
-  dearer for a promoted unit than for any other.
-- **Missionary Zeal lifts the ground and not the river**
-  (`MOD_IGNORE_TERRAIN_COST`, `Type` `ALL`; rivers have a modifier of their own,
-  `MOD_IGNORE_CROSSING_RIVERS_COST`). This one is read off the rows: no logged
-  game had the belief.
+- **A Governor governs a city once established**, not on arrival.
+  `REQUIREMENT_CITY_HAS_GOVERNOR` asks for it unless its row says
+  `Established` 0, and only Praetorium's does. Theocracy's Faith per Citizen was
+  paid on 0 of 51 arrivals and on 52 of 52 turns of establishment, Communism's
+  Production on 0 of 28 and 27 of 27. The Audience Chamber and the Casa de
+  Contratación read the same requirement. The 8 Loyalty does come on arrival
+  (415 of 415).
+- **Civil Prestige wants two titles.** Its Housing came with 19 of 19 Governors of
+  two titles or more and with 0 of 12 of one title. Its Amenity followed the same
+  line, 25 paid and 12 not.
+- **James Watt's 2 Production stay in the Factory's own city.** A city takes the
+  better of its own Factory with them and the best other one in reach without
+  them. We had added them after that choice.
+- **Johannesburg** counts improved, unpillaged resource types. The one under the
+  City Center is not improved: left out on 158 of 158 city-turns.
+- **Hildegard of Bingen's Holy Site** pays its Faith adjacency in Science too, with
+  Scripture's doubling: equal on 78 of 78 turns.
+- **The live board's first turn** dropped cards. It trimmed the deck to the
+  government's slots before any city stood, so the slot of a Potala Palace, an
+  Alhambra, a Big Ben or a Forbidden City counted as none.
 
-`Game::ground_cost` holds the ground's part for all three places that price a
-step, so they cannot drift apart. The Settler's long-walk estimate
-(`Game::step_cost`) still charges the river at a city's edge.
+What is left is mostly in the reading:
+
+- A log that resumes a game (`-cont`) does not hold the people retired before it,
+  such as Isaac Newton with 2 Science on each University.
+- Kilwa Kisiwani's 15% toward the item in production is inside the game's
+  Production figure. We apply it to the item.
+- **Not modelled: overflow in a district project.** The game pays a project's rate
+  on all the Production banked that turn, what the last item left over included,
+  and shows it a turn later. Solikamsk banked 20 of Holy Site Prayers with 14
+  Production and was paid 2.9, then 2.0 a turn. We pay on the 14.

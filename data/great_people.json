@@ -186,7 +186,7 @@
   "giovanni_de_medici": {"name":"Giovanni de' Medici","kind":"merchant","era":3,"cost":240,"gifts":{"district":"commercial_hub","buildings":["market","bank"]}},
   "mary_katherine_goddard": {"name":"Mary Katherine Goddard","kind":"merchant","era":5,"cost":660,"effects":{"diplomatic_visibility":1},"gifts":{"district":"commercial_hub"}},
   "sarah_breedlove": {"name":"Sarah Breedlove","kind":"merchant","era":5,"cost":660,"effects":{"trade_partner_tourism_pct":25},"gifts":{"district":"commercial_hub"}},
-  "hildegard_of_bingen": {"name":"Hildegard of Bingen","kind":"scientist","era":2,"cost":120,"effects":{"faith":100},"gifts":{"district":"holy_site"}},
+  "hildegard_of_bingen": {"name":"Hildegard of Bingen","kind":"scientist","era":2,"cost":120,"effects":{"faith":100},"gifts":{"district":"holy_site","keeps":{"holy_site_science":1}}},
   "galileo_galilei": {"name":"Galileo Galilei","kind":"scientist","era":3,"cost":240,"effects":{"science_per_adjacent_mountain":250},"gifts":{}},
   "janaki_ammal": {"name":"Janaki Ammal","kind":"scientist","era":6,"cost":960,"effects":{"science_per_rainforest":400},"gifts":{}},
   "margaret_mead": {"name":"Margaret Mead","kind":"scientist","era":6,"cost":960,"effects":{"culture":1000,"science":1000},"gifts":{"district":"campus"}},

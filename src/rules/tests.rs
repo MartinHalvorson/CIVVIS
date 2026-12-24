@@ -532,9 +532,10 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Collectivization and Defense of the Motherland name their government.
     // 2026-12-24: Terrace Farms name their own kind as the neighbour that feeds
     // them, and an Outback Station names what it pays a Pasture.
+    // 2026-12-24: Hildegard's Holy Site pays its Faith adjacency in Science too.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:7d4299c6b7bd037c"
+        "fnv1a64:8c55d1fcf5c11d40"
     );
 }
 
