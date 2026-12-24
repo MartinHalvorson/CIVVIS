@@ -1478,7 +1478,7 @@
     "leader": "Poundmaker",
     "ability": "nihithaw",
     "agenda": "iron_confederacy",
-    "note": "Nihithaw: its early Trade Route is not modelled yet; the Mekewap is",
+    "note": "Nihithaw: Pottery brings a Trader and one more Trade Route, and a route claims the unowned land it crosses within 3 tiles of a Cree city; the Mekewap is modelled",
     "traits": [
       "expansionist",
       "pursue_diplomatic_victory"

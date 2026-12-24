@@ -5072,6 +5072,32 @@ and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whe
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
 
+## The Cree's early Trader (2026-12-23)
+
+The three rows of `TRAIT_CIVILIZATION_CREE_TRADE_GAIN_TILES`, none of which the
+engine had:
+
+| Row | What it does |
+|---|---|
+| `TRAIT_POTTERY_TRADE_ROUTE` | one Trade Route more with Pottery |
+| `TRAIT_POTTERY_ADD_TRADER` | a Trader in the capital, once, with Pottery and a capital |
+| `TRAIT_TRADE_GAIN_TILES_EN_ROUTE` | an unowned tile a Trader enters becomes Cree land if a Cree city is within 3 tiles |
+
+`civvis-t11-20261222T115503Z` was played as Poundmaker, and shows all three:
+
+- On turn 24 Pottery came in, the capacity went from 1 to 2, and a Trader stood in
+  the capital, all on the one turn.
+- Its Traders entered 9 unowned tiles within three tiles of a Cree city. All 9 were
+  Cree on that same turn.
+- They entered 7 unowned tiles farther out and 7 that another player owned. None of
+  those became Cree.
+
+Two readings are ours. The land goes to the nearest Cree city, the older of two as
+near, since the log does not say which city took a tile. And all of it is taken as the
+route leaves, when the engine lays the route's road too, where the game takes each
+tile as the Trader reaches it. On a live board the host hands out both the Trader and
+the land. Not modelled: Poundmaker's shared sight with allies.
+
 ## Gaul's Mines and Ambiorix's fighters (2026-12-24)
 
 `GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
@@ -5087,7 +5113,6 @@ one city. Both now take their share of the cost at this game's speed, which is
 what the city paid; the Basilikoi Paides took it of the Standard cost except for
 Corps and Armies. No logged Macedon built one and the export carries no civic
 progress, so the choice of price is not confirmed by a host reading.
-
 ## Four civilizations' land (2026-12-23)
 
 Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that

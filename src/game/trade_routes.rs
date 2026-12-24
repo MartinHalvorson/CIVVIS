@@ -118,7 +118,8 @@ impl Game {
         } else {
             0
         };
-        let leader_routes = contacts + self.golden_age_trade_routes(pid);
+        let leader_routes =
+            contacts + self.golden_age_trade_routes(pid) + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
             return leader_routes;
@@ -588,6 +589,7 @@ impl Game {
             let level = self.road_level_for(pid);
             self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
         }
+        self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
         let distance = self
             .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
             .max(1) as u32;
@@ -1298,5 +1300,6 @@ impl Game {
 }
 
 mod leader_routes;
+mod nihithaw;
 #[cfg(test)]
 mod tests;
