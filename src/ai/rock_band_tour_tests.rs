@@ -39,7 +39,7 @@ fn tour_with_players(players: usize) -> (Game, u32, Pos, Pos) {
         .get_mut(&nearby_city)
         .unwrap()
         .buildings
-        .push(crate::name!("art_museum"));
+        .push(crate::name!("broadcast_center"));
     let tile = game.map.tiles.get_mut(&nearby).unwrap();
     tile.owner_city = Some(nearby_city);
     tile.district = Some(crate::name!("theater_square"));
@@ -79,7 +79,7 @@ fn a_nearby_concert_beats_a_long_trip_to_a_premium_venue() {
 #[test]
 fn a_premium_concert_can_still_repay_a_longer_journey() {
     let (mut game, band, nearby, distant) = tour();
-    game.units.get_mut(&band).unwrap().pos = (14, 6);
+    game.units.get_mut(&band).unwrap().pos = (16, 6);
     assert!(
         game.route_distance(band, distant, 0).unwrap()
             > game.route_distance(band, nearby, 0).unwrap()
@@ -144,7 +144,7 @@ fn adjacent_matching_wonder() -> (Game, u32, Pos, Pos) {
         .get_mut(&owner_city)
         .unwrap()
         .buildings
-        .retain(|building| *building != "art_museum");
+        .retain(|building| *building != "broadcast_center");
     game.map.tiles.get_mut(&old_wonder).unwrap().wonder = None;
     let wonder = (theater.0, theater.1 + 1);
     let tile = game.map.tiles.get_mut(&wonder).unwrap();
