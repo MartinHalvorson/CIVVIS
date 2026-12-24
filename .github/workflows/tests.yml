@@ -418,6 +418,13 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the archives under `docs/eval`, which nothing here opens:
+          # `tools/test_ci_checkouts.py` says why, and checks it.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
       - name: Fetch clean source revisions for ledger checks
         # `tools/genes.py check` reads the exact commit a stamped screen ran.
         # Keep this large test job shallow, but make its provenance decision
@@ -707,6 +714,13 @@ jobs:
       CARGO_INCREMENTAL: 0
     steps:
       - uses: actions/checkout@v4
+        with:
+          # Without the archives under `docs/eval`, which nothing here opens:
+          # `tools/test_ci_checkouts.py` says why, and checks it.
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /*
+            !/docs/eval/
       - uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
