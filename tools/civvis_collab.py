@@ -214,7 +214,9 @@ FOLDED_CHECKS = {
     "paired-cost-baseline": "paired-cost",
     "repository-ratchets": "cargo-test",
     "rust-target-tests": "cargo-test",
+    "rust-unit-tests-fourth": "cargo-test",
     "rust-unit-tests-second": "cargo-test",
+    "rust-unit-tests-third": "cargo-test",
     "rust-warnings": "cargo-test",
     "scope": "cargo-test",
 }

@@ -141,18 +141,31 @@ the halves 373 and 386 s to build and 57 and 76 s to run, the thirds 334 to
 ignored ones between their shares, as the one binary does, and every second
 build found the first one fresh (`Finished` in 0.02 s).
 
-Two shares and not three, for now: `paired-cost` is required of the same
-pull requests and takes a median 509 s, so a third share would shorten these
-jobs and not the gate, and the account runs forty jobs at a time (the step
-in `tests.yml` has the count). The number is the `N` the workflow's jobs give
-this tool, and a third job is all a third share needs.
+FOUR SHARES ON A PULL REQUEST, TWO ON `main`, AND NEIGHBOURS TOGETHER. By
+2026-12-24 the two halves ended last in 13 of the 15 pull requests' runs that
+also measured `paired-cost`, a median 169 s after everything else: they alone
+decided what a change of Rust waits for. A share used to be every `n`th test,
+which is a little of every module and so reaches nearly all of the library.
+Tests that stand together reach much the same code, so a share of those is a
+smaller build. Measured that day, each job from nothing, build and run
+(#9287, one runner to a column, one reading to a figure):
+
+    tests in the build                     EPYC 7763     Xeon 8573C
+    every second                           504, 502 s    442 s
+    every fourth                           429 s         387, 379 s
+    a fifth to a third, all neighbours     348 to 409 s  356 s
+
+Cut in two, neighbours gain nothing (365 and 376 s against 352 on a third
+runner), and nor did every third test there (348 s). On `main` nobody waits
+for these jobs and two shares take a third less of the runners' time than
+four, so a push builds two. The number is the `N` the workflow's jobs give
+this tool.
 
 HOW. Every `#[test]` of the library stands alone on its line
 (`tools/test_harness_share.py` holds the tree to that). The tests are
 numbered in the order of their files and lines, and share `k` of `n` keeps
-the tests whose number leaves `k - 1` when divided by `n`: neighbours go to
-different shares, so each share is the same mix of quick and slow tests and
-of every module. In every other test's place the line becomes
+the `k`th of `n` equal runs of those numbers: a module's tests stay together,
+but for the few files a run ends in. In every other test's place the line becomes
 `#[cfg(any())]`, a condition that is never true: the compiler reads the
 function and drops it. Same number of lines, so a failure still names the
 line the test is on. Nothing else changes: every helper is still there for
@@ -295,16 +308,17 @@ def switch_on(data: bytes) -> tuple[bytes, int]:
     return b"\n".join(lines), found
 
 
-def split(data: bytes, before: int, which: int, of: int) -> tuple[bytes, int, int]:
-    """`data` as share `which` of `of` builds it, when `before` tests precede
-    this file. Returns the bytes, how many tests the file holds and how many
-    of them this share keeps."""
-    return switch_off(data, lambda number: (before + number) % of == which - 1)
+def a_share(which: int, of: int, total: int) -> Choice:
+    """The `which`th of `of` equal runs of the library's `total` tests,
+    counted across files: neighbours stay together."""
+    return lambda path, before: lambda number: (before + number) * of // total == which - 1
 
 
-def a_share(which: int, of: int) -> Choice:
-    """Every `of`th test, starting at the `which`th, counted across files."""
-    return lambda path, before: lambda number: (before + number) % of == which - 1
+def split(data: bytes, before: int, which: int, of: int, total: int) -> tuple[bytes, int, int]:
+    """`data` as share `which` of `of` builds it, when `before` of the
+    library's `total` tests precede this file. Returns the bytes, how many
+    tests the file holds and how many of them this share keeps."""
+    return switch_off(data, a_share(which, of, total)(Path(), before))
 
 
 def the_files(root: Path, named: Sequence[str]) -> Choice:
@@ -686,7 +700,8 @@ def main(argv: Sequence[str] | None = None, root: Path = REPO) -> int:
         else:
             which, of = parse_share(asked[0])
             what = f"share {which} of {of}"
-            applied = plan(root, a_share(which, of))
+            total = sum(tests_in(path) for path in library_sources(root))
+            applied = plan(root, a_share(which, of, total))
     except Refused as refusal:
         print(f"harness_share: {refusal}", file=sys.stderr)
         return 2
