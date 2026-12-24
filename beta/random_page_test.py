@@ -1316,6 +1316,18 @@ class Drawn(InChrome):
             time.sleep(0.1)
         self.fail(f"the page never drew its panels ({self.dev.console[-5:]})")
 
+    def test_the_list_of_charts_is_folded_and_takes_you_to_one(self):
+        # Open, its thirty links were 915px of a phone before the first chart.
+        self.panels(390)
+        seen = self.dev.evaluate("""(() => { const list = document.getElementById("rnd-toc"), tall = list.getBoundingClientRect().height, links = [...list.querySelectorAll("a")];
+          list.open = true;
+          links.at(-1).click();
+          return { tall, open: list.open, said: list.querySelector("summary").textContent, links: links.length, lost: links.filter((a) => !document.querySelector(a.getAttribute("href"))).length, at: location.hash }; })()""")
+        self.assertLess(seen["tall"], 60)
+        self.assertGreater(seen["links"], 1)
+        self.assertEqual((seen["open"], seen["said"], seen["lost"]), (False, f"Jump to one of {seen['links']} charts", 0))
+        self.assertTrue(seen["at"].startswith("#"), seen)
+
     def test_axis_figures_stand_smaller_than_the_title_at_every_width(self):
         # A panel is drawn 320 wide and stretched to its column: in two
         # columns its axis figures stood 15px tall under a 12.5px title.
