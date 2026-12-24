@@ -182,6 +182,8 @@ use civvis::rival_war_pace::{self, rival_moods};
 mod seat_fit;
 #[path = "gene_screen/sha256.rs"]
 mod sha256;
+#[path = "gene_screen/starting_land.rs"]
+mod starting_land;
 #[path = "gene_screen/unit_ledger.rs"]
 mod unit_ledger;
 use gene_draw::GeneDraw;
@@ -2215,6 +2217,9 @@ struct Row {
     /// field existed.
     #[serde(default)]
     civ: String,
+    /// The land it started on ([`starting_land`]). Empty in older files.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    starting_land: Vec<f64>,
     /// The war this seat chose and what it took: surprise wars the
     /// `opportunistic-war` gene opened (`raid_wars`), Settlers and Builders
     /// captured by entering their tile (`captured:*`), tiles and district
@@ -3811,6 +3816,7 @@ fn play_game_with_target(
         host_joiners(profile.players, |index| rival_chair(index).is_some());
     // Test scaffolding: see `test_setup`. Nothing outside tests.
     test_setup(&mut world);
+    let mut land = starting_land::of(&world);
     // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
     // player attachments, which the engine's consumers already sum.
     let rival_bundles = profile.rival_mod.as_deref().and_then(rival_mod_bundles);
@@ -4238,6 +4244,7 @@ fn play_game_with_target(
             row.unordered_unit_turns = Some(claims.unordered_unit_turns);
             row.player_target = request(index).as_str().to_string();
             row.difficulty = difficulty.clone();
+            row.starting_land = std::mem::take(&mut land[seat]);
             row.techs_150 = Some(
                 techs_at_pace
                     .as_ref()
@@ -4511,6 +4518,7 @@ fn row_for_seat(
             .sum(),
         military: game.military_power(seat),
         civ: game.players[seat].civ.clone(),
+        starting_land: Vec::new(),
         raid_wars: counter("raid_wars"),
         denial_denunciations: counter("denial_denunciations"),
         denial_spy_posts: counter("denial_spy_posts"),
@@ -4639,7 +4647,6 @@ fn normal_quantile_upper(p: f64) -> f64 {
 
 /// Solve `A x = b` in place by Gaussian elimination with partial pivoting.
 /// Returns `None` when the matrix is singular to working precision.
-#[cfg(test)]
 fn solve(mut a: Vec<Vec<f64>>, mut b: Vec<f64>) -> Option<Vec<f64>> {
     let n = b.len();
     for col in 0..n {
@@ -9728,6 +9735,7 @@ mod tests {
             wonders: 0,
             military: 0.0,
             civ: String::new(),
+            starting_land: Vec::new(),
             raid_wars: 0,
             denial_denunciations: 0,
             denial_spy_posts: 0,
