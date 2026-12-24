@@ -40,6 +40,7 @@ function inClosedSidebarSection(element) {
 }
 function drawOpenedSidebarSection(section) {
   if (!state || !section.open) return;
+  if (section.id === "strategysec") readReasoning();
   if (section.id === "strategysec") drawReasoning();
   if (section.id === "strategysec") drawStrategyPanel();
   else if (section.id === "warsec") drawWarLog();
@@ -8057,9 +8058,11 @@ function paintedQuery() {
     ? `&have=${tileStore.seed}:${tileStore.turn}:${tileStore.finished ? 1 : 0}:${tileStore.sequence}&sight=tiles` : "";
   const who = `&viewer=${VIEWER_ID}`;
   // The last thought this page holds. Naming it is what asks for the AI
-  // reasoning delta and what keeps it to the handful of lines recorded since,
-  // rather than the whole ring on every turn.
-  const thinking = `&think=${reasoningLog.cursor}`;
+  // reasoning delta and what keeps it to the lines recorded since, rather than
+  // the whole ring on every turn. A turn without it is a third shorter late in
+  // a game, so it is named while its panel is open. The opening read always
+  // names one: the site finds that read's baked answer by it.
+  const thinking = paintedFrame === null || reasoningIsRead() ? `&think=${reasoningLog.cursor}` : "";
   return (paintedFrame === null ? "?painted="
     : `?painted=${paintedFrame.turn}&world=${paintedFrame.seed}` +
       `&finished=${paintedFrame.finished ? 1 : 0}&frame=${paintedFrame.sequence}`) +
@@ -14910,7 +14913,7 @@ function strategicUnitGlyphSeat(x, y, r, style = null) {
 // A circle is at its widest across the middle and never binds; a Trade flag is
 // narrowing toward its point there, so a plundered Trader's bar tightens into
 // the shape instead of hanging out over the tile.
-function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
+function drawStrategicUnitHealth(x, y, r, hp, now, style = null, scale = undefined) {
   if (!Number.isFinite(hp)) return;
   const health = Math.max(0, Math.min(100, Math.round(hp)));
   if (!(r > 0) || health >= 100) return;
@@ -14930,7 +14933,7 @@ function drawStrategicUnitHealth(x, y, r, hp, now, style = null) {
   cx.fillStyle = color;
   cx.beginPath(); cx.roundRect(x - bw / 2, by, bw * frac, bh, bh * .45);
   cx.fill();
-  if (healthFigureLegible(cx, bh * .76)) { // app_setup.js: a smaller figure is a smudge
+  if (healthFigureLegible(cx, bh * .76, scale)) { // app_setup.js: a smaller figure is a smudge
     cx.textAlign = "center"; cx.textBaseline = "middle";
     cx.font = `900 ${bh * .76}px "Arial Narrow",Inter,sans-serif`;
     cx.lineWidth = Math.max(.65, bh * .14);
@@ -25579,7 +25582,7 @@ function drawPlanetMap() {
     const isCapital = Boolean(city.is_capital);
     const onMark = marked > 0 && planetGpuOverlayOnInk(cell.center.x, cell.center.y, r + 4, marked);
     if (onMark) planetGpuOverlayPause(true);
-    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital)) {
+    if (!drawPlanetCityStamp(cx, cell.center.x, cell.center.y, r, bannerColor, cityOutline, cityState, isCapital, DPR)) {
       // The owner's glow is a cached sprite (app_setup.js, drawCityIconGlow).
       if (!cityState) drawCityIconGlow(cx, cell.center.x, cell.center.y, r, bannerColor,
                                        pcol2(city.owner), isCapital);
@@ -25654,7 +25657,7 @@ function drawPlanetMap() {
     // with all of its stack; so is a stack whose health bars carry figures.
     const seat = walking ?? cell.center;
     const onPage = gpuOverlay && (isNaturalWonder(cell.tile.feature) || (stack.stacked
-      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76)
+      ? planetGpuOverlayOnInk(seat.x, seat.y, inradius + r) || healthFigureLegible(cx, r * .4 * .76, DPR)
       : planetGpuOverlayOnInk(ux, uy, r + outline)));
     const cut = gpuOverlay && !onPage && unitAlpha === 1 && clipCell?.points ? planetGpuOverlayCutTo(clipCell.points, r) : false;
     const doClip = Boolean(commandTokenClip && clipCell?.points) && !cut;
@@ -25667,7 +25670,7 @@ function drawPlanetMap() {
     }
     const style = drawPlanetUnitFlag(unit, ux, uy, r, outline);
     if (unitHasHealth(unit))
-      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style);
+      drawStrategicUnitHealth(ux, uy, r, unit.hp, now, style, DPR);
     if (unitAlpha !== 1 || doClip) cx.restore();
     if (cut) planetGpuOverlayCutTo(null);
     if (pauseOverlay) planetGpuOverlayPause(false);
@@ -27126,7 +27129,7 @@ function drawPlanetMini() {
     mx2.globalAlpha = cityState ? MAP_CIV_HIERARCHY.cityStateMarker : 1;
     if (!drawPlanetMiniCityStamp(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                                  cityState ? "#0b0e13" : "#f8edca", cityState,
-                                 Boolean(city.is_capital)))
+                                 Boolean(city.is_capital), true, DPR))
       drawCityIcon(mx2, x, y, cityRadius, cityBannerColor(city.owner),
                    cityState ? "#0b0e13" : "#f8edca", cityState,
                    Boolean(city.is_capital));
@@ -27367,7 +27370,7 @@ function drawMini() {
     // silhouette inside it so the minimap shares the map's settlement grammar.
     if (!drawPlanetMiniCityStamp(mx2, x, y, citySize * (cityState ? .55 : .62),
                                  cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
-                                 cityState, Boolean(c.is_capital), false))
+                                 cityState, Boolean(c.is_capital), false, DPR))
       drawCityIcon(mx2, x, y, citySize * (cityState ? .55 : .62),
                    cityBannerColor(c.owner), cityState ? "#0b0e13" : "#f8edca",
                    cityState, Boolean(c.is_capital), false);
@@ -33011,13 +33014,36 @@ function absorbReasoning(st) {
   // an already-absorbed delta must not be appended a second time.
   if (delta.cursor <= reasoningLog.cursor && !delta.reset) return;
   if (delta.reset) reasoningLog.thoughts = [];
+  // A turn asked for before the panel's own read came back begins where that did.
+  const held = delta.reset ? -1 : reasoningLog.cursor;
   reasoningLog.cursor = delta.cursor;
   reasoningLog.dropped = delta.dropped || 0;
   reasoningLog.truncatedTurns = delta.truncated_turns || 0;
-  for (const thought of delta.thoughts) reasoningLog.thoughts.push(thought);
+  for (const thought of delta.thoughts) if (!(thought.id <= held)) reasoningLog.thoughts.push(thought);
   if (reasoningLog.thoughts.length > REASON_KEEP) {
     reasoningLog.thoughts.splice(0, reasoningLog.thoughts.length - REASON_KEEP);
   }
+}
+
+// Nobody reads the reasoning while its panel is folded, and then no turn brings
+// it (`paintedQuery`). The engine holds as many thoughts as this page would
+// (`REASON_KEEP`), so nothing is lost: an opened panel asks for what was
+// recorded since, at once, for a paused or a finished game plays no turn that
+// would bring it.
+let reasoningAwaited = null;
+function reasoningIsRead() {
+  return Boolean(document.getElementById("strategysec")?.open);
+}
+function readReasoning() {
+  if (!SPEC || !state) return;
+  const asked = reasoningAwaited = fetchJSON(`/reasoning?think=${reasoningLog.cursor}`).then(answer => {
+    if (asked !== reasoningAwaited) return;
+    reasoningAwaited = null;
+    if (state && answer.seed === state.seed && (answer.view_player ?? null) === (state.view_player ?? null)) absorbReasoning(answer);
+    drawReasoning();
+  }).catch(() => {
+    if (asked === reasoningAwaited) { reasoningAwaited = null; drawReasoning(); }   // the next turn brings it
+  });
 }
 
 // ------------------------------------------------ the three logs' civ filter
@@ -33218,11 +33244,11 @@ function drawReasoning() {
   }
   const last = thoughts.length ? thoughts[thoughts.length - 1] : null;
   const signature = `${newest ? newest.id : 0}|${last ? last.id : 0}|${player}|${civ ? civ.civ : (state?.spectate ? 1 : 0)}|` +
-    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}`;
+    `${reasonFilters.level}|${reasonFilters.topic}|${reasonRenderLimit}|${thoughts.length}|${hasMore ? 1 : 0}|${reasoningLog.dropped}|${reasoningLog.truncatedTurns}|${reasoningAwaited && !reasoningLog.thoughts.length ? 1 : 0}`;
   if (el._sig === signature) return;
   el._sig = signature;
   if (!thoughts.length) {
-    el.innerHTML = `<div class="empty-state">${civ
+    el.innerHTML = `<div class="empty-state">${reasoningAwaited && !reasoningLog.thoughts.length ? "Reading the decision factors…" : civ
       ? `No decision factors recorded for ${reasonEscape(civ.civ)} yet.`
       : (state?.spectate
         ? "No civilization has published a strategy yet."
