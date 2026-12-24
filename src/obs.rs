@@ -2888,7 +2888,7 @@ impl Drop for ForThePage {
 /// a turn's 117 KB of units and 16 of its 105 KB of cities (2026-12-23), nearly
 /// all of it zeros. Only a frame of the browser build leaves them out. A save
 /// and every other reader of the document has them. A page that starts to read
-/// one fails `what_a_page_is_not_sent_is_named_by_no_page`.
+/// one fails `beta/unsent_fields_test.py`.
 pub(crate) fn no_page_reads<T>(_: &T) -> bool {
     FOR_THE_PAGE.with(std::cell::Cell::get)
 }

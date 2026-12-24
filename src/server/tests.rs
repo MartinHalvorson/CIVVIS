@@ -4505,10 +4505,41 @@ fn the_reasoning_written_as_text_is_the_same_document() {
     assert_eq!(read, unwatched.reasoning_json(0));
 }
 
+/// What a browser's frame leaves out of its units and cities. The pages are held
+/// to this list by the site's own `unsent_fields_test.py`, which runs for a change
+/// to a page as well.
+const UNSENT: [&str; 25] = [
+    "air_patrol_pos",
+    "album_sales",
+    "attacks_left",
+    "bonus_moves",
+    "can_strike",
+    "captured_from",
+    "defending_districts",
+    "encampment_hp",
+    "encampment_pillaged",
+    "encampment_wall_hp",
+    "extra_first_promotion",
+    "fortify_turns",
+    "free_city",
+    "free_upkeep",
+    "host_embarked",
+    "levied_from",
+    "levied_until",
+    "occupied_from",
+    "product_capacity",
+    "production_cost",
+    "reactor_accident_risk",
+    "reactor_age",
+    "started_turn_in_zoc",
+    "xp_bonus_pct",
+    "zoc_stopped",
+];
+
 /// A browser's frame says of its units and cities what every other reader's
 /// does, less the fields no page names: to a spectator, a seat and a player.
 #[test]
-fn what_a_page_is_not_sent_is_named_by_no_page() {
+fn a_page_is_sent_all_but_what_no_page_reads() {
     let mut watched = Session::new(watched_table());
     for _ in 0..18 {
         watched.step();
@@ -4550,38 +4581,7 @@ fn what_a_page_is_not_sent_is_named_by_no_page() {
     watched.set_view_player(Some(1)).expect("a major seat");
     assert!(reader(&watched) > 0);
     reader(&played);
-    assert!(left_out.len() > 20, "{left_out:?}");
-
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
-    let mut folders = vec![root.join("web"), root.join("beta")];
-    let mut pages = 0;
-    while let Some(folder) = folders.pop() {
-        for entry in std::fs::read_dir(folder).unwrap().flatten() {
-            let path = entry.path();
-            if path.is_dir() {
-                folders.push(path);
-                continue;
-            }
-            if !path
-                .extension()
-                .is_some_and(|kind| kind == "js" || kind == "html")
-            {
-                continue;
-            }
-            pages += 1;
-            let source = std::fs::read_to_string(&path).unwrap();
-            let word = |c: char| c.is_ascii_alphanumeric() || c == '_';
-            for name in source.split(|c| !word(c)) {
-                assert!(
-                    !left_out.contains(name),
-                    "{} reads `{name}`, which a frame leaves out for a page \
-                     (`no_page_reads` in src/obs.rs): send it again",
-                    path.display()
-                );
-            }
-        }
-    }
-    assert!(pages > 20, "{pages} pages read");
+    assert_eq!(left_out.iter().collect::<Vec<_>>(), UNSENT);
 }
 
 #[test]

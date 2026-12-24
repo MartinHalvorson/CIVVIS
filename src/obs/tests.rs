@@ -2830,8 +2830,8 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
 
         // Asked for as text, a spectator's whole map is the same bytes the
         // tree would have written. A seated view's is still built as tiles.
-        // The units are text for both (`what_a_page_is_not_sent_is_named_by_
-        // no_page` reads those, and the cities).
+        // The units are text for both (`a_page_is_sent_all_but_what_no_page_
+        // reads` compares those, and the cities).
         let (mut document, marked) =
             with_whole_map_as_text(None, Vec::new(), false, || observe(&game, 0));
         let mut marked = marked.expect("marked");
