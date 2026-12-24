@@ -5722,12 +5722,11 @@ impl Game {
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
         let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && religion.is_some_and(|religion| {
-                self.religion_belief_effect(
-                    religion,
-                    crate::name!("faith_purchase_science_culture_buildings"),
-                ) > 0.0
-            })
+            && {
+                let effect = crate::name!("faith_purchase_science_culture_buildings");
+                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
+                    || self.minority_follower_belief_effect(city, effect) > 0.0
+            }
             && self.can_produce(pid, cid, &item);
         let worship = worship
             && spec

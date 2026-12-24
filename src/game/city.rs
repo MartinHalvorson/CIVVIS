@@ -7326,14 +7326,12 @@ impl Game {
         names: &CityYieldNames,
         ys: &mut Yields,
     ) {
-        let Some(religion) = self.city_religion(city) else {
-            return;
-        };
-        let Some(founder) = self.religion_founder(religion) else {
-            return;
-        };
-        let beliefs = &self.players[founder].religion_beliefs;
-        if beliefs.is_empty() {
+        let beliefs = self
+            .city_religion(city)
+            .and_then(|religion| self.religion_founder(religion))
+            .map_or(&[][..], |founder| &self.players[founder].religion_beliefs);
+        let dharma = self.gains_every_follower_belief(city.owner);
+        if beliefs.is_empty() && !dharma {
             return;
         }
         let need_buildings = !city.buildings.is_empty();
@@ -7344,7 +7342,7 @@ impl Game {
         let mut temple_food = 0.0;
         let mut wonder_faith = 0.0;
         let mut work_ethic = 0.0;
-        for &belief in beliefs {
+        let mut add = |belief: Name| {
             if let Some(row) = tables.belief_city_yield(belief) {
                 if need_buildings {
                     choral_music += row[0];
@@ -7358,6 +7356,12 @@ impl Game {
                     work_ethic += row[4];
                 }
             }
+        };
+        for &belief in beliefs {
+            add(belief);
+        }
+        if dharma {
+            self.each_minority_follower_belief(city, |belief, _| add(belief));
         }
         if need_buildings && (choral_music != 0.0 || shrine_food != 0.0 || temple_food != 0.0) {
             for building in &city.buildings {

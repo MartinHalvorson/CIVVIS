@@ -592,6 +592,9 @@ mod disasters;
 /// `game/fires.rs`.
 mod fires;
 pub use fires::{Fire, FireKind};
+/// The follower beliefs India gains from religions that are not a city's
+/// majority. See `game/follower_beliefs.rs`.
+mod follower_beliefs;
 /// Black swans: events nothing in the world saw coming, struck by hand, and
 /// what of them goes on turn after turn. See `game/black_swan.rs`.
 mod black_swan;
