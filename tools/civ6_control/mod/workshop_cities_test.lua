@@ -24,20 +24,38 @@ local info = {
     Buildings = rows("BuildingType", {
         {BuildingType = "BUILDING_LIBRARY"}, {BuildingType = "BUILDING_UNIVERSITY"}, {BuildingType = "BUILDING_MADRASA"},
         {BuildingType = "BUILDING_RESEARCH_LAB"}, {BuildingType = "BUILDING_WORKSHOP"}, {BuildingType = "BUILDING_FACTORY"},
-        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_STAVE_CHURCH"}, {BuildingType = "BUILDING_AMPHITHEATER"},
+        {BuildingType = "BUILDING_COAL_POWER_PLANT"}, {BuildingType = "BUILDING_FOSSIL_FUEL_POWER_PLANT"}, {BuildingType = "BUILDING_POWER_PLANT"},
+        {BuildingType = "BUILDING_SHRINE"}, {BuildingType = "BUILDING_TEMPLE"}, {BuildingType = "BUILDING_STAVE_CHURCH"},
+        {BuildingType = "BUILDING_AMPHITHEATER"}, {BuildingType = "BUILDING_MUSEUM_ART"}, {BuildingType = "BUILDING_MUSEUM_ARTIFACT"},
+        {BuildingType = "BUILDING_BROADCAST_CENTER"},
+        {BuildingType = "BUILDING_CONSULATE"}, {BuildingType = "BUILDING_CHANCERY"},
+        {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_STABLE", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_ARMORY", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_MILITARY_ACADEMY", PrereqDistrict = "DISTRICT_ENCAMPMENT"},
+        {BuildingType = "BUILDING_HANGAR", PrereqDistrict = "DISTRICT_AERODROME"},
+        {BuildingType = "BUILDING_AIRPORT", PrereqDistrict = "DISTRICT_AERODROME"},
         {BuildingType = "BUILDING_WALLS", OuterDefenseHitPoints = 100}, {BuildingType = "BUILDING_ORACLE", IsWonder = true},
         {BuildingType = "BUILDING_STATUE_LIBERTY", IsWonder = true}, {BuildingType = "BUILDING_FLOOD_BARRIER"},
-        {BuildingType = "BUILDING_BARRACKS", PrereqDistrict = "DISTRICT_ENCAMPMENT"}, {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
+        {BuildingType = "BUILDING_GRANARY", OuterDefenseHitPoints = 0}}),
     BuildingReplaces = rows("CivUniqueBuildingType", {{CivUniqueBuildingType = "BUILDING_MADRASA", ReplacesBuildingType = "BUILDING_UNIVERSITY"},
         {CivUniqueBuildingType = "BUILDING_STAVE_CHURCH", ReplacesBuildingType = "BUILDING_TEMPLE"}}),
     Religions = rows("ReligionType", {{ReligionType = "RELIGION_PANTHEON", Pantheon = true}, {ReligionType = "RELIGION_BUDDHISM", Pantheon = false}}),
     Districts = rows("DistrictType", {{DistrictType = "DISTRICT_CAMPUS"}, {DistrictType = "DISTRICT_SEOWON"},
-        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
+        {DistrictType = "DISTRICT_THEATER"}, {DistrictType = "DISTRICT_HOLY_SITE"}, {DistrictType = "DISTRICT_LAVRA"},
+        {DistrictType = "DISTRICT_INDUSTRIAL_ZONE"}, {DistrictType = "DISTRICT_DIPLOMATIC_QUARTER"},
+        {DistrictType = "DISTRICT_AERODROME"}, {DistrictType = "DISTRICT_ENCAMPMENT"}, {DistrictType = "DISTRICT_HARBOR"},
         {DistrictType = "DISTRICT_SPACEPORT"}}),
-    DistrictReplaces = rows("CivUniqueDistrictType", {{CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"}}),
+    DistrictReplaces = rows("CivUniqueDistrictType", {
+        {CivUniqueDistrictType = "DISTRICT_SEOWON", ReplacesDistrictType = "DISTRICT_CAMPUS"},
+        {CivUniqueDistrictType = "DISTRICT_LAVRA", ReplacesDistrictType = "DISTRICT_HOLY_SITE"},
+    }),
     Projects = rows("ProjectType", {{ProjectType = "PROJECT_ORBITAL_LASER", SpaceRace = true},
         {ProjectType = "PROJECT_TERRESTRIAL_LASER", SpaceRace = true}, {ProjectType = "PROJECT_ENHANCE_DISTRICT_CAMPUS", SpaceRace = false},
         {ProjectType = "PROJECT_ENHANCE_DISTRICT_INDUSTRIAL_ZONE", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_HOLY_SITE", SpaceRace = false},
+        {ProjectType = "PROJECT_ENHANCE_DISTRICT_THEATER", SpaceRace = false},
+        {ProjectType = "PROJECT_CARBON_RECAPTURE", SpaceRace = false},
         {ProjectType = "PROJECT_SEND_AID", SpaceRace = false}, {ProjectType = "PROJECT_TRAIN_ATHLETES", SpaceRace = false},
         {ProjectType = "PROJECT_LAUNCH_EARTH_SATELLITE", SpaceRace = true}, {ProjectType = "PROJECT_LAUNCH_MOON_LANDING", SpaceRace = true}}),
     Units = rows("UnitType", {{UnitType = "UNIT_SETTLER", Combat = 0}, {UnitType = "UNIT_WARRIOR", Combat = 20},
@@ -55,7 +73,7 @@ local info = {
     Civics = rows("CivicType", {{CivicType = "CIVIC_CIVIL_ENGINEERING"}, {CivicType = "CIVIC_FEUDALISM"}}),
     Eras = {ERA_MODERN = {ChronologyIndex = 6}, ERA_ATOMIC = {ChronologyIndex = 7}, ERA_INFORMATION = {ChronologyIndex = 8}},
     GreatPersonIndividuals = {},
-    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}},
+    Yields = {YIELD_SCIENCE = {Index = 11}, YIELD_CULTURE = {Index = 12}, YIELD_PRODUCTION = {Index = 13}, YIELD_FAITH = {Index = 15}},
 }
 for name, row in pairs({TURING = {"SCIENTIST", "MODERN"}, AMMAL = {"SCIENTIST", "ATOMIC"}, STEPHANIE_KWOLEK = {"SCIENTIST", "INFORMATION"},
     JANE_DREW = {"ENGINEER", "ATOMIC"}, ROBERT_GODDARD = {"ENGINEER", "MODERN"}, SERGEI_KOROLEV = {"ENGINEER", "ATOMIC"},
@@ -188,7 +206,8 @@ local function direct(cities, options)
             return {GetIndex = constant(index), GetX = constant(index * 10), GetY = constant(index * 10 + 1),
                 GetOwner = constant(1), GetAdjacencyYield = function(_, owner, town, district, yield)
                     assert(owner == 1 and list[town] and info.Districts[district])
-                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_HARBOR = 14}
+                    local wanted = {DISTRICT_THEATER = 12, DISTRICT_SPACEPORT = 13, DISTRICT_INDUSTRIAL_ZONE = 13,
+                        DISTRICT_HARBOR = 14, DISTRICT_HOLY_SITE = 15, DISTRICT_LAVRA = 15}
                     return yield == (wanted[info.Districts[district].DistrictType] or 11) and tiles[index] or 99
                 end}
         end},
@@ -580,4 +599,68 @@ race({port, {can = {GRANTS}}, {can = {WORKS}}}, {job = "LAUNCH", people = koro},
 -- Every city gets its own order.
 local all = direct({{can = {LIBRARY}}, {now = "UNIT_SETTLER", can = {LIBRARY}}, {can = {CAMPUS}, tiles = {3}}}, {turn = 50})
 assert(all[1] == LIBRARY and all[2] == nil and all[3] == CAMPUS .. " 3")
+
+-- Lane-aware specialty production across all six lanes (`moonshot`, `tourist`, `swing`, `holy`, `siege`, `score`).
+-- 1. `moonshot`: Industrial Zones + Power Plants, and INDUSTRY stage prioritizes industry ahead of extra Campuses.
+gets({can = {"BUILDING_COAL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_COAL_POWER_PLANT")
+gets({can = {"BUILDING_FOSSIL_FUEL_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_FOSSIL_FUEL_POWER_PLANT")
+gets({can = {"BUILDING_POWER_PLANT", "DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 2}}, {lane = "moonshot"}, "BUILDING_POWER_PLANT")
+gets({can = {"DISTRICT_INDUSTRIAL_ZONE"}, tiles = {1, 4, 2}}, {lane = "moonshot"}, "DISTRICT_INDUSTRIAL_ZONE 2")
+gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "moonshot", job = "CAMPUS"}, CAMPUS .. " 1")
+gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "moonshot", job = "INDUSTRY"}, "BUILDING_WORKSHOP")
+gets({can = {"DISTRICT_INDUSTRIAL_ZONE", CAMPUS}, tiles = {1, 2}}, {lane = "moonshot", job = "INDUSTRY"}, "DISTRICT_INDUSTRIAL_ZONE 2")
+gets({can = {LIBRARY, "BUILDING_WORKSHOP"}}, {lane = "moonshot", job = "INDUSTRY"}, LIBRARY)
+
+-- 2. `tourist`: TOUR stage promotes Broadcast Center ahead of Campus, and idle cities run Theater Square Festival.
+gets({can = {CAMPUS, "BUILDING_BROADCAST_CENTER"}, tiles = {1}}, {lane = "tourist", job = "STAGE"}, CAMPUS .. " 1")
+gets({can = {CAMPUS, "BUILDING_BROADCAST_CENTER"}, tiles = {1}}, {lane = "tourist", job = "TOUR"}, "BUILDING_BROADCAST_CENTER")
+gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR"}, "PROJECT_ENHANCE_DISTRICT_THEATER")
+gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "STAGE"}, nil)
+gets({now = WALLS, can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR"}, nil)
+gets({can = {"PROJECT_ENHANCE_DISTRICT_THEATER"}}, {lane = "tourist", job = "TOUR", support = "GUARD"}, nil)
+
+-- 3. `holy`: builds Holy Site (and unique Lavra) on best Faith tile, even before settled during FOUND, plus Holy Site Prayers.
+gets({can = {"DISTRICT_HOLY_SITE", LIBRARY}, tiles = {1, 2}}, {lane = "holy"}, "DISTRICT_HOLY_SITE 2")
+gets({can = {"DISTRICT_LAVRA", LIBRARY}, tiles = {1, 2}}, {lane = "holy"}, "DISTRICT_LAVRA 2")
+gets({can = {"DISTRICT_HOLY_SITE"}, tiles = {1, 2}}, {lane = "holy", job = "FOUND", count = 1, turn = 15}, "DISTRICT_HOLY_SITE 2")
+gets({can = {CAMPUS}, tiles = {1, 2}}, {lane = "holy", job = "FOUND", count = 1, turn = 15}, nil)
+gets({can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "FOUND"}, "PROJECT_ENHANCE_DISTRICT_HOLY_SITE")
+gets({now = WALLS, can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "FOUND"}, "PROJECT_ENHANCE_DISTRICT_HOLY_SITE")
+gets({can = {"PROJECT_ENHANCE_DISTRICT_HOLY_SITE"}}, {lane = "holy", job = "SPREAD"}, nil)
+
+-- 4. `swing`: Diplomatic Quarter + Consulate + Chancery, proactive Statue of Liberty & Congress competitions even when leading,
+--    and Carbon Recapture in idle cities during CONGRESS.
+gets({can = {LIBRARY, "BUILDING_CONSULATE", "BUILDING_CHANCERY"}}, {lane = "swing"}, "BUILDING_CONSULATE")
+gets({can = {LIBRARY, "BUILDING_CHANCERY"}}, {lane = "swing"}, "BUILDING_CHANCERY")
+gets({can = {LIBRARY, "DISTRICT_DIPLOMATIC_QUARTER"}, tiles = {3, 1, 2}}, {lane = "swing"}, "DISTRICT_DIPLOMATIC_QUARTER 1")
+-- Leading swing rival (own=14 > points=4) proactively builds Statue of Liberty and enters Congress competitions.
+gets(shore(10), {lane = "swing", job = "CONGRESS", own = 14, points = 4, knows = KNOWS}, LIBERTY .. " 7")
+gets(shore(10), {lane = "swing", job = "STATUE", own = 14, points = 4, knows = KNOWS}, LIBERTY .. " 7")
+gets(shore(10), {lane = "swing", job = "ENVOYS", own = 14, points = 4, knows = KNOWS}, LIBRARY)
+gets(shore(10), {lane = "swing", job = "STATUE", own = 14, points = 4, knows = KNOWS, votes = false}, LIBRARY)
+gets({can = {LIBRARY, AID}}, {lane = "swing", job = "CONGRESS", own = 14, points = 4}, AID)
+gets({can = {LIBRARY, AID}}, {lane = "swing", job = "CONGRESS", own = 14, points = 4, votes = false}, LIBRARY)
+gets({can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "CONGRESS"}, "PROJECT_CARBON_RECAPTURE")
+gets({can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "ENVOYS"}, nil)
+gets({now = WALLS, can = {"PROJECT_CARBON_RECAPTURE"}}, {lane = "swing", job = "CONGRESS"}, nil)
+
+-- 5. `siege`: military + industrial buildings, AIR stage prioritizes Aerodrome/Hangar/Airport,
+--    and canWait never cancels siege's Encampments, military buildings, or troops in peace.
+gets({can = {"BUILDING_WORKSHOP", CAMPUS}, tiles = {1}}, {lane = "siege", job = "MUSTER"}, "BUILDING_WORKSHOP")
+gets({can = {"BUILDING_BARRACKS", CAMPUS}, tiles = {1}}, {lane = "siege", job = "SIEGE"}, "BUILDING_BARRACKS")
+gets({can = {"BUILDING_ARMORY", "BUILDING_MILITARY_ACADEMY"}}, {lane = "siege", job = "SIEGE"}, "BUILDING_ARMORY")
+gets({can = {LIBRARY, "BUILDING_AIRPORT", "BUILDING_HANGAR"}}, {lane = "siege", job = "AIR"}, "BUILDING_AIRPORT")
+gets({can = {LIBRARY, "BUILDING_HANGAR"}}, {lane = "siege", job = "AIR"}, "BUILDING_HANGAR")
+gets({can = {LIBRARY, "DISTRICT_AERODROME"}, tiles = {4, 2}}, {lane = "siege", job = "AIR"}, "DISTRICT_AERODROME 2")
+for _, military in ipairs({"DISTRICT_ENCAMPMENT", "BUILDING_BARRACKS", "BUILDING_ARMORY", "UNIT_WARRIOR"}) do
+    gets({now = military, can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, nil)
+end
+gets({now = WALLS, can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, LIBRARY)
+gets({now = "BUILDING_ORACLE", can = {LIBRARY}}, {lane = "siege", job = "MUSTER"}, LIBRARY)
+
+-- 6. `score`: balanced Campus + Theater + Industry plan.
+gets({can = {"BUILDING_AMPHITHEATER", "BUILDING_WORKSHOP"}}, {lane = "score"}, "BUILDING_AMPHITHEATER")
+gets({can = {"DISTRICT_THEATER", "BUILDING_WORKSHOP"}, tiles = {1, 2}}, {lane = "score"}, "DISTRICT_THEATER 2")
+gets({can = {LIBRARY, "BUILDING_AMPHITHEATER"}}, {lane = "score"}, LIBRARY)
+
 print("ok: city orders")

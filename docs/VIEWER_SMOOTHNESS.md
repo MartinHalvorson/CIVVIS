@@ -3504,3 +3504,45 @@ A trap for the next one: a save made by the debugger opens in the Debugger view,
 unit is ever selected and none of this happens. Set `civvis-debugger-view-v1` to `single`.
 
 `beta/one_picture_test.py` plays the hand-over on the page's own functions.
+
+## Units on the road held up the turn that opened (2026-12-23)
+
+A unit sent further than it can walk today is under a standing order, and at the top of
+every turn the page walked it on: it asked the engine for the next step (`/route`), gave
+the step as an order (`/action`), was answered with the whole world and drew the whole
+page, then did it again for the next step, and for the next unit. With eight units on the
+road that is 16 to 25 requests and eight to twelve pictures before the player can start.
+
+One `/travel` does it now (src/routes.rs). The engine takes the same steps by the same two
+functions, for every unit in the same order, and answers once. The page settles which
+journeys are over before it draws, and draws once. Explorers still go one at a time, since
+each aims at what the one before uncovered, but in one request each instead of two a step.
+A click on a tile out of reach goes the same way.
+
+Node 24 on the 4 GB laptop, the site's own engine, eight units under orders:
+
+| | before | after |
+|---|---|---|
+| End turn to the last picture, turn 51 (whole page, jsdom) | 1.8 s | 1.2 s |
+| End turn to the last picture, turn 101 | 2.9 s | 1.6 s |
+| maps painted while they walk | 7 to 12 | 2 |
+| the engine's part of the walk, turn 51 | 49 to 198 ms | 13 to 56 ms |
+| the engine's part of the walk, turn 101 | 213 to 503 ms | 18 to 55 ms |
+| text handed to the page for it, turn 101 | 1.1 to 2.0 MB | 0.16 MB (0.6 the first turn) |
+
+The two times are medians of eight turns, over two runs of each page in turn; the first
+turn of a run is left out, as it also warms the script up. They include ending the turn
+itself, which this does not touch. Not measured: a game in a browser, or the graphics
+thread's part of the pictures that are no longer drawn.
+
+The same turns were played on the page before and after, 24 turns over four games with
+three to nine units travelling and exploring. After every turn the saved game, the units,
+the orders still standing, the unit selected, the tiles and the page were the same, but for
+one thing the old page had wrong: an exploring unit was lent a travel order while it
+walked, and its bar, drawn meanwhile, said "Travelling" and offered "Explore" to a unit
+that was exploring. What does look different is that the units set off together rather than
+one after another.
+
+`beta/travel_test.py` plays the page's half against a stand-in for the engine;
+`travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
+to the walk the page used to ask for.
