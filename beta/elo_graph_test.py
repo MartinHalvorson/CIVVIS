@@ -257,6 +257,18 @@ class Graph(unittest.TestCase):
         # the ceiling line, never extending above the ceiling (smaller SVG y).
         self.assertEqual(bands["firstBandTopY"], bands["princeY"])
 
+    def test_stale_firaxis_hover_shows_as_of_date(self):
+        view = {side: data for side, (data, _) in SIDES.items()}
+        stale_side = reading(OURS, THEIRS, {"holy": (1822.0, 70, ""), "deity": (1674.0, "")})
+        # Push agents' newest fit 5 days past Firaxis's last benchmark day.
+        for agent in stale_side["agents"]:
+            agent["series"].append(["2026-12-21T00:00:00Z", agent["series"][-1][1], agent["series"][-1][2], ""])
+        opened(self.dev, self.written({**view, ("6p", "on"): stale_side}), 1280)
+        read = """(() => { const svg = document.querySelector("#elo-plot svg"); svg.dispatchEvent(new KeyboardEvent("keydown", { key: "End" }));
+            return [...document.getElementById("elo-tip").children].map((n) => n.textContent); })()"""
+        rows = self.picked("6p", "on", read)
+        self.assertTrue(any("as of Dec 16" in r for r in rows), rows)
+
 
 if __name__ == "__main__":
     unittest.main()

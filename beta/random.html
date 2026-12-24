@@ -1711,8 +1711,9 @@
             <summary>How it is counted</summary>
             <p class="rank-note">
               Districts are those finished at turn 100, Aqueducts and the like included, City Centers and wonders not.
-              The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it; it calls a gap under its 95% margin too close to call.
+              The answer weighs each number of cities by its games on both sides, so a wide empire does not decide it, and sets games a rival had invaded by turn 100 against others that were; it calls a gap under its 95% margin too close to call.
               At Deity to December 22 the median was 1.4 a city, and any cut from 1 to 2 gave the same answer, as did each seat and each half of the games. Over 1,014 six-player games, with the cities, citizens, week, victories allowed and victory aimed for held the same, each further district went with 1.15 times the odds of a win.
+              What else set them apart is averaged the same way, a use of Production as its share of all of it. The gap in soldiers and walls is mostly of the invaded games: at Deity to December 23, 2026, the rest spent 15% and 13%, while Production and Settlers differed as much in both.
               No game was dealt its districts at random, so a game already going well may simply have built more.
             </p>
             <div class="civ-gap-wide" id="civ-districts-figures"></div>
@@ -4963,19 +4964,20 @@
     // by our cities at turn 100, apart for the games with fewer and with more
     // finished districts a city (`districts100`, every week pooled), and each
     // week's median. The number of cities is held in each pair of bars, as
-    // more cities win more and hold more districts.
+    // more cities win more and hold more districts. The last panel says what
+    // else set the two apart: their Production, and what they spent it on.
     const DISTRICTS100 = F("districts100");
     const BUILT_UP = 1.5;
-    // The two sides' win rates stratified by city band, target seat, and
-    // victory rules, weighed by each informative stratum's games, and whether
-    // the gap is over its 95% margin; null where either has few.
-    const atSameCities = (bands) => {
+    // The two sides of each city band, apart by target seat, victory rules
+    // and whether a rival had invaded by then, where both hold games: an
+    // invasion takes districts, and calls for soldiers.
+    const strataOf = (bands) => {
       const strata = [];
       for (const b of bands) {
         const groups = new Map();
         for (const i of [0, 1]) {
           for (const r of b.sides[i]) {
-            const key = r[VICTORY] + "/" + r[DIPLO] + "/" + r[RULES];
+            const key = r[VICTORY] + "/" + r[DIPLO] + "/" + r[RULES] + "/" + (r[INVADED] > 0 && r[INVADED] <= 100);
             if (!groups.has(key)) groups.set(key, [[], []]);
             groups.get(key)[i].push(r);
           }
@@ -4984,6 +4986,11 @@
           if (sides[0].length && sides[1].length) strata.push({ total: sides[0].length + sides[1].length, sides });
         }
       }
+      return strata;
+    };
+    // Their win rates, weighed by each stratum's games, and whether the gap
+    // is over its 95% margin; null where either has few.
+    const atSameCities = (strata) => {
       const all = strata.reduce((a, s) => a + s.total, 0);
       if ([0, 1].some((i) => strata.reduce((a, s) => a + s.sides[i].length, 0) < FEW)) return null;
       const rate = [0, 0];
@@ -4999,6 +5006,54 @@
         }
       }
       return { rate, clear: Math.abs(rate[1] - rate[0]) > 196 * Math.sqrt(spread) };
+    };
+    // The same of a figure the games hold in place `at`: its two averages.
+    const averageAtSameCities = (strata, at) => {
+      const own = strata.map(({ sides }) => sides.map((rs) => rs.map((r) => r[at]).filter((v) => v >= 0))).filter((sides) => sides.every((xs) => xs.length > 1));
+      const count = (i) => own.reduce((a, sides) => a + sides[i].length, 0), all = count(0) + count(1);
+      if (count(0) < FEW || count(1) < FEW) return null;
+      const mean = [0, 0];
+      let spread = 0;
+      for (const sides of own) {
+        const weight = (sides[0].length + sides[1].length) / all;
+        for (const i of [0, 1]) {
+          const xs = sides[i], one = xs.reduce((a, v) => a + v, 0) / xs.length;
+          mean[i] += weight * one;
+          spread += weight * weight * xs.reduce((a, v) => a + (v - one) ** 2, 0) / (xs.length - 1) / xs.length;
+        }
+      }
+      return { mean, clear: Math.abs(mean[1] - mean[0]) > 1.96 * Math.sqrt(spread) };
+    };
+    const APART = [["Production a turn at turn 100", PRODUCTION100, "", ""], ["Production spent on Settlers, turns 51 to 100", F("spent_settler"), "%", "Settlers"],
+      ["Production spent on soldiers and walls, turns 51 to 100", MILITARY, "%", ""]];
+    const apartPanel = (told, words) => {
+      const fig = el("figure", "civ-gap-panel"), key = el("p", "civ-gap-key"), inks = [NEITHER_INK, CIVVIS_INK];
+      const root = svg("svg", { viewBox: "0 0 320 140", role: "img", "aria-label": "What else set them apart, at the same number of cities" });
+      for (const [i, word] of words.entries()) {
+        const s = el("span", "", word);
+        s.style.setProperty("--key", inks[i]);
+        key.append(s);
+      }
+      const most = (unit) => Math.max(...told.filter((one) => one.unit === unit).flatMap((one) => one.mean));
+      for (const [place, { name, unit, mean, clear }] of told.entries()) {
+        const top = 47 * place, said = (v) => Math.round(v) + unit;
+        const label = svg("text", { class: "tick", x: 0, y: top + 10 });
+        label.textContent = name;
+        root.append(label);
+        for (const i of [0, 1]) {
+          const wide = 270 * mean[i] / most(unit), y = top + 15 + 13 * i;
+          root.append(svg("rect", { class: "bar", x: 0, y, width: Math.max(1, wide), height: 11, rx: 2, fill: inks[i] }));
+          const value = svg("text", { class: "bar-value", x: wide + 5, y: y + 9.5 });
+          value.textContent = said(mean[i]);
+          root.append(value);
+        }
+        const hit = svg("rect", { class: "hit", x: 0, y: top, width: 320, height: 42 });
+        tipped(hit, said(mean[0]) + " \u2192 " + said(mean[1]), name + ": " + said(mean[0]) + " in games with " + words[0].toLowerCase() + ", " + said(mean[1]) + " with " + words[1]
+          + ", at the same number of cities" + (clear ? "." : "; the difference could be luck."));
+        root.append(hit);
+      }
+      fig.append(el("p", "civ-gap-name", "What else set them apart"), key, root);
+      return fig;
     };
     const districts = () => {
       const grid = document.getElementById("civ-districts-grid");
@@ -5024,26 +5079,35 @@
         const sides = [held.filter((r) => perCity(r) < BUILT_UP), held.filter((r) => perCity(r) >= BUILT_UP)];
         return { label, held, sides, shares: sides.map(wonShare) };
       });
-      const bands = banded(rows), told = atSameCities(bands), pct = (v) => Math.round(v) + "%";
+      const bands = banded(rows), strata = strataOf(bands), told = atSameCities(strata), pct = (v) => Math.round(v) + "%";
+      const sides = ["Under " + BUILT_UP + " districts a city", BUILT_UP + " or more"];
+      const others = APART.map(([name, at, unit, use]) => ({ name, unit, use, ...averageAtSameCities(strata, at) })).filter((one) => one.mean);
       if (told) {
         answer("civ-districts-says", "At the same number of cities, games with " + BUILT_UP + " or more districts a city at turn 100 won "
           + pct(told.rate[1]) + " and those with fewer " + pct(told.rate[0]) + (told.clear ? "." : ": too close to call."));
+        const [made, ...spends] = others, less = spends.filter((one) => one.use && one.clear && one.mean[1] < one.mean[0]).map((one) => one.use);
+        if (told.clear && made && !made.unit && made.clear && made.mean[1] > made.mean[0]) {
+          document.getElementById("civ-districts-says").append(" With more districts they also made " + Math.round(made.mean[1]) + " Production a turn, not " + Math.round(made.mean[0])
+            + (less.length ? ", and spent less of it on " + less.join(" and ") : "") + ".");
+        }
       }
       const weeks = weekByWeek(rows, (rs) => {
         return { districts: middle(rs.map((r) => r[DISTRICTS100])), perCity: middle(rs.map(perCity)) };
       });
       const top = Math.ceil(Math.max(2, ...weeks.map((w) => w.perCity[0])));
       grid.replaceChildren(
-        bars("Our wins, by our cities at turn 100", ["Under " + BUILT_UP + " districts a city", BUILT_UP + " or more"], bands, [NEITHER_INK, CIVVIS_INK],
+        bars("Our wins, by our cities at turn 100", sides, bands, [NEITHER_INK, CIVVIS_INK],
           (v) => pct(v) + " won", (b, j) => b.label.toLowerCase() + " cities and " + (j ? BUILT_UP + " or more" : "under " + BUILT_UP) + " districts a city"),
         panel("Our districts a city at turn 100", weeks, [["The median", CIVVIS_INK, "perCity"]],
           top, [0, top / 2, top], (v) => v.toFixed(1) + " districts a city"),
+        ...(others.length ? [apartPanel(others, sides)] : []),
       );
       // The figures: each seat's bands, then the weeks, newest first.
       const cell = (fig) => (fig ? pct(fig[0]) + " of " + fmt(fig[1]) : "–");
       figures.replaceChildren(
         table(["Seat", "Cities at t100", "Won, under " + BUILT_UP + " districts a city", "Won, " + BUILT_UP + " or more"],
           seats.flatMap(([seat, lane]) => banded(rows.filter((r) => r[VICTORY] === lane)).map((b) => [seat, b.label, ...b.shares.map(cell)]))),
+        ...(others.length ? [table(["At the same number of cities", ...sides], others.map((one) => [one.name, ...one.mean.map((v) => Math.round(v) + one.unit)]))] : []),
         table(["Week of", "Games", "Districts at t100", "Districts a city"],
           [...weeks].reverse().map((w) => [w.label, fmt(w.games), String(Math.round(w.districts[0])), w.perCity[0].toFixed(1)])),
       );
