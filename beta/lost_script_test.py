@@ -18,17 +18,13 @@ from __future__ import annotations
 
 import collections
 import http.server
-import json
 import pathlib
 import re
-import shutil
-import subprocess
 import threading
 import time
 import unittest
-import urllib.request
 
-from verify import Devtools, find_chrome, free_port, fresh_profile, tether
+from headless import Chrome, chrome_installed
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
 VIEWER = (ROOT / "web/index.html").read_text(encoding="utf-8")
@@ -82,11 +78,7 @@ class Site(http.server.BaseHTTPRequestHandler):
 class LostScript(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        try:
-            chrome = find_chrome()
-        except SystemExit:
-            chrome = ""
-        if not chrome or not (pathlib.Path(chrome).exists() or shutil.which(chrome)):
+        if not chrome_installed():
             raise unittest.SkipTest("no Chrome on this machine to open the page in")
         cls.servers = [http.server.ThreadingHTTPServer(("127.0.0.1", 0), Site) for _ in range(2)]
         for server in cls.servers:
@@ -94,26 +86,9 @@ class LostScript(unittest.TestCase):
             cls.addClassCleanup(server.server_close)
             cls.addClassCleanup(server.shutdown)
         cls.port, Site.other = (server.server_address[1] for server in cls.servers)
-        profile, port = fresh_profile("civvis-lost-script-"), free_port()
-        cls.addClassCleanup(shutil.rmtree, profile, ignore_errors=True)
-        browser = subprocess.Popen(
-            [chrome, "--headless=new", f"--remote-debugging-port={port}", f"--user-data-dir={profile}",
-             "--no-first-run", "--no-sandbox", "--remote-allow-origins=*", "about:blank"],
-            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        tether(browser)
-        cls.addClassCleanup(browser.wait)
-        cls.addClassCleanup(browser.terminate)
-        deadline = time.monotonic() + 60
-        while True:
-            try:
-                with urllib.request.urlopen(f"http://127.0.0.1:{port}/json", timeout=5) as answer:
-                    page = next(target for target in json.load(answer) if target["type"] == "page")
-                break
-            except (OSError, StopIteration, ValueError):
-                if time.monotonic() > deadline:
-                    raise AssertionError("Chrome never offered a debuggable page within 60s")
-                time.sleep(0.1)
-        cls.dev = Devtools(page["webSocketDebuggerUrl"])
+        chrome = Chrome("lost-script", "--no-sandbox", "--remote-allow-origins=*")
+        cls.addClassCleanup(chrome.close)
+        cls.dev = chrome.dev
         cls.dev.call("Page.enable")
 
     def open(self, scripts: str, query: str = "") -> tuple[int, int]:

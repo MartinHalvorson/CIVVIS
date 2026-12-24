@@ -87,6 +87,9 @@ class RegistryTest(unittest.TestCase):
             with self.subTest(mod.name):
                 version = mod.release.split(" (")[0] if mod.release.startswith("v") else \
                     "(" + mod.release.removeprefix("Workshop ") + ")"
+                if mod.base:            # the same release, and what we took out
+                    self.assertEqual(mod.label, labels[mod.base].removesuffix(" Beta") + " Fair")
+                    version = version.removesuffix(" Beta") + " Fair"
                 self.assertTrue(mod.label.endswith(version), (mod.label, mod.release))
 
     def test_the_pages_name_each_mod_as_the_registry_does(self) -> None:
@@ -96,6 +99,8 @@ class RegistryTest(unittest.TestCase):
         self.assertEqual(elo_page.MODS, {name: rival_mods.REGISTRY[name].label for name in elo_page.MODS})
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS))
         self.assertTrue({"rhai", "rhai-5"} <= set(elo_page.MODS_LISTED))
+        # Operator 2026-12-24: "yes non cheating RHAI should be on the table".
+        self.assertEqual(list(elo_page.MODS_AT_PRINCE), [mod.name for mod in rival_mods.FAIR_MODS])
 
     def test_real_strategy_is_registered_at_its_last_release(self) -> None:
         mod = rival_mods.REGISTRY["real-strategy"]
@@ -294,7 +299,7 @@ class WorkshopTest(unittest.TestCase):
 
     def test_every_registered_mod_names_one_source(self) -> None:
         for mod in rival_mods.REGISTRY.values():
-            self.assertNotEqual(bool(mod.workshop_id), bool(mod.repository), mod.name)
+            self.assertEqual([bool(mod.workshop_id), bool(mod.repository), bool(mod.base)].count(True), 1, mod.name)
             self.assertIn(mod.kind, ("ai", "difficulty"), mod.name)
             self.assertRegex(mod.digest, r"^[0-9a-f]{64}$", mod.name)
 

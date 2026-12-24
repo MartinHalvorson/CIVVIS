@@ -87,6 +87,15 @@ STARTS_FROM_THEM = """\
 READS_AN_ARCHIVE = re.compile(r"docs/(?:eval|gene_screens)\b|[\"'](?:eval|gene_screens)[\"']")
 
 
+def reads_an_archive(source: str):
+    """Where a script's code names an archive the jobs leave out, if it does.
+    Comments do not count, nor does a file the jobs keep."""
+    code = "\n".join(line for line in source.splitlines() if not line.lstrip().startswith("#"))
+    for path in KEPT:
+        code = code.replace(path, "")
+    return READS_AN_ARCHIVE.search(code)
+
+
 def lean_jobs():
     for workflow, names in LEAN.items():
         jobs = workflow_jobs(WORKFLOWS / workflow)
@@ -192,10 +201,15 @@ class LeanCheckoutTests(unittest.TestCase):
             scripts = set(re.findall(r"(?:tools|beta)/[\w/]+\.(?:py|sh|lua)", text))
             for script in sorted(scripts):
                 with self.subTest(workflow=workflow, job=name, script=script):
-                    source = (ROOT / script).read_text(encoding="utf-8")
-                    code = "\n".join(line for line in source.splitlines()
-                                     if not line.lstrip().startswith("#"))
-                    self.assertIsNone(READS_AN_ARCHIVE.search(code))
+                    self.assertIsNone(reads_an_archive((ROOT / script).read_text(encoding="utf-8")))
+
+    def test_a_script_may_name_a_file_the_jobs_keep(self):
+        """`ci_scope.py` lists the files Rust reads, and `KEPT` are among them."""
+        for path in KEPT:
+            self.assertIsNone(reads_an_archive(f'READ = ("{path}",)\n'))
+            self.assertIsNotNone(reads_an_archive(f'READ = ("{path}", "docs/eval/another.md")\n'))
+        for path in CITED:
+            self.assertIsNotNone(reads_an_archive(f'READ = ("{path}",)\n'))
 
 
 class KeptObjectsTests(unittest.TestCase):

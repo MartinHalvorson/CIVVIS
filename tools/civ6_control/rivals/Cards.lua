@@ -240,10 +240,12 @@ local function betterCards(player, culture, job)
     for _, slot in pairs(slots) do
         local name = slot.row and slot.row.PolicyType
         slot.worth = name and (worth[name] or plainCard[name] or 5) or 0
-        -- Protect these in wildcards too. Only cutUpkeep may replace Limes.
+        -- When short of Gold, leave Limes to cutUpkeep. A yield card can
+        -- otherwise take its wildcard only if no city needs the wall bonus.
         slot.reserved = supply and name == supply.PolicyType
             or short and (name == "POLICY_LIMES" or name == "POLICY_CONSCRIPTION"
                 or name == "POLICY_LEVEE_EN_MASSE")
+            or name == "POLICY_LIMES" and slot.kind == "SLOT_WILDCARD" and not wallsIdle(player)
     end
     local wanted = {}
     for name, value in pairs(worth) do

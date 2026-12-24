@@ -734,11 +734,11 @@ def screen_topology(repo: Path = REPO) -> str:
     named = re.search(r"map_topology:\s*MapTopology::(\w+)", screen)
     if named:
         return named.group(1).lower()
-    setup = (repo / "src" / "setup.rs").read_text(encoding="utf-8")
+    setup = (repo / "crates" / "civvis-rules" / "src" / "setup.rs").read_text(encoding="utf-8")
     body = re.search(r"pub enum MapTopology\s*\{(.*?)\n\}", setup, re.S)
     if not body:
         raise SystemExit(
-            "src/setup.rs no longer declares `pub enum MapTopology`. This tool "
+            "crates/civvis-rules/src/setup.rs no longer declares `pub enum MapTopology`. This tool "
             "derives the screen's topology from that enum's #[default] on "
             "purpose; update the pattern rather than pinning a copy here.")
     default = re.search(r"#\[default\]\s*\n\s*(\w+)", body.group(1))

@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "include": ["/*"],
+  "exclude": [
+    "/build.json",
+    "/test/build.json",
+    "/github",
+    "/github/*",
+    "/github.git",
+    "/github.git/*",
+    "/*.php",
+    "/wp-*",
+    "/.*"
+  ]
+}

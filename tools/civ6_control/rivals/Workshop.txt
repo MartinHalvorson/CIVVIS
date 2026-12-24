@@ -20,7 +20,7 @@ For all five specialties, try Gathering Storm with five computer opponents and a
 
 For local multiplayer, choose Multiplayer → Hot Seat and leave at least one player set to Computer. Pass the game between human players as usual.
 
-No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
+No app or configuration files are needed. Keep CIVVIS AI fix enabled when continuing a save. Use one major AI overhaul at a time.
 
 [h2]What changed in version 8[/h2]
 [list]
@@ -31,6 +31,14 @@ No extra app or configuration files. Keep CIVVIS AI fix enabled when continuing 
 [*]In Gathering Storm, rivals can vote to take diplomatic victory points away. This voting change applies only when all computer opponents use CIVVIS.
 [/list]
 Existing games keep their opening strategies. Start a new game to change the AI lineup.
+
+[h2]Want the strongest opponents? Add the full engine[/h2]
+The CIVVIS engine plans every city, unit and deal of each opponent, every turn. It is a program, and Civ VI mods cannot start programs, so it runs in the free CIVVIS app beside the game.
+[list]
+[*]Get the app for Windows or Mac at civvis.ai/battle-civvis-ai-in-civ-6
+[*]Open it, choose [b]Single Player[/b] and press Play. Then start or load your game in Civ VI as usual.
+[/list]
+The engine plays the opponents Choose AI gives to CIVVIS. They follow the same rules as before: the bonuses of your difficulty and no others, and they see only what their own civilization has seen. Close the app at any time and this mod plays on without it. Single Player with Gathering Storm only.
 
 [h2]Choose your opponents[/h2]
 In Gathering Storm, look below Game Modes on the regular Create Game screen. In Advanced Setup, Choose AI appears above difficulty. Play Now also uses the default mix.

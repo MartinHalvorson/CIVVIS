@@ -6198,6 +6198,14 @@ local function fillPolicies(player)
 	if open <= 0 then return nil; end
 	local slots = try(function() return culture:GetNumPolicySlots(); end, 0) or 0;
 	if slots <= 0 then return nil; end
+	-- The slots of a government that just came in are for the deck ordered with it: the
+	-- first cards that fit took them, and a deck can change only once a turn
+	-- (single-20261224T093510Z t20-t22, three rivals of five).
+	local deck = CivvisPolicy.waiting;
+	if deck ~= nil and deck.turn == try(function() return Game.GetCurrentGameTurn(); end) then
+		CivvisPolicy.settleDeck(deck.turn, CivvisClock.now());
+		if CivvisPolicy.waiting == deck then return deck.sent ~= nil and "policies+deck" or nil; end
+	end
 	local allowed, why, observed = CivvisPolicy.changeWindow(culture);
 	if not allowed then
 		emit("policy_change_deferred", {
@@ -16499,7 +16507,7 @@ CivvisTrade.seatBoard = function(player, pid, turn)
 				seat.heard[other] = nil;
 				local outcome = heard ~= nil and CivvisTrade.SEAT_OUTCOME[heard.action] or nil;
 				local said = try(function()
-					local answer = ExposedMembers.CivvisDealAnswers[tostring(pid) .. ":" .. tostring(other)];
+					local answer = (ExposedMembers.CivvisDealAnswers or {})[tostring(pid) .. ":" .. tostring(other)];
 					if type(answer) == "table" and answer.id == mine.id then return answer; end
 					return nil;
 				end, nil);
@@ -20493,7 +20501,7 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 		end
 		local asked = peaceAsked[subject];
 		-- The seat's own process paces its asks (`HostPeaceRetries` in
-		-- civvis_orders.rs: five turns, two in a quiet war), so here the window
+		-- civvis_orders.rs: two turns, five for a city-state), so here the window
 		-- is only the floor under it. A hotseat keeps the full window.
 		local window = cfg.PeaceRetryTurns or 5;
 		if cfg.CivvisDecides == true and cfg.Hotseat ~= true then
@@ -21591,6 +21599,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				turn = turn, desired = desired, why = "government_change_pending",
 				government = pending.name, requested_turn = pending.turn,
 			});
+			if kind == "policy_deck" then
+				CivvisPolicy.waiting = { turn = turn, index = pending.index,
+					current = function() return try(function() return player:GetCulture():GetCurrentGovernment(); end, -1); end,
+					again = function() return applyOrder(player, pid, row, turn); end };
+			end
 			return false, "policy_government_pending";
 		end
 	end
@@ -35163,6 +35176,31 @@ CivvisQueue.settleReturned = function(turn)
 	return true;
 end;
 
+-- The deck ordered together with a government goes in as soon as that government
+-- reads back, before the turn ends, as GovernmentScreen.lua:1570 lets a person
+-- do. Left to the next turn, every change of government cost a turn with empty slots
+-- (solo-20261224T082256Z t33, t65). True while End Turn has to wait for it: a second
+-- for the government, and a moment for the cards.
+CivvisPolicy.settleDeck = function(turn, now)
+	local deck = CivvisPolicy.waiting;
+	if deck == nil then return false; end
+	if deck.turn == turn and type(now) == "number" then
+		deck.since = deck.since or now;
+		local waited = now - deck.since;
+		if deck.sent == nil and waited >= 0 and waited < 1 then
+			if deck.current() ~= deck.index then return true; end
+			local called, ok, reason = pcall(deck.again);
+			emit("policy_deck_followed", { turn = turn, waited = waited, ok = called and ok == true,
+				reason = tostring(reason) });
+			if called and ok == true then deck.sent = now; return true; end
+		elseif deck.sent ~= nil and now >= deck.sent and now - deck.sent < 0.3 then
+			return true;
+		end
+	end
+	CivvisPolicy.waiting = nil;
+	return false;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -35205,6 +35243,10 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 			CivvisQueue.endTurnRetryTurn = turn;
 			return false;
 		end
+	end
+	if CivvisPolicy.settleDeck(turn, now) then
+		CivvisQueue.endTurnRetryTurn = turn;
+		return false;
 	end
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending(true) then return false; end
 	if CivvisProductionFocus ~= nil and CivvisProductionFocus.settleEndTurn(turn, now) then return false; end
