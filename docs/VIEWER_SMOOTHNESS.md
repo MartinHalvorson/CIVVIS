@@ -1573,6 +1573,50 @@ Tried the same day and left out:
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
 
+## What the AI was thinking was a tree too (2026-12-23)
+
+A turn's document is 513 KB of text between turns 60 and 150 of a site game,
+and the largest part of it is not the map: it is the AI's reasoning, 138 KB,
+some 500 lines a turn. Units are 117 KB, cities 105, changed tiles 60.
+
+Each line was copied out of the journal, copied again into a tree of up to
+eight allocated keys, written out from that tree and dropped. To find the new
+ones, all 6,000 lines the journal keeps were read, though ids only grow.
+
+`Journal::each_since` finds the first new line by halving and shows each to
+its reader where it is. `Session::reasoning_text` writes them out as they come,
+and `write_document` (`src/obs.rs`) puts that text in the answer where a
+placeholder stands, as it does with a first frame's map. The socket still
+builds the tree (`reasoning_json`): it adds to the document afterwards, and
+`the_reasoning_written_as_text_is_the_same_document` holds the two together.
+
+Engine time 1.6% down (8 of 8 pairs, -0.8 to -2.0), the same games. Sending no
+reasoning at all is worth 1.8%, so there is next to nothing left in it.
+
+Not done: leaving the lines out while no panel shows them. It would save the
+page nothing it could be seen to save (77.1 against 77.9 ms of work a turn at a
+quarter of this computer's speed, 6 pairs), and a panel opened late would have
+to ask for all it had missed.
+
+### Half of what a unit said was read by nobody
+
+Two hundred units a turn were 6,800 keys of a tree, 117 KB when written. Half of
+that was fourteen fields no page names (`extra_first_promotion`,
+`started_turn_in_zoc`, `host_embarked`, ...), nearly always zero: the engine
+needs them, and a unit is written whole because a save needs them too. Eleven
+fields of a city were the same, 16 KB.
+
+In a frame for the page those fields are left out (`no_page_reads` in
+`src/obs.rs`), and the units are written from the units themselves
+(`units_text`). A save, the socket's document and every other reader have all of
+them. `a_page_is_sent_all_but_what_no_page_reads` compares both documents field by
+field and holds the list of what is left out; `beta/unsent_fields_test.py` looks for
+each name of it in every script and page under `web/` and `beta/`, and runs for a
+change to a page, which the Rust suite does not.
+
+The document went from 513 to 438 KB a turn, and engine time 1.6% down again
+(8 of 8 pairs, -1.4 to -1.8), the same games.
+
 ## Watching one civilization repainted the ground it could see (2026-12-22)
 
 "Watch as" a civilization ran a slow computer at 9 frames a second. Of a turn
@@ -3308,3 +3352,68 @@ processor and every stroke on the page's canvas was compared, and the only ones 
 are lines that lay off the stage. Not measured: a browser, or a game on the site.
 
 `beta/tiles_in_view_test.py` holds this shorter list to the canvas's own placing.
+
+## Yields made every layer go over every tile (2026-12-23)
+
+Over the graphics processor's globe the page goes over a few hundred tiles on each
+frame, those its own layers need (`planetGpuMapOverlayCells`). With yields shown it went
+over every tile in view, some 1,700, and so did the wonders, the line round what is in
+sight and the rest. A city's screen did it too, for that city's thirty tiles.
+
+The yields go over the tiles that show some by themselves now (`showing`, in the yields'
+sheet, app_setup.js), and the other layers keep the short list. What a tile shows is
+still worked out when it comes into view, once a state; one that shows nothing is not
+placed again. With a city's screen open only that city's tiles are looked at. A chart, a
+lens that needs every tile and `?fx=full` are as they were.
+
+Measured as in the section above, 150 to 200 frames a run, before and after in turn:
+
+| the page's whole map frame, a turning globe on the 4 GB laptop | before | after |
+|---|---|---|
+| yields on, the whole world, three runs | 10.4, 10.4, 10.3 ms | 6.2, 6.6, 5.0 ms |
+| yields on, zoomed in, six runs | 4.5, 3.9, 3.6, 3.4, 3.4, 4.0 ms | 1.9, 3.0, 2.6, 2.7, 2.4, 3.3 ms |
+| a city's screen, zoomed in, six runs | 4.0, 3.0, 3.0, 3.5, 2.2, 3.1 ms | 2.5, 1.9, 1.8, 2.0, 3.3, 2.1 ms |
+
+What is drawn is the same: over 100 settled frames of each of six views, everything sent
+to the graphics processor and every stroke and stamp on the page's canvas was compared,
+and nothing differs but the order. Not measured: a browser, or a game on the site.
+
+## An order was answered with every tile, and the autosave built twice (2026-12-23)
+
+A watched world's turn comes to the page as the tiles that changed. A played one's did
+not: every order, a unit's one step or a city's next building, was answered with every
+tile the player had ever seen. And each ended turn is followed by an autosave, for which
+the engine built the whole game as a tree of values, wrote the text from the tree and
+dropped it, on the one thread that has to answer the player's next click.
+
+- The page names the list of tiles it holds (`orderAnswer`, app.js) by the number the
+  engine gave it, and is sent the difference when that is the last list the engine sent
+  (`state_for_page`, src/wasm.rs). In every other case, and always from the desktop build,
+  it is sent every tile as before. Auto-play is answered the same way.
+- What is compared is the look at the world after the order and the rivals' turns, never
+  one a rival took on the way (`action`, src/routes.rs).
+- A save is written straight from the game (`write_save`, src/protocol.rs), here and in
+  the desktop build's save files. Numbers the game keeps in 32 bits come out shorter
+  (`0.1`, not `0.10000000149011612`) and load as the same number.
+
+The site's own engine, as CI builds it, in Node 24 on the 4 GB laptop, given one player's
+orders on three games, this change and the `main` under it (middle of each kind):
+
+| | turn 8 | | turn 58 | | turn 133 | |
+|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after |
+| the autosave | 123 ms | 17 ms | 144 ms | 30 ms | 287 ms | 33 ms |
+| an order, in the engine | 6 ms | 8 ms | 19 ms | 18 ms | 55 ms | 40 ms |
+| its answer | 46 KB | 24 KB | 193 KB | 65 KB | 1,104 KB | 198 KB |
+| reading that answer | 0.8 ms | 0.4 ms | 2.2 ms | 0.9 ms | 10.4 ms | 2.4 ms |
+| the engine's memory | 60 MB | 43 MB | 95 MB | 89 MB | 144 MB | 125 MB |
+
+The two engines gave the same state after every one of 146 orders, turns and reads, with
+the patches put onto the list held as the page does it, and their last saves hold the same
+values. The page has less to do too, since what it keeps by tile is worked out again only
+for a tile that is new to it; that was not measured, nor was a game on the site.
+
+Tried and left out: holding the autosave back until the player pauses. At 30 ms there is
+too little left to win for a save that could come too late.
+
+`beta/order_answer_test.py` holds the page's half to the engine's.

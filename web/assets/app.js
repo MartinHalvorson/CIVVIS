@@ -7405,6 +7405,22 @@ async function boot() {
 // A turn request includes the rivals' moves. Keep the human controls from
 // submitting another action against the old turn while that request runs.
 let turnAdvancePending = false;
+// The answer to an order in a played game: the whole state, but for the tiles this
+// page already holds. It names the list it has by the number the engine gave it
+// under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
+// The desktop build gives no number and sends every tile, as it always did.
+async function orderAnswer(url, order, timeoutMs) {
+  const answer = await fetchJSON(url, { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+  try { return adoptTiles(answer); }
+  catch (e) {
+    // The tiles that came belong to another list than the one held here.
+    tileStore = null;
+    answer.map = adoptTiles(await fetchJSON("/state")).map;
+    return answer;
+  }
+}
 async function send(action) {
   if (SPEC || turnAdvancePending || window.civvisSeatHandsOff) return;
   const advancing = action.type === "end_turn";
@@ -7416,9 +7432,7 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
-    render(await fetchJSON("/action", { method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action}) }));
+    render(await orderAnswer("/action", {action}));
     // A unit that has spent itself hands the turn to the closest unvisited one,
     // so an action pass works through nearby groups before returning to a unit
     // the player already considered. Anything else — a half-move, a city order
@@ -7988,6 +8002,7 @@ function adoptTiles(st) {
       throw new Error("tile patch for a world this page is not holding");
     const prev = tileStore.tiles, added = map.tiles_added, changed = new Array(patch.length);
     if (added && map.tiles_known !== prev.length) throw new Error("tile patch for a map this page is not holding");
+    if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
     Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
@@ -8005,7 +8020,8 @@ function adoptTiles(st) {
   }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles: map.tiles};
+               sequence:stateFrameSequence(st), tiles: map.tiles,
+               delivered: map.tiles_delivered};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -16853,10 +16869,9 @@ function planetGpuMapDeclines(camera) {
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
+// Yields go over the tiles that show some by themselves (`tileYieldSheet`).
 function planetGpuMapOverlayWalksCells() {
-  // Yields are not shown from further out than this (`drawTileYields`).
-  if (cam.scale < .5) return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -25448,14 +25463,15 @@ function drawPlanetMap() {
     !mapSearchMatches().size && !unitIntelLayers().length;
   // The GPU globe has already drawn every cell's ground; the ink above it
   // iterates only the cells that carry some, and finds the rest by key.
+  const few = earthInFrame && gpuInk && !planetGpuMapOverlayWalksCells();
   const cells = !earthInFrame ? []
-    : gpuInk && !planetGpuMapOverlayWalksCells()
+    : few
       ? planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator)
     : gpuMap ? planetGpuMapNearCells(PLANET_GPU.map, camera, scale, centerX, centerY)
     : planetCells(camera, scale, centerX, centerY, undefined,
                   inkOnly ? planetInkTiles() : state.map.tiles,
                   planetIsHuge() && !gpuSurface);
-  PLANET_HIT_FRAME = {cells, camera, scale, centerX, centerY, inkOnly};
+  PLANET_HIT_FRAME = {cells, few, camera, scale, centerX, centerY, inkOnly};
   // Over the GPU globe these are not every cell either, and a pointer is
   // answered without building them at all (`planetHitCellAt`).
   if (gpuMap) { PLANET_HIT_FRAME.inkOnly = true; PLANET_HIT_FRAME.onDemand = true; }
@@ -32066,9 +32082,7 @@ async function resumeCityQueues() {
         (offered.length === 1 ? offered[0] : null);
       if (!order) continue;
       try {
-        render(await fetchJSON("/action", {method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({action: order})}));
+        render(await orderAnswer("/action", {action: order}));
       } catch (error) { held.unshift(next); }
       break;
     }
@@ -38252,11 +38266,7 @@ async function resumeTravel(unitId) {
     // No step at all means no route — that one is a dead end, not a delay.
     if (!next || !Array.isArray(next.step)) { unitOrders.delete(unitId); return false; }
     const before = unit.pos;
-    render(await fetchJSON("/action", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: {type: "move_to", unit: unitId, to: next.step}}),
-    }));
+    render(await orderAnswer("/action", {action: {type: "move_to", unit: unitId, to: next.step}}));
     const after = state.units.find(candidate => candidate.id === unitId);
     if (!after) { unitOrders.delete(unitId); return false; }
     if (key(after.pos) === key(before)) break; // too little movement for that step
@@ -39377,18 +39387,14 @@ function retryableAutoplayFetch(error) {
 // machine compiling several CIVVIS branches without being stuck.
 async function autoplayBatch(turns, strategy) {
   const requestId = `${VIEWER_ID}-autoplay-${++autoplayRequestSequence}`;
-  const body = JSON.stringify({
+  const order = {
     turns, strategy, request_id: requestId,
     seed: (state || {}).seed,
     server_instance: (state || {}).server_instance,
-  });
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const next = await fetchJSON("/autoplay", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body,
-      }, AUTOPLAY_BATCH_TIMEOUT_MS);
+      const next = await orderAnswer("/autoplay", order, AUTOPLAY_BATCH_TIMEOUT_MS);
       if (attempt) setAutoplayNote("");
       return next;
     } catch (error) {

@@ -132,7 +132,9 @@ fn fnv1a(bytes: &[u8]) -> u64 {
 }
 
 fn checkpoint(session: &Session) -> Checkpoint {
-    let save = serde_json::to_vec(&crate::routes::save(session)).unwrap_or_default();
+    let save = crate::protocol::save_value(&session.game)
+        .and_then(|save| serde_json::to_vec(&save))
+        .unwrap_or_default();
     let mut document = session.state();
     if let Value::Object(fields) = &mut document {
         fields.retain(|key, _| !key.starts_with("server_") && key != "ai_reasoning");
