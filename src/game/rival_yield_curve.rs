@@ -80,20 +80,20 @@ impl RivalYieldCurve {
     }
 }
 
-/// `(Online turn, Production, Science, Culture, Tourism)` a citizen.
-type Marks = [(f64, [f64; 4]); 10];
+/// `(Online turn, Production, Science, Culture)` a citizen.
+type Marks = [(f64, [f64; 3]); 10];
 
 const DEITY: Marks = [
-    (30.0, [4.07, 1.43, 1.37, 0.27]),
-    (40.0, [3.76, 2.32, 1.91, 0.42]),
-    (50.0, [3.56, 2.28, 1.97, 0.50]),
-    (60.0, [3.36, 2.30, 2.00, 0.57]),
-    (80.0, [3.54, 2.22, 2.22, 0.74]),
-    (100.0, [3.89, 2.46, 2.48, 0.97]),
-    (125.0, [4.91, 2.46, 2.96, 1.76]),
-    (150.0, [5.38, 2.73, 4.04, 2.89]),
-    (175.0, [5.82, 3.07, 4.84, 3.43]),
-    (225.0, [5.82, 3.07, 4.84, 3.63]),
+    (30.0, [4.07, 1.43, 1.37]),
+    (40.0, [3.76, 2.32, 1.91]),
+    (50.0, [3.56, 2.28, 1.97]),
+    (60.0, [3.36, 2.30, 2.00]),
+    (80.0, [3.54, 2.22, 2.22]),
+    (100.0, [3.89, 2.46, 2.48]),
+    (125.0, [4.91, 2.46, 2.96]),
+    (150.0, [5.38, 2.73, 4.04]),
+    (175.0, [5.82, 3.07, 4.84]),
+    (225.0, [5.82, 3.07, 4.84]),
 ];
 /// RHAI v5.222 at Deity: the median of 38 live six-player Online games of
 /// 2026-12-20 to 12-24, read as [`DEITY`] was. Thirteen of them reached turn
@@ -111,28 +111,28 @@ const RHAI: Marks = [
     (225.0, [6.66, 2.18, 2.18]),
 ];
 const KING: Marks = [
-    (30.0, [2.12, 1.02, 1.38, 0.12]),
-    (40.0, [2.65, 1.35, 1.40, 0.38]),
-    (50.0, [2.22, 1.59, 1.27, 0.47]),
-    (60.0, [2.19, 1.77, 1.59, 0.53]),
-    (80.0, [2.19, 1.84, 1.60, 0.53]),
-    (100.0, [2.23, 1.75, 1.60, 0.66]),
-    (125.0, [2.42, 1.80, 1.84, 0.82]),
-    (150.0, [2.72, 1.94, 1.98, 1.37]),
-    (175.0, [3.20, 2.08, 2.18, 1.91]),
-    (225.0, [3.40, 2.42, 2.91, 3.01]),
+    (30.0, [2.12, 1.02, 1.38]),
+    (40.0, [2.65, 1.35, 1.40]),
+    (50.0, [2.22, 1.59, 1.27]),
+    (60.0, [2.19, 1.77, 1.59]),
+    (80.0, [2.19, 1.84, 1.60]),
+    (100.0, [2.23, 1.75, 1.60]),
+    (125.0, [2.42, 1.80, 1.84]),
+    (150.0, [2.72, 1.94, 1.98]),
+    (175.0, [3.20, 2.08, 2.18]),
+    (225.0, [3.40, 2.42, 2.91]),
 ];
 const PRINCE: Marks = [
-    (30.0, [2.30, 1.07, 0.86, 0.10]),
-    (40.0, [2.37, 1.04, 1.20, 0.33]),
-    (50.0, [2.20, 1.21, 1.12, 0.35]),
-    (60.0, [2.08, 1.52, 1.14, 0.40]),
-    (80.0, [2.16, 1.68, 1.52, 0.53]),
-    (100.0, [1.98, 1.64, 1.44, 0.62]),
-    (125.0, [2.03, 1.64, 1.58, 0.73]),
-    (150.0, [2.20, 1.80, 1.82, 1.00]),
-    (175.0, [2.47, 1.81, 2.02, 1.10]),
-    (225.0, [2.97, 2.02, 2.47, 2.25]),
+    (30.0, [2.30, 1.07, 0.86]),
+    (40.0, [2.37, 1.04, 1.20]),
+    (50.0, [2.20, 1.21, 1.12]),
+    (60.0, [2.08, 1.52, 1.14]),
+    (80.0, [2.16, 1.68, 1.52]),
+    (100.0, [1.98, 1.64, 1.44]),
+    (125.0, [2.03, 1.64, 1.58]),
+    (150.0, [2.20, 1.80, 1.82]),
+    (175.0, [2.47, 1.81, 2.02]),
+    (225.0, [2.97, 2.02, 2.47]),
 ];
 
 /// `(Online turn, [Prince, King, Deity])`: Tourism a turn a citizen, over every
@@ -158,7 +158,7 @@ const STEP: f64 = 0.5;
 const BOUNDS: (f64, f64) = (0.2, 3.0);
 
 /// `marks` at `turn`, straight between two marks. `None` before the first.
-fn at(marks: &Marks, turn: f64) -> Option<[f64; 4]> {
+fn at(marks: &Marks, turn: f64) -> Option<[f64; 3]> {
     if turn < marks[0].0 {
         return None;
     }
@@ -237,7 +237,7 @@ impl Game {
         let Some(live) = live_yields(self.difficulty_spec().order, online_turn, curve.rhai) else {
             return;
         };
-        let (mut citizens, mut made) = (0.0, [0.0; 4]);
+        let (mut citizens, mut made) = (0.0, [0.0; 3]);
         for city in self.cities.values() {
             if self.calibrated_rival_seat(city.owner) && self.players[city.owner].alive {
                 let yields = self.city_yields(city.id);
@@ -247,15 +247,10 @@ impl Game {
                 made[2] += yields.culture;
             }
         }
-        made[3] = (0..self.players.len())
-            .filter(|&pid| self.calibrated_rival_seat(pid) && self.players[pid].alive)
-            .map(|pid| self.tourism_per_turn(pid))
-            .sum();
         let factors = [
             &mut curve.production,
             &mut curve.science,
             &mut curve.culture,
-            &mut curve.tourism,
         ];
         for ((factor, made), live) in factors.into_iter().zip(made).zip(live) {
             if made > 0.0 {
