@@ -4753,6 +4753,11 @@ active systems' positions (no shipped screen enumerates them), so the board's
 storm list stays its own. Nothing in `src/ai` reads `coastal_lowland` for
 siting; that is a gene to write, not a channel to open.
 
+A submerged tile is ordinary coast from then on ("will become submerged and
+become coastal water tiles", the Civilopedia). In four Single Player games of
+2026-12-24 a Harbor and two Water Parks were begun on one, so the engine allows
+a district or a Wonder there. Before, it listed the tile and refused the order.
+
 **The Power each city has (2026-12-22).** Per own city, `power = {free,
 temporary, required, fully_powered, fully_powered_by_active_project}`. The
 engine burns fuel in its own turn (`Game::process_power` fills
