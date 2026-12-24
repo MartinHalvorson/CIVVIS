@@ -1230,6 +1230,11 @@ impl Game {
         let damage = 100 - unit.hp.clamp(0, 100);
         let base = self.rules.units[unit.kind].religious_spread;
         let mut pressure = (base - f64::from(damage)).max(0.0);
+        if let Some(gift) = crate::game::seat_gift()
+            .filter(|gift| gift.spread > 0.0 && self.is_handicap_exempt(unit.owner))
+        {
+            pressure *= gift.spread;
+        }
         if foreign {
             pressure *=
                 1.0 + self.promotion_effect(unit, crate::name!("foreign_spread_pct")) / 100.0;
@@ -1247,6 +1252,9 @@ impl Game {
         let mut strength = self.rules.units[unit.kind].religious_strength
             + self.promotion_effect(unit, crate::name!("religious_strength"));
         strength += self.adjacent_friendly_unit_effect(unit, "adjacent_religious_strength");
+        strength += crate::game::seat_gift()
+            .filter(|_| self.is_handicap_exempt(unit.owner))
+            .map_or(0.0, |gift| gift.theology);
         strength += self.gov_effects(unit.owner).religious_strength;
         strength += self.policy_effect(unit.owner, crate::name!("religious_strength"));
         strength += self.taxis_holy_city_strength(unit.owner);

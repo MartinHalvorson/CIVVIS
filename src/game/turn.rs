@@ -294,7 +294,14 @@ impl Game {
                                     0.0
                                 }
                             };
-                        let moves = self.unit_max_moves_for(u) + territory_bonus;
+                        let holy_gift = crate::game::seat_gift()
+                            .filter(|gift| {
+                                gift.holy_moves > 0.0
+                                    && self.is_handicap_exempt(pid)
+                                    && matches!(u.kind.as_str(), "missionary" | "apostle")
+                            })
+                            .map_or(0.0, |gift| gift.holy_moves);
+                        let moves = self.unit_max_moves_for(u) + territory_bonus + holy_gift;
                         let attacks = if u.promotions.is_empty() {
                             1
                         } else {
