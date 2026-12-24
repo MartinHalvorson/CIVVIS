@@ -80,7 +80,7 @@ class TheSplit(unittest.TestCase):
         for of in (1, 2, 3, 4, 7, 9):
             keepers = {place: [] for place in places}
             for which in range(1, of + 1):
-                data, seen, kept = share.split(SEVEN, 0, which, of)
+                data, seen, kept = share.split(SEVEN, 0, which, of, 7)
                 self.assertEqual(seen, 7)
                 self.assertEqual(kept, len(tests_of(data)))
                 for place in tests_of(data):
@@ -88,32 +88,37 @@ class TheSplit(unittest.TestCase):
             self.assertEqual([len(who) for who in keepers.values()], [1] * 7, of)
 
     def test_a_test_that_is_not_kept_is_switched_off_where_it_stood(self):
-        data, _, _ = share.split(SEVEN, 0, 1, 2)
+        data, _, _ = share.split(SEVEN, 0, 2, 2, 7)
         before, after = SEVEN.split(b"\n"), data.split(b"\n")
         self.assertEqual(len(before), len(after))
         changed = [(old, new) for old, new in zip(before, after) if old != new]
         self.assertEqual(changed, [
+            (b"#[test]", b"#[cfg(any())]"),
             (b"    #[test]", b"    #[cfg(any())]"),
+            (b"    #[test]\r", b"    #[cfg(any())]\r"),
             (b"\t#[test]", b"\t#[cfg(any())]"),
-            (b"    #[test]", b"    #[cfg(any())]"),
         ])
 
     def test_a_line_ending_of_the_other_kind_is_kept(self):
-        data, _, _ = share.split(SEVEN, 0, 2, 3)
+        data, _, _ = share.split(SEVEN, 0, 3, 3, 7)
         self.assertIn(b"    #[cfg(any())]\r\n    fn three() {}\r\n", data)
 
-    def test_neighbours_go_to_different_shares(self):
+    def test_neighbours_stay_together(self):
         for of in (2, 3):
-            kept = [tests_of(share.split(SEVEN, 0, which, of)[0]) for which in range(1, of + 1)]
+            kept = [tests_of(share.split(SEVEN, 0, which, of, 7)[0]) for which in range(1, of + 1)]
             order = sorted((place, which) for which, places in enumerate(kept) for place in places)
             owners = [which for _, which in order]
-            self.assertTrue(all(a != b for a, b in zip(owners, owners[1:])), owners)
+            self.assertEqual(owners, sorted(owners))
+            self.assertEqual(len(set(owners)), of)
 
     def test_the_count_carries_on_from_the_files_before(self):
-        first = tests_of(share.split(SEVEN, 0, 1, 2)[0])
-        shifted = tests_of(share.split(SEVEN, 1, 1, 2)[0])
-        self.assertEqual(sorted(first + shifted), tests_of(SEVEN))
-        self.assertEqual(share.split(SEVEN, 2, 1, 2)[0], share.split(SEVEN, 0, 1, 2)[0])
+        # The same file twice, fourteen tests in two shares: the first is all
+        # of the first file and the second all of the second.
+        self.assertEqual(share.split(SEVEN, 0, 1, 2, 14), (SEVEN, 7, 7))
+        self.assertEqual(share.split(SEVEN, 7, 1, 2, 14)[2], 0)
+        self.assertEqual(share.split(SEVEN, 7, 2, 2, 14), (SEVEN, 7, 7))
+        # And the share changes inside a file where the count says so.
+        self.assertEqual([share.split(SEVEN, 4, which, 2, 14)[2] for which in (1, 2)], [3, 4])
 
     def test_a_line_that_only_mentions_a_test_is_left_alone(self):
         text = (b"// #[test]\n"
@@ -122,11 +127,11 @@ class TheSplit(unittest.TestCase):
                 b"#[tests]\n"
                 b"#[cfg(test)]\n")
         for which in (1, 2):
-            data, seen, kept = share.split(text, 0, which, 2)
+            data, seen, kept = share.split(text, 0, which, 2, 0)
             self.assertEqual((data, seen, kept), (text, 0, 0))
 
     def test_one_share_of_one_is_the_file_itself(self):
-        self.assertEqual(share.split(SEVEN, 0, 1, 1), (SEVEN, 7, 7))
+        self.assertEqual(share.split(SEVEN, 0, 1, 1, 7), (SEVEN, 7, 7))
 
     def test_a_share_is_written_as_one_number_over_another(self):
         self.assertEqual(share.parse_share("2/3"), (2, 3))
@@ -204,6 +209,7 @@ class TheTree(unittest.TestCase):
 
     def test_two_three_and_four_shares_each_hold_every_test_once(self):
         with_tests = [(path, data) for path, data in self.files.items() if share.TEST in data]
+        total = sum(len(tests_of(data)) for _, data in with_tests)
         for of in (2, 3, 4):
             totals = [0] * of
             before = 0
@@ -211,7 +217,7 @@ class TheTree(unittest.TestCase):
                 places = tests_of(data)
                 keepers = dict.fromkeys(places, 0)
                 for which in range(1, of + 1):
-                    rewritten, seen, kept = share.split(data, before, which, of)
+                    rewritten, seen, kept = share.split(data, before, which, of, total)
                     self.assertEqual(seen, len(places), path)
                     lines = rewritten.split(b"\n")
                     still = [place for place in places if share.is_test(lines[place])]
@@ -404,11 +410,11 @@ class ARun(InATreeOfItsOwn):
 
     def test_a_tree_that_is_already_a_share_is_refused_untouched(self):
         path = self.tmp / "src" / "ai" / "mod.rs"
-        left = share.split(SEVEN, 0, 1, 2)[0]
+        left = share.split(SEVEN, 0, 2, 2, 7)[0]
         path.write_bytes(left)
         done = self.run_share("2/2")
         self.assertEqual(done.returncode, 2)
-        self.assertIn("src/ai/mod.rs:5 already holds `#[cfg(any())]`", done.stderr)
+        self.assertIn("src/ai/mod.rs:2 already holds `#[cfg(any())]`", done.stderr)
         self.assertEqual(self.seen(), [])
         self.assertEqual(path.read_bytes(), left)
         self.assertEqual((self.tmp / "src" / "lib.rs").read_bytes(), self.sources["src/lib.rs"])
@@ -709,7 +715,7 @@ class TheTestsOfTheFilesYouName(InATreeOfItsOwn):
     def test_switching_on_is_the_exact_undoing_of_switching_off(self):
         for of in (2, 3):
             for which in range(1, of + 1):
-                off, _, kept = share.split(SEVEN, 0, which, of)
+                off, _, kept = share.split(SEVEN, 0, which, of, 7)
                 self.assertEqual(share.switch_on(off), (SEVEN, 7 - kept))
         self.assertEqual(share.switch_on(SEVEN), (SEVEN, 0))
 
@@ -1152,7 +1158,8 @@ def without_comments(text: str) -> str:
 
 
 class TheGate(unittest.TestCase):
-    """The workflow gives every share to one job, and the same build to each."""
+    """The workflow gives every share to one job, and the same build to each:
+    four on a pull request, two on `main`."""
 
     COMMAND = "cargo test --profile ci --locked --lib --no-fail-fast"
 
@@ -1161,19 +1168,29 @@ class TheGate(unittest.TestCase):
         cls.jobs = {name: without_comments(text) for name, text in job_texts().items()}
         cls.shares = {}
         for name, text in cls.jobs.items():
-            for which, of, command in re.findall(
-                    r"python3 tools/harness_share\.py (\d+)/(\d+) -- (.+)", text):
-                cls.shares.setdefault(name, []).append((int(which), int(of), command))
+            for asked, command in re.findall(
+                    r"python3 tools/harness_share\.py (\d+/\d+|\$\{\{ .+? \}\}) -- (.+)", text):
+                both = re.fullmatch(r"\$\{\{ github\.event_name == 'pull_request' && '(\d+/\d+)' "
+                                    r"\|\| '(\d+/\d+)' \}\}", asked)
+                on_a_pull_request, on_main = both.groups() if both else (asked, None)
+                cls.shares.setdefault(name, []).append((on_a_pull_request, on_main, command))
 
     def test_the_jobs_between_them_run_every_share_once(self):
         self.assertTrue(self.shares, "no job builds a share")
         self.assertTrue(all(len(found) == 1 for found in self.shares.values()), self.shares)
-        of = {found[0][1] for found in self.shares.values()}
-        self.assertEqual(len(of), 1, f"the jobs do not agree on how many shares there are: {self.shares}")
-        (of,) = of
-        self.assertEqual(sorted(found[0][0] for found in self.shares.values()),
-                         list(range(1, of + 1)))
-        self.assertGreaterEqual(of, 2)
+        for event, at, of in (("a pull request", 0, 4), ("main", 1, 2)):
+            with self.subTest(on=event):
+                run = [found[0][at] for found in self.shares.values() if found[0][at]]
+                self.assertEqual(sorted(run), [f"{which}/{of}" for which in range(1, of + 1)])
+
+    def test_a_job_with_no_share_on_main_does_not_start_there(self):
+        """And one that has a share there does: else `main` would run some of
+        its tests, or run a pull request's quarter beside its own halves."""
+        for name, ((_, on_main, _),) in self.shares.items():
+            with self.subTest(job=name):
+                (condition,) = re.findall(r"(?m)^    if: (.*)$", self.jobs[name])
+                self.assertEqual(condition.startswith("github.event_name != 'pull_request' || "), bool(on_main))
+                self.assertEqual(condition.startswith("github.event_name == 'pull_request' && "), not on_main)
 
     def test_every_share_is_of_the_gates_one_command(self):
         self.assertEqual({found[0][2] for found in self.shares.values()}, {self.COMMAND})
@@ -1182,10 +1199,11 @@ class TheGate(unittest.TestCase):
         # In words: other tests of the workflow find where a job ends by a
         # name made of letters and hyphens.
         ordinal = {2: "second", 3: "third", 4: "fourth"}
-        self.assertEqual(self.shares["cargo-test"][0][0], 1)
+        self.assertEqual(self.shares["cargo-test"][0][:2], ("1/4", "1/2"))
         for name, found in self.shares.items():
             if name != "cargo-test":
-                self.assertEqual(name, f"rust-unit-tests-{ordinal[found[0][0]]}")
+                for asked in filter(None, found[0][:2]):
+                    self.assertEqual(name, f"rust-unit-tests-{ordinal[int(asked[0])]}")
 
     def test_no_step_runs_the_whole_harness_where_a_pull_request_waits(self):
         for name, text in self.jobs.items():
@@ -1204,9 +1222,16 @@ class TheGate(unittest.TestCase):
             self.assertEqual(len(env.strip().split("\n")), len(wanted), f"{name}: {env}")
 
     def test_the_jobs_that_only_run_a_share_are_the_same_but_for_its_number(self):
+        # And but for what `main` alone is given: the job that runs there too
+        # has the two steps of the sampled run.
         others = {name: self.jobs[name] for name in self.shares if name != "cargo-test"}
-        self.assertTrue(others)
-        plain = {re.sub(r"\b\d+/(\d+) -- ", r"K/\1 -- ", text.rstrip()) for text in others.values()}
+        self.assertEqual(len(others), 3)
+        plain = set()
+        for text in others.values():
+            text = re.sub(r"(harness_share\.py) (?:\d+/\d+|\$\{\{ .+? \}\}) -- ", r"\1 K/N -- ", text.rstrip())
+            text = re.sub(r"(?m)^    if: github\.event_name .*$", "    if: IT_RUNS", text)
+            steps = re.split(r"(?m)^(?=      - )", text)
+            plain.add("".join(step for step in steps if "nextest" not in step).rstrip())
         self.assertEqual(len(plain), 1, "the share jobs differ in more than their share")
 
     def test_each_is_a_rust_job_the_required_check_reads(self):
@@ -1230,15 +1255,20 @@ class TheGate(unittest.TestCase):
             self.assertNotIn("|| true", text)
 
     def test_each_measures_its_build_and_samples_its_tests_one_to_a_process(self):
-        for name in self.shares:
+        for name, ((_, on_main, _),) in self.shares.items():
             text = self.jobs[name]
             order = [text.index(step) for step in (
                 "tools/ci_peak_memory.py watch ",
                 "python3 tools/harness_share.py ",
                 "tools/ci_peak_memory.py report ",
-                "cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast",
             )]
             self.assertEqual(order, sorted(order), name)
+            if not on_main:
+                # The sample is of `main`'s commits, where this job is not.
+                self.assertNotIn("nextest", text, name)
+                continue
+            self.assertGreater(text.index("cargo nextest run --cargo-profile ci --locked --lib --no-fail-fast"),
+                               order[-1], name)
             self.assertIn("uses: taiki-e/install-action@nextest\n"
                           "        if: github.event_name != 'pull_request' && endsWith(github.sha, '0') "
                           "&& steps.scope.outputs.rust_gate == 'true'",

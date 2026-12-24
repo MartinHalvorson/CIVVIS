@@ -446,7 +446,8 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
       Science victory, 0 when none did (the `outcome` of the last run that
       ended in a victory: its `victory_type` and `won`). The Science seat
       loses most often that way, so its turn is the clock our Spaceport
-      races.
+      races. `space_won` is the turn we won with one, read the same way: a
+      launch is in time when its flight ends before a rival's.
     - `exoplanet`, the turn our Exoplanet Expedition launched (the race's
       last stage, `last_launch_turn` once all four are done), the earliest
       of the game's runs, 0 when its readings never saw it. The Deity
@@ -547,7 +548,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
         mahabodhi: dict[str, int] | None = None
         short = -1
         religious = -1
-        spaceport, launches, space_lost = -1, -1, 0
+        spaceport, launches, space_lost, space_won = -1, -1, 0, 0
         exoplanet, offworld, flight, rival_flight = -1, -1, -1, -1
         space_offered, space_ours, space_share = -1, -1, -1
         found: dict[str, dict] = {}
@@ -592,8 +593,9 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
             builds = builds or opening
             modded = modded or bool(mods)
             if isinstance(ended, dict) and ended.get("kind") == "victory":
-                lost = ended.get("victory_type") == "VICTORY_TECHNOLOGY" and ended.get("won") is False
-                space_lost = _count(ended.get("turn")) if lost and _count(ended.get("turn")) > 0 else 0
+                technology = ended.get("victory_type") == "VICTORY_TECHNOLOGY"
+                space_lost = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is False else 0
+                space_won = max(_count(ended.get("turn")), 0) if technology and ended.get("won") is True else 0
             if isinstance(launch, dict):
                 built = launch.get("spaceport_turn")
                 if _count(built) > 0:
@@ -682,6 +684,7 @@ def progress(source: pathlib.Path, games: list[tuple], read: dict[str, tuple] | 
             "spaceport": spaceport,
             "launches": launches,
             "space_lost": space_lost,
+            "space_won": space_won,
             "exoplanet": exoplanet,
             "offworld": offworld,
             "flight": flight,
@@ -1853,7 +1856,7 @@ PROGRESS = [("cities50", -1), ("rival_cities50", -1), ("science100", -1), ("vict
             ("faith50", -1), ("faith100", -1), ("science_ours100", -1),
             ("follow100", -1), ("follow150", -1), ("rel_progress", -1),
             ("mahabodhi_offered", -1), ("mahabodhi_built", -1),
-            ("spaceport", -1), ("launches", -1), ("space_lost", -1),
+            ("spaceport", -1), ("launches", -1), ("space_lost", -1), ("space_won", -1),
             ("exoplanet", -1), ("offworld", -1), ("flight", -1), ("rival_flight", -1),
             ("cities100", -1), ("campuses100", -1), ("population100", -1), ("districts100", -1),
             ("army50", -1), ("army100", -1), ("settler_army", -1),
