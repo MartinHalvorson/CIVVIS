@@ -6603,6 +6603,8 @@ and each war that followed was one we or a rival declared for its own reasons.
   record, too few to say whom the host hits.
 - A melee winner does not move onto a tile a unit at peace still holds.
 
+
+
 ## What conquest costs in Grievances (2026-12-24)
 
 | Rule | Shipped | CIVVIS before |
