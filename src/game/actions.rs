@@ -2526,6 +2526,7 @@ impl Game {
             production_progress: BTreeMap::new(),
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
+            border_tiles_grown: 0,
             hp: 200,
             buildings: Vec::new(),
             products: Vec::new(),
@@ -5738,12 +5739,11 @@ impl Game {
         // society and exclusion checks. Georgia could buy both a Madrasa
         // and an Alchemical Society in the same Campus.
         let jesuit = matches!(district.as_str(), "campus" | "theater_square")
-            && religion.is_some_and(|religion| {
-                self.religion_belief_effect(
-                    religion,
-                    crate::name!("faith_purchase_science_culture_buildings"),
-                ) > 0.0
-            })
+            && {
+                let effect = crate::name!("faith_purchase_science_culture_buildings");
+                religion.is_some_and(|religion| self.religion_belief_effect(religion, effect) > 0.0)
+                    || self.minority_follower_belief_effect(city, effect) > 0.0
+            }
             && self.can_produce(pid, cid, &item);
         let worship = worship
             && spec
@@ -8894,7 +8894,7 @@ impl Game {
             return;
         };
         let base_influence = government.influence_per_turn;
-        let threshold = government.influence_threshold;
+        let threshold = self.influence_threshold(government);
         let envoys_per_threshold = government.envoys_per_threshold;
         let building_effect = |effect: &str| {
             self.cities

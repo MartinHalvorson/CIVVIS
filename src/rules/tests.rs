@@ -496,12 +496,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 100, and Project_ResourceCosts charges the Orbital Laser 30 Aluminum
     // and the two nuclear devices 10 and 20 Uranium. Sky and Stars' text
     // names its +2 Aluminum a mine.
+    // 2026-12-24: India's note says its cities have every religion's follower
+    // belief; the rule is in `game/follower_beliefs.rs`.
     // 2026-12-24: Macedon's, Arabia's and Indonesia's notes say what their
     // abilities do; the rules are in `game/leader_learning.rs` and
     // `game/city/districts/leader_adjacency.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:12fd28e4612e45f2"
+        "fnv1a64:fb20b112f5a8e66f"
     );
 }
 

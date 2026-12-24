@@ -1713,7 +1713,7 @@ ENGINE_PARAMETERS = {
     "EXPERIENCE_MAX_BARB_LEVEL": 2,  # award_unit_combat_xp
     "EXPERIENCE_BARB_SOFT_CAP": 1,
     "EXPERIENCE_MAXIMUM_ONE_COMBAT": 8,
-    "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + 6 * plots^1.3
+    "CULTURE_COST_FIRST_PLOT": 10,  # border growth: 10 + (6 * grown)^1.3
     "CULTURE_COST_LATER_PLOT_MULTIPLIER": 6,
     "CULTURE_COST_LATER_PLOT_EXPONENT": 1.3,
     "GOVERNMENT_BASE_ANARCHY_TURNS": 2,  # game.rs do_government / process_anarchy

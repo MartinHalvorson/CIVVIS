@@ -1500,6 +1500,7 @@ impl Game {
             production_progress: BTreeMap::new(),
             strategic_resource_commitments: BTreeMap::new(),
             border_culture: 0.0,
+            border_tiles_grown: 0,
             hp: 200,
             buildings: Vec::new(),
             products: Vec::new(),

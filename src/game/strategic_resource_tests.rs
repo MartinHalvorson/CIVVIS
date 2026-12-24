@@ -656,7 +656,7 @@ fn researching_the_retiring_technology_clears_the_order_and_refunds_material() {
 }
 
 #[test]
-fn unpaid_fuel_applies_one_shared_strength_penalty_per_unfed_unit() {
+fn unpaid_fuel_takes_the_same_strength_from_every_unit_that_burns_it() {
     let mut game = strategic_game();
     let city = game.player_city_ids(0)[0];
     let pos = game.cities[&city].pos;
@@ -671,20 +671,21 @@ fn unpaid_fuel_applies_one_shared_strength_penalty_per_unfed_unit() {
     assert_eq!(game.strategic_stockpile(0, crate::name!("oil")), 0.0);
     assert_eq!(
         game.players[0].strategic_resource_shortages[&Name::new("oil")],
-        2
+        13,
+        "two thirds of 20"
     );
     assert!(infantry
         .iter()
-        .all(|unit| game.unit_unembarked_strength(&game.units[unit]) == 73.0));
+        .all(|unit| game.unit_unembarked_strength(&game.units[unit]) == 62.0));
 
     game.process_strategic_resources(0);
     assert_eq!(
         game.players[0].strategic_resource_shortages[&Name::new("oil")],
-        3
+        20
     );
     assert!(infantry
         .iter()
-        .all(|unit| game.unit_unembarked_strength(&game.units[unit]) == 72.0));
+        .all(|unit| game.unit_unembarked_strength(&game.units[unit]) == 55.0));
 }
 
 #[test]
