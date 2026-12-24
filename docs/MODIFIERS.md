@@ -359,7 +359,7 @@ exact `(turn, phase, occurrence)` frame and RFC 6901 JSON pointer:
   `LiveMirror::sync`, serializes canonical JSONL transition traces, and runs
   `tools/civ6_differential.py` to assert both zero drift against the verified
   golden mirror trace and exact JSON-pointer localization under injected
-  modifier and mirror-sync drift (Catherine's Spy capacity at Castles,
+  modifier and mirror-sync drift (`unique_leader_add_spy_capacity`,
   `porta_do_cerco_extra_sight`, synced mirror treasury `/gold`, and synced
   unit/city state).
 - **`tools/test_civ6_differential.py`:** discovered automatically by

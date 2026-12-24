@@ -501,6 +501,18 @@
       "diplomatic_victory_points": 1
     }
   },
+  "unique_leader_add_spy_capacity": {
+    "effects": {
+      "spy_capacity": 1
+    },
+    "requirements": {
+      "all": [
+        {
+          "technology": "castles"
+        }
+      ]
+    }
+  },
   "wolfpack_additional_attack": {
     "effects": {
       "extra_attacks": 1

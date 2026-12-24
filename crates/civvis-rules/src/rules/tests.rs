@@ -599,7 +599,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Faces of Peace give, and Catherine's Spy place is hers alone.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b6c58a9b89ee3499"
+        "fnv1a64:5ce3b68997baa462"
     );
 }
 
