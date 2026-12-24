@@ -147,3 +147,30 @@ fn full_mirror_and_sync_reconcile_the_finished_board() {
     mirror.sync(&snapshot, &observed, 4);
     assert_eq!(mirror.game.strategic_resource_rate(0, "aluminum"), 2.0);
 }
+
+#[test]
+fn a_bill_the_income_does_not_cover_weakens_our_units_on_the_board() {
+    let mut game = fixture();
+    for _ in 0..4 {
+        game.spawn_test_unit("jet_fighter", 0, (6, 9));
+    }
+    let lost = |game: &Game| {
+        game.players[0]
+            .strategic_resource_shortages
+            .get(&crate::name!("aluminum"))
+            .copied()
+    };
+    apply(&mut game, &state(4.0), &mut Vec::new());
+    assert_eq!(lost(&game), None);
+
+    // Two of four Aluminum: half the bill, half of 20.
+    apply(&mut game, &state(2.0), &mut Vec::new());
+    assert_eq!(lost(&game), Some(10));
+
+    // Aluminum left in the stockpile means the last bill was paid.
+    game.players[0]
+        .strategic_resources
+        .insert(crate::name!("aluminum"), 3.0);
+    apply(&mut game, &state(2.0), &mut Vec::new());
+    assert_eq!(lost(&game), None);
+}

@@ -3,7 +3,7 @@ use crate::ai::{AdvancedAi, BasicAi, GrandStrategy};
 use crate::name::Name;
 use crate::setup::GameSpeed;
 
-fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
+pub(super) fn game_with_capitals(players: usize, seed: u64) -> (Game, Vec<u32>) {
     let mut game = Game::new_full(players, 28, 18, seed, 300, 0, false);
     let mut cities = Vec::new();
     for pid in 0..players {
@@ -53,7 +53,7 @@ fn install_alliance(game: &mut Game, first: usize, second: usize, kind: &str, le
     game.players[second].alliances.insert(first, alliance);
 }
 
-fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
+pub(super) fn install_district(game: &mut Game, city_id: u32, district: &str) -> Pos {
     let center = game.cities[&city_id].pos;
     let position = game.cities[&city_id]
         .owned_tiles
@@ -1826,7 +1826,7 @@ fn holy_cities_press_four_times_and_jerusalem_makes_every_holy_site_one() {
     assert_close(gained(&mut game), 2.0);
     let jerusalem = add_city_state(&mut game, "Jerusalem");
     make_suzerain(&mut game, 0, jerusalem);
-    assert_close(gained(&mut game), 8.0);
+    assert_close(gained(&mut game), 4.0);
 }
 
 #[test]

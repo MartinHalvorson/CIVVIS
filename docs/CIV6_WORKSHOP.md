@@ -30,10 +30,9 @@ with five computer opponents and all victories enabled. If a leader
 cannot recruit a Great Prophet, an eligible opponent can take the
 religion opening instead. Play Now also uses the default mix.
 
-Version 7 adjusts early production to game speed. After Rocketry,
-rivals can switch to the space race and use several cities to support
-launches. A rival one point from a diplomatic victory can pursue the
-winning technology or civic. Existing saves keep their assigned openings.
+Version 8 gives rivals new ways to handle a shortage of gold or
+production. They can also protect their religion and contest a
+diplomatic victory. Existing games keep their opening strategies.
 
 | Choose AI | What happens |
 | --- | --- |
@@ -103,10 +102,31 @@ benchmarks.
 
 Alongside native AI priorities, CIVVIS can issue specific orders for its
 computer opponents. It can put a Library or University ahead of other
-construction, choose an available district site, or use a faster city for
-a space project. During a free policy change it can choose an unlocked
-card based on a rival’s districts, buildings and population. Cities pay
-the usual costs. Civ VI handles unit movement, combat and votes.
+construction, choose an available district site or use a faster city for
+a space project. A founder can pursue Theology and build a Temple so it
+can buy Apostles. Civ VI handles unit movement and combat.
+
+A rival can choose an unlocked government when the switch would cause
+no anarchy. While a switch is pending it leaves policy cards alone.
+A free policy change needs a complete set of legal cards. The rival can
+weigh its districts, buildings, population and city-state bonuses. With
+paid units and at most eight turns of gold left at the current deficit,
+it can take Conscription or Levée en Masse. It can give up Limes for
+the discount when it sees no siege or wall construction.
+
+After 60 turns at Standard speed, a rival with less than eight turns of
+gold left can favor gold in cities of four or more citizens. It keeps
+saving until it has a positive income and at least 150 gold. From turn
+90 it can favor production in cities with at least five citizens and
+less than 20 production per turn. That preference ends at 25 production
+or when gold takes priority. The start turns scale with game speed.
+Both settings move citizens between jobs. Cities pay the usual costs.
+
+In Gathering Storm, the mod changes how computer opponents weigh the
+World Congress votes on Diplomatic Victory and World Religion. For
+example, they can favor taking victory points away. Civ VI casts the
+votes. The change applies only to all-CIVVIS lineups. **CIVVIS + Firaxis**
+and **Firaxis (original AI)** keep the usual voting preferences.
 
 When a civilization approaches victory, a rival can develop a negative
 opinion of its leader. Look for the fear of a winning civilization in
@@ -235,9 +255,12 @@ and continue it with OUT.
    new match with the default mix, play through a computer turn and open the report.
 3. Before reloading or starting a second match, run
    `python3 tools/civ6_control/workshop.py check-subscription --item 3859997201`
-   from the revision that built the item. For version 7 (build
+   from the revision that built the item. For version 8 (build
+   `1a364a4ff708`), use the merged revision of
+   [the version 8 release](https://civvis.ai/github/pull/9199).
+   For version 7 (build
    `4c0ddfffedc8`), use the merged revision of
-   [the release change](https://civvis.ai/github/pull/9005).
+   [the version 7 release](https://civvis.ai/github/pull/9005).
    For version 6 (build
    `bec9c8c8c981`), use a clean checkout of
    [`1ac99b3108`](https://civvis.ai/github/commit/1ac99b3108b812ec62ae6480129219b54457289c).
