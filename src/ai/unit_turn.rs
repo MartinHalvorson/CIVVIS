@@ -55,47 +55,6 @@ fn with_board_village_sites<R>(g: &Game, f: impl FnOnce(&[(Pos, bool)]) -> R) ->
     })
 }
 
-/// Hoisted map-distance mode so tight exploration sweeps avoid repeated sphere
-/// and topology dispatch per pair.
-#[derive(Clone, Copy)]
-enum ExploreDist {
-    Cylinder(i32),
-    Rectangle,
-    General,
-}
-
-impl ExploreDist {
-    #[inline]
-    fn of(map: &crate::world::WorldMap) -> Self {
-        if map.sphere().is_none() {
-            match map.topology {
-                crate::world::Topology::Cylinder => return Self::Cylinder(map.width),
-                crate::world::Topology::Rectangle => return Self::Rectangle,
-                _ => {}
-            }
-        }
-        Self::General
-    }
-
-    #[inline]
-    fn dist(self, g: &Game, a: Pos, b: Pos) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist(a, b),
-        }
-    }
-
-    #[inline]
-    fn capped(self, g: &Game, a: Pos, b: Pos, cap: i32) -> i32 {
-        match self {
-            Self::Cylinder(w) => crate::hex::wdistance(a, b, w),
-            Self::Rectangle => crate::hex::distance(a, b),
-            Self::General => g.wdist_capped(a, b, cap),
-        }
-    }
-}
-
 impl SafeHealingTargets {
     pub(super) fn build_blocked_bits(
         g: &Game,
@@ -2776,7 +2735,7 @@ impl BasicAi {
             HashSet::new()
         };
         let origin = g.units[&uid].pos;
-        let explore_dist = ExploreDist::of(&g.map);
+        let explore_dist = advanced::FlatDist::of(&g.map);
         let mut own_city_count = 0usize;
         let mut home: Option<(bool, u32, Pos)> = None;
         g.cities.with_ids_for_owner(pid, |cids| {
@@ -2853,7 +2812,7 @@ impl BasicAi {
         let threatened = |pos: Pos| {
             has_threats
                 && threats.iter().any(|t| {
-                    explore_dist.capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
+                    explore_dist.dist_capped(g, *t, pos, EXPLORE_COMMIT_THREAT_RADIUS)
                         <= EXPLORE_COMMIT_THREAT_RADIUS
                 })
         };
@@ -3001,7 +2960,7 @@ impl BasicAi {
                 && (!dry_only || !movement_tables.is_water(tile))
                 && (!has_reserved
                     || !reserved.iter().any(|held| {
-                        explore_dist.capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
+                        explore_dist.dist_capped(g, *pos, *held, EXPLORE_COMMIT_SEPARATION)
                             <= EXPLORE_COMMIT_SEPARATION
                     }))
                 && !threatened(*pos)
