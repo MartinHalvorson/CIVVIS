@@ -53,7 +53,7 @@ STATUS = "single-player.json"
 #: Between two looks at the process table.
 GAME_LOOK_S = 3.0
 #: "Choose AI" (rivals/CivvisSetup.sql) -> the lane every CIVVIS seat plays; any
-#: other choice leaves each seat to pick its own.
+#: other choice plays `--victory`, by default the one each seat picks itself.
 LINEUP_LANES = {"holy": "religious", "tourist": "culture", "moonshot": "science",
                 "siege": "domination", "swing": "diplomatic"}
 
@@ -202,9 +202,9 @@ class Table:
     """The seats of the game that is loaded now, and their workers."""
 
     def __init__(self, run_dir: Path, tag: str, orders_db: Path, binary: Path, genes: list[str],
-                 lanes: dict[str, list[str]], log):
+                 lanes: dict[str, list[str]], log, victory: str = "civvis"):
         self.run_dir, self.tag, self.orders_db, self.binary = run_dir, tag, orders_db, binary
-        self.genes, self.lanes, self.log = genes, lanes, log
+        self.genes, self.lanes, self.log, self.victory = genes, lanes, log, victory
         self.brains: hotseat.Brains | None = None
         self.games = 0
 
@@ -222,7 +222,7 @@ class Table:
             self.log("this game has no computer player for CIVVIS (Choose AI: "
                      f"{event.get('lineup') or 'not set'})")
             return seats
-        lane = LINEUP_LANES.get(str(event.get("lineup")), "civvis")
+        lane = LINEUP_LANES.get(str(event.get("lineup")), self.victory)
         self.brains = hotseat.Brains(self.run_dir, self.tag, seats, self.orders_db, self.binary,
                                      lane, self.log, self.genes, 0.01, wake_stdin=True,
                                      prewarm=True, explain=False)
@@ -281,7 +281,7 @@ def person(args: argparse.Namespace) -> int:
                       HarnessFreshSeconds=hotseat.HARNESS_FRESH_S,
                       AgentBodySha256=solo.body_sha256())
         solo.publish(config, settings)
-        table = Table(run_dir, tag, orders_db, binary, genes, lanes, log)
+        table = Table(run_dir, tag, orders_db, binary, genes, lanes, log, args.victory)
         games: list[dict] = []
         seat_of = {install.hotseat_seat_tag(tag, seat): seat for seat in solo.SEATS}
 

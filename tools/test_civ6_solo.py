@@ -47,6 +47,15 @@ class Command(unittest.TestCase):
         ours = solo.persons_own({"AiFixSeats": "", "AiFixTrial": True, "Difficulty": "DIFFICULTY_DEITY", "PollMs": 20})
         self.assertEqual({key for key, value in ours.items() if value is not None}, {"PollMs", "VictoriesOff"})
 
+    def test_choose_ai_names_the_goal_and_the_command_line_the_other_ones(self) -> None:
+        def lane(lineup: str, *victory: str) -> str:
+            with mock.patch.object(solo.hotseat, "Brains") as brains:
+                table = solo.Table(Path("/r"), "t", Path("/r/o.sqlite"), Path("/b"), [], {}, mock.Mock(), *victory)
+                table.seat({"seats": [1], "lineup": lineup, "turn": 1}, mock.Mock())
+            return brains.call_args.args[5]
+        self.assertEqual([lane("split"), lane("moonshot"), lane("split", "science"), lane("holy", "science")],
+                         ["civvis", "science", "science", "religious"])
+
     def test_further_arguments_go_to_the_game(self) -> None:
         self.assertEqual(self.command("--seats", "1", "--", "--speed", "x")[-2:], ["--speed", "x"])
 
