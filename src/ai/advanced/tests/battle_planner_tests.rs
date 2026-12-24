@@ -5112,6 +5112,8 @@ fn faith_stockpile_mobilizes_for_an_imminent_threat() {
         .civics
         .insert(crate::name!("reformed_church"));
     game.players[0].faith = 1_500.0;
+    // The Chapel is what sells soldiers for Faith. Theocracy does not.
+    game.raise_test_chapel(home);
     let target = game.player_city_ids(1)[0];
     let plan = StrategicPlan {
         strategy: GrandStrategy::Conquest,
