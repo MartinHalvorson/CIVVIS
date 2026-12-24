@@ -69,7 +69,7 @@ CANNOT_RUN_IN_CI = {
 }
 
 
-# `collaboration-policy.yml` runs `tools/run_tool_tests.py`, which collects
+# `tests.yml` runs `tools/run_tool_tests.py`, which collects
 # every suite matching its `PATTERN` the way `unittest discover -s tools` does
 # and runs them side by side. A suite matching that pattern is therefore wired
 # by discovery and needs no name in a workflow. Detected rather than assumed:
