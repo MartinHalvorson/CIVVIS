@@ -23,6 +23,13 @@ use super::*;
 /// The same window `religion-seat-founds-first` reads before it places one.
 const HOLY_SITE_HOLD_QUIET_TURNS: u32 = 4;
 
+/// Temporary: which part of the barbarian answer the measured seat leaves out.
+fn trial_leaves_out(g: &Game, pid: usize, part: &str) -> bool {
+    static TRIAL: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    TRIAL.get_or_init(|| std::env::var("CIVVIS_BARB_TRIAL").unwrap_or_default()) == part
+        && g.is_handicap_exempt(pid)
+}
+
 impl BasicAi {
     pub(super) fn opening_barbarian_defense_item(
         &self,
@@ -242,6 +249,7 @@ impl BasicAi {
             || self.barb
             || !self.barbarian_tactics
             || !self.barbarian_local_alarm_for_controller(g, pid, cid)
+            || trial_leaves_out(g, pid, "none")
         {
             return None;
         }
@@ -266,6 +274,9 @@ impl BasicAi {
             return Some(Item::Unit {
                 unit: Name::new(&unit),
             });
+        }
+        if trial_leaves_out(g, pid, "nowall") {
+            return None;
         }
         for building in ["walls", "medieval_walls", "renaissance_walls"] {
             let wall = Item::Building {
@@ -783,7 +794,10 @@ impl BasicAi {
             .barb_camps
             .keys()
             .any(|camp| g.wdist(*camp, city.pos) <= BARBARIAN_TRADE_RISK_RADIUS);
-        if camp_in_reach {
+        if trial_leaves_out(g, pid, "deaf") {
+            return false;
+        }
+        if camp_in_reach && !trial_leaves_out(g, pid, "quiet") {
             return true;
         }
         let mut alarmed = false;
