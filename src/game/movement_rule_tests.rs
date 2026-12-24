@@ -513,6 +513,38 @@ fn a_foreign_trader_at_peace_does_not_hold_its_tile() {
     }
 }
 
+/// Walking through a neighbour's undefended unit at peace takes nothing. A
+/// capture is an act of war: until December 24, 2026 a soldier crossing a
+/// peaceful Builder or Settler took it, and destroyed a Trader or a support
+/// unit, because only the arrival asked about war and not the take-over.
+#[test]
+fn a_soldier_crossing_a_peaceful_unit_takes_nothing() {
+    for kind in [
+        "builder",
+        "settler",
+        "trader",
+        "battering_ram",
+        "archaeologist",
+    ] {
+        let (mut g, start, _) = plain_board(6106);
+        let (middle, beyond) = straight_line(&g, start);
+        let mover = g.spawn_unit("warrior", 0, start);
+        let theirs = g.spawn_unit(kind, 1, middle);
+        g.begin_turn(0);
+        g.apply(
+            0,
+            &Action::MoveTo {
+                unit: mover,
+                to: beyond,
+            },
+        )
+        .expect("peace permits the crossing");
+        assert_eq!(g.units[&mover].pos, beyond, "{kind}");
+        let unit = g.units.get(&theirs).expect("it is still on the board");
+        assert_eq!((unit.owner, unit.pos), (1, middle), "{kind} is untouched");
+    }
+}
+
 #[test]
 fn peaceful_units_allow_transit_but_hostile_units_block_it() {
     let (mut g, start, _) = plain_board(6106);
