@@ -975,7 +975,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
     @unittest.skipUnless(NODE, "needs node to run the page's code")
     def test_lazy_unit_boxes_coalesced_repaints_and_incremental_planet_updates(self):
         said = node(
-            "let rafQueue = [], draws = 0, minis = 0, state = {seed: 1, view_player: null, cities: []};\n"
+            "let rafQueue = [], draws = 0, minis = 0, state = {seed: 1, view_player: null, cities: []}, falloutHeld = new Set();\n"
             "const requestAnimationFrame = fn => { rafQueue.push(fn); return rafQueue.length; };\n"
             "const draw = () => { draws++; }, drawMini = () => { minis++; };\n"
             "const readSizes = [], createdCanvases = [];\n"
@@ -1009,7 +1009,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "const box1Again = civ6UnitIconBox('warrior');\n"
             "const scratchZeroed = createdCanvases.every(c => c.width === 0 && c.height === 0);\n"
             "let faceCalls = 0;\n"
-            "const PLANET = { corners: new Float64Array([1,0,0, 1,.1,0, 1,0,.1, 1,.1,.1]) };\n"
+            "const PLANET = { corners: new Float64Array([1,0,0, 1,.1,0, 1,0,.1, 1,.1,.1]), cells: new Map() };\n"
             "const planetGpuMapFaceCoords = (face, x, y, z) => { faceCalls++; return [x, y, z]; };\n"
             + function("app.js", "planetGpuMapFaceGeometry")
             + "const mapGeom = { faceCells: [[0, 1]], cells: [\n"
@@ -1047,7 +1047,7 @@ class RenderPaintsANewWorldOnce(unittest.TestCase):
             "const planetMiniCellIndex = () => miniIdx, planetMiniClipPath = () => {}, planetMiniOutlinePath = () => {};\n"
             "const planetMiniCornerScreen = () => ({}), planetMiniCellShows = () => true, planetMiniCellPath = () => {};\n"
             "const planetMiniSeams = index => ({shown: new Int32Array(index.entries.length)}), planetMiniPatchPath = () => true;\n"
-            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {};\n"
+            "const dot3 = () => 1, drawPlanetMiniNaturalWonderPerimeters = () => {}, drawPlanetMiniViewportFootprint = () => {}, drawMiniFallout = () => {};\n"
             "const planetMiniCellColor = (t, v, s, out) => { miniColorCalls++; const c = t.c === '#112233' ? [17,34,51] : [68,85,102]; if (out) { out[0]=c[0]; out[1]=c[1]; out[2]=c[2]; return out; } return c; };\n"
             "const AZIMUTHAL_MINI_SQUARE_HALF = 1.9, AZIMUTHAL_MINI_FILL_CHUNK = 48, PARCH = '#d8c184';\n"
             "const anim = {blasts: []};\n"

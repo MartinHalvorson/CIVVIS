@@ -99,7 +99,7 @@
     "leader": "Amanitore",
     "ability": "ta_seti",
     "unique_unit": "pitati_archer",
-    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
+    "note": "Ta-Seti: +30% production toward ranged units, which earn +50% experience; Mines +1 Production over strategic resources and +2 Gold over bonus and luxury ones. Kandake of Meroe: +20% production toward districts, +40% with a Nubian Pyramid beside the City Center",
     "agenda": "city_planner",
     "traits": [
       "science_major_civ"
@@ -201,7 +201,7 @@
   "Korea": {
     "leader": "Seondeok",
     "ability": "three_kingdoms",
-    "note": "Three Kingdoms: its yields beside a Seowon are not modelled yet; the Seowon is",
+    "note": "Three Kingdoms: +1 Food for a Farm and +1 Science for a Mine beside each Seowon; the Seowon is modelled",
     "agenda": "cheomseongdae",
     "traits": [
       "science_major_civ"
@@ -220,7 +220,7 @@
   "Maya": {
     "leader": "Lady Six Sky",
     "ability": "mayab",
-    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center; its Farm Gold is not modelled yet; the Observatory is",
+    "note": "Mayab: no Housing from fresh water or the coast, +0.5 Housing from each Farm, and +1 Amenity for each luxury beside the City Center, and +1 Gold from each Farm; the Observatory is modelled",
     "agenda": "solitary_observer",
     "traits": [
       "science_major_civ"
@@ -286,6 +286,9 @@
     "note": "Founder of Carthage (Dido alone): +50% production toward districts in the city with the Government Plaza",
     "agenda": "sea_lanes",
     "unique_unit": "bireme",
+    "contextual_modifiers": [
+      "mediterranean_colonies_extra_sight"
+    ],
     "traits": [
       "expansionist",
       "mediterranean"
@@ -355,7 +358,7 @@
   "Kongo": {
     "leader": "Mvemba a Nzinga",
     "ability": "nkisi",
-    "note": "Nkisi: its Great Work bonuses are not modelled yet; the Mbanza is",
+    "note": "Nkisi: Relics, Artifacts and Sculptures pay +2 Food, +2 Production, +4 Gold and +1 Faith, the Palace has four more Great Work slots, and Great Artist, Merchant and Musician points come 50% faster; the Mbanza is modelled",
     "agenda": "enthusiastic_disciple",
     "traits": [
       "cultural_major_civ",
@@ -407,6 +410,9 @@
     "ability": "grand_tour",
     "agenda": "black_queen",
     "note": "Grand Tour: +20% production toward Medieval, Renaissance and Industrial wonders",
+    "contextual_modifiers": [
+      "unique_leader_add_spy_capacity"
+    ],
     "traits": [
       "cultural_major_civ"
     ],
@@ -438,6 +444,9 @@
     "unique_unit": "nau",
     "agenda": "navigators_school",
     "note": "Casa da India: open borders with every city-state",
+    "contextual_modifiers": [
+      "porta_do_cerco_extra_sight"
+    ],
     "traits": [
       "pursue_diplomatic_victory"
     ],
@@ -513,7 +522,7 @@
     "ability": "golden_liberty",
     "unique_unit": "winged_hussar",
     "agenda": "lithuanian_union",
-    "note": "Golden Liberty: its Culture Bomb and policy slot are not modelled yet; the Sukiennice is",
+    "note": "Golden Liberty: one Military policy slot is a Wildcard slot, and Encampments and Forts claim the unowned land around them. Lithuanian Union: Relics pay +2 Culture, +2 Faith and +4 Gold; taking a city's religion with its land is not modelled yet; the Sukiennice is",
     "traits": [
       "religious_major_civ"
     ]
@@ -1235,7 +1244,7 @@
     "leader": "Jayavarman VII",
     "ability": "baray",
     "agenda": "temple_builder",
-    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, and Holy Sites on a river +2 Housing; its Farm bonuses are not modelled yet; the Prasat is",
+    "note": "Baray: Aqueducts give +1 Amenity and a Faith a citizen, Holy Sites on a river +2 Housing, and Farms +2 Food beside an Aqueduct and +1 Faith beside a Holy Site; the Prasat is modelled",
     "traits": [
       "religious_major_civ"
     ],
@@ -1367,7 +1376,7 @@
     "leader": "Pachacuti",
     "ability": "terrace_farms",
     "agenda": "qhapaq_nan",
-    "note": "Terrace Farms: the Terrace Farm and the Qhapaq Nan are modelled; working Mountain tiles is not modelled yet",
+    "note": "Terrace Farms: the Terrace Farm, the Qhapaq Nan and working Mountain tiles are modelled",
     "traits": [
       "expansionist"
     ],
@@ -1445,7 +1454,7 @@
     "ability": "mana",
     "unique_unit": "toa",
     "agenda": "kaitiakitanga",
-    "note": "Mana: units embark and cross Ocean from the first turn. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
+    "note": "Mana: units embark and cross Ocean from the first turn, unimproved Woods and Rainforest pay +1 Production (+2 with Mercantilism, +4 with Conservation), Fishing Boats pay +1 Food, and resources cannot be harvested. Kupe's Voyage: the Palace gives +3 Housing and +1 Amenity; its head start before the first city is not modelled yet",
     "traits": [
       "cultural_major_civ"
     ]

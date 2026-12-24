@@ -419,6 +419,15 @@
     .tour-record { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; }
     .tour-record > :not(.tour-main):not(.tour-side) { grid-column: 1 / -1; }
   }
+  /* Over both columns the card has the page's width: its title stands over
+     it and its two halves side by side, the results and the latest games. */
+  @media (min-width: 1100px) {
+    .tour-record > #tour-mod .tour-split { grid-template-columns: minmax(0, 1fr); }
+    .tour-record > #tour-mod .tour-body { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 40px; }
+    .tour-record > #tour-mod .tour-body > * { grid-column: 1; }
+    .tour-record > #tour-mod .tour-body > .tour-latest-title { grid-column: 2; grid-row: 1; align-self: end; }
+    .tour-record > #tour-mod .tour-body > .tour-latest { grid-column: 2; grid-row: 2 / span 6; align-self: start; }
+  }
   .tour-record[hidden], .tour-section[hidden], .tour-empty[hidden] { display: none; }
   .tour-empty { margin: 0; color: var(--faint); font-size: 13px; }
   .tour-section { min-width: 0; padding: 15px 17px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--panel); box-shadow: var(--shadow-card); container: tour / inline-size; }
@@ -1078,6 +1087,15 @@
          build with no ledger) shows the one sentence instead. -->
     <p class="tour-empty" id="tour-empty">This copy of the page has no tournament record. It is written in when the site is published.</p>
     <div class="tour-record" id="tour-record" hidden>
+      <!-- The games against our own AI mod (operator 2026-12-24, asked what
+           the page should do about them: "Add them as a series"): over both
+           columns while they are being played, and under Tournaments once
+           the agents have gone on to something else. -->
+      <section class="tour-section" id="tour-mod" hidden aria-labelledby="tour-mod-title">
+        <h2 class="rank-title" id="tour-mod-title">Testing our AI mod</h2>
+        <p class="rank-sub" data-sub></p>
+        <div data-cards></div>
+      </section>
       <div class="tour-main">
       <section class="tour-section" id="tour-elo" hidden aria-labelledby="tour-elo-title">
         <!-- Its head, as Home's: the title, which the scoreboard's script
@@ -1636,6 +1654,18 @@
           + (data.benchmark ? " The benchmark’s games are counted apart." : "")
         : "";
       reelBox.hidden = false;
+    }
+
+    // The games against our own mod: no tournament, and no part of the
+    // benchmark, whose rivals are Firaxis' own AI.
+    const tested = data.mod_test;
+    if (tested) {
+      const modBox = document.getElementById("tour-mod");
+      modBox.querySelector("[data-cards]").append(playing(tested));
+      modBox.querySelector("[data-sub]").textContent = (tested.resting ? "Paused; the last game finished " : "The newest games the agents have played; the last finished ") + tested.last
+        + ". They count in no tournament, rating or benchmark on this page.";
+      if (tested.resting) document.querySelector(".tour-side").append(modBox);
+      modBox.hidden = false;
     }
 
     // The benchmark, on the right under Scheduled: not a tournament, and

@@ -936,7 +936,6 @@ impl BasicAi {
             && !self.envelope_cache_across_own_moves
             && g.map.sphere().is_none()
             && g.map.topology == crate::world::Topology::Cylinder
-            && !g.map.turns_over()
         {
             let first_depth = max_r.clamp(4, 12);
             let depths: &[i32] = if first_depth < 12 {

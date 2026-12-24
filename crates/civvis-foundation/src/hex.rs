@@ -182,61 +182,6 @@ pub fn axial_to_offset(q: i32, r: i32) -> (i32, i32) {
     (q + (r >> 1), r)
 }
 
-/// Canonical position on a Möbius strip: a sheet of `width` columns whose
-/// east edge is its own west edge, turned over.
-///
-/// Walking off the east side of the sheet arrives at the west side of it
-/// mirrored north for south, and the same again the other way. It is the
-/// flat world's east-west wrap with a half twist in it. Unrolled, the strip is
-/// the sheet repeated east and west for ever with every other copy a mirror
-/// image; this reads a position anywhere on that unrolled strip back onto the
-/// sheet. North and south it does nothing: a strip has two edges there, and a
-/// position beyond one is beyond it in every copy.
-///
-/// The mirror is a symmetry of the hex grid only when `height` is odd. Odd
-/// rows sit half a hex east of even ones, and turning the sheet over puts row
-/// `r` on row `height - 1 - r`, which is a row of the same kind only when
-/// `height - 1` is even.
-#[inline]
-pub fn mobius_canon(p: Pos, width: i32, height: i32) -> Pos {
-    let (col, row) = axial_to_offset(p.0, p.1);
-    if (0..width).contains(&col) {
-        return p;
-    }
-    let row = if col.div_euclid(width) & 1 == 0 {
-        row
-    } else {
-        height - 1 - row
-    };
-    offset_to_axial(col.rem_euclid(width), row)
-}
-
-/// The two copies of a sheet position on the sheets unrolled west and east
-/// of it: the same tile, as it is met by walking off the west edge and off
-/// the east one.
-#[inline]
-pub fn mobius_images(p: Pos, width: i32, height: i32) -> [Pos; 2] {
-    let (col, row) = axial_to_offset(p.0, p.1);
-    let over = height - 1 - row;
-    [
-        offset_to_axial(col - width, over),
-        offset_to_axial(col + width, over),
-    ]
-}
-
-/// Hex distance on a Möbius strip, between two positions on the sheet.
-///
-/// The strip unrolled is a straight band, and a shortest hex path between two
-/// tiles of a straight band never needs to leave it, so the distance is the
-/// plain one to the nearest copy. Only the copies one sheet away can be
-/// nearer than the tile itself: the next ones stand in the tile's own row,
-/// further off.
-#[inline]
-pub fn mobius_distance(a: Pos, b: Pos, width: i32, height: i32) -> i32 {
-    let [west, east] = mobius_images(b, width, height);
-    distance(a, b).min(distance(a, west)).min(distance(a, east))
-}
-
 #[cfg(test)]
 mod ring_tests {
     use super::*;

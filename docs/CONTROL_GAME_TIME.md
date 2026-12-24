@@ -130,17 +130,25 @@ the end of our turn before to the end of this one, and has three parts:
 
 | Part | From | To | Seconds a turn |
 | --- | --- | --- | --- |
-| Civilization VI plays the other seats | Our turn ends (`end_turn_wait`) | Our units have their moves again (`moves_restored`) | 2.24 |
-| Civilization VI carries out CIVVIS's orders | The rest: the orders, the deals and dialogs, and the next board written out | | 1.19 |
+| Civilization VI plays the other seats | Our turn ends (the mod's last row before `end_turn_wait`) | Our units have their moves again (`moves_restored`) | 2.45 |
+| Civilization VI carries out CIVVIS's orders | The rest: the orders, the deals and dialogs, and the next board written out | | 0.97 |
 | CIVVIS decides | A board is out (`state`) | Its orders are back (`orders`) | 0.37 |
 
-Measured on 2026-12-23 on 69 games of December 11 to 22: the games of the
+Measured on 2026-12-24 on 69 games of December 11 to 22: the games of the
 reading that are one run by the harness's clock, 99% of their turns. Each
 figure is the mean over games of each game's own mean, so a long game counts
-once. The other seats' share was 51% to 66% in eight games of ten.
+once. The other seats' share was 55% to 72% in eight games of ten.
 
 So a CIVVIS that decided at once would shorten a turn by a tenth. The other
-seats' part grows from 0.3 s in the first 25 turns to 3.9 s from turn 176.
+seats' part grows from 1.1 s in the first 25 turns to 4.0 s from turn 176.
+
+Civilization VI can tell the mod that our turn is over long after the mod
+asked for its end, with the other seats already playing. Until 2026-12-24 the
+turn was taken to end when it was told, which gave our orders 1.05 s a turn in
+the first 25 turns (0.27) and the other seats 0.31 (1.09). In 16 games of
+2026-12-23, turns 2 to 75, the wait and the other seats' part came to the same
+sum whether the game told it at once or a second late. There is no idle second
+of ours to save there.
 
 `tools/turn_split.py --record` takes the reading again, from the recordings on
 the `ledger` branch, into `data/performance/turn_split.json`. It is a

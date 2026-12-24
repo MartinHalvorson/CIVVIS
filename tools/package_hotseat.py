@@ -103,6 +103,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shlex
 import shutil
 import subprocess
@@ -147,6 +148,10 @@ LEADERS = REPO / "data" / "civ6_leader_picker_labels.json"
 #: `civ6_control/workshop_loader.lua`. Only building or side-loading such a
 #: copy reads it; a bundle without it played, and could do neither.
 WORKSHOP_LOADER = TOOLS / "civ6_control" / "workshop_loader.lua"
+#: Read at import time by `civ6_control/rivals/__init__.py` (imported transitively
+#: via `civ6_hotseat` -> `civ6_play`); without it a frozen bundle crashes on
+#: startup with `FileNotFoundError`.
+RIVALS_WORKSHOP = TOOLS / "civ6_control" / "rivals" / "Workshop.txt"
 #: What the hardened runtime is asked to allow, beyond its defaults: nothing.
 #: The program is CPython, its extension modules, Tk and one Rust binary, all
 #: signed by the one identity, so library validation passes, and none of them
@@ -210,7 +215,8 @@ def git_revision() -> str:
         head = subprocess.run(["git", "-C", str(REPO), "rev-parse", "HEAD"], capture_output=True,
                               text=True, timeout=30).stdout.strip()
         dirty = subprocess.run(["git", "-C", str(REPO), "status", "--porcelain", "--",
-                                "tools", "src", "deploy", "data", "docs/CIV6_HOTSEAT_RELEASE.md"],
+                                "tools", "src", "crates", "deploy", "data",
+                                "docs/CIV6_HOTSEAT_RELEASE.md"],
                                capture_output=True, text=True, timeout=30).stdout.strip()
     except (OSError, subprocess.SubprocessError):
         return "unknown"
@@ -268,7 +274,8 @@ def spec_text(*, pinned: Path, manifest_file: Path, mod: list[Path], deploy: lis
               lanes: list[Path], version: str, system: str = sys.platform) -> str:
     """The PyInstaller spec: one analysis, and per system the programs over it."""
     datas = [(str(manifest_file), "."), (str(FIXTURE), "fixtures"), (str(ELO), "data"),
-             (str(LEADERS), "data"), (str(WORKSHOP_LOADER), "civ6_control")]
+             (str(LEADERS), "data"), (str(WORKSHOP_LOADER), "civ6_control"),
+             (str(RIVALS_WORKSHOP), "civ6_control/rivals")]
     datas += [(str(path), "data") for path, _ in named_profiles(ELO.parent)]
     datas += [(str(path), "civ6_control/mod") for path in mod]
     datas += [(str(path), "deploy") for path in deploy]
@@ -390,6 +397,312 @@ def sign_macos_adhoc(player: Path, run=subprocess.run) -> int:
     return len(files)
 
 
+_CODESIGN_FLAGS_RE = re.compile(r"\bflags=0x([0-9a-fA-F]+)(?:\(([^)]*)\))?")
+
+
+def parse_codesign_details(output: str) -> dict:
+    """Parse `codesign -dvv` text into signature metadata."""
+    authorities: list[str] = []
+    team_identifier = None
+    signature = None
+    timestamp = None
+    hardened_runtime = False
+    for raw in output.splitlines():
+        line = raw.strip()
+        if line.startswith("Authority="):
+            authorities.append(line.split("=", 1)[1].strip())
+        elif line.startswith("TeamIdentifier="):
+            val = line.split("=", 1)[1].strip()
+            team_identifier = None if val.lower() == "not set" else val
+        elif line.startswith("Signature="):
+            signature = line.split("=", 1)[1].strip()
+        elif line.startswith("Timestamp="):
+            val = line.split("=", 1)[1].strip()
+            if val and val.lower() != "none":
+                timestamp = val
+        elif line.startswith("CodeDirectory"):
+            match = _CODESIGN_FLAGS_RE.search(line)
+            if match:
+                flags_val = int(match.group(1), 16)
+                flag_names = {w.strip().lower() for w in (match.group(2) or "").split(",") if w.strip()}
+                hardened_runtime = bool(flags_val & 0x10000) or ("runtime" in flag_names)
+    leaf_authority = authorities[0] if authorities else None
+    is_dev_id = bool(leaf_authority and leaf_authority.startswith("Developer ID Application:"))
+    return {
+        "authority": leaf_authority,
+        "authorities": authorities,
+        "team_identifier": team_identifier,
+        "signature": signature,
+        "timestamp": timestamp,
+        "timestamped": bool(timestamp),
+        "hardened_runtime": hardened_runtime,
+        "signed_with_developer_id": is_dev_id,
+    }
+
+
+def verify_macos_signature(
+    player: Path,
+    *,
+    require_developer_id: bool = False,
+    require_hardened: bool = False,
+    check_notarization: bool = False,
+    run=subprocess.run,
+) -> dict:
+    """Verify every Mach-O binary, hardened-runtime flags, bundle seal, and
+    (optionally) stapling + Gatekeeper acceptance for a macOS `CIVVIS.app`."""
+    errors: list[str] = []
+    files = macho_files(player) if player.is_dir() else []
+    if not player.is_dir():
+        return {
+            "bundle": str(player), "ok": False, "macho_count": 0, "macho_signed": 0,
+            "macho_hardened": 0, "unsigned_macho": [], "non_hardened_macho": [],
+            "authority": None, "team_identifier": None, "signed_with_developer_id": False,
+            "hardened_runtime": False, "timestamped": False,
+            "stapled": None, "gatekeeper_accepted": None,
+            "errors": [f"application bundle not found: {player}"],
+        }
+    if not files:
+        errors.append(f"no Mach-O binaries found inside {player}")
+
+    deep = run(["codesign", "--verify", "--deep", "--strict", "--verbose=2", str(player)],
+               capture_output=True, text=True)
+    if deep.returncode != 0:
+        detail = (deep.stderr or deep.stdout or "").strip() or f"exit {deep.returncode}"
+        errors.append(f"codesign --verify --deep --strict failed: {detail}")
+
+    outer_res = run(["codesign", "-dvv", str(player)], capture_output=True, text=True)
+    outer_text = (outer_res.stderr or "") + "\n" + (outer_res.stdout or "")
+    outer = parse_codesign_details(outer_text) if outer_res.returncode == 0 else {
+        "authority": None, "authorities": [], "team_identifier": None, "signature": None,
+        "timestamp": None, "timestamped": False, "hardened_runtime": False,
+        "signed_with_developer_id": False,
+    }
+    if outer_res.returncode != 0:
+        detail = outer_text.strip() or f"exit {outer_res.returncode}"
+        errors.append(f"outer bundle signature unreadable: {detail}")
+
+    unsigned_macho: list[str] = []
+    non_hardened_macho: list[str] = []
+    macho_signed = 0
+    macho_hardened = 0
+    for path in files:
+        rel = str(path.relative_to(player))
+        check = run(["codesign", "--verify", "--strict", str(path)],
+                    capture_output=True, text=True)
+        info = run(["codesign", "-dvv", str(path)], capture_output=True, text=True)
+        if check.returncode != 0 or info.returncode != 0:
+            unsigned_macho.append(rel)
+            continue
+        macho_signed += 1
+        parsed = parse_codesign_details((info.stderr or "") + "\n" + (info.stdout or ""))
+        if parsed["hardened_runtime"]:
+            macho_hardened += 1
+        else:
+            non_hardened_macho.append(rel)
+        if require_developer_id and not parsed["signed_with_developer_id"]:
+            errors.append(f"{rel}: not signed with a Developer ID Application certificate "
+                          f"(authority={parsed['authority']!r}, signature={parsed['signature']!r})")
+        if require_developer_id and not parsed["timestamped"]:
+            errors.append(f"{rel}: missing secure timestamp required for notarization")
+
+    if unsigned_macho:
+        errors.append(f"{len(unsigned_macho)} Mach-O binary(ies) failed codesign verification: "
+                      f"{', '.join(unsigned_macho[:8])}")
+    if require_hardened:
+        if not outer["hardened_runtime"]:
+            errors.append(f"{player.name}: outer bundle missing hardened runtime flag")
+        if non_hardened_macho:
+            errors.append(f"{len(non_hardened_macho)} Mach-O binary(ies) missing hardened runtime: "
+                          f"{', '.join(non_hardened_macho[:8])}")
+    if require_developer_id:
+        if not outer["signed_with_developer_id"]:
+            errors.append(f"{player.name}: not signed with Developer ID Application "
+                          f"(authority={outer['authority']!r}, signature={outer['signature']!r})")
+        if not outer["timestamped"]:
+            errors.append(f"{player.name}: missing secure timestamp")
+
+    stapled: bool | None = None
+    gatekeeper_accepted: bool | None = None
+    if check_notarization:
+        staple_res = run(["xcrun", "stapler", "validate", str(player)],
+                         capture_output=True, text=True)
+        stapled = staple_res.returncode == 0
+        if not stapled:
+            detail = (staple_res.stderr or staple_res.stdout or "").strip() or f"exit {staple_res.returncode}"
+            errors.append(f"stapler validate failed: {detail}")
+        spctl_res = run(["spctl", "--assess", "--type", "execute", "-vv", str(player)],
+                        capture_output=True, text=True)
+        gatekeeper_accepted = spctl_res.returncode == 0
+        if not gatekeeper_accepted:
+            detail = (spctl_res.stderr or spctl_res.stdout or "").strip() or f"exit {spctl_res.returncode}"
+            errors.append(f"spctl --assess failed: {detail}")
+
+    return {
+        "bundle": str(player),
+        "ok": not errors,
+        "macho_count": len(files),
+        "macho_signed": macho_signed,
+        "macho_hardened": macho_hardened,
+        "unsigned_macho": unsigned_macho,
+        "non_hardened_macho": non_hardened_macho,
+        "authority": outer["authority"],
+        "team_identifier": outer["team_identifier"],
+        "signature": outer["signature"],
+        "signed_with_developer_id": outer["signed_with_developer_id"],
+        "hardened_runtime": outer["hardened_runtime"] and not non_hardened_macho and bool(files),
+        "timestamped": outer["timestamped"],
+        "stapled": stapled,
+        "gatekeeper_accepted": gatekeeper_accepted,
+        "errors": errors,
+    }
+
+
+def verify_windows_signatures(player: Path, *, run=subprocess.run, which=shutil.which) -> dict:
+    """Verify Authenticode signatures (`Status == 'Valid'`) on all three Windows
+    executables (`CIVVIS.exe`, `civvis-hotseat.exe`, `_internal\\civvis_orders.exe`)."""
+    errors: list[str] = []
+    programs_report: list[dict] = []
+    targets = windows_programs(player)
+    shell = which("pwsh") or which("powershell") or "powershell"
+    for target in targets:
+        rel = str(target.relative_to(player)) if target.is_relative_to(player) else target.name
+        if not target.is_file():
+            programs_report.append({"path": rel, "exists": False, "status": "Missing",
+                                    "subject": None, "message": "file not found"})
+            errors.append(f"{rel}: executable not found")
+            continue
+        escaped = str(target).replace("'", "''")
+        ps = (
+            f"$s = Get-AuthenticodeSignature -FilePath '{escaped}'; "
+            "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; "
+            "@{ status = [string]$s.Status; "
+            "subject = if ($s.SignerCertificate) { [string]$s.SignerCertificate.Subject } else { $null }; "
+            "message = [string]$s.StatusMessage } | ConvertTo-Json -Compress"
+        )
+        res = run([shell, "-NoProfile", "-NonInteractive", "-Command", ps],
+                  capture_output=True, text=True)
+        try:
+            data = json.loads((res.stdout or "").strip())
+        except ValueError:
+            data = {}
+        status = str(data.get("status") or "Unreadable")
+        subject = data.get("subject")
+        message = str(data.get("message") or (res.stderr or res.stdout or "").strip())
+        programs_report.append({"path": rel, "exists": True, "status": status,
+                                "subject": subject, "message": message})
+        if res.returncode != 0 or status != "Valid":
+            errors.append(f"{rel}: Authenticode status is {status!r} ({message or f'exit {res.returncode}'})")
+    return {
+        "bundle": str(player),
+        "ok": not errors,
+        "programs": programs_report,
+        "errors": errors,
+    }
+
+
+def signing_preflight(
+    *,
+    environ=None,
+    system: str = sys.platform,
+    which=shutil.which,
+    run=subprocess.run,
+) -> dict:
+    """Check whether this host and environment are ready to sign/notarize a release."""
+    env_map = os.environ if environ is None else environ
+    if system == "darwin":
+        tools = {name: bool(which(name)) for name in ("codesign", "xcrun", "spctl", "ditto", "security")}
+        identities: list[str] = []
+        if tools["security"]:
+            try:
+                found = run(["security", "find-identity", "-v", "-p", "codesigning"],
+                            capture_output=True, text=True, timeout=15)
+                if found.returncode == 0:
+                    for line in (found.stdout or "").splitlines():
+                        match = re.search(r'"(Developer ID Application:[^"]+)"', line)
+                        if match:
+                            identities.append(match.group(1))
+            except (OSError, subprocess.SubprocessError):
+                pass
+        configured_id = (env_map.get("CIVVIS_SIGN_IDENTITY") or "").strip() or None
+        notary_error = None
+        try:
+            notary_args = notary_credentials(env_map)
+        except SystemExit as incomplete:
+            notary_args = None
+            notary_error = str(incomplete)
+        has_dev_id = bool(identities) or bool(configured_id and configured_id != "-")
+        ready_adhoc = tools["codesign"] and tools["ditto"]
+        ready_dev_id = ready_adhoc and has_dev_id
+        ready_notary = ready_dev_id and tools["xcrun"] and tools["spctl"] and bool(notary_args)
+        missing: list[str] = []
+        for tool_name, present in tools.items():
+            if not present:
+                missing.append(f"tool:{tool_name}")
+        if not has_dev_id:
+            missing.append("APPLE_DEVELOPER_ID_P12 / APPLE_DEVELOPER_ID_P12_PASSWORD (or local Developer ID Application certificate)")
+        if notary_error:
+            missing.append(notary_error)
+        elif not notary_args:
+            missing.append("APPLE_NOTARY_KEY_P8 / APPLE_NOTARY_KEY_ID / APPLE_NOTARY_ISSUER_ID (or CIVVIS_NOTARY_PROFILE)")
+        return {
+            "platform": "macos",
+            "tools": tools,
+            "developer_id_identities": identities,
+            "configured_identity": configured_id,
+            "notary_configured": bool(notary_args),
+            "notary_error": notary_error,
+            "ready_for_adhoc_hardened": ready_adhoc,
+            "ready_for_developer_id": ready_dev_id,
+            "ready_for_notarization": ready_notary,
+            "missing": missing,
+        }
+    if system == "win32":
+        tools = {"powershell": bool(which("pwsh") or which("powershell"))}
+        sign_cmd = (env_map.get("CIVVIS_SIGN_COMMAND") or "").strip() or None
+        valid_cmd = bool(sign_cmd and "{file}" in sign_cmd)
+        missing = []
+        if not tools["powershell"]:
+            missing.append("tool:powershell")
+        if not sign_cmd:
+            missing.append("WINDOWS_SIGN_COMMAND (or CIVVIS_SIGN_COMMAND)")
+        elif not valid_cmd:
+            missing.append("CIVVIS_SIGN_COMMAND must contain {file}")
+        return {
+            "platform": "windows",
+            "tools": tools,
+            "sign_command_configured": bool(sign_cmd),
+            "sign_command_valid": valid_cmd,
+            "ready_for_windows_signing": valid_cmd and tools["powershell"],
+            "missing": missing,
+        }
+    return {
+        "platform": system,
+        "tools": {},
+        "ready_for_adhoc_hardened": False,
+        "ready_for_developer_id": False,
+        "ready_for_notarization": False,
+        "ready_for_windows_signing": False,
+        "missing": ["desktop hot seat downloads are packaged for macOS and Windows only"],
+    }
+
+
+def signing_mode(
+    *,
+    identity: str | None = None,
+    sign_command: str | None = None,
+    notary_creds: list[str] | None = None,
+    system: str = sys.platform,
+) -> str:
+    """Short human-readable signing state written into `bundle.json`."""
+    if system == "darwin":
+        if identity and identity != "-":
+            return "notarized" if notary_creds else "developer-id"
+        return "adhoc-hardened" if identity == "-" else "adhoc"
+    if system == "win32":
+        return "authenticode" if sign_command else "unsigned"
+    return "unsigned"
+
+
 def notary_credentials(environ=None) -> list[str] | None:
     """`notarytool`'s credential arguments from the environment, or None when
     there are none. Half a key is a mistake, not an absence."""
@@ -481,6 +794,7 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
     shutil.copy2(orders, pinned)
     python = pyinstaller_python(work)
     built = datetime.now(timezone.utc)
+    credentials = notary_credentials() if sys.platform == "darwin" else None
     manifest = {
         "name": NAME,
         "revision": git_revision(),
@@ -488,6 +802,8 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         "platform": platform_tag(),
         "python": platform.python_version(),
         "pyinstaller": PYINSTALLER,
+        "signing": signing_mode(identity=identity, sign_command=sign_command,
+                                notary_creds=credentials if archive else None),
         "civvis_orders": {"name": ORDERS_NAME, "bytes": pinned.stat().st_size,
                           "sha256": sha256(pinned), "built_from": str(orders)},
         "mod": {path.name: sha256(path) for path in mod},
@@ -530,14 +846,17 @@ def build(orders: Path, work: Path, archive: bool, *, identity: str | None = Non
         if sign_command and sys.platform == "win32":
             for target in windows_programs(player):
                 subprocess.run(sign_command_for(sign_command, target), shell=True, check=True)
-            print(f"signed: {', '.join(path.name for path in windows_programs(player))} "
+            verified = verify_windows_signatures(player)
+            if not verified["ok"]:
+                raise SystemExit("Windows Authenticode verification failed:\n  "
+                                 + "\n  ".join(verified["errors"]))
+            print(f"signed & verified: {', '.join(path.name for path in windows_programs(player))} "
                   "with the publisher's command", flush=True)
     print(f"bundle: {player} ({folder_bytes(player) / 1e6:.1f} MB; program {program.name}, "
           f"civvis_orders {manifest['civvis_orders']['bytes'] / 1e6:.1f} MB, "
           f"{len(mod)} mod files, {len(deploy)} live lists)", flush=True)
     if archive:
         made = make_archive(player, work / f"{NAME}-{platform_tag()}.zip")
-        credentials = notary_credentials() if sys.platform == "darwin" else None
         if credentials and identity and identity != "-":
             submission = notarize(made, player, credentials)
             # The ticket is stapled into the application: the archive that was
@@ -568,10 +887,15 @@ def make_archive(folder: Path, target: Path) -> Path:
 
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    source = ap.add_mutually_exclusive_group(required=True)
+    source = ap.add_mutually_exclusive_group(required=False)
     source.add_argument("--orders-bin", type=Path, help="the civvis_orders binary to ship")
     source.add_argument("--build-orders", action="store_true",
                         help="cargo build --release --locked --bin civvis_orders first")
+    source.add_argument("--verify-signature", type=Path, metavar="BUNDLE",
+                        help="verify signature completeness on a built CIVVIS.app (macOS) or "
+                             "civvis-hotseat/ folder (Windows) and exit")
+    source.add_argument("--signing-preflight", action="store_true",
+                        help="report local signing/notarization tool and credential readiness")
     ap.add_argument("--work", type=Path, default=DEFAULT_WORK,
                     help="build directory (default %(default)s)")
     ap.add_argument("--archive", action="store_true", help="also zip it")
@@ -587,7 +911,64 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--sign-command", default=os.environ.get("CIVVIS_SIGN_COMMAND") or None,
                     help="Windows: the publisher's signing command, run for each program with "
                          "{file} as its path; default $CIVVIS_SIGN_COMMAND")
+    ap.add_argument("--require-developer-id", action="store_true",
+                    help="with --verify-signature (macOS): require Developer ID Application "
+                         "certificate and secure timestamp on every Mach-O binary")
+    ap.add_argument("--require-hardened", action="store_true",
+                    help="with --verify-signature (macOS): require hardened runtime flag on "
+                         "the outer bundle and every Mach-O binary")
+    ap.add_argument("--check-notarization", action="store_true",
+                    help="with --verify-signature (macOS): also run xcrun stapler validate and "
+                         "spctl --assess")
+    ap.add_argument("--json", action="store_true",
+                    help="with --verify-signature or --signing-preflight: print JSON report")
     args = ap.parse_args(argv)
+    if args.signing_preflight:
+        report = signing_preflight()
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            print(f"signing preflight ({report['platform']}):")
+            for key in ("ready_for_adhoc_hardened", "ready_for_developer_id",
+                        "ready_for_notarization", "ready_for_windows_signing"):
+                if key in report:
+                    print(f"  {key:<28} {'yes' if report[key] else 'no'}")
+            if report.get("developer_id_identities"):
+                print(f"  identities                   {', '.join(report['developer_id_identities'])}")
+            for item in report.get("missing") or ():
+                print(f"  missing                      {item}")
+        return 0
+    if args.verify_signature is not None:
+        target = args.verify_signature.expanduser().resolve()
+        if target.suffix == ".app" or sys.platform == "darwin":
+            report = verify_macos_signature(
+                target,
+                require_developer_id=args.require_developer_id,
+                require_hardened=args.require_hardened,
+                check_notarization=args.check_notarization,
+            )
+        else:
+            report = verify_windows_signatures(target)
+        if args.json:
+            print(json.dumps(report, indent=2, sort_keys=True))
+        else:
+            status = "PASS" if report["ok"] else "FAIL"
+            print(f"signature verify [{status}]: {report['bundle']}")
+            if "macho_count" in report:
+                print(f"  macho: {report['macho_signed']}/{report['macho_count']} signed, "
+                      f"{report['macho_hardened']}/{report['macho_count']} hardened runtime, "
+                      f"authority={report.get('authority') or report.get('signature') or 'none'}")
+                if report.get("stapled") is not None:
+                    print(f"  notarization: stapled={report['stapled']}, "
+                          f"gatekeeper={report['gatekeeper_accepted']}")
+            for prog in report.get("programs") or ():
+                print(f"  {prog['path']}: {prog['status']}"
+                      + (f" ({prog['subject']})" if prog.get("subject") else ""))
+            for err in report.get("errors") or ():
+                print(f"  error: {err}", file=sys.stderr)
+        return 0 if report["ok"] else 1
+    if not args.build_orders and args.orders_bin is None:
+        ap.error("one of the arguments --orders-bin --build-orders --verify-signature --signing-preflight is required")
     orders = build_orders() if args.build_orders else args.orders_bin.expanduser()
     build(orders.resolve(), args.work.resolve(), args.archive, identity=args.sign_identity,
           entitlements=tuple(ENTITLEMENTS) + tuple(args.entitlement),

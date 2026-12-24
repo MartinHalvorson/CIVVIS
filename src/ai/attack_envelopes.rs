@@ -2278,7 +2278,6 @@ impl BasicAi {
         out.clear();
         if g.map.sphere().is_some()
             || g.map.topology != crate::world::Topology::Cylinder
-            || g.map.turns_over()
             || !g.host_unit_facts.is_empty()
         {
             return None;
@@ -2338,7 +2337,6 @@ impl BasicAi {
     ) -> Option<bool> {
         if g.map.sphere().is_some()
             || g.map.topology != crate::world::Topology::Cylinder
-            || g.map.turns_over()
             || !g.host_unit_facts.is_empty()
         {
             return None;
@@ -2611,9 +2609,8 @@ impl BasicAi {
             return self.enemy_attack_envelopes(g, pid);
         }
         let flat_cylinder_width = (g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder
-            && !g.map.turns_over())
-        .then_some(g.map.width);
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
         let Some(width) = flat_cylinder_width else {
             return self.enemy_attack_envelopes(g, pid);
         };
@@ -2950,9 +2947,8 @@ impl BasicAi {
             return self.enemy_attack_envelopes(g, pid);
         }
         let flat_cylinder_width = (g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder
-            && !g.map.turns_over())
-        .then_some(g.map.width);
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
         let Some(width) = flat_cylinder_width else {
             return self.enemy_attack_envelopes(g, pid);
         };
@@ -3159,9 +3155,8 @@ impl BasicAi {
             return vec![None; hostile_ids.len()];
         }
         let flat_cylinder_width = (g.map.sphere().is_none()
-            && g.map.topology == crate::world::Topology::Cylinder
-            && !g.map.turns_over())
-        .then_some(g.map.width);
+            && g.map.topology == crate::world::Topology::Cylinder)
+            .then_some(g.map.width);
         let touched_pair = delta.as_deref().and_then(|d| match d {
             [t0] => Some((*t0, *t0, true)),
             [t0, t1] => Some((*t0, *t1, false)),

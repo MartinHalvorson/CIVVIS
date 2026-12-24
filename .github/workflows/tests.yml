@@ -468,6 +468,8 @@ jobs:
       # canonical hashes and its deliberate negative mutation to stay stable.
       - name: Differential fidelity golden ratchet
         run: python3 tools/check_differential_golden.py
+      - name: Differential trace comparator on the multi-turn golden corpus
+        run: python3 tools/civ6_differential.py --oracle tests/fixtures/differential/multi_turn_golden.jsonl --candidate tests/fixtures/differential/multi_turn_candidate.jsonl --require-contiguous
       # `civvis_inert.py` has documented `--max 0` as its "CI ratchet" since it
       # was written, and no workflow ever called it. It needs nothing but the
       # repository, so there was no obstacle — it simply was not wired in, and a
@@ -600,6 +602,13 @@ jobs:
       - name: Run the binaries' own tests and the integration tests
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
         run: cargo nextest run --cargo-profile ci --locked --features developer-tools --bin civvis --bin civvis_orders --test '*' --no-fail-fast
+      # Every extracted workspace member crate (unit tests, integration tests,
+      # and doc-tests) runs here so no test moved out of the root `civvis`
+      # library can silently drop out of the gate. Discovered via `--workspace
+      # --exclude civvis`, so future extracted crates join automatically.
+      - name: Run workspace member crates' tests
+        if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
+        run: cargo test --workspace --exclude civvis --profile ci --locked --no-fail-fast
       - name: Validate Rust documentation examples
         if: github.event_name != 'pull_request' || steps.scope.outputs.rust_gate == 'true'
         run: cargo test --doc --profile ci --locked --no-fail-fast --features developer-tools
@@ -663,9 +672,9 @@ jobs:
         run: |
           set -o pipefail
           compiled=0
-          cargo check --profile ci --locked --all-targets --message-format short \
+          cargo check --workspace --profile ci --locked --all-targets --message-format short \
             2>&1 | tee "$RUNNER_TEMP/check.txt" || compiled=$?
-          if grep -E '^src/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"; then
+          if grep -E '^(src|crates)/[^:]*:[0-9]+:[0-9]+: warning:' "$RUNNER_TEMP/check.txt"; then
             echo
             echo "The compiler reported the warnings above and nothing was failing on"
             echo "them. Fix them, or if one is genuinely wanted, say so with a scoped"
@@ -678,7 +687,7 @@ jobs:
             echo "(cargo check: exit $compiled). The errors are above."
             exit "$compiled"
           fi
-          echo "no rustc warnings in src/"
+          echo "no rustc warnings in src/ or crates/"
 
   # The published build at civvis.ai/beta compiles this same crate for the
   # browser (`src/wasm.rs`, gated to wasm32). `cargo test` never builds that

@@ -82,6 +82,7 @@ window.releaseRuntime = () => {
 // what it says of its own download when it first answers: all of it arrived
 // by its address, or (`?patched`) it was made from the engine held.
 window.engineFromTold = [];
+window.engineHeldTold = [];
 window.engineSays = new URL(location.href).searchParams.has("patched")
   ? { attempt: 0, done: true, patched: true } : { attempt: 0, done: true, held: true };
 // What an engine still arriving says of its download: the test reports how
@@ -93,6 +94,7 @@ window.Worker = class {
   constructor() { this.onmessage = null; this.onerror = null; window.workers.push(this); }
   postMessage(message) {
     if (message.engineFrom) { engineFromTold.push(message.engineFrom); return; }
+    if (message.engineHeld) { engineHeldTold.push(message.engineHeld); return; }
     askedInOrder.push(`engine ${message.path}`);
     workerCalls.push(message.path);
     workerBodies.push([message.path, message.body]);
@@ -1063,8 +1065,11 @@ def check_a_browser_holding_an_older_engine_patches_it(dev, port: int) -> None:
             "(document.querySelector('link[rel=prefetch][as=fetch]') || {}).href || null")
         time.sleep(0.1)
     assert ahead and ahead.endswith("/civvis.wasm"), ahead
+    assert dev.evaluate("window.engineHeldTold") == []
     dev.evaluate("document.querySelector('link[rel=prefetch][as=fetch]').onload(), true")
     assert dev.evaluate("localStorage.getItem('civvis-engine-seen')") == ahead
+    # The engine's thread hears it then, to keep the code it compiled beside it.
+    assert dev.evaluate("window.engineHeldTold") == [ahead], dev.evaluate("window.engineHeldTold")
 
     # Nothing is said of an engine this build has no difference from, of one
     # held somewhere else, or when nothing is held at all.

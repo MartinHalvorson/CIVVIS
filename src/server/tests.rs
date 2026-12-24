@@ -2666,7 +2666,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
-        "      // world: islands on a sheet whose east side is its west side upside down\n",
+        "      // world: islands on both sides of a band with a half twist in it\n",
         "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
         "      // continents / islands type map where players sail around\").\n",
         "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
@@ -4772,10 +4772,10 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
-/// as one: the flat map a little wider and shorter, with an odd number of
-/// rows. The shape is
-/// one any other world type can be asked for on, and a flat world asked for
-/// next is the size's own rectangle again.
+/// as one: both its sides end to end, wider and shorter than the flat map,
+/// with an odd number of rows. The shape is one any other world type can be
+/// asked for on, and a flat world asked for next is the size's own rectangle
+/// again.
 #[test]
 fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     let size = MapSize::for_players(4);

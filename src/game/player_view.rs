@@ -1319,6 +1319,8 @@ impl Game {
         }
         self.quote_trade_routes(pid, &mut view);
         view.concert_halls = self.revealed_concert_halls(pid, &view);
+        view.deal_quotes = self.quoted_deals(pid);
+        view.treaty_terms = self.shown_treaty_terms(pid);
         view
     }
 
@@ -1363,6 +1365,9 @@ impl Game {
             planning_role: self.planning_role,
             observed_by: Some(pid),
             concert_halls: BTreeMap::new(),
+            client_luxuries: None,
+            deal_quotes: None,
+            treaty_terms: None,
             visibility_batch: self.visibility_batch.clone(),
             visibility_suppressed: self.visibility_suppressed,
             rng: Rng::new(seed),
@@ -1381,6 +1386,7 @@ impl Game {
             ai_space_tech_floor: self.ai_space_tech_floor,
             ai_leaves_the_statue: self.ai_leaves_the_statue,
             ai_statue_opens: self.ai_statue_opens,
+            ai_contests_diplomacy: self.ai_contests_diplomacy,
             base_ruleset: self.base_ruleset,
             start_era: self.start_era,
             future_era: self.future_era,
@@ -2620,6 +2626,9 @@ impl Game {
         let met_others: Vec<usize> = (0..view.players.len())
             .filter(|&other| other != pid && self.has_met(pid, other))
             .collect();
+        // Before the calibration below: a correction taken without these
+        // Luxuries would already hold the Amenity band they buy.
+        view.client_luxuries = self.client_luxuries_for(pid, &view);
         // Populate `view`'s kept city yields, citizen plans, and luxury splits
         // during this mandatory calibration sweep so `ViewYieldKeeping::begin`
         // can reuse them instead of re-deriving every city on pass one.
@@ -8138,7 +8147,11 @@ fn public_city(c: &RememberedCity) -> City {
 }
 
 mod city_religion;
+mod client_luxuries;
 mod concert_halls;
+mod deal_quotes;
+mod treaty_terms;
+pub(in crate::game) use treaty_terms::TreatyTerms;
 mod route_quotes;
 
 #[cfg(test)]

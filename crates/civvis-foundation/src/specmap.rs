@@ -50,7 +50,7 @@ pub struct SpecMap<T> {
 /// typical name — cheaper than the tree descent it replaces. The name
 /// registry hashes with it too (`name::NameHasher`).
 #[inline]
-pub(crate) fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
+pub fn hash_bytes(state: u64, bytes: &[u8]) -> u64 {
     const SEED: u64 = 0x9E37_79B9_7F4A_7C15;
     let mut hash = state ^ SEED ^ (bytes.len() as u64);
     let (words, rest) = bytes.as_chunks::<8>();
@@ -89,7 +89,7 @@ fn slot_value(hash: u64, index: usize) -> u64 {
 /// more than the rest of the hash. Two overlapping reads cover every byte, so
 /// two runs of the same length give the same word only when they are equal.
 #[inline]
-pub(crate) fn short_word(bytes: &[u8]) -> u64 {
+pub fn short_word(bytes: &[u8]) -> u64 {
     let n = bytes.len();
     debug_assert!((1..8).contains(&n), "{n} bytes is not a short word");
     if n >= 4 {
@@ -106,7 +106,7 @@ pub(crate) fn short_word(bytes: &[u8]) -> u64 {
 /// library's `memcmp`, and every string-keyed lookup pays one to confirm its
 /// hit; for keys this short the call costs more than the comparison.
 #[inline]
-pub(crate) fn same_bytes(a: &[u8], b: &[u8]) -> bool {
+pub fn same_bytes(a: &[u8], b: &[u8]) -> bool {
     let n = a.len();
     if n != b.len() {
         return false;
@@ -247,7 +247,7 @@ impl<T> SpecMap<T> {
     /// Position of an interned key: one array read, no hashing and no string
     /// comparison.
     #[inline]
-    pub(crate) fn position_of(&self, key: Name) -> Option<usize> {
+    pub fn position_of(&self, key: Name) -> Option<usize> {
         match self.by_slot.get(key.slot()) {
             Some(&index) if index != EMPTY_INDEX => Some(index as usize),
             _ => None,
@@ -255,12 +255,12 @@ impl<T> SpecMap<T> {
     }
 
     #[inline]
-    pub(crate) fn position_str(&self, key: &str) -> Option<usize> {
+    pub fn position_str(&self, key: &str) -> Option<usize> {
         self.position(key)
     }
 
     #[inline]
-    pub(crate) fn value_at(&self, index: usize) -> Option<&T> {
+    pub fn value_at(&self, index: usize) -> Option<&T> {
         self.values.get(index)
     }
 
@@ -317,7 +317,7 @@ impl<T> SpecMap<T> {
 
     /// Return the dense slot index alongside the existing interned key without interning again.
     #[inline]
-    pub(crate) fn get_index_key(&self, key: impl SpecKey) -> Option<(usize, Name)> {
+    pub fn get_index_key(&self, key: impl SpecKey) -> Option<(usize, Name)> {
         key.position_in(self).map(|index| (index, self.keys[index]))
     }
 

@@ -15,6 +15,7 @@ from the start rather than silently reporting nothing for the rest of a run.
 
 from __future__ import annotations
 
+import codecs
 from collections import Counter
 from datetime import datetime, timezone
 import json
@@ -135,6 +136,7 @@ class LogTail:
         self.needle = needle
         self.offset = 0
         self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         # The unterminated tail already relayed whole, so the newline that
         # completes it later does not relay it twice. See `poll`.
         self.delivered: str | None = None
@@ -151,6 +153,7 @@ class LogTail:
         except OSError:
             self.offset = 0
         self.partial = ""
+        self._decoder.reset()
         self.delivered = None
 
     @staticmethod
@@ -181,18 +184,21 @@ class LogTail:
             # offset, which would skip the whole of the new run.
             self.offset = 0
             self.partial = ""
+            self._decoder.reset()
             self.delivered = None
         if size == self.offset:
             return []
-        with self.path.open("r", errors="replace") as handle:
+        with self.path.open("rb") as handle:
             handle.seek(self.offset)
-            chunk = handle.read()
-            self.offset = handle.tell()
+            raw = handle.read()
+            self.offset += len(raw)
+        chunk = self._decoder.decode(raw, final=False)
         text = self.partial + chunk
         lines = text.split("\n")
         self.partial = lines.pop()  # keep any half-written trailing line
         events = []
-        for line in lines:
+        for raw_line in lines:
+            line = raw_line.rstrip("\r")
             if self.delivered is not None:
                 held, self.delivered = self.delivered, None
                 if line == held:
@@ -214,13 +220,14 @@ class LogTail:
         # record after it 73% of the time), so it never reaches this file as a
         # partial. What releases a board is the agent logging a record right
         # behind it: see `CivvisExportClock.report` in CivvisControlAgent.lua.
-        if self.partial and self.partial != self.delivered \
-                and self.partial.rstrip().endswith("}"):
-            event = self._read(self.partial)
+        partial_clean = self.partial.rstrip("\r")
+        if partial_clean and partial_clean != self.delivered \
+                and partial_clean.rstrip().endswith("}"):
+            event = self._read(partial_clean)
             if event is not None:
                 if self._ours(event):
                     events.append(event)
-                self.delivered = self.partial
+                self.delivered = partial_clean
         return events
 
     def _read(self, line: str) -> dict | None:
@@ -277,7 +284,7 @@ class EventLogBridge:
 
         A line is counted as the game wrote it (`_identity`): a restarted bridge
         meets its predecessor's stamped copies and must not copy them again."""
-        for line in self.events_path.read_text(errors="replace").splitlines():
+        for line in self.events_path.read_text(encoding="utf-8", errors="replace").splitlines():
             try:
                 event = json.loads(line)
             except json.JSONDecodeError:
@@ -307,7 +314,7 @@ class EventLogBridge:
             lines.append(_encoded_event({**event, RELAY_STAMP: stamp}))
         if not lines:
             return 0
-        with self.events_path.open("a", buffering=1) as output:
+        with self.events_path.open("a", encoding="utf-8", newline="\n", buffering=1) as output:
             output.write("\n".join(lines) + "\n")
         return len(lines)
 
@@ -349,6 +356,7 @@ class HotseatLogDemux:
         self.idle_read_s: float | None = None
         self.offset = 0
         self.partial = ""
+        self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         self.delivered: str | None = None
         self.targets: dict[str, Path] = {}
         self._handles: dict[str, object] = {}
@@ -366,7 +374,7 @@ class HotseatLogDemux:
         counter: Counter[str] = Counter()
         unmatched = 0
         try:
-            for line in events_path.read_text(errors="replace").splitlines():
+            for line in events_path.read_text(encoding="utf-8", errors="replace").splitlines():
                 try:
                     event = json.loads(line)
                 except json.JSONDecodeError:
@@ -390,7 +398,7 @@ class HotseatLogDemux:
     def _writer(self, tag: str):
         handle = self._handles.get(tag)
         if handle is None or getattr(handle, "closed", False):
-            handle = self.targets[tag].open("a", encoding="utf-8", buffering=1)
+            handle = self.targets[tag].open("a", encoding="utf-8", newline="\n", buffering=1)
             self._handles[tag] = handle
         return handle
 
@@ -425,6 +433,7 @@ class HotseatLogDemux:
         if moved is None:
             return
         self.path, self.offset, self.partial, self.delivered = moved, 0, "", None
+        self._decoder.reset()
         if self.on_move is not None:
             self.on_move(before, moved)
 
@@ -441,36 +450,40 @@ class HotseatLogDemux:
         if size < self.offset:
             self.offset = 0
             self.partial = ""
+            self._decoder.reset()
             self.delivered = None
         if size == self.offset:
             return 0
         try:
-            with self.path.open("r", encoding="utf-8", errors="replace") as handle:
+            with self.path.open("rb") as handle:
                 handle.seek(self.offset)
-                chunk = handle.read()
-                self.offset = handle.tell()
+                raw = handle.read()
+                self.offset += len(raw)
         except OSError:
             return 0
+        chunk = self._decoder.decode(raw, final=False)
         text = self.partial + chunk
         lines = text.split("\n")
         self.partial = lines.pop()
         candidates: list[str] = []
-        for line in lines:
+        for raw_line in lines:
+            line = raw_line.rstrip("\r")
             if self.delivered is not None:
                 held, self.delivered = self.delivered, None
                 if line == held:
                     continue
             candidates.append(line)
-        if self.partial and self.partial != self.delivered \
-                and self.partial.rstrip().endswith("}"):
+        partial_clean = self.partial.rstrip("\r")
+        if partial_clean and partial_clean != self.delivered \
+                and partial_clean.rstrip().endswith("}"):
             # Verify the partial tail is complete JSON before relaying it early.
-            idx = self.partial.find(PREFIX)
+            idx = partial_clean.find(PREFIX)
             if idx >= 0:
-                tail_raw = self.partial[idx + len(PREFIX):].strip()
+                tail_raw = partial_clean[idx + len(PREFIX):].strip()
                 try:
                     if isinstance(json.loads(tail_raw), dict):
-                        candidates.append(self.partial)
-                        self.delivered = self.partial
+                        candidates.append(partial_clean)
+                        self.delivered = partial_clean
                 except json.JSONDecodeError:
                     pass
         if not candidates:

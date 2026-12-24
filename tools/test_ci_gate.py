@@ -1355,13 +1355,14 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
             r"(?m)^\s+run: (?:python3 tools/harness_share\.py \d+/\d+ -- )?(cargo (?:nextest run|test)\b.*)$",
             workflow)
         # The unit tests in their two shares, each share again a process to
-        # a test on `main`, the other targets, the doc-tests and the tools.
-        self.assertEqual(len(commands), 7, commands)
+        # a test on `main`, the other targets, workspace member crates, the
+        # doc-tests and the tools.
+        self.assertEqual(len(commands), 8, commands)
         for command in commands:
             with self.subTest(command=command):
                 self.assertIn(" --no-fail-fast", command)
         # And none is hidden in a script block where the pattern cannot see it.
-        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 7)
+        self.assertEqual(len(re.findall(r"\bcargo (?:nextest run|test) ", re.sub(r"(?m)^\s*#.*$", "", workflow))), 8)
 
     def steps_of(self, job: str) -> dict:
         """Each named step of a job: its `if` (or None) and its `run`."""
@@ -1458,10 +1459,13 @@ class TheWorkflowKeepsTheBargain(unittest.TestCase):
         self.assertIn("cargo nextest run --cargo-profile ci --locked --features developer-tools"
                       " --bin civvis --bin civvis_orders --test '*' --no-fail-fast\n",
                       jobs["rust-target-tests"] + "\n")
+        self.assertIn("cargo test --workspace --exclude civvis --profile ci --locked --no-fail-fast\n",
+                      jobs["rust-target-tests"] + "\n")
         self.assertIn("cargo test --doc --profile ci --locked",
                       jobs["rust-target-tests"])
         manifest = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
-        for table in ("[[example]]", "[[bench]]", "[workspace]"):
+        self.assertIn("[workspace]", manifest)
+        for table in ("[[example]]", "[[bench]]"):
             with self.subTest(table=table):
                 self.assertNotIn(
                     table, manifest,
@@ -1610,7 +1614,7 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
 
     def test_the_build_without_the_feature_is_every_target_and_no_feature(self):
         job = workflow_jobs()["rust-warnings"]
-        self.assertIn("cargo check --profile ci --locked --all-targets", job)
+        self.assertIn("cargo check --workspace --profile ci --locked --all-targets", job)
         self.assertNotIn("--features", job)
         self.assertNotIn("|| true", job)
 
@@ -1641,11 +1645,16 @@ class OneBuildForTheSmallerTests(unittest.TestCase):
         warned = self.run_the_check("src/game.rs:7:9: warning: unused variable: `x`", 0)
         self.assertEqual(warned.returncode, 1, warned.stdout + warned.stderr)
         self.assertIn("src/game.rs:7:9: warning", warned.stdout)
+        ws_warned = self.run_the_check(
+            "crates/civvis-foundation/src/hex.rs:7:9: warning: unused variable: `x`", 0
+        )
+        self.assertEqual(ws_warned.returncode, 1, ws_warned.stdout + ws_warned.stderr)
+        self.assertIn("crates/civvis-foundation/src/hex.rs:7:9: warning", ws_warned.stdout)
         # A dependency's warning is not this repository's build to break.
         clean = self.run_the_check("/home/runner/.cargo/registry/x/lib.rs:1:1: warning: unused\n"
                                    "    Finished `ci` profile", 0)
         self.assertEqual(clean.returncode, 0, clean.stdout + clean.stderr)
-        self.assertIn("no rustc warnings in src/", clean.stdout)
+        self.assertIn("no rustc warnings in src/ or crates/", clean.stdout)
         # A warning and an error together are both shown; the warning's is the exit.
         both = self.run_the_check("src/game.rs:7:9: warning: unused variable: `x`\n"
                                   "src/game.rs:9:1: error: expected item", 101)
