@@ -1329,6 +1329,27 @@
 
       <section class="rnd-group rnd-civs" id="rnd-civs" data-slot="civ-data" aria-labelledby="rnd-civs-from" hidden>
         <p class="rnd-from" id="rnd-civs-from">From <a href="../civ-analytics/">Civ Analytics</a></p>
+        <!-- Whether the agent improves. An agent added it on 2026-12-24: a
+             week's own win rate moves with what the week was dealt, and
+             nothing said whether CIVVIS gets better at Civilization VI. A
+             panel for each set of victories allowed, on one scale and one
+             axis, every week scored on the same Deity games
+             (`beta/getting_stronger.py`), so it stands above the filters. -->
+        <section class="res-section" id="civ-stronger" aria-labelledby="civ-stronger-title" hidden>
+          <h3 class="rank-title" id="civ-stronger-title">Is CIVVIS getting stronger?</h3>
+          <p class="rank-sub"><b class="civ-gap-says" id="civ-stronger-says"></b> Every week is scored on the same games. Thin bar: 95% range.</p>
+          <div class="civ-gap-grid" id="civ-stronger-grid"></div>
+          <details class="fine">
+            <summary>How it is counted</summary>
+            <p class="rank-note">
+              <b>The games.</b> Six players on Continents at Online speed, 250 turns, at Lv 4 to Lv 8, against Civilization VI&#8217;s own AI or an AI mod on <a href="../elo-rankings/">ELO Rankings</a>. A week of under 30 is read with the one before it.
+            </p>
+            <p class="rank-note">
+              <b>The same games.</b> Each week was dealt its own levels, mods and victories to aim for, so its plain win rate cannot be set beside another week&#8217;s. A model works out from every game what each of those is worth; what is left is the week&#8217;s strength. The figure is the share that strength would win of one fixed list, Deity games against Civilization VI&#8217;s own AI. It takes a gain to be worth the same at every level.
+            </p>
+            <div class="civ-gap-wide" id="civ-stronger-figures"></div>
+          </details>
+        </section>
         <!-- Whether self-play can be believed about the game. An agent added
              it on 2026-12-23: Civ Analytics stands self-play's ranking of the
              civs beside the one against Lv 8 Deity AI, and nothing said how
@@ -3289,7 +3310,7 @@
     const VERDICTS = { clear: ".", luck: ": the change could be luck.", bare: ": no range to judge the change by.",
       mix: ": games with the same victories allowed and the same one aimed for show no clear change.",
       few: ": their games allowed or aimed for other victories, which may be the whole change." };
-    const weeksOf = (p) => (p.from === p.to ? "eek of " : "eeks of ") + p.weeks;
+    const weeksOf = (p) => (p.from === p.to && !p.from.several ? "eek of " : "eeks of ") + p.weeks;
     // ⭐ The answer over a group of small charts, in the place of the
     // question the markup asks there, which stands while the games picked
     // are too few to answer it. (To 2026-12-23 nine groups asked and left
@@ -3338,7 +3359,8 @@
     };
     const panel = (name, every, series, top, ticks, say, unit = "", floor = 0, ranged = false) => {
       const lines = series.map(([label, ink, key]) => [label, ink, points(every, key, ranged), key]);
-      const weeks = [...new Map(lines.flatMap(([, , line]) => line.map((p) => [p.monday, p]))).values()].sort((a, b) => a.monday - b.monday);
+      // Panels to be read against each other share the weeks of all (`axis`).
+      const weeks = [...new Map([...(every.axis || []), ...lines.flatMap(([, , line]) => line)].map((p) => [p.monday, p])).values()].sort((a, b) => a.monday - b.monday);
       const fig = el("figure", "civ-gap-panel");
       fig.append(el("p", "civ-gap-name", name));
       // Two series carry a key; one is named in words, without a swatch.
@@ -3421,7 +3443,7 @@
           }
           root.append(svg("circle", { class: "dot" + (n < FEW ? " is-few" : ""), cx: x(w), cy: y(value), r: 3.5, fill: ink }));
           const hit = svg("circle", { class: "hit", cx: x(w), cy: y(value), r: 9 });
-          tipped(hit, say(value) + (clipped ? " (clipped)" : ""), "W" + weeksOf(w) + ". " + name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading" + (ranged ? ", " + ranging(value, n) : range && n > 1 ? ", 95% range " + say(range[0]) + " to " + say(range[1]) : "") + ".");
+          tipped(hit, say(value) + (clipped ? " (clipped)" : ""), "W" + weeksOf(w) + ". " + (w.at.told || name + ": " + label + ", over " + plural(n, "game", "games") + " with the reading" + (ranged ? ", " + ranging(value, n) : range && n > 1 ? ", 95% range " + say(range[0]) + " to " + say(range[1]) : "") + "."));
           root.append(hit);
         }
       }
@@ -3727,6 +3749,53 @@
       document.getElementById("civ-beat-over").textContent = "Over " + plural(beat.games, "Deity game", "Deity games") + " that ended in a victory, ours or a rival\u2019s, against Civilization VI\u2019s own AI and AI mods. A leader is told from "
         + beat.fewest + " games.";
       document.getElementById("civ-beat").hidden = false;
+    }
+
+    // ---- Whether CIVVIS is getting stronger: for each set of victories
+    // allowed its weeks, `[from, to, percent, low, high, games, won]`, the
+    // percent being the share of one same list of Deity games that week's
+    // CIVVIS would win; `won` its wins with every victory allowed, and those
+    // of them that were Diplomatic.
+    const stronger = data.stronger;
+    if (stronger && !Object.keys(stronger.sets).length) {
+      document.getElementById("civ-stronger-says").textContent = plural(stronger.games, "game", "games") + " since November 2, 2026: too few to compare one week with another.";
+      document.getElementById("civ-stronger").hidden = false;
+    } else if (stronger) {
+      const ALLOWED = [["on", "Every victory allowed", "every victory allowed"], ["off", "Diplomatic victory off", "the Diplomatic victory off"],
+        ["religion_off", "Diplomatic and Religious off", "the Diplomatic and Religious off"]];
+      const pct = (v) => Math.round(v) + "%";
+      const sets = ALLOWED.filter(([key]) => stronger.sets[key]).map(([key, name, said]) => {
+        const weeks = stronger.sets[key].map(([from, to, share, low, high, games, won]) => ({
+          monday: isoDay(from), several: from !== to, games, won, share: [share, games, low, high],
+          label: day(from) + (from === to ? "" : "–" + (from.slice(0, 7) === to.slice(0, 7) ? Number(to.slice(8)) : day(to))),
+          told: name + ": 95% range " + Math.round(low) + "–" + pct(high) + ". It won " + fmt(won) + " of " + plural(games, "game", "games") + ", at every level and against every mod.",
+        }));
+        // Every week is scored on the same games already.
+        weeks.alike = () => [weeks];
+        return { key, name, said, weeks, run: ran(weeks, "share") };
+      });
+      const axis = sets.flatMap((s) => s.weeks), top = shareTop(axis.map((w) => w.share));
+      // What moved is said from its first week to its last; what did not, as
+      // it stands. The first of them all names what the percent is of.
+      let of = " of Lv " + stronger.level + " Deity games";
+      const some = (group, how) => (group.length ? group.map(({ said, run, weeks: [first] }, i) => {
+        const line = (i ? "; with " : "With ") + said + ", " + (i ? "" : how) + (run.clear ? "from " + pct(run.from) + " to " + pct(run.to) + of + " since " + first.label : pct(run.to) + of);
+        of = "";
+        return line;
+      }).join("") + "." : "");
+      const moved = (up) => sets.filter(({ run }) => run.clear && run.to > run.from === up), up = moved(true);
+      const [wins, diplomatic] = stronger.won;
+      document.getElementById("civ-stronger-says").textContent = [
+        some(up, "yes: "),
+        up.some((s) => s.key === "on") && wins >= 3 * FEW && pct(100 * diplomatic / wins) + " of its " + fmt(wins) + " wins there were Diplomatic.",
+        some(sets.filter(({ run }) => !run.clear), "no clear change: "),
+        some(moved(false), "weaker: "),
+      ].filter(Boolean).join(" ");
+      document.getElementById("civ-stronger-grid").replaceChildren(...sets.map(({ name, weeks }) =>
+        panel(name, Object.assign(weeks, { axis }), [["Would win", CIVVIS_INK, "share"]], top, [0, top / 2, top], pct, "%")));
+      document.getElementById("civ-stronger-figures").replaceChildren(table(["Week of", "Victories allowed", "Games", "Won", "Of the same games", "95% range"],
+        sets.flatMap(({ name, weeks }) => [...weeks].reverse().map((w) => [w.label, name, fmt(w.games), fmt(w.won), pct(w.share[0]), Math.round(w.share[2]) + "–" + pct(w.share[3])]))));
+      document.getElementById("civ-stronger").hidden = false;
     }
 
     // ---- How long a game stays open: `open` the percent no rival has won

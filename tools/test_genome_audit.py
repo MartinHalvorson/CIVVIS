@@ -251,6 +251,25 @@ class LiveRepositoryAuditTests(unittest.TestCase):
     def test_repository_passes_check_collisions(self) -> None:
         self.assertEqual(genome_audit.collision_failures(self.report), [])
 
+    def test_what_the_operator_asked_for_is_armed(self) -> None:
+        """2026-12-24: a prune by ranking took `no-city-limit` and, for the
+        second time, `monument-first` off the live list without asking."""
+        known = {row.tag for row in genome_audit.genes.genes_from_text((REPO / genome_audit.GENES_RS).read_text(encoding="utf-8"))}
+        self.assertEqual(sorted(set(genome_audit.OPERATOR_REQUESTS) - known), [], "a request names a rule that is gone: take its row out")
+        self.assertEqual(
+            self.report["operator_requests_unarmed"],
+            sorted(genome_audit.OPERATOR_REQUESTS_OFF),
+            "the operator asked for these: ask before taking one off, then write the answer in OPERATOR_REQUESTS_OFF",
+        )
+
+    def test_the_report_says_which_costly_rules_were_asked_for(self) -> None:
+        text = genome_audit.format_report(self.report, top=1000)
+        for item in self.report["negative_forced_off"]:
+            row = next(line for line in text.splitlines() if line.startswith(f"  {item['tag']} "))
+            self.assertEqual("ask before removing it" in row, item["tag"] in genome_audit.OPERATOR_REQUESTS, row)
+        for tag, why in genome_audit.OPERATOR_REQUESTS_OFF.items():
+            self.assertTrue(any(f"NOT ARMED: {tag}," in line and why in line for line in text.splitlines()), tag)
+
     def test_repository_counts_are_populated(self) -> None:
         reg = self.report["summary"]["registry"]
         self.assertGreater(reg["screenable"], 500)
