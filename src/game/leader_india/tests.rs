@@ -116,21 +116,19 @@ fn fighting_gandhi_wearies_twice_as_much() {
     let (india, rome, egypt) = (place(0), place(1), place(2));
     game.at_war.insert(pair(0, 1));
     game.at_war.insert(pair(1, 2));
-    assert_eq!(game.leader_target_weariness(1, india), 2.0);
-    // Rome's other war is as tiring as any, and so is India's own side.
-    assert_eq!(game.leader_target_weariness(1, egypt), 1.0);
-    assert_eq!(game.leader_target_weariness(0, rome), 1.0);
-
-    // Three for a unit lost abroad, twice that to India.
-    let lost = |killer: usize| {
+    let cost = |game: &Game, pid: usize, target: Pos| {
         let mut game = game.clone();
-        game.record_war_unit_loss(killer, 1, "warrior", 0, india);
-        game.players[1].war_weariness
+        let blow = game.blow_at(pid, target);
+        game.weary_of_blow(pid, blow);
+        game.players[pid].war_weariness
     };
-    assert_eq!(lost(2), 3.0);
-    assert_eq!(lost(0), 6.0);
+    let usual = cost(&game, 1, egypt);
+    assert!(usual > 0.0);
+    assert_eq!(cost(&game, 1, india), 2.0 * usual);
+    // India's own side is as tired as any.
+    assert_eq!(cost(&game, 0, rome), usual);
 
     std::sync::Arc::make_mut(&mut game.observed_leader_types)
         .insert(0, "LEADER_CHANDRAGUPTA".to_string());
-    assert_eq!(game.leader_target_weariness(1, india), 1.0);
+    assert_eq!(cost(&game, 1, india), usual);
 }
