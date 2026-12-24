@@ -1348,6 +1348,10 @@ that has not moved with `Game::unit_turn_moves_model`. On 24 Online games
 | Logistics in the land of a city-state we lead: 1 | `LOGISTICS_FRIENDLYTERRITORYMOVEMENTBONUS` | 1,157 of 1,323 |
 | Heavy Chariot, Tank and Modern Armor in a city on Hills: 1 | `HEAVYCHARIOT_FASTER_CLEAR_TERRAIN` | 691 of 691 |
 
+A Supply Convoy's 1 is for land units, embarked ones too
+(`SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`): 11 of 110 ships beside one had it. The
+row leaves out aircraft as well, but 9 of 9 beside one had it, so they keep it.
+
 The class `CLASS_ALL_COMBAT_UNITS` has no unit in `TypeTags`, and the game gives
 its abilities to every combat unit all the same: Menelik's Hills bonus is one.
 Norway's free boarding (`KNARR_IGNORE_EMBARK_DISEMBARK_COST`) is another, so it

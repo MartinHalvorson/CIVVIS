@@ -1758,7 +1758,9 @@ impl Game {
         let mut origin_index = || -> Option<usize> {
             *resolved_origin.get_or_insert_with(|| self.map.tiles.index_of(unit.pos))
         };
-        let adjacent_movement = if !tables.any_support_adj_movement {
+        // `SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS` names land units, embarked ones
+        // too. Live, 11 of 110 ships beside a Convoy had its 1.
+        let adjacent_movement = if !tables.any_support_adj_movement || (uflags & MOV_U_SEA) != 0 {
             0.0
         } else {
             let mask = self.units.support_owners_mask(&self.rules);

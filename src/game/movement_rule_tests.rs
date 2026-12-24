@@ -1211,3 +1211,20 @@ fn who_boards_and_lands_for_free() {
         );
     }
 }
+
+/// `SUPPLY_CONVOY_MOVEMENT_REQUIREMENTS`.
+#[test]
+fn a_supply_convoy_speeds_up_land_units_and_no_ship() {
+    let (mut game, center, ring) = plain_board(3_306);
+    game.map.tiles.get_mut(&ring[0]).unwrap().terrain = crate::name!("coast");
+    game.map.tiles.get_mut(&ring[2]).unwrap().terrain = crate::name!("coast");
+    let infantry = game.spawn_unit("infantry", 0, ring[1]);
+    let embarked = game.spawn_unit("infantry", 0, ring[0]);
+    let ship = game.spawn_unit("battleship", 0, ring[2]);
+    let before = [infantry, embarked, ship].map(|unit| game.unit_max_moves(unit));
+    game.spawn_unit("supply_convoy", 0, center);
+    let after = [infantry, embarked, ship].map(|unit| game.unit_max_moves(unit));
+    assert_eq!(after[0], before[0] + 1.0, "beside it on land");
+    assert_eq!(after[1], before[1] + 1.0, "beside it at sea, embarked");
+    assert_eq!(after[2], before[2], "a ship");
+}
