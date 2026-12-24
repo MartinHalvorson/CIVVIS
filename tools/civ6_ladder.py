@@ -1958,6 +1958,24 @@ THEOLOGICAL_COMBATANTS = frozenset({
 })
 
 
+def _attacker_on_our_land(event: dict, owner: dict, local_player: int | None) -> int | None:
+    """The player whose attack on us a `combat` event is, when it fell on our
+    own ground (see `invasion_reading`), or None. `owner` is who owns each
+    tile, by its `(x, y)`."""
+    attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
+    defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
+    if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
+           and side["kind"] in THEOLOGICAL_COMBATANTS
+           for side in (attacker, defender)):
+        return None
+    who = attacker.get("player")
+    if type(who) is not int or local_player is None or who == local_player:
+        return None
+    on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
+               for side in (attacker, defender)]
+    return who if defender.get("type") in ("city", "district") or any(on_ours) else None
+
+
 def invasion_reading(events) -> dict | None:
     """When another civilization first invaded us (operator 2026-11-24: "a
     chart of the win odds by the turn that a civ is first invaded by another
@@ -1999,18 +2017,8 @@ def invasion_reading(events) -> dict | None:
                 if isinstance(rival, dict) and type(rival.get("player")) is int:
                     majors.setdefault(rival["player"], rival.get("civ"))
         elif kind == "combat" and event.get("against_us") is True and type(turn) is int:
-            attacker = event.get("attacker") if isinstance(event.get("attacker"), dict) else {}
-            defender = event.get("defender") if isinstance(event.get("defender"), dict) else {}
-            if all(side.get("type") == "unit" and isinstance(side.get("kind"), str)
-                   and side["kind"] in THEOLOGICAL_COMBATANTS
-                   for side in (attacker, defender)):
-                continue
-            who = attacker.get("player")
-            if type(who) is not int or who == local_player or who in first or local_player is None:
-                continue
-            on_ours = [owner.get((side.get("x"), side.get("y"))) == local_player
-                       for side in (attacker, defender)]
-            if defender.get("type") in ("city", "district") or any(on_ours):
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None and who not in first:
                 first[who] = turn
     if local_player is None or opened is None:
         return None
@@ -2030,6 +2038,98 @@ def invasion_reading(events) -> dict | None:
 def first_invasion(events_path: Path) -> dict | None:
     """The run's first invasion, for its summary (see `invasion_reading`)."""
     return invasion_reading(events_of(events_path))
+
+
+#: `rival_turns`: the turns each rival we had met is read on, and how many
+#: turns on from each its attacks are looked for: one span ends where the next
+#: begins, so no attack is told twice.
+RIVAL_TURNS = (20, 40, 60, 80, 100)
+RIVAL_TURNS_SPAN = 20
+
+
+def rival_turns_reading(events) -> dict | None:
+    """What each rival was to us every twenty turns, and which attacked us
+    (see `rival_turns`). `None` without a `seat` event naming us or a board
+    that carries `rivals`."""
+    local_player = width = first = through = None
+    owner: dict = {}
+    boards: dict[int, dict] = {}
+    attacks: dict[tuple[int, int], int] = {}
+    declared: dict[tuple[int, int], int] = {}
+
+    def span(turn: int) -> int | None:
+        """The turn of `RIVAL_TURNS` whose span holds `turn`."""
+        return next((mark for mark in RIVAL_TURNS if mark < turn <= mark + RIVAL_TURNS_SPAN), None)
+
+    for event in events:
+        if not isinstance(event, dict):
+            continue
+        kind, turn = event.get("kind"), event.get("turn")
+        if kind == "seat" and type(event.get("local_player")) is int:
+            local_player = event["local_player"]
+        elif kind == "tiles":
+            for plot in event.get("plots") or []:
+                if isinstance(plot, dict) and type(plot.get("o")) is int:
+                    owner[(plot.get("x"), plot.get("y"))] = plot["o"]
+        elif kind == "tiles_done" and type(event.get("width")) is int:
+            width = event["width"]
+        elif type(turn) is not int:
+            continue
+        elif kind == "state" and "rivals" in event:
+            first = turn if first is None else first
+            through = turn if through is None else max(through, turn)
+            if turn in RIVAL_TURNS:
+                boards.setdefault(turn, event)
+        elif span(turn) is None:
+            continue
+        elif kind == "combat" and event.get("against_us") is True:
+            who = _attacker_on_our_land(event, owner, local_player)
+            if who is not None:
+                attacks.setdefault((span(turn), who), turn)
+        elif (kind == "order_verified" and event.get("order_kind") == "war"
+                and str(event.get("verb")).startswith("DECLARE") and type(event.get("subject")) is int):
+            declared.setdefault((span(turn), event["subject"]), turn)
+    if local_player is None or first is None:
+        return None
+    read = []
+    for mark, board in sorted(boards.items()):
+        ours = _readable_metric(board.get("military"))
+        cities = [city for city in board.get("cities") or [] if isinstance(city, dict)]
+        for rival in board.get("rivals") or []:
+            if not isinstance(rival, dict) or type(rival.get("player")) is not int:
+                continue
+            who = rival["player"]
+            state = str(rival.get("diplomatic_state") or "").removeprefix("DIPLO_STATE_").lower()
+            # A map goes round the world: a neighbour across its seam is near.
+            theirs = [{**city, "x": city["x"] + across}
+                      for city in rival.get("cities") or [] if isinstance(city, dict) and type(city.get("x")) is int
+                      for across in ((0, -width, width) if width else (0,))]
+            read.append([mark, who, "war" if rival.get("at_war") is True else state or None, ours,
+                         _readable_metric(rival.get("military")),
+                         min((tiles for tiles in (_nearest(city, theirs) for city in cities) if tiles is not None), default=None),
+                         attacks.get((mark, who), 0), declared.get((mark, who), 0)])
+    return {"from": first, "through": through, "rivals": read}
+
+
+def rival_turns(events_path: Path) -> dict | None:
+    """What each rival we had met was to us at each of `RIVAL_TURNS`, and
+    whether it attacked us in the twenty turns after: `rivals`, a row each of
+    the turn, the player, how it stood with us (its `diplomatic_state`, or
+    `war`), our military strength and its, the tiles between our nearest city
+    and the nearest of its we had seen, the turn it first attacked us on our own
+    land in the span (`first_invasion`'s rule) and the turn we declared war on
+    it, 0 for neither. A span is only whole when `through`, the last turn on
+    record, is past its end.
+
+    ⭐ WHY (2026-12-24). A Deity game first invaded by turn 75 is won a quarter
+    as often as one never invaded, and nothing said which rivals attack. Over
+    1,958 six-player Deity games a declared friend or an ally attacked within
+    twenty turns 0.3% of the time, an unfriendly rival 10% and one that had
+    denounced us 26%: the game gives a declared friend no war to declare on us.
+    Of the neighbours of one game on one turn that were no friends, those
+    weaker than us attacked 4.9% of the time and the rest 16.5%. At turn 40, 8%
+    of the neighbours were friends."""
+    return rival_turns_reading(events_of(events_path))
 
 
 def _conquest_reading(board: dict, local_player: int, majors: set) -> dict:
@@ -2577,6 +2677,9 @@ SUMMARY_MARKS = (
     # What our cities' Production went to in each half of the first hundred
     # turns (`beta/civs_page.py`'s chart of what it buys).
     ("production_spent", production_spent),
+    # What each rival was to us every twenty turns, and which attacked us
+    # (`beta/rival_attacks.py`).
+    ("rival_turns", rival_turns),
 )
 
 
