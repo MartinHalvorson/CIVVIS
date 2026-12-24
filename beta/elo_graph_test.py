@@ -31,7 +31,9 @@ def reading(agents: dict, levels: dict, met: dict) -> dict:
     """One side of the graph: each agent's and level's newest rating and its
     margin, an agent's holding from its one fit, a level's a point a day; and
     the table's figures in Civilization VI, each agent's with how well its
-    distance to Deity is known, and Deity's (`met`)."""
+    distance to Deity is known, and Deity's (`met`). `met` may also name the
+    agent rated `first` there: its id, name, rating, games, and the gap it has
+    to have over each of the others to lead them."""
     return {
         "agents": [{"id": key, "name": name, "tilt": "", "series": [[DAYS[0], elo - 50, 90, ""], [DAYS[3], elo, margin, ""]]}
                    for key, (name, elo, margin) in agents.items()],
@@ -67,10 +69,13 @@ def table(sides: dict) -> dict:
     figure = lambda elo, bound: {"elo": elo, "margin": 220, "bound": bound, "games": 90, "wins": 30}  # noqa: E731
     return {
         "days": 30,
-        "columns": [{"key": key, "hardest": {"level": 8, "margins": {"holy": m["holy"][1]}} if "holy" in m else None} for key, m in met.items()],
+        "columns": [{"key": key, "hardest": {"level": 8, "margins": {"holy": m["holy"][1]}} if "holy" in m else None,
+                     "lead": {"id": m["first"][0], "gaps": m["first"][4]} if "first" in m else None} for key, m in met.items()],
         "rows": [{"kind": "agent", "id": "holy", "cheat": 2, "name": "HolyRoller", "note": "", "elo": {key: figure(2500.0, "") for key in met}, "self": {}},
                  {"kind": "agent", "id": "holy", "cheat": 0, "name": "HolyRoller", "note": "",
                   "elo": {key: figure(m["holy"][0], m["holy"][2]) if "holy" in m else None for key, m in met.items()}, "self": {}},
+                 *({"kind": "agent", "id": m["first"][0], "cheat": 0, "name": m["first"][1], "note": "",
+                    "elo": {key: {**figure(m["first"][2], ""), "games": m["first"][3]}}, "self": {}} for key, m in met.items() if "first" in m),
                  {"kind": "level", "level": 8, "cheat": 4, "name": "Firaxis AI", "note": "Lv 8 Deity",
                   "elo": {key: figure(*m["deity"]) if "deity" in m else None for key, m in met.items()}, "self": {}}],
     }
@@ -165,6 +170,21 @@ class Graph(unittest.TestCase):
         for met in ({"deity": (1983.4, "")}, {"holy": (1200.0, 300, "upper"), "deity": (1983.4, "")}, {"holy": (1970.2, 61, ""), "deity": (2400.0, "lower")}):
             opened(self.dev, self.written({**{side: data for side, (data, _) in SIDES.items()}, ("6p", "off"): reading(OURS, THEIRS, met)}), 1280)
             self.assertEqual(self.picked("6p", "off", 'document.getElementById("elo-over-time-say").textContent'), few, met)
+
+    def test_an_agent_leads_in_the_game_itself_only_where_the_gap_is_wide_enough(self):
+        """On 2026-12-24 the page said "In Civilization VI, SwingVote leads at
+        1,893", 71 over HolyRoller from 18 games. The scoreboard asks 283."""
+        view = {side: data for side, (data, _) in SIDES.items()}
+        said = SIDES["6p", "on"][1]
+        for first, more in ((("swing", "SwingVote", 1892.5, 18, {"holy": 283}), " Our highest there is SwingVote, 1,893 from 18 games, but it is not clearly ahead."),
+                            (("swing", "SwingVote", 2192.5, 1200, {"holy": 283}), " Our highest there is SwingVote, 2,193 from 1,200 games, clear of the rest."),
+                            # Ahead of one of them, and the other is not rated there.
+                            (("swing", "SwingVote", 2192.5, 1, {"holy": 283, "moonshot": 100}), " Our highest there is SwingVote, 2,193 from 1 game, but it is not clearly ahead."),
+                            # Our best by self-play is first there too.
+                            (("holy", "HolyRoller", 1822.0, 78, {"swing": 283}), "")):
+            met = {"holy": (1822.0, 70, ""), "deity": (1674.0, ""), "first": first}
+            opened(self.dev, self.written({**view, ("6p", "on"): reading(OURS, THEIRS, met)}), 1280)
+            self.assertEqual(self.picked("6p", "on", 'document.getElementById("elo-over-time-say").textContent'), said + more, first)
 
     def test_a_rating_that_is_a_floor_is_said_and_drawn_as_one(self):
         """On 2026-12-23 Prince won no table of the six-player runs, so every

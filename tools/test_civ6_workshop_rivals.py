@@ -286,9 +286,10 @@ class RivalsBuild(unittest.TestCase):
             verify.verify(self.content, logs=self.stage)
         self.ai.write_text(self.header + self.record, encoding="utf-8")
         self.assertEqual(verify.verify(self.content, logs=self.stage)["native_following"], [(1, "CIVVIS_CAMPUS")])
-        (self.stage / "Lua.log").write_text("CIVVIS AI fix could not plan 2 1 test", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "AI fix error"):
-            verify.verify(self.content, logs=self.stage)
+        for failure in ("could not plan 2 test", "could not direct cities 2 test", "could not go to war 2 test"):
+            (self.stage / "Lua.log").write_text(f"CIVVIS AI fix {failure}", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "AI fix error"):
+                verify.verify(self.content, logs=self.stage)
         self.modding.write_text(self.mod.replace("Applying Component -", "*"), encoding="utf-8")
         with self.assertRaisesRegex(ValueError, "Applying Component"):
             verify.verify(self.content, logs=self.stage)

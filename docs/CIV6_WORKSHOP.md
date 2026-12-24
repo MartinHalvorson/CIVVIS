@@ -197,7 +197,7 @@ files. Check the proposed change note and description before submitting.
 
 ```sh
 python3 tools/civ6_control/workshop.py vdf ~/AI-fix-stage --item 3859997201 --public-beta --note "Choose CIVVIS, Firaxis or both in Single Player. Keep the usual difficulty bonuses."
-python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content
+python3 tools/civ6_control/workshop.py verify ~/AI-fix-stage/content --play
 python3 -m unittest discover -s tools -p 'test_civ6_workshop*.py'
 lua5.1 tools/civ6_control/mod/workshop_rivals_test.lua
 ```
@@ -211,6 +211,12 @@ to AI fix. Use `verify OUT --cache PATH_TO_CACHE` with the game's debug
 databases to exercise the SQL on in-memory copies. The check substitutes
 unique test IDs for Civ VI's hash function. This proves the database
 relations. Verify in-game execution separately.
+
+`verify OUT --play` needs the game installed and `pip install lupa`. In about
+20 seconds it plays OUT through some 600 whole games outside Civ VI. It covers
+every civilization in the three rulesets, with and without the civilization
+packs. A script error, a name a ruleset lacks or an order its rules refuse
+stops the release. The pace is invented, so it says nothing about strength.
 
 1. From the publishing account, use `steamcmd +login STEAM_ACCOUNT +workshop_build_item "$HOME/AI-fix-stage/workshop_item.vdf" +quit`.
    Check the item ID, visibility and description while signed out.

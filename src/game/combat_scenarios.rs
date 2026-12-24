@@ -4115,6 +4115,41 @@ fn an_embarked_apostle_fights_onto_land_but_not_on_the_water() {
     assert!(!fight_offered(true), "the host has no path on the water");
 }
 
+/// `GameOptions::ai_theological_attack_pct`: over 400 turns a calibrated rival
+/// Apostle takes its share of the chances at the tested seat's unit, by that
+/// unit's health, and every chance at anyone else's.
+#[test]
+fn a_calibrated_rival_apostle_takes_its_share_of_chances() {
+    let chances = |shares: Option<(u8, u8)>, exempt: &[usize], hp: i32| {
+        let (mut g, center, ring) = controlled_game(3163);
+        g.at_war.clear();
+        g.players[0].religion = Some("A".to_string());
+        g.players[1].religion = Some("B".to_string());
+        g.handicap_exempt = exempt.iter().copied().collect();
+        g.ai_theological_attack_pct = shares;
+        let rival = g.spawn_unit("apostle", 1, ring[0]);
+        let ours = g.spawn_unit("missionary", 0, center);
+        g.units.get_mut(&ours).unwrap().hp = hp;
+        (0..400)
+            .filter(|turn| {
+                g.turn = *turn;
+                g.theological_target_open(rival, center)
+            })
+            .count()
+    };
+    let half = 160..=240;
+    assert_eq!(chances(None, &[0], 100), 400, "unset: every chance");
+    assert!(half.contains(&chances(Some((50, 100)), &[0], 100)));
+    assert_eq!(chances(Some((50, 100)), &[0], 69), 400, "a hurt unit");
+    assert_eq!(chances(Some((0, 0)), &[0], 100), 0);
+    assert_eq!(chances(Some((0, 0)), &[], 100), 400, "not the tested seat");
+    assert_eq!(
+        chances(Some((0, 0)), &[0, 1], 100),
+        400,
+        "not a rival chair"
+    );
+}
+
 #[test]
 fn a_theological_kill_moves_pressure_six_tiles_and_no_farther() {
     let (mut g, center, ring) = controlled_game(3163);
