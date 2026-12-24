@@ -3355,7 +3355,10 @@ fn a_result_plays_on_by_itself_when_one_more_turn_is_always_on() {
     params.width = 24;
     params.height = 16;
     params.seed = 20_261_224;
-    params.max_turns = 1;
+    // Long enough for both civilizations to have founded: one with only its
+    // Settler is out the moment a world is played to its last civilization,
+    // and that would end this one again at once.
+    params.max_turns = 8;
     std::thread::spawn(move || serve_at_two_turns_a_second(port, params));
     let deadline = Instant::now() + Duration::from_secs(30);
     while http_get(port, "/status").is_none() {
@@ -3366,7 +3369,7 @@ fn a_result_plays_on_by_itself_when_one_more_turn_is_always_on() {
         serde_json::from_str(&http_post(port, "/pace", body).expect("an answer")).expect("JSON")
     };
     // Off until somebody asks. Asked together with no hold at all, so the
-    // one-turn game cannot end between the two.
+    // game cannot end between the two.
     let opened = post("{}");
     assert_eq!(opened["always_play_on"], json!(false));
     let asked = post("{\"between_game_countdown_ms\":0,\"always_play_on\":true}");
