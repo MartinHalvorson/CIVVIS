@@ -5425,8 +5425,9 @@ It matters for a National Park, which pays the Appeal of its four tiles as
 Tourism, and for Preserves. A Mountain between Mountains read 6 here, and one
 beside mines read below zero.
 
-Two Mountains and one Paititi tile in rivals' land read 0 for 10 to 25 turns and
-then went back to 4 and 5. We do not know why.
+Four readings in rivals' land were 0 instead (three on Mountains, one on
+Paititi). The three we traced went back to 4 and 5 after 10 to 25 turns. We do
+not know why.
 
 ## Appeal for Australia and Brazil (2026-12-23)
 
