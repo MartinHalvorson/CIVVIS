@@ -6536,7 +6536,8 @@ What is left is in the reading, or known:
   includes a share of the treasury that we only estimate.
 - **Not modelled: half a Production.** The game shows a Granary at 32 on Online and
   prices its Gold from 32.5. We charge the 32.5.
-- **Not explained: which cities get a luxury.** 55% of city-turns have our Amenities. The
-  game serves the neediest four cities as we do, and no order of ties that we tried
-  matches more than 73% of cities.
-||||||| 7b60ec40b3
+- **Amenities match on 55% of city-turns, and 95.3% without luxuries.** The live board does
+  not know the luxuries we have by deals or from Great Merchants: 2,092 of the 8,991
+  kinds held on a turn are not on our land. Which of several equally needy cities a
+  luxury serves is not settled either: no order of ties that we tried matches more than
+  73% of cities. The live game's own totals correct both before the AI plans.
