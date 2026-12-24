@@ -63,6 +63,9 @@ def play(job):
         r = subprocess.run(cmd, capture_output=True, text=True, timeout=max(5, KILL - (time.time() - T0)), env=env, cwd=here)
         if r.returncode:
             say("FAILED", cell, arm, seed, (r.stdout + r.stderr)[-600:])
+        for line in r.stderr.splitlines() if X.get("trace_lines") else []:
+            if line.startswith(tuple(X["trace_lines"])):
+                say("LINE", cell, arm, seed, line)
     except subprocess.TimeoutExpired:
         say("CUT", cell, arm, seed)
     for line in open(name + ".jsonl") if os.path.exists(name + ".jsonl") else []:
