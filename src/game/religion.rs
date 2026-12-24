@@ -1512,6 +1512,13 @@ impl Game {
             && self.can_pay_melee_entry(uid, target)
     }
 
+    /// Whether this kind of unit may open a theological fight. Missionaries and
+    /// Gurus can only be struck ("Only Apostles and Inquisitors may initiate
+    /// theological combat", Civilopedia).
+    pub(super) fn starts_theological_combat(kind: Name) -> bool {
+        matches!(kind.as_str(), "apostle" | "inquisitor")
+    }
+
     pub(super) fn do_theological_attack(
         &mut self,
         pid: usize,
@@ -1519,8 +1526,7 @@ impl Game {
         target: Pos,
     ) -> Result<(), String> {
         let attacker = self.own_unit(pid, uid)?;
-        if !matches!(attacker.kind.as_str(), "apostle" | "inquisitor") || attacker.moves_left <= 0.0
-        {
+        if !Self::starts_theological_combat(attacker.kind) || attacker.moves_left <= 0.0 {
             return Err("unit cannot initiate theological combat".into());
         }
         if self.wdist(attacker.pos, target) != 1 {

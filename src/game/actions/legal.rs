@@ -670,10 +670,7 @@ impl Game {
         u: &Unit,
         acts: &mut Vec<Action>,
     ) {
-        if matches!(u.kind.as_str(), "apostle" | "inquisitor")
-            && u.moves_left > 0.0
-            && u.attacks_left > 0
-        {
+        if Self::starts_theological_combat(u.kind) && u.moves_left > 0.0 && u.attacks_left > 0 {
             for target in self.nbrs(u.pos) {
                 let rival = self.unit_ids_at(target).iter().any(|id| {
                     let other = &self.units[id];
