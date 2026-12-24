@@ -4677,6 +4677,46 @@ fn enforced_or_expired_borders_expel_only_units_that_need_access() {
     );
 }
 
+/// The nearest plot takes the unit, whoever owns it. Ours used to go home first,
+/// eleven tiles in one self-play game.
+#[test]
+fn a_closing_border_moves_a_unit_to_the_nearest_plot_not_home() {
+    let (mut game, foreign, ring) = controlled_game(3_207);
+    game.at_war.clear();
+    let far_from = |game: &Game, others: &[Pos]| {
+        game.map
+            .tiles
+            .keys()
+            .copied()
+            .find(|position| others.iter().all(|other| game.wdist(*other, *position) > 4))
+            .unwrap()
+    };
+    let theirs = far_from(&game, &[foreign]);
+    let ours = far_from(&game, &[foreign, theirs]);
+    let city = game.found_city_for(1, theirs, None);
+    let home = game.found_city_for(0, ours, None);
+    game.map.tiles.get_mut(&foreign).unwrap().owner_city = Some(city);
+    game.players[1].civics.insert(crate::name!("early_empire"));
+
+    let mut neutral = game.clone();
+    let warrior = neutral.spawn_unit("warrior", 0, foreign);
+    neutral.begin_turn(0);
+    let landed = neutral.units[&warrior].pos;
+    assert_eq!(neutral.wdist(foreign, landed), 1);
+    assert_eq!(neutral.territory_owner_at(landed), None);
+
+    for (index, position) in ring.iter().enumerate() {
+        let owner = if index == 3 { home } else { city };
+        game.map.tiles.get_mut(position).unwrap().owner_city = Some(owner);
+    }
+    let warrior = game.spawn_unit("warrior", 0, foreign);
+    game.begin_turn(0);
+    assert_eq!(
+        game.units[&warrior].pos, ring[3],
+        "home, when it is nearest"
+    );
+}
+
 #[test]
 fn known_target_routes_reuse_the_planned_path_after_each_step() {
     let (mut g, start, _) = controlled_game(3_206);

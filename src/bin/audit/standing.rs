@@ -112,6 +112,13 @@ fn audit_reach(g: &Game, before: &Before, found: &mut Findings) {
         if unit.kind == "trader" || spec.domain.as_deref() == Some("air") {
             continue;
         }
+        // Closing borders move a unit out, however far the nearest free plot is.
+        if before
+            .landowner(from)
+            .is_some_and(|owner| owner != pid && !g.is_at_war(pid, owner))
+        {
+            continue;
+        }
         let apart = g.wdist(from, unit.pos);
         if f64::from(apart) > spec.moves + MOST_EXTRA_MOVES {
             found.violation(
