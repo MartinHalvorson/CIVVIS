@@ -78,7 +78,7 @@ def parser() -> argparse.ArgumentParser:
     ap.add_argument("--with-game", action="store_true",
                     help="with --person: stop when Civ VI is closed again")
     ap.add_argument("--from-game", action="store_true",
-                    help="with --person: the game that runs now started this (docs/CIV6_ENGINE_ITEM.md)")
+                    help="with --person: the game that runs now started this (docs/CIV6_ENGINE_ITEM.md, start_with_civ.py)")
     ap.add_argument("play", nargs="*", help="further civ6_play.py arguments, after --")
     return ap
 
@@ -252,6 +252,8 @@ def persons_own(settings: dict) -> dict:
 
 def person(args: argparse.Namespace) -> int:
     """`--person`: be there for the Single Player games a person starts."""
+    if args.from_game and sys.platform == "darwin" and not env.game_pids():
+        return 0  # start_with_civ.py: the log folder also changes as the game closes
     tag = args.tag or f"single-{datetime.now(timezone.utc):%Y%m%dT%H%M%SZ}"
     # Beside the Hot Seat runs, where `civvis-hotseat --stop` and the window look.
     run_dir = hotseat.RUN_ROOT / tag

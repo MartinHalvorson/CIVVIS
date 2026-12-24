@@ -1,10 +1,10 @@
-# The CIVVIS Engine item: the full engine as a mod for Windows
+# The full engine starts with Civ VI: a mod for Windows, a switch on a Mac
 
 **CIVVIS AI fix** carries the scripts through which the full engine plays the computer
 rivals of a Single Player game (docs/CIV6_WORKSHOP.md, "The full engine in Single Player").
 The engine itself is a program, and a mod's scripts cannot start one, so until now a player
 had to open the CIVVIS app beside the game. On Windows a second mod can do that: subscribe
-to both, and start a game.
+to both, and start a game. On a Mac the app does it after one press of a switch.
 
 ## How it starts
 
@@ -29,8 +29,15 @@ with the game that started it. What happened is in `%LOCALAPPDATA%\CIVVIS\engine
 A mod that also names a game core (Community Extension does) keeps it: the row is only
 changed while it is still Firaxis' own. The app can then be opened by hand.
 
-On a Mac the row is read and ignored: that build always loads the library beside its
-program. There the app stays the way to the full engine.
+## On a Mac
+
+The Mac build reads the row and ignores it: it always loads the library beside its program.
+There macOS starts the engine (`tools/start_with_civ.py`): **Start by itself with Civ VI from
+now on**, under Single Player in the CIVVIS window, or `civvis-hotseat with-civ on`. It adds a
+launch agent of the player's own account that watches the game's log folder. The game makes
+its logs anew one second after it starts, launchd runs `civvis-hotseat single-player
+--from-game`, and that ends with the game. macOS says so in a notice and lists it under Login
+Items. A CIVVIS window opened meanwhile says that CIVVIS is already playing, and can stop it.
 
 ## A separate item
 
