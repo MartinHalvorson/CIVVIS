@@ -464,7 +464,8 @@ impl AdvancedAi {
             }
             defender_picks.push((has_local_shooter, turns, cid, item));
         }
-        defender_picks.sort_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
+        defender_picks
+            .sort_by_shared(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)).then(a.2.cmp(&b.2)));
         for (_, turns, cid, item) in defender_picks {
             if queued_defenders >= POST_PEACE_DEFENDERS_AT_ONCE {
                 break;
