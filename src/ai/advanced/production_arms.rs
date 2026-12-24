@@ -1068,7 +1068,7 @@ impl AdvancedAi {
                     };
                     if (target != "uranium"
                         && self.diplomatic_lane_refuses_fossil_power("coal_power_plant"))
-                        || Self::native_reactor_switch_lacks_fuel(g, pid, city, frame.item, target)
+                        || Self::reactor_switch_gains_nothing(g, pid, city, frame.item, target)
                     {
                         -10_000.0
                     } else {

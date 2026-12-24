@@ -122,17 +122,12 @@
 //! genome and an outcome like any other, and the estimator here never needed
 //! the pairing. Only the sampling changed.
 use civvis::ai::player::{SeatPlan, ViewYields};
-use civvis::ai::{run_game_observed, AdvancedAi, Ai, VictoryTarget};
+use civvis::ai::{AdvancedAi, VictoryTarget};
 use civvis::game::{Game, GameOptions, DIPLOMATIC_VICTORY_POINTS};
-use civvis::host_tactics::{
-    HostTactics, HostTacticsSeat, TacticsCensus, FIRAXIS_RATES, RHAI_RATES,
-};
-use civvis::reasoning::{Journal, Level, Topic};
 use civvis::rng::Rng;
 use civvis::setup::{GameSpeed, MapScript};
 use serde::{Deserialize, Serialize};
 use sha256::sha256_hex;
-use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, Write};
 use std::time::Instant;
@@ -164,6 +159,8 @@ mod host_only_tests;
 #[cfg(test)]
 #[path = "gene_screen/host_tactics_tests.rs"]
 mod host_tactics_tests;
+#[path = "gene_screen/one_game.rs"]
+mod one_game;
 #[cfg(test)]
 #[path = "gene_screen/one_upgrade_lifts_every_city_tests.rs"]
 mod one_upgrade_lifts_every_city_tests;
@@ -171,6 +168,8 @@ mod one_upgrade_lifts_every_city_tests;
 mod options;
 #[path = "gene_screen/play.rs"]
 mod play;
+#[path = "gene_screen/readings.rs"]
+mod readings;
 #[path = "gene_screen/replay.rs"]
 mod replay;
 #[path = "gene_screen/rival_lanes.rs"]
@@ -187,6 +186,7 @@ mod starting_land;
 #[path = "gene_screen/unit_ledger.rs"]
 mod unit_ledger;
 use gene_draw::GeneDraw;
+use one_game::{play_game, play_game_with_target};
 use options::{refuse, Run};
 use play::Session;
 #[cfg(test)]
@@ -3518,65 +3518,6 @@ fn statue_progress(game: &Game, seat: usize) -> f64 {
         .fold(0.0, f64::max)
 }
 
-/// One seat's road to the Statue of Liberty: the first turn of each step
-/// (Civil Engineering, a Harbor, Production in the Statue, the finished
-/// Statue; see `Row::statue_civic_turn`), and the turns and Production its
-/// building city put in.
-#[derive(Clone, Copy, Default)]
-struct StatueRoad {
-    marks: [Option<u32>; 4],
-    building_turns: u32,
-    building_production: f64,
-}
-
-/// Record, per seat, the first turn of each step on its road to the Statue,
-/// and every turn one of its cities has the Statue at the head of its queue.
-fn note_statue_marks(roads: &mut [StatueRoad], game: &Game, seats: &[usize]) {
-    for &seat in seats {
-        let Some(road) = roads.get_mut(seat) else {
-            continue;
-        };
-        if let Some(city) = game.player_city_ids(seat).into_iter().find(|cid| {
-            game.cities.get(cid).is_some_and(|city| {
-                city.queue.first().is_some_and(|item| {
-                    matches!(item, civvis::game::Item::Wonder { wonder, .. } if wonder.as_str() == "statue_of_liberty")
-                })
-            })
-        }) {
-            road.building_turns += 1;
-            road.building_production += game.city_yields(city).production;
-        }
-        let mark = &mut road.marks;
-        if mark.iter().all(Option::is_some) {
-            continue;
-        }
-        let cities: Vec<_> = game
-            .player_city_ids(seat)
-            .into_iter()
-            .filter_map(|cid| game.cities.get(&cid))
-            .collect();
-        let reached = [
-            game.players[seat]
-                .civics
-                .contains(&civvis::name!("civil_engineering")),
-            cities
-                .iter()
-                .any(|city| game.city_has_district_family(city, civvis::name!("harbor"))),
-            statue_progress(game, seat) > 0.0,
-            cities.iter().any(|city| {
-                city.wonders
-                    .keys()
-                    .any(|wonder| wonder.as_str() == "statue_of_liberty")
-            }),
-        ];
-        for (slot, now) in mark.iter_mut().zip(reached) {
-            if slot.is_none() && now {
-                *slot = Some(game.turn);
-            }
-        }
-    }
-}
-
 /// One Aid Request of a game, as the measured seat saw it; see
 /// `Row::aid_requests`.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, PartialEq)]
@@ -3589,71 +3530,6 @@ struct AidRequest {
     /// This seat's score and the best other major's at the last reading.
     ours: f64,
     best_rival: f64,
-}
-
-/// Follow the Aid Request that is running, for one seat: a new entry the turn
-/// it opens, and its scores every turn after.
-fn note_aid_request(requests: &mut Vec<AidRequest>, game: &Game, seat: usize) {
-    let Some(running) = game
-        .competition
-        .as_ref()
-        .filter(|running| running.target.is_some())
-    else {
-        return;
-    };
-    if requests.last().is_none_or(|last| last.ends != running.ends) {
-        requests.push(AidRequest {
-            opened: game.turn,
-            ends: running.ends,
-            target: running.target,
-            ..AidRequest::default()
-        });
-    }
-    let request = requests.last_mut().expect("just pushed");
-    request.ours = running.scores.get(&seat).copied().unwrap_or(0.0);
-    request.best_rival = running
-        .scores
-        .iter()
-        .filter(|(pid, _)| **pid != seat)
-        .map(|(_, score)| *score)
-        .fold(0.0, f64::max);
-}
-
-fn note_city_milestones(
-    milestones: &mut [[Option<u32>; 2]],
-    counts: impl Iterator<Item = usize>,
-    turn: u32,
-) {
-    for (marks, count) in milestones.iter_mut().zip(counts) {
-        for (mark, needed) in marks.iter_mut().zip([2, 3]) {
-            if mark.is_none() && count >= needed {
-                *mark = Some(turn.saturating_sub(1));
-            }
-        }
-    }
-}
-
-fn drain_journal(journal: &Journal, cursor: u64, lines: &mut Vec<String>) -> u64 {
-    let delta = journal.since(cursor);
-    for thought in delta.thoughts {
-        if !matches!(
-            thought.topic,
-            Topic::Strategy | Topic::Military | Topic::Diplomacy | Topic::Research | Topic::Cities
-        ) || thought.level > Level::Decision
-        {
-            continue;
-        }
-        let detail = if thought.detail.is_empty() {
-            String::new()
-        } else {
-            format!(" | {}", thought.detail)
-        };
-        lines.push(format!(
-            "t{} p{} {:?} {}{detail}",
-            thought.turn, thought.player, thought.topic, thought.headline
-        ));
-    }
-    delta.cursor
 }
 
 /// ⭐ `--seat-civ`: the lobby's civilization list for this game. The measured
@@ -3698,696 +3574,6 @@ fn seated_civs(profile: &Profile, game: usize, seed: u64) -> Vec<String> {
             } else {
                 others.next().unwrap_or_default()
             }
-        })
-        .collect()
-}
-
-fn play_game(
-    profile: &Profile,
-    genes: &[Gene],
-    game: usize,
-    seed: u64,
-    genomes: &[Vec<bool>],
-) -> Vec<Row> {
-    play_game_with_target(profile, genes, game, seed, genomes, None)
-}
-
-fn play_game_with_target(
-    profile: &Profile,
-    genes: &[Gene],
-    game: usize,
-    seed: u64,
-    genomes: &[Vec<bool>],
-    change: Option<&replay::Target>,
-) -> Vec<Row> {
-    let started = Instant::now();
-    let cpu_started = thread_cpu_seconds();
-    let request = |index| replay::target_for(seed, index, &profile.target_mix, change);
-    // ⭐ THE MASK IS PER GAME, FROM THE SEED: the batch-level set minus the
-    // lanes this game's mask closes, score always on.
-    let closed: Vec<String> = profile
-        .victory_mask
-        .as_ref()
-        .map(|mask| {
-            mask.closed(seed, profile.victories)
-                .into_iter()
-                .map(str::to_string)
-                .collect()
-        })
-        .unwrap_or_default();
-    let victories = profile
-        .victory_mask
-        .as_ref()
-        .map_or(profile.victories, |mask| {
-            mask.apply(seed, profile.victories)
-        });
-    // ⭐ THE MAJORS' RUNG, per game from the seed under a rotation. The
-    // barbarian seat keeps its own tournament rung, independent of the majors.
-    let difficulty = profile
-        .difficulty_rotate
-        .as_ref()
-        .map_or(profile.difficulty.as_str(), |rotation| rotation.rung(seed))
-        .to_string();
-    // ⭐ THE RIVAL CHAIRS: `rival_chairs` majors play a fixed opponent of a
-    // kind drawn from the seed, in chairs that rotate with the game index.
-    // Major `index` is rival chair `offset`, or measured when `None`.
-    let rival_chair = |index: usize| {
-        profile
-            .rivals
-            .then(|| rival_offset(profile.players, game, profile.rival_chairs, index))
-            .flatten()
-    };
-    // ⭐ `--handicap rivals`: the majors are pids `0..players`, and every one
-    // that is not a rival chair plays the rung without its handicap. Set
-    // through the options, because the bonus start units are placed at setup.
-    let handicap_exempt: BTreeSet<usize> = if profile.handicap_rivals {
-        (0..profile.players)
-            .filter(|&index| rival_chair(index).is_none())
-            .collect()
-    } else {
-        BTreeSet::new()
-    };
-    // ⭐ `--rival-rung`: the rival chairs' yield bonus on its own rung, resolved
-    // against this game's rung so a rotation keeps the gap on every rung.
-    let ai_yield_rung = profile.rival_rung.as_ref().map(|rung| {
-        let rules = civvis::rules::Rules::shared();
-        rung.resolve(&difficulty, &difficulty_ladder(&rules))
-    });
-    let mut world = Game::new_with(tournament_options(GameOptions {
-        speed: profile.speed.id().to_string(),
-        map_script: profile.map,
-        randomize_civs: profile.randomize_civs,
-        civs: seated_civs(profile, game, seed),
-        victory_conditions: victories,
-        difficulty: difficulty.clone(),
-        handicap_exempt,
-        ai_yield_rung,
-        ai_space_project_cost_pct: profile.rival_victory_pace,
-        ai_late_science_pct: profile.rival_late_science,
-        ai_yield_curve: profile.rival_live_yields.then(|| {
-            // Every rival mod so far is a form of RHAI v5.
-            if profile.rival_mod.is_some() {
-                civvis::game::RivalYieldCurve::of_rhai()
-            } else {
-                Default::default()
-            }
-        }),
-        ai_space_tech_floor: profile.rival_space_floor,
-        ai_luxury_sale_pct: profile.rival_luxury_sales,
-        ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
-        ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
-        ai_contests_diplomacy: profile.rival_contests_diplomacy,
-        ai_theological_attack_pct: profile.rival_apostle_attacks,
-        ..GameOptions::new(
-            profile.players,
-            profile.width,
-            profile.height,
-            seed,
-            profile.turns,
-            profile.city_states,
-        )
-    }));
-    // ⚠ Set on the world rather than through `GameOptions`, which has no such
-    // field: `civvis simulate --native-competitions` reaches it exactly the
-    // same way. Nothing in the engine changes for this — the flag has shipped
-    // since the competitions landed, off by default and waiting for an
-    // instrument that could price it.
-    world.native_competitions = profile.native_competitions;
-    // ⭐ The live host's World Congress join (`Game::congress_host_joiners`):
-    // live, our seat's ballots are moved onto the side the rivals' cast votes
-    // carry (`CivvisWcJoinCast`, `DvJoinCast`). See `host_joiners`.
-    world.congress_host_joiners =
-        host_joiners(profile.players, |index| rival_chair(index).is_some());
-    // Test scaffolding: see `test_setup`. Nothing outside tests.
-    test_setup(&mut world);
-    let mut land = starting_land::of(&world);
-    // ⭐ `--rival-mod`: the chairs carry the mod's AI-only rules as runtime
-    // player attachments, which the engine's consumers already sum.
-    let rival_bundles = profile.rival_mod.as_deref().and_then(rival_mod_bundles);
-    for &bundle in rival_bundles.unwrap_or(&[]) {
-        for index in (0..profile.players).filter(|&index| rival_chair(index).is_some()) {
-            world
-                .attach_modifier_to_player(index, bundle)
-                .unwrap_or_else(|why| panic!("--rival-mod: {why}"));
-        }
-    }
-    let rhai_moods = profile.rival_mod.as_deref() == Some(RHAI_MOODS);
-    let rhai_live = rhai_moods || profile.rival_mod.as_deref() == Some(RHAI_LIVE);
-    if rhai_live {
-        // The measured seats are off the handicap, so the rung's bonus is the
-        // chairs' alone.
-        let rules = std::sync::Arc::make_mut(&mut world.rules);
-        if let Some(rung) = rules.difficulties.get_mut(difficulty.as_str()) {
-            rung.ai_combat_strength += RHAI_LIVE_EDGE;
-        }
-    }
-    if profile.rival_no_era_boosts {
-        without_era_boosts(&mut world, &difficulty);
-    }
-    let pinned = pinned_seats(profile.players, game, &profile.field);
-    let kind = batch_rival_mode_kind(profile.faithful, profile.oldguard, seed);
-    let mut majors = Vec::new();
-    let mut host_only_off: Vec<Vec<String>> = vec![Vec::new(); world.players.len()];
-    let mut ais: Vec<AdvancedAi> = (0..world.players.len())
-        .map(|pid| {
-            if world.players[pid].is_minor || world.players[pid].is_barbarian {
-                AdvancedAi::new()
-            } else {
-                let index = majors.len();
-                majors.push(pid);
-                match (pinned.get(index).copied().flatten(), rival_chair(index)) {
-                    (Some(target), _) => field_seat(target, &profile.field_genes),
-                    // ⭐ A faithful chair is built from the registry alone:
-                    // `genomes[index]` — the arm's draw — never reaches it.
-                    (None, Some(offset)) => {
-                        let mut ai = if rhai_live && profile.faithful {
-                            let genome = rhai_live_genome(genes);
-                            rival_seat_on(genes, &genome, seed, offset, profile.rival_pace)
-                        } else if profile.faithful {
-                            faithful_rival_seat(genes, seed, offset, profile.rival_pace)
-                        } else {
-                            rival_seat(kind, rival_lane_seed(seed, offset), genes, &genomes[index])
-                        };
-                        if let Some(lanes) = &profile.rival_lanes {
-                            lanes.assign(&mut ai, seed, offset);
-                        }
-                        if oldguard_settles_like_deity(kind, &difficulty) {
-                            ai.enable_rapid_city_expansion_2();
-                        }
-                        // A mod's purchase discounts only change what a chair
-                        // buys if it tests its reserve against the quoted
-                        // price rather than the list price.
-                        if rival_bundles.is_some() {
-                            ai.enable_gold_unit_buys_read_the_host_quote();
-                        }
-                        ai
-                    }
-                    (None, None) => {
-                        let mut ai = seat_with_genome(genes, &genomes[index]);
-                        if let Some(&keep) = HOST_ONLY_KEEP.get() {
-                            host_only_off[pid] = withhold_host_only(keep, seed, index, &mut ai);
-                        }
-                        if profile.seat_pace {
-                            ai.set_seat_city_pace();
-                        }
-                        request(index).give(&mut ai);
-                        ai
-                    }
-                }
-            }
-        })
-        .collect();
-    // A target guides this player's strategy. Every major still takes
-    // part in the regular World Congress, including field and rival seats.
-    for &pid in &majors {
-        ais[pid].enable_tournament_ballots();
-    }
-    // ⭐ `--no-kept-yields` / `--audit-kept-yields`: see `VIEW_YIELDS`.
-    if let Some(&mode) = VIEW_YIELDS.get() {
-        for ai in &mut ais {
-            ai.set_view_yields(mode);
-        }
-    }
-    // ⭐ `--journal`: one shared log for this game's measured seats and the
-    // seat `--live-genome` pins (every seat but a rival chair), drained every
-    // turn so the ring (`reasoning::RING_CAPACITY`) never drops a turn.
-    let journal = profile
-        .journal_seeds
-        .contains(&seed)
-        .then(Journal::recording);
-    if let Some(journal) = &journal {
-        for (index, &pid) in majors.iter().enumerate() {
-            if rival_chair(index).is_none() {
-                ais[pid].attach_journal(journal.handle());
-            }
-        }
-    }
-    let mut journal_cursor = 0;
-    let mut journal_lines: Vec<String> = Vec::new();
-    // ⭐ THE SCIENCE-PACE READ: every seat's tech count at the start of the
-    // turn equivalent to Standard turn `SCIENCE_PACE_STANDARD_TURN` on this
-    // batch's clock. A game that ends before it leaves this `None`, and the
-    // row then carries the final count, which is what the seat knew then.
-    let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
-    let mut techs_at_pace: Option<Vec<usize>> = None;
-    let mut cities_at_pace: Option<Vec<usize>> = None;
-    let mut built_at_pace: Option<Vec<(usize, f64)>> = None;
-    // The opening band, read the same way at its own mark. See
-    // `OPENING_BAND_STANDARD_TURN`.
-    let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
-    let mut cities_at_band: Option<Vec<usize>> = None;
-    // The same two readings at the RAW turns the live ladder uses, for the
-    // fidelity ledger. See `LIVE_BAND_GAME_TURN`.
-    let mut cities_at_live_band: Option<Vec<usize>> = None;
-    let mut techs_at_live_pace: Option<Vec<usize>> = None;
-    // The turns each seat founded its second and third city. See
-    // `note_city_milestones`.
-    let mut city_milestones: Vec<[Option<u32>; 2]> = vec![[None; 2]; world.players.len()];
-    let mut religion_marks: Vec<[Option<u32>; 3]> = vec![[None; 3]; world.players.len()];
-    // Every major's road to the Statue, the pinned live seat's included. See
-    // `note_statue_marks`.
-    let mut statue_marks: Vec<StatueRoad> = vec![StatueRoad::default(); world.players.len()];
-    // Each seat's `AidRequest`s; see `note_aid_request`.
-    let mut aid_requests: Vec<Vec<AidRequest>> = vec![Vec::new(); world.players.len()];
-    let mut trajectories = vec![Vec::new(); world.players.len()];
-    let mut traces: Vec<Vec<TraceSample>> = vec![Vec::new(); world.players.len()];
-    // ⭐ The edge ledger's marks (`edge_ledger::MARKS`), on this game's clock.
-    let mut edge_due = edge_ledger::due_marks(world.game_speed);
-    let mut edge_marks: Vec<Vec<edge_ledger::EdgeMark>> = vec![Vec::new(); world.players.len()];
-    let mut project_turns: Vec<BTreeMap<String, u32>> = vec![BTreeMap::new(); world.players.len()];
-    // ⭐ `--trace` / `--rival-war-pace`: the live ladder's war census for each
-    // measured seat — the turns it entered a war with another major, and its
-    // cities lost and taken at raw turn 100.
-    let war_census =
-        profile.trace || profile.rival_war_pace.is_some() || profile.rival_walls.is_some();
-    let mut war_starts: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut war_peaces: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
-    let mut at_war_with: Vec<BTreeMap<usize, u32>> = vec![BTreeMap::new(); world.players.len()];
-    let mut marks_100: Option<Vec<(usize, usize)>> = None;
-    // ⭐ `--rival-war-pace`: the rival chairs roll the live declaration
-    // hazard ahead of their turns. Without the flag nothing is wrapped and the
-    // loop below plays the bare seats, byte for byte as before.
-    let measured: Vec<usize> = majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| {
-            pinned.get(*index).copied().flatten().is_none() && rival_chair(*index).is_none()
-        })
-        .map(|(_, &pid)| pid)
-        .collect();
-    let chairs: BTreeSet<usize> = majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| rival_chair(*index).is_some())
-        .map(|(_, &pid)| pid)
-        .collect();
-    let mut mood_census = rival_moods::Census::with_opinions(rhai_moods.then_some(seed));
-    let mut observe = |g: &Game| {
-        test_observe(g);
-        if profile.rival_mod.is_some() {
-            for &seat in &measured {
-                mood_census.note(g, seat, chairs.iter().copied());
-            }
-        }
-        if war_census {
-            for &seat in &measured {
-                for &other in &majors {
-                    let war = other != seat && g.is_at_war(seat, other);
-                    if !war {
-                        if let Some(start) = at_war_with[seat].remove(&other) {
-                            if g.players[seat].alive && g.players[other].alive {
-                                war_peaces[seat].push([start, g.turn]);
-                            }
-                        }
-                    } else if let Entry::Vacant(war) = at_war_with[seat].entry(other) {
-                        war.insert(g.turn);
-                        war_starts[seat].push(g.turn);
-                    }
-                }
-            }
-            if marks_100.is_none() && g.turn >= 100 {
-                marks_100 = Some(
-                    (0..g.players.len())
-                        .map(|seat| {
-                            let lost = g
-                                .cities
-                                .values()
-                                .filter(|city| city.original_owner == seat && city.owner != seat)
-                                .count();
-                            let taken = g.players[seat]
-                                .counters
-                                .get("captures")
-                                .copied()
-                                .unwrap_or(0)
-                                .max(0) as usize;
-                            (lost, taken)
-                        })
-                        .collect(),
-                );
-            }
-        }
-        if let Some(journal) = &journal {
-            journal_cursor = drain_journal(journal, journal_cursor, &mut journal_lines);
-        }
-        if profile.trace {
-            for &pid in &majors {
-                for project in &g.players[pid].science_projects {
-                    project_turns[pid]
-                        .entry(project.to_string())
-                        .or_insert(g.turn);
-                }
-            }
-        }
-        if g.turn.is_multiple_of(25) {
-            for &pid in &majors {
-                trajectories[pid].push(civvis::ai::player::PaceSample::observe(g, pid));
-            }
-        }
-        if profile.trace && TRACE_TURNS.contains(&g.turn) {
-            for &pid in &majors {
-                traces[pid].push(TraceSample::observe(g, pid));
-            }
-        }
-        while let Some(&(mark, turn)) = edge_due.first() {
-            if g.turn < turn {
-                break;
-            }
-            edge_due.remove(0);
-            for (pid, sample) in edge_ledger::observe(g, &majors, mark) {
-                edge_marks[pid].push(sample);
-            }
-        }
-        if techs_at_pace.is_none() && g.turn >= pace_turn {
-            techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
-            built_at_pace = Some(
-                g.players
-                    .iter()
-                    .map(|p| unit_ledger::built(g, p.id))
-                    .collect(),
-            );
-            cities_at_pace = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if cities_at_band.is_none() && g.turn >= band_turn {
-            cities_at_band = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if cities_at_live_band.is_none() && g.turn >= LIVE_BAND_GAME_TURN {
-            cities_at_live_band = Some(
-                g.players
-                    .iter()
-                    .map(|p| g.player_city_ids(p.id).len())
-                    .collect(),
-            );
-        }
-        if techs_at_live_pace.is_none() && g.turn >= LIVE_PACE_GAME_TURN {
-            techs_at_live_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
-        }
-        for (pid, marks) in religion_marks.iter_mut().enumerate() {
-            let player = &g.players[pid];
-            if marks[2].is_some() || player.is_minor || player.is_barbarian {
-                continue;
-            }
-            let site = g.cities.values().any(|city| {
-                city.owner == pid && g.city_has_district_family(city, civvis::name!("holy_site"))
-            });
-            let reached = [
-                site,
-                player.prophet_pending || player.religion.is_some(),
-                player.religion.is_some(),
-            ];
-            for (mark, reached) in marks.iter_mut().zip(reached) {
-                if reached && mark.is_none() {
-                    *mark = Some(g.turn);
-                }
-            }
-        }
-        note_city_milestones(
-            &mut city_milestones,
-            g.players.iter().map(|p| g.player_city_ids(p.id).len()),
-            g.turn,
-        );
-        note_statue_marks(&mut statue_marks, g, &majors);
-        for &seat in &majors {
-            note_aid_request(&mut aid_requests[seat], g, seat);
-        }
-    };
-    let mut rival_war_turns: Vec<Vec<u32>> = vec![Vec::new(); world.players.len()];
-    let mut rival_friend_census: Vec<Vec<[u32; 2]>> = vec![Vec::new(); world.players.len()];
-    // ⭐ `--rival-host-tactics` / `--chair-tactics-census`: the chairs play
-    // inside `HostTacticsSeat`, which reads their turns and, with the switch,
-    // governs their soldiers near a measured seat. Without either flag
-    // nothing is wrapped and the game is byte for byte what it was.
-    let host_tactics =
-        (profile.rival_host_tactics || profile.chair_tactics_census).then(|| HostTactics {
-            seed,
-            victims: measured.clone(),
-            gate: profile.rival_host_tactics,
-            rates: if rhai_live { RHAI_RATES } else { FIRAXIS_RATES },
-        });
-    let host_for = |pid: usize| host_tactics.clone().filter(|_| chairs.contains(&pid));
-    let mut chair_tactics = TacticsCensus::default();
-    if profile.rival_war_pace.is_some() || profile.rival_walls.is_some() {
-        let pct = profile.rival_war_pace.unwrap_or(0);
-        let mut paced: Vec<rival_war_pace::PacedSeat> = ais
-            .drain(..)
-            .enumerate()
-            .map(|(pid, ai)| {
-                let pace = chairs.contains(&pid).then(|| rival_war_pace::Pace {
-                    pct,
-                    walls_pct: profile.rival_walls,
-                    seed,
-                    targets: measured.clone(),
-                    // The Deity opening rush (see `rival_war_pace`).
-                    opening: difficulty == "deity",
-                    // An oldguard chair declares for itself after it.
-                    own_wars: profile.oldguard && difficulty == "deity",
-                    live_army: rhai_live,
-                    moods: rhai_moods,
-                    peace_rate: profile.rival_peace_rate,
-                });
-                rival_war_pace::PacedSeat::new(ai, pace)
-            })
-            .collect();
-        if host_tactics.is_some() {
-            let mut wrapped: Vec<HostTacticsSeat<rival_war_pace::PacedSeat>> = paced
-                .into_iter()
-                .enumerate()
-                .map(|(pid, seat)| HostTacticsSeat::new(seat, host_for(pid)))
-                .collect();
-            run_game_observed(&mut world, &mut wrapped, &mut observe);
-            for seat in &wrapped {
-                chair_tactics.absorb(&seat.census);
-            }
-            paced = wrapped.into_iter().map(|seat| seat.inner).collect();
-        } else {
-            run_game_observed(&mut world, &mut paced, &mut observe);
-        }
-        for seat in &mut paced {
-            for &(turn, _, target) in &seat.declared {
-                rival_war_turns[target].push(turn);
-            }
-            for (&target, bands) in &seat.bond_census {
-                let census = &mut rival_friend_census[target];
-                census.resize(bands.len(), [0; 2]);
-                for (cell, band) in census.iter_mut().zip(bands) {
-                    cell[0] += band[0];
-                    cell[1] += band[1];
-                }
-            }
-        }
-        ais = paced.into_iter().map(|seat| seat.ai).collect();
-    } else if host_tactics.is_some() {
-        let mut wrapped: Vec<HostTacticsSeat<AdvancedAi>> = ais
-            .drain(..)
-            .enumerate()
-            .map(|(pid, ai)| HostTacticsSeat::new(ai, host_for(pid)))
-            .collect();
-        run_game_observed(&mut world, &mut wrapped, &mut observe);
-        for seat in &wrapped {
-            chair_tactics.absorb(&seat.census);
-        }
-        ais = wrapped.into_iter().map(|seat| seat.inner).collect();
-    } else if let Some(planners) = profile.simultaneous {
-        civvis::simultaneous::run_simultaneous_observed(
-            &mut world,
-            &mut ais,
-            planners,
-            &mut observe,
-        );
-    } else {
-        run_game_observed(&mut world, &mut ais, &mut observe);
-    }
-    for ai in &ais {
-        let seat = ai.view_yields();
-        VIEW_YIELD_READS[0].fetch_add(seat.reused, std::sync::atomic::Ordering::Relaxed);
-        VIEW_YIELD_READS[1].fetch_add(seat.derived, std::sync::atomic::Ordering::Relaxed);
-    }
-    test_observe(&world);
-    if let Some(journal) = &journal {
-        drain_journal(journal, journal_cursor, &mut journal_lines);
-        let path = format!("{}.journal.{seed}.txt", profile.journal_base);
-        if let Err(error) = std::fs::write(&path, journal_lines.join("\n") + "\n") {
-            eprintln!("cannot write {path}: {error}");
-        }
-    }
-    let secs = started.elapsed().as_secs_f64();
-    let cpu_secs = cpu_started
-        .zip(thread_cpu_seconds())
-        .map(|(from, to)| to - from);
-    majors
-        .iter()
-        .enumerate()
-        .filter(|(index, _)| pinned.get(*index).copied().flatten().is_none())
-        .map(|(index, &seat)| {
-            let this_rival = rival_chair(index);
-            let mut row = row_for_seat(
-                &world,
-                game,
-                seed,
-                seat,
-                match (this_rival, kind) {
-                    // Only a random rival has a genome in header order.
-                    (Some(_), "random") | (None, _) => genome_string(&genomes[index]),
-                    (Some(_), _) => String::new(),
-                },
-                secs,
-            );
-            row.cpu_secs = cpu_secs;
-            row.victories_off = closed.clone();
-            row.trajectory = trajectories[seat].clone();
-            row.host_only_off = std::mem::take(&mut host_only_off[seat]);
-            row.trace = std::mem::take(&mut traces[seat]);
-            row.edge_marks = std::mem::take(&mut edge_marks[seat]);
-            row.project_turns = std::mem::take(&mut project_turns[seat]);
-            row.rival_war_turns = std::mem::take(&mut rival_war_turns[seat]);
-            row.rival_friend_census = std::mem::take(&mut rival_friend_census[seat]);
-            (row.rival_moods, row.rival_openings, row.rival_contacts) = mood_census.take(seat);
-            if war_census && this_rival.is_none() {
-                row.war_starts = std::mem::take(&mut war_starts[seat]);
-                row.war_peaces = std::mem::take(&mut war_peaces[seat]);
-                row.cities_lost_100 = marks_100.as_ref().map(|marks| marks[seat].0);
-                row.cities_taken_100 = marks_100.as_ref().map(|marks| marks[seat].1);
-            }
-            row.victory_portfolio = Some(ais[seat].victory_portfolio_report());
-            // The deaths since the seat's last turn are counted first: the
-            // game is over, so nothing it decides can follow.
-            ais[seat].settle_last_orders(&world, seat);
-            row.last_orders = ais[seat].strategy_census().last_orders.map();
-            let claims = ais[seat].strategy_census().claims;
-            row.claim_crossings = claims.map();
-            row.unit_turns = Some(claims.unit_turns);
-            row.unordered_unit_turns = Some(claims.unordered_unit_turns);
-            row.player_target = request(index).as_str().to_string();
-            row.difficulty = difficulty.clone();
-            row.starting_land = std::mem::take(&mut land[seat]);
-            row.techs_150 = Some(
-                techs_at_pace
-                    .as_ref()
-                    .map_or(world.players[seat].techs.len(), |counts| counts[seat]),
-            );
-            row.cities_60 = Some(
-                cities_at_band
-                    .as_ref()
-                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
-            );
-            row.cities_150 = Some(
-                cities_at_pace
-                    .as_ref()
-                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
-            );
-            let (districts, production) = built_at_pace
-                .as_ref()
-                .map_or_else(|| unit_ledger::built(&world, seat), |marks| marks[seat]);
-            row.districts_150 = Some(districts);
-            row.production_150 = Some(production);
-            // ⚠ `None` rather than the final count when the game ended before
-            // the mark: the live side records nothing for a run that never
-            // reached it, and a fallback here would compare a finished game
-            // with an unfinished one.
-            row.cities_at_game_turn_60 = cities_at_live_band.as_ref().map(|counts| counts[seat]);
-            [row.city_two_turn, row.city_three_turn] = city_milestones[seat];
-            row.religion_marks = Some(religion_marks[seat]);
-            [
-                row.statue_civic_turn,
-                row.statue_harbor_turn,
-                row.statue_started_turn,
-                row.statue_built_turn,
-            ] = statue_marks[seat].marks;
-            row.aid_requests = std::mem::take(&mut aid_requests[seat]);
-            let road = statue_marks[seat];
-            if road.building_turns > 0 {
-                row.statue_build_turns = Some(road.building_turns);
-                row.statue_city_production =
-                    Some(road.building_production / f64::from(road.building_turns));
-            }
-            row.techs_at_game_turn_150 = techs_at_live_pace.as_ref().map(|counts| counts[seat]);
-            row.districts = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| city.districts.len())
-                    .sum(),
-            );
-            row.specialty_districts = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| world.city_specialty_district_count(city))
-                    .sum(),
-            );
-            row.buildings = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.owner == seat)
-                    .map(|city| city.buildings.len())
-                    .sum(),
-            );
-            row.cities_taken = Some(
-                world.players[seat]
-                    .counters
-                    .get("captures")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize,
-            );
-            // Founded by this seat, held by somebody else when the game ended.
-            row.cities_lost = Some(
-                world
-                    .cities
-                    .values()
-                    .filter(|city| city.original_owner == seat && city.owner != seat)
-                    .count(),
-            );
-            row.loyalty_revolts = Some(
-                world.players[seat]
-                    .counters
-                    .get("loyalty_revolts")
-                    .copied()
-                    .unwrap_or(0)
-                    .max(0) as usize,
-            );
-            row.capital_held =
-                Some(world.cities.values().any(|city| {
-                    city.is_capital && city.original_owner == seat && city.owner == seat
-                }));
-            match this_rival {
-                Some(offset) => {
-                    row.player_target = String::new();
-                    // ⭐ NOT a measured seat: `kind` is what every estimator
-                    // filters on, so the fixed opponent prices no gene.
-                    row.kind = "rival".to_string();
-                    row.rival_mix = kind.to_string();
-                    if let Some(lanes) = &profile.rival_lanes {
-                        row.rival_target = lanes.name(seed, offset).to_string();
-                    } else if kind == "firaxis-mix" {
-                        row.rival_target = firaxis_mix_target(rival_lane_seed(seed, offset))
-                            .as_str()
-                            .to_string();
-                    } else if kind == FAITHFUL_KIND {
-                        row.rival_target = faithful_lane_name(seed, offset).to_string();
-                    }
-                }
-                None if profile.rivals => {
-                    row.rival_mix = "measured".to_string();
-                    if host_tactics.is_some() {
-                        row.chair_tactics = chair_tactics.report();
-                    }
-                }
-                None => {}
-            }
-            row
         })
         .collect()
 }
@@ -9350,7 +8536,9 @@ fn main() {
 
 #[cfg(test)]
 mod tests {
+    use super::readings::{drain_journal, note_city_milestones};
     use super::*;
+    use civvis::reasoning::{Journal, Level, Topic};
 
     #[test]
     fn attack_shares_are_two_percentages() {
@@ -10786,7 +9974,9 @@ mod tests {
             (20, [1, 1, 3]),
             (31, [3, 1, 3]),
         ] {
-            note_city_milestones(&mut marks, counts.into_iter(), turn);
+            for (seat, count) in marks.iter_mut().zip(counts) {
+                note_city_milestones(seat, count, turn);
+            }
         }
         assert_eq!(
             marks[0],
@@ -10841,11 +10031,11 @@ mod tests {
     fn a_live_mark_is_read_without_a_speed_conversion() {
         assert_eq!(LIVE_BAND_GAME_TURN, 60, "civ6_play::OPENING_TEMPO_TURN");
         assert_eq!(LIVE_PACE_GAME_TURN, 150, "civ6_ladder::tech_marks");
-        let source = include_str!("gene_screen.rs");
+        let source = include_str!("gene_screen/readings.rs");
         for constant in ["LIVE_BAND_GAME_TURN", "LIVE_PACE_GAME_TURN"] {
             let reads: Vec<&str> = source
                 .lines()
-                .filter(|line| line.contains(constant) && line.contains("g.turn >="))
+                .filter(|line| line.contains(&format!("AtTurn::new({constant},")))
                 .collect();
             assert_eq!(reads.len(), 1, "{constant} is read once: {reads:?}");
             assert!(
@@ -10898,7 +10088,10 @@ mod tests {
     /// duplicate would drift the first time Firaxis moved a district.
     #[test]
     fn the_specialty_count_is_asked_of_the_engine() {
-        let source = include_str!("gene_screen.rs");
+        let source = concat!(
+            include_str!("gene_screen.rs"),
+            include_str!("gene_screen/one_game.rs")
+        );
         assert!(
             source.contains("world.city_specialty_district_count(city)"),
             "gene_screen asks the engine which districts are specialty"
