@@ -6275,23 +6275,98 @@ class RedOnMainTests(unittest.TestCase):
         with patch.object(collab, "gh_api_optional", side_effect=api):
             return collab.red_on_main(), asked
 
+    @staticmethod
+    def gate(rust="success", **failed):
+        """The jobs of a run of `tests.yml` whose crate check concluded `rust`."""
+        jobs = [{"name": "rust-warnings", "conclusion": "failure" if rust == "failure" else "success", "steps": [
+            {"name": "Decide whether this change needs Rust validation", "conclusion": "success"},
+            {"name": "The crate compiles without warnings", "conclusion": rust}]}]
+        for name, step in failed.items():
+            jobs.append({"name": name.replace("_", "-"), "conclusion": "failure",
+                         "steps": [{"name": step, "conclusion": "failure"}]})
+        return 0, {"jobs": jobs}
+
     def test_a_green_main_says_nothing_and_asks_once_a_workflow(self):
         green = (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]})
-        lines, asked = self.ask({"/workflows/": green})
+        lines, asked = self.ask({"/workflows/": green, "/runs/77/jobs": self.gate()})
         self.assertEqual(lines, [])
-        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS))
+        # And once more for the jobs of the gate's run, which say whether it
+        # tested Rust.
+        self.assertEqual(len(asked), len(collab.MAIN_WORKFLOWS) + 1)
+        self.assertIn("/actions/runs/77/jobs", asked.pop())
         for path, workflow in zip(asked, collab.MAIN_WORKFLOWS):
             self.assertIn(f"/actions/workflows/{workflow}/runs?", path)
             # The newest finished run of a push to main: one still running is
             # no verdict, and a pull request's run is not main's.
-            for said in ("branch=main", "event=push", "status=completed", "per_page=1"):
+            for said in ("branch=main", "event=push", "status=completed", "per_page="):
                 self.assertIn(said, path)
+
+    def gate_runs(self, *runs):
+        """`red_on_main` with `runs` of the gate, newest first, each a
+        `(conclusion, answer about its jobs)`; the other workflow is green."""
+        listed = [{**self.RUN, "id": 100 + n, "conclusion": said, "head_sha": f"{n}" * 40}
+                  for n, (said, _) in enumerate(runs)]
+        return self.ask({
+            "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
+            "/workflows/tests.yml/": (0, {"workflow_runs": listed}),
+            **{f"/runs/{100 + n}/jobs": jobs for n, (_, jobs) in enumerate(runs)}})
+
+    def test_a_green_run_that_tested_no_rust_does_not_hide_a_red_one_that_did(self):
+        """A merge that changes nothing Rust reads does not run the suite
+        again, so its run says nothing about it."""
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(rust_unit_tests_second="Run the other share of the library's unit tests",
+                           cargo_test="Every other job of this gate passed")
+        lines, _ = self.gate_runs(("success", untested), ("success", untested), ("failure", broken), ("success", passed))
+        (line,) = lines
+        self.assertTrue(line.startswith(
+            'note: main is red: rust-unit-tests-second at "Run the other share of the library\'s unit tests", '
+            'cargo-test at "Every other job of this gate passed" failed on 222222222 '), line)
+        self.assertIn("why --run 102` says what failed", line)
+
+    def test_the_newest_run_that_tested_rust_is_the_answer(self):
+        untested, passed = self.gate("skipped"), self.gate()
+        broken = self.gate(cargo_test="Run the library's unit tests")
+        site = self.gate("skipped", published_build="The publish pipeline's own tests")
+        for runs, read in (
+            # Repaired since: the failure before it is over.
+            ([("success", untested), ("success", passed), ("failure", broken)], 2),
+            # The site failed on a push that tested no Rust and has passed
+            # since; the run before it tested Rust and passed.
+            ([("success", untested), ("failure", site), ("success", passed)], 3),
+            # A cancelled run is no verdict either way, and is not read.
+            ([("success", untested), ("cancelled", broken), ("success", passed)], 2),
+            # Rust passed where the site failed.
+            ([("success", untested), ("failure", self.gate(published_build="The publish pipeline's own tests"))], 2),
+            # Nothing listed tested Rust, or GitHub stopped answering.
+            ([("success", untested)] * 3, 3),
+            ([("success", untested), ("failure", (1, None))], 2),
+            ([("success", (0, {"jobs": []})), ("failure", broken)], 1),
+        ):
+            with self.subTest(runs=[said for said, _ in runs], read=read):
+                lines, asked = self.gate_runs(*runs)
+                self.assertEqual(lines, [])
+                self.assertEqual(sum("/jobs" in path for path in asked), read)
+
+    def test_a_crate_that_does_not_compile_was_tested(self):
+        (line,), _ = self.gate_runs(("success", self.gate("skipped")), ("failure", self.gate("failure")))
+        self.assertIn('main is red: rust-warnings at "The crate compiles without warnings" failed on 111111111', line)
+
+    def test_the_step_that_says_rust_was_tested_is_the_gates(self):
+        """By the names the workflow gives them, and skipped exactly when
+        the change needs no Rust."""
+        workflow = (Path(collab.__file__).resolve().parent.parent / ".github/workflows/tests.yml").read_text(encoding="utf-8")
+        job, step = collab.RUST_TESTED_BY
+        body = workflow.split(f"\n  {job}:\n", 1)[1].split("\n  published-build:\n", 1)[0]
+        self.assertIn(f"      - name: {step}\n", body)
+        after = [line for line in body.split(f"      - name: {step}\n", 1)[1].splitlines() if not line.lstrip().startswith("#")]
+        self.assertEqual(after[0], "        if: steps.scope.outputs.rust_gate == 'true'")
 
     def test_a_red_run_is_named_with_the_job_and_step_that_failed(self):
         lines, asked = self.ask({
             "/workflows/collaboration-policy.yml/": (0, {"workflow_runs": [self.RUN]}),
-            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "conclusion": "success"}]}),
-            "/runs/77/jobs": (0, self.JOBS)})
+            "/workflows/tests.yml/": (0, {"workflow_runs": [{**self.RUN, "id": 78, "conclusion": "success"}]}),
+            "/runs/78/jobs": self.gate(), "/runs/77/jobs": (0, self.JOBS)})
         (line,) = lines
         self.assertTrue(line.startswith(
             'note: main is red: collaboration-policy at "Test the repository tooling" '
@@ -6299,7 +6374,7 @@ class RedOnMainTests(unittest.TestCase):
         self.assertIn("that repair is worth a task of its own", line)
         self.assertIn("`python3 tools/civvis_collab.py why --run 77` says what failed. ", line)
         self.assertNotIn("scope", line)
-        self.assertEqual(len(asked), 3)
+        self.assertEqual(len(asked), 4)
 
     def test_both_workflows_red_are_both_said(self):
         red = (0, {"workflow_runs": [self.RUN]})
