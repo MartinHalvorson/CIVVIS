@@ -206,6 +206,143 @@ weights (8.0 to 11.0, the soonest clock no better at any), and leaving the
 Prince games out of the mirror's own fit (8.2 against 8.3: no difference, so
 every mirrored game still teaches).
 
+### Live games recorded after the fits were made
+
+Seven games of Civilization VI at six majors finished after the fits here
+were made (00:22Z to 01:40Z on the day after, four at Prince and three at
+Deity). They were replayed through the mirror and read by the clocks as the
+engine publishes them. No fit has seen them in any way: not fitted on them,
+and no rule judged on them.
+
+| Table | Read by | Games | Won by | Winner's own clock: forecaster | fit | Soonest clock: forecaster | fit | No clock for the seat that wins: forecaster | fit |
+|---|---|---|---|---|---|---|---|---|---|
+| Six majors, Deity | the mirror's own fit | 3 | Diplomacy 2, Science 1 | 18.3 | 13.9 | 18.9 | 13.7 | 30% | 8% |
+| Six majors, Prince | the fit of the engine's own games | 4 | Religion 3, Diplomacy 1 | 33.0 | 23.5 | 44.6 | 20.1 | 70% | 0% |
+
+Game by game the fitted clock is closer on both measures in five of the
+seven. It is further out on both in one, a Religious game at Prince that ran
+to turn 160 (12.6 to 29.9 for the seat that wins), and further on the soonest
+clock in one, a Diplomatic game at Deity (23.4 to 27.9, the winner's clock
+level at 28). Seven games bound nothing: every interval spans zero
+(-0.3 to +9.1 and -4.5 to +11.5 taken off at Deity, -13.3 to +21.8 and -1.4 to
++50.4 at Prince). They are the first games either table is held to that
+it had no part in, and they point the way its held-out games did. At Prince
+the forecaster has no clock for the seat that wins in seven readings of ten,
+and the fitted table has one in all of them.
+
+With the four, the rule that lends the fit of the engine's own games to
+Prince was worked again on all twenty games on record: +0.2 to +11.7 turns
+taken off the winner's clock (+0.1 to +11.6 on the sixteen) and +6.4 to +20.6
+off the soonest clock (+5.1 to +16.5). It passes as before, by as thin a
+margin on the seat that wins. Nothing was fitted again on the seven.
+
+Two more finished within the hour, nine in all: five at Prince and four at
+Deity. Unseen, the four at Deity read 16.9 to 14.1 for the seat that wins and
+16.5 to 11.7 for the soonest clock, the five at Prince 30.1 to 24.0 and 40.1
+to 21.2. The fifth Prince game is the second where the lent table was the
+further out for the seat that wins, and with it the rule's interval on the
+winner's clock no longer clears zero on the twenty-one games on record
+(-0.5 to +11.2; the soonest clock +6.2 to +19.6). The next section is what was done about it.
+
+### The lent table read through lines of its own
+
+**What the twenty-one games show.** The rule compares the two winner's
+clocks each on the readings it speaks on, and at Prince the forecaster has
+no clock for the seat that wins in 62% of them. On the 241 readings where
+both speak the lent table is far the closer: 24.8 to 10.7 (+9.4 to +18.9
+taken off). On the 388 where only it speaks it misses by 24.5 turns, and a
+clock that knew nothing but the mean end of the table's other games would
+miss by 17.3. So through the first two thirds of a Prince game the lent
+table showed a clock where there was none, and that clock was worse than a
+guess. Thirteen of the games were won by Religion, seven by Diplomacy, one by
+Science; the lent clock of the seat that went on to win, against the turns
+it really had left:
+
+| Turns | Religion: turns really left | the lent clock | reads | Diplomacy: turns really left | the lent clock | reads |
+|---|---|---|---|---|---|---|
+| 0 to 40 | 123.2 | 151.0 | 27.8 late | 148.4 | 166.0 | 17.6 late |
+| 40 to 80 | 85.7 | 66.3 | 19.4 early | 110.9 | 124.5 | 13.6 late |
+| 80 to 120 | 46.6 | 27.9 | 18.7 early | 70.9 | 80.8 | 9.9 late |
+| 120 on | 19.9 | 12.2 | 7.7 early | 27.2 | 31.6 | 4.4 late |
+
+The engine's own agents finish a religion sooner from the same board than a
+seat does against the game's rivals at Prince, and win a vote later. The fit
+of the engine's own games cannot know that: it never saw a rival of the
+game's.
+
+**The line.** A lent table's clock on a road is read through a line that
+the table's own mirrored games put on it, at the fitted speed:
+log(turns + 3) = bias + slope x log(lent clock + 3). It is made as every
+clock is (`lines_of` in `fit.py`, by `fitting.fit_linear`): the seat that
+won by the road is observed, every other seat's reading says only that the
+road would have taken longer than the game ran, at the road's own weight. A
+road has a line once five of the table's games were won on it
+(`FEWEST_WON_FOR_A_LINE`). At Prince: Religion 1.069 and 0.799, so that a
+lent clock of 66 turns reads 83, of 28 reads 42 and of 12 reads 22;
+Diplomacy -0.260 and 1.033, so that 125 reads 113 and 32 reads 27.
+Science, won once, has none.
+
+**Judged on games the lines were not made on.** Each of the twenty-one games
+is read through lines made on the other twenty:
+
+| Mirrored Prince, six majors, 21 games | Winner's own clock | Soonest clock | 95% taken off the forecaster: winner's | soonest |
+|---|---|---|---|---|
+| The forecaster | 24.8 | 29.4 | | |
+| The table as lent | 19.2 | 16.8 | -0.5 to +11.2 | +6.2 to +19.6 |
+| Through its lines | 17.5 | 14.1 | +0.8 to +14.1 | +8.9 to +21.8 |
+
+And forward: lines made on the sixteen games on record when the table was
+first lent, read on the five recorded after, are 24.0 to 20.4 for the seat
+that wins and 21.2 to 16.9 for the soonest clock (the forecaster 30.1 and
+40.1). Against the table as lent the lines take -1.5 to +4.7 turns off the
+winner's clock and -0.1 to +5.4 off the soonest: closer on both means, and
+not beyond chance on twenty-one games.
+
+The lines mend the middle of a game and not its start. For the seat that
+goes on to win by Religion the miss falls from 22.9 to 17.3 between turns 40
+and 80 and from 21.8 to 15.5 between 80 and 120; in the first forty turns it
+is 34.7 as lent and 40.6 through the line, the clock some thirty turns late
+either way. A line has two numbers and cannot bend both ends of a game. On
+the 388 readings where only the lent table speaks its miss goes from 24.5 to
+21.5, and the know-nothing clock's 17.3 still stands below it: before turn
+forty a Prince game's Religion clock is not yet worth more than the table's
+usual length.
+
+**The rule** (`borrowed` in `fit.py`). A table is lent through its lines
+where, each game read through lines made without it, the whole interval of
+what is taken off the forecaster is above zero on both clocks and neither
+mean is further out than the table's as lent. It is lent as it is where that
+passes the rule as it was. Otherwise it keeps the forecaster. By the rule as
+it was, the twenty-first game would have sent Prince back to the forecaster,
+whose soonest clock is 12.6 turns further out than the table's as lent.
+`MIRROR_BORROWED_LINES` carries the lines to the engine (`through_line` in
+`learned_clock.rs`).
+
+Tried and left: the slope held at one, so that the line only shifts the
+clock (the winner's clock 23.6, further out than as lent); the turn beside
+the clock (17.6 and 14.7, no better than the line); a line on Religion alone
+(18.0 and 14.3). The mirror's own fit, five parts apart, has no clock for
+Religion: at Prince it has none for the seat that wins in 48% of the
+readings, and its soonest clock is 17.4 out.
+
+**The mirror's own fit** was made again with the four Deity games of the
+night: 89 games, each read by a fit made without its fifth of them, 20.2
+to 8.7 for the seat that wins (+8.8 to +14.6 taken off) and 16.7 to 11.7 for the
+soonest clock (+3.9 to +6.2). On 85 it was 20.4 to 8.2 and 16.7 to 11.6.
+
+**A build against its record.** A build of this change (main at
+`19163b662a`) replayed twenty-nine recorded games through the mirror: all
+twenty-one at Prince and eight at Deity, the nine of the night among them.
+All 14,990 fitted clocks it shows are the record's arithmetic on the build's
+own readings to 0.005 of a turn: 12,641 at Prince, 6,938 of them through a
+line, and 2,349 at Deity. The 68 clocks on roads no fit reads are the
+forecaster's. None is wrong.
+
+What would mend Prince for good is a table of its own in the mirror's fit,
+with a clock for Religion. That asks forty games and enough of them won on
+each road; twenty-one are on record, and the lane was recording about two an
+hour.
+
 ### Mirrored duels
 
 Forty-six, every one ended by conquest (27) or by Score on the turn limit
@@ -723,7 +860,12 @@ whether it is refitted or not.
   (`MIRROR_BORROWED_TABLES`), by a rule the record carries and tests work
   again. Today's live games at Prince show fitted clocks where they showed
   the forecaster's.
-- **The mirror's own fit made again** on 85 Deity games with a board to read.
+- **The mirror's own fit made again** on 85 Deity games with a board to read,
+  and again on 89 with the four of the night after.
+- **Mirrored Prince read through lines of its own.** The lent table's clock
+  for Religion and for Diplomacy goes through a line made on the table's own
+  twenty-one games: 19.2 to 17.5 for the seat that wins and 16.8 to 14.1 for
+  the soonest clock, each game read through lines made without it.
 - **The fit published for a map one size smaller or up to two larger, a
   start in the Classical Era, and a turn limit past the speed's own**, in the
   engine's own games, alone or together.
@@ -750,12 +892,12 @@ whether it is refitted or not.
 
 Open, and why:
 
-- The borrowed rule's fifteen games is a judgement: sixteen were on record.
-  The interval of the winner's clock clears zero by a tenth of a turn. No
-  Prince game was recorded after them on the day (the lane played autoplay
-  games at Deity, which have no board to read), so the margin stands as it
-  was; a refit will hold the table to the same rule and drop it if it stops
-  passing.
+- The borrowed rule's fifteen games is a judgement: sixteen were on record
+  when the table was first lent, twenty-one now. As lent, the interval of
+  the winner's clock cleared zero by a tenth of a turn on sixteen and by two
+  tenths on twenty, and did not on twenty-one. Through its lines it clears
+  zero by eight tenths: still thin, and five games for a line is a
+  judgement too. Each refit holds the table to the rule again.
 - Mirrored Culture and Religion at Deity need about twenty recorded wins each.
 - A setup of the player's own on a mirrored game keeps the forecaster: none
   was recorded.
@@ -765,6 +907,8 @@ Open, and why:
 - Mirrored: `~/civvis-score-tools/clock-fit-runs` on the machine that recorded
   them (`mbp-m5-max-128`), replayed by `odds_export --replay` of main at
   `4cb02872bd`.
+  The nine recorded after the fits: the lane's runs from
+  `civvis-20261224T002222Z` to `civvis-20261224T022943Z`.
 - Setups: seeds 20261227000000 to 20261227007059 (sixty games a setup at the
   stock table), 20261227100000 to 20261227106023 (other tables) and
   20261228100000 to 20261228107039 (several at once).

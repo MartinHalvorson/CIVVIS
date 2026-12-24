@@ -122,7 +122,7 @@ fn aid_score_does_not_convert_trade_payments_or_gpt_into_lump_sum_gifts() {
     assert_eq!(game.competition.as_ref().unwrap().scores[&0], 7.0);
 }
 
-fn trade_game() -> Game {
+pub(super) fn trade_game() -> Game {
     let mut game = Game::new_full(2, 24, 16, 7711, 120, 0, false);
     // Two capitals dropped on opposite ends of a map have not met, and
     // there is nothing to trade until they have.

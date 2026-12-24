@@ -8774,6 +8774,10 @@ pub struct AdvancedAi {
     /// `advanced/spies_mass_on_the_leading_racer.rs`. Opt-in.
     spies_mass_on_the_leading_racer: bool,
     // ---- append: t-z ------------------------------------------------
+    /// A Builder prices a unique improvement at what its plot will pay
+    /// (`Game::unique_improvement_clauses`). On in every current controller and
+    /// off in the frozen anchor, like `BasicAi::adjacent_camp_clear`.
+    unique_improvements_at_their_pay: bool,
     /// `unbreachable-capital-yields-the-front`: a finishing capital at full
     /// health behind full walls our land guns cannot breach yields the
     /// campaign to a city of the same owner they can. See
@@ -11383,6 +11387,9 @@ impl AdvancedAi {
         ai.base.barbarian_heretic_hunt = false;
         ai.battlefront_observation = false;
         ai.settlement_safety = false;
+        // The Builder's price for a unique improvement (2026-12-23): the same
+        // gate, off on the anchor.
+        ai.unique_improvements_at_their_pay = false;
         ai
     }
 
@@ -11449,6 +11456,7 @@ impl AdvancedAi {
             governor_in_recovery: true,
             deny_leaders: true,
             volley_chain: true,
+            unique_improvements_at_their_pay: true,
             // These markers and the `false` lines beside them only keep open gene
             // pull requests merging cleanly. A gene needs no line here; they go in
             // a follow-up once those have landed.
@@ -11758,6 +11766,29 @@ impl AdvancedAi {
     /// Builder, in 57. The chairs asked for it second or third.
     pub fn set_rival_leaves_fertility_rites(&mut self) {
         self.base.fertility_rites_last = true;
+    }
+
+    /// `gene_screen`'s rival chairs open with a Scout and replace a lost one,
+    /// as live rivals do: in 543 live six-player games of 2026-12-12..23 a
+    /// Scout of theirs was in our sight for 40% (stock AI, Prince and King) to
+    /// 74% (Real Strategy AI v5) of the rivals met by turn 30. The chairs
+    /// opened with our Slinger and held 0.03 Scouts at turn 20, so nobody
+    /// looked for anybody and a simulated seat met its rivals late.
+    ///
+    /// Median turn of first contact by the distance between the two capitals,
+    /// live, then simulated before and after (110 and 48 games a level):
+    ///
+    /// | tiles | live | Deity | King |
+    /// |---|---|---|---|
+    /// | 10 to 13 | 26 | 40, 20 | 50, 30 |
+    /// | 14 to 17 | 36 | 50, 30 | 60, 50 |
+    /// | 18 to 23 | 51 | 90, 70 | 90, 90 |
+    /// | 24 to 29 | 87 | 125, 80 | 125, 150 |
+    /// | 30 and up | 115 | 150, 125 | 150, 150 |
+    pub fn set_rival_scouts(&mut self) {
+        self.disable_opening_ranged_support();
+        self.enable_scout_first_opening();
+        self.base.recon_replacement = true;
     }
 
     /// `gene_screen --rivals firaxis-faithful`: this calibrated rival chair
@@ -22283,7 +22314,23 @@ impl AdvancedAi {
     fn promotion_value(&self, g: &Game, name: &str, strategy: GrandStrategy) -> f64 {
         let promotion = &g.rules.promotions[name];
         let mut value = promotion.tier as f64 * 4.0;
+        let mut rock_selector_level = 0.0_f64;
+        let mut rock_selector_venue = false;
         for (effect, amount) in &promotion.effects {
+            if effect.starts_with(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX)
+                || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX)
+            {
+                rock_selector_level = rock_selector_level.max(*amount);
+                continue;
+            }
+            if effect.starts_with(crate::rules::TOURISM_BOMB_DISTRICT_PREFIX)
+                || effect.starts_with(crate::rules::TOURISM_BOMB_IMPROVEMENT_PREFIX)
+            {
+                if *amount > 0.0 {
+                    rock_selector_venue = true;
+                }
+                continue;
+            }
             let weight = match effect.as_str() {
                 "extra_attacks" => 70.0,
                 "range" => 55.0,
@@ -22297,8 +22344,8 @@ impl AdvancedAi {
                 "sight" | "see_through_woods" => 15.0,
                 "pillage_cost" | "scale_cliffs" | "amphibious" => 14.0,
                 "woods_move_cost" | "hills_move_cost" => 12.0,
-                name if name.starts_with("rock_") && name.ends_with("_levels") => 110.0,
-                "rock_nature_venue" | "rock_space_venue" | "rock_surf_venue" => 150.0,
+                "rock_nature_levels" => 110.0,
+                "rock_nature_venue" => 150.0,
                 "rock_nearby_tourism_pct" => 6.0,
                 "rock_gold_pct" => 2.5,
                 "rock_loyalty_loss" => 1.5,
@@ -22316,6 +22363,10 @@ impl AdvancedAi {
                 _ => 2.0,
             };
             value += weight * amount;
+        }
+        value += 110.0 * rock_selector_level;
+        if rock_selector_venue {
+            value += 150.0;
         }
         match strategy {
             GrandStrategy::Conquest => value * 1.18,
@@ -22822,6 +22873,10 @@ impl AdvancedAi {
     /// because a device is the one lever a losing empire holds that does not
     /// need a field army to work.
     fn advanced_wmd_strikes(&self, g: &mut Game, pid: usize, plan: &StrategicPlan) {
+        // See `last_civ_standing/strikes.rs`.
+        if self.final_war_strikes(g, pid) {
+            return;
+        }
         let offensive = plan.strategy == GrandStrategy::Conquest;
         let besieged = plan.strategy == GrandStrategy::Recovery || plan.threatened_city.is_some();
         if !offensive && !besieged {
@@ -24722,6 +24777,8 @@ impl AdvancedAi {
         // ordinary work. Keep the native emergency queue through that pass.
         self.reapply_confirmed_defense_queue(g, pid, breach_defender.as_ref());
         self.reapply_confirmed_defense_queue(g, pid, breach_capital_defender.as_ref());
+        // See `last_civ_standing`: a final war has the last word on a queue.
+        self.final_war_has_the_last_word(g, pid, &plan);
         let after = standing_production::AfterProduction {
             active_victory_target,
             lane_delegating,

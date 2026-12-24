@@ -2666,7 +2666,7 @@ fn viewer_masthead_lists_the_sites_with_this_page_ringed() {
         "      fronts: {num_players: 4, map_script: \"pangaea\", map_topology: \"planet\", rival_strategy: \"siege\",\n",
         "        victory_conditions: {science: false, culture: false, religious: false, diplomatic: false, domination: true, score: true}},\n",
         "      // CIVVIS: At World's End is four civilizations on the Möbius Strip\n",
-        "      // world: islands on a sheet whose east side is its west side upside down\n",
+        "      // world: islands on both sides of a band with a half twist in it\n",
         "      // (operator, 2026-12-03: \"plays a 4P game on a Mobius strip. small\n",
         "      // continents / islands type map where players sail around\").\n",
         "      worldsend: {num_players: 4, map_script: \"mobius_strip\", map_topology: \"mobius\"},\n",
@@ -3724,7 +3724,7 @@ fn browser_renders_each_delivered_state_as_one_complete_frame() {
     let state_assignment = render.find("state = st;").expect("install delivered state");
     let full_frame = render
         .find(
-            "drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
+            "drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();",
         )
         .expect("map, minimap, HUDs, and controls must repaint together");
     assert!(state_assignment < full_frame);
@@ -4772,10 +4772,10 @@ fn a_mirror_world_request_is_answered_with_the_globe_it_will_be() {
 }
 
 /// The Möbius Strip world is a strip whatever shape the request names, sized
-/// as one: the flat map a little wider and shorter, with an odd number of
-/// rows. The shape is
-/// one any other world type can be asked for on, and a flat world asked for
-/// next is the size's own rectangle again.
+/// as one: both its sides end to end, wider and shorter than the flat map,
+/// with an odd number of rows. The shape is one any other world type can be
+/// asked for on, and a flat world asked for next is the size's own rectangle
+/// again.
 #[test]
 fn a_mobius_strip_request_is_answered_with_the_strip_it_will_be() {
     let size = MapSize::for_players(4);
@@ -12044,7 +12044,7 @@ fn the_minimap_follows_a_moving_camera_on_its_own_budget_and_still_settles() {
     // A skipped paint is owed: when the camera stops the chart catches up.
     assert!(tick.contains("if (!cameraMoving && miniBehindCamera) {"));
     // Every turn still gets its complete chart, outside this budget.
-    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
+    assert!(EMBEDDED_INDEX.contains("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini();"));
 }
 
 #[test]
@@ -14654,8 +14654,8 @@ fn browser_has_a_city_screen_that_can_spend() {
 /// be built on `move_to`: `path_to` seeds its search with the unit's
 /// remaining movement, so anything further is `"unreachable"`. `/route`
 /// exposes the long-range router the AI already uses, one step at a time,
-/// and the client still sends a normal Move for that step — so the engine
-/// stays the authority on whether the move is legal now.
+/// and `/travel` gives each step as a normal Move — so the engine stays the
+/// authority on whether the move is legal now.
 #[test]
 fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     let session = Session::new(current());
@@ -14697,11 +14697,12 @@ fn route_offers_one_step_of_a_journey_the_current_turn_cannot_finish() {
     // first draft dropped the order on the first refusal and stranded
     // units one tile short of where they were sent.
     assert!(EMBEDDED_INDEX.contains("const TRAVEL_PATIENCE = 3;"));
-    assert!(EMBEDDED_INDEX.contains("break; // too little movement for that step"));
+    assert!(EMBEDDED_INDEX.contains("return held.stalled >= TRAVEL_PATIENCE;"));
 
     // The browser has the order and re-issues it each turn.
     for piece in [
-        "async function resumeTravel(unitId)",
+        "async function walkTravellers(unitIds)",
+        "orderAnswer(\"/travel\"",
         "async function resumeAllTravel()",
         "async function orderTravel(unitId, to)",
         "fetchJSON(\"/route\"",
@@ -15733,7 +15734,7 @@ fn the_debugger_opens_on_the_debugger_view_and_single_player_is_a_switch() {
         // bar stay off.
         "if (SPEC || debuggerView()) sel = null;",
         // Nor in Edge of Tomorrow, whose seat is moved only by Auto-play.
-        "const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
+        "return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();",
         "if (!state || SPEC || debuggerView()) { rail.classList.remove(\"on\"); return; }",
         // The keys that play the seat wait for Single player too: a stray
         // Enter must not end a turn that was only being read. Nor in Edge of
@@ -15775,7 +15776,7 @@ fn browser_seats_a_person_in_the_civ_six_arrangement() {
         .find("  drawSoloHud();")
         .expect("the arrangement must be part of the render pass");
     let frame = EMBEDDED_INDEX
-        .find("drawSide(newWorld); drawPlayerHud();\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
+        .find("drawSide(newWorld); drawPlayerHud();\n  if (handedOn) centerOn(sel.pos);\n  renderOwesMapPaint = false;\n  draw(); drawMini(); drawUbar();")
         .expect("the complete frame");
     assert!(solo < frame);
 

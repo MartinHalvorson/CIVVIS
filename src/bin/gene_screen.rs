@@ -76,7 +76,7 @@
 //!               [--rival-rung RUNG|-N] [--rival-pace] [--rival-victory-pace PCT] [--seat-pace]
 //!               [--rival-late-science PCT] [--rival-space-floor TECHS] [--rival-live-yields]
 //!               [--rival-lanes LANE:WEIGHT,...] [--rival-no-era-boosts]
-//!               [--rival-statue PCT:FROM-TO]
+//!               [--rival-statue PCT:FROM-TO] [--rival-contests-diplomacy]
 //!               [--rival-war-pace PCT] [--rival-walls PCT] [--seat-civ CIV]
 //!   gene_screen --analyze PATH [PATH ...] [--json OUT] [--interactions]
 //!               [--denial] [--top N] [--by-civ TAG] [--mask KEY]
@@ -1270,6 +1270,9 @@ fn rival_seat_on(
     // ...and leaves the Fertility Rites pantheon, with its free Builder, to
     // us. See `AdvancedAi::set_rival_leaves_fertility_rites`.
     ai.set_rival_leaves_fertility_rites();
+    // ...and sends out Scouts, which is how most live contacts happen. See
+    // `AdvancedAi::set_rival_scouts`.
+    ai.set_rival_scouts();
     if pace {
         ai.set_rival_city_pace(rival_pace_extra(offset));
     }
@@ -2073,6 +2076,11 @@ struct Row {
     /// "opened with none".
     #[serde(default, skip_serializing_if = "Option::is_none")]
     cities_60: Option<usize>,
+    /// Cities held at the mark `techs_150` reads, turn 99 of an Online game,
+    /// or the final count when the game ended before it. `None` in every file
+    /// written before 2026-12-23, and not written then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    cities_150: Option<usize>,
     /// Cities at RAW game turn `LIVE_BAND_GAME_TURN`, the mark the live
     /// ladder reads. Only `civ6_trajectory_fidelity.py` consumes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -2808,6 +2816,11 @@ struct Header {
     /// ([`rival_statue`]), or empty for never, which every earlier file played.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     rival_statue: String,
+    /// ⭐ `--rival-contests-diplomacy` (2026-12-23): the rival chairs contest the
+    /// leader of the Diplomatic race as the live CIVVIS opponents do
+    /// (`Game::contests_the_leader`). False, and absent, in every earlier file.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts` (2026-12-22): the rival chairs enter a new
     /// era without the free Eurekas and Inspirations of
     /// `DifficultySpec::ai_era_boosts`. False, and absent, in every earlier file.
@@ -3273,6 +3286,8 @@ struct Profile {
     /// ⭐ `--rival-statue`: how often, and from which turns, the chairs may
     /// build the Statue of Liberty ([`rival_statue`]). `None` is never.
     rival_statue: Option<rival_statue::RivalStatue>,
+    /// ⭐ `--rival-contests-diplomacy`: see the header field.
+    rival_contests_diplomacy: bool,
     /// ⭐ `--rival-no-era-boosts`: no free boosts for the chairs at a new era
     /// ([`without_era_boosts`]).
     rival_no_era_boosts: bool,
@@ -3662,6 +3677,7 @@ fn play_game_with_target(
         ai_space_tech_floor: profile.rival_space_floor,
         ai_leaves_the_statue: rivals_leave_the_statue(profile.faithful, profile.oldguard),
         ai_statue_opens: profile.rival_statue.as_ref().and_then(|s| s.opens(seed)),
+        ai_contests_diplomacy: profile.rival_contests_diplomacy,
         ..GameOptions::new(
             profile.players,
             profile.width,
@@ -3800,6 +3816,7 @@ fn play_game_with_target(
     // row then carries the final count, which is what the seat knew then.
     let pace_turn = world.standard_duration(SCIENCE_PACE_STANDARD_TURN);
     let mut techs_at_pace: Option<Vec<usize>> = None;
+    let mut cities_at_pace: Option<Vec<usize>> = None;
     // The opening band, read the same way at its own mark. See
     // `OPENING_BAND_STANDARD_TURN`.
     let band_turn = world.standard_duration(OPENING_BAND_STANDARD_TURN);
@@ -3920,6 +3937,12 @@ fn play_game_with_target(
         }
         if techs_at_pace.is_none() && g.turn >= pace_turn {
             techs_at_pace = Some(g.players.iter().map(|p| p.techs.len()).collect());
+            cities_at_pace = Some(
+                g.players
+                    .iter()
+                    .map(|p| g.player_city_ids(p.id).len())
+                    .collect(),
+            );
         }
         if cities_at_band.is_none() && g.turn >= band_turn {
             cities_at_band = Some(
@@ -4105,6 +4128,11 @@ fn play_game_with_target(
             );
             row.cities_60 = Some(
                 cities_at_band
+                    .as_ref()
+                    .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
+            );
+            row.cities_150 = Some(
+                cities_at_pace
                     .as_ref()
                     .map_or_else(|| world.player_city_ids(seat).len(), |counts| counts[seat]),
             );
@@ -4417,6 +4445,7 @@ fn row_for_seat(
         // took the mid-game science-pace and opening-band reads.
         techs_150: None,
         cities_60: None,
+        cities_150: None,
         cities_at_game_turn_60: None,
         city_two_turn: None,
         city_three_turn: None,
@@ -7117,6 +7146,7 @@ fn read_rows(paths: &[String]) -> (Header, Vec<Row>) {
                                 || first.rival_mod != found.rival_mod
                                 || first.rival_lanes != found.rival_lanes
                                 || first.rival_statue != found.rival_statue
+                                || first.rival_contests_diplomacy != found.rival_contests_diplomacy
                                 || first.rival_no_era_boosts != found.rival_no_era_boosts
                                 || first.seat_civ != found.seat_civ
                                 || first.all_seats != found.all_seats
@@ -7224,6 +7254,7 @@ fn shape_of(header: &Header) -> &'static str {
         && header.rival_mod.is_empty()
         && header.rival_lanes.is_empty()
         && header.rival_statue.is_empty()
+        && !header.rival_contests_diplomacy
         && !header.rival_no_era_boosts
         && header.native_competitions
             == (header.player_contract == civvis::ai::player::CONTRACT)
@@ -8223,6 +8254,9 @@ fn calibration_read(header: &Header) -> String {
             ", the chairs may build the Statue of Liberty at {}",
             header.rival_statue
         ));
+    }
+    if header.rival_contests_diplomacy {
+        line.push_str(", the chairs contest the leader of the Diplomatic race");
     }
     if header.rival_war_pace > 0 {
         line.push_str(&format!(
@@ -9443,6 +9477,18 @@ fn main() {
         );
         std::process::exit(2);
     }
+    // ⭐ `--rival-contests-diplomacy`: see `Game::contests_the_leader`.
+    let rival_contests_diplomacy = present(&args, "--rival-contests-diplomacy");
+    if rival_contests_diplomacy
+        && (!rivals_leave_the_statue(faithful, oldguard)
+            || handicap_arg.as_deref() != Some(HANDICAP_RIVALS))
+    {
+        eprintln!(
+            "--rival-contests-diplomacy acts on the calibrated chairs, so it needs --rivals \
+             {FAITHFUL_KIND}|{OLDGUARD_KIND} and --handicap rivals"
+        );
+        std::process::exit(2);
+    }
     // ⭐ `--rival-no-era-boosts`: see `without_era_boosts`.
     let rival_no_era_boosts = present(&args, "--rival-no-era-boosts");
     if rival_no_era_boosts && (!rivals || handicap_arg.as_deref() != Some(HANDICAP_RIVALS)) {
@@ -9943,6 +9989,7 @@ fn main() {
             .as_ref()
             .map(rival_statue::RivalStatue::id)
             .unwrap_or_default(),
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         seat_civ: seat_civ.clone().unwrap_or_default(),
         deployment_genome,
@@ -10027,6 +10074,7 @@ fn main() {
         rival_mod,
         rival_lanes,
         rival_statue,
+        rival_contests_diplomacy,
         rival_no_era_boosts,
         chair_tactics_census,
         seat_civ,
@@ -10363,6 +10411,7 @@ mod tests {
             rival_mod: String::new(),
             rival_lanes: String::new(),
             rival_statue: String::new(),
+            rival_contests_diplomacy: false,
             rival_no_era_boosts: false,
             seat_civ: String::new(),
             design: "independent".into(),
@@ -10512,6 +10561,7 @@ mod tests {
             techs: 0,
             techs_150: None,
             cities_60: None,
+            cities_150: None,
             cities_at_game_turn_60: None,
             city_two_turn: None,
             city_three_turn: None,
@@ -11731,19 +11781,20 @@ mod tests {
             "winner":0,"victory":"score","turn":250,"score":900,"score_share":0.3,"rank":2,
             "cities":8,"alive":true,"secs":50.0,"techs":41}"#;
         let old: Row = serde_json::from_str(legacy).unwrap();
-        assert_eq!(old.cities_60, None);
+        assert_eq!((old.cities_60, old.cities_150), (None, None));
         assert_eq!(old.cities, 8, "the end-of-game count is a different number");
         let text = serde_json::to_string(&old).unwrap();
         assert!(
-            !text.contains("cities_60"),
+            !text.contains("cities_60") && !text.contains("cities_150"),
             "an old row stays byte for byte what it was: {text}"
         );
         let mut row = test_row(0, 0, "10", true);
         row.cities_60 = Some(5);
+        row.cities_150 = Some(9);
         let text = serde_json::to_string(&row).unwrap();
-        assert!(text.contains("\"cities_60\":5"), "{text}");
+        assert!(text.contains("\"cities_60\":5,\"cities_150\":9"), "{text}");
         let back: Row = serde_json::from_str(&text).unwrap();
-        assert_eq!(back.cities_60, Some(5));
+        assert_eq!((back.cities_60, back.cities_150), (Some(5), Some(9)));
     }
 
     /// The band mark is the one the live corpus records against, and the two
@@ -14184,6 +14235,8 @@ mod tests {
             for seat in 0..3 {
                 let on = (game + seat) % 2 == 0;
                 let mut row = test_row(game, seat, if on { "1" } else { "0" }, false);
+                row.cities_60 = Some(3);
+                row.cities_150 = Some(if on { 9 } else { 7 });
                 row.cities_taken = Some(if on { 2 } else { 1 });
                 row.cities_lost = Some(0);
                 row.loyalty_revolts = Some(if on { 0 } else { 1 });
@@ -14206,6 +14259,8 @@ mod tests {
                 .0
         };
         for (name, expected) in [
+            ("cities_60", 0.0),
+            ("cities_150", 2.0),
             ("cities_taken", 1.0),
             ("cities_lost", 0.0),
             ("loyalty_revolts", -1.0),

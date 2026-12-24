@@ -274,14 +274,16 @@ class Playing(unittest.TestCase):
                         self.assertEqual(difficulty, ("DIFFICULTY_DEITY",))
 
     def test_only_explicit_benchmarks_get_a_lineup_override(self) -> None:
+        def front_end(folder):
+            return ET.tostring(ET.parse(folder / "CivvisControl.modinfo").find("FrontEndActions"))
+
         values = {"GameValues": {"CIVVIS_LINEUP": "holy"}}
         for other in ({}, {"AiFixSeats": "1"}, {"FiraxisSelfPlay": True},
                       {"FiraxisSelfPlay": True, "AiFixSeats": "1", "GameValues": {}}):
             with tempfile.TemporaryDirectory() as tmp:
                 target = Path(tmp)
                 install._write_mod(target, {**values, **other})
-                self.assertEqual((target / "CivvisControl.modinfo").read_bytes(),
-                                 (install.MOD_SOURCE / "CivvisControl.modinfo").read_bytes())
+                self.assertEqual(front_end(target), front_end(install.MOD_SOURCE))
         with tempfile.TemporaryDirectory() as tmp, self.assertRaises(ValueError):
             install._write_mod(Path(tmp), {"FiraxisSelfPlay": True, "AiFixSeats": "1",
                                           "GameValues": {"CIVVIS_LINEUP": "not-a-lineup"}})
@@ -320,6 +322,71 @@ class TheModStaysOutOfOtherGames(unittest.TestCase):
     def test_a_game_of_ours_seats_nobody_with_it(self) -> None:
         config = civ6_play.build_config(civ6_play.build_parser().parse_args(["--tag", "civvis-1"]))
         self.assertEqual((config["AiFixSeats"], config["AiFixId"]), ("", self.OWN))
+
+    def test_only_the_opponent_playing_every_computer_gets_a_leader_vote(self) -> None:
+        # The gameplay database is shared, including by the autoplay player.
+        # Load both builds as on a subscribed Mac testing a trial. A Lua seat
+        # mask cannot stop the engine reading a list on every major leader.
+        def game_config(*words):
+            args = civ6_play.build_parser().parse_args(words)
+            args.rival_mods = rival_mods.parse_opponents(args.rival_mods)
+            with patch.object(rival_mods, "own_subscribed", return_value=Path("steam")):
+                self.assertIsNone(civ6_play.apply_firaxis_self_play(args))
+            return civ6_play.build_config(args)
+
+        steam, trial = "CIVVIS_LEADER_VOTES", "CIVTRY_LEADER_VOTES"
+        own = game_config("--rival-mods", rival_mods.OWN_NAME)
+        private = game_config("--rival-mods", rival_mods.TRIAL_NAME)
+        seats = ("--firaxis-self-play", "--ai-fix-seats", "1,3,5")
+        for title, config, keep in (
+            ("ordinary install", {}, {steam, trial}),
+            ("stock", game_config(), set()),
+            ("unassigned opponents", {"AiFixSeats": "1,3"}, set()),
+            ("all published", own, {steam}),
+            ("all trial", private, {trial}),
+            ("stock autoplay", game_config("--firaxis-self-play"), set()),
+            ("published vs stock", game_config(*seats), set()),
+            ("trial vs stock", game_config(*seats, "--ai-fix-trial"), set()),
+            ("two builds", game_config(*seats, "--ai-fix-trial", "--ai-fix-rest", "published"), set()),
+            ("autoplay player left out", game_config("--firaxis-self-play", "--ai-fix-seats", "1,2,3,4,5"), set()),
+        ):
+            with self.subTest(title), tempfile.TemporaryDirectory() as tmp, sqlite3.connect(":memory:") as db:
+                target = Path(tmp)
+                install._write_mod(target, config)
+                control = ET.parse(target / "CivvisControl.modinfo")
+                if not config:
+                    self.assertEqual((target / "CivvisControl.modinfo").read_bytes(),
+                                     (install.MOD_SOURCE / "CivvisControl.modinfo").read_bytes())
+                db.executescript("""
+                    CREATE TABLE Types(Type PRIMARY KEY);
+                    INSERT INTO Types VALUES ('WC_RES_DIPLOVICTORY'), ('WC_RES_WORLD_RELIGION');
+                    CREATE TABLE AiListTypes(ListType PRIMARY KEY);
+                    CREATE TABLE AiLists(ListType PRIMARY KEY, LeaderType, System);
+                    CREATE TABLE AiFavoredItems(ListType, Item, Favored);
+                    INSERT INTO AiListTypes VALUES ('Original');
+                    INSERT INTO AiLists VALUES ('Original', 'TRAIT_LEADER_MAJOR_CIV', 'Resolutions');
+                    INSERT INTO AiFavoredItems VALUES ('Original', 'WC_RES_DIPLOVICTORY', 1);
+                """)
+                order = []
+                for payload in (rivals.files(), rivals.trial_files()):
+                    manifest, = (v for k, v in payload.items() if k.endswith(".modinfo"))
+                    for action in ET.fromstring(manifest).findall("InGameActions/UpdateDatabase"):
+                        name = action.findtext("File")
+                        if name.endswith("Votes.sql"):
+                            order.append((int(action.findtext("Properties/LoadOrder")), payload[name]))
+                self.assertEqual(len(order), 2)
+                for action in control.findall("InGameActions/UpdateDatabase"):
+                    name = action.findtext("File")
+                    self.assertIn(name, [f.text for f in control.findall("Files/File")])
+                    rank = int(action.findtext("Properties/LoadOrder"))
+                    self.assertGreater(rank, max(n for n, _ in order))
+                    order.append((rank, (target / name).read_text()))
+                for _, sql in sorted(order):
+                    db.executescript(sql)
+                for table in ("AiListTypes", "AiLists", "AiFavoredItems"):
+                    self.assertEqual({v for v, in db.execute(f"SELECT ListType FROM {table}")}, keep | {"Original"})
+                self.assertEqual(db.execute("SELECT * FROM AiFavoredItems WHERE ListType='Original'").fetchall(),
+                                 [("Original", "WC_RES_DIPLOVICTORY", 1)])
 
     def test_a_trial_build_is_asked_for_and_read_back(self) -> None:
         trial = SimpleNamespace(rival_mods=[], ai_fix_seats="1,3", ai_fix_trial=True, ai_fix_rest="stock")

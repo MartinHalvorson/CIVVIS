@@ -712,3 +712,262 @@ fn the_tourism_rows_multiply_the_empire_total() {
     game.players[0].government = Some("synthetic_technocracy".to_string());
     assert_eq!(game.gov_effects(0).tourism_pct, -10.0);
 }
+
+/// Phoenicia's MEDITERRANEAN_COLONIES_EXTRA_SIGHT (+2 sight while embarked on
+/// CLASS_SETTLER) is imported directly into data/modifiers.json and evaluated
+/// through ModifierRequirement unit predicates in unit_sight and vision.
+#[test]
+fn phoenicia_embarked_settler_gains_sight_only_while_embarked() {
+    let mut game = Game::new_full(2, 26, 16, 86_110, 100, 0, false);
+    game.players[0].civ = "Phoenicia".to_string();
+    game.players[0].techs.insert(crate::name!("shipbuilding"));
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .expect("a starting settler");
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .expect("a starting warrior");
+
+    let base_settler_sight = game.rules.units["settler"].sight;
+    let base_warrior_sight = game.rules.units["warrior"].sight;
+    assert_eq!(
+        game.unit_sight(settler),
+        base_settler_sight,
+        "settler ashore must not receive embarked sight"
+    );
+
+    let coast = game
+        .map
+        .tiles
+        .iter()
+        .find(|(_, tile)| tile.terrain == "coast")
+        .map(|(&pos, _)| pos)
+        .expect("a coast tile");
+    game.units.get_mut(&settler).unwrap().pos = coast;
+    assert!(game.is_embarked(&game.units[&settler]));
+    assert_eq!(
+        game.unit_sight(settler),
+        base_settler_sight + 2,
+        "embarked Phoenician settler receives +2 sight from MEDITERRANEAN_COLONIES_EXTRA_SIGHT"
+    );
+
+    // Same coast tile for a Phoenician warrior: CLASS_SETTLER tag refuses it.
+    game.units.get_mut(&warrior).unwrap().pos = coast;
+    assert!(game.is_embarked(&game.units[&warrior]));
+    assert_eq!(
+        game.unit_sight(warrior),
+        base_warrior_sight,
+        "CLASS_SETTLER gate must not apply to warriors"
+    );
+
+    // Vision rays agree with unit_sight on the embarked coast tile.
+    let visible = game.unit_visible_tiles(settler);
+    assert!(
+        visible
+            .iter()
+            .any(|&pos| game.wdist(coast, pos) > base_settler_sight),
+        "embarked Phoenician settler vision must extend past its base sight radius"
+    );
+}
+
+/// Portugal's PORTA_DO_CERCO_EXTRA_SIGHT (+1 sight, CLASS_ALL_UNITS) arrives
+/// from data/modifiers.json for every unit type, while Rome stays at base.
+#[test]
+fn portugal_porta_do_cerco_grants_sight_to_every_unit() {
+    let mut game = Game::new_full(2, 26, 16, 86_111, 100, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "settler")
+        .unwrap();
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .unwrap();
+    game.players[0].civ = "Rome".to_string();
+    let rome_settler = game.unit_sight(settler);
+    let rome_warrior = game.unit_sight(warrior);
+
+    game.players[0].civ = "Portugal".to_string();
+    assert_eq!(game.unit_sight(settler), rome_settler + 1);
+    assert_eq!(game.unit_sight(warrior), rome_warrior + 1);
+}
+
+/// Runtime player_units modifiers evaluate unit_wounded dynamically and clear
+/// vision caches on attach/detach.
+#[test]
+fn runtime_unit_wounded_sight_modifier_tracks_health_and_cache() {
+    let mut game = Game::new_full(2, 26, 16, 86_112, 100, 0, false);
+    let files = Rules::shipped_values_with(json!({
+        "wounded_lookout": {
+            "collection": "player_units",
+            "effects": {"sight": 2},
+            "requirements": {"all": [{"unit_wounded": true}]}
+        }
+    }));
+    let mut rules = (*game.rules).clone();
+    rules.modifiers = Rules::from_values(files).unwrap().modifiers;
+    game.rules = Arc::new(rules);
+
+    let warrior = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|uid| game.units[uid].kind == "warrior")
+        .unwrap();
+    let base = game.unit_sight(warrior);
+    game.attach_modifier_to_player(0, "wounded_lookout")
+        .unwrap();
+    assert_eq!(game.unit_sight(warrior), base);
+
+    game.units.get_mut(&warrior).unwrap().hp = 60;
+    assert_eq!(game.unit_sight(warrior), base + 2);
+
+    game.detach_modifier_from_player(0, "wounded_lookout");
+    assert_eq!(game.unit_sight(warrior), base);
+}
+
+/// Imported Rock Band district and improvement selectors power venues, unique
+/// replacements (without double-counting), and performance level bonuses.
+#[test]
+fn rock_band_district_and_improvement_selectors_drive_venues_and_levels() {
+    let (mut game, host_city) = game_with_city(86_113);
+    // Give player 1 the city so player 0's Rock Band can play foreign venues.
+    let city_pos = game.cities[&host_city].pos;
+    game.cities.get_mut(&host_city).unwrap().owner = 1;
+    let plots: Vec<Pos> = game.cities[&host_city]
+        .owned_tiles
+        .iter()
+        .copied()
+        .filter(|&pos| pos != city_pos)
+        .collect();
+    assert!(plots.len() >= 4, "need owned tiles for test venues");
+
+    let band_id = game.spawn_unit("rock_band", 0, city_pos);
+    let mut band = game.units[&band_id].clone();
+
+    // Arena Rock on a Hippodrome (unique Entertainment Complex replacement):
+    // +2 levels (never 2 + 2 = 4!).
+    let hippo_pos = plots[0];
+    game.map.tiles.get_mut(&hippo_pos).unwrap().district = Some(crate::name!("hippodrome"));
+    game.map.tiles.get_mut(&hippo_pos).unwrap().improvement = None;
+    game.map.tiles.get_mut(&hippo_pos).unwrap().pillaged = false;
+    game.cities
+        .get_mut(&host_city)
+        .unwrap()
+        .districts
+        .insert(crate::name!("hippodrome"), hippo_pos);
+    game.cities
+        .get_mut(&host_city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("arena"));
+    band.promotions = BTreeSet::from([crate::name!("arena_rock")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), hippo_pos)
+        .expect("hippodrome with arena is a venue");
+    assert!(tourism > 0.0);
+    assert_eq!(
+        levels, 2,
+        "unique district must not double-count base family"
+    );
+
+    // Space Rock on a Seowon (unique Campus replacement, no buildings):
+    // unlocked by tourism_bomb_district = 500 with level bonus 1.
+    let seowon_pos = plots[1];
+    game.map.tiles.get_mut(&seowon_pos).unwrap().district = Some(crate::name!("seowon"));
+    game.map.tiles.get_mut(&seowon_pos).unwrap().improvement = None;
+    game.map.tiles.get_mut(&seowon_pos).unwrap().pillaged = false;
+    band.promotions = BTreeSet::from([crate::name!("space_rock")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), seowon_pos)
+        .expect("space_rock unlocks seowon");
+    assert_eq!(tourism, 500.0);
+    assert_eq!(levels, 1);
+
+    // Surf Rock on a Seaside Resort (improvement selector): +500 bomb, +1 level.
+    let resort_pos = plots[2];
+    game.map.tiles.get_mut(&resort_pos).unwrap().district = None;
+    game.map.tiles.get_mut(&resort_pos).unwrap().wonder = None;
+    game.map.tiles.get_mut(&resort_pos).unwrap().improvement = Some(crate::name!("seaside_resort"));
+    game.map.tiles.get_mut(&resort_pos).unwrap().pillaged = false;
+    band.promotions = BTreeSet::from([crate::name!("surf_band")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), resort_pos)
+        .expect("surf_band unlocks seaside_resort");
+    assert_eq!(tourism, 500.0);
+    assert_eq!(levels, 1);
+
+    // Album Cover Art on a World Wonder: DISTRICT_WONDER -> "wonder" (+1 level).
+    let wonder_pos = plots[3];
+    game.map.tiles.get_mut(&wonder_pos).unwrap().wonder = Some(crate::name!("pyramids"));
+    band.promotions = BTreeSet::from([crate::name!("album_cover_art")]);
+    let (tourism, levels, _) = game
+        .rock_concert_venue_details(0, Some(&band), wonder_pos)
+        .expect("world wonder is a venue");
+    assert_eq!(tourism, 1_000.0);
+    assert_eq!(levels, 1);
+}
+
+/// GRANT_SPY rows on Computers, the four spy civics, Intelligence Agency, and
+/// France's Castles-gated Flying Squadron all land in spy_capacity.
+#[test]
+fn grant_spy_rows_and_france_castles_capacity_flow_from_modifiers() {
+    let (mut game, city) = game_with_city(86_114);
+    game.players[0].civ = "France".to_string();
+    assert_eq!(game.spy_capacity(0), 0);
+
+    // France gains +1 Spy capacity when researching Castles (Flying Squadron).
+    game.players[0].techs.insert(crate::name!("castles"));
+    assert_eq!(game.spy_capacity(0), 1);
+
+    // Rome with Castles gets 0.
+    game.players[0].civ = "Rome".to_string();
+    assert_eq!(game.spy_capacity(0), 0);
+
+    // Tree and building GRANT_SPY bundles stack cleanly.
+    game.players[0].techs.insert(crate::name!("computers"));
+    assert_eq!(game.spy_capacity(0), 1);
+    for (idx, civic) in ["diplomatic_service", "nationalism", "ideology", "cold_war"]
+        .into_iter()
+        .enumerate()
+    {
+        game.players[0].civics.insert(Name::new(civic));
+        assert_eq!(game.spy_capacity(0), 2 + idx as i64, "{civic}");
+    }
+    install_test_district(&mut game, city, "government_plaza");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("intelligence_agency"));
+    assert_eq!(game.spy_capacity(0), 6);
+}
+
+/// Completing Near Future Governance or Future Civic awards exactly 1 Governor
+/// title per completion, without double-counting civics.json and tree_effects.json.
+#[test]
+fn near_future_governance_and_future_civic_do_not_double_award_governor_titles() {
+    let (mut game, _) = game_with_city(86_115);
+    assert_eq!(game.governor_titles(0), 0);
+
+    let first = game.players[0]
+        .civics
+        .insert(crate::name!("near_future_governance"));
+    game.apply_tree_completion(0, false, "near_future_governance", first);
+    assert_eq!(game.governor_titles(0), 1);
+
+    let first_fc = game.players[0].civics.insert(crate::name!("future_civic"));
+    game.apply_tree_completion(0, false, "future_civic", first_fc);
+    assert_eq!(game.governor_titles(0), 2);
+
+    // Second (repeat) completion of Future Civic adds one more title.
+    let second_fc = game.players[0].civics.insert(crate::name!("future_civic"));
+    assert!(!second_fc);
+    game.apply_tree_completion(0, false, "future_civic", second_fc);
+    assert_eq!(game.governor_titles(0), 3);
+}

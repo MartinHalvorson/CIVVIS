@@ -449,6 +449,37 @@ they were: the finer pictures take some six times the room.
 
 Not measured: a whole game on the site.
 
+## Writes that said nothing new woke the browser (2026-12-24)
+
+A trace names the tasks a browser runs for itself, and one of them was the
+dearest thing in a turn that nobody had written: `FormControlDidChange` in
+Chrome's form tracker, 11 ms at a quarter speed on most turns. It answers a
+script that sets a `<select>`, to a new choice or to the one it held, by reading
+every control on the page, and this page has 465. Two pickers were set on every
+turn to what they already said: "Watch as" and the map search. Three writers
+now look first (`syncViewPlayer`, `syncMapSearchCivilizations` and, for the
+debugger, `debugOfferAgents`), and the task is gone.
+
+Two layouts a turn went with it, each of the whole page:
+
+- `button.textContent = "Swap maps"` over the same words is a new text node.
+  `setTextIfChanged` was there for this; five more writers use it now.
+- The live clock's hundredths change with every painted frame, and printed text
+  that changes is laid out from the document down. They have a sealed box of
+  their own (`.live-fraction > span`: placed, `contain: layout size style`) over
+  an unseen ".00" that keeps their width: 0.54 ms a time became 0.14.
+
+Quarter speed, both pages at once, 6 pairs each, all one way: light effects
+86.4 → 79.2 ms of page work a turn and 42.6 → 49.8 pictures a second; full
+effects 72.2 → 66.0 ms and 46.0 → 53.0, with 7% more turns a second.
+
+Tried and left: rows of the victory tracker that stay put while their contents
+change places (−0.5 ms of 78).
+
+To find the next one: count writes that change nothing (wrap the setters of
+`textContent`, `innerHTML` and `HTMLSelectElement.value`, compare, note the
+stack), and list a trace's `ThreadControllerImpl::RunTask` by `src_func`.
+
 ## A slow computer (2026-12-05)
 
 Operator, 2026-12-05, from a 4 GB Windows on ARM laptop: "help optimize
@@ -1402,7 +1433,9 @@ constant; every other term of the inline cost is an option.
 `beta/publish.sh` now multiplies each of those terms by
 `CIVVIS_WASM_INLINE_SCALE` (12) for the engine's wasm build only, so the
 ordinary decisions are unchanged and the bonus covers a twelfth of the
-code. The native binary is built as before.
+code. The native binary is built as before. (Since 2026-12-24 a build
+guided by a record of games also opens up fewer calls: "Cold code kept out of
+hot functions", below.)
 
 Measured on one GitHub runner, the arms built from one revision and run in
 turn (four interleaved rounds, play to turn 120 of the bench world in
@@ -1487,6 +1520,46 @@ Tried and left out:
   step that rewrites the module.
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
+
+## Cold code kept out of hot functions (2026-12-24)
+
+A browser compiles a hot function again, optimised, and whole: the parts that never
+run too. A game to turn 160 had 2,200 functions compiled so, 6.5 MB of WebAssembly
+and about a fifth of all the processor time the engine used. On a computer with cores to
+spare that work is done beside the game. On a small one it is done instead of it.
+
+**The change.** The record of games (above) says which blocks hardly ever run.
+LLVM now moves those into functions of their own (`-hot-cold-split`, in `GUIDED`,
+`tools/engine_profile.py`), and opens up fewer calls (`inline_limits`,
+`beta/publish.sh`): the hot ones are chosen by the record, and the rest only made
+functions larger. Without a record the build is as it was.
+
+One source, built by CI, both engines at once, a game a pair, to turn 160 in Node;
+none of the games is one the record was made of, and each pair played the same game:
+
+| six pairs, middle difference | the engine's thread | to turn 40 | all processor time | peak memory | module, brotli |
+|---|---|---|---|---|---|
+| splitting alone, up to 4 values handed over (LLVM's) | -0.4% | -1.4% | -2.1% | -7% | +0.2% |
+| up to 12 | -1.2% | -3.4% | -4.9% | -11% | +1.4% |
+| fewer calls opened up (75), no splitting | -0.3% | -4.3% | -7.4% | -10% | -8.2% |
+| both, 12 values, 75 | -1.2% | -6.8% | -10.8% | -12% | -6.1% |
+| 12 values, 30 | -0.9% | -7.1% | -13.3% | -15% | -10.5% |
+| **24 values, 30 (kept)** | **-1.7%** | **-7.8%** | **-14.5%** | **-16%** | **-10.0%** |
+| 12 values, 5 | -0.5% | -6.2% | -14.0% | -16% | -14.1% |
+| 12 values, 30, inline cost scale 24 | +5.9% | +0.8% | -10.9% | -20% | -14.9% |
+
+(The number after the values is `inline-threshold`; the other limits went down with
+it. The first two rows are of a source one commit newer, against its own baseline and
+with a quicker brotli.)
+
+| the kept one | the engine's thread | to turn 40 | all processor time |
+|---|---|---|---|
+| one thread for everything (4 pairs, to turn 120) | -10.4% | -10.2% | -22% |
+| this computer's slow cores (3 pairs, to turn 80) | -3.4% | -7.9% | -24% |
+
+On the page at full speed, from opening it: Chrome reaches turn 40 4% sooner (10 of 12
+pairs) and WebKit 5% (4 of 4); turn 110 comes 1.6% and 2.5% sooner. The first turn is
+6 to 14% sooner in WebKit and within the noise in Chrome. Firefox was not measured.
 
 ## The engine says which branches are rare (2026-12-23)
 
@@ -3432,3 +3505,86 @@ Tried and left out: holding the autosave back until the player pauses. At 30 ms 
 too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
+
+## A unit's move painted the map twice (2026-12-23)
+
+When the unit a player has just ordered is spent, the page hands the turn to the nearest
+unit that waits. It did so after painting the answer: `render` drew the map, the deck and
+the unit's bar for a unit that had nothing left to do, and in the same breath the next one
+was chosen, the camera sent to it and all three drawn again. The browser could show only
+the second. A turn that opened with nothing selected did the same, and a settler's turn
+put its lens on after the map, for a third.
+
+Who is ordered next is settled before the paint now (`handTurnOn`, app.js): after the new
+state is in hand and the sleepers it woke are awake, with the settler's lens. The camera is
+still sent once the panels are laid, because where it aims depends on them. A camera that
+cuts instead of flying, for a reader who asked for less motion, and a lens that is put on
+leave the paint to `render` when `render` is about to do it (`repaintMap`).
+
+The whole page's script in Node 24 on the 4 GB laptop, with a stand-in document (jsdom),
+against the site's own engine, 60 moves a run, two runs each in turn (lower quartile, as
+the laptop was busy):
+
+| a unit's move | before | after |
+|---|---|---|
+| maps painted, turn 51 and 101 | 2.2, 2.0 | 1, 1 |
+| the map's script, turn 51 | 16.3, 16.9 ms | 10.8, 8.5 ms |
+| the map's script, turn 101 | 38.0, 47.7 ms | 22.4, 23.8 ms |
+
+At turn 101 a paint sends about 47,000 canvas calls on to the graphics thread, so a move
+sends that many fewer. The first world of a played game is painted once less too.
+
+The same orders were given to the page before and after, with the clock held and the dice
+fixed: 118 orders over three games, one of them with less motion asked for. After every
+one, and again once it had settled, the document, the unit and city selected, the camera
+and where it was bound, the lens and every canvas call of the map and its chart were the
+same, but for what remembers the paint nobody saw: where on a shared sheet a landmark's
+picture is kept, the step of size it was made at, and which of two empires' names that
+touch is the one shown. Not measured: the graphics thread's half, or a game in a browser.
+
+A trap for the next one: a save made by the debugger opens in the Debugger view, where no
+unit is ever selected and none of this happens. Set `civvis-debugger-view-v1` to `single`.
+
+`beta/one_picture_test.py` plays the hand-over on the page's own functions.
+
+## Units on the road held up the turn that opened (2026-12-23)
+
+A unit sent further than it can walk today is under a standing order, and at the top of
+every turn the page walked it on: it asked the engine for the next step (`/route`), gave
+the step as an order (`/action`), was answered with the whole world and drew the whole
+page, then did it again for the next step, and for the next unit. With eight units on the
+road that is 16 to 25 requests and eight to twelve pictures before the player can start.
+
+One `/travel` does it now (src/routes.rs). The engine takes the same steps by the same two
+functions, for every unit in the same order, and answers once. The page settles which
+journeys are over before it draws, and draws once. Explorers still go one at a time, since
+each aims at what the one before uncovered, but in one request each instead of two a step.
+A click on a tile out of reach goes the same way.
+
+Node 24 on the 4 GB laptop, the site's own engine, eight units under orders:
+
+| | before | after |
+|---|---|---|
+| End turn to the last picture, turn 51 (whole page, jsdom) | 1.8 s | 1.2 s |
+| End turn to the last picture, turn 101 | 2.9 s | 1.6 s |
+| maps painted while they walk | 7 to 12 | 2 |
+| the engine's part of the walk, turn 51 | 49 to 198 ms | 13 to 56 ms |
+| the engine's part of the walk, turn 101 | 213 to 503 ms | 18 to 55 ms |
+| text handed to the page for it, turn 101 | 1.1 to 2.0 MB | 0.16 MB (0.6 the first turn) |
+
+The two times are medians of eight turns, over two runs of each page in turn; the first
+turn of a run is left out, as it also warms the script up. They include ending the turn
+itself, which this does not touch. Not measured: a game in a browser, or the graphics
+thread's part of the pictures that are no longer drawn.
+
+The same turns were played on the page before and after, 24 turns over four games with
+three to nine units travelling and exploring. After every turn the saved game, the units,
+the orders still standing, the unit selected, the tiles and the page were the same, but for
+one thing the old page had wrong: an exploring unit was lent a travel order while it
+walked, and its bar, drawn meanwhile, said "Travelling" and offered "Explore" to a unit
+that was exploring. What does look different is that the units set off together rather than
+one after another.
+
+`beta/travel_test.py` plays the page's half against a stand-in for the engine;
+`travellers_walk_as_they_did_a_step_at_a_time` (src/routes/tests.rs) holds the engine's half
+to the walk the page used to ask for.

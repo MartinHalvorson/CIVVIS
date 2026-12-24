@@ -4664,7 +4664,7 @@ function loadCameraTilt() {
   catch (_) { return 0; }
 }
 cam.tilt = loadCameraTilt();
-function key(p) { return MOBIUS_W && mobiusOffSheet(p) ? mobiusKey(p) : p[0] + "," + p[1]; }
+function key(p) { return p[0] + "," + p[1]; }
 let jerseyCacheState = null, jerseyCache = [];
 function playerJerseys() {
   if (jerseyCacheState === state) return jerseyCache;
@@ -4895,7 +4895,6 @@ function worldCanonPos(pos) {
   return canonicalOffsetPos(pos, worldWrapsX(), false);
 }
 function canonPos(p) {
-  if (MOBIUS_H) return mobiusFold(p);
   return canonicalOffsetPos(p, mapWrapsX(), mapWrapsY());
 }
 // The tile over an edge. The flat map asks this some twenty thousand times a
@@ -4918,7 +4917,6 @@ function nbrTile(pos, d) {
   return cells[row * width + col];
 }
 function whexDist(a, b) {
-  if (MOBIUS_H) return mobiusDist(a, b);
   if (!state || (!mapWrapsX() && !mapWrapsY())) return hexDist(a, b);
   const cols = mapWrapsX() ? [-state.map.width, 0, state.map.width] : [0];
   const rows = mapWrapsY() ? [-state.map.height, 0, state.map.height] : [0];
@@ -5167,9 +5165,7 @@ function spinAvailable() {
   if (state && !SPEC) return false;
   if (REDUCED_MOTION_QUERY.matches) return false;
   if (Number.isInteger(state?.view_player)) return false;
-  // The sheet has no ordinary wrap. Only its 3D projection can turn.
-  if (state?.map?.shape === "mobius") return mobiusMainIsStrip();
-  return !state || mapWrapsX();
+  return !state || mapWrapsX() || mobiusMainIsStrip();
 }
 // On civvis.ai a first visit's world is on screen before the engine that will
 // play it has arrived (beta/shim.js, "baked"), and it turned while it waited:
@@ -5204,9 +5200,6 @@ function updateSpinButton() {
     : tetraNetIsOpen() ? "Fold the map to turn the tetrahedron"
     : Number.isInteger(state?.view_player)
     ? "The world holds still while you watch one civilization"
-    : state?.map?.shape === "mobius"
-    ? !available ? "Swap to the 3D strip to spin the world"
-      : WORLD_SPIN ? "Pause the Möbius strip" : "Spin the Möbius strip · two laps return north to the top"
     : !available
     ? "This world does not come back on itself, so it has nothing to turn about"
     : WORLD_SPIN ? "Stop the world turning" : "Let the world turn";
@@ -5268,7 +5261,7 @@ function restoreWorldSpin() {
 function advanceWorldSpin(dt) {
   if (!spinRunning()) return false;
   if (mobiusMainIsStrip()) {
-    cam.x -= mobiusPeriod() * dt / worldSpinPeriodMs;
+    cam.x -= mobiusLap() * dt / worldSpinPeriodMs;
     mobiusSettleCamera();
     return true;
   }
@@ -6143,7 +6136,6 @@ function pixelToHex(sx, sy) {
   // Off the end of an open chart there is ground in the world but none on the
   // sheet, and the copy the arithmetic below would find was never drawn.
   if (!chartCovers(wx)) return null;
-  if (MOBIUS_H && !mobiusCellIsDrawn(axialRound(wx, wy))) return null;
   const pos = canonPos(axialRound(wx, wy));
   return TMAP.has(key(pos)) ? pos : null;
 }
@@ -6303,21 +6295,21 @@ function updatePerformanceStatsDisplay(now = performance.now(), force = false) {
     // Frames per second and milliseconds per frame are the same reading twice,
     // and the pair cost this row the line it has to fit on. The frame time the
     // rate does not imply — the slow tail — is the row below.
-    renderValue.textContent = `${Math.round(fps)} FPS${paint}`;
+    setTextIfChanged(renderValue, `${Math.round(fps)} FPS${paint}`);
     const slowShare = frameValues.filter(value => value > 33.3).length / frameValues.length;
-    slowValue.textContent = `p95 ${performanceMs(frameP95)} · ${Math.round(slowShare * 100)}% >33 ms`;
-    recommendation.textContent = performanceRecommendation(
-      frameAverage, frameP95, renderP95 ?? 0, frameValues.length);
+    setTextIfChanged(slowValue, `p95 ${performanceMs(frameP95)} · ${Math.round(slowShare * 100)}% >33 ms`);
+    setTextIfChanged(recommendation, performanceRecommendation(
+      frameAverage, frameP95, renderP95 ?? 0, frameValues.length));
   } else {
-    renderValue.textContent = "Sampling…";
-    slowValue.textContent = "Sampling…";
-    recommendation.textContent = "Measuring viewer performance…";
+    setTextIfChanged(renderValue, "Sampling…");
+    setTextIfChanged(slowValue, "Sampling…");
+    setTextIfChanged(recommendation, "Measuring viewer performance…");
   }
-  canvasValue.textContent = performanceCanvasText();
+  setTextIfChanged(canvasValue, performanceCanvasText());
   const workload = viewerPerformance.workload;
-  workloadValue.textContent = workload
+  setTextIfChanged(workloadValue, workload
     ? `${performanceInteger(workload.tiles)} tiles · ${performanceInteger(workload.units)} units · ${performanceInteger(workload.cities)} cities`
-    : "Waiting for a map…";
+    : "Waiting for a map…");
   updateSimulationStatsDisplay(now);
 }
 // What one game turn costs in wall time. The host reports this when it measures
@@ -7183,8 +7175,11 @@ function syncViewPlayer() {
     select.innerHTML = `<option value="spectator">Spectator - Full Map Visibility</option>` +
       majors.map(p => `<option value="${p.id}">Player ${p.id + 1} - ${p.civ} (${p.leader || "Unknown leader"})</option>`).join("");
   }
-  select.value = state.view_player === null || state.view_player === undefined
+  // Written only when it changes: a script that sets a picker, to what it held
+  // or not, has Chrome's form tracker read every control on the page.
+  const view = state.view_player === null || state.view_player === undefined
     ? "spectator" : String(state.view_player);
+  if (select.value !== view) select.value = view;
   select.disabled = viewChanging;
 }
 // A boot that cannot finish leaves the static shell painted over a black
@@ -7432,17 +7427,10 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
-    render(await orderAnswer("/action", {action}));
-    // A unit that has spent itself hands the turn to the closest unvisited one,
-    // so an action pass works through nearby groups before returning to a unit
-    // the player already considered. Anything else — a half-move, a city order
-    // — leaves the selection be.
-    if (action.unit !== undefined && state && !SPEC && !gameFinished(state) &&
-        (!sel || sel.id !== action.unit || !unitNeedsOrders(sel))) {
-      advanceToNextActionUnit(true);
-    } else {
-      drawTurnLoop();
-    }
+    const answer = await orderAnswer("/action", {action});
+    // Drawing it hands the turn on from a unit that has spent itself (`handTurnOn`).
+    unitOrdered = action.unit ?? null;
+    try { render(answer); } finally { unitOrdered = null; }
   } finally {
     if (advancing) {
       turnAdvancePending = false;
@@ -9238,6 +9226,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   }
   if (SPEC || debuggerView()) sel = null;
   if (sel) sel = st.units.find(u => u.id === sel.id && u.owner === 0) || null;
+  const handedOn = handTurnOn(newWorld);
   syncMapSearchCivilizations(st);
   syncMapSearchStatus();
   // A watched player can change between observations. Keep the district menu
@@ -9421,6 +9410,7 @@ function render(st, recordChronicle = true, acceptingSupervisedSuccessor = false
   // canvas and painted the globe and the chart again, on every first visit
   // and every turn that moved it (2026-12-08, docs/VIEWER_SMOOTHNESS.md).
   drawSide(newWorld); drawPlayerHud();
+  if (handedOn) centerOn(sel.pos);
   renderOwesMapPaint = false;
   draw(); drawMini(); drawUbar(); drawQuickDeals(); drawCaptureChoice();
   refreshTileTip();
@@ -17277,7 +17267,7 @@ function syncMapProjectionSwapControl() {
   if (!button) return;
   button.closest(".minimap-frame")?.classList.toggle("minimap-tetra-net", tetrahedronMap());
   if (tetraNetSyncSwapControl(button)) return;
-  button.textContent = "Swap maps";
+  if (button.textContent !== "Swap maps") button.textContent = "Swap maps";
   if (mobiusSyncSwapControl(button)) return;
   const available = mapProjectionsCanSwap();
   const swapped = available && mapProjectionsSwapped();
@@ -25922,8 +25912,8 @@ function drawFlatGround(now0) {
   drawHiddenMapMonsters(hiddenMap);
   // painter's order by view depth (changes as the camera rotates)
   const onscreen = typeof collectFlatOnscreenTiles === "function"
-    ? collectFlatOnscreenTiles(halfW, topY, botY, () => mobiusSheetTiles(state.map.tiles))
-    : mobiusSheetTiles(state.map.tiles).reduce((acc, t) => {
+    ? collectFlatOnscreenTiles(halfW, topY, botY)
+    : state.map.tiles.reduce((acc, t) => {
         const [x, y] = hexXY(t.pos[0], t.pos[1]);
         if (x >= -halfW && x <= halfW && y >= topY && y <= botY) acc.push([y, x, t]);
         return acc;
@@ -26341,7 +26331,7 @@ function drawFlatOverGround(ground, now0) {
     cx.fillText("📍", x, yy - (tt ? elev(tt) : 0) - 6);
   }
   // --- cities
-  for (const c of [...mobiusWithGhosts(state.cities)].sort((a, b) =>
+  for (const c of [...state.cities].sort((a, b) =>
       hexXY(a.pos[0], a.pos[1])[1] - hexXY(b.pos[0], b.pos[1])[1])) {
     const ct = TMAP.get(key(c.pos));
     const [x, yy] = hexXY(c.pos[0], c.pos[1]);
@@ -26480,7 +26470,7 @@ function drawFlatOverGround(ground, now0) {
     cx.restore();
   }
   // --- units
-  const sorted = mobiusWithGhosts(drawnUnits).map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
+  const sorted = drawnUnits.map(u => [u, hexXY(u.pos[0], u.pos[1])[1], CIVILIAN_UNITS.has(u.type) ? 0 : 1])
     .sort((a, b) => (a[1] - b[1]) || (a[2] - b[2])).map(e => e[0]);
   const now = performance.now();
   retireUnitMoves(now);
@@ -26493,14 +26483,12 @@ function drawFlatOverGround(ground, now0) {
     let moving = false;
     let moveSample = null, trailPoints = null;
     const mv = anim.moves.get(u.id);
-    const toView = MOBIUS_H && mv ? mobiusUnitView(u, mv, now) : mapPointToView;
-    if (!toView) continue;
     if (mv) {
       moveSample = sampleUnitMove(mv, now);
       const currentPoint = {x:moveSample.x, y:moveSample.y, lift:moveSample.lift};
-      [x, y] = toView(currentPoint);
+      [x, y] = mapPointToView(currentPoint);
       trailPoints = mv.mapPoints.slice(0, moveSample.leg + 1)
-        .map(toView);
+        .map(mapPointToView);
       trailPoints.push([x, y]);
       y -= moveSample.hop;
       mv.mapX = moveSample.x; mv.mapY = moveSample.y; mv.mapLift = moveSample.lift;
@@ -26647,7 +26635,6 @@ function draw() {
   if (!state) return;
   const started = performance.now();
   drawScene();
-  mobiusVeilSeams();
   recordPerformanceRender(performance.now() - started);
   paintLiveClockWithFrame();
 }
@@ -27841,7 +27828,7 @@ mini.addEventListener("click", ev => {
   if (mobiusMainIsStrip()) {
     const pos = axialRound(S * (clickX - layout.originX) / layout.size,
                            S * (clickY - layout.originY) / layout.size);
-    if (!mobiusOffSheet(pos) && TMAP.has(key(pos))) centerWorld(pos);
+    if (TMAP.has(key(pos))) centerWorld(pos);
     return;
   }
   let x = wrapX(S * (clickX - layout.originX) / layout.size);
@@ -28479,7 +28466,8 @@ function hudTurnPlate() {
     (liveTimeText !== null
       ? `<div class="turn-live" title="How long this world has been playing. Pauses stop the clock; a restart starts it over.">` +
         `<span class="turn-label">Live time</span>` +
-        `<b data-live-time data-hundredths="${liveTime.hundredths}">${liveTimeText}</b></div>`
+        `<b><span data-live-time>${liveTimeText}</span>` +
+        `<span class="live-fraction"><span data-hundredths="${liveTime.hundredths}"></span></span></b></div>`
       : ``) +
     `<div class="turn-setting turn-pace-line"><span>Max Speed:</span>${watchPaceValue}</div>` +
     `<div class="turn-setting turn-setup-line" title="${escapeAttr(setupTitle)}"><b>${escapeAttr(setupLine)}</b></div>` +
@@ -30556,7 +30544,7 @@ let civTopHtml = "";
 function drawCivTop() {
   const bar = document.getElementById("civtop");
   if (!bar) return;
-  if (!civ6Frame()) { bar.innerHTML = ""; civTopHtml = ""; return; }
+  if (!civ6Frame()) { if (bar.firstChild) bar.innerHTML = ""; civTopHtml = ""; return; }
   // The strip reads one empire, and a spectator above the world has none. Its
   // left half is empty there — which is exactly what `TopPanel.xml` shows with
   // no local player — while the turn and the era stay on the right, where that
@@ -35637,7 +35625,7 @@ function syncMapSearchCivilizations(st = state) {
   const disabled = civilizations.length === 0;
   const disabledChanged = select.disabled !== disabled;
   mapSearchCivId = nextCivId;
-  select.value = nextCivId;
+  if (select.value !== nextCivId) select.value = nextCivId;
   select.disabled = disabled;
   if (optionsChanged || selectionChanged) mapSearchCache.state = null;
   return optionsChanged || selectionChanged || disabledChanged;
@@ -36160,7 +36148,7 @@ function setMapLens(next) {
   mapLens = mapLens === next ? null : next;
   tackMode = false;
   syncMapLensControls(); modeline();
-  if (state) { draw(); drawMini(); }
+  if (state) repaintMap();
 }
 for (const button of document.querySelectorAll("[data-map-lens]"))
   button.onclick = () => setMapLens(button.dataset.mapLens);
@@ -36234,7 +36222,7 @@ function modeline() {
   if (tackMode) m.push("TACK MODE — click to place/remove a 📍 (3 to exit)");
   if (interfaceMode && INTERFACE_MODE_NOTE[interfaceMode]) m.push(INTERFACE_MODE_NOTE[interfaceMode]);
   const el = document.getElementById("modeline");
-  el.textContent = m.join("   ");
+  setTextIfChanged(el, m.join("   "));
   el.style.display = m.length ? "block" : "none";
 }
 syncMapLensControls();
@@ -36529,11 +36517,11 @@ function cameraTargetFor(pos, scale = cam.scale) {
     const target = planetCameraTargetFor(pos);
     return target || [cam.x, cam.y];
   }
+  if (mobiusMainIsStrip()) return [mobiusNearX(S * SQ3 * (pos[0] + pos[1] / 2)), S * 1.5 * pos[1]];
   // The copy the map actually drew, which on an open chart is not the one
   // nearest the camera.
   const x = wrapX(S * SQ3 * (pos[0] + pos[1] / 2));
   const y = wrapY(S * 1.5 * pos[1]);
-  if (mobiusMainIsStrip()) return [x, y];
   return cameraCenterForWorld(x, y, scale);
 }
 function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
@@ -36548,8 +36536,7 @@ function applyCameraAnchor(wx, wy, sx, sy, scale = cam.scale) {
 function flyCameraTo(pos, scale = cam.scale) {
   if (!Array.isArray(pos) || tetraNetCenterOn(pos)) return;
   if (planetMap()) scale = planetScaleClamp(scale);
-  if (mobiusMainIsStrip()) stopWorldSpin();
-  mobiusCameraCut(pos);
+  if (mobiusMainIsStrip()) { stopWorldSpin(); mobiusFace(S * SQ3 * (pos[0] + pos[1] / 2)); }
   const [x, y] = cameraTargetFor(pos, scale);
   cameraZoom = null; clearCameraInertia();
   // A tile is on the Earth, so going to one is also coming back from the
@@ -36557,7 +36544,7 @@ function flyCameraTo(pos, scale = cam.scale) {
   if (planetMap()) skyReturnHome();
   if (REDUCED_MOTION_QUERY.matches) {
     cam.x = x; cam.y = clampCameraY(y, scale); cam.scale = scale;
-    cameraFlight = null; draw(); drawMini(); return;
+    cameraFlight = null; repaintMap(); return;
   }
   cameraFlight = {x, y:clampCameraY(y, scale), scale:Math.max(.25, Math.min(3.2, scale))};
   // On a globe the flight walks the great circle to the cell; x and y stay as
@@ -36570,7 +36557,7 @@ function orbitCamera(deltaRot = 0, deltaTilt = 0) {
   takeCameraControl();
   if (mobiusMainIsStrip()) {
     stopWorldSpin();
-    cam.x += deltaRot * mobiusPeriod() / (2 * Math.PI);
+    cam.x += deltaRot * mobiusLap() / (2 * Math.PI);
     mobiusTilt(mobiusStripPitch - deltaTilt);
     draw(); drawMini(); return;
   }
@@ -36797,7 +36784,6 @@ function advanceUserCameraMotion(now = performance.now()) {
           view.latitude + skyTurn.vlatitude * dt));
       }
       cam.x += cameraInertia.vx * dt; cam.y += cameraInertia.vy * dt;
-      mobiusPanCut();
       if (Math.abs(cameraInertia.vrot) > .00001) setRot(cam.rot + cameraInertia.vrot * dt);
       if (Math.abs(cameraInertia.vtilt) > .00001)
         setTilt(cam.tilt + cameraInertia.vtilt * dt, false);
@@ -37079,7 +37065,6 @@ window.addEventListener("pointermove", ev => {
       [cam.x, cam.y] = holdCameraInBounds(
         dragState.cx - (COSR * dvx + SINR * dvy),
         dragState.cy - (-SINR * dvx + COSR * dvy));
-      mobiusPanCut(dragState);
       const now = performance.now(), dt = Math.max(1, now - dragState.lastT);
       const vx = (cam.x - dragState.lastX) / dt, vy = (cam.y - dragState.lastY) / dt;
       dragState.vx = dragState.vx * .55 + vx * .45;
@@ -38178,10 +38163,10 @@ function closestActionUnit(candidates, origin) {
       first.id - second.id;
   })[0];
 }
-function advanceToNextActionUnit(force = false, painted = false) {
-  const waiting = debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
-  if (!waiting.length) { sel = null; if (!painted) draw(); drawSide(); drawUbar(); drawTurnLoop(); return; }
-  if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
+function unitsWaitingForOrders() {
+  return debuggerView() || window.civvisSeatHandsOff ? [] : unitsNeedingOrders();
+}
+function pickNextActionUnit(waiting) {
   resetNextActionVisitsForCurrentTurn();
   const origin = sel;
   if (origin) nextActionVisited.add(origin.id);
@@ -38198,8 +38183,42 @@ function advanceToNextActionUnit(force = false, painted = false) {
   sel = closestActionUnit(candidates, origin);
   nextActionVisited.add(sel.id);
   selCity = null;
+}
+function advanceToNextActionUnit(force = false, painted = false) {
+  const waiting = unitsWaitingForOrders();
+  if (!waiting.length) {
+    sel = null;
+    if (!painted) { draw(); drawSide(); drawUbar(); }
+    drawTurnLoop();
+    return;
+  }
+  if (!force && sel && unitNeedsOrders(sel)) { drawTurnLoop(); return; }
+  pickNextActionUnit(waiting);
   centerOn(sel.pos);
   draw(); drawSide(); drawUbar(); drawTurnLoop();
+}
+// The unit an order was just given to, while the answer to it is drawn (`send`).
+let unitOrdered = null;
+// Who is to be ordered next, settled before a snapshot is painted. A unit that has
+// spent itself hands the turn to the closest unvisited one, so an action pass works
+// through nearby groups before returning to a unit the player already considered; a
+// half-move or a city order leaves the selection be. A turn that opens with nothing
+// selected opens on a unit that waits. Settled after the paint, as it was, every one of
+// these painted the map and the deck twice before the browser could show either, the
+// first time for a unit nobody would see selected (2026-12-23, docs/VIEWER_SMOOTHNESS.md).
+// True when the camera is to go to the unit chosen.
+function handTurnOn(newWorld) {
+  if (SPEC) return false;
+  if (newWorld) unitOrders.clear(); // the last world's, and its ids mean other units here
+  wakeSleepers();
+  const spent = unitOrdered !== null && !gameFinished(state) &&
+    (!sel || sel.id !== unitOrdered || !unitNeedsOrders(sel));
+  const opens = (newWorld || loopTurn !== state.turn) && !sel && !selCity;
+  if (!spent && !opens) return false;
+  const waiting = unitsWaitingForOrders();
+  if (waiting.length) pickNextActionUnit(waiting); else sel = null;
+  syncSettlerLens(); // it paints the map in its own colours, so before the map
+  return waiting.length > 0;
 }
 // Civ 6's explicit previous/next-unit controls retain their stable roster
 // order. That keeps the period/comma pair reversible while Next action does
@@ -38223,9 +38242,9 @@ function advanceToNextUnit(force = false) {
 // `move_to` cannot express that: `path_to` seeds its search with the unit's
 // remaining movement, so anything further comes back "unreachable". The
 // engine's long-range router — the one the AI has always used — does express
-// it, and `/route` hands back the next step of it. So a travel order is a
-// standing order the client re-issues each turn: ask for the step, move onto
-// it, stop when there is no step left.
+// it. So a travel order is a standing order the client re-issues each turn:
+// `/travel` (src/routes.rs) steps the unit along its route while the turn lets
+// it, and is asked again next turn until there is no journey left.
 function unitTravelOrder(unit) {
   const held = unitOrders.get(unit.id);
   return held && held.order === "goto" ? held : null;
@@ -38233,68 +38252,63 @@ function unitTravelOrder(unit) {
 async function orderTravel(unitId, to) {
   unitOrders.set(unitId, {order: "goto", to: [to[0], to[1]], turn: state.turn});
   drawUbar(); drawTurnLoop();
-  return resumeTravel(unitId);
+  return walkTravellers([unitId]);
 }
 // How many turns of no progress end a journey. A refused step is usually not
 // a dead end: a unit with one movement point left cannot enter a two-cost
 // forest, and next turn it can. Giving up on the first refusal stranded units
 // one tile short of where they were sent.
 const TRAVEL_PATIENCE = 3;
-// One turn's worth of travel: take steps while the router still offers one
-// and the unit still has movement. The order ends when the router has nothing
-// left to offer — arrival, or no route at all — or when several turns pass
-// with the unit no further along than it started.
-async function resumeTravel(unitId) {
-  const held = unitOrders.get(unitId);
-  if (!held || held.order !== "goto" || SPEC || window.civvisSeatHandsOff) return false;
-  const origin = state.units.find(candidate => candidate.id === unitId);
-  if (!origin) { unitOrders.delete(unitId); return false; }
-  const startedAt = origin.pos;
-  for (let step = 0; step < 12; step++) {
-    const unit = state.units.find(candidate => candidate.id === unitId);
-    if (!unit) { unitOrders.delete(unitId); return false; }
-    if (key(unit.pos) === key(held.to)) { unitOrders.delete(unitId); return false; }
-    if (unit.moves_left <= 0) break;
-    let next;
-    try {
-      next = await fetchJSON("/route", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body: JSON.stringify({unit: unitId, to: held.to}),
-      });
-    } catch (error) { unitOrders.delete(unitId); return false; }
-    // No step at all means no route — that one is a dead end, not a delay.
-    if (!next || !Array.isArray(next.step)) { unitOrders.delete(unitId); return false; }
-    const before = unit.pos;
-    render(await orderAnswer("/action", {action: {type: "move_to", unit: unitId, to: next.step}}));
-    const after = state.units.find(candidate => candidate.id === unitId);
-    if (!after) { unitOrders.delete(unitId); return false; }
-    if (key(after.pos) === key(before)) break; // too little movement for that step
-  }
-  const finished = state.units.find(candidate => candidate.id === unitId);
-  if (!finished) { unitOrders.delete(unitId); return false; }
-  if (key(finished.pos) === key(held.to)) { unitOrders.delete(unitId); return false; }
-  held.stalled = key(finished.pos) === key(startedAt) ? (held.stalled || 0) + 1 : 0;
-  if (held.stalled >= TRAVEL_PATIENCE) { unitOrders.delete(unitId); return false; }
-  return true;
+// Whether a walk was its journey's last: the unit is gone or has arrived, the
+// router had nothing left to offer (a dead end, not a delay), or several turns
+// have passed with the unit no further along than it started.
+function journeyEnds(held, from, answer) {
+  const unit = answer.units.find(candidate => candidate.id === from.id);
+  if (!unit || key(unit.pos) === key(held.to)) return true;
+  if (answer.walks?.some(walk => walk.unit === from.id && walk.no_route)) return true;
+  held.stalled = key(unit.pos) === key(from.pos) ? (held.stalled || 0) + 1 : 0;
+  return held.stalled >= TRAVEL_PATIENCE;
 }
-// At the top of a turn every traveller takes its step, in id order so the
+// One turn's walk of every unit here under a travel order, in one request and
+// one picture. It was two requests and a picture for every tile of every walk:
+// with eight units on the road a turn took two or three seconds more to open
+// on a slow laptop (2026-12-23, docs/VIEWER_SMOOTHNESS.md).
+async function walkTravellers(unitIds) {
+  if (!state || SPEC || window.civvisSeatHandsOff) return;
+  const setOut = [];
+  for (const id of unitIds) {
+    const held = unitOrders.get(id);
+    if (!held || held.order !== "goto") continue;
+    const unit = state.units.find(candidate => candidate.id === id);
+    if (!unit || key(unit.pos) === key(held.to)) unitOrders.delete(id);
+    else setOut.push({held, unit});
+  }
+  if (!setOut.length) return;
+  let answer;
+  try {
+    answer = await orderAnswer("/travel",
+      {orders: setOut.map(({held, unit}) => ({unit: unit.id, to: held.to}))});
+  } catch (error) { return; } // nobody walked: they are asked again next turn
+  // Settled before the picture, which counts the units that wait for an order.
+  // An order given while the answer was on its way is the player's last word.
+  for (const {held, unit} of setOut)
+    if (unitOrders.get(unit.id) === held && journeyEnds(held, unit, answer))
+      unitOrders.delete(unit.id);
+  render(answer);
+}
+// At the top of a turn every traveller takes its walk, in id order so the
 // same position always produces the same sequence.
 async function resumeAllTravel() {
   if (!state || SPEC) return;
-  const travelling = [...unitOrders.entries()]
-    .filter(([, held]) => held.order === "goto")
+  const under = order => [...unitOrders.entries()]
+    .filter(([, held]) => held.order === order)
     .map(([id]) => id)
     .sort((first, second) => first - second);
-  for (const id of travelling) await resumeTravel(id);
-  // Explorers re-aim before they walk, so they take their step after the
-  // travellers rather than sharing the loop: this turn's frontier is only
+  await walkTravellers(under("goto"));
+  // Explorers re-aim before they walk, so they take their walk after the
+  // travellers rather than sharing the request: this turn's frontier is only
   // known once the units already under orders have finished revealing it.
-  const exploring = [...unitOrders.entries()]
-    .filter(([, held]) => held.order === "explore")
-    .map(([id]) => id)
-    .sort((first, second) => first - second);
-  for (const id of exploring) await resumeExplore(id);
+  for (const id of under("explore")) await resumeExplore(id);
   drawTurnLoop();
 }
 
@@ -38987,22 +39001,24 @@ function exploreFrontier(from) {
 }
 async function resumeExplore(unitId) {
   const held = unitOrders.get(unitId);
-  if (!held || held.order !== "explore" || SPEC) return false;
+  if (!held || held.order !== "explore" || SPEC || window.civvisSeatHandsOff) return;
   const unit = state.units.find(candidate => candidate.id === unitId);
-  if (!unit) { unitOrders.delete(unitId); return false; }
-  const target = exploreFrontier(unit.pos);
-  if (!target) { unitOrders.delete(unitId); return false; }
-  // Borrow the travel order for one leg, then restore the standing explore
-  // order so the next turn re-aims rather than walking to a stale frontier.
-  unitOrders.set(unitId, {order: "goto", to: target, turn: state.turn});
-  const alive = await resumeTravel(unitId);
-  const after = state.units.find(candidate => candidate.id === unitId);
-  if (!after) { unitOrders.delete(unitId); return false; }
-  // A journey that ends with no ground gained is a unit that has run out of
-  // world it can reach; anything else keeps exploring next turn.
-  if (!alive && key(after.pos) === key(unit.pos)) { unitOrders.delete(unitId); return false; }
-  unitOrders.set(unitId, {order: "explore", turn: state.turn, hp: after.hp});
-  return true;
+  const target = unit && exploreFrontier(unit.pos);
+  if (!target) { unitOrders.delete(unitId); return; }
+  // One leg at a time: the order stays, so the next turn re-aims rather than
+  // walking to a stale frontier.
+  let answer;
+  try { answer = await orderAnswer("/travel", {orders: [{unit: unitId, to: target}]}); }
+  catch (error) { return; }
+  if (unitOrders.get(unitId) === held) {
+    const after = answer.units.find(candidate => candidate.id === unitId);
+    // A journey that ends with no ground gained is a unit that has run out of
+    // world it can reach; anything else keeps exploring next turn.
+    if (!after || (journeyEnds({to: target}, unit, answer) && key(after.pos) === key(unit.pos)))
+      unitOrders.delete(unitId);
+    else unitOrders.set(unitId, {order: "explore", turn: answer.turn, hp: after.hp});
+  }
+  render(answer);
 }
 function exploreHere() {
   if (!sel || SPEC || !state) return;
@@ -39372,8 +39388,7 @@ function syncAutoplayLabel() {
     : "▶▶ Auto-play all turns";
 }
 function setAutoplayNote(text) {
-  const note = document.getElementById("autoplaynote");
-  if (note) note.textContent = text || "";
+  setTextIfChanged(document.getElementById("autoplaynote"), text || "");
 }
 function retryableAutoplayFetch(error) {
   return error && (error.name === "AbortError" || error instanceof TypeError);

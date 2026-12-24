@@ -93,11 +93,16 @@ impl Game {
         // retired the predecessor on the tech alone and left such an empire with NO
         // melee unit at all. `military_picker_preserves_city_capturing_melee` caught
         // exactly that, returning a ranged unit where it demanded melee.
+        //
+        // Nor does one the empire cannot yet pay for: see `Game::city_affords_unit`,
+        // which also knows a city's own discount.
         self.rules
             .units
             .get(&target)
             .and_then(|spec| spec.requires_resource)
-            .is_none_or(|resource| self.strategic_stockpile(pid, resource) > 0.0)
+            .is_none_or(|resource| {
+                self.stock_pays_full_price(self.strategic_stockpile(pid, resource), target)
+            })
     }
 
     /// Every number in the upgrade bill, as a named shipped row.

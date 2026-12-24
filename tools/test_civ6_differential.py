@@ -192,6 +192,75 @@ class CliTest(unittest.TestCase):
             self.assertTrue(json.loads(proc.stdout)["equal"])
             self.assertEqual(proc.stderr, "")
 
+    def test_json_pointer_escapes_tilde_and_slash_in_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            left = write_trace(root, "left.jsonl", [event("state", 1, **{"a/b~c": 1})])
+            right = write_trace(root, "right.jsonl", [event("state", 1, **{"a/b~c": 2})])
+            report = differential.compare_traces(
+                differential.load_trace(left), differential.load_trace(right)
+            )
+            self.assertEqual(report["first_divergence"]["path"], "/a~1b~0c")
+
+    def test_strict_type_mismatch_and_non_finite_numbers_are_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            int_trace = write_trace(root, "int.jsonl", [event("state", 1, gold=1)])
+            bool_trace = write_trace(root, "bool.jsonl", [event("state", 1, gold=True)])
+            float_trace = write_trace(root, "float.jsonl", [event("state", 1, gold=1.0)])
+            nan_trace = root / "nan.jsonl"
+            nan_trace.write_text('{"kind":"state","turn":1,"gold":NaN}\n', encoding="utf-8")
+
+            report_bool = differential.compare_traces(
+                differential.load_trace(int_trace), differential.load_trace(bool_trace)
+            )
+            self.assertFalse(report_bool["equal"])
+            self.assertEqual(report_bool["first_divergence"]["path"], "/gold")
+
+            report_float = differential.compare_traces(
+                differential.load_trace(int_trace), differential.load_trace(float_trace)
+            )
+            self.assertFalse(report_float["equal"])
+            self.assertEqual(report_float["first_divergence"]["path"], "/gold")
+
+            self.assertEqual(
+                differential.main(["--oracle", str(nan_trace), "--candidate", str(int_trace)]),
+                2,
+            )
+
+    def test_turn_window_and_wildcard_ignore_and_unordered_cli_flags(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            left = write_trace(root, "left.jsonl", [
+                event("state", 0, score=0, debug={"wall_ms": 12}, deals=[{"id": 1}, {"id": 2}]),
+                event("state", 1, score=5, debug={"wall_ms": 14}, deals=[{"id": 1}, {"id": 2}]),
+                event("state", 2, score=9, debug={"wall_ms": 18}, deals=[{"id": 1}, {"id": 2}]),
+            ])
+            right = write_trace(root, "right.jsonl", [
+                event("state", 0, score=999, debug={"wall_ms": 88}, deals=[{"id": 2}, {"id": 1}]),
+                event("state", 1, score=5, debug={"wall_ms": 42}, deals=[{"id": 2}, {"id": 1}]),
+                event("state", 2, score=9, debug={"wall_ms": 99}, deals=[{"id": 2}, {"id": 1}]),
+            ])
+            rc = differential.main([
+                "--oracle", str(left),
+                "--candidate", str(right),
+                "--from-turn", "1",
+                "--to-turn", "2",
+                "--ignore", "/debug/**",
+                "--unordered", "/deals",
+                "--require-contiguous",
+            ])
+            self.assertEqual(rc, 0)
+
+    def test_checked_in_golden_corpora_and_fault_injection_ratchet_pass(self) -> None:
+        import check_differential_golden  # noqa: PLC0415
+
+        corpora = check_differential_golden.discover_corpora()
+        labels = [label for label, _, _, _ in corpora]
+        self.assertIn("default", labels)
+        self.assertIn("multi_turn", labels)
+        self.assertEqual(check_differential_golden.main(), 0)
+
 
 if __name__ == "__main__":
     unittest.main()

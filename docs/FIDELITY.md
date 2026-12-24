@@ -1157,10 +1157,11 @@ every name up among the ordinary buildings. The host does offer a ruined Wonder
 for repair, at its whole price with nothing in the bank (1,872 readings), and
 never a ruined Palace (643). The board does not offer the Wonder's repair yet.
 
-`City::center_pillaged` holds the ruin. Only the live board sets it so far: the
-simulator's own nuclear strike still leaves the City Center standing and the
-city's health as it was. Not known: what health a city has the turn its center
-is repaired, since none ever was.
+`City::center_pillaged` holds the ruin. The live board sets it, and so does the
+simulator's own nuclear strike, with the city's health and walls at 0
+(`Game::detonate_tile`). It halves the population, where the middle city here
+lost a third, and leaves the Palace and Wonders working. Not known: what health
+a city has the turn its center is repaired, since none ever was.
 
 ## The strength a city fights with (2026-12-23)
 
@@ -1727,6 +1728,16 @@ take the names `features.json` uses. `start_bias_score` weighs a site by the
 biases it satisfies, each worth `6 - Tier`, across the tiles a city works rather
 than the centre alone, and `assign_starts_by_bias` permutes the major sites
 before any seat is handed one. Generation itself is untouched.
+
+**2026-12-23: twenty more.** The table above predates most of the roster, and
+twenty civilizations with shipped rows still had none here: every coast bias
+(Australia, England, Indonesia, Japan, the Netherlands, Norway, Phoenicia,
+Portugal), every mountain one (America, the Inca, the Mapuche), four river ones
+(France, Germany, Hungary, the Khmer; the Netherlands has one too), and Canada's
+Tundra, Ethiopia's Hills, Mongolia's Horses, the Ottomans' Niter and Spain's
+Geothermal Fissures. A bias carries one tier for each kind of row, so the weaker
+rows of a kind are left out: Canada's Snow and the cold mountains of America and
+the Inca, all Tier 5.
 
 Measured over ten seeds and the five biased civilizations, asking whether each
 civilization's own site beats the average of the other seven *for its bias*:
@@ -4943,6 +4954,112 @@ Carbon Recapture project's value saw a clean world.
 
 Still open: whether Carbon Recapture lowers the turn's penalty as well as the
 lifetime total. No logged game ran it.
+
+## A unique improvement is priced at what its tile will pay (2026-12-23)
+
+A plot with a unique improvement has always been paid in full here. A Builder
+choosing the job saw only the printed yields: 1 Food for a Terrace Farm that
+pays 4 Food and 1 Production beside three Mountains and a river, nothing at all
+for an Ice Hockey Rink. `Game::unique_improvement_clauses` asks the rules that
+pay the plot, so the price and the pay cannot drift apart, and a test compares
+the two for every unique improvement in the ruleset.
+
+The live games of 2026-12-22 show the cost. Leaders who own one built few or
+none:
+
+| Leader | Turns | Built |
+|---|---|---|
+| Pachacuti (three games) | 372 | 1 Terrace Farm |
+| Laurier (two games) | 323 | 0 Ice Hockey Rinks |
+| Menelik | 213 | 0 Rock-Hewn Churches |
+| Gitarja | 106 | 1 Kampung |
+
+Of 240 logged boards of 16 such leaders, 16 give another order, to Moai, Ice Hockey
+Rinks and Mekewaps in place of Mines and Farms. The Inca's do not change there:
+they owned one or two bare hills beside Mountains a game.
+
+Six such leaders on 480 matched simulated maps, with the live gene list (Inca,
+Netherlands, Cree, Indonesia, Canada, Egypt):
+
+- together they earn 0.7 to 1.7% more Culture from turn 80 on, and no yield falls;
+- the Inca earn 3 to 5% more Food and Population;
+- Indonesia won 96 of the 480 maps before and 80 after, and 52 and 36 of an earlier
+  240. With the new price for Indonesia alone, on 695 of those maps, it won 144
+  before and 132 after (z -1.1) with a slightly larger economy. The rest of the loss,
+  to 112, comes only when its rivals have the price too.
+
+Pricing every improvement this way, not only the unique ones, was tried and dropped:
+Science fell 1% at turns 120 to 140 and nothing rose.
+
+The Open-Air Museum keeps its own price (`sweden-builds-open-air-museums`): its
+Culture is the city's and not the plot's. The frozen rating anchor, and the
+`oldguard` rival built on it, keep the printed price.
+
+## The Inca's Mountains (2026-12-23)
+
+`TRAIT_CIVILIZATION_GREAT_MOUNTAINS` lets the Inca work Mountains. Each pays 2
+Production, 3 once the world is in the Industrial era, and 1 Food for every
+Terrace Farm beside it. The engine offered a city its Mountains and paid nothing
+for them, so no simulated Inca citizen worked one.
+
+Worked Mountains in Pachacuti's three live games of 2026-12-22, counted once per
+plot and turn:
+
+| World era | 2 Production | 3 Production |
+|---|---|---|
+| Classical to Renaissance (1 to 3) | 52 | 0 |
+| Industrial on (4 to 7) | 0 | 296 |
+
+None of those had a Terrace Farm beside it, so the Food is from the shipped rows
+alone. The live board already took each worked Mountain's pay from the host. What
+changes there is a plan that looks ahead, across an era or a new Terrace Farm.
+
+## Canada's Tundra (2026-12-23)
+
+`TRAIT_LEADER_LAST_BEST_WEST` opens flat Tundra to Farms, and Tundra Hills with
+Civil Engineering. On Tundra and Snow, hills included, Farms and Camps pay 2 more
+Food and Mines and Lumber Mills 2 more Production. The engine had none of it, so
+the live seat did not know it could farm the ground Canada starts on.
+
+| | `civvis-t12-20261222T111250Z` | `civvis-t12-20261222T180605Z` |
+|---|---|---|
+| Turns played | 143 | 180 |
+| Farms on Tundra | 0 | 0 |
+| Bare flat Tundra owned at the end | 18 | 19 |
+
+The host pays a Mine on Snow Hills 4 Production before any upgrade (1 for the
+hill, 1 for the Mine, 2 for the trait), and a Camp on Tundra Deer 4 Food.
+
+Of 120 logged boards replayed, 64 give a Builder another order. The board
+already corrects each standing improvement to what the host pays, so forecasts
+stay put except in 8 city-turns, where a storm the engine rolled and the host did
+not pillages a Mine or a Lumber Mill. Such a city now loses the trait's 2 as well.
+
+Not modelled: Tundra and Snow plots at half price, and twice the strategic
+resources from them. The live seat reads both from the host.
+
+## Ludwig's Wonders and Choral Music (2026-12-23)
+
+**Swan King.** `LUDWIG_WONDER_ADJACENCY` pays 2 Culture from a Wonder for each
+district beside it, a City Center included. In `civvis-t12-20261222T141223Z`
+Munich read "+2 from Wonder" for the Temple of Artemis and again for the Great
+Bath, both beside its City Center, and nothing for Stonehenge, which stood
+beside no district. With Castles (`LUDWIG_CULTURE_TOURISM_DISTRICTS`) the same
+Culture is Tourism too: the host ran 2, 4 and then 6 Tourism over the engine as
+the first, second and third such Wonder stood. The trait covers every
+district's Culture adjacency, so a Theater Square's is paid as well; no logged
+Ludwig city had one.
+
+The host pays from the turn the Wonder is placed. The engine pays from the turn
+it is finished, because the board does not know an unfinished Wonder's plot.
+
+**Choral Music** pays a flat 2 Culture for a Shrine and 4 for a Temple. The
+engine paid the building's own Faith, which is 6 for the Khmer Prasat. Angkor
+Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
+(`civvis-t12-20261222T152134Z`).
+
+Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
+from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
 
 ## Who gets the Power when fuel is short (2026-12-23)
 

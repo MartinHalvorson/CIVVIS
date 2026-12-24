@@ -769,7 +769,6 @@ fn mark_strikes_from_stands_inner(
         && range >= 2
         && g.map.topology.wraps_east_west()
         && g.map.sphere().is_none()
-        && !g.map.turns_over()
         && width > 4;
     let dense_ring2 = flat_ring2_map && dense_grid;
     let direct_range3 = flat_ring2_map && width > range.saturating_mul(2);

@@ -146,6 +146,16 @@ impl Game {
         unit_damage: i32,
         culprit: Option<usize>,
     ) {
+        self.damage_tile_area_by(position, culprit, |_, _| unit_damage);
+    }
+
+    /// [`Self::damage_tile_area`], with the damage each unit takes its own.
+    pub(super) fn damage_tile_area_by(
+        &mut self,
+        position: Pos,
+        culprit: Option<usize>,
+        unit_damage: impl Fn(&Game, &Unit) -> i32,
+    ) {
         let Some(tile) = self.map.get(position) else {
             return;
         };
@@ -191,7 +201,7 @@ impl Game {
             let Some(unit) = self.units.get(&unit_id) else {
                 continue;
             };
-            let hp = unit.hp - unit_damage;
+            let hp = unit.hp - unit_damage(self, unit);
             if hp <= 0 {
                 let (owner, kind, formation) = {
                     let unit = &self.units[&unit_id];

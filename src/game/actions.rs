@@ -3397,7 +3397,7 @@ impl Game {
         {
             return None;
         }
-        let effect = |name| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
+        let effect = |name: &str| band.map_or(0.0, |unit| self.promotion_effect(unit, name));
         // ★ A band plays a venue once. Resolve whether the tile is even a valid
         // venue before checking the seat's per-venue counter: most foreign city
         // tiles hold no wonder, resort, park, or concert district at all, so
@@ -3405,7 +3405,11 @@ impl Game {
         // skips both the heap allocation and the B-tree lookup on ~95% of
         // scanned foreign tiles.
         let venue = if tile.wonder.is_some() {
-            (1_000.0, effect("rock_wonder_levels") as i32, city.id)
+            (
+                1_000.0,
+                effect(&crate::rules::rock_band_level_district_effect_key("wonder")) as i32,
+                city.id,
+            )
         } else {
             let natural_wonder = tile.feature.as_ref().is_some_and(|feature| {
                 self.rules
@@ -3413,15 +3417,27 @@ impl Game {
                     .get(feature)
                     .is_some_and(|spec| spec.natural_wonder)
             });
+            let imp_venue = tile
+                .improvement
+                .filter(|_| !tile.pillaged)
+                .and_then(|improvement| {
+                    let imp_bomb = effect(&crate::rules::tourism_bomb_improvement_effect_key(
+                        improvement.as_str(),
+                    ));
+                    (imp_bomb > 0.0).then(|| {
+                        let imp_levels =
+                            effect(&crate::rules::rock_band_level_improvement_effect_key(
+                                improvement.as_str(),
+                            )) as i32;
+                        (imp_bomb, imp_levels, city.id)
+                    })
+                });
             if (natural_wonder || tile.improvement.as_deref() == Some("national_park"))
                 && effect("rock_nature_venue") > 0.0
             {
                 (1_000.0, effect("rock_nature_levels") as i32, city.id)
-            } else if !tile.pillaged
-                && tile.improvement.as_deref() == Some("seaside_resort")
-                && effect("rock_surf_venue") > 0.0
-            {
-                (500.0, effect("rock_surf_levels") as i32, city.id)
+            } else if let Some(venue) = imp_venue {
+                venue
             } else {
                 let district = tile.district?;
                 if tile.pillaged {
@@ -3453,30 +3469,35 @@ impl Game {
                 } else {
                     building_tourism
                 };
-                let (base, level_bonus) = match family.as_str() {
-                    "entertainment_complex" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_entertainment_levels"))
+                // Civ VI emits one row per concrete district and replacement
+                // (e.g. Entertainment Complex, Street Carnival, Hippodrome), so
+                // read the exact district first and fall back to its family
+                // only when the exact key is absent.
+                let district_bonus = |key_fn: fn(&str) -> String| {
+                    let exact = effect(&key_fn(district.as_str()));
+                    if exact != 0.0 || district == family {
+                        exact
+                    } else {
+                        effect(&key_fn(family.as_str()))
                     }
-                    "theater_square" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_theater_levels"))
+                };
+                let bomb_bonus = district_bonus(crate::rules::tourism_bomb_district_effect_key);
+                let level_bonus = district_bonus(crate::rules::rock_band_level_district_effect_key);
+                let (base, level_bonus) = if bomb_bonus > 0.0 {
+                    (bomb_bonus + building_tourism, level_bonus)
+                } else {
+                    match family.as_str() {
+                        "entertainment_complex" | "theater_square" | "water_park"
+                            if building_tourism > 0.0 =>
+                        {
+                            (building_tourism, level_bonus)
+                        }
+                        // Building_TourismBombs_XP2 gives Universities (and replacements)
+                        // and Shipyards a concert of their own. Only the district bonus
+                        // and extra performance level above require Space or Surf Rock.
+                        "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
+                        _ => return None,
                     }
-                    "water_park" if building_tourism > 0.0 => {
-                        (building_tourism, effect("rock_water_park_levels"))
-                    }
-                    "campus" if effect("rock_space_venue") > 0.0 => {
-                        (500.0 + building_tourism, effect("rock_space_levels"))
-                    }
-                    "spaceport" if effect("rock_space_venue") > 0.0 => {
-                        (500.0, effect("rock_space_levels"))
-                    }
-                    "harbor" if effect("rock_surf_venue") > 0.0 => {
-                        (500.0 + building_tourism, effect("rock_surf_levels"))
-                    }
-                    // Building_TourismBombs_XP2 gives Universities (and replacements)
-                    // and Shipyards a concert of their own. Only the district bonus
-                    // and extra performance level above require Space or Surf Rock.
-                    "campus" | "harbor" if building_tourism > 0.0 => (building_tourism, 0.0),
-                    _ => return None,
                 };
                 (base, level_bonus as i32, city.id)
             }
@@ -3740,19 +3761,19 @@ impl Game {
             .and_then(|facts| facts.rock_band_level)
             .unwrap_or(unit.level)
             .clamp(1, 4) as usize;
-        let bonus = [
-            "rock_wonder_levels",
-            "rock_entertainment_levels",
-            "rock_theater_levels",
-            "rock_water_park_levels",
-            "rock_nature_levels",
-            "rock_space_levels",
-            "rock_surf_levels",
-        ]
-        .into_iter()
-        .map(|effect| self.promotion_effect(unit, effect))
-        .fold(0.0_f64, f64::max)
-        .clamp(0.0, 3.0) as usize;
+        let bonus = unit
+            .promotions
+            .iter()
+            .filter_map(|held| self.rules.promotions.get_interned(*held))
+            .flat_map(|spec| spec.effects.iter())
+            .filter(|(effect, _)| {
+                effect.as_str() == "rock_nature_levels"
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_DISTRICT_PREFIX)
+                    || effect.starts_with(crate::rules::ROCK_BAND_LEVEL_IMPROVEMENT_PREFIX)
+            })
+            .map(|(_, &amount)| amount)
+            .fold(0.0_f64, f64::max)
+            .clamp(0.0, 3.0) as usize;
         let (lifetime, concerts) = Self::rock_band_stage_multiple(level, bonus);
         (lifetime + unit.album_sales as f64 / 100.0 * concerts) * ROCK_BAND_STAGE_FUTURE_BASE
     }
@@ -8092,6 +8113,9 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> (f64, f64) {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            return quoted;
+        }
         (
             self.receive_items_value(from, to, request) - self.give_items_cost(from, to, offer),
             self.receive_items_value(to, from, offer) - self.give_items_cost(to, from, request),
@@ -8167,6 +8191,15 @@ impl Game {
         offer: &DealItems,
         request: &DealItems,
     ) -> Result<(f64, f64), String> {
+        if let Some(quoted) = self.quoted_trade_utilities(from, to, offer, request) {
+            // The view cannot check the rival's side of the exchange; the
+            // board that quoted it has.
+            return if quoted.0 > 0.25 && quoted.1 > 0.25 {
+                Ok(quoted)
+            } else {
+                Err("both civilizations must benefit from the trade".into())
+            };
+        }
         if from == to
             || to >= self.players.len()
             || !self.players[from].alive
@@ -8443,6 +8476,7 @@ impl Game {
         if from == MIRRORED_SEAT && !self.host_observed.is_empty() {
             return Ok(());
         }
+        self.drop_spent_deal_quotes(from, to, offer, request);
 
         self.transfer_gold(from, to, offer.gold + offer.gold_per_turn);
         self.transfer_gold(to, from, request.gold + request.gold_per_turn);

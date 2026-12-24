@@ -67,11 +67,14 @@ on:
       - tools/civvis_play_app.py
       - tools/hotseat_app/**
       - tools/package_hotseat.py
+      - tools/test_package_hotseat.py
       - tools/test_civvis_hotseat_app.py
       - tools/test_civvis_play_app.py
       - tools/fixtures/hotseat_selfcheck_events.jsonl
       - tools/civ6_env.py
       - tools/civ6_hotseat.py
+      - tools/civ6_control/install.py
+      - tools/civ6_control/watch.py
       - .github/workflows/hotseat-bundle.yml
 
 permissions:
@@ -229,19 +232,24 @@ jobs:
         shell: bash
         working-directory: ${{ runner.temp }}/player
         run: |
+          set -euo pipefail
           ls -la
           if [ -d CIVVIS.app ]; then
             ls -la CIVVIS.app/Contents CIVVIS.app/Contents/MacOS CIVVIS.app/Contents/Resources
             codesign -v CIVVIS.app && echo "CIVVIS.app: signature valid"
             codesign -dv CIVVIS.app 2>&1 | grep -E '^(Authority|Signature|TeamIdentifier|CodeDirectory)' || true
+            VERIFY_FLAGS=()
             if [ -n "${CIVVIS_SIGN_IDENTITY:-}" ]; then
               # What a player's Mac will say of the unpacked download.
               codesign --verify --deep --strict --verbose=2 CIVVIS.app
+              VERIFY_FLAGS+=(--require-developer-id --require-hardened)
               if [ -n "${CIVVIS_NOTARY_KEY:-}" ]; then
                 xcrun stapler validate CIVVIS.app
                 spctl --assess --type execute -vv CIVVIS.app
+                VERIFY_FLAGS+=(--check-notarization)
               fi
             fi
+            python "$GITHUB_WORKSPACE/tools/package_hotseat.py" --verify-signature CIVVIS.app ${VERIFY_FLAGS[@]+"${VERIFY_FLAGS[@]}"}
             plutil -p CIVVIS.app/Contents/Info.plist
             du -sh CIVVIS.app
           else
@@ -249,6 +257,29 @@ jobs:
             du -sh civvis-hotseat
           fi
           ls -l "$GITHUB_WORKSPACE"/target/hotseat-bundle/civvis-hotseat-*.zip
+      - name: Verify Windows Authenticode signatures (when signed)
+        if: runner.os == 'Windows' && github.event_name == 'workflow_dispatch' && inputs.release != 'none'
+        shell: pwsh
+        working-directory: ${{ runner.temp }}/player
+        env:
+          WINDOWS_SIGNED: ${{ secrets.WINDOWS_SIGN_COMMAND != '' }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:WINDOWS_SIGNED -ne 'true') {
+            Write-Host "::notice title=Windows download not signed::no WINDOWS_SIGN_COMMAND secret, so CIVVIS.exe is unsigned and SmartScreen warns on first open"
+            exit 0
+          }
+          foreach ($rel in 'civvis-hotseat\CIVVIS.exe', 'civvis-hotseat\civvis-hotseat.exe', 'civvis-hotseat\_internal\civvis_orders.exe') {
+            if (-not (Test-Path -LiteralPath $rel -PathType Leaf)) {
+              throw "Missing Windows release executable: $rel"
+            }
+            $sig = Get-AuthenticodeSignature -FilePath $rel
+            Write-Host "$rel : Status=$($sig.Status) Subject=$($sig.SignerCertificate.Subject)"
+            if ($sig.Status -ne 'Valid') {
+              throw "Authenticode signature invalid for ${rel}: Status=$($sig.Status) Message=$($sig.StatusMessage)"
+            }
+          }
+          python "$env:GITHUB_WORKSPACE\tools\package_hotseat.py" --verify-signature civvis-hotseat
       - name: civvis-hotseat --help
         shell: bash
         working-directory: ${{ runner.temp }}/player
@@ -421,6 +452,16 @@ jobs:
             echo "::warning title=No Windows ARM64 archive::the windows-arm64 leg did not pass; Snapdragon PCs keep the x86-64 archive under emulation"
           fi
           (cd archives && sha256sum civvis-hotseat-*.zip) | tee archives/SHA256SUMS.txt
+          (cd archives && sha256sum -c SHA256SUMS.txt)
+          expected_assets=2
+          if [ "$WINDOWS_ARM64" = "present" ]; then
+            expected_assets=3
+            grep -q 'civvis-hotseat-windows-arm64\.zip$' archives/SHA256SUMS.txt
+          fi
+          grep -q 'civvis-hotseat-macos-arm64\.zip$' archives/SHA256SUMS.txt
+          grep -q 'civvis-hotseat-windows-x86_64\.zip$' archives/SHA256SUMS.txt
+          actual_assets="$(wc -l < archives/SHA256SUMS.txt | tr -d ' ')"
+          test "$actual_assets" -eq "$expected_assets"
           {
             echo "CIVVIS for Civilization VI: play a Hot Seat game of your own Civ VI against CIVVIS."
             echo
