@@ -1488,6 +1488,55 @@ Tried and left out:
 - The browser's threshold for optimising a function, from 13 million down to
   200,000: no difference, so little of the time is spent in unoptimised code.
 
+## The engine says which branches are rare (2026-12-23)
+
+The record of games above guides the compiler that makes the module. The
+browser compiles it once more, to machine code, and knew nothing of any of it:
+both sides of every branch were laid out in the way of the common one.
+
+**The change.** A module may carry a section that says, for a branch, whether
+it is likely taken (`metadata.code.branch_hint`). `tools/engine_hints.mjs`
+makes it as the last step of `beta/publish.sh`: it plays one watched game in a
+copy of the finished engine that counts every branch both ways, and names those
+that go one way at least 19 times in 20, if the game came to them 3,000 times.
+That is 32,000 of 387,000 branches. The code is untouched, so the games are the
+same, and the same engine always gets the same section.
+
+Measured on the engine `/test` served that day, already compiled from a record:
+the engine with and without, each in a worker of its own, both at once on the
+same game to turn 170, the middle difference of its pairs:
+
+| | engine's time | pairs |
+|---|---|---|
+| Chrome 157 | -6.4% (-5.6 to -6.7) | 8 |
+| WebKit 27.2 (Safari) | -5.5% (-4.9 to -6.0) | 6 |
+| Firefox 162 (to turn 110, an engine without a record) | -0.4% (-0.1 to -0.9) | 4 |
+
+That was with hints from 1,200 times up. In Node, with Chrome's compiler and
+all of the arms at once, the 3,000 kept gives -5.7% where those give -6.1%, for
+two thirds of the bytes. The first world and the first thirty turns take as
+long as they did, and the module 3 ms more to compile in Chrome and 1 in
+WebKit.
+
+**What it costs.** 130 KB of 16.7 MB, 68 KB of the 4.0 MB that a first visit
+downloads (1.7%), and about 4% more of the difference that a returning one
+does. Counting takes 9 s on an M5 Max, beside the pages while they are filled.
+
+What counts as rare, on an engine without a record and with hints counted in two
+games to turn 170 (Node, six pairs each):
+
+| the rarer side, at most | 0.5% | 2% | 5% | 10% | 20% | 35% |
+|---|---|---|---|---|---|---|
+| engine's time | -5.7% | -5.7% | -5.7% | -4.3% | -2.6% | -1.1% |
+
+A branch that goes the other way one time in ten is not rare: the browser moves
+that side out of the way, and going there costs more than it saved.
+
+The section names places in the finished file, so it is made after `wasm-opt`
+and nothing may rewrite the module behind it. When the tool meets an
+instruction it does not know, or Node is missing, the engine is published
+without hints and the run carries a warning.
+
 ## A first map was built as a tree to be written out once (2026-12-22)
 
 A page that holds no map is sent all 3,242 tiles, about 2.3 of the 2.5 MB of
@@ -1523,6 +1572,31 @@ Tried the same day and left out:
   walks at once with bits was slower than the walks.
 - WebAssembly's vector instructions (`+simd128`): 30.1 against 29.5 ms a turn,
   the same worlds. Not worth a browser requirement.
+
+## What the AI was thinking was a tree too (2026-12-23)
+
+A turn's document is 513 KB of text between turns 60 and 150 of a site game,
+and the largest part of it is not the map: it is the AI's reasoning, 138 KB,
+some 500 lines a turn. Units are 117 KB, cities 105, changed tiles 60.
+
+Each line was copied out of the journal, copied again into a tree of up to
+eight allocated keys, written out from that tree and dropped. To find the new
+ones, all 6,000 lines the journal keeps were read, though ids only grow.
+
+`Journal::each_since` finds the first new line by halving and shows each to
+its reader where it is. `Session::reasoning_text` writes them out as they come,
+and `write_document` (`src/obs.rs`) puts that text in the answer where a
+placeholder stands, as it does with a first frame's map. The socket still
+builds the tree (`reasoning_json`): it adds to the document afterwards, and
+`the_reasoning_written_as_text_is_the_same_document` holds the two together.
+
+Engine time 1.6% down (8 of 8 pairs, -0.8 to -2.0), the same games. Sending no
+reasoning at all is worth 1.8%, so there is next to nothing left in it.
+
+Not done: leaving the lines out while no panel shows them. It would save the
+page nothing it could be seen to save (77.1 against 77.9 ms of work a turn at a
+quarter of this computer's speed, 6 pairs), and a panel opened late would have
+to ask for all it had missed.
 
 ## Watching one civilization repainted the ground it could see (2026-12-22)
 
@@ -2012,6 +2086,51 @@ commands with the same numbers.
 `beta/frame_budget_test.py` (`MinimapCorners`) runs the new functions in
 node against the per-corner projections on two planets. It fails if any
 coordinate differs, including by a change in the order of rounding.
+
+## The world's own turn was taken for a hand (2026-12-23)
+
+The minimap follows a turning world once a second on a lean page and ten times a
+second on any other, and a hand on the camera thirty times. The frame clock told the
+two apart by asking whether the camera had moved, and the world's own turn moves it.
+So the slower rates never held: a paused world's minimap was drawn 22 times a second,
+lean or not, and in 4 s of play it was drawn 99 times for 41 turns.
+
+**The change** (`web/assets/app.js`): `advanceUserCameraMotion` says when the world's
+turn was all that moved the camera (`worldTurnsAlone`), and the clock then keeps the
+slower rate. A throw, a flight, a zoom and a spring back are still followed at thirty.
+Every turn still gets its own minimap: 44 drawn in 4 s of play for 44 turns, and in 4 s
+of a paused world 4 on a lean page and 38 on the other.
+
+One held world, both rules by turns every 1.4 s in one page, 7 rounds, on a busy M5 Max:
+
+| paused, turning, a picture | before | after |
+|---|---|---|
+| lean, graphics process | 3.1 ms | 2.1 ms |
+| lean, page's thread at a quarter speed, graphics process | 2.3 ms | 2.1 ms |
+| full effects, graphics process | 5.1 ms | 4.7 ms |
+
+In play it depends on how long a turn takes, since a turn draws the minimap anyway.
+With the page alone held to a quarter there is no difference (17 turns a second). With
+the engine held to a quarter as well (6 to 9 turns a second, 5 pairs) the graphics
+process took 3.9 → 3.6 ms a picture on a lean page and 5.5 → 5.1 with full effects, and
+the page's thread 98 → 88 and 78 → 76 ms a turn.
+
+### A slower computer is slow at everything
+
+Chrome's own brake (`Emulation.setCPUThrottlingRate`) holds the page's thread and not
+the engine's worker, so every "quarter speed" in these notes has a full-speed engine
+beside it. To hold both, serve a copy whose worker waits three times as long as each
+request took. There the globe is drawn some 58 times a second and the engine sets the
+pace of the turns, as the 4 GB laptop showed ("The world turned slower on a slow computer"): the
+three pictures of a turn cost 2% of the turns there, not 11%.
+
+macOS's background mode (`taskpolicy -b`) is no such bench: a blank page gets 15
+pictures a second in it.
+
+Measured there and left, a first visit: the engine's copies of the rules and the gene
+program, which a page with a baked world does not read (25 ms of 2.3 s); the browser's
+number and collation tables (20 ms of script); the fonts of the first symbols on the
+page (66 ms, but only if not one symbol is left on it; naming the fonts saves 17).
 
 ## The turning world made garbage (2026-12-08)
 
@@ -2704,6 +2823,55 @@ tenth of the time saved, some pixels wrong); signed instead of unsigned arrays.
 
 `beta/globe_soft_test.py` holds each pixel to the shader's arithmetic done one float
 at a time, and the squares to what was handed over.
+## Safari copies the whole canvas (2026-12-23)
+
+Every measurement above this one was made in Chrome. The first ones in WebKit (27.2,
+Playwright's build, headless, on an M5 Max) showed a page twice as busy: a turn cost
+the page's thread 28 ms against 12, and one picture in ten took it over 18.
+
+A sample of its processes says why. WebKit keeps a page's canvases in another process.
+To hand WebGL any part of one it copies all of it back, and the page waits. A turn does
+that about ten times: 4 to 5 patches of ground, 4 to 5 marks. For one patch of 128
+pixels, painted and handed over:
+
+| on a canvas of | WebKit, as a canvas | WebKit, read out first | Chrome, as a canvas | Chrome, read out first |
+|---|---|---|---|---|
+| 512 | 0.95 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 2,048 | 7.65 ms | 0.45 ms | 0.01 ms | 0.04 ms |
+| 128, kept in memory | 0.10 ms | 0.10 ms | 0.02 ms | 0.03 ms |
+
+**The change** (`planetGpuMapHolds`, `planetGpuMapPaintPatches` in `web/assets/app.js`):
+in a browser whose `navigator.vendor` is Apple's, which is Safari and every browser on an
+iPhone, a patch of ground is read out by itself (`getImageData`) and sent as pixels, and
+the canvas the marks are painted on is kept in memory (`willReadFrequently`). Other
+browsers keep what they had. In play, turns 30-90, pages by turns, the middle visit:
+
+| WebKit | page's thread a turn | 9 in 10 pictures under | map pictures a second |
+|---|---|---|---|
+| 1440x900 at two pixels to a point (7 pairs) | 28.5 → 24.8 ms | 18 → 14 ms | 60 → 61 |
+| 2560x1440 at two (4 pairs) | 42.0 → 36.3 ms | 30 → 26 ms | 43.7 → 47.8 |
+| 390x844 at three, a phone's (4 pairs) | 22.7 → 20.9 ms | 15 → 14 ms | 60 → 61 |
+| lean effects (7 rounds) | 17.2 → 17.2 ms | 10 → 10 ms | 60 → 60 |
+
+Both ways were sent to spare textures and read back: 633 patches, 54 million pixels,
+none more than one step of 255 apart.
+
+- Chrome with the same change: 11.8 → 17.1 ms a turn. It is not for every browser.
+- The ground's canvas kept in memory as well: 4.5 → 5.6 ms a turn in WebKit, whose
+  processor then paints it.
+- Firefox 162 with lean effects: no difference. Its full effects cannot be judged
+  headless, where it draws the whole window in software; a page that slow turns lean by
+  itself (28 → 105 pictures a second).
+- The rules that fetch a hovered page ahead cost WebKit's page 2.4% of its time, as a
+  pattern or as a list of addresses. Left.
+- Left in WebKit: painting the panels (10% of the page's thread), styles (10%), layout
+  (5%), and eight waits a turn for new flags' pictures (1.1 ms).
+
+To measure there: `pip install playwright`, `playwright install webkit`, a hook on
+`requestAnimationFrame` that sums the page's time by picture, and macOS's `sample` on the
+`WebContent` process for the names. Its clock ticks in whole milliseconds, so only sums
+say anything.
+
 ## A panel's edge restyled the page (2026-12-23)
 
 Every button of a playing game was pressed on a page held to quarter speed (172 of
@@ -3094,3 +3262,139 @@ The sheet takes 4 MB, or 16 once it has grown, twice where the overlay holds a
 copy, and is let go when yields are switched off. `?fx=full` paints them as before.
 `beta/tile_yield_sheet_test.py` holds all of this but the pixels. Not measured: a
 whole game on the site with yields shown.
+
+## Yields asked every tile for its corners (2026-12-23)
+
+With yields shown, or a city's screen open, or the Settler lens, the page goes over
+every tile in view on each frame (`planetGpuMapNearCells`). It worked out the six
+corners of each, and nearly all were asked for nothing but a middle and an inradius.
+Other layers went over the same list and asked for more than they used: to find the
+natural wonders every tile in view was put in a map by its name, and the line round
+what is in sight looked up every tile's neighbours again on every frame.
+
+- A tile's corners are worked out when something asks for them (`PlanetNearCell`).
+  The tiles are sorted as numbers, with no function asked which of two is nearer.
+- Only the wonders' own tiles are put in that map.
+- The sides along which the line runs are remembered until what is in sight changes
+  (`planetSightSides`). Every player's globe has that line, yields or not.
+- What a tile shows (its signs, its ring, whether it is in sight) is remembered
+  until the state, the worked tiles or the sight changes (`shown` in the yields'
+  sheet, app_setup.js). Nothing changes a tile without a new state.
+
+The page's own time on a turning globe, 4 GB laptop, a real opening world of 3,242
+tiles with a quarter in sight, the page's own code in Node 24, middle of 240 frames,
+three runs each (milliseconds):
+
+| | tiles in view | before | after |
+|---|---|---|---|
+| the list alone, the whole globe | 1,668 | 5.3, 4.5, 6.0 | 0.7, 0.7, 0.7 |
+| with wonders, sight and every inradius | 1,668 | 12.0, 11.7, 8.9 | 3.4, 2.9, 3.5 |
+| the same, zoomed in | 579 | 3.1, 4.4, 5.1 | 0.9, 1.3, 1.0 |
+
+The yields' own step, on a bench page in the browser, 1,757 tiles in the overlay: 8.0
+ms of script to 5.0, and the same picture to the last figure of the comparison.
+Not measured: the two together in a game on the site.
+
+`beta/tiles_in_view_test.py` holds the list to what the canvas's own globe gives,
+tile for tile and in its order, and holds what is asked for to what is used.
+
+## A player's frame wrote its corners out as text (2026-12-23)
+
+With no yields shown, which is how most games are played, a turning globe cost a player
+three times the script it cost someone watching. Two things a player has were the
+difference, and both come from the line round what is in sight.
+
+- Its steps go to the graphics processor, each told whether it starts where another
+  ends. That was asked by writing both corners of every step out as text, some 900 of
+  them, a quarter of the whole frame. A corner is one number now
+  (`planetGpuOverlayQueueEdges`).
+- The tiles along that line were found by name, placed, and had six corners worked out
+  on every frame, on the stage or not. They are looked up once for as long as the line
+  holds (`planetGpuMapOverlayStanding`), placed as the yields' tiles are
+  (`planetNearPlacer`), and left out when they are off the stage. A wonder's tiles and
+  whatever a selection, a search or a missile asks for are kept wherever they are.
+- Yields are not shown from far out, yet with them on the page still went over every
+  tile in view there. It does so only from where they are shown.
+
+The page's own map frame, whole, on a turning globe, 4 GB laptop, a real opening world
+of 3,242 tiles grown to 55 cities and 200 units with 1,006 tiles in sight, the page's
+own code in Node 24 with stand-ins for the canvas and the graphics processor, middle of
+300 frames, three runs each, before and after in turn (milliseconds):
+
+| | before | after |
+|---|---|---|
+| a player, the whole globe | 4.0, 5.4, 4.7 | 3.9, 2.5, 2.5 |
+| a player, zoomed in | 5.0, 4.2, 4.1 | 2.0, 1.7, 1.8 |
+| the same with a unit selected | 5.5, 7.0, 5.8 | 2.3, 1.6, 2.6 |
+| yields on, the whole globe | 7.3, 6.8, 6.9 | 2.7, 2.4, 1.6 |
+
+What is drawn is the same: over 750 frames of nine views, everything sent to the graphics
+processor and every stroke on the page's canvas was compared, and the only ones gone
+are lines that lay off the stage. Not measured: a browser, or a game on the site.
+
+`beta/tiles_in_view_test.py` holds this shorter list to the canvas's own placing.
+
+## Yields made every layer go over every tile (2026-12-23)
+
+Over the graphics processor's globe the page goes over a few hundred tiles on each
+frame, those its own layers need (`planetGpuMapOverlayCells`). With yields shown it went
+over every tile in view, some 1,700, and so did the wonders, the line round what is in
+sight and the rest. A city's screen did it too, for that city's thirty tiles.
+
+The yields go over the tiles that show some by themselves now (`showing`, in the yields'
+sheet, app_setup.js), and the other layers keep the short list. What a tile shows is
+still worked out when it comes into view, once a state; one that shows nothing is not
+placed again. With a city's screen open only that city's tiles are looked at. A chart, a
+lens that needs every tile and `?fx=full` are as they were.
+
+Measured as in the section above, 150 to 200 frames a run, before and after in turn:
+
+| the page's whole map frame, a turning globe on the 4 GB laptop | before | after |
+|---|---|---|
+| yields on, the whole world, three runs | 10.4, 10.4, 10.3 ms | 6.2, 6.6, 5.0 ms |
+| yields on, zoomed in, six runs | 4.5, 3.9, 3.6, 3.4, 3.4, 4.0 ms | 1.9, 3.0, 2.6, 2.7, 2.4, 3.3 ms |
+| a city's screen, zoomed in, six runs | 4.0, 3.0, 3.0, 3.5, 2.2, 3.1 ms | 2.5, 1.9, 1.8, 2.0, 3.3, 2.1 ms |
+
+What is drawn is the same: over 100 settled frames of each of six views, everything sent
+to the graphics processor and every stroke and stamp on the page's canvas was compared,
+and nothing differs but the order. Not measured: a browser, or a game on the site.
+
+## An order was answered with every tile, and the autosave built twice (2026-12-23)
+
+A watched world's turn comes to the page as the tiles that changed. A played one's did
+not: every order, a unit's one step or a city's next building, was answered with every
+tile the player had ever seen. And each ended turn is followed by an autosave, for which
+the engine built the whole game as a tree of values, wrote the text from the tree and
+dropped it, on the one thread that has to answer the player's next click.
+
+- The page names the list of tiles it holds (`orderAnswer`, app.js) by the number the
+  engine gave it, and is sent the difference when that is the last list the engine sent
+  (`state_for_page`, src/wasm.rs). In every other case, and always from the desktop build,
+  it is sent every tile as before. Auto-play is answered the same way.
+- What is compared is the look at the world after the order and the rivals' turns, never
+  one a rival took on the way (`action`, src/routes.rs).
+- A save is written straight from the game (`write_save`, src/protocol.rs), here and in
+  the desktop build's save files. Numbers the game keeps in 32 bits come out shorter
+  (`0.1`, not `0.10000000149011612`) and load as the same number.
+
+The site's own engine, as CI builds it, in Node 24 on the 4 GB laptop, given one player's
+orders on three games, this change and the `main` under it (middle of each kind):
+
+| | turn 8 | | turn 58 | | turn 133 | |
+|---|---|---|---|---|---|---|
+| | before | after | before | after | before | after |
+| the autosave | 123 ms | 17 ms | 144 ms | 30 ms | 287 ms | 33 ms |
+| an order, in the engine | 6 ms | 8 ms | 19 ms | 18 ms | 55 ms | 40 ms |
+| its answer | 46 KB | 24 KB | 193 KB | 65 KB | 1,104 KB | 198 KB |
+| reading that answer | 0.8 ms | 0.4 ms | 2.2 ms | 0.9 ms | 10.4 ms | 2.4 ms |
+| the engine's memory | 60 MB | 43 MB | 95 MB | 89 MB | 144 MB | 125 MB |
+
+The two engines gave the same state after every one of 146 orders, turns and reads, with
+the patches put onto the list held as the page does it, and their last saves hold the same
+values. The page has less to do too, since what it keeps by tile is worked out again only
+for a tile that is new to it; that was not measured, nor was a game on the site.
+
+Tried and left out: holding the autosave back until the player pauses. At 30 ms there is
+too little left to win for a save that could come too late.
+
+`beta/order_answer_test.py` holds the page's half to the engine's.

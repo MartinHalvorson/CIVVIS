@@ -4457,6 +4457,53 @@ fn watching_as_one_civilization_shows_only_that_civilizations_reasoning() {
     );
 }
 
+/// The browser build writes the reasoning out itself. It is the document the
+/// socket sends, for every reader and every cursor, inside a state that is
+/// otherwise unchanged.
+#[test]
+fn the_reasoning_written_as_text_is_the_same_document() {
+    let mut session = Session::new(watched_table());
+    for _ in 0..18 {
+        session.step();
+    }
+    // What needs escaping, and a thought with neither reason nor place.
+    session.journal.note(
+        crate::reasoning::Topic::Faith,
+        crate::reasoning::Level::Detail,
+        "a \"quoted\" \\ line\nof two — é".to_string(),
+        String::new(),
+        None,
+    );
+    let last = session.reasoning_json(0)["cursor"].as_u64().unwrap();
+    let mut kinds = [false; 4];
+    for seat in [None, Some(1), Some(2)] {
+        session.set_view_player(seat).expect("a major seat");
+        for cursor in [0, 1, last / 2, last - 1, last, last + 1, u64::MAX] {
+            let wanted = session.reasoning_json(cursor);
+            let text = session.reasoning_text(cursor);
+            let read: Value = serde_json::from_slice(&text).expect("the text is JSON");
+            assert_eq!(read, wanted, "seat {seat:?}, cursor {cursor}");
+            for thought in wanted["thoughts"].as_array().unwrap() {
+                kinds[usize::from(thought.get("detail").is_some())] = true;
+                kinds[2 + usize::from(thought.get("pos").is_some())] = true;
+            }
+
+            let mut document = session.state();
+            document["ai_reasoning"] = Value::Null;
+            let mut out = Vec::new();
+            crate::obs::write_document(&mut out, &document, None, Some(&text)).unwrap();
+            document["ai_reasoning"] = wanted;
+            let read: Value = serde_json::from_slice(&out).expect("the document is JSON");
+            let plain = serde_json::to_vec(&document).unwrap();
+            assert_eq!(read, serde_json::from_slice::<Value>(&plain).unwrap());
+        }
+    }
+    assert_eq!(kinds, [true; 4], "with and without a reason, and a place");
+    let unwatched = Session::new(current());
+    let read: Value = serde_json::from_slice(&unwatched.reasoning_text(0)).unwrap();
+    assert_eq!(read, unwatched.reasoning_json(0));
+}
+
 #[test]
 fn an_unwatched_game_records_nothing() {
     // A headless game has nobody reading the log, and the cost of building
@@ -11006,7 +11053,8 @@ fn the_map_edge_is_veiled_until_a_world_has_been_measured() {
     assert!(EMBEDDED_INDEX.contains("function holdCameraInBounds(x, y)"));
     assert!(EMBEDDED_INDEX.contains("function handOffCameraBounce()"));
     assert!(EMBEDDED_INDEX.contains("function settleCameraBounce(dt)"));
-    assert!(EMBEDDED_INDEX.contains("if (settleCameraBounce(dt)) active = true;"));
+    assert!(EMBEDDED_INDEX
+        .contains("if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }"));
     assert!(
         EMBEDDED_INDEX.contains("[cam.x, cam.y] = holdCameraInBounds("),
         "the drag paths must go through the rubber band"
@@ -13894,7 +13942,8 @@ fn loading_a_human_save_from_the_exhibition_returns_control_to_the_player() {
         .as_array()
         .unwrap()
         .is_empty());
-    let outcome = crate::routes::action(&mut uploaded, &json!({"action": {"type": "end_turn"}}));
+    let end_turn = json!({"action": {"type": "end_turn"}});
+    let outcome = crate::routes::action(&mut uploaded, &end_turn, Session::state);
     assert!(outcome.out["error"].is_null(), "{}", outcome.out);
     assert_eq!(uploaded.game.turn, human.game.turn + 1);
     assert_eq!(uploaded.game.current, 0);
@@ -16047,12 +16096,12 @@ fn a_selected_city_shows_what_its_land_yields() {
             .count(),
         2
     );
-    // Over the GPU globe the Canvas above only walks every cell when some
-    // overlay asks it to. Without this the city's own tiles were never
-    // offered to the overlay, and nothing drew.
-    assert!(
-        EMBEDDED_APP_JS.contains("SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length")
-    );
+    // Over the GPU globe the Canvas above only walks the few cells its own
+    // layers need. The overlay finds the city's tiles by itself; without this
+    // they were never offered to it, and nothing drew.
+    assert!(EMBEDDED_APP_JS.contains("PLANET_HIT_FRAME = {cells, few, camera,"));
+    assert!(EMBEDDED_APP_SETUP_JS
+        .contains("if (alone) cells = showing(few, PLANET_GPU.map, city, r, worked, sight);"));
     // A globe cell found by key carries no `inradius` of its own; the price
     // was sized by one and drew at whatever size the last painter left.
     assert!(!EMBEDDED_APP_JS.contains("cell.inradius * .58"));
@@ -16620,9 +16669,8 @@ fn the_reasoning_feed_reaches_the_browser_build() {
         );
     }
     assert!(native.contains("observed[\"ai_reasoning\"] = session.reasoning_json(cursor);"));
-    assert!(browser.contains(
-        "o[\"ai_reasoning\"] = session.reasoning_json(cursor.parse::<u64>().unwrap_or(0));"
-    ));
+    assert!(browser.contains("session.reasoning_text(cursor.parse::<u64>().unwrap_or(0));"));
+    assert!(browser.contains("o[\"ai_reasoning\"] = Value::Null;"));
 }
 
 /// Every field `decorate` attaches to `/state` is either mirrored by the

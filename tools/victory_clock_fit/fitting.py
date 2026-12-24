@@ -26,11 +26,14 @@ def log_likelihood(mu, s, y, obs, wt):
     return float((wt * np.where(obs, -s + z - 2 * l1, -l1)).sum())
 
 
-def frame(x):
+def frame(x, whole=()):
     """The range each reading is held to and the scale it is read on. A reading that never
-    varies is left out."""
+    varies is left out. The readings at the positions of `whole` are held to all of the range
+    they were seen in: a setting few games were played with is still one of the settings."""
     low = np.percentile(x, 0.5, axis=0)
     high = np.percentile(x, 99.5, axis=0)
+    for column in whole:
+        low[column], high[column] = x[:, column].min(), x[:, column].max()
     clipped = np.clip(x, low, high)
     mean = clipped.mean(axis=0)
     scale = clipped.std(axis=0)
@@ -147,14 +150,14 @@ def fit_network(z, y, obs, wt, linear, bias, sigma, hidden=8, epochs=120, rate=0
 
 
 def fit_regime(x, y, obs, censored_weight, hidden=8, ridge=1.0, seed=1, epochs=120, row_weight=None,
-               seeds=None):
+               seeds=None, whole=()):
     """One regime's model as plain lists, the shape `clock_model.json` holds. `row_weight`
     scales single rows, for games that should count for less than the others.
 
     A network's start is drawn at random, and some draws never leave the straight line they
     start from. With `seeds` the network is fitted from each of them and the one the fitted
     rows are likeliest under is kept."""
-    fr = frame(x)
+    fr = frame(x, whole)
     z = inputs(fr, x)
     wt = np.where(obs, 1.0, censored_weight)
     if row_weight is not None:

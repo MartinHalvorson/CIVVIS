@@ -2669,49 +2669,40 @@ impl WholeMapText {
         }
     }
 
-    /// How many bytes [`WholeMapText::write_into`] adds to the document's own.
+    /// How many bytes [`write_document`] adds to the document's own.
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn len(&self) -> usize {
         self.0.len() + 1
     }
+}
 
-    /// Write `document` with this map as its `map.tiles`, where a placeholder
-    /// stands. Everything else is written as `serde_json` writes it.
-    #[cfg(any(target_arch = "wasm32", test))]
-    pub(crate) fn write_into(&self, document: &Value, out: &mut Vec<u8>) -> serde_json::Result<()> {
-        fn object(
-            out: &mut Vec<u8>,
-            value: &Value,
-            special: &str,
-            write_special: &mut dyn FnMut(&mut Vec<u8>, &Value) -> serde_json::Result<()>,
-        ) -> serde_json::Result<()> {
-            let Value::Object(map) = value else {
-                return frame_text::write(out, value);
-            };
-            out.push(b'{');
-            for (at, (key, value)) in map.iter().enumerate() {
-                if at > 0 {
-                    out.push(b',');
+/// Write `document` with the parts its route wrote out itself, `whole_map` and
+/// `reasoning`, where their placeholders stand (`map.tiles`, `ai_reasoning`).
+/// Everything else is written as `serde_json` writes it.
+#[cfg(any(target_arch = "wasm32", test))]
+pub(crate) fn write_document(
+    out: &mut Vec<u8>,
+    document: &Value,
+    whole_map: Option<&WholeMapText>,
+    reasoning: Option<&[u8]>,
+) -> serde_json::Result<()> {
+    frame_text::write_fields(out, document, |out, key, value| {
+        match (key, whole_map, reasoning) {
+            ("map", Some(tiles), _) => frame_text::write_fields(out, value, |out, key, value| {
+                if key != "tiles" {
+                    return frame_text::write(out, value);
                 }
-                frame_text::write_string(out, key)?;
-                out.push(b':');
-                if key == special {
-                    write_special(out, value)?;
-                } else {
-                    frame_text::write(out, value)?;
-                }
-            }
-            out.push(b'}');
-            Ok(())
-        }
-        object(out, document, "map", &mut |out, map| {
-            object(out, map, "tiles", &mut |out, _| {
-                out.extend_from_slice(&self.0);
+                out.extend_from_slice(&tiles.0);
                 out.push(b']');
                 Ok(())
-            })
-        })
-    }
+            }),
+            ("ai_reasoning", _, Some(text)) => {
+                out.extend_from_slice(text);
+                Ok(())
+            }
+            _ => frame_text::write(out, value),
+        }
+    })
 }
 
 struct TileRequest {

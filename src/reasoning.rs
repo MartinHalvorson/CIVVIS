@@ -358,6 +358,14 @@ impl Journal {
     /// a fresh log — is ahead of `next_id`, and is answered with the whole
     /// window rather than with nothing.
     pub fn since(&self, cursor: u64) -> Delta {
+        let mut thoughts = Vec::new();
+        let delta = self.each_since(cursor, |thought| thoughts.push(thought.clone()));
+        Delta { thoughts, ..delta }
+    }
+
+    /// [`Journal::since`] for a caller that only reads the thoughts: each is
+    /// shown to `read` in order, and the answer carries none of them.
+    pub(crate) fn each_since(&self, cursor: u64, read: impl FnMut(&Thought)) -> Delta {
         let Some(log) = &self.0 else {
             return Delta::default();
         };
@@ -365,18 +373,19 @@ impl Journal {
             return Delta::default();
         };
         let stale = cursor >= log.next_id;
-        let thoughts: Vec<Thought> = log
-            .thoughts
-            .iter()
-            .filter(|thought| stale || thought.id > cursor)
-            .cloned()
-            .collect();
+        // Ids only grow, so the new thoughts are the end of the ring.
+        let held = if stale {
+            0
+        } else {
+            log.thoughts.partition_point(|thought| thought.id <= cursor)
+        };
+        log.thoughts.range(held..).for_each(read);
         Delta {
             cursor: log.next_id.saturating_sub(1),
             reset: stale,
             dropped: log.dropped,
             truncated_turns: log.truncated_turns,
-            thoughts,
+            thoughts: Vec::new(),
         }
     }
 

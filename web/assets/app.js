@@ -7405,6 +7405,22 @@ async function boot() {
 // A turn request includes the rivals' moves. Keep the human controls from
 // submitting another action against the old turn while that request runs.
 let turnAdvancePending = false;
+// The answer to an order in a played game: the whole state, but for the tiles this
+// page already holds. It names the list it has by the number the engine gave it
+// under, and is sent the ones that changed since (`state_for_page`, src/wasm.rs).
+// The desktop build gives no number and sends every tile, as it always did.
+async function orderAnswer(url, order, timeoutMs) {
+  const answer = await fetchJSON(url, { method: "POST",
+    headers: {"Content-Type": "application/json"},
+    body: JSON.stringify({...order, tiles_held: tileStore?.delivered}) }, timeoutMs);
+  try { return adoptTiles(answer); }
+  catch (e) {
+    // The tiles that came belong to another list than the one held here.
+    tileStore = null;
+    answer.map = adoptTiles(await fetchJSON("/state")).map;
+    return answer;
+  }
+}
 async function send(action) {
   if (SPEC || turnAdvancePending || window.civvisSeatHandsOff) return;
   const advancing = action.type === "end_turn";
@@ -7416,9 +7432,7 @@ async function send(action) {
   try {
     if (["attack", "ranged", "theological_attack"].includes(action.type) && action.unit !== undefined)
       pendingStrike = { id: action.unit, to: action.target };
-    render(await fetchJSON("/action", { method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action}) }));
+    render(await orderAnswer("/action", {action}));
     // A unit that has spent itself hands the turn to the closest unvisited one,
     // so an action pass works through nearby groups before returning to a unit
     // the player already considered. Anything else — a half-move, a city order
@@ -7988,6 +8002,7 @@ function adoptTiles(st) {
       throw new Error("tile patch for a world this page is not holding");
     const prev = tileStore.tiles, added = map.tiles_added, changed = new Array(patch.length);
     if (added && map.tiles_known !== prev.length) throw new Error("tile patch for a map this page is not holding");
+    if (map.tiles_onto !== undefined && map.tiles_onto !== tileStore.delivered) throw new Error("tile patch for a list this page is not holding");
     const before = added ? withGaps(prev, added) : prev, tiles = before.slice();
     for (let k = 0; k < patch.length; k++) { const [at, tile] = patch[k]; tiles[at] = tile; changed[k] = at; }
     Object.defineProperties(tiles, { _prevTiles: {value: prev}, _changedIndices: {value: changed}, _before: {value: before}, _added: {value: added} });
@@ -8005,7 +8020,8 @@ function adoptTiles(st) {
   }
   tileStore = {seed: st.seed, turn: st.turn,
                finished:gameFinished(st),
-               sequence:stateFrameSequence(st), tiles: map.tiles};
+               sequence:stateFrameSequence(st), tiles: map.tiles,
+               delivered: map.tiles_delivered};
   return st;
 }
 // Operator-requested simulation requirement: every published boundary is owed
@@ -16054,14 +16070,21 @@ function planetGpuMapResources(gpu) {
 }
 // What is kept of a globe beside its textures: the canvases it is painted on
 // and what was painted.
+//
+// `readOut`: Safari, and every browser on an iPhone, copies a canvas out of another
+// process to hand any part of it to WebGL, all of it each time, and the page waits.
+// There a patch of ground is read out by itself, and the marks' canvas, a mark in
+// size, is kept in memory. Chrome is slower with either ("Safari copies the whole
+// canvas" in docs/VIEWER_SMOOTHNESS.md).
 function planetGpuMapHolds(made) {
+  const readOut = !made.soft && /^Apple/.test(globalThis.navigator?.vendor || "");
   const bakeOpts = made.soft || typeof leanEffects === "function" && leanEffects() ? {willReadFrequently: true} : undefined;
   const [faceCanvas, patchCanvas, markCanvas] = [0, 0, 0].map(() => document.createElement("canvas"));
   return {
-    ...made,
+    ...made, readOut,
     faceCanvas, faceContext:faceCanvas.getContext("2d", bakeOpts),
     patchCanvas, patchContext:patchCanvas.getContext("2d", bakeOpts),
-    markCanvas, markContext:markCanvas.getContext("2d", bakeOpts),
+    markCanvas, markContext:markCanvas.getContext("2d", readOut ? {willReadFrequently: true} : bakeOpts),
     planet:null, cells:[], cellKeys:[], cellIndex:new Map(), cellFaces:[], faceCells:[],
     trueArea:null, trueInradius:null, inradiusMax:0, bake:null, marks_:null, instances:null,
     overlayKeys:null,
@@ -16384,9 +16407,13 @@ function planetGpuMapPaintPatches(gl, map, patches, size, k, bakeFrame) {
     }
   } finally { cx = canvasContext; }
   for (const {face, rect, x, y, width, height, at} of patches) {
+    const target = at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, [left, top] = at || [rect.x0, rect.y0];
+    if (map.readOut) {
+      gl.texSubImage2D(target, 0, left, top, gl.RGBA, gl.UNSIGNED_BYTE, g.getImageData(x, y, width, height));
+      continue;
+    }
     gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, x); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, y);
-    gl.texSubImage2D(at ? gl.TEXTURE_2D : gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, at ? at[0] : rect.x0, at ? at[1] : rect.y0,
-                     width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
+    gl.texSubImage2D(target, 0, left, top, width, height, gl.RGBA, gl.UNSIGNED_BYTE, canvas);
   }
   gl.pixelStorei(gl.UNPACK_SKIP_PIXELS, 0); gl.pixelStorei(gl.UNPACK_SKIP_ROWS, 0);
 }
@@ -16842,8 +16869,9 @@ function planetGpuMapDeclines(camera) {
 }
 
 // Dense overlays that walk every visible cell; sparse overlays ride planetGpuMapOverlayCells.
+// Yields go over the tiles that show some by themselves (`tileYieldSheet`).
 function planetGpuMapOverlayWalksCells() {
-  return !!(SHOW_YIELDS || cityYieldsShowing() || state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
+  return !!(state.arena_flags?.length || unitIntelLayers().length || mapLens === "settler");
 }
 
 const PLANET_GPU_OCEAN_STOPS = {spectator: null, parch: null};
@@ -17017,40 +17045,66 @@ function planetGpuMapProbe(gpu, centerPx) {
   });
 }
 
+// A cell of such a frame: what planetCells gives for one, but its corners are
+// worked out when something asks for them. Yields over the whole map want the
+// middle and the inradius of 1,700 cells, and the corners of a handful.
+class PlanetNearCell {
+  constructor(tile, cell, center, view) {
+    this.tile = tile; this.cell = cell; this.center = center; this.view = view;
+    this.corners = null; this.inradius = undefined;
+  }
+  get points() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return this.corners ||= planetCellCornerPoints(this.cell, camera, scale, centerX, centerY, radius);
+  }
+  // As `planetCellInradius` asks for it.
+  _calc() {
+    const {camera, scale, centerX, centerY, radius} = this.view;
+    return planetCellInradiusFromCache(this.cell, this.center, camera, scale, centerX, centerY, radius);
+  }
+}
+// Places a globe's cells for one frame. `place(cell)` is where its middle is, null
+// off the stage (unless `anywhere`), undefined where it has turned away.
+function planetNearPlacer(camera, scale, centerX, centerY) {
+  const basis = planetViewBasis(camera), radius = camera.radius * scale;
+  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
+  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
+  return (cell, anywhere = false) => {
+    const at = cell.center, x = at[0], y = at[1], z = at[2];
+    const toward = x * ox + y * oy + z * oz;
+    if (toward <= -.03) return undefined;
+    const sx = centerX + (x * rx + y * ry + z * rz) * radius;
+    const sy = centerY - (x * ux + y * uy + z * uz) * radius;
+    if (!anywhere) {
+      const groundY = planetGroundScreenY(sy, centerY);
+      if (sx < -slack || sx > MAPW + slack || groundY < -slack || groundY > MAPH + slack) return null;
+    }
+    return {x:sx, y:sy, z:toward};
+  };
+}
 // The cells of a frame whose ink the Canvas draws itself: those on the stage,
 // and every cell of a natural wonder, which is placed by all of them whether
-// they are on the stage or not.
+// they are on the stage or not. The nearest is last.
+let planetNearDepths = new Float64Array(0);
 function planetGpuMapNearCells(map, camera, scale, centerX, centerY) {
   if (camera.chart) return planetCells(camera, scale, centerX, centerY);
-  // planetCells projects every corner of every cell facing the viewer before
-  // it can ask whether the cell is on the stage. Zoomed in, nearly none are:
-  // place each centre first, which is three products, and project the rest of
-  // a cell only when its centre lands within a cell and a half of the frame.
-  const basis = planetViewBasis(camera);
-  const radius = camera.radius * scale;
-  const slack = Math.max(48, radius * 4 / Math.max(1, PLANET?.frequency || 1));
-  const reach = slack * 1.5;
-  const [rx, ry, rz] = basis.right, [ux, uy, uz] = basis.up, [ox, oy, oz] = basis.out;
-  const cells = [];
+  const place = planetNearPlacer(camera, scale, centerX, centerY);
+  const found = [], view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
   const wonders = planetGpuMapWonderKeys(map);
   for (let index = 0; index < map.cells.length; index++) {
-    const [x, y, z] = map.cells[index].center;
-    if (x * ox + y * oy + z * oz <= -.03) continue;
-    const tileKey = map.cellKeys[index];
-    const wonder = wonders.has(tileKey);
-    if (!wonder) {
-      const sx = centerX + (x * rx + y * ry + z * rz) * radius;
-      if (sx < -reach || sx > MAPW + reach) continue;
-      const sy = centerY - (x * ux + y * uy + z * uz) * radius;
-      if (sy < -reach || sy > MAPH + reach) continue;
-    }
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, -.03,
-                                          wonder ? null : slack);
-    if (entry) cells.push(entry);
+    const cell = map.cells[index];
+    let center = place(cell);
+    if (center === null && wonders.has(map.cellKeys[index])) center = place(cell, true);
+    const tile = center && TMAP.get(map.cellKeys[index]);
+    if (tile) found.push(new PlanetNearCell(tile, cell, center, view));
   }
-  cells.sort((a, b) => a.center.z - b.center.z);
-  return cells;
+  // Sorted as numbers, each a depth with its place in `found` below it: a third of
+  // what it takes to ask a function which of two cells is nearer.
+  if (planetNearDepths.length < found.length) planetNearDepths = new Float64Array(found.length * 2);
+  const depths = planetNearDepths.subarray(0, found.length), places = 2 ** 20;
+  for (let i = 0; i < found.length; i++) depths[i] = Math.round((found[i].center.z + 1) * 2 ** 31) * places + i;
+  depths.sort();
+  return Array.from(depths, depth => found[depth % places]);
 }
 
 // The cells the 2D ink above the GPU ground iterates over: natural wonders
@@ -17094,10 +17148,22 @@ function planetGpuMapOverlayKeys(map, radius, visible, spectator) {
   return keys;
 }
 
+// The tiles behind those names, looked up once for as long as the names hold.
+function planetGpuMapOverlayStanding(map, keys) {
+  const held = map.overlayStanding;
+  if (held?.keys === keys) return held.standing;
+  const wonders = planetGpuMapWonderKeys(map), standing = [];
+  for (const tileKey of keys) {
+    const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+    if (tile && cell) standing.push({tileKey, tile, cell, wonder:wonders.has(tileKey)});
+  }
+  map.overlayStanding = {keys, standing};
+  return standing;
+}
+
 function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator) {
-  const base = planetGpuMapOverlayKeys(PLANET_GPU.map, radius, visible, spectator);
-  let keys = base;
-  const addKey = k => { if (base.has(k)) return; if (keys === base) keys = new Set(base); keys.add(k); };
+  const map = PLANET_GPU.map, base = planetGpuMapOverlayKeys(map, radius, visible, spectator);
+  const asked = new Set(), addKey = k => asked.add(k);
   if (sel) {
     if (Array.isArray(sel.pos)) addKey(key(sel.pos));
     for (const pos of sel.reachable || []) addKey(key(pos));
@@ -17106,11 +17172,29 @@ function planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visib
   }
   for (const b of anim.blasts) { if (Array.isArray(b.pos)) addKey(key(b.pos)); if (Array.isArray(b.from)) addKey(key(b.from)); }
   for (const k of mapSearchMatches()) addKey(k);
-  const out = [], behind = planetEdge(camera, scale, centerX, centerY);
-  for (const tileKey of keys) {
-    const tile = TMAP.get(tileKey);
-    const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
-    if (entry) out.push(entry);
+  const out = [];
+  if (camera.chart) {
+    const behind = planetEdge(camera, scale, centerX, centerY);
+    for (const tileKey of asked.size ? new Set([...base, ...asked]) : base) {
+      const tile = TMAP.get(tileKey);
+      const entry = tile && planetCellEntry(tile, camera, scale, centerX, centerY, behind);
+      if (entry) out.push(entry);
+    }
+  } else {
+    const place = planetNearPlacer(camera, scale, centerX, centerY);
+    const view = {camera, scale, centerX, centerY, radius:camera.radius * scale};
+    const add = (tile, cell, anywhere) => {
+      const center = place(cell, anywhere);
+      if (center) out.push(new PlanetNearCell(tile, cell, center, view));
+    };
+    // The line round what is in sight is wanted on the stage. A wonder is placed by
+    // all of its cells, and a missile's start or a match may be asked for off it.
+    for (const {tileKey, tile, cell, wonder} of planetGpuMapOverlayStanding(map, base))
+      if (!asked.has(tileKey)) add(tile, cell, wonder);
+    for (const tileKey of asked) {
+      const tile = TMAP.get(tileKey), cell = PLANET.cells.get(tileKey);
+      if (tile && cell) add(tile, cell, true);
+    }
   }
   out.sort((a, b) => a.center.z - b.center.z);
   return out;
@@ -17675,17 +17759,18 @@ function planetHitCells() {
 }
 function planetCellInradius(cell) {
   if (cell.inradius !== undefined) return cell.inradius;
-  if (!cell.points && typeof cell._calc === "function") return cell.inradius = cell._calc();
+  if (typeof cell._calc === "function") return cell.inradius = cell._calc();
   const {points, center} = cell;
-  let inradius = Infinity;
+  let least = Infinity;   // squared: one root a cell, as `planetCellInradiusFromCache`
   for (let index = 0; index < points.length; index++) {
     const a = points[index], b = points[(index + 1) % points.length];
     const ex = b.x - a.x, ey = b.y - a.y;
-    const length = Math.hypot(ex, ey);
-    if (length < 1e-6) continue;
-    inradius = Math.min(inradius,
-      Math.abs((a.x - center.x) * ey - (a.y - center.y) * ex) / length);
+    const length = ex * ex + ey * ey;
+    if (length < 1e-12) continue;
+    const across = (a.x - center.x) * ey - (a.y - center.y) * ex;
+    least = Math.min(least, across * across / length);
   }
+  const inradius = Math.sqrt(least);
   return cell.inradius = Number.isFinite(inradius) ? inradius : 0;
 }
 
@@ -17900,9 +17985,9 @@ function drawPlanetFrontiers(cells, baked = false) {
 function drawPlanetNaturalWonderPerimeters(cells) {
   const byWeight = new Map();
   for (const entry of cells) {
-    const {tile, cell, points} = entry;
+    const {tile, cell} = entry;
     if (!cell || !isNaturalWonder(tile.feature)) continue;
-    const inradius = planetCellInradius(entry);
+    const points = entry.points, inradius = planetCellInradius(entry);
     const weight = Math.max(.35, Math.min(1.25,
       Math.round(4 * inradius / PLANET_LANE_TILE) / 4));
     let segments = byWeight.get(weight);
@@ -17934,17 +18019,36 @@ function drawPlanetNaturalWonderPerimeters(cells) {
   cx.restore();
 }
 
+// The sides of a cell along which the line round what is in sight runs, or null.
+// The line is drawn on every frame and moves when what is in sight does, which
+// comes as a new set: until then each cell's answer holds.
+const PLANET_SIGHT = {visible:null, size:0, sides:new Map()};
+function planetSightSides(tile, cell, visible) {
+  const held = PLANET_SIGHT;
+  if (held.visible !== visible || held.size !== visible.size) {
+    held.visible = visible; held.size = visible.size; held.sides = new Map();
+  }
+  let sides = held.sides.get(cell);
+  if (sides !== undefined) return sides;
+  sides = [];
+  if (visible.has(key(tile.pos))) cell.nbrs.forEach((across, side) => {
+    if (!across || !visible.has(across)) sides.push(side);
+  });
+  if (!sides.length) sides = null;
+  held.sides.set(cell, sides);
+  return sides;
+}
 // Exact sight is a moving shape, distinct from both explored ground and the
 // tiles retained for the rest of this player turn. Trace only seams whose
 // near side is visible now. Iterating every boundary seam naturally preserves
 // remote islands of sight from scouts, suzerain cities, and shared vision.
 function drawPlanetVisibilityPerimeter(cells, visible) {
   const segments = [];
-  for (const {tile, cell, points} of cells) {
-    if (!cell || !visible.has(key(tile.pos))) continue;
-    for (let side = 0; side < points.length; side++) {
-      const across = cell.nbrs[side];
-      if (across && visible.has(across)) continue;
+  for (const entry of cells) {
+    const sides = entry.cell && planetSightSides(entry.tile, entry.cell, visible);
+    if (!sides) continue;
+    const points = entry.points;
+    for (const side of sides) {
       const a = points[side], b = points[(side + 1) % points.length];
       segments.push([a.x, a.y, b.x, b.y]);
     }
@@ -23369,11 +23473,12 @@ function drawPlanetStrategicRivers(cells, visible, spectator) {
 
 function buildPlanetNaturalWonderPlacements(cells) {
   const placements = new Map();
-  const byPosition = new Map(cells.map(entry => [key(entry.tile.pos), entry]));
+  const wonders = cells.filter(entry => isNaturalWonder(entry.tile.feature));
+  const byPosition = new Map(wonders.map(entry => [key(entry.tile.pos), entry]));
   const visited = new Set();
-  for (const entry of cells) {
+  for (const entry of wonders) {
     const entryKey = key(entry.tile.pos);
-    if (!isNaturalWonder(entry.tile.feature) || visited.has(entryKey)) continue;
+    if (visited.has(entryKey)) continue;
     const entries = [], stack = [entry];
     visited.add(entryKey);
     while (stack.length) {
@@ -25358,14 +25463,15 @@ function drawPlanetMap() {
     !mapSearchMatches().size && !unitIntelLayers().length;
   // The GPU globe has already drawn every cell's ground; the ink above it
   // iterates only the cells that carry some, and finds the rest by key.
+  const few = earthInFrame && gpuInk && !planetGpuMapOverlayWalksCells();
   const cells = !earthInFrame ? []
-    : gpuInk && !planetGpuMapOverlayWalksCells()
+    : few
       ? planetGpuMapOverlayCells(camera, scale, centerX, centerY, radius, visible, spectator)
     : gpuMap ? planetGpuMapNearCells(PLANET_GPU.map, camera, scale, centerX, centerY)
     : planetCells(camera, scale, centerX, centerY, undefined,
                   inkOnly ? planetInkTiles() : state.map.tiles,
                   planetIsHuge() && !gpuSurface);
-  PLANET_HIT_FRAME = {cells, camera, scale, centerX, centerY, inkOnly};
+  PLANET_HIT_FRAME = {cells, few, camera, scale, centerX, centerY, inkOnly};
   // Over the GPU globe these are not every cell either, and a pointer is
   // answered without building them at all (`planetHitCellAt`).
   if (gpuMap) { PLANET_HIT_FRAME.inkOnly = true; PLANET_HIT_FRAME.onDemand = true; }
@@ -31976,9 +32082,7 @@ async function resumeCityQueues() {
         (offered.length === 1 ? offered[0] : null);
       if (!order) continue;
       try {
-        render(await fetchJSON("/action", {method: "POST",
-          headers: {"Content-Type": "application/json"},
-          body: JSON.stringify({action: order})}));
+        render(await orderAnswer("/action", {action: order}));
       } catch (error) { held.unshift(next); }
       break;
     }
@@ -36559,7 +36663,10 @@ function zoomAt(f, sx, sy, skyAnchor = null) {
     cameraZoom = null; draw(); drawMini();
   }
 }
+// Whether the last step moved the camera only because the world turns by itself.
+let worldTurnsAlone = false;
 function advanceUserCameraMotion(now = performance.now()) {
+  worldTurnsAlone = false;
   const dt = Math.max(1, Math.min(50, now - (cameraMotionLast || now - 16)));
   const spinDt = worldSpinStep(now - (cameraMotionLast || now - 16));
   cameraMotionLast = now;
@@ -36665,7 +36772,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     // The world's own turn, under everything else here: it is what the camera
     // does when nobody is doing anything with it, and a throw still landing
     // rides on top of it rather than being replaced by it.
-    if (advanceWorldSpin(spinDt)) active = true;
+    if (advanceWorldSpin(spinDt)) active = worldTurnsAlone = true;
     // A globe glides as a turn about a fixed axis rather than as a drift in
     // columns and rows, so it coasts over a pole the same way the drag did.
     const spin = cameraInertia.spin, skyPan = cameraInertia.skyPan;
@@ -36676,7 +36783,7 @@ function advanceUserCameraMotion(now = performance.now()) {
       (skyPan ? Math.hypot(skyPan.vx, skyPan.vy) * planetEarthRadius() : 0) +
       (skyTurn ? Math.hypot(skyTurn.vlongitude, skyTurn.vlatitude) * 80 : 0);
     if (speed > .002) {
-      cameraHandAt = now;
+      cameraHandAt = now; worldTurnsAlone = false;
       const basis = spin && planetBasisNow();
       if (basis) applyPlanetBasis(planetSpin(basis, spin.axis, spin.rate * dt));
       if (skyPan) {
@@ -36715,7 +36822,7 @@ function advanceUserCameraMotion(now = performance.now()) {
     }
     // Not inside the speed test above: a chart let go while it is stretched has
     // no throw left in it at all, and that is precisely when it must spring.
-    if (settleCameraBounce(dt)) active = true;
+    if (settleCameraBounce(dt)) { active = true; worldTurnsAlone = false; }
   }
   return active;
 }
@@ -38159,11 +38266,7 @@ async function resumeTravel(unitId) {
     // No step at all means no route — that one is a dead end, not a delay.
     if (!next || !Array.isArray(next.step)) { unitOrders.delete(unitId); return false; }
     const before = unit.pos;
-    render(await fetchJSON("/action", {
-      method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({action: {type: "move_to", unit: unitId, to: next.step}}),
-    }));
+    render(await orderAnswer("/action", {action: {type: "move_to", unit: unitId, to: next.step}}));
     const after = state.units.find(candidate => candidate.id === unitId);
     if (!after) { unitOrders.delete(unitId); return false; }
     if (key(after.pos) === key(before)) break; // too little movement for that step
@@ -39284,18 +39387,14 @@ function retryableAutoplayFetch(error) {
 // machine compiling several CIVVIS branches without being stuck.
 async function autoplayBatch(turns, strategy) {
   const requestId = `${VIEWER_ID}-autoplay-${++autoplayRequestSequence}`;
-  const body = JSON.stringify({
+  const order = {
     turns, strategy, request_id: requestId,
     seed: (state || {}).seed,
     server_instance: (state || {}).server_instance,
-  });
+  };
   for (let attempt = 0; attempt < 2; attempt++) {
     try {
-      const next = await fetchJSON("/autoplay", {
-        method: "POST",
-        headers: {"Content-Type": "application/json"},
-        body,
-      }, AUTOPLAY_BATCH_TIMEOUT_MS);
+      const next = await orderAnswer("/autoplay", order, AUTOPLAY_BATCH_TIMEOUT_MS);
       if (attempt) setAutoplayNote("");
       return next;
     } catch (error) {
@@ -39694,9 +39793,11 @@ function animTick(now) {
   recordPerformanceFrame(now);
   if (!state) return;
   if (cameraZoom || touchGesture || dragState?.controlled) cameraHandAt = now;
-  const userCameraMoving = advanceUserCameraMotion(now);
+  // A world that turns by itself moves the camera too, and is no hand on it: the
+  // corner chart follows that at its own slower rate (`paintMiniWithCamera`).
+  const viewMoving = advanceUserCameraMotion(now), userCameraMoving = viewMoving && !worldTurnsAlone;
   const followCameraMoving = advanceCameraFollow(now);
-  const cameraMoving = userCameraMoving || followCameraMoving;
+  const cameraMoving = viewMoving || followCameraMoving;
   // The camera has stopped, so the chart gets the frame it was still owed.
   if (!cameraMoving && miniBehindCamera) {
     if (!dragState?.controlled || now - dragState.lastT > HAND_ON_CAMERA_MS) {

@@ -3898,6 +3898,9 @@ impl Game {
         for &b in &city.pillaged_buildings {
             mix(&mut sig, u64::from(b.id()));
         }
+        for ruin in &city.ruined {
+            mix(&mut sig, (1u64 << 63) ^ u64::from(ruin.id()));
+        }
         mix(&mut sig, city.districts.len() as u64);
         for (d, positions) in &city.districts.0 {
             for &pos in positions {

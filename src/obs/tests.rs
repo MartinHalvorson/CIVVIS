@@ -2837,7 +2837,7 @@ fn a_marked_frame_builds_exactly_the_tiles_it_sends() {
         if let Some(text) = marked.take_text() {
             document["map"]["tiles"] = Value::Null;
             let mut out = Vec::new();
-            text.write_into(&document, &mut out).unwrap();
+            write_document(&mut out, &document, Some(&text), None).unwrap();
             assert_eq!(out, serde_json::to_vec(&plain).unwrap());
             whole_maps += 1;
         } else {

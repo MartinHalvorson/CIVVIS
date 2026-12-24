@@ -23,7 +23,9 @@
 //! setup can: on another size of map than its majors are dealt, from a later
 //! era, or to a turn limit that is not its speed's. `--mercy-rule` (the odds
 //! that end it), `--required-victories` and `--teams` (how many, the seats
-//! dealt round them in turn) play it under the setup's other rules.
+//! dealt round them in turn) play it under the setup's other rules; where a
+//! winner needs more than one victory type, `banked_on` holds the turn each
+//! seat finished each of its roads.
 //!
 //! Fields (`--field`):
 //! - `site`: the world a first visit to civvis.ai opens on, six majors on a
@@ -296,6 +298,10 @@ fn main() {
         let mut pulse: Vec<Vec<Value>> = vec![Vec::new(); majors.len()];
         let mut samples = Vec::new();
         let mut observed_turn = None;
+        let mut banked_on: std::collections::BTreeMap<
+            usize,
+            std::collections::BTreeMap<String, u32>,
+        > = std::collections::BTreeMap::new();
         // Nanoseconds spent publishing a table's clocks and on the forecaster
         // alone, and the frames timed.
         let mut timing = (0u128, 0u128, 0u32);
@@ -357,9 +363,21 @@ fn main() {
                 }
             }
             let pid = game.current;
+            let turn = game.turn;
             ais[pid].take_turn(&mut game, pid);
             if game.winner.is_none() && game.current == pid {
                 game.apply(pid, &Action::EndTurn).expect("end turn");
+            }
+            // Where a winner needs more than one victory type, the turn a
+            // seat finished each of its roads.
+            for (seat, types) in game.victories_won.iter() {
+                for road in types {
+                    banked_on
+                        .entry(*seat)
+                        .or_default()
+                        .entry(road.clone())
+                        .or_insert(turn);
+                }
             }
         }
         let victories = game.effective_victory_conditions();
@@ -381,6 +399,7 @@ fn main() {
                 .len(),
             "winner": game.winner,
             "banked": game.victories_won,
+            "banked_on": banked_on,
             "map": game.map_script.id(),
             "difficulty": game.difficulty,
             "victories": VictoryConditions::NAMES
