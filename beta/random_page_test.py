@@ -16,7 +16,9 @@ own script.
 from __future__ import annotations
 
 import contextlib
+import functools
 import html.parser
+import http.server
 import importlib
 import itertools
 import json
@@ -27,6 +29,7 @@ import re
 import shutil
 import statistics
 import tempfile
+import threading
 import time
 import unittest
 
@@ -588,7 +591,7 @@ class TheVolume(unittest.TestCase):
 
     def test_a_seat_a_panel_on_one_scale_and_drawn_with_the_others(self):
         script = PAGE[PAGE.index("const volume = () =>"):PAGE.index("// ---- How the games end")]
-        self.assertIn("GAMES.rows.filter((r) => r[LEVEL] === lv && r[VICTORY] > 0)", script)
+        self.assertIn("played().filter((r) => r[LEVEL] === lv && r[VICTORY] > 0)", script)
         # Games a day over the week's days on record, so the newest week,
         # still being played, reads like the others.
         self.assertIn("const days = Math.min(monday + 6, first + newest) - Math.max(monday, first) + 1;", script)
@@ -689,11 +692,11 @@ class TheLiveScreens(unittest.TestCase):
         # A block the host dealt unnamed (`civs_page.dealt_blocks`) is read
         # as a screen after the named ones, a copy of each game it dealt
         # standing in its arm, and is never judged as a seat's gene.
-        self.assertIn("const names = [...GAMES.screens, ...blocks.map((b) => b.name)];", script)
+        self.assertIn("const names = [...from.screens, ...blocks.map((b) => b.name)];", script)
         self.assertIn("for (const [on, places] of [[1, block.on], [0, block.off]])", script)
-        self.assertIn("dealt[SCREEN] = GAMES.screens.length + 1 + b;", script)
+        self.assertIn("dealt[SCREEN] = from.screens.length + 1 + b;", script)
         self.assertIn("dealt[ARM] = on;", script)
-        self.assertIn("const named = place <= GAMES.screens.length && SEAT_GENES.find(", script)
+        self.assertIn("const named = place <= from.screens.length && SEAT_GENES.find(", script)
         self.assertIn("rows = rows.filter((r) => r[LEVEL] === lv);", script)
         # Science at turn 100 is our own a turn, and the differences are taken
         # lane by lane, the victory each game aimed for.
@@ -1634,6 +1637,146 @@ class TheVictoriesOn(VictoriesRead):
         self.assertIn("over 5 games", drawn["tips"][1])
 
 
+class TheRivalsPicked(unittest.TestCase):
+    """The games against AI mods, asked for by a pick (2026-12-24): most live
+    games were against one and no chart here counted them. Served, as the
+    page asks for them in a file."""
+
+    #: Thirty Deity games against Civilization VI's own AI, ten of them won,
+    #: to November 11, and forty against two mods, thirty won, from December 1,
+    #: each of these dealt an arm of a live screen.
+    FIELDS = ["level", "diplo", "victories_on", "victory", "won", "day", "cities50", "rival_cities50", "screen", "arm"]
+    OWN = [[8, 1, 1, 1, int(i < 10), i % 10, 5, 6, 0, -1] for i in range(30)]
+    MODS = [[8, 1, 1, 1, int(i < 30), 29 + i % 10, 3, 9, 1, i // 2 % 2, 1 + 2 * (i % 2)] for i in range(40)]
+
+    @classmethod
+    def setUpClass(cls):
+        import civs_page
+        cls.stage = pathlib.Path(tempfile.mkdtemp(prefix="civvis-unreviewed-rivals-"))
+        cls.asked, cls.lost, cls.chrome = [], False, None
+        made = {"games": {"fields": cls.FIELDS, "first": "2026-11-02", "names": [], "screens": [], "rows": cls.OWN, "finished": {"8": 30}, "level": 8,
+                          "targets": ["Science"], "modded": {"fields": [*cls.FIELDS, "rival_mod"], "first": "2026-11-02", "rows": cls.MODS, "screens": ["free-shot-is-taken"],
+                                                             "mods": ["Mod One", "Mod Two", "Mod Three"], "finished": {"8": 41}, "newest": {"8": 38}}},
+                "self_play": None}
+        slot, beside = civs_page.set_apart(made, PAGE)
+        (cls.stage / "index.html").write_text(civs_page.fill(PAGE, slot), encoding="utf-8")
+        # The file is a publish newer than the page: a field more, first, and
+        # a first day a day earlier.
+        newer = {**beside, "fields": ["launches", *beside["fields"]], "first": "2026-11-01",
+                 "rows": civs_page.packed({"games": {**beside, "rows": [[0, *(value + 1 if at == cls.FIELDS.index("day") else value for at, value in enumerate(row))]
+                                                                    for row in cls.MODS]}}, PAGE)["games"]["rows"]}
+        (cls.stage / civs_page.MODS_FILE).write_text(json.dumps(newer), encoding="utf-8")
+
+        class Site(http.server.SimpleHTTPRequestHandler):
+            def do_GET(self):
+                name = self.path.split("?")[0].lstrip("/")
+                cls.asked.append(name)
+                if cls.lost and name == civs_page.MODS_FILE:
+                    self.send_error(404)
+                else:
+                    super().do_GET()
+
+            def end_headers(self):
+                # Or one test's file answers the next one's page.
+                self.send_header("Cache-Control", "no-store")
+                super().end_headers()
+
+            def log_message(self, *_):
+                pass
+
+        cls.site = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Site, directory=str(cls.stage)))
+        threading.Thread(target=cls.site.serve_forever, daemon=True).start()
+        cls.address = f"http://127.0.0.1:{cls.site.server_address[1]}/"
+        with contextlib.suppress(unittest.SkipTest):  # without a Chrome each test says so itself
+            cls.dev = pages_draw_test.browser(cls)
+            cls.dev.call("Emulation.setDeviceMetricsOverride", {"width": 1440, "height": 1200, "deviceScaleFactor": 1, "mobile": False})
+            cls.chrome = True
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.site.shutdown()
+        cls.site.server_close()
+        shutil.rmtree(cls.stage, ignore_errors=True)
+
+    def opened(self, lost: bool = False) -> None:
+        if not self.chrome:
+            self.skipTest("Chrome is not installed")
+        type(self).lost = lost
+        pages_draw_test.opened(self.dev, self.address, 1440)
+        self.until("document.getElementById('rnd-civ-counted').textContent")
+        self.asked.clear()
+
+    def until(self, script: str) -> None:
+        deadline = time.time() + 20
+        while not self.dev.evaluate(f"Boolean({script})"):
+            self.assertLess(time.time(), deadline, script)
+            time.sleep(0.02)
+
+    def press(self, value: str) -> None:
+        self.dev.evaluate(f"document.querySelector('#rnd-civ-f-rivals [data-value=\"{value}\"]').click()")
+
+    def seen(self) -> dict:
+        return self.dev.evaluate("""(() => { const at = (id) => document.getElementById(id);
+          return { said: at("rnd-civ-counted").textContent.trim(), shown: !at("rnd-civ-rivals").hidden, note: at("rnd-civ-modded").hidden ? "" : at("rnd-civ-mods").textContent,
+                   picked: at("rnd-civ-f-rivals").querySelector('[aria-pressed="true"]').dataset.value, waits: at("rnd-civ-part").hasAttribute("aria-busy"),
+                   aim: at("civ-victories").textContent.replace(/\\s+/g, " "), dealt: at("civ-screens-grid").textContent }; })()""")
+
+    def test_a_pick_fetches_the_games_against_mods_and_draws_them_alone(self):
+        self.opened()
+        first = self.seen()
+        self.assertTrue(first["shown"])
+        self.assertEqual((first["picked"], first["note"]), ("own", ""))
+        self.assertEqual(first["said"], "30 games against Lv 8 Deity AI \u00b7 Nov 2\u201311, none since except against AI mods \u00b7 CIVVIS won 10 (33%)")
+        self.assertIn("33%(30)", first["aim"])
+        self.assertEqual(first["dealt"], "")
+        self.press("mods")
+        self.until("document.getElementById('rnd-civ-counted').textContent.startsWith('40 games against')")
+        then = self.seen()
+        # Read by the file's own fields and first day; its left-out game too.
+        self.assertTrue(then["said"].startswith("40 games against Lv 8 Deity AI mods \u00b7 Dec 1\u201310 \u00b7 CIVVIS won 30 (75%)"), then["said"])
+        self.assertEqual((then["picked"], then["waits"], then["note"]), ("mods", False, "Mod One and Mod Three"))
+        self.assertIn("75%(40)", then["aim"])
+        self.assertIn("free-shot-is-taken", then["dealt"])
+        self.assertIn("20 off, 20 on", then["dealt"])
+        # Once: a pick back and forth asks for nothing more.
+        self.press("own")
+        self.assertEqual(self.seen()["said"], first["said"])
+        self.press("mods")
+        self.assertEqual(self.seen()["said"], then["said"])
+        self.assertEqual(self.asked.count("mods.json"), 1)
+
+    def test_a_hand_on_its_way_to_the_pick_asks_already(self):
+        self.opened()
+        self.dev.evaluate("document.getElementById('rnd-civ-rivals').dispatchEvent(new PointerEvent('pointerenter'))")
+        deadline = time.time() + 20
+        while "mods.json" not in self.asked:
+            self.assertLess(time.time(), deadline)
+            time.sleep(0.02)
+        self.assertEqual(self.seen()["picked"], "own")
+
+    def test_a_file_that_does_not_arrive_is_said_and_asked_for_again(self):
+        self.opened(lost=True)
+        self.press("mods")
+        self.until("document.getElementById('rnd-civ-counted').textContent.includes('did not arrive')")
+        seen = self.seen()
+        self.assertTrue(seen["said"].startswith("The games against AI mods did not arrive: pick them once more. 30 games against Lv 8 Deity AI \u00b7"), seen["said"])
+        self.assertEqual((seen["picked"], seen["waits"]), ("own", False))
+        type(self).lost = False
+        self.press("mods")
+        self.until("document.getElementById('rnd-civ-counted').textContent.startsWith('40 games against')")
+
+    def test_a_page_with_no_such_game_offers_no_pick(self):
+        self.assertIn('id="rnd-civ-rivals" hidden>', PAGE)
+        self.assertIn("rivalsBox.hidden = !MOD_FILE.rest;", PAGE)
+
+    def test_a_par_leaves_the_mod_out_and_a_comparison_keeps_it_in(self):
+        # A week holds a game or two against each mod, too few for a par; and
+        # a change week by week must not be one of the mods dealt.
+        self.assertIn('const parOf = parAmong((r) => sameWeekAnyMod(r) + "/" + r[VICTORY]), parOfAnyAim = parAmong(sameWeekAnyMod);', PAGE)
+        self.assertIn('const sameWeek = (r) => sameWeekAnyMod(r) + "/" + (r[MOD] || 0);', PAGE)
+        self.assertIn('const kindOf = (r) => r[DIPLO] + "/" + r[RULES] + "/" + r[VICTORY] + "/" + (r[MOD] || 0);', PAGE)
+
+
 class Drawn(InChrome):
     """The small charts of the games' weeks, drawn in a browser."""
 
@@ -1865,7 +2008,7 @@ class Drawn(InChrome):
         self.panels(1440)
         made = PAGE[PAGE.index("    const mean = (xs) =>"):PAGE.index("    const weekly = () => {")]
         line = PAGE[PAGE.index("    const rangeOf = (value, n) =>"):PAGE.index("    // One small chart: `series` are")]
-        said = self.dev.evaluate("(() => { const FEW = 10, [DIPLO, RULES, VICTORY, DAY, READ] = [0, 1, 2, 3, 4], GAMES = { first: '2026-12-07' };"
+        said = self.dev.evaluate("(() => { const FEW = 10, [DIPLO, RULES, VICTORY, DAY, READ, MOD] = [0, 1, 2, 3, 4, 5], GAMES = { first: '2026-12-07' };"
                                  " const day = String, isoDay = (iso) => Date.parse(iso) / 864e5;" + made + line + """
           // `n` games of a kind in a week, `hit` of them with the mark.
           const kind = (diplo, aim, week, n, hit) => Array.from({ length: n }, (_, i) => [diplo, diplo ? 1 : 2, aim, 7 * week, i < hit ? 1 : 0]);
@@ -1902,11 +2045,11 @@ class Drawn(InChrome):
         # the ten at Science none, so par is 50% and 0%, not 25%. The chart of
         # the aims themselves keeps the week's.
         self.panels(1440)
-        source = PAGE[PAGE.index("    const sameWeek = (r) => {"):PAGE.index("    const counted = () => {")]
-        said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES] = [0, 1, 2, 3, 4, 5], isoDay = (iso) => Date.parse(iso) / 864e5;"
+        source = PAGE[PAGE.index("    const sameWeekAnyMod = (r) => {"):PAGE.index("    const counted = () => {")]
+        said = self.dev.evaluate("(() => { const [LEVEL, DIPLO, WON, DAY, VICTORY, RULES, MOD] = [0, 1, 2, 3, 4, 5, 6], isoDay = (iso) => Date.parse(iso) / 864e5;"
                                  " const add = (tally, key, won) => { const t = tally[key] || (tally[key] = [0, 0]); t[0] += 1; t[1] += won; };"
                                  " const GAMES = { first: '2026-12-07', rows: [4, 1].flatMap((aim) => Array.from({ length: 10 }, (_, i) => [8, 1, aim === 4 && i < 5 ? 1 : 0, 0, aim, 1])) };"
-                                 " const FIRST = isoDay(GAMES.first);"
+                                 " const FIRST = isoDay(GAMES.first), played = () => GAMES.rows;"
                                  + source + " return [GAMES.rows.slice(0, 10), GAMES.rows.slice(10)].map((rs) => [wonShare(rs).par, parOfAnyAim(rs[0])]); })()")
         self.assertEqual(said, [[50, 0.25], [0, 0.25]])
         self.assertEqual(PAGE.count("parOfAnyAim(r)"), 1)
@@ -1970,7 +2113,7 @@ class Drawn(InChrome):
                                  " const middle = (xs) => (xs.length ? [[...xs].sort((a, b) => a - b)[xs.length >> 1], xs.length] : null);"
                                  " const weekByWeek = (rows, made) => [0, 1].map((week) => made(rows.filter((r) => r[DAY] === week)));"
                                  " const games = (n, week, aim, science) => Array.from({ length: n }, () => [8, 0, week, aim, science]);"
-                                 " const GAMES = { rows: [...games(12, 0, 1, 40), ...games(3, 0, 4, 20), ...games(3, 1, 1, 40), ...games(12, 1, 4, 20)] };"
+                                 " const GAMES = { rows: [...games(12, 0, 1, 40), ...games(3, 0, 4, 20), ...games(3, 1, 1, 40), ...games(12, 1, 4, 20)] }, played = () => GAMES.rows;"
                                  + source + " return weekly().map((w) => [w.science, w.others]); })()")
         self.assertEqual(said, [[[40, 12], [20, 3]], [[40, 3], [20, 12]]])
 
