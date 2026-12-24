@@ -6416,6 +6416,15 @@ function workerGroundBakeResolveUrl(assetPath) {
   return assetPath;
 }
 
+// A page that was not asked for it is not sent the painters it shares with the
+// worker. Until they are there `workerGroundBakeEnabled` is false, and the page
+// paints its ground itself.
+if (workerGroundBakeFlag() && typeof document !== "undefined") {
+  const shared = document.createElement("script");
+  shared.src = workerGroundBakeResolveUrl(WORKER_GROUND_BAKE_SHARED);
+  document.head.append(shared);
+}
+
 function workerGroundBakeEnsure() {
   const wb = WORKER_GROUND_BAKE;
   if (wb.failed) return null;
