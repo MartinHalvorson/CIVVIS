@@ -4812,6 +4812,8 @@ pub struct AdvancedAi {
     /// `advanced/besieged_capital_holds_the_chest.rs`. Opt-in.
     besieged_capital_holds_the_chest: bool,
     // ---- append: c-d ------------------------------------------------
+    /// This turn's reading of `advanced/duel_guards_its_faith.rs`.
+    duel_guards_its_faith: bool,
     /// Opt-in gene `diplomat-budgets-the-congress`: evaluates `world_leader`
     /// first, uses the 1-vote `B:self` gambit when outvoted as DVP leader,
     /// vetoes rival match points, and splits remaining Favor evenly across
@@ -9549,6 +9551,7 @@ mod policies;
 /// What a settle site is worth: its growth forecast, static and atlas values,
 /// risk, and the site search. See `advanced/settlement_value.rs`.
 mod settlement_value;
+pub(super) use settlement_value::FlatDist;
 /// `settler-card-needs-a-settler`: see `advanced/settler_card_needs_a_settler.rs`.
 mod settler_card_needs_a_settler;
 /// Settling: site choice, the walk there, escorts and guards, and the Settler
@@ -9827,6 +9830,8 @@ mod duel_capital_calls_the_garrisons_tests;
 mod duel_capital_ring_holds_the_one_blow;
 #[cfg(test)]
 mod duel_capital_ring_holds_the_one_blow_tests;
+/// In a duel the computer defends its cities against conversion.
+mod duel_guards_its_faith;
 /// `duel-lead-hands-over-the-lane`: a two-civilization Domination seat
 /// leaves Expansion for its lane on a quarter's lead. One opt-in gene; see
 /// `advanced/duel_lead_hands_over_the_lane.rs`.
@@ -11567,6 +11572,7 @@ impl AdvancedAi {
             // ---- append: c-d ----------------------------------------
             culture_and_religion_build_the_statue: false,
             culture_and_religion_race_the_congress: false,
+            duel_guards_its_faith: false,
             duel_capital_calls_the_garrisons: false,
             duel_capital_ring_holds_the_one_blow: false,
             diplomacy_lane_outlasts_the_denial: false,
@@ -23760,6 +23766,7 @@ impl AdvancedAi {
         let observed_continents_shooter = self.observed_native_continents_shooter(g, pid);
         // See `last_civ_standing`: "one more turn" leaves one lane.
         self.plays_for_the_last_civ(g, pid);
+        self.reads_the_duel(g, pid);
         // `culture-keeps-pingala-home`: both Loyalty passes read the runway.
         // See `advanced/culture_pingala_first.rs`.
         self.base.pingala_loyalty_runway =
