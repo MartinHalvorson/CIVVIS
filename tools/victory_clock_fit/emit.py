@@ -11,7 +11,7 @@ import subprocess
 
 # `Regime::ALL` in src/ai/advanced/victory_portfolio/learned_clock.rs, in its order.
 REGIMES = ["science_flight", "science_build", "culture", "religion", "religion_open",
-           "diplomacy", "diplomacy_open", "domination", "science_unseen"]
+           "diplomacy", "diplomacy_open", "domination", "science_unseen", "science_unmet"]
 DIGITS = 6
 
 

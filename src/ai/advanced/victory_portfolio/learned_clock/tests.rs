@@ -1109,6 +1109,81 @@ fn a_rival_with_no_city_on_the_board_is_read_from_its_reported_figures() {
     }
 }
 
+/// A mirror knows nothing of a rival it has not met but that it is in the
+/// game, and at a table of Firaxis's rivals that seat is often the one that
+/// wins. Its Science road is read from the turn and the table alone
+/// ([`Regime::ScienceUnmet`]) where it had no clock at all. Once met it is
+/// read from what the game reports of it; the mirror's own seat is never
+/// read so; and a board that is no mirror, where every seat is in view,
+/// keeps a seat with nothing to read without a road. Only the fit of
+/// mirrored games has a clock for the regime.
+#[test]
+fn a_rival_a_mirror_has_not_met_is_read_from_the_turn_and_the_table() {
+    let mut own = world("online", 250);
+    own.turn = 60;
+    own.players[MIRRORED_SEAT].met.remove(&2);
+    assert!(!own.has_met(MIRRORED_SEAT, 2));
+    let seat = Seat::read(&own, 2);
+    let none = empire_yields(&own, 2);
+    assert!(none.science <= 0.0);
+    assert_eq!(unmet_science(&own, 2, &seat), None);
+    assert_eq!(
+        readings(&own, 2, VictoryTarget::Science, none, &seat),
+        None,
+        "every seat of the engine's own game is in view"
+    );
+
+    // The same board as a mirror's: the rival is in the game and not met.
+    let mut g = mirrored(own);
+    let seat = Seat::read(&g, 2);
+    let read = readings(&g, 2, VictoryTarget::Science, none, &seat).expect("a road to read");
+    assert_eq!(read.regime, Regime::ScienceUnmet);
+    assert_eq!(read.regime.target(), VictoryTarget::Science);
+    let names = Regime::ScienceUnmet.readings();
+    assert_eq!(read.values.len(), names.len());
+    assert_eq!(names[..2], ["frac", "left"]);
+    assert_eq!(
+        read.values[..2],
+        [60.0 / 250.0, turns_reading(&g, 190.0)],
+        "the turn, and nothing of the rival"
+    );
+    assert_eq!(read.values[2..5], seat.table);
+    assert_eq!(read.values[5..], seat.setup);
+    // A later turn is a later reading, and the only thing that moves it.
+    g.turn = 110;
+    let later = readings(&g, 2, VictoryTarget::Science, none, &Seat::read(&g, 2)).unwrap();
+    assert_eq!(later.regime, Regime::ScienceUnmet);
+    assert!(later.values[0] > read.values[0] && later.values[1] < read.values[1]);
+    assert_eq!(later.values[2..], read.values[2..]);
+
+    // The mirror's own seat is never a rival it has not met.
+    let seat = Seat::read(&g, MIRRORED_SEAT);
+    assert_eq!(unmet_science(&g, MIRRORED_SEAT, &seat), None);
+
+    // Met, the rival is read from what the game reports of it: nothing yet
+    // is no road, and its science is the road of a rival not found.
+    g.players[MIRRORED_SEAT].met.insert(2);
+    assert!(g.has_met(MIRRORED_SEAT, 2));
+    let seat = Seat::read(&g, 2);
+    assert_eq!(unmet_science(&g, 2, &seat), None);
+    assert_eq!(readings(&g, 2, VictoryTarget::Science, none, &seat), None);
+    let reported = crate::rules::Yields {
+        science: 120.0,
+        ..Default::default()
+    };
+    std::sync::Arc::make_mut(&mut g.observed_yield_adjustments).insert(2, reported);
+    let yields = empire_yields(&g, 2);
+    assert_eq!(
+        readings(&g, 2, VictoryTarget::Science, yields, &seat).map(|read| read.regime),
+        Some(Regime::ScienceUnseen)
+    );
+
+    // The fits of the engine's own games have no model of the regime.
+    for fit in [Fit::Played, Fit::SetUp] {
+        assert!(!Regime::ScienceUnmet.model(fit).fitted(), "{}", fit.name());
+    }
+}
+
 /// A seat with no city has nowhere to march from, and one holding every
 /// capital nothing left to take: neither has a Domination road to read.
 #[test]
