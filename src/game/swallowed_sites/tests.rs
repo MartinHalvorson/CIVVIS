@@ -123,3 +123,26 @@ fn a_village_inside_new_borders_pays_what_needs_no_unit() {
     // The rest are Relics, Governor Titles and strategic Resources.
     assert!(changed >= 40, "{changed} of 60 villages paid");
 }
+
+#[test]
+fn volcanic_soil_takes_only_what_it_cannot_carry() {
+    for (site, feature, resource, stays) in [
+        ("lumber_mill", "forest", None, false),
+        ("goody_hut", "forest", None, false),
+        ("barbarian_camp", "forest", None, true),
+        ("farm", "floodplains", None, true),
+        ("camp", "forest", Some("deer"), true),
+        // It never stood there for the woods, so it does not go with them.
+        ("missile_silo", "forest", None, true),
+    ] {
+        let (mut game, _, pos) = ready_to_found();
+        place(&mut game, pos, site);
+        let tile = game.map.tiles.get_mut(&pos).unwrap();
+        tile.resource = resource.map(Name::new);
+        tile.feature = Some(crate::name!("volcanic_soil"));
+        let went = game.drop_improvement_off_its_ground(pos, Name::new(feature));
+        assert_eq!(went, !stays, "{site}");
+        let tile = &game.map.tiles[&pos];
+        assert_eq!(tile.improvement.is_some(), stays, "{site}");
+    }
+}
