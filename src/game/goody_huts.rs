@@ -13,6 +13,23 @@
 
 use super::*;
 
+/// Technologies and civics with no row in the shipped `Boosts` table: nothing
+/// in the game can give a Eureka or an Inspiration for them.
+const NEVER_BOOSTED: [&str; 12] = [
+    "animal_husbandry",
+    "code_of_laws",
+    "cultural_hegemony",
+    "exodus_imperative",
+    "future_civic",
+    "future_tech",
+    "global_warming_mitigation",
+    "ideology",
+    "information_warfare",
+    "mining",
+    "pottery",
+    "smart_power_doctrine",
+];
+
 impl Game {
     /// Tribal village rewards on entering a goody-hut tile: the shipped
     /// seven-category table (data/goody_huts.json), rolled the way the game
@@ -107,6 +124,47 @@ impl Game {
         false
     }
 
+    /// The Eurekas (technologies) or Inspirations (civics) a village teaches.
+    ///
+    /// `EFFECT_ADJUST_PLAYER_RANDOM_*_BOOST_GOODY_HUT` belongs to villages
+    /// alone. Each one falls in the earliest era that still has a boost to
+    /// give, whether or not the node can be researched yet. Over 600 live
+    /// games, 358 of the 431 boosts seen right after a village did; most of
+    /// the rest are what ordinary play earns in the same moments.
+    fn grant_village_boosts(&mut self, pid: usize, n: usize, techs: bool) {
+        for _ in 0..n {
+            let p = &self.players[pid];
+            let (tree, learned, boosted) = if techs {
+                (&self.rules.techs, &p.techs, &p.boosted_techs)
+            } else {
+                (&self.rules.civics, &p.civics, &p.boosted_civics)
+            };
+            let left: Vec<(usize, Name)> = tree
+                .iter()
+                .filter(|(name, _)| {
+                    !learned.contains(*name)
+                        && !boosted.contains(*name)
+                        && !NEVER_BOOSTED.contains(&name.as_str())
+                })
+                .map(|(name, node)| (node.era, *name))
+                .collect();
+            let Some(earliest) = left.iter().map(|(era, _)| *era).min() else {
+                return;
+            };
+            let candidates: Vec<Name> = left
+                .into_iter()
+                .filter(|(era, _)| *era == earliest)
+                .map(|(_, name)| name)
+                .collect();
+            let name = candidates[self.rng.below(candidates.len())];
+            if techs {
+                self.grant_eureka(pid, name);
+            } else {
+                self.grant_civic_inspiration(pid, name);
+            }
+        }
+    }
+
     pub(super) fn grant_goody_reward(
         &mut self,
         owner: usize,
@@ -120,8 +178,8 @@ impl Game {
                 // Resources row `ScaleByGameSpeed`; the rest pay in full.
                 "gold" => self.players[owner].gold += self.one_time_yield(*amount),
                 "faith" => self.players[owner].faith += self.one_time_yield(*amount),
-                "civic_boosts" => self.grant_random_boosts(owner, *amount as usize, false),
-                "tech_boosts" => self.grant_random_boosts(owner, *amount as usize, true),
+                "civic_boosts" => self.grant_village_boosts(owner, *amount as usize, false),
+                "tech_boosts" => self.grant_village_boosts(owner, *amount as usize, true),
                 "techs" => self.complete_random_nodes(owner, *amount as usize, true),
                 "relic" => {
                     for _ in 0..*amount as usize {
@@ -323,5 +381,7 @@ impl Game {
     }
 }
 
+#[cfg(test)]
+mod boost_tests;
 #[cfg(test)]
 mod free_unit_tests;

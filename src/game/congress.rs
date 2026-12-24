@@ -39,20 +39,37 @@ impl Game {
         }
     }
 
+    /// Drop cards until the rest fit the player's slots. A card goes only if
+    /// that frees a place: a wildcard card first, then one of a kind that is
+    /// over its own slots. An Economic card stays when a Military slot is lost.
     pub(super) fn trim_policies_to_slots(&mut self, pid: usize) {
+        let slots = self.gov_slots(pid);
         let mut cards = self.players[pid].policies.clone();
         while !self.policies_fit(pid, &cards) {
+            let own_slots = |card: &Name| {
+                let kind = self.rules.policies.get(card).map(|p| p.slot.as_str());
+                match kind {
+                    Some("military") => Some(("military", slots.military)),
+                    Some("economic") => Some(("economic", slots.economic)),
+                    Some("diplomatic") => Some(("diplomatic", slots.diplomatic)),
+                    _ => None,
+                }
+            };
+            let over = |card: &Name| {
+                own_slots(card).is_some_and(|(kind, room)| {
+                    let held = cards
+                        .iter()
+                        .filter(|other| own_slots(other).is_some_and(|(k, _)| k == kind))
+                        .count();
+                    held as i64 > room
+                })
+            };
             let removable = cards
                 .iter()
                 .rev()
-                .find(|card| {
-                    self.rules
-                        .policies
-                        .get(card)
-                        .is_none_or(|policy| policy.slot == "wildcard")
-                })
-                .cloned()
-                .or_else(|| cards.iter().next_back().cloned());
+                .find(|card| own_slots(card).is_none())
+                .or_else(|| cards.iter().rev().find(|card| over(card)))
+                .copied();
             let Some(removable) = removable else {
                 break;
             };
