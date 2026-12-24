@@ -1,0 +1,635 @@
+//! What one player's turn did to the board, checked against the rules.
+//!
+//! `audit_turn` in the parent looks at the board once a round. A rule about who
+//! may do what to whom leaves nothing on that board to see: a soldier that takes
+//! a peaceful neighbour's Builder leaves a legal board behind it. It stood in
+//! the engine until 2026-12-24 (#9171) and happened in 30 of 36 self-play
+//! games. So this compares the board before and after each player's turn.
+//!
+//! `take_turn` also closes the turn: the next player's upkeep has run when it
+//! returns, and after the last player so have the world's own systems (storms,
+//! barbarians, Congress). What those can explain is not charged to the player.
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+
+use civvis::game::{Game, Unit};
+use civvis::name::Name;
+use civvis::Pos;
+
+use super::Findings;
+
+struct UnitBefore {
+    owner: usize,
+    kind: Name,
+    pos: Pos,
+    hp: i32,
+}
+
+/// The parts of the board a turn is held to, as they stood before it.
+pub(super) struct Before {
+    pid: usize,
+    turn: u32,
+    wars: BTreeSet<usize>,
+    units: BTreeMap<u32, UnitBefore>,
+    /// Owner and hit points of every city.
+    cities: BTreeMap<u32, (usize, i32)>,
+    centres: BTreeMap<Pos, String>,
+    /// Whose land each tile was, and who let this player in. Borders grow, and
+    /// leave lapses, after the player has moved.
+    land: BTreeMap<Pos, usize>,
+    open: BTreeSet<usize>,
+    stockpile: BTreeMap<Name, f64>,
+    techs: BTreeSet<Name>,
+    civics: BTreeSet<Name>,
+    /// Specialty Districts in each of the player's cities.
+    specialty: BTreeMap<u32, usize>,
+    routes: i64,
+}
+
+fn enemies(g: &Game, pid: usize) -> BTreeSet<usize> {
+    (0..g.players.len())
+        .filter(|other| *other != pid && g.is_at_war(pid, *other))
+        .collect()
+}
+
+impl Before {
+    pub(super) fn read(g: &Game, pid: usize) -> Self {
+        Before {
+            pid,
+            turn: g.turn,
+            wars: enemies(g, pid),
+            units: g
+                .units
+                .iter()
+                .map(|(id, unit)| {
+                    let was = UnitBefore {
+                        owner: unit.owner,
+                        kind: unit.kind,
+                        pos: unit.pos,
+                        hp: unit.hp,
+                    };
+                    (*id, was)
+                })
+                .collect(),
+            cities: g
+                .cities
+                .iter()
+                .map(|(id, city)| (*id, (city.owner, city.hp)))
+                .collect(),
+            centres: g
+                .cities
+                .values()
+                .map(|city| (city.pos, city.name.clone()))
+                .collect(),
+            land: g
+                .cities
+                .values()
+                .flat_map(|city| city.owned_tiles.iter().map(|pos| (*pos, city.owner)))
+                .collect(),
+            open: (0..g.players.len())
+                .filter(|host| g.has_open_borders(pid, *host))
+                .collect(),
+            stockpile: g.players[pid].strategic_resources.clone(),
+            techs: g.players[pid].techs.clone(),
+            civics: g.players[pid].civics.clone(),
+            specialty: g
+                .player_city_ids(pid)
+                .into_iter()
+                .map(|id| (id, g.city_specialty_district_count(&g.cities[&id])))
+                .collect(),
+            routes: g.active_routes(pid),
+        }
+    }
+}
+
+/// Reports each standing fault once, not once for every turn it stands.
+#[derive(Default)]
+pub(super) struct Reported(HashSet<(&'static str, String)>);
+
+impl Reported {
+    fn violation(
+        &mut self,
+        found: &mut Findings,
+        key: &'static str,
+        which: impl Into<String>,
+        detail: impl Into<String>,
+    ) {
+        if self.0.insert((key, which.into())) {
+            found.violation(key, detail);
+        }
+    }
+}
+
+fn is_religious(g: &Game, kind: Name) -> bool {
+    g.rules.units[kind].class == "religious"
+}
+
+/// A Levy hands a city-state's soldiers over and back without a war.
+fn is_levy(g: &Game, kind: Name, from: usize, to: usize) -> bool {
+    g.rules.units[kind].class == "military" && (g.players[from].is_minor || g.players[to].is_minor)
+}
+
+/// Holds the turn `before.pid` has just played to the rules.
+pub(super) fn audit_player_turn(
+    g: &Game,
+    before: &Before,
+    reported: &mut Reported,
+    found: &mut Findings,
+) {
+    let pid = before.pid;
+    let civ = &g.players[pid].civ;
+    let turn = before.turn;
+    // The player whose upkeep closed this call, and whether the world's own
+    // systems ran in it.
+    let next = g.current;
+    let world_ran = g.turn != before.turn;
+    let at_peace = |other: usize| {
+        other != pid
+            && !before.wars.contains(&other)
+            && !g.is_at_war(pid, other)
+            && g.players[other].alive
+    };
+
+    for (id, was) in &before.units {
+        // Theological combat is legal at peace.
+        if was.owner == pid || !at_peace(was.owner) || is_religious(g, was.kind) {
+            continue;
+        }
+        let victim = &g.players[was.owner].civ;
+        match g.units.get(id) {
+            Some(unit) if unit.owner != was.owner => {
+                if !is_levy(g, was.kind, was.owner, unit.owner) {
+                    found.violation(
+                        "a unit changed hands at peace",
+                        format!(
+                            "t{turn} {civ}: {} {id} of {victim} now belongs to {}",
+                            was.kind, g.players[unit.owner].civ
+                        ),
+                    );
+                }
+            }
+            Some(unit) if unit.hp < was.hp && !world_ran && was.owner != next => found.violation(
+                "a unit was hurt at peace",
+                format!(
+                    "t{turn} {civ}: {} {id} of {victim} went from {} to {} HP",
+                    was.kind, was.hp, unit.hp
+                ),
+            ),
+            None if !world_ran && was.owner != next => found.violation(
+                "a unit was lost at peace",
+                format!(
+                    "t{turn} {civ}: {} {id} of {victim} at {:?}",
+                    was.kind, was.pos
+                ),
+            ),
+            _ => {}
+        }
+    }
+    for (id, (owner, hp)) in &before.cities {
+        if *owner == pid || !at_peace(*owner) || world_ran || *owner == next {
+            continue;
+        }
+        let Some(city) = g.cities.get(id) else {
+            found.violation(
+                "a city was lost at peace",
+                format!("t{turn} {civ}: city {id} of {}", g.players[*owner].civ),
+            );
+            continue;
+        };
+        if city.hp < *hp {
+            found.violation(
+                "a city was hurt at peace",
+                format!(
+                    "t{turn} {civ}: {} went from {hp} to {} HP",
+                    city.name, city.hp
+                ),
+            );
+        }
+    }
+
+    audit_moves(g, before, found);
+    audit_growth(g, before, found);
+    audit_holdings(g, before, reported, found);
+    audit_board(g, before, reported, found);
+}
+
+/// Where the player's own units ended up.
+fn audit_moves(g: &Game, before: &Before, found: &mut Findings) {
+    let pid = before.pid;
+    for id in g.player_unit_ids(pid) {
+        let unit = &g.units[&id];
+        let Some(was) = before.units.get(&id).filter(|was| was.owner == pid) else {
+            continue;
+        };
+        if was.pos == unit.pos {
+            continue;
+        }
+        let owner_at = |pos: Pos| {
+            g.map
+                .get(pos)
+                .and_then(|tile| tile.owner_city)
+                .and_then(|city| g.cities.get(&city))
+                .map(|city| city.owner)
+        };
+        let Some(host) = owner_at(unit.pos) else {
+            continue;
+        };
+        // Religious units, Traders and Rock Bands cross any border.
+        if host == pid
+            || owner_at(was.pos) == Some(host)
+            || is_religious(g, unit.kind)
+            || unit.kind == "trader"
+            || unit.kind == "rock_band"
+            || before.wars.contains(&host)
+            || g.is_at_war(pid, host)
+            || before.open.contains(&host)
+            || g.has_open_borders(pid, host)
+            || before.land.get(&unit.pos) != Some(&host)
+        {
+            continue;
+        }
+        found.violation(
+            "a unit entered closed borders at peace",
+            format!(
+                "t{} {}: {} {id} from {:?} to {:?} in {}",
+                before.turn, g.players[pid].civ, unit.kind, was.pos, unit.pos, g.players[host].civ
+            ),
+        );
+    }
+}
+
+/// Limits that bind when something is added. Losing Population or a card later
+/// may leave a player over one, which the game allows.
+fn audit_growth(g: &Game, before: &Before, found: &mut Findings) {
+    let pid = before.pid;
+    let civ = &g.players[pid].civ;
+    let routes = g.active_routes(pid);
+    let capacity = g.trade_capacity(pid);
+    if routes > before.routes && routes > capacity {
+        found.violation(
+            "a Trade Route started above capacity",
+            format!(
+                "t{} {civ}: {routes} routes, {capacity} allowed",
+                before.turn
+            ),
+        );
+    }
+    for (id, had) in &before.specialty {
+        let Some(city) = g.cities.get(id).filter(|city| city.owner == pid) else {
+            continue;
+        };
+        let has = g.city_specialty_district_count(city);
+        if has > had + 1 {
+            found.violation(
+                "a city gained two specialty Districts in one turn",
+                format!("t{} {civ}: {} {had} to {has}", before.turn, city.name),
+            );
+        }
+    }
+}
+
+/// What the player holds at the end of its turn.
+fn audit_holdings(g: &Game, before: &Before, reported: &mut Reported, found: &mut Findings) {
+    let (pid, turn) = (before.pid, before.turn);
+    let player = &g.players[pid];
+    if player.is_barbarian || !player.alive {
+        return;
+    }
+    let civ = &player.civ;
+    let who = pid.to_string();
+    for (what, amount) in [
+        ("Faith below zero", player.faith),
+        ("Diplomatic Favor below zero", player.diplomatic_favor),
+        ("envoys below zero", player.envoys_free as f64),
+    ] {
+        if amount < -1e-6 {
+            reported.violation(
+                found,
+                what,
+                who.as_str(),
+                format!("t{turn} {civ}: {amount}"),
+            );
+        }
+    }
+    if !player.is_minor {
+        let cap = g.strategic_stockpile_capacity(pid);
+        for (resource, held) in &player.strategic_resources {
+            // Losing an Encampment lowers the cap under what is already held.
+            let had = before.stockpile.get(resource).copied().unwrap_or(0.0);
+            if *held < -1e-6 || (*held > cap + 1e-6 && *held > had + 1e-6) {
+                reported.violation(
+                    found,
+                    "strategic stockpile out of range",
+                    format!("{pid} {resource}"),
+                    format!("t{turn} {civ}: {held} {resource}, capacity {cap}, had {had}"),
+                );
+            }
+        }
+        let slots = g.gov_slots(pid);
+        let room = slots.military + slots.economic + slots.diplomatic + slots.wildcard;
+        if player.policies.len() as i64 > room {
+            reported.violation(
+                found,
+                "more policy cards than slots",
+                format!("{pid} {:?}", player.government),
+                format!(
+                    "t{turn} {civ}: {} cards, {room} slots in {:?}: {:?}",
+                    player.policies.len(),
+                    player.government,
+                    player.policies
+                ),
+            );
+        }
+        if player.governor_titles_spent > g.governor_titles(pid) {
+            reported.violation(
+                found,
+                "more Governor Titles spent than earned",
+                who.as_str(),
+                format!(
+                    "t{turn} {civ}: {} spent, {} earned",
+                    player.governor_titles_spent,
+                    g.governor_titles(pid)
+                ),
+            );
+        }
+        let mut seats = BTreeMap::new();
+        for (name, governor) in player.governor_roster.iter() {
+            let Some(city) = governor.city else { continue };
+            if let Some(other) = seats.insert(city, name.to_string()) {
+                reported.violation(
+                    found,
+                    "two Governors of one player in one city",
+                    format!("{pid} {city}"),
+                    format!("t{turn} {civ}: {name} and {other} in city {city}"),
+                );
+            }
+        }
+    }
+    // Babylon's Eurekas teach the whole technology, and a Great Person may
+    // teach one by name (Zhang Heng); neither asks for the prerequisites.
+    let taught = |name: &Name| {
+        player.civ == "Babylon"
+            || g.rules.great_people.values().any(|person| {
+                person.boost_targets.as_ref().is_some_and(|targets| {
+                    targets.grant_if_boosted && targets.technologies.contains(name)
+                })
+            })
+    };
+    for (known, had, tree, what) in [
+        (
+            &player.techs,
+            &before.techs,
+            &g.rules.techs,
+            "a technology without its prerequisite",
+        ),
+        (
+            &player.civics,
+            &before.civics,
+            &g.rules.civics,
+            "a civic without its prerequisite",
+        ),
+    ] {
+        for name in known.difference(had).filter(|name| !taught(name)) {
+            for needed in &tree[*name].requires {
+                if !known.contains(needed) {
+                    found.violation(what, format!("t{turn} {civ}: {name} without {needed}"));
+                }
+            }
+        }
+    }
+    for (other, until) in player.friends_until.iter() {
+        if *until > g.turn && g.is_at_war(pid, *other) {
+            reported.violation(
+                found,
+                "declared friends at war",
+                format!("{pid} {other}"),
+                format!("t{turn} {civ} and {}", g.players[*other].civ),
+            );
+        }
+    }
+    for (other, alliance) in player.alliances.iter() {
+        if alliance.ends > g.turn && g.is_at_war(pid, *other) {
+            reported.violation(
+                found,
+                "allies at war",
+                format!("{pid} {other}"),
+                format!("t{turn} {civ} and {}", g.players[*other].civ),
+            );
+        }
+    }
+}
+
+fn is_air(g: &Game, unit: &Unit) -> bool {
+    g.rules.units[unit.kind].domain.as_deref() == Some("air")
+}
+
+/// What no order may leave behind, whoever gave it.
+fn audit_board(g: &Game, before: &Before, reported: &mut Reported, found: &mut Findings) {
+    let turn = before.turn;
+    let acting = &g.players[before.pid].civ;
+    let mut standing: BTreeMap<Pos, Vec<u32>> = BTreeMap::new();
+    for (id, unit) in &g.units {
+        standing.entry(unit.pos).or_default().push(*id);
+        let Some(tile) = g.map.get(unit.pos) else {
+            continue;
+        };
+        let sea = g.rules.units[unit.kind].domain.as_deref() == Some("sea");
+        // A ship passes a Canal, and the Panama Canal, which is a Wonder.
+        if sea
+            && !g.rules.is_water(tile)
+            && g.city_at(unit.pos).is_none()
+            && tile.district.is_none()
+            && tile.wonder.is_none()
+        {
+            reported.violation(
+                found,
+                "a ship on dry land",
+                id.to_string(),
+                format!(
+                    "t{turn} after {acting}: {} {id} of {} at {:?}, was {:?} at {:?}",
+                    unit.kind,
+                    g.players[unit.owner].civ,
+                    unit.pos,
+                    before.centres.get(&unit.pos),
+                    before
+                        .units
+                        .get(id)
+                        .map(|was| (was.pos, &g.players[was.owner].civ)),
+                ),
+            );
+        }
+    }
+    for (pos, ids) in standing {
+        for (at, a) in ids.iter().enumerate() {
+            for b in &ids[at + 1..] {
+                let (one, two) = (&g.units[a], &g.units[b]);
+                // A Trader is on its route and holds no tile (#9171).
+                let trader = one.kind == "trader" || two.kind == "trader";
+                let (key, clash) = if one.owner == two.owner {
+                    ("two of one player's units in one layer of a tile", !trader)
+                } else {
+                    let faith = is_religious(g, one.kind) != is_religious(g, two.kind);
+                    ("two players' units share a tile", !trader && !faith)
+                };
+                let layered = one.owner != two.owner || g.units_share_stacking_layer(*a, *b);
+                if clash && layered && !is_air(g, one) && !is_air(g, two) {
+                    reported.violation(
+                        found,
+                        key,
+                        format!("{a} {b}"),
+                        format!(
+                            "t{turn} after {acting}: {} {a} of {} and {} {b} of {} at {pos:?}, were at {:?} and {:?}",
+                            one.kind,
+                            g.players[one.owner].civ,
+                            two.kind,
+                            g.players[two.owner].civ,
+                            before.units.get(a).map(|was| was.pos),
+                            before.units.get(b).map(|was| was.pos),
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    let mut wonders: BTreeMap<Name, u32> = BTreeMap::new();
+    let mut claimed: BTreeMap<Pos, u32> = BTreeMap::new();
+    let cities: Vec<_> = g.cities.values().collect();
+    for (at, city) in cities.iter().enumerate() {
+        for other in &cities[at + 1..] {
+            let apart = g.wdist(city.pos, other.pos);
+            if apart < 4 {
+                reported.violation(
+                    found,
+                    "two cities closer than four tiles",
+                    format!("{} {}", city.id, other.id),
+                    format!("t{turn} {} and {}: {apart}", city.name, other.name),
+                );
+            }
+        }
+        for pos in &city.owned_tiles {
+            if let Some(other) = claimed.insert(*pos, city.id) {
+                reported.violation(
+                    found,
+                    "a tile owned twice",
+                    format!("{pos:?}"),
+                    format!("t{turn} {pos:?}: city {other} and city {}", city.id),
+                );
+            }
+            let named = g.map.get(*pos).and_then(|tile| tile.owner_city);
+            if named != Some(city.id) {
+                reported.violation(
+                    found,
+                    "a city lists a tile the map gives to another",
+                    format!("{pos:?} {}", city.id),
+                    format!(
+                        "t{turn} {pos:?}: {} lists it, the map says {named:?}",
+                        city.name
+                    ),
+                );
+            }
+        }
+        for wonder in city.wonders.keys() {
+            if let Some(other) = wonders.insert(*wonder, city.id) {
+                reported.violation(
+                    found,
+                    "a World Wonder stands twice",
+                    wonder.to_string(),
+                    format!("t{turn} {wonder}: city {other} and city {}", city.id),
+                );
+            }
+        }
+        for (district, pos) in &city.districts {
+            let Some(tile) = g.map.get(*pos) else {
+                continue;
+            };
+            let fault = if tile.owner_city != Some(city.id) {
+                "a District on a tile its city does not own"
+            } else if tile.district != Some(*district) && *pos != city.pos {
+                "a District the map does not show"
+            } else if tile.improvement.is_some() {
+                "an improvement under a District"
+            } else {
+                continue;
+            };
+            reported.violation(
+                found,
+                fault,
+                format!("{pos:?}"),
+                format!(
+                    "t{turn} {district} of {} at {pos:?}: map shows {:?}, {:?}, city {:?}",
+                    city.name, tile.district, tile.improvement, tile.owner_city
+                ),
+            );
+        }
+        for building in &city.buildings {
+            let Some(home) = g.rules.buildings[*building].district else {
+                continue;
+            };
+            if home != "city_center" && !g.city_has_district_family(city, home) {
+                reported.violation(
+                    found,
+                    "a building without its District",
+                    format!("{} {building}", city.id),
+                    format!("t{turn} {building} in {} needs {home}", city.name),
+                );
+            }
+        }
+    }
+    for route in &g.routes {
+        let (Some(from), Some(to)) = (g.cities.get(&route.origin), g.cities.get(&route.dest))
+        else {
+            reported.violation(
+                found,
+                "a Trade Route to or from a city that is gone",
+                format!("{} {} {}", route.owner, route.origin, route.dest),
+                format!("t{turn} {} to {}", route.origin, route.dest),
+            );
+            continue;
+        };
+        if from.owner != route.owner || g.is_at_war(route.owner, to.owner) {
+            reported.violation(
+                found,
+                "a Trade Route from a lost city or to an enemy",
+                format!("{} {} {}", route.owner, route.origin, route.dest),
+                format!(
+                    "t{turn} {}: {} to {} of {}",
+                    g.players[route.owner].civ, from.name, to.name, g.players[to.owner].civ
+                ),
+            );
+        }
+    }
+    let mut people: BTreeMap<&String, usize> = BTreeMap::new();
+    let mut beliefs: BTreeMap<String, usize> = BTreeMap::new();
+    for player in &g.players {
+        for person in &player.great_people {
+            if let Some(other) = people.insert(person, player.id) {
+                reported.violation(
+                    found,
+                    "a Great Person recruited twice",
+                    person.as_str(),
+                    format!(
+                        "t{turn} {person}: {} and {}",
+                        g.players[other].civ, player.civ
+                    ),
+                );
+            }
+        }
+        let held = player
+            .religion_beliefs
+            .iter()
+            .map(|belief| belief.to_string());
+        for belief in held.chain(player.pantheon.clone()) {
+            if let Some(other) = beliefs.insert(belief.clone(), player.id) {
+                reported.violation(
+                    found,
+                    "a belief taken twice",
+                    belief.as_str(),
+                    format!(
+                        "t{turn} {belief}: {} and {}",
+                        g.players[other].civ, player.civ
+                    ),
+                );
+            }
+        }
+    }
+}
