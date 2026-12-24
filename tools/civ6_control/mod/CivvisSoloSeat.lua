@@ -81,9 +81,11 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 	-- Civ VI plays.
 	--
 	-- A war declared through a session changes nothing (single-dev2 t109), so it is made
-	-- on the gameplay side, and announced to the person last. A denouncement, a
-	-- friendship and a mission between rivals change nothing either and have no other
-	-- way in; Civ VI goes on doing those for its computer players by itself.
+	-- on the gameplay side, and announced to the person last. A denouncement is no more
+	-- than words in a session either, so it is made with `SendAction`, whose twin
+	-- `TestAction` DeclareWarPopup.lua:111 calls (single-20261224T095021Z t28 and t29).
+	-- So is a friendship between two CIVVIS rivals, once both engines have asked for it;
+	-- the person answers theirs on the leader's screen.
 	CivvisSolo.ASK, CivvisSolo.asking = "CIVVIS_SOLO_ASK", {};
 	ExposedMembers.CivvisSoloMail = ExposedMembers.CivvisSoloMail or {};
 	function CivvisSolo.person() return CivvisSolo.shipped.Game.GetLocalPlayer(); end
@@ -134,12 +136,33 @@ if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
 				return function() i = i + 1; return items[i]; end;
 			end }, quiet);
 	end
+	-- Only what the shipped screen would let a person choose
+	-- (DiplomacyStatementSupport.lua:167).
+	function CivvisSolo.act(to, kind, choice)
+		if Players[CivvisSolo.seat]:GetDiplomacy():IsDiplomaticActionValid(choice, to, true) ~= true then return false; end
+		CivvisSolo.shipped.DiplomacyManager.SendAction(CivvisSolo.seat, to, DiplomacyActionTypes[kind], {});
+		return true;
+	end
+	-- Asked for by this engine, and by the other within ten turns: an engine asks again
+	-- every five for as long as it wants it.
+	function CivvisSolo.befriend(to)
+		local asks = ExposedMembers.CivvisSoloFriends or {};
+		ExposedMembers.CivvisSoloFriends = asks;
+		local turn = CivvisSolo.shipped.Game.GetCurrentGameTurn();
+		local theirs = asks[to .. ":" .. CivvisSolo.seat];
+		asks[CivvisSolo.seat .. ":" .. to] = turn;
+		if theirs ~= nil and math.abs(turn - theirs) <= 10 then
+			CivvisSolo.act(to, "DECLARE_FRIEND", "DIPLOACTION_DECLARE_FRIENDSHIP");
+		end
+	end
 	DiplomacyManager = CivvisSolo.over(DiplomacyManager, {
 		RequestSession = function(from, to, kind, ...)
 			if from ~= CivvisSolo.seat or not CivvisSolo.open() then
 				return CivvisSolo.shipped.DiplomacyManager.RequestSession(from, to, kind, ...);
 			end
 			local war = string.find(tostring(kind), "^DECLARE_.*WAR") ~= nil;
+			if kind == "DENOUNCE" and not CivvisSolo.act(to, kind, "DIPLOACTION_DENOUNCE") then return; end
+			if kind == "DECLARE_FRIEND" and CivvisSolo.fellow(to) then CivvisSolo.befriend(to); return; end
 			if kind == "MAKE_DEAL" then
 				-- Answered at once: the agent has one session at a time, and turned down
 				-- its own second deal of a turn while it waited for this one.

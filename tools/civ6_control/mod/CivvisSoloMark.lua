@@ -204,13 +204,17 @@ end
 -- from all the rivals together, and each lets some turns pass before its next, or five
 -- of them would be at the door every turn. A war or a denouncement is no question and
 -- is never held back.
+--
+-- An offer is only laid and sent: Civ VI then opens the screen for it by itself. In a
+-- session asked for first, the two crossed, the screen shut at once and the offer was
+-- left waiting (single-20261224T093510Z t55, t63, t67). Everything else is a session.
+--
+-- And Civ VI brings it to the person only when its core next has something to do. With
+-- the turn played it has nothing: no screen came up, and everybody waited for an answer
+-- (single-20261224T091909Z t30, for good). An End Turn is enough to do it, and the open
+-- session keeps it from ending the turn. Never heard, it is closed again after `LATE`
+-- seconds, for nobody can answer what they cannot see.
 local offered, offers = nil, {};
-local asked = nil;
--- Civ VI brings it to the person only when its core next has something to do, and with
--- the turn played it has nothing: the offer stayed "pending", no screen came up, and
--- everybody waited for an answer (single-20261224T091909Z t30, for good). An End Turn is
--- enough to do it, and an open session keeps it from ending the turn. Never heard, it is
--- closed again after `LATE` seconds, for nobody can answer what they cannot see.
 local telling = nil;
 pcall(function()
 	Events.DiplomacyStatement.Add(function(from, to)
@@ -218,20 +222,34 @@ pcall(function()
 		if telling ~= nil and from == telling.seat and to == telling.to then telling = nil; end
 	end);
 end);
+-- True while the person is still to hear it.
 local function deliver(open, dt)
-	if telling == nil then return; end
-	local session = DiplomacyManager.FindOpenSessionID(telling.seat, telling.to);
-	if session == nil or open.seat ~= telling.seat then telling = nil; return; end
+	if telling ~= nil and open.seat ~= telling.seat then telling = nil; end
+	if telling == nil then return false; end
 	telling.wait, telling.since = telling.wait + dt, telling.since + dt;
+	local session = DiplomacyManager.FindOpenSessionID(telling.seat, telling.to);
 	if telling.wait >= LATE then
 		telling = nil;
-		DiplomacyManager.CloseSession(session);
-	elseif asked == nil and telling.since >= 0.5 then
+		if session ~= nil then DiplomacyManager.CloseSession(session); end
+	elseif session ~= nil and telling.since >= 0.5 then
 		telling.since = 0;
 		local presses = open.presses;
 		X.CivvisSoloPress();
 		open.presses = presses;
 	end
+	return telling ~= nil;
+end
+-- Say it: false when there is nothing to show them after all.
+local function tell(open, ask)
+	if ask.kind == "MAKE_DEAL" then
+		local ok, laid = pcall(lay, open.seat, ask.to, ask.items);
+		if not (ok and laid) then return false; end
+		DealManager.SendWorkingDeal(DealProposalAction.PROPOSED, open.seat, ask.to);
+	else
+		DiplomacyManager.RequestSession(open.seat, ask.to, ask.kind);
+	end
+	telling = { seat = open.seat, to = ask.to, wait = 0, since = 0 };
+	return true;
 end
 local function speak(open)
 	while true do
@@ -240,31 +258,9 @@ local function speak(open)
 		local offer = ask.kind == "MAKE_DEAL" or ask.kind == "DECLARE_FRIEND";
 		local last = offers[open.seat];
 		if not (offer and (offered == open.turn
-				or (last ~= nil and open.turn - last < (tonumber(cfg.SoloOfferTurns) or 6)))) then
+				or (last ~= nil and open.turn - last < (tonumber(cfg.SoloOfferTurns) or 6)))) and tell(open, ask) then
 			if offer then offered = open.turn; offers[open.seat] = open.turn; end
-			asked = { seat = open.seat, kind = ask.kind, items = ask.items, wait = 0 };
-			telling = { seat = open.seat, to = ask.to, wait = 0, since = 0 };
-			DiplomacyManager.RequestSession(open.seat, ask.to, ask.kind);
 			return true;
-		end
-	end
-end
--- The deal itself follows once its screen is up.
-local function propose(dt)
-	if asked == nil then return; end
-	asked.wait = asked.wait + dt;
-	if asked.wait < 0.3 then return; end
-	local ask = asked;
-	asked = nil;
-	if ask.kind == "MAKE_DEAL" then
-		local me = Game.GetLocalPlayer();
-		local ok, laid = pcall(lay, ask.seat, me, ask.items);
-		if ok and laid then
-			pcall(DealManager.SendWorkingDeal, DealProposalAction.PROPOSED, ask.seat, me);
-		else
-			-- Nothing to show them after all.
-			local session = DiplomacyManager.FindOpenSessionID(ask.seat, me);
-			if session ~= nil then DiplomacyManager.CloseSession(session); end
 		end
 	end
 end
@@ -307,7 +303,7 @@ end
 -- Civ VI has something to say for it) ends that turn when it closes, and the seats
 -- after it were not ready (solo-20261224T081825Z t35). A marked seat's turn goes on.
 local function hold(open, dt)
-	local talks = open.marked == nil and asked == nil
+	local talks = open.marked == nil
 		and DiplomacyManager.FindOpenSessionID(open.seat, Game.GetLocalPlayer()) ~= nil;
 	if talks then
 		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
@@ -328,7 +324,6 @@ end
 -- while it waits, and the agent acts on what is published.
 local since, seat, peeked, pulsed = nil, nil, 0, 0;
 ContextPtr:SetUpdate(function(dt)
-	propose(dt);
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then
@@ -337,7 +332,7 @@ ContextPtr:SetUpdate(function(dt)
 		deal = nil;
 	end
 	if type(open) ~= "table" then since, seat = nil, nil; return; end
-	deliver(open, dt);
+	busy = deliver(open, dt) or busy;
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -345,7 +340,7 @@ ContextPtr:SetUpdate(function(dt)
 		if not ok then deal = nil; end
 		busy = ok and trading;
 	end
-	if open.close ~= nil and asked == nil and not waitForPerson(dt) and not busy then
+	if open.close ~= nil and not waitForPerson(dt) and not busy then
 		-- The mark stays on until here, the seat's turn played. Off, Firaxis' AI looks at
 		-- the seat again within the same turn and decides whatever it finds undecided: it
 		-- chose the policy cards of all five rivals, and for three put Autocracy in the
