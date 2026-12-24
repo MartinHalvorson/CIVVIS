@@ -1242,13 +1242,31 @@ def conquest(corpus, record, log, jobs=1):
             show(f"a setup of the player's own, {kind} {value}" + (": closer" if closer[value] else ""), scores)
         own["carried"][kind] = reach(kind, closer)
         log(f"  {kind}: carried {own['carried'][kind]} (played {sorted(closer)})")
-    # Several things set at once, each no further than the fit is carried to it alone: the
-    # games of every combination of kinds played, by how many are set. The fit speaks for as
-    # many at once as every combination of that many, and of every number below it, read
-    # closer.
+    # Several things set at once, each no further than the fit is carried to it alone. First
+    # how far each is carried beside others: every value's games with something else set, by
+    # the same rule, and as far as every value on the way read closer. Then the games of
+    # every combination of kinds played, each thing no further than that, by how many are
+    # set: the fit speaks for as many at once as every combination of that many, and of
+    # every number below it, read closer.
     several = [setups_of(game) if on else [] for game, on in zip(corpus.games, set_up)]
-    within = [len(things) > 1 and all(value <= own["carried"].get(kind, 0) for kind, value in things)
-              for things in several]
+    in_reach = [len(things) > 1 and all(value <= own["carried"].get(kind, 0) for kind, value in things)
+                for things in several]
+    beside = own["beside"] = {"held_out": {}, "carried": {}}
+    for kind in sorted({kind for things, on in zip(several, in_reach) if on for kind, _ in things}):
+        closer = {}
+        for value in sorted({far for things, on in zip(several, in_reach) if on
+                             for one, far in things if one == kind}):
+            scores = beside["held_out"][f"{kind} {value}"] = tell(
+                np.array([on and (kind, value) in things for things, on in zip(several, in_reach)]))
+            closer[value] = scores["closer"] = bool(
+                scores["games"] >= FEWEST_GAMES
+                and no_further(scores["after"]["winner"], scores["before"]["winner"])
+                and scores["after"]["soonest"] < scores["before"]["soonest"])
+            show(f"beside others, {kind} {value}" + (": closer" if closer[value] else ""), scores)
+        beside["carried"][kind] = reach(kind, closer)
+        log(f"  {kind} beside others: carried {beside['carried'][kind]} (played {sorted(closer)})")
+    within = [on and all(value <= beside["carried"].get(kind, 0) for kind, value in things)
+              for things, on in zip(several, in_reach)]
     own["together"] = {}
     for count in sorted({len(things) for things, on in zip(several, within) if on}):
         told_at = own["together"][str(count)] = {"combinations": {}}
@@ -1270,11 +1288,18 @@ def conquest(corpus, record, log, jobs=1):
     while own["together"].get(str(at_once + 1), {}).get("closer"):
         at_once += 1
     own["at_once"] = 0
+    beside["reads"], beside["mercy_rule"] = [], False
     if out["kept"]:
-        own["reads"] = [[kind, value] for kind in BOARD_SETUPS if kind not in WHOLE_SETUPS
-                        for value in range(1, int(own["carried"].get(kind, 0)) + 1)]
+        def reads(carried):
+            return [[kind, value] for kind in BOARD_SETUPS if kind not in WHOLE_SETUPS
+                    for value in range(1, int(carried.get(kind, 0)) + 1)]
+
+        own["reads"] = reads(own["carried"])
         own["mercy_rule"] = bool(own["carried"].get("mercy_rule"))
         own["at_once"] = at_once if own["reads"] or own["mercy_rule"] else 0
+        if own["at_once"] > 1:
+            beside["reads"] = reads(beside["carried"])
+            beside["mercy_rule"] = bool(beside["carried"].get("mercy_rule"))
     log(f"  things of the player's own at once: {own['at_once']}")
     if out["kept"]:
         rule["published"] = sorted([size, limits[speed], C.LEVELS.index(level)] for size in rule["seats"]

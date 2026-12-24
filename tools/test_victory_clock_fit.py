@@ -1252,6 +1252,28 @@ class RecordTest(unittest.TestCase):
             return (scores["games"] >= 40 and not further
                     and scores["after"]["soonest"] < scores["before"]["soonest"])
 
+        # Beside something else each value is read by the same rule on the games that set
+        # it so, and a thing is carried beside others as far as every value on the way was
+        # closer: no further than it is alone, where those games begin.
+        beside = own["beside"]
+        played = {}
+        for name, scores in beside["held_out"].items():
+            kind, value = name.rsplit(" ", 1)
+            self.assertLessEqual(int(value), own["carried"][kind], name)
+            self.assertEqual(scores["closer"], is_closer(scores), name)
+            played.setdefault(kind, {})[int(value)] = scores["closer"]
+        self.assertEqual(set(played), set(own["carried"]))
+        for kind, closer in played.items():
+            # Every value the fit is carried to alone was played beside others.
+            self.assertEqual(sorted(closer), list(range(1, own["carried"][kind] + 1)), kind)
+            far = 0
+            while closer.get(far + 1):
+                far += 1
+            self.assertEqual(beside["carried"][kind], far, kind)
+        self.assertEqual(beside["mercy_rule"], bool(beside["carried"]["mercy_rule"]))
+        self.assertEqual(beside["reads"],
+                         [[kind, value] for kind in ("map_size_larger", "start_era", "shorter_turn_limit")
+                          for value in range(1, beside["carried"][kind] + 1)])
         together = own["together"]
         self.assertEqual({count: len(told["combinations"]) for count, told in together.items()},
                          {"2": 6, "3": 4, "4": 1})
@@ -1287,9 +1309,11 @@ class RecordTest(unittest.TestCase):
         with open(READINGS) as handle:
             source = handle.read()
         self.assertIn("Self::Conquest => &CONQUEST_TABLES,", source)
-        self.assertIn("own.len() + usize::from(mercy) <= CONQUEST_TOGETHER", source)
-        self.assertIn("&& own.iter().all(|thing| CONQUEST_READS.contains(thing))", source)
-        self.assertIn("&& (!mercy || CONQUEST_MERCY_RULE)", source)
+        self.assertIn("(&CONQUEST_READS_BESIDE, CONQUEST_MERCY_RULE_BESIDE)", source)
+        self.assertIn("(&CONQUEST_READS, CONQUEST_MERCY_RULE)", source)
+        self.assertIn("set <= CONQUEST_TOGETHER", source)
+        self.assertIn("&& own.iter().all(|thing| reads.contains(thing))", source)
+        self.assertIn("&& (!mercy || under_mercy)", source)
         self.assertIn("forecast.target == VictoryTarget::Domination", source)
 
     def test_two_things_that_read_no_closer_together_are_kept_apart(self):

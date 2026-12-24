@@ -22,10 +22,11 @@
 //! (`fitted_for`).
 
 use super::clock_model::{
-    CONQUEST_MERCY_RULE, CONQUEST_MODELS, CONQUEST_READS, CONQUEST_TABLES, CONQUEST_TOGETHER,
-    MERCY_RULE, MIRROR_BORROWED_LINES, MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES,
-    MODELS, OWN_SETUPS_AT_EVERY_TABLE, PLAYED_READS, SET_UP_APART, SET_UP_MODELS, SET_UP_READS,
-    SET_UP_TOGETHER, SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
+    CONQUEST_MERCY_RULE, CONQUEST_MERCY_RULE_BESIDE, CONQUEST_MODELS, CONQUEST_READS,
+    CONQUEST_READS_BESIDE, CONQUEST_TABLES, CONQUEST_TOGETHER, MERCY_RULE, MIRROR_BORROWED_LINES,
+    MIRROR_BORROWED_TABLES, MIRROR_MODELS, MIRROR_TABLES, MODELS, OWN_SETUPS_AT_EVERY_TABLE,
+    PLAYED_READS, SET_UP_APART, SET_UP_MODELS, SET_UP_READS, SET_UP_TOGETHER,
+    SET_UP_TOGETHER_ELSEWHERE, SET_UP_TOGETHER_ELSEWHERE_WHERE_PRICED,
     SET_UP_TOGETHER_WHERE_PRICED, TABLES, WAIT_BEHIND,
 };
 use super::{
@@ -1598,19 +1599,27 @@ fn conquest_fitted(g: &Game) -> bool {
 }
 
 /// Whether a game is set up as the fit of conquests can read it: as dealt,
-/// or with things of the player's own set, each no further than games
-/// played so read closer by that fit ([`CONQUEST_READS`]; the Mercy Rule by
-/// [`CONQUEST_MERCY_RULE`]) and no more of them at once than games played
-/// with several did ([`CONQUEST_TOGETHER`], the Mercy Rule counted as one).
-/// The fit saw only games as dealt.
+/// or with things of the player's own set. One thing alone is read as far
+/// as games played so read closer by that fit ([`CONQUEST_READS`]; the
+/// Mercy Rule by [`CONQUEST_MERCY_RULE`]). Several at once are, each no
+/// further than games with something else set beside it read closer
+/// ([`CONQUEST_READS_BESIDE`], [`CONQUEST_MERCY_RULE_BESIDE`]), and no more
+/// of them than every combination played did ([`CONQUEST_TOGETHER`], the
+/// Mercy Rule counted as one). The fit saw only games as dealt.
 fn conquest_setup(g: &Game) -> bool {
     let Some(own) = own_settings(g) else {
         return false;
     };
     let mercy = g.mercy_rule.is_some();
-    own.len() + usize::from(mercy) <= CONQUEST_TOGETHER
-        && own.iter().all(|thing| CONQUEST_READS.contains(thing))
-        && (!mercy || CONQUEST_MERCY_RULE)
+    let set = own.len() + usize::from(mercy);
+    let (reads, under_mercy): (&[(Setting, usize)], bool) = if set > 1 {
+        (&CONQUEST_READS_BESIDE, CONQUEST_MERCY_RULE_BESIDE)
+    } else {
+        (&CONQUEST_READS, CONQUEST_MERCY_RULE)
+    };
+    set <= CONQUEST_TOGETHER
+        && own.iter().all(|thing| reads.contains(thing))
+        && (!mercy || under_mercy)
 }
 
 /// Every thing of its own a game is set up with, and how far each is from
@@ -1826,10 +1835,10 @@ pub(super) fn fitted_clocks(
 /// the Domination road wherever it is fitted: [`conquest_fitted`]). In a
 /// game the fit of conquests alone speaks for, that road is the one replaced.
 pub(super) fn publish(g: &Game, pid: usize, yields: Yields, forecasts: &mut [VictoryEstimate]) {
-    let every_road = read_by_a_fit(g);
-    if !(every_road || conquest_fitted(g)) {
+    if !fitted_for(g) {
         return;
     }
+    let every_road = read_by_a_fit(g);
     let only_priced = only_where_priced(g);
     for (slot, turns) in fitted_clocks(g, pid, yields, forecasts) {
         let forecast = &mut forecasts[slot];

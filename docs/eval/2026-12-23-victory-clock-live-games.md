@@ -87,7 +87,7 @@ fitted to them.
 **Conquest.** 108 games with conquest the only road, or conquest and Score:
 at two, three, four, six and eight majors, Prince to Deity. Then 798 more,
 753 of them duels at every difficulty and speed and 45 at three majors
-(`fit.py --conquest`); and 1,560 after those, 120 at three majors and 1,440
+(`fit.py --conquest`); and 2,070 after those, 120 at three majors and 1,950
 duels with a setup of the player's own, which are read by the fit and never
 fitted on.
 
@@ -1335,14 +1335,22 @@ games): a duel there runs hundreds of turns with no conquest clock on the
 table, and the soonest clock reads the limit meanwhile. One speed of five on
 one of the two measures; the rule is the same at every speed.
 
-| Never fitted on, read by the fit of the duels | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | 95% taken off | Soonest clock: as shown | with it | 95% taken off |
+| Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
 |---|---|---|---|---|---|---|---|---|
-| Duels, another road open | 107 | 1 | 26.8 | 26.8 | +0.0 to +0.0 | 27.8 | 28.5 | -1.8 to +0.2 |
-| Three majors, another road open | 108 | 0 | 20.5 | 20.5 | +0.0 to +0.0 | 28.9 | 28.2 | +0.0 to +1.6 |
-| Four majors, only conquest can win | 24 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 3.9 | -6.7 to -1.7 |
-| Six majors, only conquest can win | 36 | 0 | 0.0 | 0.0 | +0.0 to +0.0 | 0.0 | 1.9 | -3.4 to -0.8 |
-| Eight majors, only conquest can win | 12 | 0 | 0.0 | 0.0 |  | 0.0 | 4.8 | -7.9 to -2.0 |
-| Recorded duels of Civilization VI | 46 | 27 | 4.0 | 2.0 | +0.8 to +3.7 | 40.9 | 41.7 | -2.1 to +0.6 |
+| Starts 1 era later, beside something else | 105 | 26 | 30.8 | 15.6 | 27.0 | 23.2 | +2.5 to +5.1 | yes |
+| Starts 2 eras later, beside something else | 105 | 32 | 26.2 | 18.9 | 24.6 | 21.7 | +1.9 to +4.0 | yes |
+| Starts 3 eras later, beside something else | 105 | 19 | 29.8 | 12.8 | 27.3 | 26.1 | +0.0 to +2.2 | yes |
+| Starts 4 eras later, beside something else | 105 | 24 | 22.2 | 14.8 | 26.3 | 25.2 | +0.3 to +1.9 | yes |
+| Starts 5 eras later, beside something else | 105 | 8 | 26.5 | 16.1 | 22.7 | 22.3 | -0.4 to +1.1 | yes |
+| Starts 6 eras later, beside something else | 165 | 20 | 24.2 | 15.8 | 17.7 | 17.5 | -0.4 to +0.7 | yes |
+| Turn limit 1 tenth short, beside something else | 105 | 25 | 30.4 | 16.4 | 22.2 | 18.6 | +2.5 to +4.8 | yes |
+| Turn limit 2 tenths short, beside something else | 105 | 21 | 23.4 | 20.0 | 14.7 | 11.7 | +2.0 to +4.0 | yes |
+| Turn limit 3 tenths short, beside something else | 165 | 31 | 17.2 | 11.1 | 9.8 | 8.8 | +0.6 to +1.4 | yes |
+| Turn limit 4 tenths short, beside something else | 105 | 1 | 0.0 | 0.0 | 3.7 | 3.4 | +0.1 to +0.6 | yes |
+| Turn limit 5 tenths short, beside something else | 105 | 0 | none | none | 3.2 | 2.9 | +0.1 to +0.5 | yes |
+| Turn limit 6 tenths short, beside something else | 105 | 0 | none | none | 1.8 | 1.8 | -0.0 to +0.1 | yes |
+| Map 1 size larger, beside something else | 615 | 92 | 26.6 | 14.7 | 18.7 | 17.4 | +0.9 to +1.7 | yes |
+| The Mercy Rule, beside something else | 615 | 66 | 29.3 | 17.4 | 25.2 | 23.5 | +1.3 to +2.1 | yes |
 
 Not carried past the games it was made on. With another road open a duel
 reads no closer by it (the soonest clock 27.8 to 28.5): nobody conquers
@@ -1404,22 +1412,44 @@ was closer:
 
 Carried to a start up to 6 eras later, to a turn limit up to 6 tenths short, to a map up to 1 size larger, and under the Mercy Rule (`CONQUEST_READS`, `CONQUEST_MERCY_RULE`). With the limit cut further every game runs to it and both clocks, held to it, read it to the turn: nothing is left to be closer.
 
-**Several set at once**, each no further than the fit is carried to it alone:
-every combination of the four kinds, forty-five games each, by the same rule.
+**Several set at once**, each no further than the fit is carried to it
+alone. First every value beside something else, on the games of every
+combination that set it so, by the same rule:
+
+| Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
+|---|---|---|---|---|---|---|---|---|
+| Starts 1 era later, beside something else | 105 | 26 | 30.8 | 15.6 | 27.0 | 23.2 | +2.5 to +5.1 | yes |
+| Starts 2 eras later, beside something else | 105 | 32 | 26.2 | 18.9 | 24.6 | 21.7 | +1.9 to +4.0 | yes |
+| Starts 3 eras later, beside something else | 105 | 19 | 29.8 | 12.8 | 27.3 | 26.1 | +0.0 to +2.2 | yes |
+| Starts 4 eras later, beside something else | 105 | 24 | 22.2 | 14.8 | 26.3 | 25.2 | +0.3 to +1.9 | yes |
+| Starts 5 eras later, beside something else | 105 | 8 | 26.5 | 16.1 | 22.7 | 22.3 | -0.4 to +1.1 | yes |
+| Starts 6 eras later, beside something else | 165 | 20 | 24.2 | 15.8 | 17.7 | 17.5 | -0.4 to +0.7 | yes |
+| Turn limit 1 tenth short, beside something else | 105 | 25 | 30.4 | 16.4 | 22.2 | 18.6 | +2.5 to +4.8 | yes |
+| Turn limit 2 tenths short, beside something else | 105 | 21 | 23.4 | 20.0 | 14.7 | 11.7 | +2.0 to +4.0 | yes |
+| Turn limit 3 tenths short, beside something else | 165 | 31 | 17.2 | 11.1 | 9.8 | 8.8 | +0.6 to +1.4 | yes |
+| Turn limit 4 tenths short, beside something else | 105 | 1 | 0.0 | 0.0 | 3.7 | 3.4 | +0.1 to +0.6 | yes |
+| Turn limit 5 tenths short, beside something else | 105 | 0 | none | none | 3.2 | 2.9 | +0.1 to +0.5 | yes |
+| Turn limit 6 tenths short, beside something else | 105 | 0 | none | none | 1.8 | 1.8 | -0.0 to +0.1 | yes |
+| Map 1 size larger, beside something else | 615 | 92 | 26.6 | 14.7 | 18.7 | 17.4 | +0.9 to +1.7 | yes |
+| The Mercy Rule, beside something else | 615 | 66 | 29.3 | 17.4 | 25.2 | 23.5 | +1.3 to +2.1 | yes |
+
+Beside others each thing is carried as far as it is alone (`CONQUEST_READS_BESIDE`, `CONQUEST_MERCY_RULE_BESIDE`).
+
+Then every combination of the four kinds, each thing no further than that:
 
 | Duels only conquest can win, several things set | Games | Ended by conquest | Winner's own clock: as shown | with the fitted conquest clock | Soonest clock: as shown | with it | 95% taken off | Closer |
 |---|---|---|---|---|---|---|---|---|
 | A larger map, the Mercy Rule | 45 | 4 | 30.9 | 10.4 | 30.0 | 27.8 | +0.6 to +4.0 | yes |
-| A larger map, a shorter turn limit | 45 | 10 | 21.2 | 10.8 | 10.0 | 7.5 | +1.1 to +4.1 | yes |
-| A larger map, a later start | 45 | 23 | 27.8 | 14.5 | 29.8 | 27.7 | +0.4 to +4.0 | yes |
-| The Mercy Rule, a shorter turn limit | 45 | 7 | 24.3 | 18.8 | 18.3 | 15.4 | +1.8 to +4.2 | yes |
-| The Mercy Rule, a later start | 45 | 10 | 31.4 | 18.1 | 44.8 | 41.5 | +1.9 to +4.8 | yes |
-| A shorter turn limit, a later start | 45 | 18 | 22.7 | 13.8 | 15.4 | 11.8 | +2.3 to +5.1 | yes |
-| A larger map, the Mercy Rule, a shorter turn limit | 45 | 6 | 23.2 | 11.4 | 13.5 | 12.1 | +0.5 to +2.4 | yes |
-| A larger map, the Mercy Rule, a later start | 45 | 9 | 27.9 | 17.7 | 36.5 | 35.0 | -0.4 to +3.3 | yes |
-| A larger map, a shorter turn limit, a later start | 45 | 9 | 22.8 | 21.2 | 9.2 | 7.1 | +0.5 to +3.9 | yes |
-| The Mercy Rule, a shorter turn limit, a later start | 45 | 7 | 35.9 | 18.1 | 26.4 | 22.3 | +2.0 to +6.3 | yes |
-| A larger map, the Mercy Rule, a shorter turn limit, a later start | 45 | 6 | 26.8 | 20.7 | 18.2 | 15.8 | +0.9 to +3.7 | yes |
+| A larger map, a shorter turn limit | 90 | 10 | 21.2 | 10.8 | 6.2 | 4.6 | +0.6 to +2.6 | yes |
+| A larger map, a later start | 90 | 40 | 28.6 | 13.5 | 28.2 | 27.2 | -0.4 to +2.2 | yes |
+| The Mercy Rule, a shorter turn limit | 90 | 7 | 24.3 | 18.8 | 12.1 | 10.2 | +1.1 to +2.7 | yes |
+| The Mercy Rule, a later start | 90 | 21 | 30.6 | 19.5 | 49.3 | 47.0 | +1.4 to +3.3 | yes |
+| A shorter turn limit, a later start | 105 | 27 | 21.3 | 12.9 | 9.8 | 7.5 | +1.5 to +3.2 | yes |
+| A larger map, the Mercy Rule, a shorter turn limit | 90 | 6 | 23.2 | 11.4 | 8.3 | 7.4 | +0.3 to +1.5 | yes |
+| A larger map, the Mercy Rule, a later start | 90 | 13 | 28.9 | 17.1 | 37.8 | 36.5 | +0.0 to +2.5 | yes |
+| A larger map, a shorter turn limit, a later start | 105 | 13 | 22.5 | 19.7 | 5.6 | 4.4 | +0.3 to +2.2 | yes |
+| The Mercy Rule, a shorter turn limit, a later start | 105 | 9 | 35.1 | 20.7 | 21.5 | 19.2 | +1.1 to +3.6 | yes |
+| A larger map, the Mercy Rule, a shorter turn limit, a later start | 105 | 6 | 26.8 | 20.7 | 12.7 | 11.5 | +0.5 to +2.0 | yes |
 
 Every combination reads closer: the fit speaks for all four at once (`CONQUEST_TOGETHER`).
 
@@ -1797,7 +1827,8 @@ Open, and why:
   conquest and Score) and 20270108000000 to 20270108005011 (more at Settler,
   Immortal, Epic and Marathon).
 - Three majors and conquest duels with a setup of the player's own: seeds
-  20270110000000 to 20270110072014 (120 games at three majors; duels with a
-  later start, a shorter turn limit, a larger map and the Mercy Rule, each
-  alone at every value and every combination of the four together).
+  20270110000000 to 20270110119014 (120 games at three majors; 945 duels
+  with a later start, a shorter turn limit, a larger map or the Mercy Rule,
+  each alone at every value; 1,005 with two to four of them together, every
+  combination at seven depths of start and limit).
 - The day's games: seeds 20261225900000 to 20261225900299 (stock) and 20261225950000 to 20261225951303 (fourteen other tables).

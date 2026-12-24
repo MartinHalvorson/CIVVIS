@@ -1406,6 +1406,22 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
     };
     let at_once = carried["at_once"].as_u64().expect("how many at once") as usize;
     assert_eq!(CONQUEST_TOGETHER, at_once);
+    // Beside something else a thing is read as far as games played so were
+    // closer, which is no further than it is alone.
+    let beside = &carried["beside"];
+    assert_eq!(CONQUEST_READS_BESIDE.to_vec(), settings(&beside["reads"]));
+    assert_eq!(
+        CONQUEST_MERCY_RULE_BESIDE,
+        beside["mercy_rule"].as_bool().expect("carried or not")
+    );
+    assert!(CONQUEST_READS_BESIDE
+        .iter()
+        .all(|thing| CONQUEST_READS.contains(thing)));
+    assert!(CONQUEST_MERCY_RULE || !CONQUEST_MERCY_RULE_BESIDE);
+    assert_eq!(
+        at_once > 1,
+        !CONQUEST_READS_BESIDE.is_empty() || CONQUEST_MERCY_RULE_BESIDE
+    );
     let sizes = &crate::setup::CIV6_MAP_SIZES;
     let dealt = sizes
         .iter()
@@ -1448,6 +1464,17 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
     cases.push((vec![era(1)], true));
     cases.push((vec![short(1)], true));
     cases.push((vec![larger(1)], true));
+    // Several, each as far as it is carried alone and one step past it.
+    for late in 5..=8 {
+        cases.push((vec![era(late)], true));
+        cases.push((vec![era(late), short(3)], false));
+        cases.push((vec![era(late), short(6), larger(1)], true));
+    }
+    for tenths in 4..=7 {
+        cases.push((vec![short(tenths)], true));
+        cases.push((vec![short(tenths), larger(1)], false));
+        cases.push((vec![era(3), short(tenths)], false));
+    }
     // One thing the fit is carried to beside one set past where it is.
     cases.push((vec![era(1), short(7)], false));
     cases.push((vec![era(1), larger(3)], false));
@@ -1459,9 +1486,15 @@ fn only_a_game_conquest_alone_can_win_reads_the_domination_road_by_the_fit_of_co
             found.len() == things.len() && things.iter().all(|thing| found.contains(thing)),
             "{why}: {found:?}"
         );
-        let spoken_for = things.len() + usize::from(mercy) <= at_once
-            && things.iter().all(|thing| CONQUEST_READS.contains(thing))
-            && (!mercy || CONQUEST_MERCY_RULE);
+        let set = things.len() + usize::from(mercy);
+        let (reads, under_mercy) = if set > 1 {
+            (&CONQUEST_READS_BESIDE[..], CONQUEST_MERCY_RULE_BESIDE)
+        } else {
+            (&CONQUEST_READS[..], CONQUEST_MERCY_RULE)
+        };
+        let spoken_for = set <= at_once
+            && things.iter().all(|thing| reads.contains(thing))
+            && (!mercy || under_mercy);
         if spoken_for {
             read_by_the_fit(&g, &why);
         } else {
