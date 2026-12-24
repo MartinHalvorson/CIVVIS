@@ -98,12 +98,9 @@ local function ready(open)
 	if open.marked then X.CivvisSoloMark(open.marked, true); end
 	return open.marked ~= false;
 end
-local function onScreen()
-	for _, view in ipairs({ "DiplomacyActionView", "DiplomacyDealView" }) do
-		local screen = ContextPtr:LookUpControl("/InGame/" .. view);
-		if screen ~= nil and not screen:IsHidden() then return true; end
-	end
-	return false;
+local function shows(view)
+	local screen = ContextPtr:LookUpControl("/InGame/" .. view);
+	return screen ~= nil and not screen:IsHidden();
 end
 -- Civ VI's own remarks (thanks for a friendship, a warning about troops) can be left
 -- waiting too, for the core brings them up only when it next has something to do. With
@@ -121,7 +118,7 @@ local function waitForPerson(open, dt)
 	if cfg.RequireHarness ~= true and talked > (tonumber(cfg.SoloTalkSeconds) or 5) then
 		talked = 0;
 		DiplomacyManager.CloseSession(session);
-	elseif onScreen() then
+	elseif shows("DiplomacyActionView") or shows("DiplomacyDealView") then
 		unseen, woken = 0, 0;
 	else
 		unseen, woken = unseen + dt, woken + dt;
@@ -375,6 +372,9 @@ end
 -- while it waits, and the agent acts on what is published.
 local since, seat, peeked, pulsed = nil, nil, 0, 0;
 ContextPtr:SetUpdate(function(dt)
+	-- Civ VI stands still behind the end of the game, in the middle of the winner's turn,
+	-- until the person leaves or plays on (single-20261224T124449Z t140).
+	if shows("EndGameMenu") then return; end
 	local busy = released(dt);
 	local open = X.CivvisSoloOpen;
 	if deal ~= nil and (type(open) ~= "table" or open.seat ~= deal.seat) then

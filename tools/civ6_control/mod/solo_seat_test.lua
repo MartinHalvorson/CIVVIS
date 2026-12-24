@@ -176,7 +176,8 @@ local function game(refuse, set, X0)
 	run("CivvisSolo.lua", context())
 	run("CivvisSoloMark.lua", context({ ContextPtr = { SetUpdate = function(_, f) g.frame = function(dt) f(dt); g.work(dt) end end, SetHide = function() end,
 		-- A leader's screen is up while the person hears one out.
-		LookUpControl = function(_, path) return path:find("Action") and { IsHidden = function()
+		LookUpControl = function(_, path) return (path:find("Action") or path:find("EndGame")) and { IsHidden = function()
+			if path:find("EndGame") then return not g.ending end
 			if g.unheard then return true end
 			for key in pairs(g.sessions) do if key:find("0") then return false end end
 			return true
@@ -291,6 +292,11 @@ assert(g.notice == nil); while #g.sent < 200 do g.frame(0.1) end
 assert(g.notice:find("the turn of Civ 1 does not end", 1, true))
 g.refuse = 0; frames(g, 6); assert(g.over == true); g.close(1); g.open(2); g.frame(0.1)
 assert(g.notice == nil, "and no longer than it is so")
+-- The game is won in the middle of its turn: nothing is pressed behind that screen, and
+-- the turn goes on with the person's one more turn.
+g = game(1000, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
+g.agent.UI.RequestAction("end"); g.ending = true; frames(g, 900); assert(#g.sent == 0 and g.notice == nil)
+g.ending = nil; g.refuse = 0; frames(g, 6); assert(g.over == true)
 -- One Civ VI opened for it is closed only once the seat after it is marked, for that
 -- can end the turn (solo-20261224T082256Z t25: three seats opened as computers').
 g = game(0, person); fire(g.hooks.loaded); g.toFirst(); g.frame(0.01)
