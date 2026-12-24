@@ -2310,6 +2310,8 @@ impl Game {
     /// their owner's nearest friendly city; Traders and support units are
     /// destroyed. Religious units are neither automatically captured nor
     /// destroyed (they use theological combat/Condemn Heretic instead).
+    /// Only units we are at war with are taken: a peaceful one may be crossed,
+    /// and a peaceful Trader's tile shared.
     pub(super) fn resolve_entered_units(&mut self, uid: u32, pos: Pos) {
         if self.unit_ids_at(pos).is_empty() {
             return;
@@ -2345,7 +2347,7 @@ impl Game {
             self.players[owner].is_barbarian && !self.players[owner].is_free_city;
         let mut affected_owners = BTreeSet::new();
         for oid in self.units_at(pos) {
-            if oid == uid || self.units[&oid].owner == owner {
+            if oid == uid || !self.is_at_war(owner, self.units[&oid].owner) {
                 continue;
             }
             let kind = self.units[&oid].kind;

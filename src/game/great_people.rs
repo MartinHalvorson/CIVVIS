@@ -17,7 +17,7 @@ mod great_library;
 #[cfg(test)]
 mod space_race;
 
-const GP_KIND_NAMES: [&str; 9] = [
+pub(super) const GP_KIND_NAMES: [&str; 9] = [
     "admiral",
     "artist",
     "engineer",

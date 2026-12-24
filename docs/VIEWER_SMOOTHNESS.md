@@ -3627,6 +3627,33 @@ too little left to win for a save that could come too late.
 
 `beta/order_answer_test.py` holds the page's half to the engine's.
 
+## A silent sound device ran for the whole visit (2026-12-24)
+
+A page opened its sound device at the first sound and never closed it. An open
+device runs its thread some hundreds of times a second, sounding or not: 6 to 7 ms
+of processor time a second for one page on a fast computer, for as long as the
+tab was there. It is closed now eight seconds after the last sound
+(`SOUND_REST_MS`). The press of a button opens it again, so it is open by the
+time the click ticks; a sound that comes by itself waits for it, 20 ms here.
+The first sound of a visit used to be lost to the opening, and is heard.
+
+Doctor Strange had eleven such devices. Each world rang "your turn" at every
+turn it was shown, the seven that are not on the screen too: some 450 chimes in
+85 turns, and none of those turns is anybody's to take. The rule for turns an
+agent plays was already that they make no sound (`openTurnIfNew`,
+`autoplaying`), and the worlds keep it now.
+
+By turns with the page as it was, the same turns of the same game:
+
+| Doctor Strange, time running | before | an unchanged twin | after |
+|---|---|---|---|
+| turns in 6 s, full speed | 60, 64, 62 | | 67, 69, 67 |
+| turns a second, quarter speed, mean of 6 | 11.4 | 11.3 | 12.4 |
+| Chrome's sound process, ms a second | 31-33 | | 0 |
+
+A single run at quarter speed lies anywhere from 9 to 14 turns a second, so read
+the means: the new page was ahead in five rounds of six.
+
 ## A unit's move painted the map twice (2026-12-23)
 
 When the unit a player has just ordered is spent, the page hands the turn to the nearest

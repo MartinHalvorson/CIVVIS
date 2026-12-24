@@ -9416,15 +9416,18 @@ impl Game {
                 .is_some_and(|amount| amount >= cost)
     }
 
-    /// Commit a unit's one-time strategic material at construction start.
-    /// Pausing and later resuming the same unit retains that commitment.
+    /// Commit a unit's or a project's one-time strategic material at
+    /// construction start. Pausing and later resuming the same item retains
+    /// that commitment.
     pub(super) fn commit_unit_resource(&mut self, pid: usize, cid: u32, item: &Item) -> bool {
-        let unit = match item {
-            Item::Unit { unit } | Item::Formation { unit, .. } => unit,
-            _ => return true,
+        let resource = match item {
+            Item::Unit { unit } | Item::Formation { unit, .. } => {
+                self.rules.units[unit].requires_resource
+            }
+            Item::Project { project } => self.rules.projects[project].requires_resource,
+            _ => None,
         };
-        let spec = &self.rules.units[unit];
-        let Some(resource) = spec.requires_resource else {
+        let Some(resource) = resource else {
             return true;
         };
         let cost = self.unit_resource_cost(cid, item);
@@ -9433,7 +9436,9 @@ impl Game {
         }
         let stock = self.strategic_stockpile(pid, resource);
         if stock + f64::EPSILON < cost {
-            return false;
+            // A project the host's menu still lists has been paid for there
+            // (`project_resource_ready`).
+            return matches!(item, Item::Project { .. }) && self.host_buildable.contains_key(&cid);
         }
         self.players[pid]
             .strategic_resources

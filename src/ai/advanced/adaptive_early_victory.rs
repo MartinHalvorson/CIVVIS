@@ -10,22 +10,25 @@
 //! Which race depends on the lobby, because the roster agents that differ
 //! only in the victory they are assigned win at very different rates in each
 //! (`data/strategy_elo*`, and tables of the deployment genome with the victory
-//! drawn per seat, 2026-12-23; `docs/ELO.md` has the setups):
+//! drawn per seat, 2026-12-23 and 12-24; `docs/VICTORY_GENES.md`, section 12,
+//! has the tables):
 //!
-//! - **Diplomacy** wherever it is open. With four players a Religion opening
-//!   won no more: 38 of 115 seats against 53 of 119.
-//! - **Religion** where Diplomacy is closed, won 20 to 50 turns before any
-//!   other race. Alone in it a seat won 83 of 100 four-player games; beside a
-//!   second one, 12. So it leaves the race it opened on once a rival it has met
-//!   holds to a faith of its own ([`AdvancedAi::leave_a_contested_religion`]).
-//! - **Culture** next, and ahead of Religion with five or more civilizations.
-//!   Both of those on level terms only: a rival with a difficulty bonus piles
-//!   up the Culture that keeps its people at home.
-//! - **Science** after that, from the opening, which gives the first Campuses
-//!   time to pay off. Against a difficulty bonus it goes ahead of Religion
-//!   with four or more civilizations: at the same tables, Emperor to Deity,
-//!   it won 86 of 266, against 42 of 250 opening on Religion and 68 of 267 on
-//!   Culture.
+//! - **Religion** with up to four civilizations on level terms, and up to three
+//!   at any difficulty. It is won 20 to 50 turns before any other race. Alone
+//!   in it a seat won 83 of 100 four-player games; beside a second one, 12. So
+//!   it leaves the race it opened on once a rival it has met holds to a faith
+//!   of its own ([`AdvancedAi::leave_a_contested_religion`]).
+//! - **Culture** next, and first with five or more civilizations. On level
+//!   terms only: a rival with a difficulty bonus piles up the Culture that
+//!   keeps its people at home.
+//! - **Diplomacy** first against a difficulty bonus with four or more
+//!   civilizations, where it is open. It went first at every table until the
+//!   seats of a simulated Congress stopped moving their votes after seeing the
+//!   others' (#9112, 2026-12-24), which had handed it most games.
+//! - **Science** where Diplomacy is closed too, from the opening, which gives
+//!   the first Campuses time to pay off. Emperor to Deity with four or more
+//!   civilizations it won 86 of 266, against 42 of 250 opening on Religion and
+//!   68 of 267 on Culture.
 //!
 //! Once assigned, leave other changes to the existing handovers.
 
@@ -100,17 +103,22 @@ impl AdvancedAi {
     fn religion_opens(g: &Game, pid: usize, majors: usize) -> bool {
         let rules = &g.victory_conditions;
         let us = &g.players[pid];
-        if !rules.religious || rules.diplomatic || majors < 2 {
+        if !rules.religious || majors < 2 {
             return false;
         }
         // More rivals to convert, and more of them with a faith to defend.
-        if majors > CRUSADE_MAJORS && rules.culture && Self::on_level_terms(g) {
+        if majors > CRUSADE_MAJORS && (rules.culture || rules.diplomatic) && Self::on_level_terms(g)
+        {
             return false;
         }
         // Against a difficulty bonus the seat that opened on Science won twice
         // as often as the one that opened here. See the module.
-        if !Self::on_level_terms(g)
-            && Self::opening_beside_religion(g, majors) == Some(VictoryTarget::Science)
+        if majors >= CRUSADE_MAJORS
+            && !Self::on_level_terms(g)
+            && matches!(
+                Self::opening_beside_religion(g, majors),
+                Some(VictoryTarget::Science | VictoryTarget::Diplomacy)
+            )
         {
             return false;
         }
@@ -136,10 +144,11 @@ impl AdvancedAi {
         let rules = &g.victory_conditions;
         if majors < 2 {
             None
+        } else if rules.culture && (Self::on_level_terms(g) || !(rules.science || rules.diplomatic))
+        {
+            Some(VictoryTarget::Culture)
         } else if rules.diplomatic {
             Some(VictoryTarget::Diplomacy)
-        } else if rules.culture && (Self::on_level_terms(g) || !rules.science) {
-            Some(VictoryTarget::Culture)
         } else if rules.science {
             (majors >= 4 && rules.score).then_some(VictoryTarget::Science)
         } else {
@@ -149,9 +158,19 @@ impl AdvancedAi {
         }
     }
 
-    /// Where a seat goes when the race it opened on is lost or contested.
+    /// Where a seat goes when the Religion it opened on is contested. Culture
+    /// before Diplomacy, at any difficulty: in duels above Prince 12 of the 13
+    /// games won from a Religion opening were won there.
+    fn race_beside_a_crusade(g: &Game, majors: usize) -> Option<VictoryTarget> {
+        if g.victory_conditions.culture && g.victory_conditions.diplomatic {
+            return Some(VictoryTarget::Culture);
+        }
+        Self::opening_beside_religion(g, majors)
+    }
+
+    /// The same once no Prophet is left, when any race will do.
     fn race_after_religion(g: &Game, majors: usize) -> Option<VictoryTarget> {
-        Self::opening_beside_religion(g, majors).or_else(|| Self::religion_handover_lane(g))
+        Self::race_beside_a_crusade(g, majors).or_else(|| Self::religion_handover_lane(g))
     }
 
     /// A seat that chose Religion for itself leaves it when no religion of its
@@ -185,7 +204,7 @@ impl AdvancedAi {
             {
                 return;
             }
-            Self::opening_beside_religion(g, majors)
+            Self::race_beside_a_crusade(g, majors)
         };
         let Some(lane) = lane else {
             return;
