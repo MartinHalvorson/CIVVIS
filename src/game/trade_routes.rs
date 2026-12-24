@@ -118,7 +118,11 @@ impl Game {
         } else {
             0
         };
-        let leader_routes = contacts + self.golden_age_trade_routes(pid);
+        let leader_routes = contacts
+            + self.golden_age_trade_routes(pid)
+            + self.pax_britannica_trade_routes(pid)
+            + self.satrapies_trade_routes(pid)
+            + self.nihithaw_trade_routes(pid);
         let tree_capacity = self.tree_effect(pid, "trade_route_capacity") as i64;
         if tree_capacity <= 0 {
             return leader_routes;
@@ -588,6 +592,7 @@ impl Game {
             let level = self.road_level_for(pid);
             self.build_road(self.cities[&origin].pos, self.cities[&dest].pos, level);
         }
+        self.claim_nihithaw_land(pid, self.cities[&origin].pos, self.cities[&dest].pos);
         let distance = self
             .wdist(self.cities[&origin].pos, self.cities[&dest].pos)
             .max(1) as u32;
@@ -601,6 +606,7 @@ impl Game {
             ends,
         });
         self.remove_unit(uid); // the trader services the route until it ends
+        self.plant_ortoo_post(pid, dest);
         Ok(())
     }
 
@@ -609,12 +615,13 @@ impl Game {
     /// from their namesake eras (each route's PrereqEra). Railroads are
     /// never trader-laid - they are engineer-built only.
     pub(super) fn road_level_for(&self, pid: usize) -> u8 {
-        match self.player_era(pid) {
+        let level = match self.player_era(pid) {
             era if era >= 5 => 4,
             era if era >= 4 => 3,
             era if era >= 1 => 2,
             _ => 1,
-        }
+        };
+        (level + self.satrapies_road_level(pid)).min(4)
     }
 
     /// Lay a road of the given route level along a greedy shortest walk
@@ -1161,7 +1168,13 @@ impl Game {
     }
 
     pub(super) fn note_completed_trade_route_moments(&mut self, pid: usize, route: &TradeRoute) {
-        let Some(destination_owner) = self.cities.get(&route.dest).map(|city| city.owner) else {
+        self.establish_trading_post(pid, route.dest);
+    }
+
+    /// A Trading Post of `pid`'s in `dest`, with the moments the first in a
+    /// civilization earns.
+    pub(super) fn establish_trading_post(&mut self, pid: usize, dest: u32) {
+        let Some(destination_owner) = self.cities.get(&dest).map(|city| city.owner) else {
             return;
         };
         if destination_owner == pid
@@ -1172,7 +1185,7 @@ impl Game {
         }
         self.players[pid]
             .counters
-            .entry(format!("trading_post_city:{}", route.dest))
+            .entry(format!("trading_post_city:{dest}"))
             .or_insert(1);
         let post_key = format!("trading_post_in:{destination_owner}");
         let added = match self.players[pid].counters.entry(post_key) {
@@ -1184,6 +1197,7 @@ impl Game {
         };
         if added {
             self.add_historic_moment(pid, "MOMENT_TRADING_POST_CONSTRUCTED_IN_OTHER_CIV");
+            self.boost_from_first_post(pid);
         }
         let every_other_major = self
             .players
@@ -1298,5 +1312,6 @@ impl Game {
 }
 
 mod leader_routes;
+mod nihithaw;
 #[cfg(test)]
 mod tests;
