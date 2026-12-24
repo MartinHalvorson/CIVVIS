@@ -1014,7 +1014,8 @@ def kin(p_: tuple, q_: tuple) -> float:
 def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tuple,
                held: dict[tuple, float] | None = None,
                apart: dict[tuple, float] | None = None,
-               alike=None) -> tuple[dict, list] | None:
+               alike=None,
+               held_se: dict[tuple, float] | None = None) -> tuple[dict, list] | None:
     """Every player whose tables lead to `anchor`'s, rated together with
     `anchor` placed at `BASELINE`: each player's `(elo, 95% margin)`, and the
     tables the fit read. `None` when no table seats `anchor`. A table is its
@@ -1149,6 +1150,32 @@ def fit_tables(tables: list[tuple[list[tuple[tuple, int]], tuple]], anchor: tupl
             apart.update({(p_, q_): gap(p_, q_) for p_ in free for q_ in free})
     else:
         spread = [solved(curve, [1.0 if i == j else 0.0 for i in range(len(free))])[j] for j in range(len(free))]
+        if held_se and free:
+            # Propagate uncertainty of held opponents (e.g. Deity's Elo margin)
+            # into free players' variance via first-order delta / quadrature:
+            # d(elo_free)/d(elo_q) = H^{-1} J_q where J_{pq} = sum_t s_p s_q LN^2.
+            uncertain = [q_ for q_, se in held_se.items() if q_ in held and q_ != anchor and se > 0]
+            if uncertain:
+                q_at = {q_: idx for idx, q_ in enumerate(uncertain)}
+                jacobian = [[0.0] * len(free) for _ in uncertain]
+                for groups, *_ in kept:
+                    weight = [count * strength(elo[p_] - BASELINE) for p_, count in groups]
+                    total = sum(weight)
+                    share = [w / total for w in weight]
+                    for i, (p_, _) in enumerate(groups):
+                        if p_ not in at:
+                            continue
+                        row_i = at[p_]
+                        for j, (q_, _) in enumerate(groups):
+                            if q_ in q_at:
+                                jacobian[q_at[q_]][row_i] += share[i] * share[j] * LN * LN
+                for q_idx, q_ in enumerate(uncertain):
+                    col = jacobian[q_idx]
+                    if any(col):
+                        sens = solved(curve, col)
+                        se_q = held_se[q_]
+                        for i in range(len(free)):
+                            spread[i] += (sens[i] * se_q) ** 2
         ratings = {p_: (elo[p_], MARGIN_Z * math.sqrt(max(spread[at[p_]], 0.0))) for p_ in free}
         ratings[anchor] = (BASELINE, 0.0)
     return ratings, kept
@@ -1159,13 +1186,14 @@ def leading(ratings: dict[tuple, tuple[float, float]], apart: dict[tuple, float]
     the games to say so: `{"id", "gaps": {id: Elo}}`, or `None` with fewer
     than two of them rated. The strategies are the ones the scoreboard ranks,
     playing with no bonus. A gap wider than its figure is real at 95% over
-    all of them together, not at 95% apiece: the leader is picked for being
-    first, and each of the others is one more chance of luck."""
+    all pairwise comparisons among them (`K*(K-1)/2`), protecting against
+    selecting the empirical leader from `K` candidates."""
     ours = sorted((p_ for p_ in ratings if p_[0] == "agent" and p_[1] in TESTABLE and not p_[2]),
                   key=lambda p_: (-ratings[p_][0], p_))
     if len(ours) < 2 or any((ours[0], p_) not in apart for p_ in ours):
         return None
-    wide = statistics.NormalDist().inv_cdf(1 - 0.05 / (2 * (len(ours) - 1)))
+    pairs = len(ours) * (len(ours) - 1) // 2
+    wide = statistics.NormalDist().inv_cdf(1 - 0.05 / (2 * pairs))
     return {"id": ours[0][1], "gaps": {p_[1]: round(wide * apart[ours[0], p_]) for p_ in ours[1:]}}
 
 
@@ -1223,6 +1251,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
     # of it, which under the table model is the ranking of the others; a
     # table it won says nothing of them.
     held = {p_: elo for p_, (elo, _) in ratings.items()}
+    held_se = {p_: margin / MARGIN_Z for p_, (_, margin) in ratings.items() if margin > 0}
     theirs = []
     for groups, winner, stage in marked:
         if not people(groups):
@@ -1230,7 +1259,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
         rated = [(p_, n) for p_, n in groups if p_ in held or p_[0] in PEOPLE]
         if winner in dict(rated) and len(rated) > 1:
             theirs.append((rated, winner, stage, groups))
-    placed = fit_tables([table[:3] for table in theirs], anchor, held) if theirs else None
+    placed = fit_tables([table[:3] for table in theirs], anchor, held, held_se=held_se) if theirs else None
     if placed is not None:
         ratings.update({p_: figure for p_, figure in placed[0].items() if p_[0] in PEOPLE})
     elif fitted is None:
@@ -1252,7 +1281,7 @@ def fit_verified(games: list[dict], cross_people: list[dict] | None = None) -> d
             rated = [(p_, n) for p_, n in groups if p_ in held or (p_[0] == "person" and p_ not in native_people)]
             if winner in dict(rated) and len(rated) > 1:
                 cross_theirs.append((rated, winner, stage, groups))
-        placed_cross = fit_tables([table[:3] for table in cross_theirs], anchor, held) if cross_theirs else None
+        placed_cross = fit_tables([table[:3] for table in cross_theirs], anchor, held, held_se=held_se) if cross_theirs else None
         if placed_cross is not None:
             for p_, figure in placed_cross[0].items():
                 if p_[0] == "person" and p_ not in native_people:
