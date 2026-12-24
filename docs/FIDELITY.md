@@ -1399,7 +1399,6 @@ ground. One with 2 Movement shows only that the step took both.
 `Game::ground_cost` holds the ground's part for all three places that price a
 step, so they cannot drift apart. The Settler's long-walk estimate
 (`Game::step_cost`) still charges the river at a city's edge.
-||||||| 994619d60
 
 ## What a unit brings against a city (2026-12-23)
 
