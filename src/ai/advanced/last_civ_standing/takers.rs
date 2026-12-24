@@ -32,6 +32,16 @@ const MARCH_STAGE: i32 = 5;
 /// Tiles from a rival city a launcher stops at, inside a device's range.
 const LAUNCHER_STAGE: i32 = 9;
 
+/// Soldiers sent to look at a city last seen under a civilization that has
+/// since died, while a rival city we do know of still stands.
+const SCOUTS_PER_LOST_CITY: usize = 2;
+
+/// Tiles from which any soldier sees a city: the sight of the shortest-sighted.
+const LOOK_FROM: i32 = 2;
+
+/// Tiles between the places two soldiers search for a rival nobody has found.
+const SEARCH_SPACING: i32 = 4;
+
 /// Tiles within which a visible enemy keeps a soldier for the fight at hand.
 const MARCH_CONTACT: i32 = 4;
 
@@ -173,8 +183,10 @@ impl AdvancedAi {
             .and_then(|plan| plan.target_city)
             .and_then(|cid| g.cities.get(&cid))
             .map(|city| city.pos);
+        let looking = self.final_war_search(g, pid, claimed, &hostiles, cities.is_empty());
+        ordered.extend(looking.iter().copied());
         for uid in g.player_unit_ids(pid) {
-            if claimed.contains(&uid) {
+            if claimed.contains(&uid) || looking.contains(&uid) {
                 continue;
             }
             let unit = &g.units[&uid];
@@ -238,11 +250,127 @@ impl AdvancedAi {
         }
         if !ordered.is_empty() {
             self.force_groups_dirty = true;
+        }
+        if ordered.len() > looking.len() {
             think!(self.journal(), Military, Decision,
-                "{} units march on the nearest rival cities", ordered.len();
+                "{} units march on the nearest rival cities", ordered.len() - looking.len();
                 "nothing at home can end this war; they stage {MARCH_STAGE} tiles out, clear of our own next strike");
         }
         ordered
+    }
+
+    /// Look for the rivals we have lost sight of. A city remembered under a
+    /// civilization that has since died was taken by somebody, and whoever
+    /// goes to look learns by whom. With no rival city known at all
+    /// (`nothing_known`) every soldier looks: at those cities first, and then
+    /// at land nobody of ours can see. Returns the units that took their
+    /// orders here.
+    ///
+    /// The last two cities of one world were remembered as a dead rival's, so
+    /// they were nobody's to attack: 80 soldiers stood at home for 476 turns
+    /// (seed 45).
+    fn final_war_search(
+        &self,
+        g: &mut Game,
+        pid: usize,
+        claimed: &BTreeSet<u32>,
+        hostiles: &[Pos],
+        nothing_known: bool,
+    ) -> BTreeSet<u32> {
+        let mut ordered = BTreeSet::new();
+        let frame = g.player_vision_frame(pid);
+        let lost: Vec<Pos> = g
+            .cities
+            .values()
+            .filter(|city| {
+                city.owner != pid && !g.players[city.owner].alive && !g.sees(&frame, city.pos)
+            })
+            .map(|city| city.pos)
+            .collect();
+        let rival_lives = (0..g.players.len()).any(|owner| final_war_enemy(g, pid, owner));
+        if !rival_lives || lost.is_empty() && !nothing_known {
+            return ordered;
+        }
+        let soldiers: Vec<(u32, Pos)> = g
+            .player_unit_ids(pid)
+            .into_iter()
+            .filter(|uid| !claimed.contains(uid))
+            .filter_map(|uid| {
+                let unit = &g.units[&uid];
+                let spec = &g.rules.units[unit.kind];
+                (spec.class == "military"
+                    && spec.domain.as_deref().unwrap_or("land") == "land"
+                    && unit.moves_left > 0.0
+                    && unit.hp >= 60
+                    && !hostiles
+                        .iter()
+                        .any(|pos| g.wdist(*pos, unit.pos) <= MARCH_CONTACT))
+                .then_some((uid, unit.pos))
+            })
+            .collect();
+        let mut pairs: Vec<(i32, u32, Pos)> = lost
+            .iter()
+            .flat_map(|city| soldiers.iter().map(|(uid, at)| (*uid, *at, *city)))
+            .map(|(uid, at, city)| (g.wdist(at, city), uid, city))
+            .collect();
+        pairs.sort_unstable();
+        let mut sent: BTreeMap<Pos, usize> = BTreeMap::new();
+        for (_, uid, city) in pairs {
+            if ordered.contains(&uid)
+                || sent.get(&city).copied().unwrap_or(0) >= SCOUTS_PER_LOST_CITY && !nothing_known
+            {
+                continue;
+            }
+            if self.final_war_go_and_look(g, pid, uid, city) {
+                ordered.insert(uid);
+                *sent.entry(city).or_default() += 1;
+            }
+        }
+        if nothing_known && lost.is_empty() {
+            let unseen: Vec<Pos> = g
+                .map
+                .tiles
+                .iter()
+                .filter(|(pos, tile)| !g.rules.is_water(tile) && !g.sees(&frame, **pos))
+                .map(|(pos, _)| *pos)
+                .collect();
+            let mut searched: Vec<Pos> = Vec::new();
+            for (uid, at) in soldiers {
+                let place = unseen
+                    .iter()
+                    .copied()
+                    .filter(|pos| searched.iter().all(|s| g.wdist(*s, *pos) >= SEARCH_SPACING))
+                    .min_by_key(|pos| (g.wdist(at, *pos), *pos));
+                if let Some(place) = place {
+                    if self.final_war_go_and_look(g, pid, uid, place) {
+                        searched.push(place);
+                        ordered.insert(uid);
+                    }
+                }
+            }
+        }
+        if !ordered.is_empty() {
+            think!(self.journal(), Military, Decision,
+                "{} units search for the last rivals", ordered.len();
+                "{} cities were last seen under a civilization that is gone; somebody holds them", lost.len());
+        }
+        ordered
+    }
+
+    /// One soldier's turn toward a place it has to see.
+    fn final_war_go_and_look(&self, g: &mut Game, pid: usize, uid: u32, place: Pos) -> bool {
+        let mut moved = false;
+        for _ in 0..12 {
+            let Some(unit) = g.units.get(&uid) else { break };
+            if unit.moves_left <= 0.0
+                || g.wdist(unit.pos, place) <= LOOK_FROM
+                || !self.final_war_step(g, pid, uid, place, LOOK_FROM)
+            {
+                break;
+            }
+            moved = true;
+        }
+        moved
     }
 
     /// One step of a march, along the whole route: the ordinary step looks at

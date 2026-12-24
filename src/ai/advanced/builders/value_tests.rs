@@ -81,3 +81,37 @@ fn a_plot_no_citizen_can_work_is_worth_only_what_pays_unworked() {
     );
     assert!(plantation >= 14.0, "{plantation}");
 }
+
+/// A Terrace Farm prints 1 Food, less than a Mine's Production is worth. The
+/// Builder has to see the Mountains to choose it.
+#[test]
+fn mountains_make_the_incas_terrace_farm_the_best_job() {
+    let mut g = Game::new_full(1, 40, 24, 86_951, 200, 0, false);
+    for unit in g.player_unit_ids(0) {
+        g.remove_unit(unit);
+    }
+    let plots: Vec<Pos> = g.map.tiles.keys().copied().collect();
+    for pos in plots {
+        let mut tile = crate::world::Tile::new(pos);
+        tile.terrain = crate::name!("grassland");
+        *g.map.tiles.get_mut(&pos).unwrap() = tile;
+    }
+    g.players[0].civ = "Inca".to_string();
+    g.players[0].techs.insert(crate::name!("mining"));
+    let home = (8, 12);
+    g.found_city_for(0, home, None);
+    let site = g.nbrs(home)[0];
+    g.map.tiles.get_mut(&site).unwrap().hills = true;
+    let ai = AdvancedAi::new();
+    let best = |g: &Game| {
+        ai.worthwhile_improvements(g, 0, site, GrandStrategy::Science)
+            .first()
+            .copied()
+    };
+    assert_eq!(best(&g), Some(crate::name!("mine")));
+    let slopes: Vec<Pos> = g.nbrs(site).into_iter().filter(|&p| p != home).collect();
+    for pos in &slopes[..2] {
+        g.map.tiles.get_mut(pos).unwrap().terrain = crate::name!("mountain");
+    }
+    assert_eq!(best(&g), Some(crate::name!("terrace_farm")));
+}
