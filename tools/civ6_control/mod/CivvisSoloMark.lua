@@ -41,6 +41,11 @@ local function closeSessions(open)
 end
 -- Sessions the game has closed so far.
 local closings = 0;
+-- The open seat's mark, put on for a moment (`true`) or back to what it is in this part
+-- of its turn: on while its agent plays, off once the turn is played (`unmarked`).
+local function mark(open, human)
+	X.CivvisSoloMark(open.seat, human or open.unmarked ~= true);
+end
 -- An offer or an answer can also be left waiting with no session to close (the person
 -- put an offer's screen away, or Civ VI's own code asked something), and it holds the
 -- open seat's turn for good: closing or withdrawing it only files it again. Turned
@@ -48,9 +53,12 @@ local closings = 0;
 -- once (solo-20261224T075119Z t16-t24, 20261224T083122Z t12). One a call; true while
 -- there is one.
 local stuck = nil;
+--
+-- With the person it shows on their screen as a refusal, so theirs waits until the turn
+-- has been refused a good while longer.
 local function release(open)
 	for _, other in ipairs(PlayerManager.GetAliveMajorIDs()) do
-		if other ~= open.seat and (DealManager.HasPendingDeal(open.seat, other) == true
+		if other ~= open.seat and (other ~= Game.GetLocalPlayer() or (open.presses or 0) >= 8) and (DealManager.HasPendingDeal(open.seat, other) == true
 				or DealManager.HasPendingDeal(other, open.seat) == true) then
 			stuck = { seat = open.seat, other = other, wait = 0 };
 			DiplomacyManager.RequestSession(other, open.seat, "MAKE_DEAL");
@@ -163,7 +171,7 @@ local function trade(open, dt)
 		local ask = nextAsk(open, false);
 		if ask == nil then return false; end
 		deal = { seat = open.seat, turn = open.turn, to = ask.to, items = ask.items, wait = 0, step = 0 };
-		X.CivvisSoloMark(open.seat, true);
+		mark(open, true);
 		return true;
 	end
 	deal.wait = deal.wait + dt;
@@ -180,7 +188,7 @@ local function trade(open, dt)
 	elseif deal.step == 3 and (closings ~= deal.closings or deal.wait >= LATE) then
 		deal.step, deal.wait = 4, 0;
 	elseif deal.step == 4 and deal.wait >= 0.1 then
-		X.CivvisSoloMark(open.seat, false);
+		mark(open, false);
 		pcall(function()
 			Automation.Log("CIVVIS_SOLO deal seat=" .. deal.seat .. " to=" .. deal.to .. " turn=" .. deal.turn
 				.. " sent=" .. tostring(deal.sent) .. " made=" .. tostring(made)
@@ -198,6 +206,33 @@ end
 -- is never held back.
 local offered, offers = nil, {};
 local asked = nil;
+-- Civ VI brings it to the person only when its core next has something to do, and with
+-- the turn played it has nothing: the offer stayed "pending", no screen came up, and
+-- everybody waited for an answer (single-20261224T091909Z t30, for good). An End Turn is
+-- enough to do it, and an open session keeps it from ending the turn. Never heard, it is
+-- closed again after `LATE` seconds, for nobody can answer what they cannot see.
+local telling = nil;
+pcall(function()
+	Events.DiplomacyStatement.Add(function(from, to)
+		-- Not `GetLocalPlayer`: while End Turn is pressed that is the seat itself.
+		if telling ~= nil and from == telling.seat and to == telling.to then telling = nil; end
+	end);
+end);
+local function deliver(open, dt)
+	if telling == nil then return; end
+	local session = DiplomacyManager.FindOpenSessionID(telling.seat, telling.to);
+	if session == nil or open.seat ~= telling.seat then telling = nil; return; end
+	telling.wait, telling.since = telling.wait + dt, telling.since + dt;
+	if telling.wait >= LATE then
+		telling = nil;
+		DiplomacyManager.CloseSession(session);
+	elseif asked == nil and telling.since >= 0.5 then
+		telling.since = 0;
+		local presses = open.presses;
+		X.CivvisSoloPress();
+		open.presses = presses;
+	end
+end
 local function speak(open)
 	while true do
 		local ask = nextAsk(open, true);
@@ -208,6 +243,7 @@ local function speak(open)
 				or (last ~= nil and open.turn - last < (tonumber(cfg.SoloOfferTurns) or 6)))) then
 			if offer then offered = open.turn; offers[open.seat] = open.turn; end
 			asked = { seat = open.seat, kind = ask.kind, items = ask.items, wait = 0 };
+			telling = { seat = open.seat, to = ask.to, wait = 0, since = 0 };
 			DiplomacyManager.RequestSession(open.seat, ask.to, ask.kind);
 			return true;
 		end
@@ -274,7 +310,6 @@ local function hold(open, dt)
 	local talks = open.marked == nil and asked == nil
 		and DiplomacyManager.FindOpenSessionID(open.seat, Game.GetLocalPlayer()) ~= nil;
 	if talks then
-		if open.held == nil then X.CivvisSoloMark(open.seat, true); end
 		open.held, open.closings, open.gone = 0, open.closings or closings, nil;
 	elseif open.held ~= nil then
 		open.held = open.held + dt;
@@ -282,7 +317,6 @@ local function hold(open, dt)
 		if open.gone ~= nil and open.held - open.gone >= 0.2 then
 			open.closings = nil;
 			open.held = nil;
-			X.CivvisSoloMark(open.seat, false);
 		end
 	end
 	return open.held ~= nil;
@@ -303,14 +337,7 @@ ContextPtr:SetUpdate(function(dt)
 		deal = nil;
 	end
 	if type(open) ~= "table" then since, seat = nil, nil; return; end
-	-- The mark has done its work once the turn is open, and it comes off for the
-	-- rest of the turn. A deal between two computer players is settled at once; one
-	-- with a seat marked as a person's waits for an answer from an interface nobody
-	-- sits at, and stops the game (solo-20261224T054306Z t17, 20261224T055026Z t23).
-	if open.unmarked ~= true then
-		open.unmarked = true;
-		X.CivvisSoloMark(open.seat, false);
-	end
+	deliver(open, dt);
 	-- Whatever goes wrong in a talk, the turn is still ended.
 	busy = hold(open, dt) or busy;
 	if not busy then
@@ -319,6 +346,17 @@ ContextPtr:SetUpdate(function(dt)
 		busy = ok and trading;
 	end
 	if open.close ~= nil and asked == nil and not waitForPerson(dt) and not busy then
+		-- The mark stays on until here, the seat's turn played. Off, Firaxis' AI looks at
+		-- the seat again within the same turn and decides whatever it finds undecided: it
+		-- chose the policy cards of all five rivals, and for three put Autocracy in the
+		-- place of the Classical Republic just ordered (single-20261224T091909Z t16-t26,
+		-- AI_GovtPolicies.csv). It comes off before End Turn, for a deal Civ VI has with a
+		-- marked seat waits for an answer from an interface nobody sits at
+		-- (solo-20261224T054306Z t17).
+		if open.unmarked ~= true then
+			open.unmarked = true;
+			mark(open, false);
+		end
 		if not pcall(finish, open, dt) then X.CivvisSoloPress(); end
 	end
 	peeked, pulsed = peeked + dt, pulsed + dt;

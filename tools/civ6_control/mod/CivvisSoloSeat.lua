@@ -12,6 +12,10 @@
 -- Bare globals on purpose: a UI context's globals are its own, and the agent's
 -- main chunk has no register to spare (register_budget_test.lua).
 if CivvisControlConfig ~= nil and CivvisControlConfig.SoloSeat == true then
+	-- The agent refuses and closes a session that held its turn for ten seconds. Here that
+	-- is a person reading an offer (single-20261224T091016Z t30 took one off their screen),
+	-- and what else is left open CivvisSoloMark.lua sees to.
+	CivvisControlConfig.OrphanSessionSeconds = math.huge;
 	CivvisSolo = { seat = tonumber(CivvisControlConfig.HotseatSeat), shipped = {
 		Game = Game, Events = Events, UI = UI, GameConfiguration = GameConfiguration,
 		DiplomacyManager = DiplomacyManager, DealManager = DealManager } };

@@ -21442,6 +21442,11 @@ local function applyOrder(player, pid, row, turn, cappedApproach)
 				turn = turn, desired = desired, why = "government_change_pending",
 				government = pending.name, requested_turn = pending.turn,
 			});
+			if kind == "policy_deck" then
+				CivvisPolicy.waiting = { turn = turn, index = pending.index,
+					current = function() return try(function() return player:GetCulture():GetCurrentGovernment(); end, -1); end,
+					again = function() return applyOrder(player, pid, row, turn); end };
+			end
 			return false, "policy_government_pending";
 		end
 	end
@@ -34986,6 +34991,31 @@ CivvisQueue.settleReturned = function(turn)
 	return true;
 end;
 
+-- The deck ordered together with a government goes in as soon as that government
+-- reads back, before the turn ends, as GovernmentScreen.lua:1589-1592 lets a person
+-- do. Left to the next turn, every change of government cost a turn with empty slots
+-- (solo-20261224T082256Z t33, t65). True while End Turn has to wait for it: a second
+-- for the government, and a moment for the cards.
+CivvisPolicy.settleDeck = function(turn, now)
+	local deck = CivvisPolicy.waiting;
+	if deck == nil then return false; end
+	if deck.turn == turn and type(now) == "number" then
+		deck.since = deck.since or now;
+		local waited = now - deck.since;
+		if deck.sent == nil and waited >= 0 and waited < 1 then
+			if deck.current() ~= deck.index then return true; end
+			local called, ok, reason = pcall(deck.again);
+			emit("policy_deck_followed", { turn = turn, waited = waited, ok = called and ok == true,
+				reason = tostring(reason) });
+			if called and ok == true then deck.sent = now; return true; end
+		elseif deck.sent ~= nil and now >= deck.sent and now - deck.sent < 0.3 then
+			return true;
+		end
+	end
+	CivvisPolicy.waiting = nil;
+	return false;
+end;
+
 -- Submission is not acceptance: the host may still be settling a movement.
 CivvisQueue.requestEndTurn = function(turn, parameters)
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending() then return false; end
@@ -35028,6 +35058,10 @@ CivvisQueue.requestEndTurn = function(turn, parameters)
 			CivvisQueue.endTurnRetryTurn = turn;
 			return false;
 		end
+	end
+	if CivvisPolicy.settleDeck(turn, now) then
+		CivvisQueue.endTurnRetryTurn = turn;
+		return false;
 	end
 	if CivvisCitizenGrowth ~= nil and CivvisCitizenGrowth.pending(true) then return false; end
 	if CivvisProductionFocus ~= nil and CivvisProductionFocus.settleEndTurn(turn, now) then return false; end

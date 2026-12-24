@@ -256,12 +256,17 @@ assert(not ok and reason == "policy_government_pending", "single-card path must 
 local deferred = lastEvent("policy_deck_deferred")
 assert(deferred:find('"why":"government_change_pending"', 1, true), "record an attributable deferral")
 
+-- End Turn waits for the government, sends that deck once, and lets it land.
+assert(CivvisPolicy.settleDeck(102, 10) and CivvisPolicy.settleDeck(102, 10.9))
+assert(#host.calls == before, "nothing is sent before the government reads back")
 -- Simulate the core applying the government and moving typed slot indices.
 host.government = 2
 host.slotTypes = { 4, 2, 3, 1, 5, 6, 7, 8 }
 host.slots[1], host.slots[4] = host.slots[4], host.slots[1]
-ok, reason = applyOrder(player, 0, changed, 102)
-assert(ok and #host.calls == before + 1, "readback must release the same-turn deck")
+assert(CivvisPolicy.settleDeck(102, 10.95) and #host.calls == before + 1, "readback must release the same-turn deck")
+assert(CivvisPolicy.settleDeck(102, 11.1) and #host.calls == before + 1, "sent once, and given time")
+assert(not CivvisPolicy.settleDeck(102, 11.3) and CivvisPolicy.waiting == nil, "then the turn ends")
+assert(not CivvisPolicy.settleDeck(102, 11.4) and #host.calls == before + 1)
 for slot, hash in pairs(host.calls[#host.calls].add) do
 	local slotType = slotRows[host.slotTypes[slot + 1]].GovernmentSlotType
 	for _, card in pairs(policyRows) do
@@ -277,6 +282,11 @@ ok = applyOrder(player, 0, { kind = "government", verb = "GOVERNMENT_COMMUNISM" 
 assert(ok)
 ok, reason = applyOrder(player, 0, order, 104)
 assert(not ok and reason == "policy_government_pending")
+-- (nor does the turn wait for it more than a second, or a later turn at all)
+local waiting = CivvisPolicy.waiting
+assert(CivvisPolicy.settleDeck(104, 20) and not CivvisPolicy.settleDeck(104, 21.1) and CivvisPolicy.waiting == nil)
+CivvisPolicy.waiting = waiting; waiting.since = nil
+assert(not CivvisPolicy.settleDeck(105, 22) and CivvisPolicy.waiting == nil)
 ok, reason = applyOrder(player, 0, order, 105)
 assert(reason ~= "policy_government_pending", "unconfirmed old request must not poison a fresh turn")
 
