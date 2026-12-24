@@ -251,7 +251,7 @@ class TheLedger(unittest.TestCase):
         # What it holds is what a page then reads.
         self.assertEqual(civs_page.rival_rows(data)["held"], [[20, 4, 1, 2, 3, 0, "GORGO"]])
         self.assertEqual(civs_page.rival_seats(data), {"held": {"1": "GORGO"}, "nameless": {"1": "AMBIORIX"}, "new": {"1": "KUPE", "3": "PERICLES"}})
-        self.assertEqual(json.loads(civs_page.written_marks(data)), data)
+        self.assertEqual(json.loads(civs_page.written(data)), data)
 
     def test_the_publish_keeps_what_the_ladder_writes(self):
         ladder = civs_page.research_page.ladder()
