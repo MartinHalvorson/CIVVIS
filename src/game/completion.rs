@@ -15,6 +15,8 @@ use super::*;
 use crate::shared_sort::SharedSort;
 
 #[cfg(test)]
+mod excluded_work_tests;
+#[cfg(test)]
 mod unit_class_tests;
 
 /// Whom the training buildings teach: the unit classes that carry
@@ -263,6 +265,46 @@ impl Game {
         }
     }
 
+    /// Take out of `cid`'s queue every building that `built`, which now stands
+    /// there, rules out: a Barracks once a Stable is bought. What was spent on
+    /// it is lost, and the next item goes on from its own banked Production.
+    fn drop_work_excluded_by(&mut self, cid: u32, built: Name) {
+        let excluded: Vec<Item> = self.cities[&cid]
+            .queue
+            .iter()
+            .filter(|item| match item {
+                Item::Building { building } => {
+                    self.rules.buildings.get(building).is_some_and(|spec| {
+                        spec.excludes
+                            .iter()
+                            .any(|other| self.building_is_family(built, *other))
+                    })
+                }
+                _ => false,
+            })
+            .cloned()
+            .collect();
+        if excluded.is_empty() {
+            return;
+        }
+        let city = self.cities.get_mut(&cid).unwrap();
+        let active = city
+            .queue
+            .first()
+            .is_some_and(|item| excluded.contains(item));
+        city.queue.retain(|item| !excluded.contains(item));
+        for item in &excluded {
+            city.production_progress
+                .remove(&Self::item_progress_key(item));
+        }
+        if active {
+            city.production = match city.queue.first().cloned() {
+                Some(next) => Self::take_saved_item_progress(city, &next),
+                None => 0.0,
+            };
+        }
+    }
+
     /// Complete an item and report any already-processed cities whose
     /// infrastructure upkeep changed as an empire-wide side effect. Ordinary
     /// items are local; only a wonder needs the defensive before/after census.
@@ -474,6 +516,7 @@ impl Game {
                 {
                     city.reactor_age = 0;
                 }
+                self.drop_work_excluded_by(cid, *building);
                 self.note_dedicated_building(pid, building, &spec);
                 self.note_building_completed_moments(pid, building);
                 // GOV_ADD_SPY_UNIT is a one-time grant in the completing
