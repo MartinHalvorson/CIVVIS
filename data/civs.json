@@ -337,7 +337,7 @@
   "Gaul": {
     "leader": "Ambiorix",
     "ability": "hallstatt_culture",
-    "note": "Hallstatt Culture gives Mines +1 Culture.",
+    "note": "Hallstatt Culture gives Mines +1 Culture and a Culture Bomb of unowned land; Ambiorix earns 20% of a trained fighter's cost as Culture.",
     "agenda": "king_of_the_eburones",
     "traits": [
       "aggressive_military"

@@ -8114,6 +8114,11 @@ pub enum CompetitionScoreSource {
     /// a polluter's ~50, took the gold in all eight Climate Accords those games
     /// finished, which the project rows alone never paid anyone natively.
     Co2BelowThePolluter,
+    /// `FromAtWar`, "Being at War with the Target will reduce your score":
+    /// `cost` each turn the member is at war with the target. Live members at
+    /// war lost exactly the shipped 30 (Send Aid) or 200 (Send Military Aid) a
+    /// turn, from the turn the war began; see `docs/FIDELITY.md`.
+    WarWithTargetPerTurn { cost: f64 },
 }
 
 /// The event that seats a native scored competition.
@@ -10593,6 +10598,12 @@ pub struct GameOptions {
     /// [`Game::contests_the_leader`]. `false`, the default and every live game,
     /// changes nothing.
     pub ai_contests_diplomacy: bool,
+    /// ⭐ The chances, in percent, those seats take to attack a religious unit of
+    /// the seat under test: against one with 70 or more hit points, then against
+    /// a hurt one (`gene_screen --rival-apostle-attacks`,
+    /// [`Game::rival_apostle_passes`]). `None`, the default and every live game,
+    /// is every chance.
+    pub ai_theological_attack_pct: Option<(u8, u8)>,
     /// Optional pre-game team assignment for each major seat. An empty vector
     /// means free-for-all; otherwise it must contain exactly `players`
     /// entries. Equal non-`None` values place those seats on one team.
@@ -10746,6 +10757,7 @@ impl GameOptions {
             ai_leaves_the_statue: false,
             ai_statue_opens: None,
             ai_contests_diplomacy: false,
+            ai_theological_attack_pct: None,
             teams: Vec::new(),
             disaster_intensity: DEFAULT_DISASTER_INTENSITY,
             game_modes: BTreeSet::new(),
@@ -11789,7 +11801,8 @@ pub struct HostMirror {
     /// slotted it the turn after our first concerts in its land, every band
     /// was then refused at its border for the rest of the game, and five
     /// bands played twice. Written fresh every turn by
-    /// `mirror::band_closed_hosts`, empty on any other board; read through
+    /// `mirror::band_closed_hosts`, and on a simulated seat's planning view by
+    /// `player_view/concert_halls.rs`; empty on any other board. Read through
     /// [`Game::bars_foreign_rock_bands`].
     pub rock_band_barred_hosts: BTreeSet<(usize, usize)>,
     /// Active scored competitions supplied by a live Civilization VI host.
@@ -12041,6 +12054,9 @@ pub struct Game {
     /// `GameOptions::ai_contests_diplomacy`. `false` in older saves.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub ai_contests_diplomacy: bool,
+    /// `GameOptions::ai_theological_attack_pct`. `None` in older saves.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ai_theological_attack_pct: Option<(u8, u8)>,
     /// The published game whose rules this world is played by. Kept on the
     /// save alongside the rest of the setup so a restart offers what was
     /// actually played, rather than today's default.
@@ -12441,6 +12457,8 @@ struct GameSer {
     ai_statue_opens: Option<u32>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     ai_contests_diplomacy: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ai_theological_attack_pct: Option<(u8, u8)>,
     #[serde(default)]
     events: Vec<Event>,
     #[serde(default)]
@@ -12750,6 +12768,7 @@ impl From<GameSer> for Game {
             ai_leaves_the_statue: s.ai_leaves_the_statue,
             ai_statue_opens: s.ai_statue_opens,
             ai_contests_diplomacy: s.ai_contests_diplomacy,
+            ai_theological_attack_pct: s.ai_theological_attack_pct,
             mods: s.mods,
             base_ruleset: s.base_ruleset,
             start_era: s.start_era,
@@ -13062,6 +13081,7 @@ impl From<Game> for GameSer {
             ai_leaves_the_statue: g.ai_leaves_the_statue,
             ai_statue_opens: g.ai_statue_opens,
             ai_contests_diplomacy: g.ai_contests_diplomacy,
+            ai_theological_attack_pct: g.ai_theological_attack_pct,
             mods: g.mods,
             events: g.chronicle.events.into(),
             base_ruleset: g.base_ruleset,
@@ -13442,6 +13462,7 @@ impl Game {
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
+            ai_theological_attack_pct,
             teams,
             disaster_intensity,
             game_modes,
@@ -13617,6 +13638,7 @@ impl Game {
             ai_leaves_the_statue,
             ai_statue_opens,
             ai_contests_diplomacy,
+            ai_theological_attack_pct,
             base_ruleset,
             start_era,
             future_era,
@@ -14418,6 +14440,41 @@ impl Game {
                     && other.dvp >= points
                     && other.dvp > self.players[pid].dvp
             })
+    }
+
+    /// Whether a calibrated rival's religious unit lets a chance to attack a
+    /// religious unit of the seat under test on `target` go by this turn
+    /// ([`GameOptions::ai_theological_attack_pct`]). One draw per unit and
+    /// turn, from the seed, so a replay repeats it and a lower share attacks on
+    /// a subset of the same turns.
+    pub(crate) fn rival_apostle_passes(&self, uid: u32, target: Pos) -> bool {
+        const HURT_BELOW: i32 = 70;
+        let Some((healthy, hurt)) = self.ai_theological_attack_pct else {
+            return false;
+        };
+        if !self
+            .units
+            .get(&uid)
+            .is_some_and(|unit| self.calibrated_rival_seat(unit.owner))
+        {
+            return false;
+        }
+        let Some(hp) = self
+            .units_at(target)
+            .into_iter()
+            .map(|other| &self.units[&other])
+            .filter(|other| self.is_handicap_exempt(other.owner))
+            .map(|other| other.hp)
+            .min()
+        else {
+            return false;
+        };
+        let share = if hp < HURT_BELOW { hurt } else { healthy };
+        let mut draw = self.seed ^ (u64::from(self.turn) << 32) ^ (u64::from(uid) << 8);
+        draw = (draw ^ (draw >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        draw = (draw ^ (draw >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        draw ^= draw >> 31;
+        draw % 100 >= u64::from(share)
     }
 
     /// A handicapped AI major: the seats the calibration knobs reach.
@@ -17171,7 +17228,7 @@ impl Game {
                     ) {
                         bonus += 1.0;
                     }
-                    if self.congress_effect_active("global_energy_treaty", "B", building) {
+                    if self.congress_effect_active("global_energy_treaty", "A", building) {
                         return 0.0;
                     }
                 }
@@ -17183,8 +17240,9 @@ impl Game {
                         / 100.0;
                 }
             }
-            Some(Item::District { district, .. }) => {
+            Some(Item::District { district, pos }) => {
                 let family = self.district_family(*district);
+                bonus += self.ik_kil_production(*pos);
                 if !player.governor_roster.is_empty() {
                     bonus +=
                         self.governor_effect(pid, cid, crate::name!("district_production_pct"))
@@ -17230,6 +17288,7 @@ impl Game {
                 }
             }
             Some(Item::Wonder { wonder, pos }) => {
+                bonus += self.ik_kil_production(*pos);
                 bonus += self.policy_effect(pid, crate::name!("wonder_production_pct")) / 100.0;
                 bonus += self.gov_effects(pid).wonder_production_pct / 100.0;
                 // ADJUST_WONDER_ERA_PRODUCTION carries a StartEra/EndEra window,
@@ -17640,7 +17699,7 @@ impl Game {
                         .is_some_and(|owner| self.owns_civ_unique(pid, owner))
             })
             || self.congress_effect_active("urban_development_treaty", "B", "city_center")
-            || self.congress_effect_active("global_energy_treaty", "B", "granary");
+            || self.congress_effect_active("global_energy_treaty", "A", "granary");
         if unavailable {
             return None;
         }

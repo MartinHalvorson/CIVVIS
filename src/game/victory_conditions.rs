@@ -3137,14 +3137,14 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     };
     let normal_plant_cost = g.item_cost_for_city(0, city, &plant);
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
     assert_eq!(
         g.item_cost_for_city(0, city, &plant),
         normal_plant_cost * 0.5
     );
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("global_energy_treaty", "B", "coal_power_plant"));
+        .push(effect("global_energy_treaty", "A", "coal_power_plant"));
     assert!(g.item_cost_for_city(0, city, &plant).is_infinite());
 
     g.active_congress_effects.clear();
@@ -3193,13 +3193,13 @@ fn late_congress_rules_change_wmd_policy_projects_energy_borders_and_chops() {
     }
     let builder = g.spawn_test_unit("builder", 0, chop_tile);
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "B", "forest"));
+        .push(effect("deforestation_treaty", "A", "forest"));
     assert!(!g
         .builder_operations(0, chop_tile)
         .contains(&"chop_woods".to_string()));
     g.active_congress_effects.clear();
     g.active_congress_effects
-        .push(effect("deforestation_treaty", "A", "forest"));
+        .push(effect("deforestation_treaty", "B", "forest"));
     let gold_before = g.players[0].gold;
     let clearing_reward: f64 = g
         .builder_operation_payout(0, chop_tile, "chop_woods")

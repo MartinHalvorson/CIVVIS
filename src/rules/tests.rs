@@ -467,11 +467,14 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // them; the rules are in `game/leader_appeal.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
+    // fighters; the rules are in `game/leader_great_works.rs` and
+    // `game/completion.rs`.
     // 2026-12-23: India's note says what its Missionaries, Trade Routes, peace
     // and war now do; the rules are in `game/leader_india.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:b418dd05b26fd644"
+        "fnv1a64:9a04636df853f453"
     );
 }
 
