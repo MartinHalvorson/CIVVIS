@@ -14,8 +14,17 @@
 //!   bonuses out (Merchant Republic's +15% on districts lands and is not in
 //!   them), so they find a gap and only landed work settles one.
 //!
+//! The same menu also says WHAT a city may build, as `purchasable` does what it
+//! may buy and `research_tree` what we may research. Whatever they offer and our
+//! board refuses is something the decider can never order. The first pass over 26
+//! games (2026-12-23) found a rival's unfinished wonder read as built, an older
+//! unit gone before the newer could be paid for, and six leaders with no Galley,
+//! Musketman, Line Infantry or Cuirassier.
+//!
 //! `--audit-builds` prints one JSON line a turn of landed work, one a menu row
-//! whose turns differ, and then a summary. Rows of one or two turns say almost
+//! whose turns differ, one the first time a city's board refuses an item on offer,
+//! and then a summary, `refused` in it: an item's city turns on offer, those our
+//! board refused, and in how many cities. Rows of one or two turns say almost
 //! nothing about the multiplier and are left out, as are formations, whose
 //! discount is in the price.
 
@@ -72,6 +81,93 @@ fn on_its_plot(
         }
     }
     item
+}
+
+/// What our board lets a city build, by the host's own types. A pillaged district
+/// or building is on the host's menu under its own name, which only the board knows.
+fn our_menu(game: &civvis::game::Game, cid: u32) -> std::collections::BTreeSet<String> {
+    game.producible_items(0, cid)
+        .iter()
+        .filter_map(|item| civ6_live_build_name(item, game))
+        .collect()
+}
+
+/// The items a city's exported menu names. A row for a formation repeats its unit.
+fn menu_kinds(menu: &[serde_json::Value]) -> impl Iterator<Item = &str> {
+    menu.iter()
+        .filter(|row| row.get("f").is_none_or(|tier| tier.is_null()))
+        .filter_map(|row| row.get("t")?.as_str())
+}
+
+/// What our board lets each city buy now: the item by the host's type, and the
+/// currency, as `UNIT_SETTLER for gold`.
+fn our_shop(game: &civvis::game::Game) -> std::collections::BTreeSet<(u32, String)> {
+    use civvis::game::{Action, ActionFamilies};
+    // Buildings for Faith are listed with the empire's own actions.
+    game.legal_actions_within(0, ActionFamilies::PURCHASES | ActionFamilies::EMPIRE)
+        .iter()
+        .filter_map(|action| match action {
+            Action::Buy {
+                city,
+                unit,
+                formation: 0,
+                currency,
+            } => Some((*city, format!("{} for {currency}", civ6_unit_type(unit)))),
+            Action::BuyBuilding {
+                city,
+                building,
+                currency,
+            } => Some((
+                *city,
+                format!("{} for {currency}", civ6_building_type(building)),
+            )),
+            _ => None,
+        })
+        .collect()
+}
+
+/// What the host offered and our board refused, by item.
+#[derive(Default)]
+struct Refusals {
+    /// City turns on offer, and those refused by city.
+    items: BTreeMap<String, (usize, BTreeMap<i64, usize>)>,
+}
+
+impl Refusals {
+    /// Count `kind` on offer in a city; the first refusal there is printed.
+    fn note(
+        &mut self,
+        kind: &str,
+        (turn, city, name): (u32, i64, Option<&serde_json::Value>),
+        refused: bool,
+    ) {
+        let (offered, by_city) = self.items.entry(kind.to_string()).or_default();
+        *offered += 1;
+        if !refused {
+            return;
+        }
+        let turns = by_city.entry(city).or_default();
+        *turns += 1;
+        if *turns == 1 {
+            println!(
+                "{}",
+                serde_json::json!({"turn": turn, "city": name, "refused": kind})
+            );
+        }
+    }
+
+    /// Of each item refused at all: the city turns on offer, those refused, and
+    /// the cities they were refused in.
+    fn summary(&self) -> BTreeMap<&str, [usize; 3]> {
+        self.items
+            .iter()
+            .filter(|(_, (_, by_city))| !by_city.is_empty())
+            .map(|(kind, (offered, by_city))| {
+                let refused = by_city.values().sum();
+                (kind.as_str(), [*offered, refused, by_city.len()])
+            })
+            .collect()
+    }
 }
 
 /// The turns left on `work` at `rate` Production a turn.
@@ -138,6 +234,7 @@ pub(super) fn audit_builds(
     let mut before: (u32, BTreeMap<i64, Underway>) = Default::default();
     let mut rows: BTreeMap<String, [usize; 2]> = BTreeMap::new();
     let mut unnamed: BTreeMap<String, usize> = BTreeMap::new();
+    let mut refusals = Refusals::default();
     let mut frames = states(&raw).peekable();
     let mut last_turn = None;
     while let Some((turn, state, end)) = frames.next() {
@@ -182,6 +279,19 @@ pub(super) fn audit_builds(
         if items.is_empty() {
             items = items_by_host_type(&game.rules);
         }
+        let our_shop = our_shop(game);
+        let ours: Vec<String> = game
+            .available_techs(0)
+            .iter()
+            .map(|tech| civ6_tech_name(tech))
+            .collect();
+        for row in state["research_tree"].as_array().into_iter().flatten() {
+            if row.get("can_research").and_then(|can| can.as_bool()) == Some(true) {
+                if let Some(tech) = row.get("t").and_then(|tech| tech.as_str()) {
+                    refusals.note(tech, (turn, 0, None), !ours.iter().any(|our| our == tech));
+                }
+            }
+        }
         for city in cities {
             let id = city.get("id").and_then(|id| id.as_i64());
             let Some(cid) = id.and_then(|id| board.cid_of.get(&id)) else {
@@ -210,6 +320,24 @@ pub(super) fn audit_builds(
             let (Some(production), Some(menu)) = (production, menu) else {
                 continue;
             };
+            let ours = our_menu(game, *cid);
+            let place = (turn, id.unwrap_or_default(), city.get("name"));
+            for kind in menu_kinds(menu).filter(|kind| items.contains_key(*kind)) {
+                refusals.note(kind, place, !ours.contains(kind));
+            }
+            let shop = city.get("purchasable").and_then(|shop| shop.as_array());
+            for row in shop.into_iter().flatten() {
+                let Some(kind) = row.get("t").and_then(|kind| kind.as_str()) else {
+                    continue;
+                };
+                for (key, currency) in [("g", "gold"), ("f", "faith")] {
+                    let priced = row.get(key).is_some_and(|price| price.is_number());
+                    if priced && items.contains_key(kind) {
+                        let sale = format!("{kind} for {currency}");
+                        refusals.note(&sale, place, !our_shop.contains(&(*cid, sale.clone())));
+                    }
+                }
+            }
             for row in menu {
                 let number = |key: &str| row.get(key).and_then(|value| value.as_f64());
                 let (Some(kind), Some(cost), Some(host)) = (
@@ -259,6 +387,7 @@ pub(super) fn audit_builds(
             "same": rows.values().map(|count| count[1]).sum::<usize>(),
             "items": rows,
             "unnamed": unnamed,
+            "refused": refusals.summary(),
         })
     );
 }
@@ -272,6 +401,30 @@ mod tests {
         assert_eq!(turns(60.0, 20.0), 3.0);
         assert_eq!(turns(60.5, 20.0), 4.0);
         assert_eq!(turns(5.0, 20.0), 1.0);
+    }
+
+    #[test]
+    fn refusals_are_counted_by_item_and_city() {
+        let mut refusals = Refusals::default();
+        for (city, refused) in [(1, false), (1, true), (1, true), (2, true)] {
+            refusals.note("UNIT_GALLEY", (9, city, None), refused);
+        }
+        refusals.note("UNIT_SCOUT", (9, 1, None), false);
+        let summary = refusals.summary();
+        assert_eq!(summary["UNIT_GALLEY"], [4, 3, 2]);
+        assert!(!summary.contains_key("UNIT_SCOUT"), "never refused");
+    }
+
+    #[test]
+    fn a_menu_names_each_item_once() {
+        let menu = [
+            serde_json::json!({"t": "UNIT_WARRIOR"}),
+            serde_json::json!({"t": "UNIT_WARRIOR", "f": 1}),
+            serde_json::json!({"t": "BUILDING_ORACLE", "f": null}),
+            serde_json::json!({"c": 3}),
+        ];
+        let kinds: Vec<&str> = menu_kinds(&menu).collect();
+        assert_eq!(kinds, ["UNIT_WARRIOR", "BUILDING_ORACLE"]);
     }
 
     #[test]

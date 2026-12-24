@@ -1999,13 +1999,18 @@
       hint.as = "fetch";
       hint.crossOrigin = "anonymous";
       hint.href = WASM_URL;
-      hint.onload = engineHeld;
+      hint.onload = () => {
+        engineHeld();
+        // The code this visit compiled goes with it (`worker.js`, "compiled code").
+        if (worker) worker.postMessage({ engineHeld: WASM_URL });
+      };
       document.head.appendChild(hint);
     };
     if (window.requestIdleCallback) requestIdleCallback(fetchAhead, { timeout: 4000 });
     else setTimeout(fetchAhead, 1500);
   }
   function engineLoading(loading) {
+    if (loading.codeKept) { report.codeKept = true; return; }
     engineLoad = loading;
     report.download = loading;
     if (loading.held) engineHeld();

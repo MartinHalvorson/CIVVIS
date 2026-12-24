@@ -806,8 +806,8 @@ impl AdvancedAi {
     /// `withdrawn`, t179) and our seat built it in 7 of 18 with every victory
     /// on. Exact no-op for every other seat.
     pub(super) fn rival_leaves_the_statue(&mut self, g: &mut Game, pid: usize) {
-        // `GameOptions::ai_statue_opens`: from that turn the chairs race for it.
-        if !self.rival_leaves_statue || g.ai_statue_opens.is_some_and(|opens| g.turn >= opens) {
+        // `Game::rivals_may_build_the_statue`: from then on the chairs race for it.
+        if !self.rival_leaves_statue || g.rivals_may_build_the_statue(pid) {
             return;
         }
         let statue = |item: &Item| matches!(item, Item::Wonder { wonder, .. } if wonder.as_str() == STATUE_OF_LIBERTY);

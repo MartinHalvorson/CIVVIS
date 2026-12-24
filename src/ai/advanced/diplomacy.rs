@@ -387,6 +387,14 @@ impl AdvancedAi {
                 .quick_deals(pid)
                 .into_iter()
                 .filter(|deal| Some(deal.partner) != excluded_partner)
+                // Quoted the whole market, a seat in another lane spent its
+                // Gold on Great Works, passage and Favor. Those pay a Culture
+                // seat, which trades above. See `player_view/deal_quotes.rs`.
+                .filter(|deal| {
+                    !g.has_deal_quotes(pid)
+                        || deal.direction == "sell"
+                        || !matches!(deal.category.as_str(), "great_work" | "agreement" | "favor")
+                })
                 .filter(|deal| {
                     self.culture_deal_allowed(deal, &culture_threats)
                         && self.science_denial_deal_allowed(deal, &science_threats)
@@ -481,14 +489,11 @@ impl AdvancedAi {
                     && g.has_met(pid, other.id)
                     && Some(other.id) != denied_partner
                     && !g.is_at_war(pid, other.id)
-                    && other.civics.contains(&crate::name!("civil_service"))
+                    && g.can_ally(pid, other.id)
                     && g.alliance_with(pid, other.id).is_none()
                     && !pending_with(other.id)
-                    && (kind != "research" || g.tree_effect(other.id, "research_agreements") > 0.0)
-                    && !other
-                        .alliances
-                        .values()
-                        .any(|alliance| alliance.ends > g.turn && alliance.kind == kind)
+                    && (kind != "research" || g.can_ally_in_research(pid, other.id))
+                    && !g.alliance_kind_taken(pid, other.id, kind)
                     && g.players[pid]
                         .grievances
                         .get(&other.id)

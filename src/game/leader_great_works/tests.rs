@@ -181,8 +181,8 @@ fn a_polish_encampment_claims_the_land_around_it() {
 }
 
 #[test]
-fn a_polish_fort_claims_the_land_around_it() {
-    let claimed = |civ: &str| {
+fn an_improvement_claims_the_land_around_it() {
+    let claimed = |civ: &str, improvement: &str| {
         let (mut game, city) = capital(civ);
         let center = game.cities[&city].pos;
         let site = game
@@ -190,16 +190,21 @@ fn a_polish_fort_claims_the_land_around_it() {
             .into_iter()
             .find(|&at| game.wdist(at, center) == 2)
             .unwrap();
+        let (terrain, resource, tech, unit) = match improvement {
+            "fort" => ("plains", None, "siege_tactics", "military_engineer"),
+            "pasture" => ("plains", Some("sheep"), "animal_husbandry", "builder"),
+            _ => ("coast", Some("fish"), "sailing", "builder"),
+        };
         let tile = game.map.tiles.get_mut(&site).unwrap();
-        tile.terrain = crate::name!("plains");
+        tile.terrain = Name::new(terrain);
         tile.feature = None;
-        tile.resource = None;
+        tile.resource = resource.map(Name::new);
         tile.improvement = None;
         tile.hills = false;
         tile.owner_city = Some(city);
         game.cities.get_mut(&city).unwrap().owned_tiles.push(site);
-        game.players[0].techs.insert(crate::name!("siege_tactics"));
-        let unit = game.spawn_test_unit("military_engineer", 0, site);
+        game.players[0].techs.insert(Name::new(tech));
+        let unit = game.spawn_test_unit(unit, 0, site);
         let free: Vec<Pos> = game
             .nbrs(site)
             .into_iter()
@@ -210,13 +215,19 @@ fn a_polish_fort_claims_the_land_around_it() {
             0,
             &Action::Improve {
                 unit,
-                improvement: crate::name!("fort"),
+                improvement: Name::new(improvement),
             },
         )
         .unwrap();
         free.iter()
             .all(|at| game.map.tiles[at].owner_city == Some(city))
     };
-    assert!(!claimed("Rome"));
-    assert!(claimed("Poland"));
+    for (civ, improvement) in [
+        ("Poland", "fort"),
+        ("Maori", "fishing_boats"),
+        ("Australia", "pasture"),
+    ] {
+        assert!(claimed(civ, improvement), "{civ}");
+        assert!(!claimed("Rome", improvement), "{improvement}");
+    }
 }
