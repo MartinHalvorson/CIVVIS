@@ -467,6 +467,9 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // them; the rules are in `game/leader_appeal.rs`.
     // 2026-12-24: the Great Library gains `rival_scientist_tech_boosts`; the
     // rule is in `game/great_people/great_library.rs`.
+    // 2026-12-24: a Tank and Modern Armor start faster on open ground, an
+    // Inquisitor has 35 at home, the Hwacha sets up, the Domrey does not, and
+    // the Basilikoi Paides teaches Hetairoi and siege units.
     // 2026-12-24: Gaul's note says its Mines claim land and Ambiorix is paid for
     // fighters; the rules are in `game/leader_great_works.rs` and
     // `game/completion.rs`.
@@ -478,7 +481,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // names its +2 Aluminum a mine.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:f3fa96db0017e2f4"
+        "fnv1a64:60cb09629aff3d16"
     );
 }
 

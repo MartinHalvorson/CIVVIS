@@ -29,7 +29,7 @@ const CU_MELEE: u8 = 1 << 1;
 const CU_RANGED: u8 = 1 << 2;
 const CU_AIR: u8 = 1 << 3;
 const CU_SEA: u8 = 1 << 4;
-const CU_SIEGE: u8 = 1 << 5;
+const CU_SETS_UP: u8 = 1 << 5;
 const CU_SIEGE_PROMO: u8 = 1 << 6;
 const CU_GDR: u8 = 1 << 7;
 
@@ -72,8 +72,8 @@ impl CombatRuleTables {
             } else if spec.domain.as_deref() == Some("sea") {
                 flags |= CU_SEA;
             }
-            if spec.siege {
-                flags |= CU_SIEGE;
+            if spec.sets_up() {
+                flags |= CU_SETS_UP;
             }
             if spec.promotion_class == "siege" {
                 flags |= CU_SIEGE_PROMO;
@@ -345,12 +345,19 @@ impl Game {
     /// siege shots, the host refused 75 of 76, and the exemption left guns
     /// marched into a city's reach to fire shots that never came.
     ///
+    /// The Domrey is `CLASS_SIEGE` without `CLASS_SIEGE_SETUP`, so it may; the
+    /// Hwacha is no siege unit and is `CLASS_FIELD_SETUP`, so it may not
+    /// (`UnitSpec::sets_up`).
+    ///
     /// A player attachment can lift it for every siege unit the player owns:
     /// RHAI v5's AI-only Siege Move-and-Shoot
     /// (`MODIFIER_PLAYER_UNIT_ADJUST_MOVE_AND_ATTACK`; `data/modifiers.json`,
     /// `rhai5`).
     pub(crate) fn siege_may_attack_after_moving(&self, unit: &Unit) -> bool {
-        self.promotion_effect(unit, crate::name!("attack_after_move")) > 0.0
+        let lifted = crate::name!("attack_after_move");
+        let effects = &self.rules.units[unit.kind].effects;
+        (!effects.is_empty() && effects.get_name(lifted).unwrap_or(0.0) > 0.0)
+            || self.promotion_effect(unit, lifted) > 0.0
             || self.policy_effect(unit.owner, crate::name!("siege_attack_after_move")) > 0.0
     }
 
@@ -1509,8 +1516,8 @@ impl Game {
             } else if spec.domain.as_deref() == Some("sea") {
                 flags |= CU_SEA;
             }
-            if spec.siege {
-                flags |= CU_SIEGE;
+            if spec.sets_up() {
+                flags |= CU_SETS_UP;
             }
             if unit.kind == "giant_death_robot" {
                 flags |= CU_GDR;
@@ -1541,7 +1548,7 @@ impl Game {
         let has_ranged = (meta_flags & CU_RANGED) != 0;
         let is_melee = (meta_flags & CU_MELEE) != 0;
         let siege_after_move =
-            (meta_flags & CU_SIEGE) == 0 || self.siege_may_attack_after_moving(unit);
+            (meta_flags & CU_SETS_UP) == 0 || self.siege_may_attack_after_moving(unit);
         // `targets` is sorted below and the sensitivity cache turns `flood`
         // into a set, so neither consumer observes the ordered-map contract of
         // `flow_past`. Borrow one TLS scratch struct for flood, target bitset,
