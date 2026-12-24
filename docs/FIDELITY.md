@@ -6496,7 +6496,7 @@ engine kept it in the game as long as one Settler lived. `DEFEAT_DEFAULT` asks
 `REQUIREMENT_PLAYER_DEFAULT_DEFEAT`, which is built into the game, so the logs decide.
 
 Nine defeats have been read in which our last city fell while a Settler of ours stood
-outside it: seven in the archive's first 880 games, and `civvis-t12-20261221T002715Z` and
+outside it: seven in the archive's first 1,109 logs, and `civvis-t12-20261221T002715Z` and
 `civvis-t12-20261222T180112Z`. In all nine the Settler is lost with the defeat and nobody
 takes it. In `civvis-20260911T015716Z-cont4` it stood nine tiles from the city and twelve
 from the nearest enemy. No game went on without a city.
