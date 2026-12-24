@@ -109,7 +109,7 @@ def own_ai() -> dict[str, str]:
         "local ratings = " + install.lua_value(ratings()),
         "local conditions = " + install.lua_value(list(priorities.PRIORITIES)),
         source("Plan.lua"), source("Observe.lua"), source("Research.lua"), source("Civics.lua"),
-        source("Coalition.lua"), source("CivvisRivals.lua"),
+        source("Coalition.lua"), source("Focus.lua"), source("CivvisRivals.lua"),
     ])
     payload = {
         MANIFEST: source(MANIFEST),

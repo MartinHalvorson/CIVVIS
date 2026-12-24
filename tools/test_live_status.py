@@ -376,6 +376,10 @@ class GeneBacklog(unittest.TestCase):
         said = buffer.getvalue()
         import lane_force  # noqa: PLC0415 - the lane files' reader, beside this test
 
+        import silent_genes  # noqa: PLC0415 - what the section's warning is made of
+
+        for parent, children in silent_genes.silent(silent_genes.armed_tags(live_status.REPO)).items():
+            self.assertIn(f"armed and can never act, because {parent} is off: {', '.join(children)} ", said)
         listed = len(lane_force.read("science"))
         self.assertIn(f"  deploy/lane-force-on/science.txt: {listed} tags for a seat assigned the science lane, "
                       "on top of the force-on list; ", said)

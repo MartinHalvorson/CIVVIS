@@ -337,7 +337,7 @@
   "Gaul": {
     "leader": "Ambiorix",
     "ability": "hallstatt_culture",
-    "note": "Hallstatt Culture gives Mines +1 Culture.",
+    "note": "Hallstatt Culture gives Mines +1 Culture and a Culture Bomb of unowned land; Ambiorix earns 20% of a trained fighter's cost as Culture.",
     "agenda": "king_of_the_eburones",
     "traits": [
       "aggressive_military"
@@ -1128,7 +1128,7 @@
     "leader": "Gandhi",
     "ability": "dharma",
     "agenda": "peacekeeper",
-    "note": "Dharma: +1 Amenity in a city for each religion with a follower there; its follower beliefs are not modelled yet; the Stepwell is",
+    "note": "Dharma: +1 Amenity in a city for each religion with a follower there; Missionaries have 2 more spreads and India's Trade Routes carry twice the religious pressure. Satyagraha (Gandhi): 5 Faith a turn for each founder of a religion at peace with India, and double war weariness for those who fight it. Its follower beliefs from every religion in a city are not modelled yet; the Stepwell is",
     "traits": [
       "religious_major_civ"
     ]

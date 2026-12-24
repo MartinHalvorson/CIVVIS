@@ -304,6 +304,20 @@ against 200 for one Send Aid project. In that second game our own seat lost 1 or
 when it made less. That is too little to give the rule, and the logs do not
 carry the rivals' emissions.
 
+### What the World's Fair pays
+
+Gold earns 100 points in every Great Person class
+(`WORLD_FAIR_FIRST_PLACE_GREAT_PERSON_POINTS`, Amount 100). Gold and Silver earn two
+random Inspirations among the Industrial to Information civics
+(`WORLD_FAIR_TOP_TIER_CULTURE`, Amount 2) and Bronze earns one
+(`WORLD_FAIR_BOTTOM_TIER_CULTURE`, Amount 1). We paid only the Diplomatic Victory
+Point and the Favor until 2026-12-24.
+
+The logged games are all at Online speed, so the speed does not scale the points:
+in 37 of 39 wins at least five classes rose by 100 on the turn of the award, and
+the Prophet's points rose by 100 in as many. On award turns that finished no civic of our own, Gold gained
+two Inspirations 25 times of 26, Silver 6 of 6, and Bronze one 21 times of 23.
+
 ### World Games Tourism
 
 Gold earns 2 Tourism per Campus and the top venue award. Gold and Silver
@@ -1236,6 +1250,29 @@ by 0.61, which leans that way and does not settle it.
 `observed_city_strength` holds banners, from the host or from a player's own
 view of the board.
 
+## Rules that hang off a unit's class tags (2026-12-24)
+
+`TypeTags` gives each unit its classes and each ability the classes it is for.
+Six rules read a neighbouring field instead, most often the promotion class, and
+missed where the two part.
+
+| Rule | Shipped rows | What was wrong |
+|---|---|---|
+| Faster from open ground | `ABILITY_HEAVY_CHARIOT`, 1 for `CLASS_HEAVY_CHARIOT` | The Tank and Modern Armor carry the class too |
+| Stronger at home | `ABILITY_FRIENDLY_TERRITORY_RELIGIOUS`, 35 for `CLASS_INQUISITOR` | Missing |
+| Taught in a training building | `ABILITY_*_TRAINED_UNIT_XP` | The Armory and the Military Academy taught recon and the Giant Death Robot, and the Barracks ranged cavalry. The Ranger (`CLASS_RANGED`), the Keshig (the Ordu's list) and the Basilikoi Paides' Hetairoi and siege units were left out |
+| Sets up before it fires | `ABILITY_NO_MOVE_AND_SHOOT` for `CLASS_SIEGE_SETUP` and `CLASS_FIELD_SETUP` | The Domrey is `CLASS_SIEGE` alone and may move and fire; the Hwacha is `CLASS_FIELD_SETUP` and may not. They were the other way round |
+| Detects a raider at sight | `ABILITY_SEE_HIDDEN` for `CLASS_REVEAL_STEALTH` | The Scout carries it, with the Destroyer and the raiders |
+| The Venetian Arsenal's copy | `VENETIAN_ARSENAL_EXTRANAVALMELEE`, `_EXTRANAVALRANGED`, `_EXTRANAVALCARRIER` | Raiders were copied too, and have no row |
+
+The first is confirmed by the host. In 18 logged games a Tank or Modern Armor that
+began its turn on open ground never had fewer than 5 Movement (442 readings), and
+on Hills it often had 4 (141 of 323). The Heavy Chariot shows the same step, 3
+against 2, and the Knight and the Cuirassier none. The others follow the rows.
+
+"Home" for the Inquisitor is its owner's land. Whether the host counts an ally's
+is not known.
+
 ## What a unit brings against a city (2026-12-23)
 
 `PreviewCombat` has 158 previews of our units attacking a rival's city in the
@@ -1552,7 +1589,7 @@ Fifty-four rows, in five groups that need five different decisions.
 Of the 36 reachable uniques, the ones whose whole ability is already a live
 effect key are the place to start — the Samurai's `NO_REDUCTION_DAMAGE` is
 `no_wounded_penalty`, de Zeven Provincien's +7 against districts is
-`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move`. The
+`ranged_vs_district`, the Domrey's move-and-shoot is `attack_after_move` (it has it since 2026-12-24). The
 ones to leave alone are the abilities with no key at all: a home-continent
 bonus (Redcoat, Garde Impériale, Rough Rider), remaining-movement scaling
 (Carolean), and cheaper corps and armies (Impi).
@@ -3255,7 +3292,11 @@ reporting remains open.**
    stale movement points, and cannot mutate the reconstructed game. Between
    state exports the audit advances its own local-unit shadow and removes
    recorded casualties; a previous host move is not left as a fabricated
-   blocker for the next one. Its JSON report keeps `observed`, `comparable`,
+   blocker for the next one. A step the unit left again on the same turn is
+   asked as a crossing, since stacking is checked where a move ends. The roster
+   size comes from the run's `seat` event. A Trader's own steps are unverifiable,
+   since the host drives them, and our travelling Traders are off the board, as
+   they are when the live seat plans. Its JSON report keeps `observed`, `comparable`,
    `model_allowed`, `model_refused`, `unverifiable`, and the full mismatching
    edges separate. Missing tiles, a missing mapping, and a non-adjacent or
    malformed event are uncertainty, never agreement.
@@ -4861,23 +4902,25 @@ measured on a rule it would not meet.
 <!-- live-divergence:begin -->
 ## Measured divergence: the engine's next turn against the game's
 
-Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t` of a recorded live seat with a frame at `t` and `t+1`, the engine mirrors the frame at `t`, plays one passive turn and is scored against the export at `t+1`. Projection-only: the live record carries order counts, not orders with targets, so nothing is replayed. Full table, every run: [docs/fidelity/SCOREBOARD.md](fidelity/SCOREBOARD.md); thresholds: [docs/fidelity/waivers.json](fidelity/waivers.json); runs measured: 4.
+Generated by `tools/live_divergence.py`; do not edit by hand. For every turn `t` of a recorded live seat with a frame at `t` and `t+1`, the engine mirrors the frame at `t`, plays one passive turn and is scored against the export at `t+1`. Projection-only: the live record carries order counts, not orders with targets, so nothing is replayed. Full table, every run: [docs/fidelity/SCOREBOARD.md](fidelity/SCOREBOARD.md); thresholds: [docs/fidelity/waivers.json](fidelity/waivers.json); runs measured: 7.
 
 | Subsystem | Newest run | Pairs | Coverage | MAE | Median | Threshold |
 |---|---|---:|---:|---:|---:|---:|
-| city_science | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.428 | 0.002 | 0.995 |
-| city_culture | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.116 | 0.002 | 0.974 |
-| city_gold | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.089 | 0.002 | 1.139 |
-| city_faith | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.019 | 0.000 | 0.117 |
-| city_food | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.138 | 0.000 | 0.379 |
-| city_production | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.250 | 0.002 | 1.495 |
-| empire_gold_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 18.059 | 16.160 | 133.990 |
-| empire_faith_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 2.050 | 1.000 | 43.135 |
-| empire_favor_delta | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 148 | 100% | 0.081 | 0.000 | 2.357 |
-| city_loyalty | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 841 | 100% | 0.129 | 0.000 | 1.345 |
-| city_religion | [civvis-20260826T184456Z](fidelity/civvis-20260826T184456Z.md) | 567 | 78% | 0.034 | 0.000 | 0.034 |
+| city_science | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.199 | 0.000 | 0.995 |
+| city_culture | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.207 | 0.002 | 0.974 |
+| city_gold | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.917 | 0.000 | 1.139 |
+| city_faith | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.233 | 0.000 | 0.117 |
+| city_food | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.281 | 0.000 | 0.379 |
+| city_production | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.550 | 0.000 | 1.495 |
+| empire_gold_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 32.150 | 12.069 | 133.990 |
+| empire_faith_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 0.246 | 0.000 | 43.135 |
+| empire_favor_delta | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 5.924 | 0.000 | 2.357 |
+| city_loyalty | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 572 | 100% | 0.070 | 0.000 | 1.345 |
+| city_religion | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 392 | 61% | 0.097 | 0.000 | 0.034 |
+| tourism | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 132 | 100% | 0.000 | 0.000 | 0.487 |
+| combat_damage | [civvis-t11-20261222T211604Z](fidelity/civvis-t11-20261222T211604Z.md) | 37 | 21% | 3.466 | 1.701 | 4.245 |
 
-No pair could be formed on any run for: `tourism`, `combat_damage`, `deal_outcome` — the export or the ledger does not carry them yet.
+No pair could be formed on any run for: `deal_outcome` — the export or the ledger does not carry them yet.
 <!-- live-divergence:end -->
 
 ## The turn an era began (2026-12-23)
@@ -5070,6 +5113,39 @@ and a Fort, which the Māori's Fishing Boats and Australia's Pastures share. Whe
 not known; here it adds. Not modelled: a Polish claim that takes a rival's land and
 converts its city.
 
+## Gaul's Mines and Ambiorix's fighters (2026-12-24)
+
+`GAUL_MINE_CULTURE_BOMB` (`Byzantium_Gaul_Civilizations.xml`; `ImprovementType`
+Mine, `CaptureOwnedTerritory` 0) is Gaul's only Culture Bomb. The engine claimed
+land around every Gallic specialty district and none around a Mine; it is now
+the other way round, with Poland's Fort, the Māori's Fishing Boats and
+Australia's Pasture in `Game::leader_claims_land_around`.
+
+`TRAIT_GRANT_CULTURE_UNIT_TRAINED` (`Byzantium_Gaul_Leaders.xml`; Culture, 20)
+pays Ambiorix a fifth of the cost of each unit he trains that is not a civilian,
+and was missing. The Basilikoi Paides has the same effect with Science, 25 and
+one city. Both now take their share of the cost at this game's speed, which is
+what the city paid; the Basilikoi Paides took it of the Standard cost except for
+Corps and Armies. No logged Macedon built one and the export carries no civic
+progress, so the choice of price is not confirmed by a host reading.
+
+## India's Missionaries, Trade Routes, peace and war (2026-12-23)
+
+`game/leader_india.rs`. Dharma had only its Amenity here, and Satyagraha nothing.
+
+| Row | What it does |
+| --- | --- |
+| `TRAIT_MISSIONARY_SPREADS` | a Missionary has 2 more spreads |
+| `TRAIT_ORIGIN_DESTINATION_RELIGIOUS_PRESSURE` | India's own Trade Routes carry twice the pressure, both ways |
+| `TRAIT_FAITH_PEACEFUL_FOUNDERS` | Gandhi: 5 Faith a turn for each civilization met, India too, that founded a religion and is not at war with India |
+| `TRAIT_INCREASE_ENEMY_WAR_WEARINESS` | Gandhi: double war weariness for a blow struck at India and for a unit lost to it |
+
+In 60 logged live games a rival Gandhi's Missionaries were seen with 5 spreads on 33 of 55 sightings and never above 5 but twice; every other civilization's were at 3 or fewer on 85%.
+
+Two readings are the text's and not measured, as no logged game was played as Gandhi. The Faith text says a founder "is not currently at war", which is taken as at war with India. Double weariness multiplies what policies leave.
+
+Not modelled: `TRAIT_GAINS_ALL_FOLLOWER_BELIEFS`, the follower beliefs of every religion in a city. The city's yields are cached by its majority religion alone.
+
 ## Four civilizations' land (2026-12-23)
 
 Every owned Farm, Mine and Nubian Pyramid of the live games of 2026-12-22 that
@@ -5220,6 +5296,93 @@ Wat, Angkor Thom and Malinalco read "+4 from Prasat" on every logged turn
 
 Over the 204 city-turns this moves, the next turn's Culture is exact on 81%
 from 1%. Ludwig's Tourism is exact on 92% of 77 turns from none.
+
+## Golden Ages that paid too little (2026-12-24)
+
+Four Dedications were missing rows of their Golden half. A Heroic Age pays them
+too, and a Normal or Dark Age does not (`src/game/golden_dedication_tests.rs`).
+
+| Dedication | Shipped row | Pays |
+|---|---|---|
+| Hic Sunt Dracones | `COMMEMORATION_EXPLORATION_GA_SEA_MOVEMENT` 2 | naval units +2 Movement |
+| | `COMMEMORATION_EXPLORATION_GA_EMBARKED_MOVEMENT` 2 | embarked units +2 Movement |
+| Wish You Were Here | `COMMEMORATION_TOURISM_GA_NATIONAL_PARKS` 100 | National Park Tourism doubled |
+| | `COMMEMORATION_TOURISM_GA_WONDERS`, `ScalingFactor` 150 | Wonder Tourism +50% in a city with an established Governor |
+| Sky and Stars | `COMMEMORATION_AERONAUTICAL_GA_ALUMINUM` 2 | +2 Aluminum a turn for each source worked |
+| | `COMMEMORATION_AERONAUTICAL_GA_AIR` 100 | air units earn double experience |
+| Automaton Warfare | `COMMEMORATION_AUTOMATON_GA_FREE_GDR` 1 | a Giant Death Robot in the Capital |
+| | `COMMEMORATION_AUTOMATON_GA_FREE_URANIUM` 3 | +3 Uranium a turn |
+| | `COMMEMORATION_AUTOMATON_GA_URANIUM_MINES` 1 | +1 Uranium a turn for each source worked |
+
+Automaton Warfare also made robots 50% faster to build here. No shipped row does,
+so that is gone.
+
+The logged games show most of it, at Online speed, so none of these amounts
+scales with the speed:
+
+- **Movement.** On the turn the Golden Age began, galleys went from 4 to 6 and
+  from 3 to 5, and embarked units from 2 to 4 and from 4 to 6 (5 games that had the
+  same unit on both turns). An embarked unit gains 2, not one 2 for each row.
+- **Aluminum** income rose by 2 for each mine: 2 to 4, 4 to 8, 7 to 13.
+- **Uranium** income went from 0 to 3, and from 3 to 7 with one mine.
+- **The robot** stood at or beside the Capital in all 28 games that chose the
+  Dedication for the first time. Two games chose it again in a second Golden Age,
+  and both got a second robot.
+
+The Tourism rows and the air experience are read from the tables only; the one
+logged game with Wish You Were Here had no Tourism. How the 150 meets France's 200
+on one Wonder, and the 100 meets the Golden Gate Bridge's 100 on one park, is not
+measured: we add the percentages.
+
+## What a project does while it runs, and what starting it takes (2026-12-24)
+
+**Bread and Circuses** adds a whole point of Loyalty pressure for each Citizen,
+`Projects_XP1.IdentityPerCitizenChange` 1.0, in both the Entertainment Complex and
+the Water Park row. We had 0.5, which is the figure in its Civilopedia text. Over
+the turns the project started or stopped in 44 logged games, 23 changes of Loyalty
+per turn fit 1.0 within 0.05 and none fits 0.5.
+
+**Holy Site Prayers** double the religious pressure their city puts on others,
+`Projects_XP2.ReligiousPressureModifier` 100. We had only the Faith and the
+Prophet points. In the host's pressure lens, on the turn prayers started or
+stopped:
+
+| Source city | Step | Cases |
+|---|---|---|
+| Holy Site city that exerts 4 | 4 | 35 |
+| the same with Moksha established | 4 | 8 |
+| Holy City that exerts 8 | 8 | 8 (4 in 3 more) |
+| the same with Moksha established | 8 | 2 |
+| Holy City that exerts 16, by a belief | 16 | 2 |
+
+So the project adds to the Governor's percentage and multiplies the belief's.
+Whether it also reaches the pressure a Trade Route carries was not measured; that
+is unchanged.
+
+**Three projects take a strategic resource as they start**
+(`Project_ResourceCosts.StartProductionCost`): the Orbital Laser (our
+`lagrange_laser_station`) 30 Aluminum, a Nuclear Device 10 Uranium and a
+Thermonuclear Device 20 Uranium. They cost nothing here. The game speed scales
+the bill as it does a unit's: at Online the Orbital Laser took 15 on the turn it
+began (47 to 32, 24 to 9, 15 to 0), and 15 in stock is enough. No logged game built
+a nuclear device; those two rest on the same column. A project that is set aside
+and taken up again is not charged twice, and the next one of a repeatable project
+pays again.
+
+A pad without the Aluminum builds the Terrestrial station, which has no such row,
+and a city without the Uranium is not offered the device.
+
+## A City-State Emergency gives no Movement and no Strength (2026-12-24)
+
+`EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`:
+`EMERGENCY_PREVENT_FREE_CITY_BUFF`, the 20 Loyalty that keeps the taken city from
+rebelling. The member's +1 Movement in the target's land and the target's -2
+Combat Strength belong to `EMERGENCY_MILITARY` and `EMERGENCY_NUCLEAR`, and to
+`EMERGENCY_BACKSTAB` with -3 (`*_MEMBER_MOVEMENT_BUFF`,
+`*_MEMBER_COMBAT_STRENGTH_ATTACK`, `*_MEMBER_COMBAT_STRENGTH_DEFEND`). We gave them
+in every Emergency (`Emergency::arms_its_members`). The one logged game with a
+City-State Emergency had a Military one at the same time, so this is read from the
+table only.
 
 ## Who gets the Power when fuel is short (2026-12-23)
 

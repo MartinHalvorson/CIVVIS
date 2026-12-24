@@ -183,9 +183,12 @@ fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
 
     let mut baseline = game.clone();
     game.cities.get_mut(&source).unwrap().queue = vec![project.clone()];
+    // `Projects_XP1.IdentityPerCitizenChange` is 1.0 in both the
+    // `PROJECT_BREAD_AND_CIRCUSES` and the Water Park row. The "+0.5" of its
+    // Civilopedia text is not what the game adds.
     assert_eq!(
         game.city_active_project_effect(&game.cities[&source], "citizen_loyalty_pressure"),
-        0.5
+        1.0
     );
     baseline.process_loyalty(1);
     game.process_loyalty(1);
@@ -203,4 +206,210 @@ fn bread_and_circuses_projects_pressure_from_either_entertainment_district() {
         game.city_active_project_effect(&game.cities[&source], "citizen_loyalty_pressure"),
         0.0
     );
+}
+
+/// `Projects_XP2.ReligiousPressureModifier` 100 for
+/// `PROJECT_ENHANCE_DISTRICT_HOLY_SITE`: the city's own pressure on others is
+/// doubled while the project runs. It adds to a Governor's percentage and
+/// multiplies a belief's.
+#[test]
+fn holy_site_prayers_double_the_pressure_their_city_exerts() {
+    let mut game = Game::new_full(2, 24, 16, 774_259, 120, 0, false);
+    let settler = game
+        .player_unit_ids(0)
+        .into_iter()
+        .find(|unit| game.units[unit].kind == "settler")
+        .unwrap();
+    let source = game.found_city_for(0, game.units[&settler].pos, None);
+    let source_pos = game.cities[&source].pos;
+    let target_pos = game
+        .wdisk(source_pos, 6)
+        .into_iter()
+        .filter(|position| game.wdist(source_pos, *position) >= 3)
+        .find(|position| game.city_at(*position).is_none())
+        .unwrap();
+    let target = game.found_city_for(1, target_pos, Some("Pressure Target".to_string()));
+    let site = game.cities[&source]
+        .owned_tiles
+        .iter()
+        .copied()
+        .find(|position| *position != source_pos)
+        .unwrap();
+    install_district(&mut game, source, site, "holy_site");
+    let faith = "Test Faith".to_string();
+    game.cities
+        .get_mut(&source)
+        .unwrap()
+        .pressure
+        .insert(faith.clone(), 1_000.0);
+    assert_eq!(
+        game.city_religion(&game.cities[&source]),
+        Some("Test Faith")
+    );
+    let gained = |game: &Game| {
+        let mut game = game.clone();
+        let before = game.cities[&target].pressure.get(&faith).copied();
+        game.process_pressure(1);
+        game.cities[&target].pressure[&faith] - before.unwrap_or(0.0)
+    };
+    let prayers = Item::Project {
+        project: crate::name!("holy_site_prayers"),
+    };
+    let grants = Item::Project {
+        project: crate::name!("bread_and_circuses"),
+    };
+    let idle = gained(&game);
+    assert!(idle > 0.0);
+    game.cities.get_mut(&source).unwrap().queue = vec![grants];
+    assert_eq!(gained(&game), idle);
+    game.cities.get_mut(&source).unwrap().queue = vec![prayers.clone()];
+    assert_eq!(gained(&game), idle * 2.0);
+    // A pillaged Holy Site stops the project, and is no Holy Site either.
+    let mut pillaged = game.clone();
+    pillaged.map.tiles.get_mut(&site).unwrap().pillaged = true;
+    assert_eq!(gained(&pillaged), idle / 2.0);
+
+    // Moksha's 100 and the project's 100 make 3, not 4.
+    game.turn = 50;
+    game.players[0].governor_roster.insert(
+        "moksha".into(),
+        GovernorState {
+            city: Some(source),
+            assigned_turn: 0,
+            disabled_until: 0,
+            promotions: BTreeSet::new(),
+        },
+    );
+    game.sync_governor_cities(0);
+    assert_eq!(gained(&game), idle * 3.0);
+    game.cities.get_mut(&source).unwrap().queue.clear();
+    assert_eq!(gained(&game), idle * 2.0);
+}
+
+/// A city that may build every project with a `Project_ResourceCosts` row.
+fn armed_game() -> (Game, u32) {
+    let (mut game, city, positions) = project_game();
+    install_district(&mut game, city, positions[0], "industrial_zone");
+    install_district(&mut game, city, positions[1], "spaceport");
+    let player = &mut game.players[0];
+    player.techs = game.rules.techs.keys().copied().collect();
+    player.civics = game.rules.civics.keys().copied().collect();
+    for done in ["manhattan_project", "operation_ivy", "exoplanet_expedition"] {
+        player.science_projects.insert(done.to_string());
+    }
+    (game, city)
+}
+
+fn stock(game: &mut Game, resource: Name, held: f64) {
+    game.players[0].strategic_resources.insert(resource, held);
+    // A fixture's own write: an applied action clears this memo itself.
+    game.query_memo.producible.borrow_mut().clear();
+}
+
+/// `Project_ResourceCosts.StartProductionCost`: Orbital Laser 30 Aluminum,
+/// Nuclear Device 10 Uranium, Thermonuclear Device 20 Uranium. Starting the
+/// project takes it, once, at the game's speed.
+#[test]
+fn projects_take_their_strategic_resource_when_they_start() {
+    for (speed, project, resource, cost) in [
+        (
+            GameSpeed::Standard,
+            "lagrange_laser_station",
+            "aluminum",
+            30.0,
+        ),
+        (GameSpeed::Standard, "build_nuclear_device", "uranium", 10.0),
+        (
+            GameSpeed::Standard,
+            "build_thermonuclear_device",
+            "uranium",
+            20.0,
+        ),
+        (
+            GameSpeed::Online,
+            "lagrange_laser_station",
+            "aluminum",
+            15.0,
+        ),
+        (GameSpeed::Online, "build_nuclear_device", "uranium", 5.0),
+        (
+            GameSpeed::Online,
+            "build_thermonuclear_device",
+            "uranium",
+            10.0,
+        ),
+    ] {
+        let (mut game, city) = armed_game();
+        game.game_speed = speed;
+        let resource = Name::new(resource);
+        let item = Item::Project {
+            project: Name::new(project),
+        };
+        let listed = |game: &Game| {
+            let listed = game.producible_items(0, city).contains(&item);
+            assert_eq!(listed, game.can_produce(0, city, &item), "{project}");
+            listed
+        };
+        assert!(!listed(&game), "{project} with an empty stockpile");
+        stock(&mut game, resource, cost - 1.0);
+        assert!(!listed(&game), "{project} one short");
+        assert!(game
+            .apply(
+                0,
+                &Action::Produce {
+                    city,
+                    item: item.clone()
+                }
+            )
+            .is_err());
+        stock(&mut game, resource, cost);
+        assert!(listed(&game), "{project} at its price");
+
+        let produce = |game: &mut Game, item: &Item| {
+            game.apply(
+                0,
+                &Action::Produce {
+                    city,
+                    item: item.clone(),
+                },
+            )
+            .unwrap();
+        };
+        produce(&mut game, &item);
+        assert_eq!(game.strategic_stockpile(0, resource), 0.0);
+        // Set aside and taken up again, it is not charged twice.
+        let other = Item::Project {
+            project: crate::name!("terrestrial_laser_station"),
+        };
+        produce(&mut game, &other);
+        assert_eq!(game.strategic_stockpile(0, resource), 0.0);
+        assert!(listed(&game), "{project} is paid for");
+        produce(&mut game, &item);
+        assert_eq!(game.strategic_stockpile(0, resource), 0.0);
+        // The next one of a repeatable project pays its own price.
+        assert!(game.complete_item(0, city, &item));
+        game.cities.get_mut(&city).unwrap().queue.clear();
+        stock(&mut game, resource, 0.0);
+        assert!(!listed(&game), "a second {project} is not paid for");
+    }
+}
+
+/// The menu a city keeps between asks answers for the stockpile too.
+#[test]
+fn a_kept_menu_sees_the_stockpile_reach_a_projects_price() {
+    let (mut game, city) = armed_game();
+    let aluminum = crate::name!("aluminum");
+    let laser = Item::Project {
+        project: crate::name!("lagrange_laser_station"),
+    };
+    for (held, offered) in [(29.0, false), (30.0, true), (31.0, true), (12.0, false)] {
+        stock(&mut game, aluminum, held);
+        for _ in 0..2 {
+            assert_eq!(
+                game.producible_items(0, city).contains(&laser),
+                offered,
+                "{held} Aluminum"
+            );
+        }
+    }
 }

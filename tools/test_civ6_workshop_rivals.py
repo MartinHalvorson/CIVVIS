@@ -68,13 +68,17 @@ class RivalsBuild(unittest.TestCase):
         gameplay = (self.content / "CivvisRivals.lua").read_text(encoding="utf-8")
         changes = re.findall(r"[:.]((?:Set|Change|Init|Create|Kill|Attach|Grant|Reveal|Restore|Finish|Trigger)\w*)\(", gameplay)
         # Choosing what to research or progress is a move every player has.
-        # Those are the only gameplay orders the script gives, each in one
+        # Those are the only orders on it the script gives, each in one
         # place, and only for a technology or civic the game says this rival
         # can take now. Everything else that changes a game (yields, units,
         # technologies, civics, boosts) stays out.
-        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID"})
+        self.assertEqual(set(changes), {"SetProperty", "SetResearchingTech", "SetProgressingCivic", "AttachModifierByID",
+                                        "SetFavoredYield"})
         self.assertEqual(changes.count("SetResearchingTech"), 1)
         self.assertEqual(changes.count("SetProgressingCivic"), 1)
+        # And the yield buttons of its own cities' panel, on and off (Focus.lua).
+        self.assertEqual(re.findall(r"citizens:SetFavoredYield\(YieldTypes\.(\w+), \w+\)", gameplay), ["GOLD", "PRODUCTION"])
+        self.assertEqual(changes.count("SetFavoredYield"), 2)
         # Its own opinion of a leader about to win, and no other modifier: the
         # rows it names (test_ruleset_filter...) change nothing but that opinion.
         self.assertEqual(changes.count("AttachModifierByID"), 1)

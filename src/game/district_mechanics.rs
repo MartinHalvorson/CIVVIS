@@ -1068,7 +1068,7 @@ fn district_completion_applies_government_envoy_and_culture_bomb_effects() {
 }
 
 #[test]
-fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
+fn a_gallic_campus_claims_no_land() {
     let mut game = Game::new_full(1, 20, 14, 5154, 100, 0, false);
     let settler = game
         .player_unit_ids(0)
@@ -1115,8 +1115,9 @@ fn gaul_specialty_districts_culture_bomb_from_nonadjacent_sites() {
             pos: site,
         },
     ));
-    assert_eq!(game.map.tiles[&claim].owner_city, Some(city));
-    assert!(game.cities[&city].owned_tiles.contains(&claim));
+    // `GAUL_MINE_CULTURE_BOMB` is for Mines alone.
+    assert_eq!(game.map.tiles[&claim].owner_city, None);
+    assert!(!game.cities[&city].owned_tiles.contains(&claim));
 }
 
 #[test]
@@ -4172,19 +4173,29 @@ fn city_state_emergency_votes_form_a_coalition_and_reward_liberation() {
     let target = game.spawn_test_unit("warrior", 0, target_position_2);
     let mut baseline = game.clone();
     baseline.active_emergencies.clear();
-    assert_eq!(
-        game.unit_base_max_moves(member),
-        baseline.unit_base_max_moves(member) + 1.0
-    );
-    // The Emergency takes its 2 off the target; the member's own is unmoved.
-    assert_eq!(
-        game.matchup_bonus(member, &game.units[&target], true),
-        baseline.matchup_bonus(member, &baseline.units[&target], true)
-    );
-    assert_eq!(
-        game.matchup_bonus(target, &game.units[&member], false),
-        baseline.matchup_bonus(target, &baseline.units[&member], false) - 2.0
-    );
+    // `EmergencyBuffs` has one row for `EMERGENCY_CAPTURE_CITY_STATE`,
+    // `EMERGENCY_PREVENT_FREE_CITY_BUFF` (the Loyalty above). The Movement and
+    // Combat Strength rows are `EMERGENCY_MILITARY`'s:
+    // `MILITARY_EMERGENCY_MEMBER_MOVEMENT_BUFF` 1 and
+    // `..._MEMBER_COMBAT_STRENGTH_ATTACK`/`_DEFEND` -2.
+    assert_eq!(game.active_emergencies[0].kind, "city_state");
+    let mut military = game.clone();
+    military.active_emergencies[0].kind = "military".to_string();
+    for (game, movement, strength) in [(&game, 0.0, 0.0), (&military, 1.0, -2.0)] {
+        assert_eq!(
+            game.unit_base_max_moves(member),
+            baseline.unit_base_max_moves(member) + movement
+        );
+        // The Emergency takes its 2 off the target; the member's own is unmoved.
+        assert_eq!(
+            game.matchup_bonus(member, &game.units[&target], true),
+            baseline.matchup_bonus(member, &baseline.units[&target], true)
+        );
+        assert_eq!(
+            game.matchup_bonus(target, &game.units[&member], false),
+            baseline.matchup_bonus(target, &baseline.units[&member], false) + strength
+        );
+    }
 
     let restored: Game = serde_json::from_str(&serde_json::to_string(&game).unwrap()).unwrap();
     assert_eq!(restored.active_emergencies, game.active_emergencies);

@@ -732,6 +732,16 @@ this asks of a change:
 - A test that fails in either job is run locally as before
   (`cargo test --profile ci --locked --lib NAME`); nothing local changes.
 
+A push to `main` asks the same question a pull request does, and a stricter
+one: the Rust jobs stop after their checkout when the merge changed nothing
+under a Rust folder *and* no line of Rust names a file it changed
+(`tools/ci_scope.py --named-in-rust`). The Rust in the tree is then what the
+merge before it left, and that merge has a run of its own. So a green run on
+`main` can be one that tested no Rust: `civvis_collab.py start` reads back to
+the newest run that did before it says `main` is sound, and anything else that
+asks should too (the step `The crate compiles without warnings` of
+`rust-warnings` is `skipped` in a run that did not).
+
 That list is not something to go and find in the log, which for a failed
 `cargo-test` is about a megabyte with colour codes that defeat a plain
 search. `python3 tools/civvis_collab.py why` prints, for each failed job of
@@ -937,8 +947,9 @@ python3 tools/civvis_collab.py audit
 ```
 
 `collaboration-policy` also runs every test file under `tools/`. Run the same
-suite locally before you push a tooling change; it uses every core, and takes
-file names or globs when you want only part of it:
+suite locally before you push a tooling change; it runs six files at a time
+(every core on a hosted runner), and takes file names or globs when you want
+only part of it:
 
 ```bash
 python3 tools/run_tool_tests.py

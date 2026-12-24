@@ -242,9 +242,18 @@ impl BasicAi {
                 scratch.seen_gen[origin_idx] = gen;
                 scratch.steps[origin_idx] = 0;
                 scratch.queue.push_back(origin_idx);
+                let cached_adj = g.map.cached_neighbor_indices();
                 while let Some(cur_idx) = scratch.queue.pop_front() {
                     let here = scratch.steps[cur_idx];
-                    for &next_idx_u32 in g.map.neighbor_indices(cur_idx).as_slice() {
+                    let fallback_nbrs;
+                    let nbr_slice: &[u32] = match cached_adj {
+                        Some(adj) => adj[cur_idx].as_slice(),
+                        None => {
+                            fallback_nbrs = g.map.neighbor_indices(cur_idx);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    for &next_idx_u32 in nbr_slice {
                         let next_idx = next_idx_u32 as usize;
                         if scratch.seen_gen[next_idx] == gen {
                             continue;
@@ -457,9 +466,18 @@ impl BasicAi {
                 scratch.seen_gen[origin_idx] = gen;
                 scratch.steps[origin_idx] = 0;
                 scratch.queue.push_back(origin_idx);
+                let cached_adj = g.map.cached_neighbor_indices();
                 while let Some(cur_idx) = scratch.queue.pop_front() {
                     let here = scratch.steps[cur_idx];
-                    for &next_idx_u32 in g.map.neighbor_indices(cur_idx).as_slice() {
+                    let fallback_nbrs;
+                    let nbr_slice: &[u32] = match cached_adj {
+                        Some(adj) => adj[cur_idx].as_slice(),
+                        None => {
+                            fallback_nbrs = g.map.neighbor_indices(cur_idx);
+                            fallback_nbrs.as_slice()
+                        }
+                    };
+                    for &next_idx_u32 in nbr_slice {
                         let next_idx = next_idx_u32 as usize;
                         if next_idx == target_idx {
                             return Some((here + 1) - CHARTED_WALK_MEASURE_BASE);
