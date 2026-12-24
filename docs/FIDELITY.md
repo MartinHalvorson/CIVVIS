@@ -5545,3 +5545,32 @@ Lincoln's unit has 5 Combat Strength more and needs no resource to maintain, and
 that his Plantations cost 2 Loyalty; and Bolivar's Comandante Generals. Those
 came to his capital on the first turn of every new world era in both logged games
 played as him (12 of 12), but the engine keeps no unit for a General.
+
+## What the Statue, Stonehenge and Forts give (2026-12-24)
+
+From a comparison of every building, Wonder, unit promotion and city-state row in
+the database the game loads with what the engine does. Promotions and city-states
+had no difference. These did:
+
+| Rule | Shipped | CIVVIS had |
+|---|---|---|
+| Statue of Liberty | no Settler: `Expansion1_Expansion2.xml` deletes `STATUELIBERTY_GRANTSETTLERS`, and the Gathering Storm text names none | 2 Settlers |
+| `STONEHENGE_ALTERNATE_GRANT_APOSTLE` | an Apostle for a player who can earn no Great Prophet | nothing |
+| Chancery | Influence, and Science for a caught Spy | also 1 level of spy defense, which only the Consulate has |
+| Fort, Great Wall | 4 Defense Strength and 2 turns of fortification at once | the strength only |
+| Alhambra | the same as a Fort | the strength only |
+| Mont St. Michel | 6 Defense Strength and 2 turns of fortification (`Buildings.DefenseModifier`, `GrantFortification`) | nothing |
+
+**The Statue.** In six logged games our seat finished it, and in none did the
+number of its Settlers change.
+
+**Stonehenge.** Thirteen logged games finished it, and one rule fits them all. The
+Prophet comes first, if one can still be earned. If none can after that, the one
+just received included, an Apostle comes too, provided there is a religion for it:
+the city's majority, or else the player's own. So a city that already followed a
+rival's faith brought both (t93, t140 and t141 of three games), a founder got the
+Apostle alone (t61, t102), a seat too late for any Prophet got an Apostle of its
+city's Sikhism, and seven cities without a religion got none.
+
+The fort rows are read from the database and the in-game text; no logged game
+shows a unit on one.

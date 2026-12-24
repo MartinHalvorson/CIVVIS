@@ -302,7 +302,8 @@
     },
     "effects": {
       "military_policy_slots": 1,
-      "defensive_structure": 1
+      "defense": 4,
+      "grant_fortification": 2
     }
   },
   "angkor_wat": {
@@ -411,7 +412,9 @@
       "marsh"
     ],
     "effects": {
-      "apostles_gain_martyr": 1
+      "apostles_gain_martyr": 1,
+      "defense": 6,
+      "grant_fortification": 2
     }
   },
   "university_of_sankore": {
@@ -654,8 +657,7 @@
       "statueliberty_diplovp"
     ],
     "effects": {
-      "regional_full_loyalty_range": 6,
-      "free_settlers": 2
+      "regional_full_loyalty_range": 6
     }
   },
   "biosphere": {

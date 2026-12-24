@@ -491,9 +491,12 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // `game/city/districts/leader_adjacency.rs`.
     // 2026-12-24: America's, Byzantium's, China's, Phoenicia's and Sweden's notes
     // say what `game/leader_grants.rs` now gives them.
+    // 2026-12-24: the Statue of Liberty brings no Settlers, the Chancery no spy
+    // defense, and Forts, the Great Wall, the Alhambra and Mont St. Michel
+    // fortify whoever stands on them.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:0a8cb6ebf2ee1f9d"
+        "fnv1a64:29ff79f2cf161979"
     );
 }
 

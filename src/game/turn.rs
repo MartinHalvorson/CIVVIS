@@ -17,7 +17,6 @@ use super::*;
 
 pub(crate) struct TurnUnitLandMilitary {
     flags: Vec<bool>,
-    improvement_fortification: Vec<i32>,
 }
 
 impl TurnUnitLandMilitary {
@@ -31,22 +30,7 @@ impl TurnUnitLandMilitary {
             flags[name.id() as usize] =
                 spec.class == "military" && spec.domain.as_deref() != Some("sea");
         }
-        let mut max_imp = 0usize;
-        for (&name, spec) in &rules.improvements {
-            if spec.effects.contains_key("grant_fortification") {
-                max_imp = max_imp.max(name.id() as usize + 1);
-            }
-        }
-        let mut improvement_fortification = vec![0i32; max_imp];
-        for (&name, spec) in &rules.improvements {
-            if let Some(&val) = spec.effects.get("grant_fortification") {
-                improvement_fortification[name.id() as usize] = val.round().clamp(0.0, 2.0) as i32;
-            }
-        }
-        Self {
-            flags,
-            improvement_fortification,
-        }
+        Self { flags }
     }
 
     #[inline]
@@ -58,14 +42,6 @@ impl TurnUnitLandMilitary {
                 let spec = &rules.units[kind];
                 spec.class == "military" && spec.domain.as_deref() != Some("sea")
             })
-    }
-
-    #[inline]
-    fn improvement_fortification(&self, improvement: Name) -> i32 {
-        self.improvement_fortification
-            .get(improvement.id() as usize)
-            .copied()
-            .unwrap_or(0)
     }
 }
 
@@ -171,7 +147,7 @@ struct UnitResetUpdate {
     moves: f64,
     attacks: i32,
     heal: i32,
-    improvement_fortification: i32,
+    tile_fortification: i32,
     land_military: bool,
     acted: bool,
     started_in_zoc: bool,
@@ -314,10 +290,8 @@ impl Game {
                         } else {
                             0
                         };
-                        let improvement_fortification = pos_tile
-                            .filter(|tile| !tile.pillaged)
-                            .and_then(|tile| tile.improvement)
-                            .map_or(0, |imp| land_mil_table.improvement_fortification(imp));
+                        let tile_fortification =
+                            pos_tile.map_or(0, |tile| units::tile_fortification(&self.rules, tile));
                         let land_military = if u.fortified || !acted {
                             land_mil_table.is_land_military(&self.rules, u.kind)
                                 && !((u.host_embarked.is_some()
@@ -345,7 +319,7 @@ impl Game {
                         } else {
                             u.fortify_turns
                         };
-                        new_fortify = new_fortify.max(improvement_fortification);
+                        new_fortify = new_fortify.max(tile_fortification);
                         if u.moves_left.to_bits() == moves.to_bits()
                             && u.attacks_left == attacks
                             && !u.moved
@@ -362,7 +336,7 @@ impl Game {
                             moves,
                             attacks,
                             heal,
-                            improvement_fortification,
+                            tile_fortification,
                             land_military,
                             acted,
                             started_in_zoc,
@@ -384,7 +358,7 @@ impl Game {
                 } else if upd.acted {
                     u.fortify_turns = 0;
                 }
-                u.fortify_turns = u.fortify_turns.max(upd.improvement_fortification);
+                u.fortify_turns = u.fortify_turns.max(upd.tile_fortification);
                 u.acted = false;
             });
         }

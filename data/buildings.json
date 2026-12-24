@@ -1299,7 +1299,6 @@
     "maintenance": 2,
     "effects": {
       "influence_points": 3,
-      "enemy_spy_level_reduction": 1,
       "spy_capture_or_kill_science_per_level": 50
     }
   },

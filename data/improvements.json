@@ -529,7 +529,8 @@
   "tech": "siege_tactics",
   "builder_buildable": false,
   "effects": {
-   "defense": 4
+   "defense": 4,
+   "grant_fortification": 2
   },
   "terrain": [
    "desert",
@@ -738,6 +739,7 @@
   },
   "effects": {
    "defense": 4,
+   "grant_fortification": 2,
    "adjacent_great_wall_gold": 2
   },
   "terrain": [

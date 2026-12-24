@@ -93,15 +93,21 @@ impl Game {
         if treasury_pct != 0.0 {
             self.players[pid].gold *= 1.0 + treasury_pct / 100.0;
         }
-        if effect("free_great_prophet") > 0.0
-            && self.players[pid].religion.is_none()
-            && !self.players[pid].prophet_pending
-            && self.religions_founded() < self.max_religions()
-        {
-            self.receive_great_prophet(pid);
-            self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
-            self.dedication_trigger(pid, "great_person", 1);
-            bump(&mut self.players[pid], "great_people");
+        if effect("free_great_prophet") > 0.0 {
+            if self.great_person_class_earnable(pid, "prophet") {
+                self.receive_great_prophet(pid);
+                self.add_historic_moment(pid, "MOMENT_GREAT_PERSON_CREATED_GAME_ERA");
+                self.dedication_trigger(pid, "great_person", 1);
+                bump(&mut self.players[pid], "great_people");
+            }
+            // `STONEHENGE_ALTERNATE_GRANT_APOSTLE`, for whoever can earn no
+            // Prophet any more, the one just received included.
+            let has_a_religion = self.players[pid].religion.is_some()
+                || self.city_religion(&self.cities[&cid]).is_some();
+            if has_a_religion && !self.great_person_class_earnable(pid, "prophet") {
+                let center = self.cities[&cid].pos;
+                self.place_new_unit("apostle", pid, center);
+            }
         }
         if effect("ancient_classical_tech_boosts") > 0.0 {
             let boosts: Vec<Name> = self
@@ -149,7 +155,6 @@ impl Game {
             ("spearman", "free_spearmen"),
             ("battering_ram", "free_battering_rams"),
             ("warrior_monk", "free_warrior_monks"),
-            ("settler", "free_settlers"),
         ] {
             for _ in 0..effect(key) as usize {
                 self.place_new_unit(unit, pid, city_pos);

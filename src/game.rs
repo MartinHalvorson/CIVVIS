@@ -18133,21 +18133,6 @@ impl Game {
             .min_by_key(|at| (self.wdist(from, *at), *at))
     }
 
-    fn improvement_fortification_at(&self, pos: Pos) -> i32 {
-        let tile = &self.map.tiles[&pos];
-        if tile.pillaged {
-            return 0;
-        }
-        tile.improvement
-            .as_deref()
-            .and_then(|improvement| self.rules.improvements.get(improvement))
-            .and_then(|improvement| improvement.effects.get("grant_fortification"))
-            .copied()
-            .unwrap_or(0.0)
-            .round()
-            .clamp(0.0, 2.0) as i32
-    }
-
     /// A height table sized to this map, for one visibility sweep.
     ///
     /// ★★ EVERY RAY AGAIN, EVERY TURN. Its stamp keys the per-unit ray cache

@@ -2026,7 +2026,7 @@ impl Game {
             rules_ptr: usize,
             rules_weak: std::sync::Weak<crate::rules::Rules>,
             feature_defense: Box<[f64]>,
-            defensive_wonders: Box<[Name]>,
+            wonder_defense: Box<[f64]>,
             improvement_defense: Box<[f64]>,
         }
         thread_local! {
@@ -2038,7 +2038,7 @@ impl Game {
         let imp = if t.pillaged { None } else { t.improvement };
         if t.feature.is_some() || t.wonder.is_some() || imp.is_some() {
             let ptr = std::sync::Arc::as_ptr(&self.rules) as usize;
-            let (feat_def, has_def_wonder, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
+            let (feat_def, wonder_def, imp_def) = TILE_DEFENSE_RULES_TLS.with(|cell| {
                 let mut slots = cell.borrow_mut();
                 let slot_idx = if let Some(pos) = slots.iter().position(|slot| {
                     slot.as_ref()
@@ -2059,11 +2059,14 @@ impl Game {
                             feature_defense[id] = spec.defense;
                         }
                     }
-                    let def_struct = crate::name!("defensive_structure");
-                    let mut defensive_wonders = Vec::new();
+                    let mut wonder_defense = Vec::new();
                     for (&name, spec) in &self.rules.wonders {
-                        if spec.effects.get_name(def_struct).unwrap_or(0.0) > 0.0 {
-                            defensive_wonders.push(name);
+                        if let Some(val) = spec.effects.get_name(crate::name!("defense")) {
+                            let id = name.id() as usize;
+                            if id >= wonder_defense.len() {
+                                wonder_defense.resize(id + 1, 0.0);
+                            }
+                            wonder_defense[id] = val;
                         }
                     }
                     let mut improvement_defense = Vec::new();
@@ -2083,7 +2086,7 @@ impl Game {
                         rules_ptr: ptr,
                         rules_weak: std::sync::Arc::downgrade(&self.rules),
                         feature_defense: feature_defense.into_boxed_slice(),
-                        defensive_wonders: defensive_wonders.into_boxed_slice(),
+                        wonder_defense: wonder_defense.into_boxed_slice(),
                         improvement_defense: improvement_defense.into_boxed_slice(),
                     });
                     0
@@ -2093,17 +2096,18 @@ impl Game {
                     .feature
                     .and_then(|f| tbl.feature_defense.get(f.id() as usize).copied())
                     .unwrap_or(0.0);
-                let has_def_wonder = t.wonder.is_some_and(|w| tbl.defensive_wonders.contains(&w));
+                let wonder_def = t
+                    .wonder
+                    .and_then(|w| tbl.wonder_defense.get(w.id() as usize).copied())
+                    .unwrap_or(0.0);
                 let imp_def = imp
                     .and_then(|i| tbl.improvement_defense.get(i.id() as usize).copied())
                     .unwrap_or(0.0);
-                (feat_def, has_def_wonder, imp_def)
+                (feat_def, wonder_def, imp_def)
             });
             bonus += feat_def;
-            if has_def_wonder {
-                // Alhambra functions as a Fort for an occupying land unit.
-                bonus += 4.0;
-            }
+            // The Alhambra and Mont St. Michel serve as Forts.
+            bonus += wonder_def;
             bonus += imp_def;
         }
         #[cfg(debug_assertions)]
@@ -2117,15 +2121,14 @@ impl Game {
                 .and_then(|feature| self.rules.features.get_interned(feature))
                 .map(|spec| spec.defense)
                 .unwrap_or(0.0);
-            if t.wonder.is_some_and(|wonder| {
-                self.rules.wonders[wonder]
-                    .effects
-                    .get_name(crate::name!("defensive_structure"))
-                    .unwrap_or(0.0)
-                    > 0.0
-            }) {
-                expected += 4.0;
-            }
+            expected += t
+                .wonder
+                .and_then(|wonder| {
+                    self.rules.wonders[wonder]
+                        .effects
+                        .get_name(crate::name!("defense"))
+                })
+                .unwrap_or(0.0);
             if !t.pillaged {
                 expected += t
                     .improvement

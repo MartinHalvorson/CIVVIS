@@ -14,41 +14,50 @@
 
 use super::*;
 
+/// Turns of fortification a unit gets at once for standing on an improvement
+/// or a Wonder (`GrantFortification`), by the id of its name.
 pub(crate) struct ImpFortificationTable {
     fort_by_id: Vec<i32>,
 }
 
 impl ImpFortificationTable {
     fn build(rules: &crate::rules::Rules) -> Self {
+        let grant = "grant_fortification";
+        let improvements = rules
+            .improvements
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
+        let wonders = rules
+            .wonders
+            .iter()
+            .filter_map(|(&name, spec)| Some((name, *spec.effects.get(grant)?)));
         let mut fort_by_id = Vec::new();
-        for (&name, spec) in &rules.improvements {
-            if let Some(&val) = spec.effects.get("grant_fortification") {
-                let f = val.round().clamp(0.0, 2.0) as i32;
-                if f != 0 {
-                    let id = name.id() as usize;
-                    if id >= fort_by_id.len() {
-                        fort_by_id.resize(id + 1, 0);
-                    }
-                    fort_by_id[id] = f;
-                }
+        for (name, turns) in improvements.chain(wonders) {
+            let id = name.id() as usize;
+            if id >= fort_by_id.len() {
+                fort_by_id.resize(id + 1, 0);
             }
+            fort_by_id[id] = turns.round().clamp(0.0, 2.0) as i32;
         }
         Self { fort_by_id }
     }
 }
 
+/// Turns of fortification `tile` gives the unit standing on it. Pillaging takes
+/// them from an improvement; a Wonder is never pillaged.
 #[inline]
-fn improvement_fortification_cached(rules: &crate::rules::Rules, imp: Name) -> Option<i32> {
-    let table = rules
+pub(super) fn tile_fortification(rules: &Rules, tile: &crate::world::Tile) -> i32 {
+    let improvement = tile.improvement.filter(|_| !tile.pillaged);
+    let Some(name) = improvement.or(tile.wonder) else {
+        return 0;
+    };
+    rules
         .imp_fortification_table
-        .get_or_init(|| ImpFortificationTable::build(rules));
-    Some(
-        table
-            .fort_by_id
-            .get(imp.id() as usize)
-            .copied()
-            .unwrap_or(0),
-    )
+        .get_or_init(|| ImpFortificationTable::build(rules))
+        .fort_by_id
+        .get(name.id() as usize)
+        .copied()
+        .unwrap_or(0)
 }
 
 impl Game {
@@ -398,12 +407,7 @@ impl Game {
             .tiles
             .index_of(pos)
             .map(|idx| &self.map.tiles.values().as_slice()[idx])
-            .filter(|tile| !tile.pillaged)
-            .and_then(|tile| tile.improvement)
-            .map_or(0, |imp| {
-                improvement_fortification_cached(&self.rules, imp)
-                    .unwrap_or_else(|| self.improvement_fortification_at(pos))
-            });
+            .map_or(0, |tile| tile_fortification(&self.rules, tile));
         let (old, owner) = self
             .units
             .update_in_place(&uid, |unit| {
