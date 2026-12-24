@@ -3603,7 +3603,7 @@ three-knob calibration below for the standard AI:
 gene_screen --rivals firaxis-faithful --handicap rivals --rival-chairs 5 \
   --rival-rung -2 --rival-pace --rival-host-tactics --rival-war-pace 100 \
   --rival-live-yields --rival-space-floor 57 --rival-victory-pace 700 \
-  --rival-lanes science:85,culture:5,own-choice:10 \
+  --rival-lanes science:100 \
   --difficulty deity --victories science,culture,domination,score \
   --deployment-genome --trace --out rows.jsonl
 ```
@@ -3616,8 +3616,8 @@ Production. They launched at a median turn 160, where 11 real games were lost to
 a launch at a median turn 195. Our Science seat won none of 216 games there.
 
 **What it does** (`GameOptions::ai_yield_curve`,
-`src/game/rival_yield_curve.rs`). Once a world turn the Production, Science and
-Culture of all handicapped rivals are summed and set against what that many
+`src/game/rival_yield_curve.rs`). Once a world turn the Production, Science,
+Culture and Tourism of all handicapped rivals are summed and set against what that many
 citizens make in the real game at this level and turn. One factor for the whole
 field then closes half of the gap. A rival that plays better still out-produces
 its neighbours, and one that loses a city loses what its citizens made. A new
@@ -3645,6 +3645,27 @@ the launch and Culture columns, where a game that ended another way counts as
 | + floor 57, pace 500 | 135 | 146 | 158 | 169 | 175 / 182 / 188 | 24% |
 | + the lanes above | 136 | 148 | 159 | 171 | 177 / 183 / 188 | 8% |
 | **+ pace 700 (the field above)** | **138** | **151** | **163** | **177** | **183 / 189 / 196** | **10%** |
+
+**The Culture race (2026-12-24).** The lanes above were
+`science:85,culture:5,own-choice:10` for a day. #8827 then sent a seat that picks
+its own victory to Culture, and those chairs, one rival in nine, took 24 of the
+field's 38 Culture wins. The cause under it: a chair here plays one lane, so on
+turn 150 a Science chair made 110 Tourism a turn and a Culture chair 640, where
+the middle half of real rivals make 160 to 395. The curve now holds the field's
+Tourism a citizen as it does the yields (`TOURISM` in
+`src/game/rival_yield_curve.rs`, 373 six-player Online games since 2026-12-01),
+and every chair plays Science. Deity, Diplomatic off, 75 maps a row; the real
+row is games against the standard AI:
+
+| Field | Culture wins by t150 / 160 / 170 / 180 / 200 | Best rival's share of the visitors it needs, t150 | t175 |
+|---|---|---|---|
+| **Real** | 2 / 3 / 7 / 9 / 12% | 21 / 28 / 36% | 30 / 36 / 48% |
+| The day-old lanes, no Tourism curve | 25 / 36 / 41 / 54 / 58% | 12 / 24 / 63% | 25 / 40 / 76% |
+| `science:100`, no Tourism curve | 0 / 0 / 0 / 2 / 4% | 10 / 12 / 18% | 22 / 32 / 44% |
+| `science:98,culture:2` with the curve | 7 / 8 / 9 / 19 / 19% | 22 / 25 / 32% | 36 / 41 / 57% |
+| **`science:100` with the curve (the field above)** | **0 / 0 / 3 / 10 / 14%** | **22 / 25 / 30%** | **36 / 42 / 56%** |
+
+Do not add `own-choice` back: what it plays follows our newest default.
 
 Mean rival economy at turn 50 / 80 / 100 / 125 / 150 / 175:
 
