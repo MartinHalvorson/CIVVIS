@@ -120,6 +120,18 @@ class Row(unittest.TestCase):
                 self.assertNotIn(".site-nav { display: grid", page)
                 self.assertNotIn("width: 0; min-width: 100%", page)
 
+    def test_the_names_are_tall_enough_for_a_finger(self):
+        # 24px high and 5px apart was easy to miss on a phone. The rule comes
+        # after the row's own, which weigh the same, so that it wins.
+        for source, page in headed().items():
+            with self.subTest(page=source):
+                rule = page.index("  @media (pointer: coarse) {\n    .site-nav { gap: 8px 6px; }\n")
+                block = page[rule:page.index("\n  }\n", rule)]
+                self.assertIn("    .site-link { min-height: 36px; box-sizing: border-box; padding-inline: 9px; }", block)
+                self.assertIn("    .site-menu { gap: 8px; }", block)
+                for name in ("  .site-nav {", "  .site-link {", "  .site-menu {"):
+                    self.assertLess(page.index("\n" + name), rule)
+
     def test_charts_drops_the_same_list_down_on_every_page(self):
         for source, page in headed().items():
             here = address(page)
