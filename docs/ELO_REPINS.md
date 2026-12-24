@@ -3260,3 +3260,17 @@ The engine before this change measures **16,989 decisions /
 `0x2cd5_fa0c_02ce_0bb7`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v97 (2026-12-24) — a city-state asks when and what the real one asks
+
+A rules correction (`src/game/quests.rs`). A city-state asks for things of the
+player's own era, gives one quest a world era, ends the old one when the era
+turns and asks nothing of a player at war with it. The counts from live games
+are in `docs/FIDELITY.md`, "What a city-state asks, and when". The anchor is
+given fewer quests, and other ones.
+
+The engine before this change measures **17,121 decisions /
+`0x2cd5_fa0c_02ce_0bb7`**. The corrected engine measures **17,384 decisions /
+`0x8be3_61c8_73b7_6d2d`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
