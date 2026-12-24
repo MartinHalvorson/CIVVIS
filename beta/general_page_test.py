@@ -1210,6 +1210,10 @@ class Drawn(unittest.TestCase):
         # Switching to Each day reveals the 7-day average legend on non-few cards;
         # Cumulative switches all six cards to lines and hides the legend.
         modes = self.dev.evaluate("""(() => {
+          // A card of few games says what a bar is, only while it draws bars.
+          const barsSaid = (view) => { document.querySelector(`[data-view="${view}"]`).click();
+            return [...document.querySelectorAll(".gen-card")].filter((card) => card.querySelector(".gen-note").innerText.includes("A bar is one day")).map((card) => [card.id, card.querySelectorAll(".gen-bar").length > 0]); };
+          const bars = { week: barsSaid("week"), total: barsSaid("total") };
           document.querySelector('[data-view="day"]').click();
           const dayKeyVisible = !document.querySelector("#firaxis .gen-avg-key").hidden;
           const fewKeyHidden = document.querySelector("#centaur-games .gen-avg-key").hidden;
@@ -1219,7 +1223,10 @@ class Drawn(unittest.TestCase):
           const plot = document.getElementById("firaxis").querySelector(".gen-plot");
           plot.dispatchEvent(new KeyboardEvent("keydown", { key: "End", bubbles: true }));
           const tip = [...document.querySelectorAll("#firaxis .gen-tip p")].map((p) => p.textContent);
-          return { dayKeyVisible, fewKeyHidden, totalLines, totalKeyHidden, tip }; })()""")
+          return { bars, dayKeyVisible, fewKeyHidden, totalLines, totalKeyHidden, tip }; })()""")
+        self.assertEqual(modes["bars"]["total"], [])
+        self.assertIn(["centaur-games", True], modes["bars"]["week"])
+        self.assertTrue(all(drawn for _, drawn in modes["bars"]["week"]), modes["bars"])
         self.assertTrue(modes["dayKeyVisible"])
         self.assertTrue(modes["fewKeyHidden"])
         self.assertEqual(modes["totalLines"], 6)

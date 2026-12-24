@@ -641,7 +641,7 @@ fn congress_strategy_contests_leaders_and_predicts_competitions() {
             ),
             GrandStrategy::Science,
         ),
-        Some("A:nuclear_power_plant".to_string())
+        Some("B:nuclear_power_plant".to_string())
     );
     assert_eq!(
         ai.congress_choice(
@@ -650,7 +650,7 @@ fn congress_strategy_contests_leaders_and_predicts_competitions() {
             &outcome_resolution("deforestation_treaty", &["forest"]),
             GrandStrategy::Expansion,
         ),
-        Some("A:forest".to_string())
+        Some("B:forest".to_string())
     );
 }
 

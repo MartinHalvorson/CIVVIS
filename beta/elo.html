@@ -838,12 +838,9 @@
       if (!say.hidden) {
         const table = data.scoreboard || {}, column = side === "on" ? "continents6" : "continents6_no_diplo";
         const row = (kind, is) => ((table.rows || []).find((r) => r.kind === kind && !(kind === "agent" && r.cheat) && is(r)) || { elo: {} }).elo[column];
-        const hardest = ((table.columns || []).find((c) => c.key === column) || {}).hardest;
+        const { hardest, lead } = (table.columns || []).find((c) => c.key === column) || {};
         const real = row("agent", (r) => r.id === ours.key), deity = row("level", (r) => "lv" + r.level === theirs.key);
         const known = hardest && "lv" + hardest.level === theirs.key ? hardest.margins[ours.key] : 0;
-        const bestReal = (table.rows || [])
-          .filter((r) => r.kind === "agent" && !r.cheat && r.elo && r.elo[column] && !r.elo[column].bound)
-          .sort((a, b) => b.elo[column].elo - a.elo[column].elo)[0];
         const who = ours.name + ", our best by self-play, ";
         if (known && real && deity && !real.bound && !deity.bound) {
           const gap = Math.round(real.elo) - Math.round(deity.elo), margin = known;
@@ -852,8 +849,14 @@
         } else {
           say.append(el("b", "", who + "has too few games in Civilization VI to be set against " + theirs.short + "."));
         }
-        if (bestReal && bestReal.id !== ours.key && (!real || real.bound || Math.round(bestReal.elo[column].elo) > Math.round(real.elo))) {
-          say.append(" In Civilization VI, " + bestReal.name + " leads at " + count(Math.round(bestReal.elo[column].elo)) + ".");
+        // The agent rated first in the game itself, where that is another one.
+        // It leads only when it is ahead of each of the others by the gap the
+        // scoreboard asks of the two (`leading`).
+        const first = lead && lead.id !== ours.key && (table.rows || []).find((r) => r.kind === "agent" && !r.cheat && r.id === lead.id), top = first && first.elo[column];
+        if (top && !top.bound) {
+          const clear = Object.keys(lead.gaps).every((id) => { const other = row("agent", (r) => r.id === id); return other && top.elo - other.elo > lead.gaps[id]; });
+          say.append(" Our highest there is " + first.name + ", " + count(Math.round(top.elo)) + (top.games ? " from " + count(top.games) + (top.games === 1 ? " game" : " games") : "")
+            + (clear ? ", clear of the rest." : ", but it is not clearly ahead."));
         }
       }
       // Where Lv 4 Prince, which sets the scale, won no table of a fit, every

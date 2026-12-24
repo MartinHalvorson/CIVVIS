@@ -276,7 +276,7 @@ impl BasicAi {
                             })
                             .or_else(|| {
                                 let preferred = match resolution.id.as_str() {
-                                    "global_energy_treaty" => Some("A:coal_power_plant"),
+                                    "global_energy_treaty" => Some("B:coal_power_plant"),
                                     "public_works_program" => resolution
                                         .choices
                                         .iter()
@@ -285,7 +285,7 @@ impl BasicAi {
                                     "deforestation_treaty" => resolution
                                         .choices
                                         .iter()
-                                        .find(|choice| choice.starts_with("A:"))
+                                        .find(|choice| choice.starts_with("B:"))
                                         .map(|name| name.as_str()),
                                     _ => None,
                                 }?;
