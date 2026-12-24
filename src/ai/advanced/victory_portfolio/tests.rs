@@ -82,13 +82,28 @@ fn published(g: &Game, target: VictoryTarget) -> VictoryEstimate {
         .unwrap()
 }
 
+/// A clock as the standings show it: held to the game's last turn
+/// (`last_turn::hold`).
+fn held(g: &Game, mut clock: VictoryEstimate) -> VictoryEstimate {
+    last_turn::hold(g, 0, std::slice::from_mut(&mut clock));
+    clock
+}
+
+/// A finish turn as the standings show it: the turn limit at the latest.
+fn by_the_limit(g: &Game, turn: Option<f64>) -> Option<f64> {
+    turn.map(|turn| turn.min(f64::from(g.max_turns)))
+}
+
 /// The forecaster's own clock with the economy still growing: what a road
-/// publishes where no fitted clock stands in for it.
+/// publishes where no fitted clock stands in for it, as far as the last turn.
 fn growing(g: &Game, target: VictoryTarget) -> VictoryEstimate {
-    AdvancedAi::forecast_portfolio(g, 0, YieldGrowth::EXPECTED)
-        .into_iter()
-        .find(|forecast| forecast.target == target)
-        .unwrap()
+    held(
+        g,
+        AdvancedAi::forecast_portfolio(g, 0, YieldGrowth::EXPECTED)
+            .into_iter()
+            .find(|forecast| forecast.target == target)
+            .unwrap(),
+    )
 }
 
 /// Everything researched, a pad standing, and the economy set by hand, so the
@@ -393,13 +408,16 @@ fn a_road_with_a_fitted_clock_publishes_it_and_the_planner_keeps_its_own() {
         );
         assert_eq!(
             published(&g, target).finish_turn,
-            learned_clock::turns_left(&g, 0, target, yields, &seat).map(|turns| now + turns),
+            by_the_limit(
+                &g,
+                learned_clock::turns_left(&g, 0, target, yields, &seat).map(|turns| now + turns)
+            ),
             "{target:?}"
         );
     }
-    // A road with no fit keeps the forecaster's clock: the Score road
-    // always, which ends on the turn limit, and the Domination road until
-    // enough recorded games are won by it.
+    // A road with no fit keeps the forecaster's clock: the Domination road
+    // until enough recorded games are won by it. The Score road has no fit
+    // either: it ends on the turn limit, for the top score of the table.
     let played = learned_clock::Fit::Played;
     assert!(!learned_clock::fitted(played, VictoryTarget::Score));
     assert_eq!(
@@ -494,7 +512,7 @@ fn a_seat_two_roads_short_waits_behind_its_soonest_road() {
         if listed {
             assert_eq!(
                 published(&g, target).finish_turn,
-                Some(now + turns),
+                by_the_limit(&g, Some(now + turns)),
                 "{target:?}"
             );
         } else {
@@ -644,8 +662,11 @@ fn a_mirrored_game_borrows_the_engines_own_fit_only_where_the_record_lends_it() 
             if learned_clock::fitted(played, target) {
                 assert_eq!(
                     published(&g, target).finish_turn,
-                    learned_clock::turns_left(&g, 0, target, yields, &seat)
-                        .map(|turns| now + turns),
+                    by_the_limit(
+                        &g,
+                        learned_clock::turns_left(&g, 0, target, yields, &seat)
+                            .map(|turns| now + turns)
+                    ),
                     "{target:?}"
                 );
             } else {
