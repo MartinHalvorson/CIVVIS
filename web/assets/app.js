@@ -26159,6 +26159,7 @@ function drawFlatGround(now0) {
   cx.globalAlpha = 1; cx.lineCap = "butt"; cx.lineJoin = "miter";
   // --- decorations
   cx.textAlign = "center"; cx.textBaseline = "middle";
+  const marks = flatMarkStamper(cityTiles, campSet, districtBuildings);
   for (const [yy, x, t] of onscreen) {
     const y = yy - elev(t);
     const k = key(t.pos);
@@ -26177,35 +26178,9 @@ function drawFlatGround(now0) {
       }
       continue;
     }
-    if (t.feature === "volcano") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      drawFeatureEffects(t, x, y);
-      continue;
-    }
-    if (t.terrain === "mountain") {
-      drawFlatStrategicTerrainMark(t, x, y);
-      continue;
-    }
-    const hillSeated = hillSeatsLow(t, k, cityTiles);
-    if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
-      drawFlatStrategicTerrainMark(t, x, y, hillSeated);
-    if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
-      drawFlatStrategicFloodplains(t, x, y);
-    drawFeatureEffects(t, x, y);
-    if (t.improvement === "barbarian_camp" || campSet.has(k)) {
-      drawBarbarianCamp(x, y);
-    } else if (t.improvement) {
-      drawImprovement(t, x, y);
-    }
-    // Resources are terrain information. Their low tile seat is painted here
-    // beneath districts, cities, and the resource-aware top-layer unit token.
-    if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
-    // Built ground takes the upper three quarters; its hill keeps the quarter
-    // below, seated by the terrain pass above.
-    const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
-    if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
-    if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
+    if (!marks?.stamp(t, k, x, y)) drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings);
   }
+  marks?.made();
   for (const [yy, x, t] of onscreen) if (t.fallout_until) drawFalloutSign(t, x, yy - elev(t));
   // Lens passes replace or grade the finished ground while leaving the map's
   // geometry and controls alone. Empire goes first because Settler's site
@@ -26217,6 +26192,38 @@ function drawFlatGround(now0) {
   else if (mapLens) drawThematicLensFlat(tiles);
   drawNaturalWonderPerimeters(tiles);
   return {hiddenMap, onscreen, tiles, visible, visSet, workedSet};
+}
+// All that stands on one tile of a flat map and keeps still. It is painted here, or on
+// a sheet for `flatMarkStamper`: whatever else it comes to read belongs in that key.
+function drawFlatTileMarks(t, k, x, y, cityTiles, campSet, districtBuildings) {
+  if (t.feature === "volcano") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    drawFeatureEffects(t, x, y);
+    return;
+  }
+  if (t.terrain === "mountain") {
+    drawFlatStrategicTerrainMark(t, x, y);
+    return;
+  }
+  const hillSeated = hillSeatsLow(t, k, cityTiles);
+  if (t.hills || STRATEGIC_FEATURE_MARKS.has(t.feature))
+    drawFlatStrategicTerrainMark(t, x, y, hillSeated);
+  if (["floodplains", "grassland_floodplains", "plains_floodplains"].includes(t.feature))
+    drawFlatStrategicFloodplains(t, x, y);
+  drawFeatureEffects(t, x, y);
+  if (t.improvement === "barbarian_camp" || campSet.has(k)) {
+    drawBarbarianCamp(x, y);
+  } else if (t.improvement) {
+    drawImprovement(t, x, y);
+  }
+  // Resources are terrain information. Their low tile seat is painted here
+  // beneath districts, cities, and the resource-aware top-layer unit token.
+  if (resourceMarkerVisible(t)) drawResourceBadge(t, x, y);
+  // Built ground takes the upper three quarters; its hill keeps the quarter
+  // below, seated by the terrain pass above.
+  const built = hillSeated ? HILL_SEATED_SYMBOL_LIFT : 0;
+  if (t.district) drawDistrict(t, x, y - built, districtBuildings.get(k));
+  if (t.wonder) drawWorldWonderMarker(t.wonder, x, y - built);
 }
 // Everything over that ground which moves, or answers to a selection.
 function drawFlatOverGround(ground, now0) {
