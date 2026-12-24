@@ -102,6 +102,11 @@ impl Before {
         }
     }
 
+    /// Whose land `pos` was, if anyone's.
+    pub(super) fn landowner(&self, pos: Pos) -> Option<usize> {
+        self.land.get(&pos).copied()
+    }
+
     /// Where `owner`'s unit stood when the turn began.
     pub(super) fn position_of(&self, id: u32, owner: usize) -> Option<Pos> {
         self.units

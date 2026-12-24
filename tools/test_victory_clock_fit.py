@@ -1135,6 +1135,100 @@ class RecordTest(unittest.TestCase):
         self.assertGreater(short["by"]["fit"]["near_the_limit"]["0.2"]["winner"]
                            - short["by"]["fit"]["after"]["winner"], read["after"]["soonest"])
 
+    def test_the_domination_road_has_a_fitted_clock_where_only_conquest_can_win(self):
+        """The fit of conquests (`fit.conquest`): the Domination road of the engine's own
+        duels that only conquest can win. Enough of them ended by conquest; read by a fit
+        made without each game's part, where the forecaster has a conquest clock, the seat
+        that wins and the table's soonest clock are both closer by the whole 95% interval;
+        given to every seat it reads, the soonest clock is further out than given so. It is
+        carried to the speeds and difficulties whose games read closer, and to no kind of
+        game it was not made for: with another road open or at a larger table the games
+        played read no closer by it. Where another road is open the forecaster's own
+        conquest clock is worth nothing either way: the table reads the same without it."""
+        rec = record()
+        made = rec["conquest"]
+        self.assertEqual(made["fewest_winning_games"], 20)
+        self.assertEqual(made["fewest_games"], 40)
+        fitted = {name: kind for name, kind in made["kinds"].items() if kind["fitted"]}
+        self.assertEqual(list(fitted), ["seats 2, only conquest"])
+        for name, kind in made["kinds"].items():
+            self.assertEqual(kind["fitted"], kind["only_conquest"] and kind["won"] >= 20, name)
+        duels = fitted["seats 2, only conquest"]
+        self.assertGreaterEqual(duels["games"], 600)
+        self.assertGreaterEqual(duels["won"], 200)
+        # With another road open the roster's agents all but never conquer, at any size.
+        open_games = [kind for kind in made["kinds"].values() if not kind["only_conquest"]]
+        self.assertGreaterEqual(sum(kind["games"] for kind in open_games), 3000)
+        self.assertLessEqual(sum(kind["won"] for kind in open_games), 3)
+        # Held out: closer by the whole interval, and kept.
+        held = made["held_out"]
+        self.assertEqual((held["games"], held["won"]), (duels["games"], duels["won"]))
+        gain = held["interval"]
+        self.assertGreater(gain["winner_mean"]["gain"][0], 0.0)
+        self.assertGreater(gain["soonest_mean"]["gain"][0], 0.0)
+        self.assertTrue(made["kept"])
+        self.assertLess(held["after"]["winner"], held["before"]["winner"])
+        self.assertLess(held["after"]["soonest"], held["before"]["soonest"])
+        # The seat that goes on to conquer has a conquest clock on the same readings either
+        # way, and it is closer by the fit's.
+        self.assertEqual(held["after"]["conqueror"]["readings"], held["before"]["conqueror"]["readings"])
+        self.assertAlmostEqual(held["after"]["conqueror"]["unpriced"], held["before"]["conqueror"]["unpriced"])
+        self.assertLess(held["after"]["conqueror"]["mean"], held["before"]["conqueror"]["mean"])
+        # Given wherever it reads, every reading of the conqueror has a clock and the soonest
+        # clock on the table is further out than given where the forecaster has one.
+        self.assertLess(held["everywhere"]["conqueror"]["unpriced"], 0.05)
+        self.assertGreater(held["everywhere"]["soonest"], held["after"]["soonest"])
+        # Carried along each axis by its own games.
+        rule = made["tables"]
+        self.assertEqual(rule["seats"], [2])
+        for axis, kept in (("speed", rule["speeds"]), ("difficulty", rule["difficulties"])):
+            for value, scores in made["by_axis"][axis].items():
+                closer = (scores["games"] >= 40 and scores["after"]["soonest"] < scores["before"]["soonest"]
+                          and scores["after"]["winner"] <= scores["before"]["winner"])
+                self.assertEqual(scores["carried"], closer, (axis, value))
+                self.assertEqual(value in kept, closer, (axis, value))
+        self.assertGreaterEqual(len(rule["speeds"]), 3)
+        self.assertGreaterEqual(len(rule["difficulties"]), 6)
+        limits = rec["tables"]["turn_limits"]
+        self.assertEqual(rule["published"], sorted(
+            [2, limits[speed], rec["levels"].index(level)]
+            for speed in rule["speeds"] for level in rule["difficulties"]))
+        for shape in rule["published"]:
+            self.assertIn(shape, rec["tables"]["published"])
+        # The kinds it was not made for, read by it: none closer on both means.
+        for name, kind in made["kinds"].items():
+            scores = made["by_kind"].get(name)
+            if scores is None or kind["fitted"]:
+                continue
+            self.assertFalse(scores["after"]["soonest"] < scores["before"]["soonest"]
+                             and scores["after"]["winner"] < scores["before"]["winner"], name)
+        self.assertGreater(made["by_kind"]["seats 3, only conquest"]["after"]["soonest"],
+                           made["by_kind"]["seats 3, only conquest"]["before"]["soonest"])
+        # With another road open the forecaster's conquest clock is on few readings and the
+        # table reads the same with none at all: nothing is to be had from the road there.
+        elsewhere = made["another_road_open"]
+        self.assertEqual(elsewhere["games"], sum(kind["games"] for kind in open_games))
+        self.assertEqual(elsewhere["won"], sum(kind["won"] for kind in open_games))
+        self.assertLess(elsewhere["priced"], 0.02)
+        self.assertAlmostEqual(elsewhere["without"]["winner"], elsewhere["before"]["winner"], delta=0.01)
+        self.assertAlmostEqual(elsewhere["without"]["soonest"], elsewhere["before"]["soonest"], delta=0.05)
+        low, high = elsewhere["interval"]["soonest_mean"]["gain"]
+        self.assertLess(low, 0.0)
+        self.assertLess(high, 0.1)
+        # One model, the Domination regime's, and rows to hold the engine's arithmetic to.
+        self.assertEqual(list(made["models"]), ["domination"])
+        self.assertGreaterEqual(len(made["checks"]), 3)
+        for check in made["checks"]:
+            got = turns(made["models"][check["regime"]], check["readings"], rec["log_offset"])
+            self.assertAlmostEqual(got, check["turns"], delta=1e-9 * (1 + check["turns"]))
+        self.assertNotIn("domination", rec["models"])
+        self.assertNotIn("domination", rec["set_up"]["models"])
+        self.assertNotIn("domination", rec["mirror"]["models"])
+        with open(READINGS) as handle:
+            source = handle.read()
+        self.assertIn("Self::Conquest => &CONQUEST_TABLES,", source)
+        self.assertIn("forecast.target == VictoryTarget::Domination", source)
+
     def test_two_things_that_read_no_closer_together_are_kept_apart(self):
         """Each of two things of the player's own can be carried alone and the two together
         read no closer than the forecaster: a turn limit cut short and a second victory type
@@ -1960,6 +2054,63 @@ class FitTest(unittest.TestCase):
         older.freeze()
         self.assertEqual(list(older.crowned), [True, False])
 
+    def test_the_domination_road_is_fitted_only_for_games_conquest_alone_can_win(self):
+        """The fit of conquests is made for the games only conquest can win (Score on the
+        turn limit aside), of a size enough of them ended by conquest at. A game with
+        another road open is never one of them, however it ended; and where too few games
+        ended by conquest nothing is fitted and the road stays the forecaster's."""
+        import corpus
+        import fit
+
+        def game(seed, victories, victory, seats=2):
+            probe = {"alive": True, "published": [["domination", 40.0, "strength"]],
+                     "fitted": [["domination", None]],
+                     "readings": [["domination", [0.5, float(seats), 0.0, 3.0]]]}
+            made = self.played(250)
+            made.update(seed=seed, victories=victories, victory=victory, majors=list(range(seats)),
+                        samples=[{"turn": 5, "seats": [probe] * seats}])
+            return made
+
+        games = corpus.Corpus()
+        for seed in range(6):
+            games.add_game(game(seed, ["domination"], "domination"))
+        games.add_game(game(6, ["domination", "score"], "score"))
+        games.add_game(game(7, ["science", "domination"], "domination"))
+        games.add_game(game(8, ["domination"], None, seats=3))
+        games.freeze()
+        self.assertEqual([fit.only_conquest(one) for one in games.games], [True] * 7 + [False, True])
+        kinds, games_of, mine = fit.conquest_kinds(games)
+        self.assertEqual(kinds, {
+            "seats 2, only conquest": {"seats": 2, "only_conquest": True, "games": 7, "won": 6, "fitted": False},
+            "seats 2, another road open": {"seats": 2, "only_conquest": False, "games": 1, "won": 1,
+                                           "fitted": False},
+            "seats 3, only conquest": {"seats": 3, "only_conquest": True, "games": 1, "won": 0, "fitted": False},
+        })
+        self.assertFalse(mine.any())
+        self.assertEqual(list(games_of["seats 2, another road open"]), [False] * 7 + [True, False])
+        # With no kind fitted there is no fit of conquests: no model, no table.
+        made = fit.conquest(games, {"censored_weight": dict(fit.WEIGHTS)}, lambda line: None)
+        self.assertEqual((made["kept"], made["models"], made["checks"], made["tables"]["published"]),
+                         (False, {}, [], []))
+        self.assertEqual((made["games"], made["won"]), (9, 7))
+        self.assertEqual(fit.NO_CONQUEST["tables"]["published"], [])
+        # Six conquests are enough of them once six are asked for: the duels only conquest
+        # can win are the fit's, the one with another road open and the table of three never.
+        fewest = fit.FEWEST_WINNING_GAMES
+        fit.FEWEST_WINNING_GAMES = 6
+        try:
+            kinds, _, mine = fit.conquest_kinds(games)
+        finally:
+            fit.FEWEST_WINNING_GAMES = fewest
+        self.assertEqual([name for name, kind in kinds.items() if kind["fitted"]], ["seats 2, only conquest"])
+        self.assertEqual(list(mine), [True] * 7 + [False, False])
+        fit.FEWEST_WINNING_GAMES = 1
+        try:
+            kinds, _, mine = fit.conquest_kinds(games)
+        finally:
+            fit.FEWEST_WINNING_GAMES = fewest
+        self.assertFalse(kinds["seats 2, another road open"]["fitted"])
+
     def test_the_fits_of_a_study_are_the_same_made_one_at_a_time_or_together(self):
         import fit
         made = []
@@ -2075,7 +2226,7 @@ class FitTest(unittest.TestCase):
             shipped = deployed.biases(handle.read())
         rec = record()
         self.assertEqual(len(shipped), len(rec["models"]) + len(rec["mirror"]["models"])
-                         + len(rec["set_up"]["models"]))
+                         + len(rec["set_up"]["models"]) + len(rec["conquest"]["models"]))
 
     def test_a_seat_more_than_one_road_short_waits_behind_its_soonest_road(self):
         """`fit.behind`: of the roads the fit gives a seat a clock on, each behind the soonest
