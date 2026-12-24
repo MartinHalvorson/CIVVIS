@@ -6177,7 +6177,7 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
     let known: Vec<&StateCity> = state
         .cities
         .iter()
-        .filter(|c| c.amenities >= 0.0 && c.amenities_needed >= 0.0)
+        .filter(|c| c.amenity_ledger().is_some())
         .collect();
     if known.is_empty() {
         return String::new();
@@ -6239,17 +6239,11 @@ fn host_amenity_report(state: &StateSnapshot) -> String {
 /// representable by the integer rules engine; a partial query is not evidence
 /// that a city is content.
 fn host_city_amenity_surplus(city: &StateCity) -> Option<i64> {
-    if !city.amenities.is_finite()
-        || !city.amenities_needed.is_finite()
-        || city.amenities < 0.0
-        || city.amenities_needed < 0.0
-    {
-        return None;
-    }
-    let amenities = city.amenities.round();
-    let needed = city.amenities_needed.round();
-    if (city.amenities - amenities).abs() > 1e-6
-        || (city.amenities_needed - needed).abs() > 1e-6
+    let (host_amenities, host_needed) = city.amenity_ledger()?;
+    let amenities = host_amenities.round();
+    let needed = host_needed.round();
+    if (host_amenities - amenities).abs() > 1e-6
+        || (host_needed - needed).abs() > 1e-6
         || amenities < i64::MIN as f64
         || amenities > i64::MAX as f64
         || needed < i64::MIN as f64

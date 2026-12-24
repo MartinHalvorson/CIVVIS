@@ -4841,8 +4841,8 @@ city holding a work are exact, where 2,351 were. Culture misses over 37 leaders'
 games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
 
 - Seven people's works carry 4 Tourism where their kind has 2: Behzad, Tohaku
-  and Kandinsky, and the writers Valmiki, Rumi, Potter and Mistral, whose works
-  also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
+  and Kandinsky, and the writers Valmiki (the host's `VALMIKIY`), Rumi, Potter and
+  Mistral, whose works also pay 4 Culture. The Tourism side is read from `GreatWorks`; the logs carry
   only a national Tourism total, so it has not been measured against the host.
 - On the live board the host says which building holds each work. In a simulated
   game works move freely inside a city, so its museum takes the best three: a
@@ -4850,6 +4850,27 @@ games fell with it: Simon Bolivar's from 77 to 2, Laurier's from 112 to 9.
   slots for art while there are any.
 - The live board also credited works to the wrong city when the host listed its
   cities in another order than ours (88 logged turns with works in two or more).
+
+## Amenities below zero (2026-12-23)
+
+War Weariness can take more Amenities than a city is given, and the host then
+reports a count below zero: 680 of 40,448 city-turns in 23 of 60 live games,
+down to -4, each the exact sum of its reported sources. The bridge took every
+negative count for the mod's `-1`, a read that failed. It dropped the host's
+word on exactly the unhappiest cities and fell back on the model, which knows
+nothing of the host's War Weariness: Taumutu, in revolt at 7 short and 40% off
+its yields, stood on the board as 2 short and 10% off.
+
+What a city needs is never below zero, so its sign tells a failed read
+(`StateCity::amenity_ledger`). Over the 654 city-turns forecast from such a
+board, the next turn's yields are exact this often:
+
+| Yield | Before | After |
+|---|---|---|
+| Production | 9% | 70% |
+| Science | 10% | 75% |
+| Culture | 10% | 77% |
+| Gold | 27% | 77% |
 
 ## Favor lost to capitals and to carbon (2026-12-23)
 
