@@ -1999,9 +1999,9 @@ pub struct ModifierSpec {
     pub requirements: ModifierRequirements,
 }
 
-const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
-const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
-const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
+pub const BUILDING_YIELD_EFFECT_PREFIX: &str = "building_yield:";
+pub const UNIT_PURCHASE_EFFECT_PREFIX: &str = "unit_purchase_discount_pct:";
+pub const GRANT_ABILITY_EFFECT_PREFIX: &str = "grant_ability:";
 const GRANT_PROMOTION_EFFECT_PREFIX: &str = "grant_promotion:";
 pub const ROCK_BAND_LEVEL_DISTRICT_PREFIX: &str = "rock_band_level_district:";
 pub const TOURISM_BOMB_DISTRICT_PREFIX: &str = "tourism_bomb_district:";
