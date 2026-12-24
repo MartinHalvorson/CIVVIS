@@ -3032,3 +3032,21 @@ The engine before this change measures **17,568 decisions /
 `0x0e4f_36f4_e753_47b2`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
+
+## v82 (2026-12-24) — a Wonder teaches China something of its own era
+
+A rules correction (`src/game/leader_grants.rs`: `wonder_teaches_china`). A
+Wonder China finishes brings a random Eureka and a random Inspiration of that
+Wonder's era (`TRAIT_CIVIC_BOOST_WONDER_ERA`,
+`TRAIT_TECHNOLOGY_BOOST_WONDER_ERA`). One of the anchor's seats plays China.
+
+The same change (#9187) gives Phoenicia, Sweden, Lincoln and Byzantium rows they
+lacked and corrects the Statue of Liberty, Stonehenge, the Chancery and units on
+a Fort. None of those moves the anchor: with China's rule alone switched off it
+measures the old pair.
+
+The engine before this change measures **16,249 decisions /
+`0x0e4f_36f4_e753_47b2`**. The corrected engine measures **16,270 decisions /
+`0xe103_35fe_3ebc_268c`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
