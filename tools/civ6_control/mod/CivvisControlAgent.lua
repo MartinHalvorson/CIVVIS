@@ -27311,7 +27311,12 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 		local function activationReachable(x, y)
 			return CivvisGreatPersonReachable(unit, x, y);
 		end
-		for _, idx in ipairs(plots) do
+		-- One path search a plot, nearest first, and none past the first that can be
+		-- reached. A Great General may be used almost anywhere: asked for all of its
+		-- plots, the host searched 3,101 paths and stood still for 14 s, twice in one
+		-- turn (single-20261224T124449Z seat 1 t139; AStar_APP.log).
+		local near = {};
+		for order, idx in ipairs(plots) do
 			local plot = try(function() return Map.GetPlotByIndex(idx); end, nil);
 			if plot ~= nil and ux ~= nil then
 				local rank = 1;
@@ -27329,16 +27334,23 @@ local function orderGreatPerson(player, unit, id, turn, supportAllowed, controll
 						and CivvisComandante.usefulAt(comandanteTargets,
 							plot:GetX(), plot:GetY()) then
 					local px, py = plot:GetX(), plot:GetY();
-					if activationReachable(px, py) ~= false then
-						local d = try(function()
-							return Map.GetPlotDistance(ux, uy, px, py);
-						end, 9999);
-						if bestRank == nil or rank < bestRank
-								or (rank == bestRank and d < bestD) then
-							bestX, bestY, bestD, bestRank = px, py, d, rank;
-						end
-					end
+					local d = try(function()
+						return Map.GetPlotDistance(ux, uy, px, py);
+					end, 9999);
+					near[#near + 1] = { x = px, y = py, d = d, rank = rank, order = order };
 				end
+			end
+		end
+		table.sort(near, function(a, b)
+			if a.rank ~= b.rank then return a.rank < b.rank; end
+			if a.d ~= b.d then return a.d < b.d; end
+			return a.order < b.order;
+		end);
+		-- With this many nearer ones out of reach, it waits where it is.
+		for i = 1, math.min(#near, 60) do
+			if activationReachable(near[i].x, near[i].y) ~= false then
+				bestX, bestY, bestD, bestRank = near[i].x, near[i].y, near[i].d, near[i].rank;
+				break;
 			end
 		end
 		if bestX ~= nil then
