@@ -311,7 +311,7 @@ impl Game {
         for source in self.cities.values() {
             if Some(source.id) != own {
                 let owner = &self.players[source.owner];
-                if owner.is_minor || owner.is_free_city || owner.is_barbarian {
+                if !owner.is_major() {
                     continue;
                 }
             }
@@ -1723,9 +1723,9 @@ impl Game {
                     .free_city_pressure
                     .iter()
                     .filter(|(owner, _)| {
-                        self.players.get(**owner).is_some_and(|player| {
-                            player.alive && !player.is_minor && !player.is_barbarian
-                        })
+                        self.players
+                            .get(**owner)
+                            .is_some_and(|player| player.alive && player.is_major())
                     })
                     .max_by(|(left_owner, left), (right_owner, right)| {
                         left.total_cmp(right)

@@ -4300,7 +4300,7 @@ fn row_for_seat(
     let majors: Vec<usize> = game
         .players
         .iter()
-        .filter(|player| !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.is_major())
         .map(|player| player.id)
         .collect();
     let scores: BTreeMap<usize, i64> = majors.iter().map(|&pid| (pid, game.score(pid))).collect();
@@ -4372,14 +4372,14 @@ fn row_for_seat(
         religions_founded: game
             .players
             .iter()
-            .filter(|p| !p.is_minor && !p.is_barbarian && p.religion.is_some())
+            .filter(|p| p.is_major() && p.religion.is_some())
             .count(),
         rival_majority_bloc: {
             let mut blocs: BTreeMap<&str, usize> = BTreeMap::new();
             for other in game
                 .players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
             {
                 if let Some(faith) = game.majority_religion_of(other.id) {
                     *blocs.entry(faith).or_insert(0) += 1;
@@ -4390,12 +4390,12 @@ fn row_for_seat(
         rivals_alive: game
             .players
             .iter()
-            .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+            .filter(|p| p.id != seat && p.alive && p.is_major())
             .count(),
         rivals_on_our_faith: religion.as_deref().map_or(0, |ours| {
             game.players
                 .iter()
-                .filter(|p| p.id != seat && p.alive && !p.is_minor && !p.is_barbarian)
+                .filter(|p| p.id != seat && p.alive && p.is_major())
                 .filter(|p| game.majority_religion_of(p.id) == Some(ours))
                 .count()
         }),
@@ -14550,7 +14550,7 @@ mod tests {
         let majors: Vec<usize> = world
             .players
             .iter()
-            .filter(|player| !player.is_minor && !player.is_barbarian)
+            .filter(|player| player.is_major())
             .map(|player| player.id)
             .collect();
         let mut steps: BTreeMap<String, [u32; 2]> = BTreeMap::new();

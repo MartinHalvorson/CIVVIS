@@ -19,8 +19,7 @@ impl Game {
     /// and research stay hidden. A board that mirrors a host keeps the host's
     /// own quotes, or its lack of them.
     pub(super) fn quote_trade_routes(&self, pid: usize, view: &mut Game) {
-        if self.players[pid].is_minor
-            || self.players[pid].is_barbarian
+        if !self.players[pid].is_major()
             || !self.host_observed.is_empty()
             || !self.observed_route_options.is_empty()
             || self.active_routes(pid) >= self.trade_capacity(pid)

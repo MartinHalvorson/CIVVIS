@@ -54,8 +54,7 @@ impl AdvancedAi {
                         && g.players.iter().any(|p| {
                             p.id != pid
                                 && p.alive
-                                && !p.is_minor
-                                && !p.is_barbarian
+                                && p.is_major()
                                 && p.religion.as_deref() == Some(faith)
                         })
                 })

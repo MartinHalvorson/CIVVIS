@@ -85,7 +85,7 @@ impl AdvancedAi {
         let major = |owner: usize| {
             g.players
                 .get(owner)
-                .is_some_and(|p| p.alive && !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                .is_some_and(|p| p.alive && p.is_major())
         };
         if foe == pid || !major(foe) || g.same_team(pid, foe) || !g.is_at_war(pid, foe) {
             return None;
@@ -97,7 +97,7 @@ impl AdvancedAi {
                     && city.is_capital
                     && g.players
                         .get(city.original_owner)
-                        .is_some_and(|p| !p.is_minor && !p.is_barbarian && !p.is_free_city)
+                        .is_some_and(|p| p.is_major())
                     && g.players[pid].explored.contains(&city.pos)
             })
             .min_by_key(|city| (Some(city.id) != plan.target_city, city.id))

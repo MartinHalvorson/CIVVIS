@@ -732,7 +732,7 @@ pub(super) fn apply_territory(
     let is_major = |seat: usize| {
         game.players
             .get(seat)
-            .is_some_and(|p| seat != 0 && !p.is_minor && !p.is_barbarian)
+            .is_some_and(|p| seat != 0 && p.is_major())
     };
     for y in 0..snapshot.height.max(1) {
         for x in 0..snapshot.width.max(1) {

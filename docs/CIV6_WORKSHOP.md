@@ -9,8 +9,8 @@ need. The desktop Hot Seat controller is separate.
 ## Playing
 
 The [CIVVIS AI fix public beta](https://steamcommunity.com/sharedfiles/filedetails/?id=3859997201)
-installs entirely through Steam. Gathering Storm single-player on macOS
-has been tested in the game. Local Hot Seat is experimental. Internet,
+installs entirely through Steam. We tested Single Player starts on macOS
+with Standard Rules, Rise and Fall, and Gathering Storm. Local Hot Seat is experimental. Internet,
 LAN and Play by Cloud games are outside this beta: opponents there keep the
 original AI. Civ VI still counts the mod as part of a game you host and asks
 everyone who joins to download it, so turn it off under **Additional Content →
@@ -405,8 +405,80 @@ each pair of games. Each side had 15 starts, three in each slot.
 CIVVIS opponents won all six games. Only one of the five science winners
 opened with science. These games tested three of the five openings.
 The maps differed from the version 6 tests, and no human played.
-The Steam description (`rivals/Workshop.txt`) quotes this series. Change it
-there when a newer build has finished one of its own.
+
+### Single Player checks for version 8
+
+Steam updated all seven files in an existing macOS subscription to build
+`a9829bfa8524`. We used **Single Player → Create Game** without a test
+controller and checked the starting units in the game log. These counts
+are per computer opponent and exclude Settlers.
+
+| Difficulty | Ruleset | Choose AI | Land units | CIVVIS slots |
+| --- | --- | --- | ---: | --- |
+| Prince | Gathering Storm | Mixed | 1 | 1 through 5 |
+| King | Standard Rules | Mixed | 2 | 1 through 5 |
+| Emperor | Rise and Fall | Mixed | 3 | 1 through 5 |
+| Immortal | Gathering Storm | Firaxis | 4 | None |
+| Deity | Gathering Storm | CIVVIS + Firaxis | 5 | 1, 3, 5 |
+
+On Prince the default mix gave the five opponents five different
+openings. On Deity both types of opponent received the same starting
+units. A separate Mixed start without religious or diplomatic victory
+used only culture, science and domination openings. A version 7 save
+continued from turn 4 to turn 8 with the same six civilizations and
+new CIVVIS decisions. In a local Hot Seat start with two human slots and four
+computer slots, both King opponents had two land units and both Deity
+opponents had five. Each pair included one CIVVIS and one Firaxis rival.
+
+### Comparing version 8 with Firaxis
+
+We set the sample and slot assignments before playing on the Steam
+subscription. Each game used a fresh Small Continents map, Gathering Storm,
+Online speed, a 250-turn limit and all victories. Slot 0 ran on autoplay
+and could win. The test controller rotated **CIVVIS - Mixed AI Strategies**
+and Firaxis between slots 1 to 5, giving each side 15 starts per difficulty,
+three in each slot. The **CIVVIS + Firaxis** menu option always alternates.
+Both setups keep the original World Congress voting rules.
+
+The maps and leaders differ across tests. These games measure neither
+the effect of changing difficulty nor the chance of beating a person.
+The [results chart](https://civvis.ai/charts/unreviewed-gen-ai-charts/#civ-fix)
+shows each difficulty separately. Update the results in
+`tools/civ6_control/rivals/Workshop.txt` when a newer build finishes its own series.
+
+### Version 8 comparison on Deity
+
+On 2026-12-24 UTC, CIVVIS and Firaxis each won three games. Twelve of the
+15 CIVVIS rivals changed strategy. Two of the three CIVVIS winners opened
+with religion and won by science. The side with more science per starting
+opponent at turn 100 won twice in six games.
+
+| Game | CIVVIS slots | Winning slot | Winner | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | --- | ---: |
+| 1 | 1, 3, 5 | 5 | Japan | Religion | Science | 192 |
+| 2 | 2, 4 | 1 | France | Firaxis | Culture | 183 |
+| 3 | 2, 4, 5 | 1 | Sweden | Firaxis | Science | 181 |
+| 4 | 1, 3 | 1 | Māori | Religion | Science | 180 |
+| 5 | 1, 2, 5 | 1 | Gran Colombia | Science | Science | 181 |
+| 6 | 3, 4 | 2 | Germany | Firaxis | Science | 183 |
+
+### Version 8 comparison on Prince
+
+On 2026-12-24 UTC, CIVVIS and Firaxis each won three games. Twelve of the
+15 CIVVIS opponents changed strategy. The Mapuche opened with culture
+and Nzinga Mbande’s Kongo opened with religion. Both won by science.
+The side with more science per starting opponent at turn 100 won four of
+the six games. Canada and Egypt won by score. Civ VI recorded both wins
+on turn 251, after 250 turns of play. Canada beat Vietnam by nine points.
+
+| Game | CIVVIS slots | Winning slot | Winner | Winner’s opening | Victory | Turn |
+| ---: | --- | ---: | --- | --- | --- | ---: |
+| 1 | 1, 3, 5 | 5 | Canada | Culture | Score | 251 |
+| 2 | 2, 4 | 5 | Georgia | Firaxis | Diplomacy | 242 |
+| 3 | 2, 4, 5 | 1 | Vietnam | Firaxis | Science | 235 |
+| 4 | 1, 3 | 5 | Egypt | Firaxis | Score | 251 |
+| 5 | 1, 2, 5 | 1 | Mapuche | Culture | Science | 226 |
+| 6 | 3, 4 | 3 | Kongo | Religion | Science | 218 |
 
 ### Single Player check for version 6
 
