@@ -269,6 +269,25 @@ pub fn pedia(session: &Session) -> Value {
     json!({"entries": crate::pedia::entries(&session.game.rules)})
 }
 
+/// `GET /reasoning?think=N` — the thoughts recorded since the one the page
+/// names, as a turn's `/state` carries them for a page that names one.
+///
+/// A page whose reasoning panel is folded names none, and its turns come
+/// without (`paintedQuery`, web/assets/app.js). This is what it asks when the
+/// panel opens, so the panel does not wait for a turn a paused or a finished
+/// game will not play. The world and the seat are what the page holds the
+/// answer to: a thought of another world, or of a rival, is not its to show.
+pub fn reasoning(session: &Session, target: &str) -> Value {
+    let cursor = server::query_value(target, "think")
+        .and_then(|cursor| cursor.parse::<u64>().ok())
+        .unwrap_or(0);
+    json!({
+        "seed": session.game.seed,
+        "view_player": session.viewing_seat(),
+        "ai_reasoning": session.reasoning_json(cursor),
+    })
+}
+
 /// `GET /policy-effects` — what each slotted policy card of the empire the
 /// page describes is worth to it right now, and the deck as a whole: the
 /// counterfactual `Game::policy_ledger` reads, measure by measure.

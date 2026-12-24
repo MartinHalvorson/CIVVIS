@@ -1282,6 +1282,84 @@ did better there.
 
 The split is for tables of our own players. On a live Civilization VI board the
 other seats are the host's, so a live seat with no assigned victory keeps the
-order from before: at Deity with four or more civilizations Diplomacy where it
-is open, and Science otherwise. For its first hours the split reached that seat
-too and opened it on Culture.
+order from before: above Prince with four or more civilizations Diplomacy where
+it is open. For its first hours the split reached that seat too and opened it on
+Culture. With Diplomacy closed that order said Science until the next section.
+
+### A live seat above Prince opens on Religion when Diplomacy is closed (2026-12-24)
+
+Our space race ends around turn 205 whatever the difficulty. In real six-player
+games with Diplomacy closed, seats assigned Science won at a median turn 206 at
+Prince (18 of 18), King (14 of 18) and Emperor (7 of 17), and won 8 of 127 at
+Deity, where the opponents launch at a median turn 188. Seats assigned Religion
+won 7 of 30 at Deity, at a median turn 167.
+
+The same maps with our seat assigned each victory, against rivals held to real
+ones' yields (`docs/GENE_SCREEN.md`, "Rivals on the real economy"):
+
+| Our seat plays | Prince | King | Emperor | Deity |
+|---|---:|---:|---:|---:|
+| Science | 77 of 84 | 68 of 84 | 31 of 60 | 4 of 60 |
+| **Religion** | 83 of 84 | **81 of 84** | **46 of 59** | **26 of 60** |
+
+Median wins are at turns 206, 207, 205 and 197 for Science and 158, 165, 165 and
+164 for Religion. Real games read 206 and 206 at Prince and King for Science, 158
+and 164 for Religion.
+
+Then the seat that has to choose, with no assignment and no lane's extra rules,
+on 108 other Deity maps:
+
+| It opens on | Won | Against Science, map by map |
+|---|---:|---:|
+| Science, as before | 15 | |
+| **Religion, and keeps it** | **39** | won 31 it lost, lost 7 it won (z +3.9) |
+| Religion, left for Culture once a rival holds to its own | 12 | 10 and 13 |
+
+Leaving a contested race is right at a table of our own players and wrong here:
+nearly every Deity rival that founds holds its faith at turn 50, and we convert
+them later. So a live seat stays until no religion can be founded, and then
+plays for Science as before. At Prince a free seat still opens on Culture.
+
+Culture was played on the same maps and is left out on purpose. The simulated
+Culture seat won at Deity with several times the visitors that real seats have at
+the same turn (75 to 184 at turn 184), and none of 58 real Deity Culture seats
+won, so its simulated wins say nothing yet. Against RHAI v5 none of this is
+measured; in real games with it, Religion has no lead.
+
+### A Domination seat with no war going plays for Culture (2026-12-24)
+
+A seat assigned Domination expanded until turn 125 of an Online game. Then
+`stalled-conquest-takes-science` found no rival capital in its hands and gave it
+Science. Of 6,275 such seats in one six-player tournament batch at Prince
+(`20261224T150535Z-b9f9`, random genomes) none won by conquest and 11 in 100
+won at all, where an even share is 17. Science is the wrong place to go there:
+it ends around turn 200 and Culture around 181.
+
+At Prince and below, against two rivals or more and without teams, two things
+changed:
+
+- a stalled conquest goes to Culture;
+- a seat at peace with every major, holding no city one of them founded, goes
+  there from 30% of the clock (turn 75) instead of waiting for turn 125.
+
+Neither does much alone. Each seat drew the two halves at random (wins of
+seats, Prince):
+
+| Table | Old rule | Culture, at turn 125 | Science, from turn 75 | Both |
+|---|---:|---:|---:|---:|
+| 6 players, victories mixed | 6 of 243 | 11 of 238 | 12 of 186 | **50 of 209** |
+| 4 players, victories mixed | 4 of 145 | 12 of 111 | 5 of 132 | **28 of 117** |
+| 6 players, the default table | 1 of 169 | 9 of 199 | 8 of 178 | **35 of 176** |
+| 3 players, two or so on Domination | 22 of 201 | 64 of 208 | 23 of 191 | **99 of 211** |
+| 8 players, victories mixed | 8 of 125 | 9 of 130 | 12 of 127 | **21 of 135** |
+
+"Victories mixed" gives every seat an assigned victory or none at random. At the
+default table four seats in six are free and split the races as above.
+
+A seat that leaves takes almost no cities: 0.03 a game against 0.45. A third
+switch tried the opposite, sending the seat to conquest from turn 50. Its army
+grew by a third, it still declared few wars, and it won 40 of 447 against 39 of
+429.
+
+Above Prince, in duels, in teams and on a live Civilization VI board nothing
+changes.

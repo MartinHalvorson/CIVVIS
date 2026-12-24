@@ -3230,7 +3230,43 @@ The engine before this change measures **15,879 decisions /
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
 
-## v95 (2026-12-24) — floods enrich their floodplains
+## v95 (2026-12-24) — what things cost, and what makes a city strong
+
+Rules corrections found by comparing prices, upkeep and city Strength with live
+games on the same turn. A pillaged building still costs its upkeep and a Corps
+pays the half as a whole Gold. Mercenary Companies prices support units,
+Theocracy's discount reaches buildings, and the district discount counts
+finished districts when a technology or a civic completes. An upgraded Corps
+counts with its bonus toward every city's Strength, and an aircraft does not
+count. The anchor builds districts and pays the upkeep.
+
+The engine before this change measures **17,041 decisions /
+`0x90cf_3362_1ddf_9607`**. The corrected engine measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v96 (2026-12-24) — owned-water disembark, defensible-district theological blocks, and closed-border melee
+
+Rules corrections verified against shipped Civ VI (`GameCore_XP2.dll`
+`0xaec83c` + `0x82450c`, `DebugGameplay.sqlite` `Districts`, and
+`Civ6Common.lua`) and live games (`src/game/embarkation.rs`,
+`src/game/movement.rs`, `src/game/religion.rs`, `src/game/actions.rs`,
+`src/game/actions/legal.rs`, `src/game/actions/combat.rs`). Disembarking from
+any owned water plot waives the `+2` `MOVEMENT_EMBARK_COST` surcharge while
+unowned water and open-land embarks still pay it; religious theological combat
+cannot enter foreign intact defensible districts (Encampment, Thanh, Ikanda,
+Oppidum); and melee attacks check territory access / closed borders before
+entering a neutral plot. The anchor crosses coastal water on the Islands
+profile and fights around borders and forts.
+
+The engine before this change measures **17,041 decisions /
+`0xb144_83b2_5cd2_034e`**. The corrected engine measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The legacy planning configuration and the five anchor
+profiles are unchanged. This re-pin records a rules boundary and does not
+establish stronger play.
+
+## v97 (2026-12-24) — floods enrich their floodplains
 
 A rules correction (`src/game/disasters.rs`, `data/disasters.json`). A flood
 leaves permanent Food and Production on its floodplains at the odds the game
@@ -3238,8 +3274,8 @@ gives each of the three kinds, half of them behind a Dam or the Great Bath. From
 the fourth sea-level rise floods and storms leave none. The live gains are in
 `docs/FIDELITY.md`. The anchor's seats work richer rivers.
 
-The engine before this change measures **17,041 decisions /
-`0x90cf_3362_1ddf_9607`**. The corrected engine measures **16,963 decisions /
-`0x4e9b_60d2_52d2_cb08`**. The legacy planning configuration and the five anchor
+The engine before this change measures **17,093 decisions /
+`0x3de4_7098_8228_ac90`**. The corrected engine measures **DECISIONS decisions /
+`FINGERPRINT`**. The legacy planning configuration and the five anchor
 profiles are unchanged. This re-pin records a rules boundary and does not
 establish stronger play.
