@@ -237,6 +237,8 @@ fn bankruptcy_thresholds_apply_amenities_disbanding_and_recovery() {
     let swordsman = game.spawn_unit("swordsman", 0, game.cities[&city].pos);
     let crossbowman = game.spawn_unit("crossbowman", 0, game.cities[&city].pos);
     let amenity_before = game.city_amenity_surplus(&game.cities[&city]);
+    // The Gold a civilization starts with would pay for the first bill.
+    game.players[0].gold = 0.0;
     let mut twenty_deficit = game.clone();
 
     // The Amenity line is 0 and the disband line is -10, so a shallow

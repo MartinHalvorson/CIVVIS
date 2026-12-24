@@ -338,7 +338,6 @@ impl TerrainFlagsTable {
                         | "naval_movement"
                         | "ocean_navigation"
                         | "diplomatic_visibility"
-                        | "research_agreements"
                         | "urban_defenses"
                         | "spy_capacity"
                         | "unit_co2_reduction_pct"

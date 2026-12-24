@@ -577,6 +577,8 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // Khaldun and Eisenhower give goes to the cities of that moment.
     // 2026-12-24: a person's garrison in an occupied city is worth 7 Loyalty
     // more below Warlord and 3 less from Emperor up.
+    // 2026-12-24: Scientific Theory no longer opens Research Alliances. Civil
+    // Service opens every kind (`DiplomaticActions`).
     // 2026-12-24: one Spaceport to a city, a Palgum needs a river, and a
     // Navigation School pays no Harbor adjacency.
     // 2026-12-24: the notes of the Netherlands, Khmer and the leaders whose new
@@ -584,7 +586,7 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // 2026-12-24: Shipbuilding embarks Traders and Builders too (`EmbarkAll`).
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:a505ddd6c06efa54"
+        "fnv1a64:6eef08e8426ff258"
     );
 }
 
