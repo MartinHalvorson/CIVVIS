@@ -9180,7 +9180,7 @@ fn record_host_observed(game: &mut crate::game::Game, snapshot: &Snapshot) {
     let withheld = game
         .players
         .iter()
-        .filter(|seat| seat.is_minor && !seat.is_barbarian)
+        .filter(|seat| seat.is_city_state())
         .map(|seat| seat.id)
         .filter(|&seat| {
             let mut centres = game
