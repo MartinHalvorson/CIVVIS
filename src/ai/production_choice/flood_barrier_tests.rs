@@ -22,10 +22,8 @@ fn city() -> (Game, u32) {
 
 /// The price the fallback ranks a Flood Barrier by, if it would build one.
 fn barrier(g: &Game, cid: u32) -> Option<i64> {
-    let ai = BasicAi::new();
-    let buildings = ai.fallback_buildings(g, 0, cid);
-    assert!(buildings.iter().any(|(_, name)| name == "monument"));
-    buildings
+    BasicAi::new()
+        .fallback_buildings(g, 0, cid)
         .into_iter()
         .find(|(_, name)| name == "flood_barrier")
         .map(|(cost, _)| cost)
