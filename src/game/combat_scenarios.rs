@@ -4847,7 +4847,7 @@ fn embarked_units_use_transport_movement_and_pay_shore_transition_costs() {
 }
 
 #[test]
-fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
+fn harbors_and_city_centers_remove_the_shore_penalty_and_a_city_opens_its_cliffs() {
     let (mut g, land, ring) = controlled_game(3202);
     let coast = ring[0];
     g.map.tiles.get_mut(&coast).unwrap().terrain = crate::name!("coast");
@@ -4860,33 +4860,44 @@ fn harbors_and_coastal_city_centers_remove_the_shore_penalty_and_open_cliffs() {
         "an ordinary cliff blocks embarkation"
     );
     g.map.tiles.get_mut(&coast).unwrap().district = Some(crate::name!("harbor"));
-    // A working Harbor opens its cliff edge on entry, and removes the
-    // disembarkation surcharge when leaving the Harbor onto land (embarking
-    // from open land into a water Harbor still pays the +2 embark surcharge).
+    // A working Harbor removes the disembarkation surcharge when leaving it onto
+    // land (embarking from open land into it still pays the +2). It opens no cliff.
     assert_eq!(g.unit_step_cost(warrior, land, coast), 3.0);
     assert!(
-        g.can_move(warrior, coast),
-        "a working Harbor opens its cliff edge"
+        !g.can_move(warrior, coast),
+        "a Harbor at the foot of a cliff does not open it"
     );
+    g.map.set_cliff_edge(land, coast, false);
+    assert!(g.can_move(warrior, coast), "without the cliff it is open");
     let disembarking = g.spawn_unit("warrior", 0, coast);
     assert_eq!(g.unit_step_cost(disembarking, coast, land), 1.0);
     g.map.tiles.get_mut(&coast).unwrap().pillaged = true;
-    assert_eq!(g.unit_step_cost(disembarking, coast, land), 3.0);
-    assert!(
-        !g.can_move(warrior, coast),
-        "a pillaged Harbor loses both benefits"
+    assert_eq!(
+        g.unit_step_cost(disembarking, coast, land),
+        3.0,
+        "a pillaged Harbor loses the benefit"
     );
     g.remove_unit(disembarking);
 
-    g.map.set_cliff_edge(land, coast, false);
     g.map.tiles.get_mut(&coast).unwrap().district = None;
     g.map.tiles.get_mut(&coast).unwrap().pillaged = false;
+    g.map.set_cliff_edge(land, coast, true);
+    assert!(!g.can_move(warrior, coast), "the cliff is back");
     let city = g.found_city_for(0, land, None);
     assert_eq!(g.city_at(land), Some(city));
     assert_eq!(
         g.unit_step_cost(warrior, land, coast),
         1.0,
         "a coastal City Center also removes the transition surcharge"
+    );
+    assert!(
+        g.can_move(warrior, coast),
+        "a City Center opens the cliffs it stands on"
+    );
+    let galley = g.spawn_unit("galley", 0, land);
+    assert!(
+        g.can_move(galley, coast),
+        "and a ship built there can leave it"
     );
 }
 
