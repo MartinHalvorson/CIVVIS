@@ -52,7 +52,7 @@ impl AdvancedAi {
                 && city.original_owner != pid
                 && g.players
                     .get(city.original_owner)
-                    .is_some_and(|owner| !owner.is_minor && !owner.is_barbarian)
+                    .is_some_and(|owner| owner.is_major())
         })
     }
 
@@ -90,7 +90,7 @@ impl AdvancedAi {
         }
         g.players.iter().any(|other| {
             let id = other.id;
-            id != pid && !other.is_minor && !other.is_barbarian && !other.is_free_city
+            id != pid && other.is_major()
                 && !g.same_team(pid, id)
                 && !g.is_at_war(pid, id)
                 // No contact means no target. Never inspect the strength of
@@ -132,9 +132,10 @@ impl AdvancedAi {
                 || !city.is_capital
                 || city.original_owner == pid
                 || !g.is_at_war(pid, city.owner)
-                || !g.players.get(city.original_owner).is_some_and(|owner| {
-                    !owner.is_minor && !owner.is_barbarian && !owner.is_free_city
-                })
+                || !g
+                    .players
+                    .get(city.original_owner)
+                    .is_some_and(|owner| owner.is_major())
                 || !g.sees(&visible, city.pos)
             {
                 return None;

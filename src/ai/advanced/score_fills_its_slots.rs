@@ -130,9 +130,7 @@ impl AdvancedAi {
             && g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
-                    && !rival.is_free_city
+                    && rival.is_major()
                     && !g.same_team(pid, rival.id)
                     && !g.is_at_war(pid, rival.id)
             })

@@ -89,7 +89,7 @@ impl Game {
     /// The row `pid` plays by, if any.
     pub(super) fn leader_combat(&self, pid: usize) -> Option<LeaderCombat> {
         let player = self.players.get(pid)?;
-        if player.is_minor || player.is_barbarian {
+        if !player.is_major() {
             return None;
         }
         let row = LeaderCombat::of_civ(&player.civ)?;
@@ -239,11 +239,7 @@ impl Game {
             LeaderCombat::Philip if self.of_another_religion(owner, opponent) => 5.0,
             LeaderCombat::Lautaro if free_city || golden(opponent) => 10.0,
             LeaderCombat::Suleiman
-                if !golden(owner)
-                    && !golden(opponent)
-                    && !free_city
-                    && !rival.is_minor
-                    && !rival.is_barbarian =>
+                if !golden(owner) && !golden(opponent) && !free_city && rival.is_major() =>
             {
                 4.0
             }

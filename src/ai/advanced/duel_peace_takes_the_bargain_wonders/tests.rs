@@ -56,7 +56,7 @@ fn the_fixture_is_a_peaceful_duel_with_a_bargain_wonder() {
     let majors = g
         .players
         .iter()
-        .filter(|player| player.alive && !player.is_minor && !player.is_barbarian)
+        .filter(|player| player.alive && player.is_major())
         .count();
     assert_eq!(majors, 2, "a two-player game");
     assert!(!g.is_at_war(0, 1), "at peace");

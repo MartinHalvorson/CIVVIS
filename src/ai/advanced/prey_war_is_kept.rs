@@ -42,7 +42,7 @@ impl AdvancedAi {
             && self.active_victory_target(g) == Some(VictoryTarget::Domination)
             && g.players
                 .get(rival)
-                .is_some_and(|player| player.alive && !player.is_minor && !player.is_barbarian)
+                .is_some_and(|player| player.alive && player.is_major())
             && g.is_at_war(pid, rival)
             && g.military_power(rival) <= PREY_DECLARE_RATIO * g.military_power(pid)
             && !Self::our_cities_falling(g, pid)

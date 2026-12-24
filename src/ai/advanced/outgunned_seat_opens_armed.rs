@@ -65,8 +65,7 @@ impl AdvancedAi {
             g.players.iter().any(|rival| {
                 rival.id != pid
                     && rival.alive
-                    && !rival.is_minor
-                    && !rival.is_barbarian
+                    && rival.is_major()
                     && g.handicap_combat_strength(rival.id) - ours >= OUTGUNNED_BY
             })
         }
