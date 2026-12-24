@@ -234,6 +234,106 @@ fn the_empire_burns_each_fuel_once_rounded_up_to_whole_units() {
     }
 }
 
+/// A second city of ours `steps` from the first, on open land.
+fn second_city(game: &mut Game, first: u32, steps: std::ops::RangeInclusive<i32>) -> u32 {
+    let from = game.cities[&first].pos;
+    let at = game
+        .map
+        .tiles
+        .keys()
+        .copied()
+        .filter(|&at| {
+            steps.contains(&game.wdist(from, at))
+                && game.rules.is_passable(&game.map.tiles[&at])
+                && !game.rules.is_water(&game.map.tiles[&at])
+        })
+        .min()
+        .unwrap();
+    game.found_city_for(0, at, Some("Second Grid".to_string()))
+}
+
+/// A Campus with a Research Lab: 3 Power.
+fn lacks_three_power(game: &mut Game, city: u32) {
+    install_test_district(game, city, "campus");
+    game.cities
+        .get_mut(&city)
+        .unwrap()
+        .buildings
+        .push(crate::name!("research_lab"));
+    assert_eq!(game.city_power_demand(&game.cities[&city]), 3.0);
+}
+
+#[test]
+fn a_unit_of_fuel_is_shared_only_where_its_plant_reaches() {
+    // Two cities, each with a coal plant of its own. Close by they round up
+    // once, and out of each other's reach each rounds up alone.
+    let burnt = |apart: bool| {
+        let (mut game, first) = power_game();
+        let steps = if apart { 12..=14 } else { 4..=5 };
+        let second = second_city(&mut game, first, steps);
+        for city in [first, second] {
+            install_power_plant(&mut game, city, "coal_power_plant");
+        }
+        for city in [first, second] {
+            lacks_three_power(&mut game, city);
+            install_test_district(&mut game, city, "entertainment_complex");
+            game.cities
+                .get_mut(&city)
+                .unwrap()
+                .buildings
+                .push(crate::name!("stadium"));
+        }
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("coal"), 10.0);
+        game.process_power(0);
+        for city in [first, second] {
+            assert!(game.city_is_powered(&game.cities[&city]));
+        }
+        let lacking: Vec<f64> = [first, second]
+            .iter()
+            .map(|city| game.city_power_demand(&game.cities[city]))
+            .collect();
+        (lacking, game.players[0].power_fuel_consumed["coal"])
+    };
+    let (together, apart) = (burnt(false), burnt(true));
+    assert_eq!(together.0, apart.0);
+    let one_grid = (together.0.iter().sum::<f64>() / 4.0).ceil();
+    let two_grids: f64 = apart.0.iter().map(|power| (power / 4.0).ceil()).sum();
+    assert!(one_grid < two_grids);
+    assert_eq!((together.1, apart.1), (one_grid, two_grids));
+}
+
+#[test]
+fn a_unit_of_fuel_emits_twice_as_much_on_online_speed() {
+    // The host's climate screen: 6.56 points a coal in a plant, and one Oil
+    // unit 3.92 every other turn.
+    let emitted = |speed: GameSpeed| {
+        let (mut game, city) = power_game();
+        game.game_speed = speed;
+        install_power_plant(&mut game, city, "coal_power_plant");
+        lacks_three_power(&mut game, city);
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("coal"), 1.0);
+        game.process_power(0);
+        let plant = game.players[0].co2_emissions;
+        let (mut game, city) = power_game();
+        game.game_speed = speed;
+        game.players[0]
+            .techs
+            .remove(&Name::new("advanced_power_cells"));
+        game.spawn_unit("infantry", 0, game.cities[&city].pos);
+        game.players[0]
+            .strategic_resources
+            .insert(crate::name!("oil"), 1.0);
+        game.process_strategic_resources(0);
+        (plant, game.players[0].co2_emissions)
+    };
+    assert_eq!(emitted(GameSpeed::Standard), (3_280.0, 980.0));
+    assert_eq!(emitted(GameSpeed::Online), (6_560.0, 1_960.0));
+}
+
 #[test]
 fn a_short_stockpile_powers_what_its_whole_units_cover() {
     // One unit of coal is four Power for the empire, however many cities

@@ -217,6 +217,10 @@ pub struct StateClimate {
     pub co2_total: Option<f64>,
     #[serde(default)]
     pub co2_ours: Option<f64>,
+    /// What the rest of the world emitted a turn since the turn before. Not
+    /// exported: `climate_history` reads it off two boards.
+    #[serde(skip)]
+    pub co2_rivals_per_turn: Option<f64>,
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
     #[serde(default)]

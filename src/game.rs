@@ -12228,6 +12228,11 @@ pub struct ObservedClimate {
     /// [`Game::global_co2_emissions`] prefers to the board's own sum.
     #[serde(default)]
     pub co2_total: Option<f64>,
+    /// What every other civilization emitted together a turn lately. The host
+    /// charges Favor for emissions above the average civilization's, and a
+    /// mirrored rival burns nothing of its own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub co2_rivals_per_turn: Option<f64>,
     /// Turns until the next sea-level rise (`GetNextSeaLevelRiseTurns`).
     #[serde(default)]
     pub sea_level_turns: Option<i64>,
