@@ -15,4 +15,11 @@
 - #9329: main merged (3d455e93c6), anchor v97 = 16,992 / 0x83ee_1377_9f97_680b measured by GitHub. Full suite + soak still to run on that merge.
 - #9431, #9372 (stacked), #9427: main merged 12:43. collaboration-policy failed on GitHub's own rate limit (403), rerun.
 - #9476 Twilight Valor (new): suite + soak + anchor; collides with #9329 on the rules fingerprint: whichever merges second runs `tools/rules_fingerprint.py --write`.
-- Then a simulation: a seat at war on its own land in a Dark Age takes Twilight Valor (never commit before the result).
+- Twilight Valor simulation: NOT needed, the logs settle it (~55 health a game).
+
+## State 13:42
+- Tenth game ended 13:08. Combined suite of the five on cb22605b78: 10,808 passed, soak + audit clean. Hold lifted in all five bodies.
+- Merging in the background: #9464 + #9431, then #9372. Then #9427 (clashes with #9431 in production_choice.rs, right answer = production_choice_9372_plus_9427.rs, git rerere remembers it), then #9329 (measure the anchor again if main moved it), then #9348.
+- #9488 Wonder plots and #9476 Twilight Valor: 14/14, need suite + soak here (#9476 clashes with #9329 on the rules fingerprint).
+- 58852 has the Mac for about two hours from 13:45: no builds until it writes. Then Walls-last simulation.
+

@@ -1,7 +1,0 @@
-Anchor v97: richer floodplains, measured on top of v96
-
-The checks measured 16,992 decisions / 0x83ee13779f97680b on the merge before
-this commit.
-
-Computer: mbp-m5-max-128
-Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>

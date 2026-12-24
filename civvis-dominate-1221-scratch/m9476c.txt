@@ -1,4 +1,4 @@
-Merge main
+Twelve of them are Dark Age cards
 
 Computer: mbp-m5-max-128
 Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
