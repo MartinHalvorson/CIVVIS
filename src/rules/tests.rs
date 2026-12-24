@@ -457,9 +457,11 @@ fn shipped_ruleset_fingerprint_tracks_the_audited_firaxis_rows() {
     // GRANT_SPY including France's Castles-gated Flying Squadron), and remove
     // duplicate spy_capacity and near_future_governance governor_titles rows
     // from tree_effects.json.
+    // 2026-12-23: Australia's and Brazil's notes say what Appeal now does for
+    // them; the rules are in `game/leader_appeal.rs`.
     assert_eq!(
         Rules::shipped().source_fingerprint(),
-        "fnv1a64:1fbd0c37e5ccf87e"
+        "fnv1a64:8ff903554a4ac187"
     );
 }
 

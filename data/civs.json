@@ -393,7 +393,7 @@
   "Brazil": {
     "leader": "Pedro II",
     "ability": "amazon",
-    "note": "Amazon: its Rainforest adjacency is not modelled yet; the Street Carnival and Copacabana are",
+    "note": "Amazon: its Rainforest pays districts beside it and adds 1 Appeal in place of taking 1. Magnanimous: 20% of a Great Person's price comes back",
     "agenda": "patron_of_the_arts",
     "traits": [
       "cultural_major_civ"
@@ -1432,7 +1432,7 @@
     "leader": "John Curtin",
     "ability": "outback_stations",
     "agenda": "citadel_of_civilisation",
-    "note": "Outback Stations: its appeal and war bonuses are not modelled yet; the Outback Station itself is",
+    "note": "Land Down Under: a Campus, Commercial Hub, Holy Site or Theater Square earns 1 on a Charming tile and 3 on a Breathtaking one, a coastal city has 3 more Housing, and a Pasture claims the land around it. Its Production from being attacked and from liberating is not modelled yet",
     "traits": [
       "expansionist"
     ],
