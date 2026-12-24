@@ -295,13 +295,38 @@ fn science_campus_city_below_pop_15_prices_farm_housing_food_and_feudalism_adjac
     let mut sci = AdvancedAi::targeting(VictoryTarget::Science);
     sci.enable_builders_improve_the_worked_for_production();
 
-    // Pop 12 Campus city with tight housing (headroom < 2) gets housing +
-    // Feudalism adjacency + Pop-15 growth premium on the Farm.
+    // Without a University (or below Pop 10), early Mines/Production are untouched.
+    g.cities.get_mut(&capital).unwrap().pop = 8;
+    assert_eq!(
+        sci.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Science),
+        0.0,
+        "early Pop-8 city without a University must not divert Builders from Mines"
+    );
+
+    // Pop 12 content University city with tight housing (headroom < 2) gets
+    // housing + Feudalism adjacency + Pop-15 growth premium on the Farm.
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("library"), crate::name!("university")]);
+    // Give enough Amenities so Pop 12 stays content (surplus >= 0).
+    crate::game::install_test_district(&mut g, capital, "entertainment_complex");
+    g.cities
+        .get_mut(&capital)
+        .unwrap()
+        .buildings
+        .extend([crate::name!("arena"), crate::name!("zoo")]);
     g.cities.get_mut(&capital).unwrap().pop = 12;
+    g.board_written();
+    assert!(
+        g.city_amenity_surplus(&g.cities[&capital]) >= 0,
+        "fixture: Pop-12 capital should be content"
+    );
     let tight_farm = sci.worked_production_premium(&g, 0, flat, "farm", GrandStrategy::Science);
     assert!(
-        tight_farm > 6.0,
-        "Pop-12 Campus city should prize Farm housing & triangle food toward Pop 15: {tight_farm}"
+        tight_farm > 3.0,
+        "Pop-12 content University city should prize Farm housing & triangle food toward Pop 15: {tight_farm}"
     );
 
     // Once the city reaches Pop 15 (Rationalism threshold met), the Pop-15

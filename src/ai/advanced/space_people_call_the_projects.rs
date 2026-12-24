@@ -596,67 +596,13 @@ impl AdvancedAi {
             {
                 continue;
             }
-            // 4. Before locking a growing Pop 8..14 Campus city into repeat
-            // Campus Research Grants, unlock a fast Housing cap (Aqueduct,
-            // Neighborhood, or Sewer) when Housing is throttling growth so the
-            // city crosses Pop 15 for Rationalism's +50% Campus building tier.
-            let city_yields = g.city_yields(cid);
-            let city = &g.cities[&cid];
-            if has_campus
-                && !has_rocketry
-                && city.pop >= 8
-                && city.pop < 15
-                && (g.city_housing(city) - f64::from(city.pop)) < 2.0
-                && (city_yields.food - 2.0 * f64::from(city.pop)) >= 2.0
-                && launch_city != Some(cid)
-            {
-                let prod = city_yields.production.max(0.5);
-                let fast_enough = |item: &Item, standard_cap: u32| -> bool {
-                    let rem = g.item_remaining_cost_for_city(pid, cid, item);
-                    rem / prod <= g.standard_duration(standard_cap) as f64
-                };
-                let housing_item = (!g.city_has_district_family(city, crate::name!("aqueduct")))
-                    .then(|| {
-                        let aq = BasicAi::civ_district(g, pid, "aqueduct");
-                        g.district_sites(cid, aq)
-                            .into_iter()
-                            .map(|pos| Item::District { district: aq, pos })
-                            .find(|item| g.can_produce(pid, cid, item) && fast_enough(item, 24))
-                    })
-                    .flatten()
-                    .or_else(|| {
-                        (!g.city_has_district_family(city, crate::name!("neighborhood")))
-                            .then(|| {
-                                let nb = BasicAi::civ_district(g, pid, "neighborhood");
-                                g.district_sites(cid, nb)
-                                    .into_iter()
-                                    .filter_map(|pos| {
-                                        let appeal = g.tile_appeal(pos);
-                                        let item = Item::District { district: nb, pos };
-                                        (appeal >= 0
-                                            && g.can_produce(pid, cid, &item)
-                                            && fast_enough(&item, 24))
-                                        .then_some((appeal, item))
-                                    })
-                                    .max_by(|a, b| a.0.cmp(&b.0))
-                                    .map(|(_, item)| item)
-                            })
-                            .flatten()
-                    })
-                    .or_else(|| {
-                        BasicAi::civ_building(g, pid, cid, "sewer")
-                            .filter(|item| fast_enough(item, 20))
-                    });
-                if let Some(item) = housing_item {
-                    if g.apply(pid, &Action::Produce { city: cid, item }).is_ok() {
-                        continue;
-                    }
-                }
-            }
-            // 5. Mature Campus city (>= 22 prod/t) runs Campus Research Grants
+            // 4. Mature Campus city (>= 22 prod/t) runs Campus Research Grants
             // instead of falling through to delegated_cities' Stock Exchanges,
             // redundant Factories, Banks, Chanceries and Bread & Circuses.
-            if has_campus && city_yields.production >= 22.0 && g.can_produce(pid, cid, &crg_item) {
+            if has_campus
+                && g.city_yields(cid).production >= 22.0
+                && g.can_produce(pid, cid, &crg_item)
+            {
                 let _ = g.apply(
                     pid,
                     &Action::Produce {

@@ -182,11 +182,15 @@ impl AdvancedAi {
     }
 
     /// Science Pop-15 Rationalism growth & housing premium on Food/Housing
-    /// improvements in a Pop 6..14 Campus city: credits Feudalism/Replaceable
-    /// Parts Farm adjacency Food, values `+0.5` Housing when growth is
-    /// housing-throttled (`headroom < 2.0`), and boosts Food improvements in
-    /// Pop 8..14 low-surplus Campus cities pushing toward Rationalism's Pop-15
-    /// +50% Campus building Science tier.
+    /// improvements in a content Pop 10..14 University/Research Lab city:
+    /// credits Feudalism/Replaceable Parts Farm adjacency Food, values `+0.5`
+    /// Housing when growth is housing-throttled (`headroom < 2.0`), and boosts
+    /// Food improvements in low-surplus Campus cities pushing toward
+    /// Rationalism's Pop-15 +50% Campus building Science tier.
+    ///
+    /// Gated to Pop 10..14 cities that already hold a University or Research
+    /// Lab and non-negative Amenities so early-game Mines/Production and
+    /// unhappy cities are never distorted.
     #[allow(clippy::too_many_arguments)]
     fn science_pop15_growth_premium_with_ctx(
         &self,
@@ -199,10 +203,18 @@ impl AdvancedAi {
         city_ctx: &mut builders::BuilderCityCtx,
     ) -> f64 {
         if self.active_victory_target(g) != Some(VictoryTarget::Science)
-            || city.pop < 6
+            || city.pop < 10
             || city.pop >= 15
             || !g.city_has_district_family(city, crate::name!("campus"))
         {
+            return 0.0;
+        }
+        let has_uni_or_lab = city.buildings.iter().any(|b| {
+            !city.pillaged_buildings.contains(b)
+                && (g.building_is_family(*b, crate::name!("university"))
+                    || g.building_is_family(*b, crate::name!("research_lab")))
+        });
+        if !has_uni_or_lab || g.city_amenity_surplus(city) < 0 {
             return 0.0;
         }
         if g.wdist_capped(city.pos, pos, crate::game::CITY_WORK_RANGE)
@@ -234,11 +246,11 @@ impl AdvancedAi {
         if spec.housing > 0.0 && headroom < 2.0 {
             // Crossing Housing headroom 1 -> 2 lifts growth from 25%/50% back
             // to 100%, unlocking Pop 15 for Rationalism.
-            bonus += spec.housing * 12.0;
+            bonus += spec.housing * 6.0;
         }
         let added_food = spec.yields.food + adj_food;
-        if city.pop >= 8 && added_food > 0.0 && headroom >= 1.0 && city_ctx.food_surplus(g) < 8.0 {
-            bonus += added_food * 2.5;
+        if added_food > 0.0 && headroom >= 1.0 && city_ctx.food_surplus(g) < 6.0 {
+            bonus += added_food * 1.5;
         }
         bonus
     }

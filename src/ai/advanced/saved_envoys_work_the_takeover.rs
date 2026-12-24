@@ -50,24 +50,34 @@ const WORK_STEP: i64 = 1_000;
 /// Below every work encoding: a city-state that is not worked.
 const NOT_WORKED: i64 = -(SAVED_ENVOY_HORIZON + 2) * WORK_STEP;
 
-/// Mild discount on multi-turn permanent building-dividend tiers (1/3/6) that
-/// need more Envoys than are currently in hand, so an immediately-completing
-/// package still finishes first while high-yield Scientific Library/University/
-/// Research Lab tiers outbid low-value 1-Envoy openings and contested
-/// non-science takeovers.
-const MULTI_TURN_TIER_DISCOUNT: f64 = 0.75;
+/// Mild discount on multi-turn permanent Scientific building-dividend tiers
+/// (1/3/6) that need more Envoys than are currently in hand, so an
+/// immediately-completing package still finishes first while high-yield
+/// Scientific Library/University/Research Lab tiers outbid low-value 1-Envoy
+/// openings and contested non-science takeovers.
+const MULTI_TURN_TIER_DISCOUNT: f64 = 0.85;
+
+/// Minimum permanent Science/turn from a future tier-3 or tier-6 Scientific
+/// city-state threshold before investing multi-turn Envoys ahead of an
+/// immediate 1-Envoy opening elsewhere (e.g., at least 2 Universities or 4
+/// Libraries or 2 Research Labs standing, so early Classical 1-Library boards
+/// keep opening fresh 1-Envoy city-states first).
+const MULTI_TURN_MIN_SCIENCE_YIELD: f64 = 4.0;
 
 impl AdvancedAi {
-    /// Permanent building-dividend score per Envoy for the best paying type
-    /// threshold (`1`, `3`, or `6` Envoys) reachable within `6 - mine`
-    /// placements when `envoy-building-dividends` and
-    /// `saved-envoys-work-the-takeover` are both active.
+    /// Permanent Scientific building-dividend score per Envoy for the best
+    /// paying type threshold (`3` or `6` Envoys, paying at least
+    /// [`MULTI_TURN_MIN_SCIENCE_YIELD`] Science/turn) reachable within
+    /// `6 - mine` placements when `envoy-building-dividends` and
+    /// `saved-envoys-work-the-takeover` are both active on a peaceful Science
+    /// seat.
     ///
     /// Type-bonus building tiers cannot be stripped by rival delegations, so
     /// stepping toward a +2/University or +3/Research Lab tier pays far more
     /// than a low-yield 1-Envoy opening or a contested non-science Suzerainty
-    /// tug-of-war. Exact `0` when either gene is off, when the seat already
-    /// holds 6+ Envoys there, or when no tier up to 6 pays active buildings.
+    /// tug-of-war. Scoped strictly to Scientific city-states on peaceful
+    /// Science seats once Campus buildings are standing, so early 1-Envoy
+    /// openings, wartime Suzerain defense, and non-Science lanes are untouched.
     pub(super) fn multi_turn_tier_dividend(
         &self,
         g: &Game,
@@ -76,6 +86,14 @@ impl AdvancedAi {
         strategy: GrandStrategy,
     ) -> i64 {
         if !self.envoy_building_dividends || !self.saved_envoys_work_the_takeover {
+            return 0;
+        }
+        let is_science = strategy == GrandStrategy::Science
+            || self.active_victory_target(g) == Some(VictoryTarget::Science);
+        if !is_science
+            || g.cs_type(&g.players[minor].civ) != "scientific"
+            || Self::at_war_with_a_major(g, pid)
+        {
             return 0;
         }
         let mine = g.envoys_at(pid, minor);
@@ -89,7 +107,9 @@ impl AdvancedAi {
         }
         g.envoy_investment_options_within(pid, minor, horizon)
             .into_iter()
-            .filter(|&(placements, count, _)| count <= 6 && placements > pool)
+            .filter(|&(placements, count, yields)| {
+                count <= 6 && placements > pool && yields.science >= MULTI_TURN_MIN_SCIENCE_YIELD
+            })
             .filter_map(|(placements, _, yields)| {
                 let economic = self.yield_value(yields, strategy) * 14.0;
                 (economic > 0.0).then(|| {
@@ -314,6 +334,18 @@ mod tests {
             g.envoys_at(0, mil_cs),
             8,
             "Granada's non-science defense does not steal the envoy"
+        );
+        // Non-Scientific city-states and wartime Science seats stay untouched.
+        assert_eq!(
+            on.multi_turn_tier_dividend(&g, 0, mil_cs, GrandStrategy::Science),
+            0,
+            "non-Scientific city-state never uses multi_turn_tier_dividend"
+        );
+        g.at_war.insert((0, 1));
+        assert_eq!(
+            on.multi_turn_tier_dividend(&g, 0, sci_cs, GrandStrategy::Science),
+            0,
+            "major war preserves wartime Suzerain defense priority"
         );
     }
 

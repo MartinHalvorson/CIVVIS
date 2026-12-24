@@ -110,14 +110,32 @@ impl BasicAi {
         // stock ones. See `ai/prod_tiles_call_the_builders.rs`.
         let (wanted, production) = self.worked_backlog_charges_wanted(g, pid, backlog);
         let cover = Self::builder_charge_cover(g, pid);
-        // An empire with zero Builder charges in hand or queued that already
-        // owns a revealed, unimproved strategic deposit (e.g., Tundra/Desert
-        // Oil or Uranium that no citizen works yet) needs a Builder even when
-        // worked tiles are already improved.
+        // A peaceful empire with zero Builder charges in hand or queued that
+        // already owns a revealed, unimproved power-grid strategic deposit
+        // (Coal, Oil, or Uranium — e.g., Tundra/Desert Oil no citizen works
+        // yet) needs a Builder even when worked tiles are already improved.
+        // Scoped to power fuels at peace so early wartime Horses/Iron never
+        // divert military production.
+        let at_major_war = g.at_war.iter().any(|&(a, b)| {
+            let other = if a == pid {
+                b
+            } else if b == pid {
+                a
+            } else {
+                return false;
+            };
+            let p = &g.players[other];
+            p.alive && !p.is_minor && !p.is_barbarian
+        });
         let unworked_strategic_need = cover == 0
+            && !at_major_war
             && g.player_city_ids(pid).into_iter().any(|other_cid| {
                 g.cities[&other_cid].owned_tiles.iter().any(|&pos| {
-                    Self::unopened_strategic_source(g, pos)
+                    g.map.get(pos).is_some_and(|t| {
+                        t.resource
+                            .as_deref()
+                            .is_some_and(|r| matches!(r, "coal" | "oil" | "uranium"))
+                    }) && Self::unopened_strategic_source(g, pos)
                         && g.has_valid_builder_improvement(pid, pos)
                 })
             });
