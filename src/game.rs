@@ -17180,8 +17180,9 @@ impl Game {
                         / 100.0;
                 }
             }
-            Some(Item::District { district, .. }) => {
+            Some(Item::District { district, pos }) => {
                 let family = self.district_family(*district);
+                bonus += self.ik_kil_production(*pos);
                 if !player.governor_roster.is_empty() {
                     bonus +=
                         self.governor_effect(pid, cid, crate::name!("district_production_pct"))
@@ -17227,6 +17228,7 @@ impl Game {
                 }
             }
             Some(Item::Wonder { wonder, pos }) => {
+                bonus += self.ik_kil_production(*pos);
                 bonus += self.policy_effect(pid, crate::name!("wonder_production_pct")) / 100.0;
                 bonus += self.gov_effects(pid).wonder_production_pct / 100.0;
                 // ADJUST_WONDER_ERA_PRODUCTION carries a StartEra/EndEra window,
