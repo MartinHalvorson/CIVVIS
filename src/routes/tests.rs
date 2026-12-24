@@ -307,7 +307,11 @@ fn travellers_walk_as_they_did_a_step_at_a_time() {
         read.set(read.get() + 1);
         session.state()
     });
-    assert_eq!(read.get(), 1, "the world is read once, when all of them stand");
+    assert_eq!(
+        read.get(),
+        1,
+        "the world is read once, when all of them stand"
+    );
     assert_eq!(saved(&together), saved(&apart));
     assert_eq!(out["units"], apart.state()["units"]);
     for (unit, start, _) in &orders {
