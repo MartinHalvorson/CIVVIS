@@ -38,6 +38,31 @@ random stream. Use `--replay-game` with the original worker's first seed and
 game count to reconstruct an archived game. This optional benchmark leaves
 the standard paired-cost gate and its absolute timing ledger unchanged.
 
+## 2026-12-24: the page's largest lists are moved into its document
+
+`json!` copies whatever value it is given. The rows of the players (some
+seventy fields each), the wars, the world's politics and a seated view's unit
+trails were built as values and then written inside the literal that makes the
+document, so each was built twice and dropped once, every frame. They are
+moved in afterwards now, as the tiles, units and cities already were: **-0.88%**
+of instructions over 100 turns of `civvis site-bench` (seeds 7, 8, 9 and 11,
+least of three counts a seed, every game and document the same).
+
+The benchmark first read -1.6%, because it built a document no page asks for:
+every tile, unit, city and trail as values, where the browser engine writes
+them straight out as text. `site-bench` now writes the page's own frame
+(`with_whole_map_as_text`, `write_document`). Its 100 turns cost 8% fewer
+instructions for it, so counts from before this change do not compare with
+counts after it.
+
+Where 100 turns of the site go, by leaving a layer out (six seeds, the old
+document, on `mbp-m5-max-128`): without the documents -23%, without the learned
+rules of the deployment genome -29%, planning once on the whole board in place
+of up to three times on what the seat sees -16%. Leaving out a rule changes the
+game, so part of each figure is a smaller empire. No single rule stands out:
+700 games with a random fifth of the 499 left out put none beyond what chance
+would, though a rule that costs less than about 4% could hide in that.
+
 ## 2026-12-24: every distance on a globe comes from a few searches of it
 
 An icosahedron can be turned onto itself in 60 ways, and a turn changes no

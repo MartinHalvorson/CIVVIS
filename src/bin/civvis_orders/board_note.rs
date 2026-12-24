@@ -47,6 +47,58 @@ pub(super) fn movable(game: &civvis::game::Game) -> usize {
         .count()
 }
 
+/// Add how the plan came about: the attacks the model refused, the genes held
+/// off, the Traders that waited and the volley that opened the turn.
+pub(super) fn append_plan_note(
+    mirror_state: &mirror::LiveMirror,
+    withheld: &[String],
+    traders: &[String],
+    finishers: &civvis::ai::finishing::WarFinishingVolley,
+    note: &mut Vec<String>,
+) {
+    // Which rule refused the army its attacks. Of 87 declined on one replayed
+    // run the model rejected 45 outright rather than judging them bad, and
+    // `do_ranged` alone refuses for seven reasons. A named one can be repaired.
+    let census = civvis::ai::AdvancedAi::illegal_attack_census();
+    if !census.is_empty() {
+        let named: Vec<String> = census
+            .iter()
+            .take(6)
+            .map(|(why, count)| format!("{why}={count}"))
+            .collect();
+        note.push(format!("illegal_attacks [{}]", named.join("; ")));
+    }
+    // A control arm that does not say so in its own run log is one nobody can
+    // trust afterwards.
+    if !withheld.is_empty() {
+        note.push(format!("withheld=[{}]", withheld.join(",")));
+    }
+    if !traders.is_empty() {
+        note.push(format!(
+            "traders capacity={} active={} [{}]",
+            mirror_state.game.trade_capacity(0),
+            mirror_state.game.active_routes(0),
+            traders.join("; ")
+        ));
+    }
+    note.push_count(
+        "war_unit_finishing_roll_rejections",
+        finishers.roll_rejections,
+    );
+    note.push_count(
+        "war_unit_finishing_survival_rejections",
+        finishers.survival_rejections,
+    );
+    if finishers.targets > 0 {
+        note.push(format!(
+            "war_unit_finishing_volleys={} attacks={} reserves={}",
+            finishers.targets,
+            finishers.actions.len(),
+            finishers.reserves,
+        ));
+    }
+}
+
 /// Add the board's figures to the reply's note.
 pub(super) fn append_board_note(
     mirror_state: &mirror::LiveMirror,

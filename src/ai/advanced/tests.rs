@@ -9709,6 +9709,10 @@ fn explicit_targets_choose_synergistic_secret_societies() {
 fn culture_strategy_treats_tourism_as_a_builder_yield() {
     let mut g = Game::new(2, 24, 16, 73, 80, 0);
     let pos = *g.map.tiles.keys().next().unwrap();
+    // Only land is judged by its neighbours.
+    let site = g.map.tiles.get_mut(&pos).unwrap();
+    site.terrain = crate::name!("grassland");
+    site.feature = None;
     for neighbor in g.nbrs(pos) {
         let tile = g.map.tiles.get_mut(&neighbor).unwrap();
         tile.terrain = crate::name!("coast");
