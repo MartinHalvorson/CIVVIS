@@ -160,12 +160,16 @@ fn a_science_or_religion_seat_opens_on_pingala_and_connoisseur() {
 
 #[test]
 fn the_plans_own_governor_is_second_after_the_first_titles() {
-    let mut game = board(9_108);
-    game.players[0].civics.insert(crate::name!("early_empire"));
+    let mut game = Game::new_full(2, 32, 20, 366900, 500, 0, false);
+    for unit in game.units.keys().copied().collect::<Vec<_>>() {
+        game.remove_unit(unit);
+    }
+    game.found_city_for(0, (6, 8), None);
+    game.found_city_for(0, (12, 8), None);
     let crusade = plan(&game, GrandStrategy::Religion);
     let ai = first_titles_seat(VictoryTarget::Religion);
     // An appointment and two promotions, then the title of a later turn.
-    for granted in [1, 2] {
+    for granted in [3, 4] {
         game.players[0]
             .counters
             .insert("district_governor_titles".to_string(), granted);
