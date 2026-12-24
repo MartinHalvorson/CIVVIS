@@ -29,6 +29,8 @@ religion opening instead. Play Now also uses the default mix.
 Version 8 gives rivals new ways to handle a shortage of gold or
 production. They can also protect their religion and contest a
 diplomatic victory. Existing games keep their opening strategies.
+Version 8 also fixes a Hot Seat issue that left CIVVIS opponents
+without strategies even when **Choose AI** was set to the default.
 
 | Choose AI | What happens |
 | --- | --- |
