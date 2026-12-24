@@ -1023,6 +1023,257 @@ class MachineSharing(unittest.TestCase):
         self.assertIsNone(log.line(state, report, now=299.0))
         self.assertIsNotNone(log.line(state, report, now=300.0))
 
+    def test_active_reserved_self_play_hold_validates_schema_ttl_pid_and_self_play_hour_interop(self):
+        import self_play_hour
+
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = Path(temporary) / "reserved.json"
+            # Absent file fails open.
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
+
+            # Acquire via self_play_hour.py -> detected as active by continuous_batch_scheduler.
+            self_play_hour.acquire_hold(
+                hold, ttl_seconds=600.0, host="mbp-m5-max-128",
+                minutes=60.0, pid=os.getpid(), now=1000.0,
+            )
+            found = scheduler.active_reserved_self_play_hold(hold, now=1200.0)
+            self.assertIsNotNone(found)
+            self.assertEqual(found["pid"], os.getpid())
+
+            # Expired TTL fails open immediately.
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1600.0))
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=2000.0))
+
+            # Dead holder PID fails open even before expiry.
+            self.assertIsNone(
+                scheduler.active_reserved_self_play_hold(hold, now=1200.0, alive=lambda _p: False))
+
+            # Released via self_play_hour.py -> immediately inactive.
+            self.assertTrue(self_play_hour.release_hold(hold, pid=os.getpid()))
+            self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1200.0))
+
+            # Malformed JSON, wrong schema, bool/non-positive PID, NaN expiry all fail open.
+            for bad_text in (
+                "{not json",
+                json.dumps({"schema": "other/v1", "pid": os.getpid(), "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": True, "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": 0, "expires_epoch": 9999.0}),
+                json.dumps({"schema": scheduler.RESERVED_HOLD_SCHEMA, "pid": os.getpid(), "expires_epoch": float("nan")}),
+            ):
+                hold.write_text(bad_text, encoding="utf-8")
+                self.assertIsNone(scheduler.active_reserved_self_play_hold(hold, now=1000.0))
+
+    def test_governor_raises_ceiling_during_valid_reserved_hold_and_restores_on_expiry_or_clear(self):
+        import threading
+        import time
+
+        # Rest of host burns ~6 of 10 cores (60% busy):
+        # - under 65% normal ceiling: 0 workers fit (0.65 * 10 - 6 = 0.5 < 1);
+        # - under 95% reserved ceiling: up to 3 workers fit (0.95 * 10 - 6 = 3.5).
+        # Normal load ceiling of 12.0 also blocks workers at load=13.5, and lifts
+        # cleanly during the reserved window before returning to 12.0 on expiry.
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            hold = Path(temporary) / "reserved.json"
+            clock = {"now": 1000.0}
+            pid_alive = {"ok": True}
+            load = {"now": 13.5}
+
+            governor = scheduler.CpuGovernor(
+                65, cores=10, host=Host(),
+                processes=lambda: [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)],
+                send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+                load_ceiling=12.0, loadavg=lambda: (load["now"], 0.0, 0.0),
+                reserved_hold_file=hold, reserved_ceiling_percent=95.0,
+                reserved_hold_probe=lambda: scheduler.active_reserved_self_play_hold(
+                    hold, now=clock["now"], alive=lambda _p: pid_alive["ok"]),
+            )
+
+            def reading(want):
+                deadline = time.monotonic() + 3.0
+                while time.monotonic() < deadline:
+                    snapshot = governor.snapshot()
+                    if snapshot and want(snapshot):
+                        return snapshot
+                    time.sleep(0.01)
+                self.fail(f"no such reading; last was {governor.snapshot()}")
+
+            with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+                governor.govern(77)
+                # 1. Normal background window: capped at 65% CPU and load 12.0 -> 0 workers.
+                normal = reading(lambda s: s["ceiling_percent"] == 65.0
+                                 and s.get("load_ceiling") == 12.0
+                                 and s["workers_running"] == 0)
+                self.assertNotIn("reserved_self_play", normal)
+
+                # 2. Valid reservation appears -> ceiling jumps to 95%, load cap lifts, workers run.
+                hold.write_text(json.dumps({
+                    "schema": scheduler.RESERVED_HOLD_SCHEMA,
+                    "pid": os.getpid(),
+                    "expires_epoch": 2000.0,
+                }), encoding="utf-8")
+                boosted = reading(lambda s: s.get("reserved_self_play") is True
+                                  and s["ceiling_percent"] == 95.0
+                                  and "load_ceiling" not in s
+                                  and s["workers_running"] >= 1)
+                self.assertEqual(boosted["ceiling_percent"], 95.0)
+
+                # 3. Reservation expires (TTL reached) -> drops immediately back to 65% / load 12.0 / 0 workers.
+                clock["now"] = 2000.0
+                expired = reading(lambda s: "reserved_self_play" not in s
+                                  and s["ceiling_percent"] == 65.0
+                                  and s.get("load_ceiling") == 12.0
+                                  and s["workers_running"] == 0)
+                self.assertEqual(expired["ceiling_percent"], 65.0)
+
+                # 4. Re-validating (fresh TTL) lifts again; dead PID drops cleanly back.
+                clock["now"] = 1500.0
+                reading(lambda s: s.get("reserved_self_play") is True
+                        and s["ceiling_percent"] == 95.0
+                        and s["workers_running"] >= 1)
+                pid_alive["ok"] = False
+                dead = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 65.0
+                               and s["workers_running"] == 0)
+                self.assertEqual(dead["ceiling_percent"], 65.0)
+                governor.release()
+
+    def test_reserved_hold_protects_running_civ6_and_clears_civ6_linger_once_civ6_exits(self):
+        import threading
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 6
+                Host.idle += 4
+                return (Host.busy, Host.idle)
+
+        civ6_up = threading.Event()
+        civ6_up.set()
+        reserved = threading.Event()
+
+        def table():
+            rows = [self.worker(pid, 100.0 * pid) for pid in (11, 12, 13)]
+            if civ6_up.is_set():
+                rows.append(self.worker(500, 9.0, group=500, name="Civ6_Exe_Child"))
+            return rows
+
+        governor = scheduler.CpuGovernor(
+            75, cores=10, host=Host(), processes=table,
+            send=lambda _group, _which: None, send_one=lambda _pid, _which: None,
+            beside={"Civ6_Exe_Child": 55}, linger_seconds=300.0,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved.is_set() else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02):
+            governor.govern(77)
+            # 1. Civ VI running + reservation written (waiting for in-flight game to finish):
+            #    Civ VI's 55% --beside cap MUST still protect the finishing game.
+            reserved.set()
+            in_flight = reading(lambda s: s.get("reserved_self_play") is True
+                                and s.get("foreground") == "Civ6_Exe_Child"
+                                and s["ceiling_percent"] == 55.0)
+            self.assertEqual(in_flight["ceiling_percent"], 55.0)
+
+            # 2. Civ VI exits while reserved hold is active: 300s linger clears IMMEDIATELY
+            #    (no 5-minute wait) and ceiling rises to 95%.
+            civ6_up.clear()
+            lifted = reading(lambda s: s.get("reserved_self_play") is True
+                             and "foreground" not in s
+                             and s["ceiling_percent"] == 95.0)
+            self.assertEqual(lifted["ceiling_percent"], 95.0)
+            governor.release()
+
+    def test_reserved_hold_respects_battery_pause_and_works_in_slice_mode_and_progress_log(self):
+        import time
+
+        class Host:
+            busy = 0
+            idle = 0
+
+            def ticks(self):
+                Host.busy += 7
+                Host.idle += 3
+                return (Host.busy, Host.idle)
+
+        # Slice mode (group_cpu only, no processes): ceiling lifts from 60% -> 95% and back.
+        reserved = {"on": False}
+        cpu = {"total": 0.0}
+        governor = scheduler.CpuGovernor(
+            60, cores=10, workers=4, host=Host(),
+            group_cpu=lambda _group: cpu["total"],
+            send=lambda _group, _which: None,
+            reserved_ceiling_percent=95.0,
+            reserved_hold_probe=lambda: ({"pid": os.getpid(), "expires_epoch": 9e9}
+                                         if reserved["on"] else None),
+        )
+
+        def reading(want):
+            deadline = time.monotonic() + 3.0
+            while time.monotonic() < deadline:
+                snapshot = governor.snapshot()
+                if snapshot and want(snapshot):
+                    return snapshot
+                time.sleep(0.01)
+            self.fail(f"no such reading; last was {governor.snapshot()}")
+
+        with mock.patch.object(scheduler, "GOVERNOR_WINDOW_SECONDS", 0.02), \
+                mock.patch.object(scheduler, "GOVERNOR_PERIOD_SECONDS", 0.01):
+            governor.govern(77)
+            reading(lambda s: s["mode"] == "slices" and s["ceiling_percent"] == 60.0)
+            reserved["on"] = True
+            boosted = reading(lambda s: s.get("reserved_self_play") is True
+                              and s["ceiling_percent"] == 95.0)
+            self.assertGreater(boosted["next_duty"], 0.0)
+            reserved["on"] = False
+            restored = reading(lambda s: "reserved_self_play" not in s
+                               and s["ceiling_percent"] == 60.0)
+            self.assertEqual(restored["ceiling_percent"], 60.0)
+            governor.release()
+
+        # Validation of reserved ceiling/load arguments.
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_ceiling_percent=0)
+        with self.assertRaises(scheduler.SchedulerError):
+            scheduler.CpuGovernor(75, cores=10, reserved_load_ceiling=0)
+        # Never lowers an already higher base ceiling.
+        higher = scheduler.CpuGovernor(
+            98, cores=10, reserved_hold_file=Path("/tmp/unused"), reserved_ceiling_percent=90)
+        self.assertEqual(higher.reserved_ceiling, 0.98)
+
+        # ProgressLog surfaces reserved mode cleanly.
+        state = scheduler.new_state(1000, 5000)
+        report = {"batch": state["current"]["id"], "phase": "running", "complete_games": 10,
+                  "complete_seats": 60, "goal_completed_games": 5000}
+        log = scheduler.ProgressLog(5)
+        line = log.line(state, report, {
+            "host_busy_percent": 92.0, "games_cores": 14.0, "applied_duty": 1.0,
+            "ceiling_percent": 95.0, "reserved_self_play": True,
+        }, now=0.0)
+        self.assertIn("ceiling=95.0%(reserved)", line)
+
 
 class SourcePreparation(unittest.TestCase):
     def test_pinned_gene_screen_build_enables_developer_tools(self):

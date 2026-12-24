@@ -605,6 +605,13 @@ fn route_unversioned(method: &str, target: &str, parsed: Value) -> Value {
             out
         }),
 
+        ("POST", "/travel") => with_session(|session| {
+            let mut out =
+                crate::routes::travel(session, &parsed, |session| state_for_page(session, &parsed));
+            decorate_browser(&mut out);
+            out
+        }),
+
         ("POST", "/step") => with_session(|session| {
             let outcome = crate::routes::step(session, &parsed);
             if outcome.advanced {

@@ -114,6 +114,9 @@ class RivalsBuild(unittest.TestCase):
     def test_choose_ai_is_a_basic_game_option_separate_from_difficulty(self):
         payload = rivals.files()
         mod = ET.fromstring(payload[rivals.MANIFEST])
+        directions = mod.findtext("Properties/Description")
+        self.assertRegex(directions, r"Single Player.*Create Game.*Choose AI")
+        self.assertNotIn("\u2192", directions)  # Missing in the Mac game font.
         setup, = mod.findall("FrontEndActions/UpdateDatabase/File")
         with closing(sqlite3.connect(":memory:")) as db:
             db.executescript("""
@@ -149,6 +152,12 @@ class RivalsBuild(unittest.TestCase):
             self.assertEqual(modes[:3], [("mixed", "CIVVIS - Mixed AI Strategies"),
                                         ("firaxis", "Firaxis (original AI)"), ("split", "CIVVIS + Firaxis")])
             self.assertEqual({k for k, _ in modes[3:]}, {"strong", "jack", *rivals.SPECIALISTS})
+            # A leader's votes hold for every computer player: only for all-CIVVIS games.
+            votes, = [a for a in mod.findall("./InGameActions/UpdateDatabase") if a.findtext("File") == "CivvisVotes.sql"]
+            rule, = mod.findall("./ActionCriteria/Criteria")
+            self.assertEqual((votes.get("criteria"), rule.get("any")), (rule.get("id"), "1"))
+            self.assertEqual({tuple(x.text for x in match) for match in rule},
+                             {("Game", "CIVVIS_LINEUP", mode) for mode, _ in modes if mode not in ("firaxis", "split")})
             self.assertIn(("CivvisOpenBook", "Game", "CIVVIS_LINEUP", "NotEquals", "firaxis"),
                           list(db.execute("SELECT * FROM ParameterDependencies")))
 
@@ -250,6 +259,7 @@ class RivalsBuild(unittest.TestCase):
                              "Modding Framework - Applying Components",
                              "Applying Component - CivvisRivalsStrategies (UpdateDatabase)",
                              "UpdateDatabase - Loading CivvisPriorities.sql",
+                             "UpdateDatabase - Loading CivvisVotes.sql",
                              "Applying Component - CivvisRivalsAI (AddGameplayScripts)",
                              "Applying Component - CivvisRivalsReport (AddUserInterfaces)",
                              "Modding Framework - Finished Apply Components"))
@@ -297,6 +307,17 @@ class RivalsBuild(unittest.TestCase):
         self.ai.write_text(self.header + self.record + "9, 0, CIVVIS_FOUND, Following\n", encoding="utf-8")
         self.assertEqual(verify.subscription(self.stage)["native_seats"], [0, 1])
 
+    def leaders_vote(self, on):
+        line = "UpdateDatabase - Loading CivvisVotes.sql\n"
+        self.modding.write_text(self.mod if on else self.mod.replace(line, ""), encoding="utf-8")
+
+    def test_leaders_votes_load_for_civvis_opponents_only(self):
+        self.log_fixture()
+        verify.subscription(self.stage)
+        self.leaders_vote(False)
+        with self.assertRaisesRegex(ValueError, "no CivvisVotes"):
+            verify.subscription(self.stage)
+
     def test_combined_ai_requires_the_right_computers_on_both_sides(self):
         self.log_fixture()
         with self.assertRaisesRegex(ValueError, "two computer"):
@@ -310,6 +331,9 @@ class RivalsBuild(unittest.TestCase):
             verify.subscription(self.stage, expect_ai="split")
         both = civvis + "8, 4, STRATEGY_EARLY_EXPLORATION, Following\n"
         self.ai.write_text(both, encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "votes of original Firaxis"):
+            verify.subscription(self.stage, expect_ai="split")
+        self.leaders_vote(False)
         self.cli("check-subscription", "--item", "12345", "--logs", self.stage, "--expect-ai", "split")
         self.assertEqual(verify.subscription(self.stage, expect_ai="split")["firaxis_seats"], [4])
         with self.assertRaisesRegex(ValueError, "computer seats"):
@@ -326,6 +350,9 @@ class RivalsBuild(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Firaxis.*1"):
             verify.subscription(self.stage, expect_ai="firaxis")
         self.ai.write_text(self.header + "5, 1, STRATEGY_RAPID_EXPANSION, Following\n", encoding="utf-8")
+        with self.assertRaisesRegex(ValueError, "votes of original Firaxis"):
+            verify.subscription(self.stage, expect_ai="firaxis")
+        self.leaders_vote(False)
         self.cli("verify", self.content, "--logs", self.stage, "--expect-ai", "firaxis")
         receipt = verify.subscription(self.stage, expect_ai="firaxis")
         self.assertEqual(receipt["native_following"], [])
@@ -481,7 +508,7 @@ class NativeLists(unittest.TestCase):
         CREATE TABLE Strategies(StrategyType PRIMARY KEY, NumConditionsNeeded);
         CREATE TABLE StrategyConditions(StrategyType PRIMARY KEY, ConditionFunction, StringValue, ThresholdValue);
         CREATE TABLE AiListTypes(ListType PRIMARY KEY);
-        CREATE TABLE AiLists(ListType PRIMARY KEY, System);
+        CREATE TABLE AiLists(ListType PRIMARY KEY, System, LeaderType);
         CREATE TABLE Strategy_Priorities(StrategyType, ListType PRIMARY KEY);
         CREATE TABLE AiFavoredItems(ListType, Item, Value, Favored DEFAULT 1, PRIMARY KEY(ListType, Item));
         CREATE TABLE DistrictReplaces(CivUniqueDistrictType, ReplacesDistrictType);
@@ -504,6 +531,24 @@ class NativeLists(unittest.TestCase):
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('BaseOperationsLimits','OP_SETTLE',1);
         INSERT INTO AiFavoredItems(ListType, Item, Value) VALUES ('DefaultCitySettlement','SETTLEMENT_MIN_VALUE_NEEDED',30);
     """
+
+    def test_every_leader_votes_against_whoever_leads(self):
+        with closing(sqlite3.connect(":memory:")) as db:
+            db.executescript(self.TABLES)
+            votes = rivals.files()["CivvisVotes.sql"]
+            db.executescript(votes)
+            for table in ("AiListTypes", "AiLists"):
+                self.assertEqual(db.execute(f"SELECT count(*) FROM {table}").fetchone(), (0,), "no World Congress, no list")
+            db.executemany("INSERT INTO Types(Type) VALUES (?)",
+                           [("WC_RES_DIPLOVICTORY",), ("WC_RES_WORLD_RELIGION",), ("WC_RES_LUXURY",)])
+            db.executescript(votes)
+            # A trial build's rows go in beside the published ones.
+            db.executescript(rivals.trial_files()["CivvisTrialVotes.sql"])
+            for name in ("CIVVIS", "CIVTRY"):
+                self.assertEqual(db.execute("""
+                    SELECT LeaderType, System, Item, Favored FROM AiLists JOIN AiListTypes USING(ListType)
+                    JOIN AiFavoredItems USING(ListType) WHERE ListType = ? ORDER BY Item""", (name + "_LEADER_VOTES",)).fetchall(),
+                    [("TRAIT_LEADER_MAJOR_CIV", "Resolutions", "WC_RES_" + item, 0) for item in ("DIPLOVICTORY", "WORLD_RELIGION")])
 
     def test_a_ruleset_gets_no_list_without_an_item(self):
         with closing(sqlite3.connect(":memory:")) as db:

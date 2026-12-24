@@ -10,6 +10,8 @@ the Plackett-Luce / Bradley-Terry table model ``beta/elo_page.py`` fits.
     python3 tools/scoreboard_scheduler.py --report
     python3 tools/scoreboard_scheduler.py --next-policy
     python3 tools/scoreboard_scheduler.py --next-policy --single-player-only
+    python3 tools/scoreboard_scheduler.py --next-policy --single-player-only --apply-policy ~/.civvis-verification-policy
+    python3 tools/scoreboard_scheduler.py --hotseat-batch --games 8
     python3 tools/scoreboard_scheduler.py --scoreboard PATH --top 15 --json
 
 Why this exists: live Civilization VI verification plays one game at a time per
@@ -26,9 +28,13 @@ import argparse
 import dataclasses
 import json
 import math
+import os
+import re
+import shlex
 import sys
+import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Iterable
 
 #: Default live scoreboard snapshot path (read-only).
 DEFAULT_SCOREBOARD = Path.home() / ".civvis-scoreboard-live.json"
@@ -58,6 +64,10 @@ _GH9_NODES_WEIGHTS: tuple[tuple[float, float], ...] = (
 )
 
 #: Scoreboard column setups matching `beta/elo_page.py` and `tools/civ6_play.py`.
+#: `est_minutes` estimates typical unattended Hot Seat wall-clock minutes per
+#: game on each column (Online speed): 2P Duel domination finishes ~2x faster
+#: than 6P Continents, and 6P Continents with Diplomatic/Religious open finishes
+#: earlier than no-diplo and no-diplo-religion.
 COLUMN_SPECS: dict[str, dict[str, Any]] = {
     "continents6": {
         "label": "6P Continents (all)",
@@ -66,6 +76,7 @@ COLUMN_SPECS: dict[str, dict[str, Any]] = {
         "players": 6,
         "rivals": 5,
         "speed": "GAMESPEED_ONLINE",
+        "est_minutes": 18.0,
         "victories_off": (),
         "disabled_agents": frozenset(),
     },
@@ -76,6 +87,7 @@ COLUMN_SPECS: dict[str, dict[str, Any]] = {
         "players": 6,
         "rivals": 5,
         "speed": "GAMESPEED_ONLINE",
+        "est_minutes": 20.0,
         "victories_off": ("VICTORY_DIPLOMATIC",),
         "disabled_agents": frozenset({"swing"}),
     },
@@ -86,6 +98,7 @@ COLUMN_SPECS: dict[str, dict[str, Any]] = {
         "players": 6,
         "rivals": 5,
         "speed": "GAMESPEED_ONLINE",
+        "est_minutes": 24.0,
         "victories_off": ("VICTORY_DIPLOMATIC", "VICTORY_RELIGIOUS"),
         "disabled_agents": frozenset({"swing", "holy"}),
     },
@@ -96,6 +109,7 @@ COLUMN_SPECS: dict[str, dict[str, Any]] = {
         "players": 2,
         "rivals": 1,
         "speed": "GAMESPEED_ONLINE",
+        "est_minutes": 10.0,
         "victories_off": (
             "VICTORY_TECHNOLOGY",
             "VICTORY_CULTURE",
@@ -161,6 +175,61 @@ WIDE_MARGIN_THRESHOLD = 400.0
 WIDE_MARGIN_MULTIPLIER = 1.15
 #: Relative weight on simultaneous information gained on the paired seat.
 JOINT_PARTNER_WEIGHT = 0.25
+
+
+#: Policy keys owned by the between-game scoreboard conductor. Non-conductor
+#: keys (such as `CIVVIS_TAG_PREFIX`, `CIVVIS_SEAT_LEADER`, `CIVVIS_LANE_FORCE`)
+#: remain untouched when `--apply-policy` merges a new pick.
+CONDUCTOR_MANAGED_KEYS: tuple[str, ...] = (
+    "CIVVIS_SEAT_DIFFICULTY_MIX",
+    "CIVVIS_SEAT_MAP",
+    "CIVVIS_SEAT_MAP_SIZE",
+    "CIVVIS_SEAT_PLAYERS",
+    "CIVVIS_SEAT_VICTORY_MIX",
+    "CIVVIS_VICTORIES_OFF",
+    "CIVVIS_SEAT_RIVAL_MODS",
+)
+#: Policy keys cleared when the conductor takes ownership of seat selection so
+#: an earlier block schedule cannot conflict with a single-cell pick.
+CONDUCTOR_CLEARED_KEYS: tuple[str, ...] = (
+    "CIVVIS_SEAT_DIFFICULTY_SCHEDULE",
+)
+CONDUCTOR_COMMENT_PREFIXES: tuple[str, ...] = (
+    "# Scoreboard scheduler pick:",
+    "# Status:",
+    "# Note: Lv ",
+    "#   python3 tools/civ6_hotseat.py",
+)
+VALID_DIFFICULTIES: frozenset[str] = frozenset({
+    "DIFFICULTY_SETTLER",
+    "DIFFICULTY_CHIEFTAIN",
+    "DIFFICULTY_WARLORD",
+    "DIFFICULTY_PRINCE",
+    "DIFFICULTY_KING",
+    "DIFFICULTY_EMPEROR",
+    "DIFFICULTY_IMMORTAL",
+    "DIFFICULTY_DEITY",
+})
+VALID_MAPS: frozenset[str] = frozenset(spec["map"] for spec in COLUMN_SPECS.values())
+VALID_MAP_SIZES: frozenset[str] = frozenset({
+    "MAPSIZE_DUEL",
+    "MAPSIZE_TINY",
+    "MAPSIZE_SMALL",
+    "MAPSIZE_STANDARD",
+    "MAPSIZE_LARGE",
+    "MAPSIZE_HUGE",
+})
+VALID_VICTORIES: frozenset[str] = frozenset(AGENT_TO_VICTORY.values())
+VALID_VICTORIES_OFF: frozenset[str] = frozenset({
+    "VICTORY_TECHNOLOGY",
+    "VICTORY_CULTURE",
+    "VICTORY_RELIGIOUS",
+    "VICTORY_DIPLOMATIC",
+    "VICTORY_CONQUEST",
+    "VICTORY_SCORE",
+})
+_RIVAL_MOD_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
+_SHELL_META_RE = re.compile(r"[;|&`$()<>\r\x00]")
 
 
 def cheat_stars(cheat: int) -> str:
@@ -336,14 +405,80 @@ class ScheduledCell:
     priority: float
     single_player_supported: bool
     firaxis_cheat_level: int | None  # 5 for Lv 9, 6 for Lv 10, else None
+    fisher_info: float = 0.0  # expected Fisher information E[LN^2 * p(1 - p)] in Elo^-2
+    est_minutes: float = 18.0  # estimated wall-clock minutes per game in this column
+
+    @property
+    def games_per_hour(self) -> float:
+        return 60.0 / max(1.0, float(self.est_minutes))
+
+    @property
+    def fisher_info_per_hour(self) -> float:
+        return self.fisher_info * self.games_per_hour
+
+    @property
+    def eig_bits_per_hour(self) -> float:
+        return self.eig_bits * self.games_per_hour
+
+    @property
+    def expected_margin_drop_per_hour(self) -> float:
+        return self.expected_margin_drop * self.games_per_hour
 
     def to_dict(self) -> dict[str, Any]:
-        return {
+        payload = {
             **dataclasses.asdict(self),
             "cheat_stars": cheat_stars(self.cheat_level),
             "difficulty": LEVEL_TO_DIFFICULTY[self.difficulty_level],
             "recommended_agent_name": AGENT_DISPLAY_NAMES.get(self.recommended_agent, self.recommended_agent),
+            "fisher_info_per_hour": round(self.fisher_info_per_hour, 10),
+            "eig_bits_per_hour": round(self.eig_bits_per_hour, 4),
+            "expected_margin_drop_per_hour": round(self.expected_margin_drop_per_hour, 2),
             "policy": policy_lines(self),
+        }
+        if self.firaxis_cheat_level is not None:
+            cmd = hotseat_command(self)
+            payload["hotseat_command"] = cmd
+            payload["hotseat_shell_command"] = shlex.join(cmd)
+        return payload
+
+
+@dataclasses.dataclass(frozen=True)
+class HotseatBatchStep:
+    """One scheduled game in a ready-to-run Hot Seat Lv 9 / Lv 10 batch."""
+
+    step: int
+    column: str
+    target_id: str
+    target_name: str
+    difficulty_level: int
+    cheat_level: int
+    firaxis_cheat_level: int
+    recommended_agent: str
+    recommended_victory: str
+    status_before: str  # "unplayed", "lower", "upper", "interior", or "planned"
+    prior_games: int
+    prior_wins: int
+    est_minutes: float
+    win_prob: float
+    fisher_info: float
+    fisher_info_per_hour: float
+    eig_bits: float
+    eig_bits_per_hour: float
+    expected_margin_drop: float
+    expected_margin_drop_per_hour: float
+    score_per_hour: float
+    command: tuple[str, ...]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {
+            **dataclasses.asdict(self),
+            "command": list(self.command),
+            "shell_command": shlex.join(self.command),
+            "cheat_stars": cheat_stars(self.cheat_level),
+            "difficulty": LEVEL_TO_DIFFICULTY[self.difficulty_level],
+            "recommended_agent_name": AGENT_DISPLAY_NAMES.get(
+                self.recommended_agent, self.recommended_agent
+            ),
         }
 
 
@@ -583,6 +718,8 @@ def score_scoreboard(
                 priority=round(priority, 3),
                 single_player_supported=single_player_supported,
                 firaxis_cheat_level=firaxis_cheat_level,
+                fisher_info=round(fisher, 10),
+                est_minutes=float(COLUMN_SPECS[column]["est_minutes"]),
             ))
 
     results.sort(
@@ -596,6 +733,32 @@ def score_scoreboard(
         )
     )
     return results
+
+
+def hotseat_command(cell: ScheduledCell, *, fast_turns: bool = True) -> list[str]:
+    """Ready-to-run `tools/civ6_hotseat.py` argv for a Hot Seat Lv 9 / Lv 10 cell."""
+    if cell.firaxis_cheat_level is None:
+        raise ValueError(f"cell {cell.target_id!r} in {cell.column!r} is not a Hot Seat Lv 9/10 cell")
+    spec = COLUMN_SPECS[cell.column]
+    difficulty = LEVEL_TO_DIFFICULTY[cell.difficulty_level]
+    victories_off = ",".join(spec["victories_off"])
+    cmd = [
+        "python3",
+        "tools/civ6_hotseat.py",
+        "--players", str(spec["players"]),
+        "--civvis-seats", "1",
+        "--agents", cell.recommended_agent,
+        "--map", str(spec["map"]),
+        "--map-size", str(spec["map_size"]),
+        "--speed", str(spec["speed"]),
+        "--difficulty", difficulty,
+        "--firaxis-cheat-level", str(cell.firaxis_cheat_level),
+    ]
+    if victories_off:
+        cmd += ["--victories-off", victories_off]
+    if fast_turns:
+        cmd.append("--fast-turns")
+    return cmd
 
 
 def policy_lines(cell: ScheduledCell) -> list[str]:
@@ -616,23 +779,349 @@ def policy_lines(cell: ScheduledCell) -> list[str]:
         f"CIVVIS_SEAT_RIVAL_MODS={cell.opponent_mod}",
     ]
     if cell.firaxis_cheat_level is not None:
-        hotseat_cmd = [
-            "python3 tools/civ6_hotseat.py",
-            f"--players {spec['players']}",
-            "--civvis-seats 1",
-            f"--agents {cell.recommended_agent}",
-            f"--map {spec['map']}",
-            f"--map-size {spec['map_size']}",
-            f"--difficulty {difficulty}",
-            f"--firaxis-cheat-level {cell.firaxis_cheat_level}",
-        ]
-        if victories_off:
-            hotseat_cmd.append(f"--victories-off {victories_off}")
         lines.append(
             f"# Note: Lv {cell.difficulty_level} ({cheat_stars(cell.cheat_level)}) requires Hot Seat handicap injection:"
         )
-        lines.append(f"#   {' '.join(hotseat_cmd)}")
+        lines.append(f"#   {shlex.join(hotseat_command(cell, fast_turns=False))}")
     return lines
+
+
+def validate_policy_block(policy_text: str) -> dict[str, str]:
+    """Strictly validate a conductor policy block before applying it to disk.
+
+    Rejects missing keys, unknown keys, duplicate keys, malformed values, or
+    shell metacharacters so a broken or truncated scheduler output can never
+    corrupt `~/.civvis-verification-policy`.
+    """
+    if "\x00" in policy_text:
+        raise ValueError("policy block contains NUL byte")
+    parsed: dict[str, str] = {}
+    for line_no, raw_line in enumerate(policy_text.splitlines(), 1):
+        stripped = raw_line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        if _SHELL_META_RE.search(stripped):
+            raise ValueError(f"policy line {line_no} contains unsafe shell characters")
+        key, sep, value = stripped.partition("=")
+        if not sep:
+            raise ValueError(f"policy line {line_no} is not KEY=VALUE: {stripped!r}")
+        key = key.strip()
+        value = value.strip()
+        if key not in CONDUCTOR_MANAGED_KEYS:
+            raise ValueError(f"unexpected conductor policy key {key!r}")
+        if key in parsed:
+            raise ValueError(f"duplicate conductor policy key {key!r}")
+        parsed[key] = value
+
+    missing = [key for key in CONDUCTOR_MANAGED_KEYS if key not in parsed]
+    if missing:
+        raise ValueError(f"policy block missing required key(s): {', '.join(missing)}")
+
+    if parsed["CIVVIS_SEAT_DIFFICULTY_MIX"] not in VALID_DIFFICULTIES:
+        raise ValueError(f"invalid CIVVIS_SEAT_DIFFICULTY_MIX={parsed['CIVVIS_SEAT_DIFFICULTY_MIX']!r}")
+    if parsed["CIVVIS_SEAT_MAP"] not in VALID_MAPS:
+        raise ValueError(f"invalid CIVVIS_SEAT_MAP={parsed['CIVVIS_SEAT_MAP']!r}")
+    if parsed["CIVVIS_SEAT_MAP_SIZE"] not in VALID_MAP_SIZES:
+        raise ValueError(f"invalid CIVVIS_SEAT_MAP_SIZE={parsed['CIVVIS_SEAT_MAP_SIZE']!r}")
+    players_raw = parsed["CIVVIS_SEAT_PLAYERS"]
+    if not players_raw.isdigit() or not (2 <= int(players_raw) <= 20):
+        raise ValueError(f"invalid CIVVIS_SEAT_PLAYERS={players_raw!r}")
+    if parsed["CIVVIS_SEAT_VICTORY_MIX"] not in VALID_VICTORIES:
+        raise ValueError(f"invalid CIVVIS_SEAT_VICTORY_MIX={parsed['CIVVIS_SEAT_VICTORY_MIX']!r}")
+    if parsed["CIVVIS_VICTORIES_OFF"]:
+        for part in parsed["CIVVIS_VICTORIES_OFF"].split(","):
+            if part not in VALID_VICTORIES_OFF:
+                raise ValueError(f"invalid victory in CIVVIS_VICTORIES_OFF: {part!r}")
+    if parsed["CIVVIS_SEAT_RIVAL_MODS"]:
+        for part in parsed["CIVVIS_SEAT_RIVAL_MODS"].split(","):
+            if not _RIVAL_MOD_RE.fullmatch(part):
+                raise ValueError(f"invalid mod slug in CIVVIS_SEAT_RIVAL_MODS: {part!r}")
+    return parsed
+
+
+def merge_policy_text(existing_text: str, policy_block: str) -> str:
+    """Merge a validated conductor policy block into an existing policy file.
+
+    Preserves unrelated host settings (`CIVVIS_TAG_PREFIX`, `CIVVIS_SEAT_LEADER`,
+    `CIVVIS_LANE_FORCE`, `CIVVIS_DIFFICULTY`, operator comments) while replacing
+    only the conductor-managed seat directives and clearing any conflicting
+    `CIVVIS_SEAT_DIFFICULTY_SCHEDULE`.
+    """
+    validate_policy_block(policy_block)
+    replaced_keys = frozenset(CONDUCTOR_MANAGED_KEYS) | frozenset(CONDUCTOR_CLEARED_KEYS)
+    preserved: list[str] = []
+    for raw_line in existing_text.splitlines():
+        stripped = raw_line.strip()
+        if any(stripped.startswith(prefix) for prefix in CONDUCTOR_COMMENT_PREFIXES):
+            continue
+        code = raw_line.split("#", 1)[0].strip()
+        key, sep, _ = code.partition("=")
+        if sep and key.strip() in replaced_keys:
+            continue
+        preserved.append(raw_line)
+    while preserved and not preserved[-1].strip():
+        preserved.pop()
+    new_lines = [line.rstrip() for line in policy_block.strip().splitlines()]
+    combined = preserved + new_lines if preserved else new_lines
+    return "\n".join(combined) + "\n"
+
+
+def apply_policy_atomically(policy_path: Path, policy_block: str) -> dict[str, str]:
+    """Validate `policy_block`, merge with `policy_path`, and replace atomically."""
+    validated = validate_policy_block(policy_block)
+    target = policy_path.expanduser()
+    try:
+        existing = target.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        existing = ""
+    merged = merge_policy_text(existing, policy_block)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    temporary: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            "w", encoding="utf-8", dir=target.parent,
+            prefix=f".{target.name}.", suffix=".tmp", delete=False,
+        ) as handle:
+            temporary = handle.name
+            handle.write(merged)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(temporary, target)
+    except OSError:
+        if temporary:
+            Path(temporary).unlink(missing_ok=True)
+        raise
+    return validated
+
+
+def plan_hotseat_batch(
+    data: dict[str, Any],
+    *,
+    games: int | None = None,
+    budget_hours: float | None = None,
+    column_filter: str | None = None,
+    min_cheat: int | None = None,
+    max_cheat: int | None = None,
+    unrated_only: bool = False,
+    fast_turns: bool = True,
+) -> list[HotseatBatchStep]:
+    """Build a ready-to-run Hot Seat schedule targeting Lv 9 / Lv 10 cells by Fisher info/hr.
+
+    Prioritizes unrated (0-game) Lv 9 (`★★★★★`) and Lv 10 (`★★★★★★`) cells
+    first in descending Bayesian Fisher information per hour (`E[LN^2 p(1-p)] *
+    games_per_hour`), then updates each scheduled cell's posterior variance
+    `v_own <- v_own / (1 + v_own * fisher)` so multi-game batches allocate extra
+    games wherever marginal Fisher information per hour remains highest.
+    """
+    if games is not None and games < 1:
+        raise ValueError("--games must be a positive integer")
+    if budget_hours is not None and (not math.isfinite(budget_hours) or budget_hours <= 0.0):
+        raise ValueError("--budget-hours must be a positive number")
+
+    raw_columns = [
+        str(col["key"]) for col in (data.get("columns") or [])
+        if isinstance(col, dict) and col.get("key") in COLUMN_SPECS
+    ]
+    columns = raw_columns or list(COLUMN_SPECS)
+    if column_filter:
+        if column_filter not in COLUMN_SPECS:
+            raise ValueError(f"unknown column {column_filter!r}; known: {', '.join(COLUMN_SPECS)}")
+        columns = [column_filter]
+
+    base_rows = list(data.get("rows") or [])
+    rows = ensure_lv9_10_rows(base_rows, columns)
+
+    states: list[dict[str, Any]] = []
+    for column in columns:
+        margin_floor = estimate_column_margin_floor(base_rows, column)
+        v_floor = (margin_floor / MARGIN_Z) ** 2
+        agents = _agent_pool(rows, column, margin_floor)
+        est_minutes = float(COLUMN_SPECS[column]["est_minutes"])
+        for row in rows:
+            if row.get("kind") != "level":
+                continue
+            level = int(row.get("level") or 0)
+            if level < 9:
+                continue
+            cheat = int(row.get("cheat") or (level - 4))
+            if min_cheat is not None and cheat < min_cheat:
+                continue
+            if max_cheat is not None and cheat > max_cheat:
+                continue
+            cell = (row.get("elo") or {}).get(column)
+            observed_games = int(cell.get("games") or 0) if isinstance(cell, dict) else 0
+            if unrated_only and observed_games > 0:
+                continue
+            observed_wins = int(cell.get("wins") or 0) if isinstance(cell, dict) else 0
+            bound = str(cell.get("bound") or "") if isinstance(cell, dict) else ""
+            raw_elo = float(cell["elo"]) if isinstance(cell, dict) and cell.get("elo") is not None else None
+            est_elo = raw_elo if raw_elo is not None else extrapolate_firaxis_elo(base_rows, column, level)
+            v_own, _, _ = own_variance_and_margin(cell, margin_floor)
+            status = "unplayed" if observed_games <= 0 else (bound if bound in ("lower", "upper") else "interior")
+            states.append({
+                "column": column,
+                "level": level,
+                "cheat": cheat,
+                "firaxis_cheat_level": level - 4,
+                "target_id": f"firaxis-lv{level}",
+                "target_name": f"{row.get('name', 'Firaxis AI')} {row.get('note', LEVEL_NOTES.get(level, f'Lv {level}'))}".strip(),
+                "est_elo": est_elo,
+                "raw_elo": raw_elo,
+                "v_own": v_own,
+                "v_floor": v_floor,
+                "margin_floor": margin_floor,
+                "games": observed_games,
+                "wins": observed_wins,
+                "bound": bound,
+                "status": status,
+                "est_minutes": est_minutes,
+                "agents": agents,
+            })
+
+    if not states:
+        return []
+
+    budget_minutes = budget_hours * 60.0 if budget_hours is not None else None
+    if games is not None:
+        max_steps = games
+    elif budget_minutes is not None:
+        max_steps = 10_000
+    else:
+        unrated_count = sum(1 for st in states if st["games"] == 0)
+        max_steps = unrated_count if unrated_count > 0 else len(states)
+
+    steps: list[HotseatBatchStep] = []
+    spent_minutes = 0.0
+    prior_var = PRIOR_OWN_SIGMA ** 2
+    for step_idx in range(1, max_steps + 1):
+        best: tuple[tuple[Any, ...], dict[str, Any], dict[str, Any], float, float, float, float, float] | None = None
+        for st in states:
+            if budget_minutes is not None and spent_minutes + st["est_minutes"] > budget_minutes + 1e-9:
+                continue
+            agent, fisher, win_prob, _partner_eig = _choose_agent_for_opponent(
+                st["est_elo"], st["v_own"], st["bound"], st["column"], st["agents"], st["margin_floor"]
+            )
+            eig_bits, margin_drop = information_metrics(st["v_own"], st["v_floor"], fisher)
+            games_per_hour = 60.0 / max(1.0, st["est_minutes"])
+            fisher_per_hour = fisher * games_per_hour
+            eig_per_hour = eig_bits * games_per_hour
+            drop_per_hour = margin_drop * games_per_hour
+            # Dimensionless Fisher information rate per hour weighted by remaining
+            # cell uncertainty (`v_own / prior_var`) and coverage multiplier.
+            multiplier = 1.0
+            if st["status"] == "unplayed":
+                multiplier *= UNPLAYED_MULTIPLIER
+            elif st["status"] in ("lower", "upper"):
+                multiplier *= BOUND_MULTIPLIER
+            score_per_hour = fisher_per_hour * (st["v_own"] / prior_var) * multiplier
+            unrated_tier = 1 if st["games"] == 0 else 0
+            rank_key = (
+                unrated_tier,
+                score_per_hour,
+                fisher_per_hour,
+                eig_per_hour,
+                -st["level"],
+                st["column"],
+                st["target_id"],
+            )
+            if best is None or rank_key > best[0]:
+                best = (rank_key, st, agent, fisher, win_prob, eig_bits, margin_drop, score_per_hour)
+        if best is None:
+            break
+        _, chosen, agent, fisher, win_prob, eig_bits, margin_drop, score_per_hour = best
+        games_per_hour = 60.0 / max(1.0, chosen["est_minutes"])
+        cell_view = ScheduledCell(
+            column=chosen["column"],
+            kind="level",
+            target_id=chosen["target_id"],
+            target_name=chosen["target_name"],
+            opponent_mod="",
+            difficulty_level=chosen["level"],
+            cheat_level=chosen["cheat"],
+            recommended_agent=agent["id"],
+            recommended_victory=AGENT_TO_VICTORY[agent["id"]],
+            status=chosen["status"],
+            elo=chosen["raw_elo"],
+            estimated_elo=round(chosen["est_elo"], 1),
+            margin=round(MARGIN_Z * math.sqrt(chosen["v_floor"] + chosen["v_own"]), 1),
+            games=chosen["games"],
+            wins=chosen["wins"],
+            win_prob=round(win_prob, 3),
+            eig_bits=round(eig_bits, 4),
+            partner_eig_bits=0.0,
+            expected_margin_drop=round(margin_drop, 2),
+            priority=round(score_per_hour * 1e6, 3),
+            single_player_supported=False,
+            firaxis_cheat_level=chosen["firaxis_cheat_level"],
+            fisher_info=round(fisher, 10),
+            est_minutes=chosen["est_minutes"],
+        )
+        cmd = tuple(hotseat_command(cell_view, fast_turns=fast_turns))
+        steps.append(HotseatBatchStep(
+            step=step_idx,
+            column=chosen["column"],
+            target_id=chosen["target_id"],
+            target_name=chosen["target_name"],
+            difficulty_level=chosen["level"],
+            cheat_level=chosen["cheat"],
+            firaxis_cheat_level=chosen["firaxis_cheat_level"],
+            recommended_agent=agent["id"],
+            recommended_victory=AGENT_TO_VICTORY[agent["id"]],
+            status_before=chosen["status"],
+            prior_games=chosen["games"],
+            prior_wins=chosen["wins"],
+            est_minutes=chosen["est_minutes"],
+            win_prob=round(win_prob, 3),
+            fisher_info=round(fisher, 10),
+            fisher_info_per_hour=round(fisher * games_per_hour, 10),
+            eig_bits=round(eig_bits, 4),
+            eig_bits_per_hour=round(eig_bits * games_per_hour, 4),
+            expected_margin_drop=round(margin_drop, 2),
+            expected_margin_drop_per_hour=round(margin_drop * games_per_hour, 2),
+            score_per_hour=round(score_per_hour * 1e6, 3),
+            command=cmd,
+        ))
+        spent_minutes += chosen["est_minutes"]
+        # Exact Laplace posterior variance update for sequential batch planning.
+        chosen["v_own"] = chosen["v_own"] / (1.0 + chosen["v_own"] * fisher)
+        chosen["games"] += 1
+        if chosen["status"] == "unplayed":
+            chosen["status"] = "planned"
+            chosen["bound"] = ""
+    return steps
+
+
+def format_hotseat_batch(steps: list[HotseatBatchStep]) -> str:
+    """Human-readable Hot Seat Lv 9 / Lv 10 schedule plus ready-to-run commands."""
+    total_min = sum(step.est_minutes for step in steps)
+    total_drop = sum(step.expected_margin_drop for step in steps)
+    total_eig = sum(step.eig_bits for step in steps)
+    lines = [
+        f"Hot Seat Lv 9/10 Unrated Cell Planner — {len(steps)} game(s), "
+        f"~{total_min / 60.0:.2f}h ({total_min:.0f} min), "
+        f"total EIG={total_eig:.3f} bits, total Δmargin={total_drop:.1f} Elo",
+        f"{'#':>2}  {'column':<29}  {'target':<18}  {'cheat':<6}  {'status':<8}  "
+        f"{'agent':<15}  {'min':>4}  {'FI/hr(e-6)':>10}  {'EIG/hr':>6}  {'dElo/hr':>7}",
+        "-" * 124,
+    ]
+    for step in steps:
+        agent_name = AGENT_DISPLAY_NAMES.get(step.recommended_agent, step.recommended_agent)
+        lines.append(
+            f"{step.step:>2}  {step.column:<29}  {step.target_name[:18]:<18}  "
+            f"{cheat_stars(step.cheat_level):<6}  {step.status_before:<8}  "
+            f"{agent_name[:15]:<15}  {step.est_minutes:>4.0f}  "
+            f"{step.fisher_info_per_hour * 1e6:>10.2f}  {step.eig_bits_per_hour:>6.3f}  "
+            f"{step.expected_margin_drop_per_hour:>7.1f}"
+        )
+    lines.append("")
+    lines.append("# Ready-to-run Hot Seat commands (sequential; run only when live verification is paused/held):")
+    for step in steps:
+        lines.append(
+            f"# [{step.step}/{len(steps)}] {step.target_name} ({cheat_stars(step.cheat_level)}) "
+            f"in {step.column} (~{step.est_minutes:.0f}m, FI/hr={step.fisher_info_per_hour * 1e6:.2f}e-6)"
+        )
+        lines.append(shlex.join(step.command))
+    return "\n".join(lines)
 
 
 def format_report(cells: list[ScheduledCell], *, top: int = 15) -> str:
@@ -680,6 +1169,41 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--report", action="store_true", help="print ranked table of top-N highest-value cells")
     parser.add_argument("--next-policy", action="store_true", help="emit ready-to-apply CIVVIS_SEAT_* policy block")
+    parser.add_argument(
+        "--apply-policy",
+        default=None,
+        metavar="PATH",
+        help="validate the selected --next-policy block and atomically merge it into PATH",
+    )
+    parser.add_argument(
+        "--hotseat-batch",
+        "--hotseat-plan",
+        dest="hotseat_batch",
+        action="store_true",
+        help="emit a ready-to-run Hot Seat schedule targeting Lv 9/10 cells prioritized by Fisher info/hr",
+    )
+    parser.add_argument(
+        "--games",
+        type=int,
+        default=None,
+        help="number of games to plan for --hotseat-batch (default: all unrated Lv 9/10 cells)",
+    )
+    parser.add_argument(
+        "--budget-hours",
+        type=float,
+        default=None,
+        help="maximum estimated wall-clock hours for --hotseat-batch",
+    )
+    parser.add_argument(
+        "--unrated-only",
+        action="store_true",
+        help="restrict --hotseat-batch to currently unrated (0-game) Lv 9/10 cells",
+    )
+    parser.add_argument(
+        "--no-fast-turns",
+        action="store_true",
+        help="omit --fast-turns from emitted Hot Seat commands",
+    )
     parser.add_argument("--json", action="store_true", help="emit ranked cells and policy recommendations as JSON")
     parser.add_argument("--top", type=int, default=15, help="number of cells to display in --report / --json (default: 15)")
     parser.add_argument("--rank", type=int, default=1, help="1-based rank to emit for --next-policy (default: 1)")
@@ -696,9 +1220,44 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.top < 1 or args.rank < 1:
         parser.error("--top and --rank must be positive integers")
+    if args.games is not None and args.games < 1:
+        parser.error("--games must be a positive integer")
+    if args.budget_hours is not None and (not math.isfinite(args.budget_hours) or args.budget_hours <= 0.0):
+        parser.error("--budget-hours must be a positive number")
+    if args.apply_policy and args.hotseat_batch:
+        parser.error("--apply-policy cannot be combined with --hotseat-batch")
 
     try:
         data = load_scoreboard(args.scoreboard)
+        if args.hotseat_batch:
+            steps = plan_hotseat_batch(
+                data,
+                games=args.games,
+                budget_hours=args.budget_hours,
+                column_filter=args.column,
+                min_cheat=args.min_cheat,
+                max_cheat=args.max_cheat,
+                unrated_only=args.unrated_only,
+                fast_turns=not args.no_fast_turns,
+            )
+            if not steps:
+                print("scoreboard_scheduler: no Hot Seat Lv 9/10 cells matched the filters", file=sys.stderr)
+                return 1
+            if args.json:
+                total_minutes = round(sum(step.est_minutes for step in steps), 1)
+                payload = {
+                    "total_games": len(steps),
+                    "estimated_minutes": total_minutes,
+                    "estimated_hours": round(total_minutes / 60.0, 2),
+                    "total_eig_bits": round(sum(step.eig_bits for step in steps), 4),
+                    "total_expected_margin_drop": round(sum(step.expected_margin_drop for step in steps), 2),
+                    "schedule": [step.to_dict() for step in steps],
+                }
+                print(json.dumps(payload, indent=2, sort_keys=True))
+                return 0
+            print(format_hotseat_batch(steps))
+            return 0
+
         ranked = score_scoreboard(
             data,
             include_lv9_10=not args.no_lv9_10,
@@ -716,18 +1275,26 @@ def main(argv: list[str] | None = None) -> int:
         print("scoreboard_scheduler: no playable cells matched the filters", file=sys.stderr)
         return 1
 
+    idx = min(args.rank - 1, len(ranked) - 1)
+    chosen_policy = policy_lines(ranked[idx])
+    if args.apply_policy:
+        try:
+            apply_policy_atomically(Path(args.apply_policy), "\n".join(chosen_policy) + "\n")
+        except (OSError, ValueError) as error:
+            print(f"scoreboard_scheduler: failed to apply policy: {error}", file=sys.stderr)
+            return 2
+
     if args.json:
         payload = {
             "total_cells": len(ranked),
             "top": [cell.to_dict() for cell in ranked[: args.top]],
-            "next_policy": policy_lines(ranked[min(args.rank - 1, len(ranked) - 1)]),
+            "next_policy": chosen_policy,
         }
         print(json.dumps(payload, indent=2, sort_keys=True))
         return 0
 
-    if args.next_policy:
-        idx = min(args.rank - 1, len(ranked) - 1)
-        print("\n".join(policy_lines(ranked[idx])))
+    if args.next_policy or args.apply_policy:
+        print("\n".join(chosen_policy))
         return 0
 
     print(format_report(ranked, top=args.top))

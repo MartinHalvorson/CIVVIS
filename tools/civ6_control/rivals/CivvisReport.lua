@@ -272,7 +272,7 @@ local function display(direction)
     Controls.HistoryLabel:SetText(page[5] and "RECENT DECISIONS" or "COUNTERPLAY")
     Controls.History:SetText(page[4])
     Controls.Caption:SetText(page[5] and "Priorities can change before an order is carried out."
-        or "Playbook guide   /   Create Game → Choose AI")
+        or "Playbook guide   /   Create Game   /   Choose AI")
 end
 
 local function close()
